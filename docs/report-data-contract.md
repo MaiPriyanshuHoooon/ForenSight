@@ -283,6 +283,15 @@ Each `#forensight-data-mN` island is a bare array of these, all sharing that isl
   keys are **absent, not null**, on every non-qualifying or undecodable fact -- the frontend
   (`critical-hits.js`) checks for presence before rendering an `<img>`, never sets a blind `src`.
 
+### Carving sub-artifacts (`crossplatform.carving`)
+
+Rendered by `modules/carved-files.js`, not the generic table, for every `Recovered *` group
+(`Pictures`, `Documents`, `Archives`, `Databases`, `Media`); `Carving Summary` uses the generic table.
+
+- `Recovered *` row keys: `format`, `relative_path` (relative to the report folder; the page builds `./carved/...` hrefs, no `data:` URIs), `size_bytes`, `offset`, `sha256`, `md5`. Optional: `dimensions`, `camera`, `taken`, `contents`, `name_inside_file`, `compressed_on`, `occurrence_count`, `other_offsets`, `reassembled`, `fragment_offsets`, `hash_match`. Added by the NTFS name merge: `original_name`, `original_path`, `deleted_utc`, `user_account`, `name_ceiling`, `name_applies_to` (only when `occurrence_count > 1`), `name_not_attributed`.
+- `Carving Summary` rows: per format `format`, `headers_found`, `failed_validation`, `not_relevant`, `duplicates`, `kept`, `why_dropped`; one surface row `surface_verdict`, `zero_percent`, `high_entropy_percent`, `swept_percent`, `stride_bytes`.
+- Pictures use `<img loading="lazy">` with an `onerror` fallback ("preview unavailable - report.html is not next to its carved/ folder"); 120 rows are drawn per "Show more".
+
 ### `FootprintEntries[]` -- mirrors `FootprintEntry.cs` exactly
 
 ```jsonc

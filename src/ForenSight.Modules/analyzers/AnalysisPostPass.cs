@@ -12,7 +12,7 @@ namespace ForenSight.Modules.Analyzers;
 /// divergent code path CLAUDE.md forbids, in the one place a reviewer would not look for it. Both
 /// callers now pass this, so adding a step here reaches both by construction.
 ///
-/// Order is deliberate. Classification decides what the report hides; stacking only ever ADDS
+/// Order is deliberate. Classification decides what the report hides; carve-name merging needs those stamps; stacking only ever ADDS
 /// columns, so it runs second and annotates every row including the hidden ones.
 /// </summary>
 public static class AnalysisPostPass
@@ -21,6 +21,7 @@ public static class AnalysisPostPass
         IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
         string sidecarBaseDirectory, FootprintLog footprint) =>
         FrequencyStacker.Apply(
-            NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint),
+            CarvedNameAnalyzer.MergeIntoCarves(
+                NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint), footprint),
             footprint);
 }

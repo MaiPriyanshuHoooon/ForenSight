@@ -28,6 +28,7 @@ needs the operator's password to start). No x64 Windows/Linux hardware.
 | 17 | Every carved body was 0 bytes on a 4Kn raw device | `AlignedDeviceStream` probes block size largest-first (shared) | code | code — Linux VM NVMe serves 512, was never affected |
 | 18 | darwin-arm64 `ioctl` segfault (variadics on the stack) | padded overload gated on macOS + Arm64 | n/a — kernel32 `DeviceIoControl` is not variadic | n/a — direct call is correct on linux-arm64/x64 ABIs |
 | 19 | **One USB stick, two licence fingerprints** — the same Samsung T7 hashed to `9ffae37b…` on macOS (USB iSerialNumber) and `7b6d92c3…` on Windows (`Win32_DiskDrive.SerialNumber`, the SCSI/UAS serial), so a stick licence minted on one OS is refused on the other (found 2026-09-30) | `SerialReader*` — fix in progress: bind USB media to the USB iSerialNumber on all three OSes | **open** — needs a real Windows host with the T7 attached | **open** — check `SerialReaderLinux` reads the USB parent's serial |
+| 20 | Carving precision overhaul: self-carve guard, stride scan, validators, encrypted verdict, NTFS name merge | guard via `stat`/`diskutil` (tripwire only ran); encrypted verdict **open** (pass 3) | guard via volume GUID + `DiskNumbersOf`; name merge — **open** (passes 2 + 4) | guard via mountinfo + sysfs ancestry — **open** (pass 1); no name merge (ext4 collector emits no block extents) |
 
 ## Still needs a person at a real desktop
 

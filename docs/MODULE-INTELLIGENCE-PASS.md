@@ -250,6 +250,15 @@ bare, MBR- or GPT-partitioned. Relevance rules that hold for this artifact:
 Verified: APFS on the operator's real containers (V5), ext4 and NTFS on real e2fsprogs/ntfsprogs images.
 Open: ext4 on the Ubuntu VM, NTFS on a real Windows volume.
 
+**Carving precision overhaul (2026-10, branch `carving-precision`; code-complete, real-host gate OPEN).** Measured need: 30% of a
+Linux carve was the tool re-finding its own output, 5,409 of 6,209 Windows PNGs were icons, Mac gzip 1,698/1,698 invalid.
+Now: self-carve guard (REFUSE), cluster-stride probing, full structural validators (10 formats), relevance by pixel size,
+known-good/known-bad hash rules, SHA-256 dedupe (`occurrence_count`), encrypted/zeroed-surface verdict with early stop,
+kept-only caps, and NTFS name merge (`MergeIntoCarves`: a corroborated deleted-record name lands on the carve; a
+system-noise record removes it; multi-copy rows and known-bad hashes are never dropped on one record). Report: five
+`Recovered *` groups with a lazy `<img>` grid + `Carving Summary`. Not done: gzip rotated-log rule (needs plan §4.6
+measurement 1), ext4/APFS name merge (their collectors emit no block extents), real-host runs.
+
 ## Phase 3 — macOS: ROUND ONE BUILT AND VERIFIED 2026-09-07
 
 > **Round one is done.** Nine steps, `PLAN-SYSTEM-NOISE-FILTERING.md` §10, real-host verified against

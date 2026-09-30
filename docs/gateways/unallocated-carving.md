@@ -181,3 +181,14 @@ Everything in Option A, plus:
 ---
 
 > Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
+
+---
+
+## Amendment — precision overhaul (2026-10, no new artifact family)
+
+Approved plan: `docs/PLAN-CARVING-PRECISION.md` §4. Changes filtering, validation and schema only. Signature hits are now
+candidates that pass a full structural validator (TIFF/RAR/progressive JPEG dropped with disclosure); headers are probed at
+cluster starts; output on the evidence device is REFUSED; relevance/known-good/duplicate drops happen before anything is
+written; an encrypted or zeroed surface yields a disclosed verdict; a deleted NTFS record's name is merged onto the carve.
+Output sub-artifacts: `Recovered Pictures|Documents|Archives|Databases|Media` + `Carving Summary`. The gzip rotated-log
+relevance rule was NOT added: it is gated on a real-host measurement (plan §4.6 step 1) that has not been run.

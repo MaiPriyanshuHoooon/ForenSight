@@ -174,7 +174,7 @@ a PDF was already undecodable on every platform and is unchanged by this.
 
 > Gateway Review #12 · `docs/gateways/unallocated-carving.md` · **`--lab` + `--carve-unallocated` (free space) or `--carve-whole-disk`** · every OS
 
-**Sub-artifact:** `Carved File`
+**Sub-artifacts:** `Recovered Pictures` · `Recovered Documents` · `Recovered Archives` · `Recovered Databases` · `Recovered Media` · `Carving Summary` (precision overhaul, 2026-10; was one `Carved File` group)
 
 ### In plain language
 
@@ -184,44 +184,45 @@ the file's **bytes are often still on the disk**, just unreferenced. Carving fin
 recognising what file formats look like, with no filesystem involved at all.
 
 The trade is real and worth stating plainly: **you get the content, you do not get the name, the
-path, or any timestamp.** A carved photograph is a photograph with no story attached.
+path, or any timestamp** — except on NTFS, where a deleted `$MFT` record whose data run starts exactly at
+the carve offset lends its name, path and deleted time (rule 6 below). The report shows a thumbnail grid
+of recovered pictures and lists the other groups; a run that recovers nothing says why in `Carving Summary`.
 
 ### Technically
 
 FS-agnostic. It reads `--target` as a **raw surface** — a disk image, a block device, or an ordinary
 file — and scans bytes for signatures. Nothing about NTFS, APFS or ext4 is used or needed.
 
-### Signature set
+### Signature set (precision overhaul)
 
-| Format | Header | Footer / length | Validation |
-|---|---|---|---|
-| JPEG | `FF D8 FF` | `FF D9` | Marker-chain walk gives exact length and rejects false SOI |
-| PNG | `89 50 4E 47 0D 0A 1A 0A` | `IEND` + CRC | Chunk-chain walk; **per-chunk CRC-32** |
-| GIF | `GIF87a` / `GIF89a` | `00 3B` | — |
-| BMP | `BM` | `u32` size at offset 2 | Length ≥ 54 |
-| PDF | `%PDF-` | `%%EOF` | Length ≥ 8 |
-| ZIP / OOXML | `PK\x03\x04` | EOCD `PK\x05\x06` | Length ≥ 22 |
-| GZIP | `1F 8B 08` | — (bounded) | — |
-| TIFF | `II*\0` / `MM\0*` | — (bounded) | — |
-| SQLite | `SQLite format 3\0` | — | **Length = page_size × page_count from the header** |
-| WAV | `RIFF`…`WAVE` | — | Length = size + 8 |
-| RAR | `Rar!\x1A\x07` | — (bounded) | — |
-| 7-Zip | `37 7A BC AF 27 1C` | — (bounded) | — |
+Every format is accepted only on a **full structural parse** — a header match is a candidate, never a result.
+Headers are probed only at cluster starts (512-byte steps when no allocation map exists).
+
+| Format | Accepted only when |
+|---|---|
+| JPEG | Every Huffman symbol of every scan decodes with the file's own tables, restart markers in order, MCU count equals what SOF implies. Baseline/extended-sequential only |
+| PNG | Every chunk CRC, valid IHDR, IDAT inflates to exactly the expected size, filter bytes ≤ 4. Bifragment reassembly kept (PNG only, CRC-confirmed) |
+| GIF | Block walk from LSD to trailer, frames inside the canvas |
+| BMP | PhotoRec header checks plus size consistent with offset + stride × height |
+| PDF | A `%%EOF` whose preceding `startxref` points at a real xref / `/XRef` object (last-to-first walk) |
+| ZIP / OOXML / ODF | Central directory agrees with every local header; every entry inflates to its CRC-32. Type named from entries (`docx`/`xlsx`/`pptx`/`odt`/`epub`) |
+| GZIP | Whole deflate stream inflates, CRC-32 + ISIZE match, ≤ 64 members; bomb caps on size and ratio |
+| SQLite | Header fields, page size, version-valid-for, b-tree page types over sampled pages |
+| 7-Zip | Start-header CRC and next-header CRC |
+| WAV | Chunk walk lands exactly on the RIFF end |
+
+**Not carved (disclosed in the footprint):** TIFF, RAR, progressive/arithmetic JPEG — no sound cheap structural validator.
 
 ### Logic and algorithm
 
-1. **Stream** the free extents (default) or the whole target (`--carve-whole-disk`). No in-memory cap — multi-hundred-GB devices are carved end to end.
-2. **First-byte dispatch table** — a 256-entry array indexed by the first byte, so most positions are
-   rejected with a single comparison rather than tested against every signature.
-3. **Determine length** three ways, in order of reliability: from the header (BMP, SQLite, WAV), by
-   structural walk (JPEG markers, PNG chunks), or by searching for the footer.
-4. **Validate.** A cheap structural check where one is meaningful — this is what separates a real
-   PNG from three bytes that happened to match.
-5. **Reassemble only when it can be *proved*.** Fragments are stitched **only** for formats carrying
-   a checksum strong enough to confirm the result — in practice PNG, via per-chunk CRC-32. **JPEG is
-   never stitched**: a valid marker chain proves the result is well-formed, not that it is the
-   original bytes, and a forensic tool must not present a plausible reconstruction as a recovery.
-6. **Write** each body to `--output/carved/`, hash it (SHA-256 + MD5), emit one neutral fact.
+1. **Guard.** If `--output` is on the carve surface's device, the module REFUSES (fail closed, before any directory is created); a tmpfs/ramfs output is allowed.
+2. **Stride scan** of the free extents (or the whole target with `--carve-whole-disk`); after a validated object the scan resumes past it.
+3. **Validate** with the format's full parser (above); truncated, corrupt, magic-only and bomb candidates are dropped and counted.
+4. **Relevance** (by pixel size, never byte size): known-bad hash → keep; known-good hash → drop; duplicate SHA-256 → one row with `Copies Found`; pictures under 80 px and square icons (transparent, or a Windows icon size; JPEG exempt) → drop.
+5. **Surface verdict.** All-zero blocks and byte entropy are sampled; ciphertext (BitLocker/FileVault/Apple-silicon APFS) stops the sweep early with an `encrypted` verdict and 0 carves; `mostly zeros` explains TRIM.
+6. **Name merge (NTFS).** `CarvedNameAnalyzer.MergeIntoCarves` folds a corroborated deleted-`$MFT` name onto the carve row (Original Name/Path, Deleted, User Account, Naming Caveat). If that record is itself system noise the carve is removed with it — except a row standing for several copies or a known-bad hash, which is always kept. ext4/APFS: no block extents, so no merge.
+7. **Write** kept bodies to `--output/carved/`, hash (SHA-256 + MD5), publish once at the end (dedupe updates the first row).
+8. **Disclose** per format `found → validated → relevant → kept` with every drop reason; `found = Σ drops + kept`.
 
 ### Scope: free space (default) vs. `--carve-whole-disk`
 
@@ -282,8 +283,8 @@ A **file or image** target needs no elevation. A **raw block device** does.
 ### Data flow
 
 ```
---target (image | device | file) → streaming signature scan → validate → [confirmable? reassemble]
-   → write body to --output/carved/ → SHA-256 + MD5 → Fact(SubArtifact = "Carved File")
+--target (image | device | file) → cluster-stride signature scan → full validate → [confirmable? reassemble]
+   → guard → relevance/dedupe → write body to --output/carved/ → SHA-256 + MD5 → Fact(SubArtifact = "Recovered <Group>") + Carving Summary
 ```
 
 ### Works with

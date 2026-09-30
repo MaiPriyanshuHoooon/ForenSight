@@ -11,6 +11,7 @@ import { renderFilterSearch } from "./modules/filter-search.js";
 import { renderCriticalHits } from "./modules/critical-hits.js";
 import { renderMalwareDetection } from "./modules/malware-detection.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
+import { isCarvedRecoverySubArtifact, renderCarvedFilesView } from "./modules/carved-files.js";
 import { initRouter } from "./modules/router.js";
 import { drawPrintCharts } from "./modules/kebab.js";
 import { createLazyViewBuilder } from "./modules/lazy-views.js";
@@ -136,6 +137,8 @@ function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf
         viewId,
         () => {
           const list = subArtifactsOf(mod.Id).get(sub) ?? [];
+          if (isCarvedRecoverySubArtifact(mod.Id, sub))
+            return renderCarvedFilesView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
           return isRamManifestSubArtifact(mod.Id, sub)
             ? renderRamManifestView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list })
             : renderSubModuleView(section, {
