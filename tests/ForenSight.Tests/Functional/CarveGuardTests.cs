@@ -45,7 +45,7 @@ public sealed class CarveGuardTests
         Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "/dev/sda1", "ext4", "8:1", sys).Refuse);    // same device
         Assert.True(CarveGuard.LinuxDecide("/dev/sda", "/dev/sda1", "ext4", "8:1", sys).Refuse);     // partition of the carved disk
         Assert.False(CarveGuard.LinuxDecide("/dev/sdb1", "/dev/sda1", "ext4", "8:1", sys).Refuse);   // another disk
-        Assert.False(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys).Refuse);     // RAM-backed
+        Assert.False(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, null, new[] { "Filename Type" }).Refuse);     // RAM-backed
         Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "server:/x", "nfs4", "0:45", sys).Refuse);   // not provable
     }
 
@@ -176,6 +176,25 @@ public sealed class CarveGuardTests
         Assert.True(CarveGuard.WindowsBusIsVirtual(15));    // BusTypeFileBackedVirtual (VHD/VHDX)
         Assert.False(CarveGuard.WindowsBusIsVirtual(11));   // SATA
         Assert.False(CarveGuard.WindowsBusIsVirtual(null));
+    }
+
+    [Fact]
+    public void Windows_bus_type_unknown_virtual_and_storage_spaces_refuse_and_real_buses_do_not()
+    {
+        Assert.NotNull(CarveGuard.WindowsBusRefusal(null));   // unprovable
+        Assert.NotNull(CarveGuard.WindowsBusRefusal(14));
+        Assert.NotNull(CarveGuard.WindowsBusRefusal(15));
+        Assert.NotNull(CarveGuard.WindowsBusRefusal(16));     // Storage Spaces
+        Assert.Null(CarveGuard.WindowsBusRefusal(11));        // SATA
+        Assert.Null(CarveGuard.WindowsBusRefusal(7));         // USB
+    }
+
+    [Fact]
+    public void Linux_tmpfs_output_with_unreadable_swap_list_is_refused()
+    {
+        using var dir = new TempDirectory();
+        var sys = FakeSys(dir, ("sda", "sda1", "8:1"));
+        Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, null, null).Refuse);
     }
 
     [Fact]

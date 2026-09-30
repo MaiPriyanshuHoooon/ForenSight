@@ -121,7 +121,7 @@ internal static class SignatureCarver
     private static FormatStructure.Verdict RunValidator(Func<Stream, long, long, FormatStructure.Verdict> validator, Stream source, long pos, long budget, CarveStats? stats)
     {
         try { return validator(source, pos, budget); }
-        catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException or ArgumentException or OverflowException or IndexOutOfRangeException or InvalidDataException or NotSupportedException)
+        catch (Exception ex) when (ex is not OperationCanceledException)   // any hostile-bytes failure drops the candidate, never the run
         {
             if (stats is not null) stats.ValidatorFailures++;
             return FormatStructure.Verdict.Unsupported($"validator failed on this candidate ({ex.GetType().Name})");

@@ -110,7 +110,8 @@ internal static class CarveGuard
         if (IsMemoryFs(fsType))
         {
             // L3: tmpfs pages can be swapped out, and a swap area on the carve surface would be overwritten by output.
-            if (swaps is not null && SwapOnSurface(swaps, surfaceName, sysRoot, classBlock, resolveMount) is { } swapReason)
+            if (swaps is null) return new(true, $"--output is on {fsType} '{source}' and /proc/swaps is unreadable, so swap on the carve surface cannot be ruled out");
+            if (SwapOnSurface(swaps, surfaceName, sysRoot, classBlock, resolveMount) is { } swapReason)
                 return new(true, $"--output is on {fsType} '{source}' but {swapReason}");
             return Evaluate(new HashSet<string>(), null, true, surfaceNode, $"{fsType} '{source}'");
         }
@@ -294,14 +295,23 @@ internal static class CarveGuard
             {
                 outIds.Add("disk:" + d);
                 // M4: a VHD/VHDX (bus type 14/15) is backed by a file that may sit on the carve surface.
-                if (WindowsBusIsVirtual(StorageMediaProbe.BusTypeOf(d)))
-                    return new(true, $"could not prove --output is on a different device than the carve surface (PhysicalDrive{d} is a virtual disk whose backing file may be on the surface)");
+                if (WindowsBusRefusal(StorageMediaProbe.BusTypeOf(d)) is { } busReason)
+                    return new(true, $"could not prove --output is on a different device than the carve surface (PhysicalDrive{d}: {busReason})");
             }
         }
         return Evaluate(surfaceIds, outIds, false, surface, outGuid ?? final);
     }
 
     internal static bool WindowsBusIsVirtual(int? busType) => busType is 14 or 15;
+
+    /// <summary>Why a disk's bus type cannot prove it is separate media; null when it can. Unknown (null), virtual (14/15) and Storage Spaces (16) all refuse.</summary>
+    internal static string? WindowsBusRefusal(int? busType) => busType switch
+    {
+        null => "its bus type could not be read",
+        14 or 15 => "it is a virtual disk whose backing file may be on the surface",
+        16 => "it is a Storage Spaces disk whose number does not name the pool's member disks",
+        _ => null,
+    };
 
     /// <summary>Final, link-resolved path of an existing directory via a no-access handle (GetFinalPathNameByHandle); null off Windows or on any failure.</summary>
     internal static string? WindowsFinalPath(string directory)

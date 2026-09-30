@@ -169,6 +169,19 @@ public sealed class CarvingModule : ICollectorModule
                 $"Carving: output guard not applied — '{opened}' is a regular file (a disk image), which writes to --output cannot overwrite. A device node under any spelling or link is guarded instead.");
 
         var carvedDir = Path.Combine(context.OutputDirectory, "carved");
+        if (CarvedDirIsLinkOrFile(carvedDir))
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Carving REFUSED: '{carvedDir}' already exists as a symbolic link, junction or non-directory, so carved bodies would be written wherever it points. " +
+                "Remove it or choose a clean --output. Nothing was carved and nothing was written.");
+            var linkRefused = new Fact(Id, SummarySub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["surface_verdict"] = "refused — carved/ is a link",
+                ["detail"] = $"'{carvedDir}' is a link or not a directory",
+            });
+            context.PublishFacts(new[] { linkRefused });
+            return new[] { linkRefused };
+        }
         Directory.CreateDirectory(carvedDir);
 
         // Known-good / known-bad sidecar sets, loaded once; a known-bad hash is the only thing any analyzer can score a carve on.
@@ -194,7 +207,7 @@ public sealed class CarvingModule : ICollectorModule
         long scannedTo = 0;
         var stats = new SignatureCarver.CarveStats { EarlyStopMinNonZeroBytes = EncryptedStopAfterBytes, MinSamples = EncryptedMinSamples };
         long budgetBasis = scanExtents is not null ? freeSpace.TotalBytes : length;
-        if (budgetBasis > 0) stats.ValidatorBudgetBytes = Math.Max(ValidatorBudgetFloorBytes, ValidatorBudgetMultiplier * budgetBasis);
+        stats.ValidatorBudgetBytes = ValidatorBudget(budgetBasis);
         void OnScanned(long offset)
         {
             scannedTo = Math.Max(scannedTo, offset);
@@ -317,7 +330,7 @@ public sealed class CarvingModule : ICollectorModule
             }
         }
         catch (OperationCanceledException oce) { cancelled = oce; }   // published below, THEN rethrown: bodies already written must stay referenced
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OperationCanceledException)   // any failure still takes the publish tail, so written bodies keep their facts
         {
             loopFailure = $"{ex.GetType().Name}: {ex.Message}";
         }
@@ -534,16 +547,33 @@ public sealed class CarvingModule : ICollectorModule
         return (device, device is not null);
     }
 
+    /// <summary>Validator read budget for a swept length; an unknown (<= 0) length still gets the floor, never unbounded.</summary>
+    internal static long ValidatorBudget(long basis) => Math.Max(ValidatorBudgetFloorBytes, ValidatorBudgetMultiplier * Math.Max(0, basis));
+
+    /// <summary>True when carved/ exists as a link / reparse point or as a non-directory; an unreadable entry counts as a link (fail closed).</summary>
+    internal static bool CarvedDirIsLinkOrFile(string carvedDir)
+    {
+        try
+        {
+            var di = new DirectoryInfo(carvedDir);
+            if (di.LinkTarget is not null || (di.Exists && di.Attributes.HasFlag(FileAttributes.ReparsePoint))) return true;
+            return !di.Exists && (File.Exists(carvedDir) || new FileInfo(carvedDir).LinkTarget is not null);   // dangling link or a plain file
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+    }
+
     // A device node outside /dev (mknod elsewhere) still answers the block-device ioctl; a regular image never does.
     private static bool IsBlockDeviceNode(string path)
     {
         if (OperatingSystem.IsWindows() || !File.Exists(path)) return false;
         try
         {
+            // st_size is 0 for a device node, so a zero-length "file" or a failed ioctl is not provably an image: guard it (fail closed).
+            if (new FileInfo(path).Length == 0) return true;
             using var fs = ReadOnlyOpen.Open(path);
             return DeviceLength.IsBlockDevice(fs.SafeFileHandle);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     /// <summary>Pre-flight for ScanRunner (B3): run BEFORE --output is created. Returns the refusal text when carving is selected, the surface is not a regular

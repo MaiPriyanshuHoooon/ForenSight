@@ -253,12 +253,13 @@ public static class ScanRunner
             // run under a UTC run-stamp instead of overwriting, and disclose the nesting — losing a
             // completed scan's report to a re-run is exactly the data loss a case folder exists to
             // prevent. The common path (a case scanned once) is untouched: no run-stamp folder.
-            if (File.Exists(Path.Combine(output, "report.html")) || File.Exists(Path.Combine(output, "facts.json")))
+            if (File.Exists(Path.Combine(output, "report.html")) || File.Exists(Path.Combine(output, "facts.json"))
+                || File.Exists(Path.Combine(output, "footprint.json")) || Directory.Exists(Path.Combine(output, "carved")))   // a cancelled run leaves only these, and CreateNew would drop every re-carved body
             {
                 var runStamp = "run-" + DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss'Z'", CultureInfo.InvariantCulture);
                 output = Path.Combine(output, runStamp);
                 footprint.Record(FootprintKind.Other, "scan",
-                    $"Case folder '{CaseNumber.ToFolderName(caseNumber)}' already contained a completed scan. " +
+                    $"Case folder '{CaseNumber.ToFolderName(caseNumber)}' already contained a scan's output. " +
                     $"This run was written to the sub-folder '{runStamp}' beneath it rather than overwriting the " +
                     "earlier report.html/facts.json — no previously exported exhibit was modified or removed.");
             }
@@ -1337,7 +1338,7 @@ public static class ScanRunner
             {
                 if (CarvedIsLink()) { refused++; continue; }
                 var info = new FileInfo(path);
-                if (!info.Exists) { missing++; continue; }
+                if (!info.Exists) { missing++; removedRel.Add(f.Fields.GetValueOrDefault("relative_path")!); continue; }   // an absent body must not stay indexed either
                 if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) { refused++; continue; }
                 info.Delete();
                 removedRel.Add(f.Fields.GetValueOrDefault("relative_path")!);

@@ -823,7 +823,7 @@ internal static class MacDeletedCollector
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"APFS recovery: {role} '{target}' resolved via 'stat -f %Sd' → /dev/{dev} → container " +
                         $"/dev/{di.ContainerRef}, volume '{di.VolumeName}' mounted at '{validMp}'" +
-                        (sub is null ? " (target IS the volume root)." : $", target subtree '{sub}'."));
+                        (sub is null ? $" ({role} IS the volume root)." : $", {role} subtree '{sub}'."));
                     return new ResolvedTarget($"/dev/{di.ContainerRef}", validMp, di.VolumeName, sub, dev, di.PhysicalStore, di.IsDiskImage);
                 }
             }

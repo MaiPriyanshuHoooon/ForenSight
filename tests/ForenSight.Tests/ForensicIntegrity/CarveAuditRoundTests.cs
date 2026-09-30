@@ -140,4 +140,73 @@ public sealed class CarveAuditRoundTests
         Assert.DoesNotContain(exporter.Seen, f => f.Fields.GetValueOrDefault("relative_path")!.EndsWith("sys.png"));
         Assert.Contains(exporter.Seen, f => f.Fields.GetValueOrDefault("relative_path")!.EndsWith("user.png"));
     }
+
+    [Fact]
+    public void A_carved_dir_that_is_a_link_a_dangling_link_or_a_file_is_refused_and_a_real_or_absent_one_is_not()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var scratch = new TempDirectory();
+        var real = Path.Combine(scratch.Path, "real"); Directory.CreateDirectory(real);
+        var link = Path.Combine(scratch.Path, "link"); Directory.CreateSymbolicLink(link, real);
+        var dangling = Path.Combine(scratch.Path, "dangling"); Directory.CreateSymbolicLink(dangling, Path.Combine(scratch.Path, "nowhere"));
+        var file = Path.Combine(scratch.Path, "file"); File.WriteAllText(file, "x");
+        Assert.True(CarvingModule.CarvedDirIsLinkOrFile(link));
+        Assert.True(CarvingModule.CarvedDirIsLinkOrFile(dangling));
+        Assert.True(CarvingModule.CarvedDirIsLinkOrFile(file));
+        Assert.False(CarvingModule.CarvedDirIsLinkOrFile(real));
+        Assert.False(CarvingModule.CarvedDirIsLinkOrFile(Path.Combine(scratch.Path, "absent")));
+    }
+
+    [Fact]
+    public async Task A_case_folder_holding_only_footprint_json_or_carved_is_nested_not_reused()
+    {
+        using var scratch = new TempDirectory();
+        foreach (var leftover in new[] { "footprint.json", "carved" })
+        {
+            var root = Path.Combine(scratch.Path, leftover.Replace('.', '_'));
+            var caseDir = Path.Combine(root, "2026-CF-0042");
+            Directory.CreateDirectory(caseDir);
+            if (leftover == "carved") Directory.CreateDirectory(Path.Combine(caseDir, "carved")); else File.WriteAllText(Path.Combine(caseDir, leftover), "{}");
+            var result = await ScanRunner.RunAsync(new ICollectorModule[] { new StubCarvingOtherId() }, Array.Empty<IAnalyzerModule>(), scratch.Path, root, true,
+                new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance, caseNumber: "2026-CF-0042");
+            Assert.StartsWith("run-", Path.GetFileName(Path.GetDirectoryName(result.ReportPath)));
+        }
+    }
+
+    [Fact]
+    public async Task A_dropped_carve_whose_body_was_already_absent_is_not_indexed_either()
+    {
+        using var scratch = new TempDirectory();
+        var output = Path.Combine(scratch.Path, "out");
+        var exporter = new CapturingExporter();
+        Fact Carve(string rel) => new("crossplatform.carving", "Recovered Pictures", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["relative_path"] = rel, ["format"] = "PNG image", ["offset"] = "0x200", ["sha256"] = "aa" });
+        var module = new StubCarving(ctx =>
+        {
+            Directory.CreateDirectory(Path.Combine(ctx.OutputDirectory, "carved"));
+            return new[] { Carve(Path.Combine("carved", "ghost.png")) };   // body never written
+        });
+        NoiseClassifierDelegate stamp = (facts, _, _, _, _) => facts.Select(f =>
+            f with { Fields = new Dictionary<string, string?>(f.Fields) { ["noise_class"] = "carve-named-system-file", ["noise_reason"] = "test" } }).ToList();
+        await Run(scratch.Path, output, module, null, noise: stamp, exporter: exporter);
+        Assert.DoesNotContain(exporter.Seen, f => f.Fields.GetValueOrDefault("relative_path")!.EndsWith("ghost.png"));
+    }
+
+    [Fact]
+    public async Task A_zero_length_path_that_is_not_a_device_is_guarded_not_treated_as_an_image()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var scratch = new TempDirectory();
+        var empty = Path.Combine(scratch.Path, "node"); await File.WriteAllBytesAsync(empty, Array.Empty<byte>());   // st_size 0 is what a device node reports
+        var ctx = new CollectionContext { TargetPath = empty, OutputDirectory = scratch.Path, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), HostOs = HostOs.Linux };
+        var (_, raw) = await CarvingModule.ResolveSurfaceAsync("crossplatform.carving", ctx, CancellationToken.None);
+        Assert.True(raw);
+    }
+
+    [Fact]
+    public void An_unknown_device_length_still_gets_a_validator_budget_floor()
+    {
+        Assert.Equal(CarvingModule.ValidatorBudgetFloorBytes, CarvingModule.ValidatorBudget(-1));
+        Assert.Equal(CarvingModule.ValidatorBudgetFloorBytes, CarvingModule.ValidatorBudget(0));
+    }
 }
