@@ -239,27 +239,30 @@ public sealed class KeywordHashAnalyzerTests
             """);
 
         var footprint = new FootprintLog();
-        var hits = await YaraRunner.ScanAsync(binary!, ruleFile, new[] { hitFile, cleanFile },
+        var result = await YaraRunner.ScanAsync(binary!, ruleFile, new[] { hitFile, cleanFile },
                                               "test.keywordhash", footprint, CancellationToken.None);
 
         // The matching file is found, the clean one produces no hit, and metadata containing the
         // exact characters that made the old text format unparseable survives intact.
-        var hit = Assert.Single(hits);
+        var hit = Assert.Single(result.Hits);
         Assert.Equal("ForenSightProbe", hit.RuleName);
         Assert.Equal(hitFile, hit.FilePath);
         Assert.Equal("probe, with comma", hit.Meta["family"]);
         Assert.Equal("bracket [inside] value", hit.Meta["note"]);
+        // Both candidates completed an invocation — the clean one just matched nothing.
+        Assert.Equal(new HashSet<string> { hitFile, cleanFile }, result.ScannedPaths);
     }
 
     [Fact]
     public async Task YaraRunner_skips_and_footprint_logs_when_the_binary_is_absent_rather_than_throwing()
     {
         var footprint = new FootprintLog();
-        var hits = await YaraRunner.ScanAsync(
+        var result = await YaraRunner.ScanAsync(
             "/does/not/exist/yara", "/does/not/exist/rules.yar",
             new[] { "/some/candidate" }, "test.keywordhash", footprint, CancellationToken.None);
 
-        Assert.Empty(hits);
+        Assert.Empty(result.Hits);
+        Assert.Empty(result.ScannedPaths);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("tier skipped"));
     }
 

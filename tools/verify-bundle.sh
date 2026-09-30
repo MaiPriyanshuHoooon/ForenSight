@@ -152,6 +152,9 @@ for blob in re.findall(r'<script id="forensight-[^"]*" type="application/json">(
 REPORT_MARKERS = [
     ("extracted text for the test image", "ocr.fixture@forensight.invalid",
      "OCR produced no text — ocr/<os>-<arch>/tesseract is absent or does not run on this OS"),
+    # document.pdf is the ONLY fixture that reaches PdfPig; a single-file build with a dead PDF parser (0.9.5) passed without it.
+    ("extracted text for the test PDF (PdfPig)", "pdf.fixture@forensight.invalid",
+     "PdfPig produced no text — the PDF parser is broken in this build (check footprint.json for 'failed to parse as pdf')"),
     ("PII entity hits for the test document", "CREDIT_CARD",
      "the document's entity hits never reached the report"),
     ("keyword-list hits for the test document", "financial-crime-terms",

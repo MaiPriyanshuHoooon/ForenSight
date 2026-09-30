@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
 using ForenSight.Core;
 using ForenSight.Modules.Analyzers;
+using ForenSight.Modules.Common;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -214,6 +216,234 @@ public sealed class KeywordHashPipelineTests
 
         Assert.Contains(footprint.Snapshot(), e =>
             e.Detail.Contains("unresolved by the hash tiers") && e.Detail.Contains("YARA tier skipped"));
+    }
+
+    // ---- widened YARA candidacy (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment):
+    // extension allowlist OR extension/content mismatch OR a decoded executable content_type -----
+
+    /// <summary>Fresh sidecar with just enough known-bad set for HashMatcher.HasAnySets to be
+    /// true (the residue/candidacy branch is gated on it), and no yara/ or yara-rules/ folders —
+    /// isolates candidacy decisions from needing a real YARA binary.</summary>
+    private static TempDirectory SidecarWithUnrelatedKnownBadEntry()
+    {
+        var sidecar = new TempDirectory();
+        var knownBadDir = Path.Combine(sidecar.Path, "hashsets", "known-bad");
+        Directory.CreateDirectory(knownBadDir);
+        File.WriteAllText(Path.Combine(knownBadDir, "other.txt"), new string('a', 64) + "\n");
+        return sidecar;
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_treats_an_extension_content_mismatch_file_as_a_yara_candidate_even_though_its_extension_is_not_on_the_allowlist()
+    {
+        using var sidecar = SidecarWithUnrelatedKnownBadEntry();
+        var facts = new List<Fact>
+        {
+            new("crossplatform.filehash", "File Hash", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = "/evidence/invoice.jpg", // .jpg is NOT on YaraCandidateExtensions
+                    ["size_bytes"] = "1024",
+                    ["sha256"] = new string('c', 64),
+                    ["risk_indicator"] = InertFormatFilter.MismatchRiskIndicator,
+                }),
+        };
+
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = facts,
+            LabMode = true,
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path, // no yara/ or yara-rules/ -> binary absent
+        };
+
+        var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        // It reached candidacy purely via the mismatch signal (extension alone would have skipped
+        // it), and got its own outcome fact rather than silence — the exact gap this amendment closes.
+        var outcome = Assert.Single(findings, f => f.SubArtifact == "YARA Scan Result");
+        Assert.Equal("/evidence/invoice.jpg", outcome.Fields["path"]);
+        Assert.Contains("Not scanned", outcome.Fields["yara_outcome"]);
+        Assert.Equal(Severity.Medium, outcome.Severity);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("YARA: 1 candidate(s), 0 scanned"));
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_treats_an_extensionless_file_with_a_decoded_executable_content_type_as_a_yara_candidate()
+    {
+        using var sidecar = SidecarWithUnrelatedKnownBadEntry();
+        var facts = new List<Fact>
+        {
+            new("crossplatform.filehash", "File Hash", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = "/evidence/no_extension_binary", // no extension at all — the macOS/Linux norm
+                    ["size_bytes"] = "2048",
+                    ["sha256"] = new string('d', 64),
+                    ["content_type"] = "ELF executable", // stamped by FileHashProvider's header decode
+                }),
+        };
+
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = facts,
+            LabMode = true,
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+        await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        // Not a mismatch, so no per-file outcome fact — candidacy is proven through the tally line.
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("YARA: 1 candidate(s), 0 scanned"));
+    }
+
+    [Theory]
+    [InlineData("installer.msi")]
+    [InlineData("payload.appimage")]
+    [InlineData("dropper.chm")]
+    public async Task AnalyzeAsync_recognises_widened_extensions_as_yara_candidates(string fileName)
+    {
+        using var sidecar = SidecarWithUnrelatedKnownBadEntry();
+        var facts = new List<Fact>
+        {
+            new("crossplatform.filehash", "File Hash", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = $"/evidence/{fileName}",
+                    ["size_bytes"] = "512",
+                    ["sha256"] = new string('e', 64),
+                }),
+        };
+
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = facts,
+            LabMode = true,
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+        await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("YARA: 1 candidate(s), 0 scanned"));
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_always_discloses_a_zero_candidate_yara_footprint_line_in_lab_mode()
+    {
+        using var sidecar = SidecarWithUnrelatedKnownBadEntry();
+        var facts = new List<Fact>
+        {
+            new("crossplatform.filehash", "File Hash", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = "/evidence/notes.txt", // not a candidate by any of the three signals
+                    ["size_bytes"] = "10",
+                    ["sha256"] = new string('f', 64),
+                }),
+        };
+
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = facts,
+            LabMode = true,
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+        await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        // "0 candidates" is written with its reason, never silently absent — this is the exact bug
+        // (a zero-candidate run wrote nothing at all) the amendment exists to close.
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("YARA: 0 candidate(s)"));
+    }
+
+    // ---- real yara-x binary, real invocation, deterministic rules (never the production ruleset,
+    // so the outcome is provable rather than dependent on whatever curated rules happen to match) --
+
+    [Fact]
+    public async Task AnalyzeAsync_real_yara_binary_records_a_scanned_no_match_outcome_for_a_mismatch_file()
+    {
+        var realSidecar = Environment.GetEnvironmentVariable("FORENSIGHT_SIDECAR");
+        if (string.IsNullOrEmpty(realSidecar) || !Directory.Exists(realSidecar))
+            realSidecar = "/Volumes/exFAT/ForenSight/sidecar";
+        if (!Directory.Exists(realSidecar))
+            return; // no real yara-x sidecar on this host — cannot verify the real binary, skip cleanly
+
+        var probeBinary = KeywordHashAnalyzerModule.ResolveYaraBinary(new AnalysisContext
+        {
+            Facts = Array.Empty<Fact>(), Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+            SidecarBaseDirectory = realSidecar,
+        });
+        if (probeBinary is null)
+            return;
+
+        using var testSidecar = new TempDirectory();
+        var yaraDir = Path.Combine(testSidecar.Path, "yara");
+        var rulesDir = Path.Combine(testSidecar.Path, "yara-rules");
+        var knownBadDir = Path.Combine(testSidecar.Path, "hashsets", "known-bad");
+        Directory.CreateDirectory(yaraDir);
+        Directory.CreateDirectory(rulesDir);
+        Directory.CreateDirectory(knownBadDir);
+        File.WriteAllText(Path.Combine(knownBadDir, "other.txt"), new string('a', 64) + "\n");
+
+        // A SYMLINK to the real, read-only sidecar binary — proves the shipped binary actually
+        // runs, never copies or writes anything onto the stick it lives on.
+        File.CreateSymbolicLink(Path.Combine(yaraDir, Path.GetFileName(probeBinary)), probeBinary);
+        // A deterministic, local rule set — NOT the production curated rules.yar — so "no match"
+        // is a guaranteed outcome rather than a hope about what a 7MB rule pack does not catch.
+        File.WriteAllText(Path.Combine(rulesDir, "rules.yar"), """
+            rule ProbeMarkerNotPresentInTheFixtureBelow {
+              strings:
+                $a = "THIS_MARKER_STRING_IS_DELIBERATELY_ABSENT"
+              condition:
+                $a
+            }
+            """);
+
+        using var evidenceDir = new TempDirectory();
+        var mismatchFile = Path.Combine(evidenceDir.Path, "spoofed.jpg");
+        var machOHeader = new byte[] { 0xCF, 0xFA, 0xED, 0xFE }.Concat(new byte[60]).ToArray();
+        File.WriteAllBytes(mismatchFile, machOHeader);
+        var sha256 = Convert.ToHexString(SHA256.HashData(machOHeader)).ToLowerInvariant();
+
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = new List<Fact>
+            {
+                new("test.filehash", "File Hash", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["path"] = mismatchFile,
+                        ["size_bytes"] = machOHeader.Length.ToString(),
+                        ["sha256"] = sha256,
+                        ["risk_indicator"] = InertFormatFilter.MismatchRiskIndicator,
+                    }),
+            },
+            LabMode = true,
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = testSidecar.Path,
+        };
+
+        var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        var outcome = Assert.Single(findings, f => f.SubArtifact == "YARA Scan Result");
+        Assert.Equal(mismatchFile, outcome.Fields["path"]);
+        Assert.StartsWith("Scanned — no rule matched (1 rule", outcome.Fields["yara_outcome"]);
+        Assert.Equal(Severity.Medium, outcome.Severity);
+        Assert.NotNull(outcome.Fields["ruleset_sha256"]);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("YARA: 1 candidate(s), 1 scanned, 0 matched, 1 scanned with no rule matched"));
     }
 
     // ---- sidecar filename-convention parsing --------------------------------------------------

@@ -93,12 +93,17 @@ internal static class FileHashProvider
             if (hashes is null)
                 continue; // vanished/permission-denied between enumerate and read — skip this one candidate
 
+            // A decoded fact (CLAUDE.md §4B), not a score — lets the analyzer widen YARA
+            // candidacy to extensionless ELF/Mach-O binaries without re-opening the target file
+            // itself (analyzers never touch the target; this is the collector's own bounded read).
+            var contentType = InertFormatFilter.DetectContentType(path);
             var fields = new Dictionary<string, string?>
             {
                 ["path"] = path,
                 ["size_bytes"] = size.ToString(),
                 ["md5"] = hashes.Value.Md5,
                 ["sha256"] = hashes.Value.Sha256,
+                ["content_type"] = contentType,
             };
             if (verdict == FormatVerdict.ExtensionMismatch)
             {

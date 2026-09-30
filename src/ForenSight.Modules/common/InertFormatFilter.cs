@@ -1,3 +1,5 @@
+using System.Linq;
+
 namespace ForenSight.Modules.Common;
 
 /// <summary>What Stage 1+2 decided about one candidate file.</summary>
@@ -60,24 +62,31 @@ internal static class InertFormatFilter
     // Headers that mean "this is loadable code or a container", whatever the name claims. A hit
     // here on a Stage-1 extension IS the extension-spoofing finding (plan §6 — X-Ways calls it
     // file-type verification). Kept small on purpose: every entry must be a format that carries
-    // or launches code, so a match is always worth an investigator's attention.
-    private static readonly byte[][] ExecutableOrContainerMagic =
+    // or launches code, so a match is always worth an investigator's attention. Paired with a
+    // plain-language name so <see cref="DetectContentType"/> can stamp a decoded `content_type`
+    // fact (CLAUDE.md §4B) instead of a raw magic-byte dump.
+    private static readonly (byte[] Magic, string Name)[] ExecutableOrContainerSignatures =
     {
-        "MZ"u8.ToArray(),                                               // PE / DOS
-        new byte[] { 0x7F, 0x45, 0x4C, 0x46 },                          // ELF
-        new byte[] { 0xFE, 0xED, 0xFA, 0xCE }, new byte[] { 0xFE, 0xED, 0xFA, 0xCF }, // Mach-O
-        new byte[] { 0xCE, 0xFA, 0xED, 0xFE }, new byte[] { 0xCF, 0xFA, 0xED, 0xFE },
-        new byte[] { 0xCA, 0xFE, 0xBA, 0xBE },                          // Mach-O fat / Java class
-        new byte[] { 0x50, 0x4B, 0x03, 0x04 },                          // ZIP (incl. Office, JAR)
-        "%PDF"u8.ToArray(),
-        new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 },  // OLE CFB (legacy Office, MSI)
-        new byte[] { 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C },              // 7z
-        "Rar!"u8.ToArray(),
-        new byte[] { 0x1F, 0x8B },                                      // gzip
-        "BZh"u8.ToArray(),
-        new byte[] { 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00 },              // xz
-        new byte[] { 0x4C, 0x00, 0x00, 0x00, 0x01, 0x14, 0x02, 0x00 },  // LNK
+        ("MZ"u8.ToArray(), "PE/DOS executable"),
+        (new byte[] { 0x7F, 0x45, 0x4C, 0x46 }, "ELF executable"),
+        (new byte[] { 0xFE, 0xED, 0xFA, 0xCE }, "Mach-O executable"),
+        (new byte[] { 0xFE, 0xED, 0xFA, 0xCF }, "Mach-O executable"),
+        (new byte[] { 0xCE, 0xFA, 0xED, 0xFE }, "Mach-O executable"),
+        (new byte[] { 0xCF, 0xFA, 0xED, 0xFE }, "Mach-O executable"),
+        (new byte[] { 0xCA, 0xFE, 0xBA, 0xBE }, "Mach-O universal binary / Java class"),
+        (new byte[] { 0x50, 0x4B, 0x03, 0x04 }, "ZIP container"),
+        ("%PDF"u8.ToArray(), "PDF document"),
+        (new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }, "OLE/CFB container (legacy Office/MSI)"),
+        (new byte[] { 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C }, "7-Zip archive"),
+        ("Rar!"u8.ToArray(), "RAR archive"),
+        (new byte[] { 0x1F, 0x8B }, "gzip archive"),
+        ("BZh"u8.ToArray(), "bzip2 archive"),
+        (new byte[] { 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00 }, "xz archive"),
+        (new byte[] { 0x4C, 0x00, 0x00, 0x00, 0x01, 0x14, 0x02, 0x00 }, "Windows shortcut (LNK)"),
     };
+
+    private static readonly byte[][] ExecutableOrContainerMagic =
+        ExecutableOrContainerSignatures.Select(s => s.Magic).ToArray();
 
     /// <summary>Human-readable value for the fact's Risk Indicator column when the extension lied.</summary>
     public const string MismatchRiskIndicator = "Extension/Content Mismatch — header is an executable or container";
@@ -102,6 +111,29 @@ internal static class InertFormatFilter
             return LooksLikeText(header) ? FormatVerdict.Inert : FormatVerdict.Hash;
 
         return Matches(header, expected) ? FormatVerdict.Inert : FormatVerdict.Hash;
+    }
+
+    /// <summary>
+    /// Plain-language decode of the header when it matches a known executable/container format,
+    /// or null otherwise — a DECODED FACT (CLAUDE.md §4B), never a score. Independent of
+    /// <see cref="Classify"/>'s extension gate: an extensionless Mach-O/ELF (the norm on
+    /// macOS/Linux) never reaches Classify's header read at all, since Classify only opens a file
+    /// whose extension is a Stage-1 candidate. This does its own bounded 32-byte read so callers
+    /// can stamp every hashed file's real content type, not just the ones Stage-1/2 already
+    /// inspected. A second small read on a file already destined for a full-content hash is
+    /// negligible.
+    /// </summary>
+    public static string? DetectContentType(string path)
+    {
+        if (FileSignatures.TryReadHeader(path) is not { } header)
+            return null;
+
+        foreach (var (magic, name) in ExecutableOrContainerSignatures)
+        {
+            if (header.Length >= magic.Length && header.AsSpan(0, magic.Length).SequenceEqual(magic))
+                return name;
+        }
+        return null;
     }
 
     private static bool Matches(byte[] header, byte[][] candidates)

@@ -302,6 +302,29 @@ public sealed class ContentExtractionModuleTests
         Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("input-size cap"));
     }
 
+    [Fact]
+    public async Task Corrupt_pdf_parse_failure_names_the_real_parser_error_not_a_bare_wrapper_message()
+    {
+        // Regression guard for the released-0.9.5 diagnosability gap: TypeInitializationException.Message
+        // never names its cause, so a bare `ex.Message` footprint line was useless for every PdfPig
+        // failure. Truncating a real PDF mid-object reliably throws PdfDocumentFormatException with a
+        // specific "xref"/"trailer" message — proves the footprint/extraction_error carry that detail,
+        // not just the exception type name.
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "truncated.pdf");
+        var wholePdf = BuildMinimalPdfBytes("Hello Forensic World");
+        File.WriteAllBytes(path, wholePdf[..(wholePdf.Length / 2)]);
+
+        var context = NewContext(dir.Path, labMode: true, contentExtraction: true);
+        var facts = await ContentExtraction.ExtractAsync("test", path, context, dir.Path, depth: 0, containerPath: null, CancellationToken.None);
+
+        var fact = Assert.Single(facts);
+        Assert.Null(fact.Fields["text_content"]);
+        Assert.Contains("xref", fact.Fields["extraction_error"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(context.Footprint.Snapshot(),
+            e => e.Detail.Contains("failed to parse as pdf") && e.Detail.Contains("xref", StringComparison.OrdinalIgnoreCase));
+    }
+
     // ---- Tier-2 OCR: honest degrade when the sidecar binary is not provisioned -----------------
 
     [Fact]

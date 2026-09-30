@@ -97,7 +97,7 @@ hidden silently.
 | Option | Description |
 |---|---|
 | `--since <days>` | Classify facts older than N days as *stale* so the report hides them behind the noise toggle. **Never drops anything** — stale facts stay in the report one click away, and in `facts.json` in full. Off by default: an age cutoff running on every scan would quietly hide the historic tail possession cases rely on |
-| `--report-fact-cap <n>` | Facts per sub-artifact inlined into `report.html`. Default 5000; `0` = unlimited. The cap exists because a full-system scan produced a **177 MB report no browser could open**. Facts scored Medium or above — and every Critical finding — are **exempt and always carried**. `facts.json` is never capped |
+| `--report-fact-cap <n>` | Facts per sub-artifact inlined into `report.html`. Default 5000; `0` = unlimited. The cap exists because a full-system scan produced a **177 MB report no browser could open**. The cap is **ABSOLUTE, findings included**: facts scored Medium or above, and every Critical finding, get **FIRST CLAIM** on it (most severe, newest first within a tier), so they are trimmed last and least — but a table whose findings alone exceed the cap still trims, from its least severe/oldest end. `facts.json` is never capped |
 
 ### Content index
 

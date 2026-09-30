@@ -532,7 +532,10 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
           `Showing ${truncation.Carried.toLocaleString()} of ${truncation.Total.toLocaleString()} facts. `),
         `The remaining ${(truncation.Total - truncation.Carried).toLocaleString()} are in facts.json beside this file, ` +
           "complete and unmodified — this exhibit carries a fixed number of facts per sub-artifact so it stays openable. " +
-          "Facts scored Medium or above, and every Critical finding, are exempt from the limit and are all present here regardless of it.",
+          "The cap is ABSOLUTE: no table exceeds it, findings included. Facts scored Medium or above, and every " +
+          "Critical finding, get FIRST CLAIM on this table's budget — most severe first, newest first within a tier " +
+          "— so unflagged facts are only shown once every finding already is, and a table whose findings alone " +
+          "exceed the cap is trimmed from its least severe, oldest end.",
       ])
     );
   }

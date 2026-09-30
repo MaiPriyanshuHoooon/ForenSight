@@ -142,8 +142,9 @@ function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf
                 moduleName: mod.DisplayName,
                 subArtifact: sub,
                 facts: list,
-                // Gateway #19: present only when the report's volume budget trimmed THIS table.
-                truncation: truncations.find((t) => t.ModuleId === mod.Id && t.SubArtifact === sub) ?? null,
+                // Gateway #19: present only when the report's volume budget trimmed THIS table --
+                // view-aware, see resolveTruncation, so a split view never inherits another view's banner.
+                truncation: resolveTruncation(mod.Id, sub, truncations),
               });
         },
         whenMine
@@ -221,13 +222,18 @@ function splitDocumentViews(facts, factsByModule) {
   if (!contentSubs) return;
 
   const contentFacts = [...contentSubs.values()].flat();
-  const contentPaths = new Set(contentFacts.map((f) => f.Fields?.path).filter(Boolean));
 
+  // A document hit is identified by PROVENANCE (Fields.sourceModuleId, which every analyzer finding
+  // carries), never by whether its path happens to survive the content module's OWN report-budget
+  // cap. Path membership under-counted: the content module's carried facts are themselves capped
+  // (e.g. 5,000 of 6,203), so a genuine document hit whose file didn't make that cut used to be left
+  // behind in the analyzer's own view instead of "Document Extraction" -- the measured cause of a
+  // "PII Hit" view showing far fewer rows than its (stale, pre-split) truncation banner claimed.
   const hits = facts.filter((f) => {
     const fields = f.Fields ?? {};
-    return fields.matchKind && fields.path && contentPaths.has(fields.path);
+    return fields.matchKind && fields.sourceModuleId === CONTENT_MODULE_ID;
   });
-  const pathsWithHits = new Set(hits.map((f) => f.Fields.path));
+  const pathsWithHits = new Set(hits.map((f) => f.Fields.path).filter(Boolean));
 
   // The analyzer keeps only what it found outside the extracted documents.
   const promoted = new Set(hits);
@@ -260,6 +266,38 @@ function splitPairIds(stats) {
   const ids = new Set([CONTENT_MODULE_ID]);
   for (const s of stats) if (s.HasMatchKind) ids.add(s.ModuleId);
   return [...ids];
+}
+
+/** Gateway #19: a view-aware truncation lookup, replacing a naive (ModuleId, SubArtifact) `find()`.
+ * A plain find() is wrong once splitDocumentViews has run, three ways:
+ *
+ *  - ReportBudget caps a mixed analyzer sub-artifact (e.g. "PII Hit") as TWO partitions -- document
+ *    hits and everything else -- each its own truncation record, tagged `View: "document"` or
+ *    `View: null`. The analyzer's own (unchanged name/ModuleId) view must read only the `View: null`
+ *    partition, or it would attribute the document partition's numbers to itself.
+ *  - "Document Extraction" is assembled from potentially SEVERAL analyzers' document partitions
+ *    (PII Hit, Keyword Hit, Regex Hit, ...), so its banner SUMS every `View: "document"` truncation
+ *    rather than reading a single record.
+ *  - "Files With No Findings" reads the content module's `View: "no-findings"` record: ReportBudget
+ *    budgets that partition on its own (files with a surviving document hit are shown as their hit
+ *    rows, not as body rows), so its Carried/Total describe exactly the rows this view shows.
+ */
+function resolveTruncation(moduleId, sub, truncations) {
+  if (moduleId === CONTENT_MODULE_ID && sub === "Document Extraction") {
+    const docs = truncations.filter((t) => t.View === "document");
+    if (docs.length === 0) return null;
+    return {
+      ModuleId: CONTENT_MODULE_ID,
+      SubArtifact: sub,
+      Carried: docs.reduce((n, t) => n + t.Carried, 0),
+      Total: docs.reduce((n, t) => n + t.Total, 0),
+      PerSource: null,
+    };
+  }
+  if (moduleId === CONTENT_MODULE_ID && sub === "Files With No Findings") {
+    return truncations.find((t) => t.ModuleId === CONTENT_MODULE_ID && t.View === "no-findings") ?? null;
+  }
+  return truncations.find((t) => t.ModuleId === moduleId && t.SubArtifact === sub && !t.View) ?? null;
 }
 
 async function renderReport(root, shell) {

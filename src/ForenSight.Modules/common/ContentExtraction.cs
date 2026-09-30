@@ -219,9 +219,12 @@ internal static class ContentExtraction
         // precedent, applied per-file here instead of per-run).
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // TypeInitializationException.Message never names the real cause (e.g. a static cctor
+            // failure) — walk InnerException so the footprint shows what actually broke, not just the wrapper.
+            var description = DescribeException(ex);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{path}' failed to parse as {format} — {ex.GetType().Name}: {ex.Message}. Skipped; other files are unaffected.");
-            facts = Single(Degraded(moduleId, path, format, containerPath, depth, $"{ex.GetType().Name}: {ex.Message}"));
+                $"Content Extraction: '{path}' failed to parse as {format} — {description}. Skipped; other files are unaffected.");
+            facts = Single(Degraded(moduleId, path, format, containerPath, depth, description));
         }
 
         // Gateway #10 staleness ROOT-FIX (docs/gateways/content-search-index.md §6 Q8): stamp the
@@ -263,6 +266,17 @@ internal static class ContentExtraction
             }
         }
         return rebuilt ?? facts;
+    }
+
+    /// <summary>Formats an exception plus its InnerException chain, bounded to 4 levels (hostile-input
+    /// safe — a pathological chain can't grow the footprint line unbounded). Every parser above shares
+    /// this one catch site, so this fixes diagnosability for all of them at once, not just PDF.</summary>
+    private static string DescribeException(Exception ex)
+    {
+        var parts = new List<string>();
+        for (var cur = ex; cur is not null && parts.Count < 4; cur = cur.InnerException)
+            parts.Add($"{cur.GetType().Name}: {cur.Message}");
+        return string.Join(" <- caused by: ", parts);
     }
 
     // ---- PDF: PdfPig born-digital text, router into Tier-2 rasterize+OCR when empty -----------

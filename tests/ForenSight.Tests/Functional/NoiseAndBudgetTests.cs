@@ -256,4 +256,109 @@ public sealed class NoiseAndBudgetTests
         Assert.Contains("facts.json", text);
         Assert.Contains("195000", text.Replace(",", ""));
     }
+
+    // ---- document/non-document partitioning (the real-report "PII Hit" banner bug) ----
+
+    private static Fact AnalyzerHit(string sub, string path, bool documentHit, Severity severity = Severity.Medium) =>
+        new("crossplatform.piianalyzer", sub, FactClassification.ThreatAnomaly,
+            new Dictionary<string, string?>
+            {
+                ["path"] = path,
+                ["matchKind"] = "pii:Email",
+                ["sourceModuleId"] = documentHit ? ReportBudget.ContentExtractionModuleId : "windows.artifacts",
+            }, severity);
+
+    [Fact]
+    public void Document_and_non_document_hits_in_one_sub_artifact_are_capped_and_reported_separately()
+    {
+        // The measured shape: 13,219 document hits (found inside an extracted file), 129 found
+        // elsewhere — same numbers docs/report-data-contract's bug report cites, cap 5,000.
+        var facts = new List<Fact>();
+        for (var i = 0; i < 13219; i++) facts.Add(AnalyzerHit("PII Hit", $"doc-{i}", documentHit: true));
+        for (var i = 0; i < 129; i++) facts.Add(AnalyzerHit("PII Hit", $"rest-{i}", documentHit: false));
+
+        var (carried, truncations) = ReportBudget.Apply(facts, perSubArtifactCap: 5000);
+
+        // Non-document partition is under the cap: carried whole, no truncation for it.
+        Assert.Equal(129, carried.Count(f => f.Fields["sourceModuleId"] != ReportBudget.ContentExtractionModuleId));
+        // Document partition is over the cap: trimmed to exactly 5,000, on its own truncation record.
+        Assert.Equal(5000, carried.Count(f => f.Fields["sourceModuleId"] == ReportBudget.ContentExtractionModuleId));
+
+        var docTruncation = Assert.Single(truncations);
+        Assert.Equal("document", docTruncation.View);
+        Assert.Equal("PII Hit", docTruncation.SubArtifact);
+        Assert.Equal(5000, docTruncation.Carried);
+        Assert.Equal(13219, docTruncation.Total);
+
+        // The rest partition never appears in truncations at all -- it was never trimmed, so a
+        // consumer keying a banner off (ModuleId, SubArtifact, View: null) finds nothing and shows
+        // no banner, which is correct: nothing was dropped from that view.
+        Assert.DoesNotContain(truncations, t => t.View is null);
+    }
+
+    [Fact]
+    public void Both_partitions_can_be_trimmed_independently_with_their_own_cap()
+    {
+        var facts = new List<Fact>();
+        for (var i = 0; i < 8000; i++) facts.Add(AnalyzerHit("PII Hit", $"doc-{i}", documentHit: true));
+        for (var i = 0; i < 6000; i++) facts.Add(AnalyzerHit("PII Hit", $"rest-{i}", documentHit: false));
+
+        var (carried, truncations) = ReportBudget.Apply(facts, perSubArtifactCap: 5000);
+
+        Assert.Equal(10000, carried.Count); // 5,000 + 5,000, each partition capped on its own
+        Assert.Equal(2, truncations.Count);
+        var doc = Assert.Single(truncations, t => t.View == "document");
+        var rest = Assert.Single(truncations, t => t.View is null);
+        Assert.Equal((5000, 8000), (doc.Carried, doc.Total));
+        Assert.Equal((5000, 6000), (rest.Carried, rest.Total));
+    }
+
+    [Fact]
+    public void A_sub_artifact_with_no_document_hits_is_unaffected_by_partitioning()
+    {
+        var facts = Enumerable.Range(0, 7000).Select(i => AnalyzerHit("PII Hit", $"p-{i}", documentHit: false)).ToList();
+        var (carried, truncations) = ReportBudget.Apply(facts, perSubArtifactCap: 5000);
+
+        Assert.Equal(5000, carried.Count);
+        var only = Assert.Single(truncations);
+        Assert.Null(only.View);
+        Assert.Equal(7000, only.Total);
+    }
+
+    private static Fact ContentBody(string path) =>
+        new(ReportBudget.ContentExtractionModuleId, "Document Content", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["path"] = path });
+
+    [Fact]
+    public void Content_facts_are_budgeted_as_no_findings_and_files_with_surviving_hits_are_not_carried()
+    {
+        // 30 files, hits on the first 10 (all carried); cap 15 -> 20 no-findings files trimmed to 15.
+        var facts = new List<Fact>();
+        for (var i = 0; i < 30; i++) facts.Add(ContentBody($"f-{i}"));
+        for (var i = 0; i < 10; i++) facts.Add(AnalyzerHit("PII Hit", $"f-{i}", documentHit: true));
+
+        var (carried, truncations) = ReportBudget.Apply(facts, perSubArtifactCap: 15);
+
+        var content = carried.Where(f => f.ModuleId == ReportBudget.ContentExtractionModuleId).ToList();
+        var noFindings = Assert.Single(truncations, t => t.View == "no-findings");
+        Assert.Equal((15, 20), (noFindings.Carried, noFindings.Total));
+        Assert.Equal(noFindings.Carried, content.Count); // shown == banner Carried
+        Assert.DoesNotContain(content, f => int.Parse(f.Fields["path"]!.Split('-')[1]) < 10);
+        var withHits = Assert.Single(truncations, t => t.View == "with-hits");
+        Assert.Equal((0, 10), (withHits.Carried, withHits.Total));
+    }
+
+    [Fact]
+    public void A_file_whose_hits_were_all_trimmed_counts_as_no_findings_like_the_front_end_sees_it()
+    {
+        var facts = new List<Fact> { ContentBody("a"), ContentBody("b"), ContentBody("c"), ContentBody("d") };
+        facts.Add(AnalyzerHit("PII Hit", "a", documentHit: true, Severity.High));
+        facts.Add(AnalyzerHit("PII Hit", "b", documentHit: true, Severity.Medium));
+
+        var (carried, _) = ReportBudget.Apply(facts, perSubArtifactCap: 3);
+
+        // Cap 3 keeps a's hit and... content group is 4 > 3, so only files without a CARRIED hit remain.
+        var paths = carried.Where(f => f.ModuleId == ReportBudget.ContentExtractionModuleId).Select(f => f.Fields["path"]).ToList();
+        Assert.Equal(new[] { "c", "d" }, paths);
+    }
 }

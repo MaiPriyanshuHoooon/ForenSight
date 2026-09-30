@@ -11,12 +11,13 @@ function splitDocumentViews(facts, factsByModule) {
   const contentSubs = factsByModule.get(CONTENT);
   if (!contentSubs) return;
   const contentFacts = [...contentSubs.values()].flat();
-  const contentPaths = new Set(contentFacts.map((f) => f.Fields?.path).filter(Boolean));
+  // Keyed on PROVENANCE (sourceModuleId), never on path membership in the content module's own
+  // (separately capped) carried facts -- see main.js's splitDocumentViews for the bug that caused.
   const hits = facts.filter((f) => {
     const fields = f.Fields ?? {};
-    return fields.matchKind && fields.path && contentPaths.has(fields.path);
+    return fields.matchKind && fields.sourceModuleId === CONTENT;
   });
-  const pathsWithHits = new Set(hits.map((f) => f.Fields.path));
+  const pathsWithHits = new Set(hits.map((f) => f.Fields.path).filter(Boolean));
   const promoted = new Set(hits);
   for (const [moduleId, subs] of factsByModule) {
     if (moduleId === CONTENT) continue;
@@ -36,13 +37,18 @@ function splitDocumentViews(facts, factsByModule) {
 }
 
 const body = (path, extra = {}) => ({ ModuleId: CONTENT, Fields: { path, ...extra } });
-const hit = (path, kind = "pii:Email") => ({ ModuleId: "analyzers.keywordhash", Fields: { path, matchKind: kind } });
+// A hit's provenance is what decides which view it lands in, not its path: `docHit` names the
+// content module as its source (found INSIDE an extracted document), `hit` names some other
+// collector (found elsewhere on the system) -- exactly the `sourceModuleId` field every real
+// analyzer finding carries.
+const docHit = (path, kind = "pii:Email") => ({ ModuleId: "analyzers.keywordhash", Fields: { path, matchKind: kind, sourceModuleId: CONTENT } });
+const hit = (path, kind = "pii:Email") => ({ ModuleId: "analyzers.keywordhash", Fields: { path, matchKind: kind, sourceModuleId: "windows.artifacts" } });
 
 function fixture() {
   const ledger = body("/home/s/kyc/payout-ledger.xlsx");
   const encrypted = body("/home/s/secrets.7z", { extraction_error: "encrypted archive" });
   const quiet = body("/home/s/notes.txt");
-  const ledgerHit = hit("/home/s/kyc/payout-ledger.xlsx");
+  const ledgerHit = docHit("/home/s/kyc/payout-ledger.xlsx");
   const elsewhereHit = hit("/etc/shadow");
   const facts = [ledger, encrypted, quiet, ledgerHit, elsewhereHit];
   const byModule = new Map([
@@ -73,7 +79,7 @@ test("a hit shown under Document Extraction is not repeated by the analyzer", ()
 
 test("an analyzer view whose every hit was promoted disappears rather than rendering empty", () => {
   const doc = body("/home/s/a.docx");
-  const only = hit("/home/s/a.docx");
+  const only = docHit("/home/s/a.docx");
   const byModule = new Map([
     [CONTENT, new Map([["Document Content", [doc]]])],
     ["analyzers.keywordhash", new Map([["PII Hit", [only]]])],
@@ -83,6 +89,24 @@ test("an analyzer view whose every hit was promoted disappears rather than rende
 
   assert.equal(byModule.has("analyzers.keywordhash"), false);
   assert.deepEqual([...byModule.get(CONTENT).keys()], ["Document Extraction"]);
+});
+
+test("a document hit is recognised by provenance even when its file dropped out of the content module's own carried set", () => {
+  // Simulates the measured bug: the content module's OWN sub-artifact is capped separately (e.g.
+  // 5,000 of 6,203), so a real document hit can reference a path that isn't among the surviving
+  // content facts. Path-membership used to misfile this hit into the analyzer's own view; provenance
+  // (sourceModuleId) still gets it right.
+  const surviving = body("/home/s/kept.docx");
+  const droppedPathHit = docHit("/home/s/truncated-out.docx");
+  const byModule = new Map([
+    [CONTENT, new Map([["Document Content", [surviving]]])],
+    ["analyzers.keywordhash", new Map([["PII Hit", [droppedPathHit]]])],
+  ]);
+
+  splitDocumentViews([surviving, droppedPathHit], byModule);
+
+  assert.deepEqual(byModule.get(CONTENT).get("Document Extraction"), [droppedPathHit]);
+  assert.equal(byModule.has("analyzers.keywordhash"), false);
 });
 
 test("every extracted file lands in exactly one view -- the coverage record stays complete", () => {

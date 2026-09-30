@@ -173,8 +173,10 @@ var reportCapOption = new Option<int?>("--report-fact-cap")
 {
     Description = "Facts per sub-artifact inlined into report.html (default 5000, 0 = unlimited). " +
                   "The cap exists because a full-system scan produced a 177 MB report no browser could " +
-                  "open. Facts scored Medium or above — and every Critical FDE/IoC finding — are " +
-                  "EXEMPT and always carried. facts.json is never capped.",
+                  "open. The cap is ABSOLUTE, findings included: facts scored Medium or above, and every " +
+                  "Critical FDE/IoC finding, get FIRST CLAIM on it (most severe, newest first) so they are " +
+                  "trimmed last and least, but a table whose findings alone exceed the cap still trims. " +
+                  "facts.json is never capped.",
 };
 var screenshotOption = new Option<bool>("--screenshot")
 {

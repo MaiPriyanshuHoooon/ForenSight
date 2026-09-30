@@ -9,7 +9,16 @@ namespace ForenSight.Core;
 /// classifier removed from the whole run are not collected facts by the time anything counts them,
 /// so they appear in no total here. That keeps this number equal to the one the scan screen reported
 /// and to facts.json's own line count, and it is what makes "the rest are in facts.json" true.
-public sealed record FactTruncation(string ModuleId, string SubArtifact, int Carried, int Total, string? PerSource = null);
+/// <paramref name="View"/> is null for an ordinary sub-artifact. An analyzer sub-artifact that mixes
+/// document hits (found inside an extracted file, `sourceModuleId` ==
+/// <see cref="ReportBudget.ContentExtractionModuleId"/>) with hits found elsewhere is capped as TWO
+/// separate partitions — one tagged <c>"document"</c>, one left null — because the front-end's
+/// "Document Extraction" reshape (main.js's splitDocumentViews) moves the first partition into its
+/// own view. Each partition needs its own carried/total so that view's banner describes the rows it
+/// actually shows, not the pre-split sub-artifact (measured bug: a 13,348-fact "PII Hit" sub-artifact
+/// capped as one group at 5,000, then split 4,599/401 by the front-end, left the 401-row "PII Hit"
+/// view showing a "5,000 of 13,348" banner that described neither view).</summary>
+public sealed record FactTruncation(string ModuleId, string SubArtifact, int Carried, int Total, string? PerSource = null, string? View = null);
 
 /// <summary>
 /// Gateway #19 §4 Option C, layer 3 — the HTML exhibit's volume budget.
@@ -54,6 +63,21 @@ public static class ReportBudget
     /// Core must not depend on Modules.</summary>
     private const string NoiseClassField = "noise_class";
 
+    /// <summary>Id of `crossplatform.contentextraction`, mirrored here — same reason as
+    /// <see cref="NoiseClassField"/> — and mirrored again in main.js's own <c>CONTENT_MODULE_ID</c>,
+    /// which the front-end's document-hit reshape keys on. Public so tests and the reshape's C#-side
+    /// callers don't need to retype the literal.</summary>
+    public const string ContentExtractionModuleId = "crossplatform.contentextraction";
+
+    /// <summary>A finding an analyzer attributes to a file the content-extraction module opened —
+    /// `matchKind` (it's a hit) plus `sourceModuleId` naming the content module (it was found INSIDE
+    /// an extracted document body, not elsewhere on the system). Same test main.js's splitDocumentViews
+    /// applies to move the row into "Document Extraction"; this is what lets the budget give that
+    /// partition its own cap instead of describing it inside the analyzer's own sub-artifact total.</summary>
+    private static bool IsDocumentHit(Fact fact) =>
+        fact.Fields.ContainsKey("matchKind") &&
+        fact.Fields.TryGetValue("sourceModuleId", out var source) && source == ContentExtractionModuleId;
+
     /// <summary>
     /// Apply the budget. Returns the facts to inline into the report plus one
     /// <see cref="FactTruncation"/> per sub-artifact that lost anything. Input order is preserved
@@ -83,56 +107,127 @@ public static class ReportBudget
         var carried = new List<Fact>(Math.Min(facts.Count, order.Count * perSubArtifactCap));
         var truncations = new List<FactTruncation>();
 
-        foreach (var key in order)
+        // Per-group results, assembled in first-seen order at the end. Content-extraction groups are
+        // budgeted AFTER every other group because "which files have a finding" is defined by the
+        // document hits that actually SURVIVED the cap — exactly the set main.js sees when it splits
+        // the view — so the two sides classify every file identically by construction.
+        var results = new Dictionary<(string, string), (List<Fact> Carried, List<FactTruncation> Truncs)>();
+        var hitPaths = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var key in order.Where(k => k.Item1 != ContentExtractionModuleId))
         {
+            var (moduleId, subArtifact) = key;
             var group = groups[key];
+
+            // A sub-artifact whose findings are a MIX of document hits and everything else is capped
+            // as two independent partitions, each with the full cap — see FactTruncation.View. A group
+            // with no document hits (the ordinary case) degenerates to the single-partition path.
+            var docFacts = group.Where(IsDocumentHit).ToList();
+            var restFacts = docFacts.Count == 0 ? group : group.Where(f => !IsDocumentHit(f)).ToList();
+
+            var groupCarried = new List<Fact>();
+            var groupTruncs = new List<FactTruncation>();
+            if (docFacts.Count > 0)
+                ProcessGroup(docFacts, moduleId, subArtifact, "document", perSubArtifactCap, groupCarried, groupTruncs);
+            if (restFacts.Count > 0)
+                ProcessGroup(restFacts, moduleId, subArtifact, null, perSubArtifactCap, groupCarried, groupTruncs);
+
+            foreach (var f in groupCarried)
+                if (IsDocumentHit(f) && f.Fields.TryGetValue("path", out var hp) && !string.IsNullOrEmpty(hp))
+                    hitPaths.Add(hp);
+            results[key] = (groupCarried, groupTruncs);
+        }
+
+        foreach (var key in order.Where(k => k.Item1 == ContentExtractionModuleId))
+        {
+            var (moduleId, subArtifact) = key;
+            var group = groups[key];
+            var groupCarried = new List<Fact>();
+            var groupTruncs = new List<FactTruncation>();
+
             if (group.Count <= perSubArtifactCap)
             {
-                carried.AddRange(group);
-                continue;
+                groupCarried.AddRange(group);
             }
-
-            // Selection is by INDEX, so the bands stay a selection rule and never become a sort:
-            // the table still reads in collection order at the end.
-            var keep = new bool[group.Count];
-            var kept = 0;
-
-            // Band 1 — the floor: findings get first claim on the budget, but the cap is ABSOLUTE and
-            // they are no longer exempt from it (operator decision 2026-09-13; measured cause: 8,102 PII
-            // Hits, every one of them ThreatAnomaly, rendered a 8,102-row table under a 5,000 cap).
-            // Within the band the most severe go first — CriticalIoc/CriticalFde, then High, then
-            // Medium, then a Low/unscored ThreatAnomaly — and ties break on the newest row, so what a
-            // trimmed findings table drops is always the least severe and oldest of them.
-            foreach (var i in Enumerable.Range(0, group.Count)
-                         .Where(i => IsFloor(group[i]))
-                         .OrderByDescending(i => FloorRank(group[i]))
-                         .ThenByDescending(i => Recency(group[i]))
-                         .ThenBy(i => i)
-                         .Take(perSubArtifactCap))
+            else
             {
-                keep[i] = true;
-                kept++;
+                // Over the cap: the "Files With No Findings" view is the only place these facts are
+                // shown as rows (a file WITH a surviving hit is represented by its hit rows in
+                // "Document Extraction"), so the budget is spent on that partition alone and gets its
+                // own carried/total. The with-hits bodies are NOT carried — they stay in facts.json —
+                // and that omission is disclosed as a "with-hits" truncation (Carried 0) so the
+                // sub-artifact's complete count still adds up; no view renders that record.
+                var noFindings = group.Where(f => !(f.Fields.TryGetValue("path", out var p) && p is not null && hitPaths.Contains(p))).ToList();
+                var withHits = group.Count - noFindings.Count;
+                ProcessGroup(noFindings, moduleId, subArtifact, "no-findings", perSubArtifactCap, groupCarried, groupTruncs);
+                if (noFindings.Count <= perSubArtifactCap && groupTruncs.Count == 0)
+                    groupTruncs.Add(new FactTruncation(moduleId, subArtifact, noFindings.Count, noFindings.Count, null, "no-findings"));
+                if (withHits > 0)
+                    groupTruncs.Add(new FactTruncation(moduleId, subArtifact, 0, withHits, null, "with-hits"));
             }
+            results[key] = (groupCarried, groupTruncs);
+        }
 
-            // Band 2 then band 3, filling whatever budget remains. Band 3 is normally empty now —
-            // ScanRunner drops classifier-tagged noise from the whole run before this is reached —
-            // but the ordering stays, so noise is still the last thing to win a slot if it ever
-            // arrives here (a caller that skipped the drop, a test).
-            var sourceField = ResolveGroupingField(group);
-            kept = FillBand(group, keep, kept, perSubArtifactCap, noise: false, sourceField);
-            FillBand(group, keep, kept, perSubArtifactCap, noise: true, sourceField);
-
-            var ordered = new List<Fact>();
-            for (var i = 0; i < group.Count; i++)
-                if (keep[i])
-                    ordered.Add(group[i]);
-
-            carried.AddRange(ordered);
-            truncations.Add(new FactTruncation(key.Item1, key.Item2, ordered.Count, group.Count,
-                DescribePerSource(group, keep, sourceField)));
+        foreach (var key in order)
+        {
+            carried.AddRange(results[key].Carried);
+            truncations.AddRange(results[key].Truncs);
         }
 
         return (carried, truncations);
+    }
+
+    /// <summary>Caps ONE partition of a (module, sub-artifact) group — the whole group when it isn't
+    /// split, or one side of a document/non-document split. Appends what survives to
+    /// <paramref name="carried"/> and, only when this partition itself exceeded the cap, one
+    /// <see cref="FactTruncation"/> to <paramref name="truncations"/>.</summary>
+    private static void ProcessGroup(List<Fact> facts, string moduleId, string subArtifact, string? view,
+        int cap, List<Fact> carried, List<FactTruncation> truncations)
+    {
+        if (facts.Count <= cap)
+        {
+            carried.AddRange(facts);
+            return;
+        }
+
+        // Selection is by INDEX, so the bands stay a selection rule and never become a sort:
+        // the table still reads in collection order at the end.
+        var keep = new bool[facts.Count];
+        var kept = 0;
+
+        // Band 1 — the floor: findings get first claim on the budget, but the cap is ABSOLUTE and
+        // they are no longer exempt from it (operator decision 2026-09-13; measured cause: 8,102 PII
+        // Hits, every one of them ThreatAnomaly, rendered a 8,102-row table under a 5,000 cap).
+        // Within the band the most severe go first — CriticalIoc/CriticalFde, then High, then
+        // Medium, then a Low/unscored ThreatAnomaly — and ties break on the newest row, so what a
+        // trimmed findings table drops is always the least severe and oldest of them.
+        foreach (var i in Enumerable.Range(0, facts.Count)
+                     .Where(i => IsFloor(facts[i]))
+                     .OrderByDescending(i => FloorRank(facts[i]))
+                     .ThenByDescending(i => Recency(facts[i]))
+                     .ThenBy(i => i)
+                     .Take(cap))
+        {
+            keep[i] = true;
+            kept++;
+        }
+
+        // Band 2 then band 3, filling whatever budget remains. Band 3 is normally empty now —
+        // ScanRunner drops classifier-tagged noise from the whole run before this is reached —
+        // but the ordering stays, so noise is still the last thing to win a slot if it ever
+        // arrives here (a caller that skipped the drop, a test).
+        var sourceField = ResolveGroupingField(facts);
+        kept = FillBand(facts, keep, kept, cap, noise: false, sourceField);
+        FillBand(facts, keep, kept, cap, noise: true, sourceField);
+
+        var ordered = new List<Fact>();
+        for (var i = 0; i < facts.Count; i++)
+            if (keep[i])
+                ordered.Add(facts[i]);
+
+        carried.AddRange(ordered);
+        truncations.Add(new FactTruncation(moduleId, subArtifact, ordered.Count, facts.Count,
+            DescribePerSource(facts, keep, sourceField), view));
     }
 
     /// <summary>Marks non-floor facts of the given noise-ness until the cap is reached. Returns the
@@ -307,7 +402,8 @@ public static class ReportBudget
                    $"report.html. The cap is {cap} per sub-artifact; no table was trimmed.";
 
         var detail = string.Join("; ", truncations.Select(t =>
-            $"{t.SubArtifact} {t.Carried} of {t.Total}" + (t.PerSource is null ? "" : $" [{t.PerSource}]")));
+            $"{t.SubArtifact}{(t.View is null ? "" : $" ({t.View})")} {t.Carried} of {t.Total}" +
+            (t.PerSource is null ? "" : $" [{t.PerSource}]")));
         var dropped = truncations.Sum(t => t.Total - t.Carried);
         return $"Report volume budget (Gateway #19): {dropped} fact(s) across {truncations.Count} sub-artifact(s) " +
                $"are NOT inlined in report.html, which carries at most {cap} per sub-artifact ({detail}). " +

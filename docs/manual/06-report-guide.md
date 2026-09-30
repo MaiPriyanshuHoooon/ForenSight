@@ -135,11 +135,21 @@ Off by default: an age cutoff running on every scan would quietly hide the histo
 possession cases depend on.
 
 **3. Report budget (`--report-fact-cap`, default 5000/sub-artifact).** Caps what is *inlined into the
-HTML*, applied **after** `facts.json` is already on disk. Facts scored Medium or above — and every
-Critical finding — are **exempt and always carried**.
+HTML*, applied **after** `facts.json` is already on disk. The cap is **ABSOLUTE, findings included**:
+facts scored Medium or above, and every Critical finding, get **FIRST CLAIM** on it — most severe
+first, newest first within a tier — so unflagged facts are only shown once every finding already is.
+A table whose findings alone exceed the cap still trims, from its least severe/oldest end, and says
+so on its face.
 
 The cap exists because a full-system scan produced a **177 MB report no browser could open**. Every
-truncation is recorded and displayed.
+truncation is recorded and displayed. An analyzer sub-artifact that mixes hits found *inside an
+extracted document* with hits found elsewhere on the system is capped as two independent partitions
+— one for each — because the report splits those hits into separate views ("Document Extraction" vs.
+the analyzer's own view, e.g. "PII Hit"); each view's banner states only the carried/total for the
+rows that view actually shows. "Files With No Findings" is budgeted the same way: when the
+document-extraction module exceeds the cap, only files with no surviving document hit are carried
+(files with hits appear as their hit rows under "Document Extraction"; their bodies stay in
+`facts.json`), and that view's banner counts exactly those files.
 
 **`facts.json` is never capped, never noise-filtered, never staleness-filtered.** It is written
 before any of these layers apply. It is the record; the report is the exhibit.

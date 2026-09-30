@@ -175,6 +175,42 @@ property of the **data**, not a display rule: `main.js`'s document-hit reshape m
 between modules, so it needs to know which islands to decode together, and this lets it do so
 without hardcoding an analyzer module list.
 
+### `FactTruncation` (inside the shell's `Truncations`)
+
+```jsonc
+{ "ModuleId": "crossplatform.piianalyzer", "SubArtifact": "PII Hit", "Carried": 5000, "Total": 13219,
+  "PerSource": null, "View": "document" }
+```
+
+One entry per (module, sub-artifact) **partition** that the Gateway #19 report volume budget
+trimmed — absent for a partition nothing was dropped from. `Carried`/`Total` describe **that
+partition only**. `ReportGenerator.Summarize` builds `SubArtifactStat.CompleteCount` as the
+sub-artifact's carried `Count` plus the sum of `Total - Carried` over EVERY truncation sharing its
+(module, sub-artifact) — so a sub-artifact split into several partitions, some untrimmed (no record),
+still reports its true complete count.
+
+`View` is `null` for an ordinary sub-artifact. It is `"document"` when the partition is hits an
+analyzer attributed to a file the content-extraction module opened (`Fields.sourceModuleId ==
+"crossplatform.contentextraction"`) — `main.js`'s document-hit reshape moves exactly those rows
+into the "Document Extraction" view, so the budget caps them separately and tags the split so the
+front-end can attribute each truncation to the view it actually describes. **A consumer rendering a
+per-view "showing X of Y" banner must select the truncation(s) for the rows THAT VIEW shows** — the
+document partition(s) for "Document Extraction" (there can be one per analyzer that produced
+document hits; sum them), the `View: null` partition for an analyzer's own view (e.g. "PII Hit") —
+never the pre-split whole-sub-artifact count.
+
+The content-extraction module's own sub-artifact ("Document Content") is partitioned the same way
+when it exceeds the cap: `View: "no-findings"` covers files with no SURVIVING document hit (path not
+in any carried document-hit `Fields.path`) — exactly the rows the "Files With No Findings" view
+shows, so that view's banner reads this record. `View: "with-hits"` (`Carried: 0`) records the files
+that do have a surviving hit: they are shown as their hit rows under "Document Extraction", their
+bodies are not carried, and they remain in `facts.json`. No view renders the `"with-hits"` record; it
+exists so the complete count and the footprint disclosure add up. A content sub-artifact under the
+cap carries everything and emits neither record. This is what fixed a real bug: a 13,348-fact "PII Hit"
+sub-artifact capped as one group at 5,000, then reshaped by `main.js` into 4,599 document hits and
+401 analyzer hits, left the 401-row "PII Hit" view showing a "5,000 of 13,348" banner that described
+neither view.
+
 ### `ScanSetting` (inside `ScanMetadata.Settings`)
 
 ```jsonc

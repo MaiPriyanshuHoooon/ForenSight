@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
 
@@ -7,6 +8,16 @@ namespace ForenSight.Modules.Analyzers;
 
 /// <summary>One YARA rule hit on one candidate file.</summary>
 internal readonly record struct YaraHit(string RuleName, string FilePath, IReadOnlyDictionary<string, string> Meta);
+
+/// <summary>
+/// One <see cref="ScanAsync"/> run: every rule hit, plus which candidate paths actually got a
+/// completed scan invocation (matched or not) — a path missing from <see cref="ScannedPaths"/> was
+/// never scanned at all (compile failure, wrong-architecture binary, or an invocation that threw
+/// partway through the batch), which is a different fact than "scanned, no rule matched" and the
+/// per-file YARA outcome (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment) needs to
+/// tell them apart.
+/// </summary>
+internal readonly record struct YaraScanResult(IReadOnlyList<YaraHit> Hits, IReadOnlySet<string> ScannedPaths);
 
 /// <summary>
 /// YARA content-matching tier (docs/gateways/keyword-hash.md §4A, approval rider #1) — invokes the
@@ -31,7 +42,7 @@ internal readonly record struct YaraHit(string RuleName, string FilePath, IReadO
 internal static class YaraRunner
 {
 
-    public static async Task<IReadOnlyList<YaraHit>> ScanAsync(
+    public static async Task<YaraScanResult> ScanAsync(
         string yaraBinaryPath,
         string rulesPath,
         IReadOnlyList<string> candidatePaths,
@@ -40,7 +51,7 @@ internal static class YaraRunner
         CancellationToken ct)
     {
         if (candidatePaths.Count == 0)
-            return Array.Empty<YaraHit>();
+            return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
 
         if (!File.Exists(yaraBinaryPath) || !File.Exists(rulesPath))
         {
@@ -49,7 +60,7 @@ internal static class YaraRunner
                 "the USB sidecar. Curated rules + the per-OS yara binary are lab-side provisioning (out of this " +
                 "module's build scope) — an absent sidecar is a normal shape, " +
                 "not a failure; the hash and keyword/PII tiers still ran.");
-            return Array.Empty<YaraHit>();
+            return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
         }
 
         // ---- one compile, then one invocation PER FILE ------------------------------------
@@ -66,6 +77,7 @@ internal static class YaraRunner
         // scan-scoped scratch, deleted in the finally below (Planning.md §3 ephemeral state).
         var compiled = Path.Combine(Path.GetTempPath(), $"forensight-yara-{Guid.NewGuid():N}.yarc");
         var hits = new List<YaraHit>();
+        var scanned = new HashSet<string>();
 
         try
         {
@@ -81,7 +93,7 @@ internal static class YaraRunner
                 footprint.Record(FootprintKind.Other, moduleId,
                     $"YARA: tier skipped — '{Path.GetFileName(rulesPath)}' failed to compile (exit {compileExit}). " +
                     $"No file was scanned by this tier. First error: {FirstLine(compileErr)}");
-                return Array.Empty<YaraHit>();
+                return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
             }
 
             foreach (var candidate in candidatePaths)
@@ -91,12 +103,16 @@ internal static class YaraRunner
                     yaraBinaryPath,
                     new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, candidate },
                     moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromSeconds(30));
+                // The invocation completed (whatever its exit code) — this candidate WAS scanned,
+                // even if stdout carried no rule hit for it. Marked before parsing so a per-file
+                // outcome caller can tell "scanned, no match" apart from "never scanned".
+                scanned.Add(candidate);
                 // Exit code is not a reliable "found nothing" signal, so parse whatever stdout
                 // carried either way — same degrade-never-throw posture as the rest of the tier.
                 hits.AddRange(ParseOutput(stdout));
             }
 
-            return hits;
+            return new YaraScanResult(hits, scanned);
         }
         // M3: a bad/quarantined/non-executable sidecar binary throws Win32Exception straight out
         // of Process.Start() (macOS Gatekeeper quarantine, a missing +x bit, an ENOEXEC-shaped
@@ -115,13 +131,13 @@ internal static class YaraRunner
             if (wrongArch is not null)
             {
                 footprint.Record(FootprintKind.Other, moduleId, wrongArch);
-                return hits;
+                return new YaraScanResult(hits, scanned);
             }
 
             footprint.Record(FootprintKind.Other, moduleId,
                 $"YARA: invocation failed after {hits.Count} hit(s) — {ex.GetType().Name}: {ex.Message}. " +
                 "Remaining candidates in this batch were NOT scanned.");
-            return hits;
+            return new YaraScanResult(hits, scanned);
         }
         finally
         {
@@ -145,6 +161,25 @@ internal static class YaraRunner
             "clean/empty YARA result from this run must NOT be read as 'no malware found' — it means this tier " +
             $"never ran. Provision an architecture-matched '{Path.GetFileName(yaraBinaryPath)}' in the sidecar " +
             "for this host to enable it.";
+    }
+
+    // Bounded, anchored (no nested quantifiers -> no catastrophic-backtracking exposure) count of
+    // top-level rule declarations in a sidecar-local rules file — used for the per-file YARA
+    // outcome fact's "Scanned — no rule matched (N rules)" wording. This is an operator-supplied
+    // sidecar file, never the target, but it is still read through the same bounded-regex
+    // discipline as untrusted content per CLAUDE.md §3-4.
+    private static readonly Regex RuleDeclaration = new(@"^\s*rule\s+\S+", RegexOptions.Multiline | RegexOptions.Compiled);
+
+    internal static int CountRules(string rulesPath)
+    {
+        try
+        {
+            return RuleDeclaration.Matches(File.ReadAllText(rulesPath)).Count;
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
     }
 
     private static string FirstLine(string text)

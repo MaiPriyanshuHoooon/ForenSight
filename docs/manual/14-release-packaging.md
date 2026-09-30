@@ -284,6 +284,13 @@ Then open `report.html` and confirm the test image produced text and the test do
 entity hits. **An empty Document Text table is the exact symptom of a missing `ocr/tesseract`**, and
 it looks identical to "there was nothing to find".
 
+`tools/verify-bundle.sh` also reads `tools/verify-fixture/document.pdf` through the PdfPig path and fails if
+`pdf.fixture@forensight.invalid` is missing from the report. This is required because the 0.9.5 single-file
+macOS build failed EVERY PDF (`TypeInitializationException` in `ReflectionGraphicsStateOperationFactory`) while
+the suite and the old `.txt`-only fixture stayed green. Run it against the **published single-file binary**, never
+a `dotnet build` output; any `failed to parse as ...` line in `footprint.json` is a release blocker (it now lists
+the InnerException chain).
+
 ---
 
 ## 10. Do not ship

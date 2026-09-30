@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Analyzers;
 
@@ -33,12 +34,34 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
     // Extensions a YARA residue candidate must have — bounds the tier to the file classes the
     // curated rule set actually targets (executables/scripts/archives/documents), per §4A "a
-    // scannable class (bounded by extension/magic + a size cap)".
+    // scannable class (bounded by extension/magic + a size cap)". Widened
+    // 2026-09-29 (docs/PLAN-MALWARE-DETECTION-PIPELINE.md amendment) against Velociraptor/KAPE/
+    // THOR/Loki/YARA-Forge/Outrider target coverage across Windows/macOS/Linux/cross-platform —
+    // see that doc for the per-extension justification table. This allowlist is now ONE of three
+    // ways a file becomes a candidate (see below): extension OR an extension/content-mismatch
+    // risk_indicator OR a decoded executable/container `content_type` — never extension alone.
     private static readonly HashSet<string> YaraCandidateExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
+        // original set
         ".exe", ".dll", ".so", ".dylib", ".scr", ".bat", ".cmd", ".ps1", ".sh",
         ".py", ".js", ".vbs", ".jar", ".zip", ".7z", ".rar",
         ".doc", ".docx", ".xls", ".xlsx", ".pdf", ".rtf",
+        // Windows code/script
+        ".sys", ".ocx", ".cpl", ".drv", ".efi", ".com", ".pif", ".msi", ".msp", ".msix", ".appx",
+        ".hta", ".wsf", ".wsh", ".vbe", ".jse", ".psm1", ".psd1", ".xll", ".wll", ".lnk", ".chm",
+        ".reg", ".inf", ".scf", ".url",
+        // Office macro/OneNote/containers
+        ".docm", ".xlsm", ".pptm", ".dotm", ".xlam", ".ppam", ".xlsb", ".one",
+        ".iso", ".img", ".vhd", ".vhdx", ".cab", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst",
+        ".arj", ".ace", ".lzh",
+        // macOS
+        ".command", ".tool", ".pkg", ".mpkg", ".dmg", ".kext", ".bundle", ".plugin", ".scpt",
+        ".applescript", ".workflow", ".terminal", ".webloc", ".osax",
+        // Linux
+        ".elf", ".bin", ".run", ".appimage", ".deb", ".rpm", ".ko", ".desktop",
+        // Cross-platform scripts/web
+        ".php", ".pl", ".rb", ".lua", ".jsp", ".asp", ".aspx", ".html", ".htm", ".svg",
+        ".mjs", ".cjs", ".wasm", ".apk", ".dex", ".class", ".war", ".ear", ".jnlp",
     };
 
     private const long MaxYaraCandidateSizeBytes = 64 * 1024 * 1024;
@@ -175,6 +198,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
         var suppressedCount = 0;
         var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
+        // Extension/content-mismatch files that became YARA candidates — every one of these gets
+        // its own "YARA Scan Result" fact after the tier runs, so a spoofed file's row shows a
+        // verdict instead of silence (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment).
+        var mismatchCandidates = new Dictionary<string, string?>();
+        // Mismatch files that never became a candidate at all (size cap, no hash algorithm) —
+        // still disclosed, with the specific reason, rather than silently dropped.
+        var mismatchNeverCandidate = new Dictionary<string, (string? Sha256, string Reason)>();
         var piiExemptFieldsSkipped = 0;
         var declaredKindSkipped = 0;
         var guidFragmentsSkipped = 0;
@@ -271,14 +301,31 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 else if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrEmpty(path))
                 {
                     // Unresolved residue — a YARA candidate if it's a scannable class within cap.
+                    // THREE independent ways in, none of them alone: the curated extension
+                    // allowlist, OR the collector already flagged an extension/content mismatch
+                    // (the file the pipeline itself is most suspicious of), OR the collector
+                    // decoded an executable/container header regardless of extension (catches
+                    // extensionless ELF/Mach-O — the norm on macOS/Linux, per the 2026-09-29 amendment).
                     var ext = Path.GetExtension(path);
+                    var isMismatch = fact.Fields.GetValueOrDefault("risk_indicator") == InertFormatFilter.MismatchRiskIndicator;
+                    var hasExecutableContentType = !string.IsNullOrEmpty(fact.Fields.GetValueOrDefault("content_type"));
+                    var isCandidateClass = YaraCandidateExtensions.Contains(ext) || isMismatch || hasExecutableContentType;
                     var withinSizeCap = !fact.Fields.TryGetValue("size_bytes", out var sizeText)
                         || !long.TryParse(sizeText, out var size)
                         || size <= MaxYaraCandidateSizeBytes;
-                    if (verdict.Algo is not null && YaraCandidateExtensions.Contains(ext) && withinSizeCap)
+
+                    if (verdict.Algo is not null && isCandidateClass && withinSizeCap)
                     {
                         var hashField = verdict.Algo == HashAlgoKind.Sha256 ? fact.Fields["sha256"]! : fact.Fields["md5"]!;
                         yaraCandidates.Add((path, hashField, verdict.Algo.Value));
+                        if (isMismatch)
+                            mismatchCandidates[path] = fact.Fields.GetValueOrDefault("sha256");
+                    }
+                    else if (isMismatch)
+                    {
+                        mismatchNeverCandidate[path] = (fact.Fields.GetValueOrDefault("sha256"), !withinSizeCap
+                            ? $"file exceeds the {MaxYaraCandidateSizeBytes / (1024 * 1024)}MB YARA candidate size cap"
+                            : "no MD5/SHA256 was available on this fact to identify the file to YARA");
                     }
                 }
             }
@@ -435,36 +482,115 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 "candidates, but the YARA tier is LAB MODE ONLY (full-content rule matching is too slow for " +
                 "on-scene triage) — skipped for this run. Re-run with --lab to scan them.");
         }
-        else if (yaraCandidates.Count > 0)
+        else if (context.LabMode)
         {
-            var yaraBinary = ResolveYaraBinary(context);
-            var rulesFile = ResolveYaraRules(context);
-            if (yaraBinary is not null && rulesFile is not null)
+            // Always disclosed in Lab mode, "0 candidates" included (2026-09-29 amendment) — a
+            // silent skip here is exactly the shape of the bug that motivated it: "YARA found
+            // nothing" and "YARA never ran" must never look the same in the footprint.
+            if (yaraCandidates.Count == 0)
             {
-                DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
-                // Every candidate is scanned — the old 200-per-run cap silently dropped #201+.
-                // ScanAsync compiles once and then invokes yara-x per file, because its CLI takes
-                // exactly one target path, so batching argv here would be wrong (see YaraRunner).
-                var hits = await YaraRunner.ScanAsync(
-                    yaraBinary, rulesFile, yaraCandidates.Select(c => c.Path).Distinct().ToList(),
-                    Id, context.Footprint, cancellationToken);
-                foreach (var hit in hits)
-                {
-                    var finding = BuildYaraFinding(hit);
-                    findings.Add(finding);
-                    context.Progress.ReportHits(1);
-                }
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    "YARA: 0 candidate(s) — no fact unresolved by the hash tiers matched the curated extension " +
+                    "allowlist, carried an extension/content-mismatch risk indicator, or decoded to an " +
+                    "executable/container header. The hash and keyword/PII tiers still ran in full.");
             }
             else
             {
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and would " +
-                    "have been YARA candidates, but no yara binary/rules were found under the sidecar 'yara/' / " +
-                    "'yara-rules/' folders — YARA tier skipped for this run.");
+                var yaraBinary = ResolveYaraBinary(context);
+                var rulesFile = ResolveYaraRules(context);
+                var distinctCandidatePaths = yaraCandidates.Select(c => c.Path).Distinct().ToList();
+
+                if (yaraBinary is not null && rulesFile is not null)
+                {
+                    DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
+                    var ruleCount = YaraRunner.CountRules(rulesFile);
+                    var rulesetSha256 = Sha256OfFile(rulesFile);
+
+                    // Every candidate is scanned — the old 200-per-run cap silently dropped #201+.
+                    // ScanAsync compiles once and then invokes yara-x per file, because its CLI takes
+                    // exactly one target path, so batching argv here would be wrong (see YaraRunner).
+                    var scanResult = await YaraRunner.ScanAsync(
+                        yaraBinary, rulesFile, distinctCandidatePaths, Id, context.Footprint, cancellationToken);
+                    var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
+                    var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));
+                    foreach (var hit in scanResult.Hits)
+                    {
+                        findings.Add(BuildYaraFinding(hit));
+                        context.Progress.ReportHits(1);
+                    }
+
+                    var scannedCount = scanResult.ScannedPaths.Count;
+                    var matchedCount = matchedPaths.Count;
+                    var noMatchCount = scannedCount - matchedCount;
+                    var errorCount = distinctCandidatePaths.Count - scannedCount;
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        $"YARA: {distinctCandidatePaths.Count} candidate(s), {scannedCount} scanned, " +
+                        $"{matchedCount} matched, {noMatchCount} scanned with no rule matched, {errorCount} " +
+                        "not scanned (invocation did not complete for that file) — against " +
+                        $"{ruleCount} loaded rule(s).");
+
+                    // Per-file YARA verdict for every extension/content-mismatch file that became a
+                    // candidate — so THAT row shows a verdict rather than silence (the motivating
+                    // case: a Mach-O named invoice.jpg is the file YARA should look at most).
+                    foreach (var (path, sha256) in mismatchCandidates)
+                    {
+                        if (matchedPaths.Contains(path))
+                        {
+                            var rules = string.Join(", ", hitsByPath[path].Select(h => h.RuleName).Distinct());
+                            findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Matched: {rules}", Severity.High, rulesetSha256));
+                        }
+                        else if (scanResult.ScannedPaths.Contains(path))
+                        {
+                            findings.Add(BuildYaraOutcomeFinding(path, sha256,
+                                $"Scanned — no rule matched ({ruleCount} rule(s))", Severity.Medium, rulesetSha256));
+                        }
+                        else
+                        {
+                            findings.Add(BuildYaraOutcomeFinding(path, sha256,
+                                "Not scanned: YARA invocation did not complete for this file (see the YARA footprint entries above)",
+                                Severity.Medium, rulesetSha256));
+                        }
+                    }
+                }
+                else
+                {
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and would " +
+                        "have been YARA candidates, but no yara binary/rules were found under the sidecar 'yara/' / " +
+                        "'yara-rules/' folders — YARA tier skipped for this run.");
+                    // The unconditional counts line (§8.3 of the plan doc) — written even in this
+                    // "binary absent" shape, so "0 scanned" always has a stated reason beside it.
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        $"YARA: {distinctCandidatePaths.Count} candidate(s), 0 scanned, 0 matched, " +
+                        $"0 scanned with no rule matched, {distinctCandidatePaths.Count} not scanned " +
+                        "(no yara binary/rules on the sidecar).");
+
+                    foreach (var (path, sha256) in mismatchCandidates)
+                        findings.Add(BuildYaraOutcomeFinding(path, sha256,
+                            "Not scanned: no YARA binary/rules provisioned on the sidecar", Severity.Medium, rulesetSha256: null));
+                }
             }
+
+            // Mismatch files that never became a candidate at all (size cap, no hash) — disclosed
+            // with the specific reason rather than silently absent from every YARA-related view.
+            foreach (var (path, (sha256, reason)) in mismatchNeverCandidate)
+                findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Not scanned: {reason}", Severity.Medium, rulesetSha256: null));
         }
 
         return findings;
+    }
+
+    private static string? Sha256OfFile(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Finds the sidecar yara-x CLI. "yr" is what VirusTotal's own release archives
@@ -671,6 +797,27 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
         return new Fact(Id, "YARA Hit", FactClassification.ThreatAnomaly, fields, Severity.High);
     }
+
+    /// <summary>
+    /// One extension/content-mismatch file's YARA verdict — Matched/Scanned-no-match/Not-scanned —
+    /// so its row carries a stated outcome instead of the mismatch sitting unexplained
+    /// (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment). Severity: a spoofed
+    /// executable is already an anomaly by construction (the name lies about the content), so even
+    /// an unconfirmed/no-match verdict stays Medium rather than dropping to nothing; a confirmed
+    /// YARA rule match promotes to High, matching the plain "YARA Hit" finding's own severity — not
+    /// a new promotion rule, the same content-match confirmation this analyzer already treats as
+    /// High everywhere else.
+    /// </summary>
+    private Fact BuildYaraOutcomeFinding(string path, string? sha256, string outcome, Severity severity, string? rulesetSha256) =>
+        new(Id, "YARA Scan Result", FactClassification.ThreatAnomaly,
+            new Dictionary<string, string?>
+            {
+                ["path"] = path,
+                ["sha256"] = sha256,
+                ["yara_outcome"] = outcome,
+                ["ruleset_sha256"] = rulesetSha256,
+            },
+            severity);
 
     // Label words that legitimately sit beside each identifier type in a real document. Presence of
     // one inside the context window is the third confidence factor, mirroring Microsoft Purview's

@@ -230,9 +230,11 @@ public static class ReportGenerator
     private static List<SubArtifactStat> Summarize(
         List<KeyValuePair<string, List<Fact>>> byModule, List<FactTruncation>? truncations)
     {
-        var complete = new Dictionary<(string, string), int>();
+        // Facts dropped per (module, sub-artifact), summed over its partitions (View) — a
+        // partitioned sub-artifact has several truncation records, and each only accounts for its own.
+        var dropped = new Dictionary<(string, string), int>();
         foreach (var t in truncations ?? new List<FactTruncation>())
-            complete[(t.ModuleId, t.SubArtifact)] = t.Total;
+            dropped[(t.ModuleId, t.SubArtifact)] = dropped.GetValueOrDefault((t.ModuleId, t.SubArtifact)) + (t.Total - t.Carried);
 
         var stats = new List<SubArtifactStat>();
         foreach (var (moduleId, facts) in byModule)
@@ -257,7 +259,7 @@ public static class ReportGenerator
             {
                 var c = tally[sub];
                 stats.Add(new SubArtifactStat(moduleId, sub, c[0],
-                    complete.Remove((moduleId, sub), out var total) ? total : c[0],
+                    c[0] + (dropped.Remove((moduleId, sub), out var lost) ? lost : 0),
                     c[1], c[2], c[3], c[4], hasMatchKind.Contains(sub)));
             }
         }
@@ -265,8 +267,8 @@ public static class ReportGenerator
         // A sub-artifact the budget trimmed to nothing has no island and so no row above — it would
         // vanish from the dashboard entirely. Today's budget always carries at least one fact, so this
         // is a guard, not a live path; the facts are in facts.json either way.
-        foreach (var ((moduleId, sub), total) in complete)
-            stats.Add(new SubArtifactStat(moduleId, sub, 0, total, 0, 0, 0, 0, false));
+        foreach (var ((moduleId, sub), lost) in dropped)
+            stats.Add(new SubArtifactStat(moduleId, sub, 0, lost, 0, 0, 0, 0, false));
         return stats;
     }
 
