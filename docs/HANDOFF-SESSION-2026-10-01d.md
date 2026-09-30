@@ -1,4 +1,4 @@
-# Handoff — 2026-10-01d: carving real-host gate in progress, deleted-files cleanup in flight
+# Handoff — 2026-10-01d: carving real-host gate in progress (deleted-files cleanup committed)
 
 Written for the next session, starting cold. Read these first:
 
@@ -14,15 +14,16 @@ Written for the next session, starting cold. Read these first:
 | `7b1764c` | Operator decision: two new drops. A transparent picture at an exact MSIX tile or splash size is dropped as "app tile/logo". A letter tile (square ≤ 256 px, one saturated colour ≥ 85%) is dropped as "contact monogram", with its offset, dimensions, colour and sha256 kept in the footprint (up to 500 listed). |
 | `b280eda` | Operator decision: three more drops and one new field. A gzip with no FNAME whose payload is text or empty is dropped as "web response / script cache". A ZIP with a root `manifest.json` or `*.wms` and no executable is dropped as "application component package". A WAV under 3 s is dropped as "UI sound". Every kept ZIP gets `executables_inside`, labelled "Executables Inside" in the report. |
 
-Full suite at `b280eda`: 3877/3878. The one failure is `FactStoreBatchInsertTests`, a load flake that passes alone. The other load flakes this session were `LiveScanRunningNowTests` and `FragmentedCarveTests.Jpeg_validator_terminates…`. npm tests: 62/62.
+| `01a66f7` | Deleted-files cleanup (the four §4 changes, operator-approved). **Summary rows** moved to the footprint, with counts that reconcile and names capped at 2,000. **Orphans** read `Path unknown (parent record N)\<name>`, with `path_status` set; the YARA candidate selector, `--hide-unknown-deleted`, `--deleted-scope` and the carve `original_path` all guard on it. **Licence notices** are dropped when unlocated or under AppData, Program Files or ProgramData. **`content_state`** is new; an "overwritten" record's hash is suppressed, because it would be another file's bytes. A "hashed (allocation map unavailable)" state was added. |
 
-### IN FLIGHT when this chat ended — check `git status` first
+Full suite at `01a66f7`: 3898/3900. The two failures, `ContainerLogRulesTests` and `FactStoreBatchInsertTests`, are known load flakes and pass alone (56/56). The other load flakes this session were `LiveScanRunningNowTests` and `FragmentedCarveTests.Jpeg_validator_terminates…`. npm tests: 62/62. **The working tree is clean; nothing is in flight.**
 
-A collector-dev was working on the **four deleted-files changes** (brief in §4). It may have left **uncommitted** edits in `MftDeletedCollector.cs`, `DeletedFileRecoveryModule.cs`, the report field labels, `template.html` and the tests.
+### Deleted-files notes from its agent (check at the real host)
 
-- If the working tree is dirty, review the diff against the brief in §4 and run the targeted slices.
-- If the diff is complete, run the full suite, then commit and push.
-- If it is partial, launch a fresh collector-dev with the §4 brief plus "a previous agent left partial edits — finish them".
+- **Allocation map.** Confirm the footprint's Content State line says the allocation was read from the raw volume's `$Bitmap`, not "could not be read". If the map couldn't be read, no row can be marked overwritten, and every hashed row becomes "hashed (allocation map unavailable)".
+- **Expected on the laptop's C:.** Expect about 1,287 unlocated records disclosed in the footprint with no rows emitted, and about 60 licence notices dropped. `win10rt.7z` should still appear as an orphan. Some rows should read "overwritten", and the count of suppressed hashes should be non-zero.
+- **Carve naming.** `CarvedNameAnalyzer` should still name carves: rule 5 must still show a named carve.
+- **Undecided (ask the operator).** The report table sorts newest-first, so orphans that share a parent are adjacent only in `facts.json`. Making the report sort by parent is a separate change. `path_status` reads "resolved" on almost every row of a healthy volume; the operator may want it dropped per §4C.
 
 ## 1. Real-host gate results so far (Windows laptop, Debug build run from the T7)
 
@@ -60,8 +61,8 @@ Open observations (not failures, not yet investigated):
 
 ## 3. Remaining work, in order
 
-1. **Finish and commit the deleted-files change** (§0, in flight).
-2. **Publish and deploy** (commands in §5). Then run the **100-file test** on the laptop:
+1. ~~Finish and commit the deleted-files change~~ done, `01a66f7`.
+2. **Publish and deploy `01a66f7`** (commands in §5). The binary on the T7 is still `7b1764c`. Then run the **100-file test** on the laptop:
    - The bundle is **already on the T7**: `E:\ForenSight-precision\seed100.zip` (100 files, 6.5 MB).
    - The sha256 manifest is on the Mac at `<scratchpad>/seed100/manifest.sha256`, which is session scratch and may be gone. Regenerate it by hashing the zip's contents after unzipping locally, or hash the files on the laptop BEFORE deleting them. That second option is preferred.
    - The bundle holds 30 `IMG_2026xxxx.jpg` with Samsung EXIF, 15 `Screenshot NN.png`, 15 `Invoice_*.pdf`, 15 `Notes_NN.docx`, 15 `todo_NN.txt` and 10 `backup_NN.zip`. Of the txt files, 200, 400 and 600 B are MFT-resident, and 3,000 and 9,000 B are not.
@@ -90,7 +91,7 @@ Open observations (not failures, not yet investigated):
    - Seed the T7's APFS volume, delete, carve, and check the seeds come back.
 6. Update `docs/MODULE-INTELLIGENCE-PASS.md`, `docs/CROSS-OS-PARITY-CHECKLIST.md` and `docs/WINDOWS-VM-PROGRESS.md` with §1's numbers. Then merge `carving-precision` into `main` and push. **No tag.**
 
-## 4. Paste-ready brief — deleted-files cleanup (collector-dev)
+## 4. Brief used for the deleted-files cleanup (DONE in `01a66f7`; kept here for reference)
 
 > Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `carving-precision`. Read CLAUDE.md in full (esp. §1a, §2a, §2c, §4), docs/MODULE-INTELLIGENCE-PASS.md (deleted-files notes), `crossplatform/MftDeletedCollector.cs` and `DeletedFileRecoveryModule.cs` (module `crossplatform.deletedfiles`). No gateway is needed: this is a noise and intelligence change.
 >
