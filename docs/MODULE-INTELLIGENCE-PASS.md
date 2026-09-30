@@ -231,6 +231,25 @@ publishes each hit immediately, so a collapsed row would add to the originals ra
 and **L12 — the shipped `sidecar/yara/yr` is a macOS arm64 Mach-O, so YARA has never run on Linux or
 Windows at all.** `--carve-free-space-only` is measured as of 2026-09-18 (L11).
 
+**Carving — free-space-only now reads the real filesystems (2026-09-30, `0eae61a`).** Until then the
+allocation map understood FAT16/FAT32/exFAT only, so `--carve-free-space-only` silently fell back to the
+full surface on every volume these three OSes actually ship. It now reads APFS (space-manager bitmap ∪
+free queue), ext4 (group bitmaps, BLOCK_UNINIT honoured) and NTFS (`$Bitmap`, record 6 identity-checked),
+bare, MBR- or GPT-partitioned. Relevance rules that hold for this artifact:
+- **Full surface stays the default.** Free-only skips file slack and partially overwritten allocated
+  regions, so it is a cost control, never a relevance filter — and the footprint says what it skipped.
+- **Fail open, always named.** Any map that cannot be read (encrypted, inconsistent, hostile) carves the
+  full surface with the reason (A1–A15 / E1–E5 / N1–N4 in `PLAN-ALLOCATION-MAP-NTFS-EXT4.md`); no partial
+  map is ever `Recognised`.
+- **Volume slack counts as free.** A filesystem smaller than its volume (resize-shrunk ext4, NTFS
+  `TotalSectors` < partition, an APFS container short of its partition) leaves a tail no map describes;
+  it is carved, with NTFS's backup boot sector excluded.
+- **Encrypted APFS volumes pool their free space at container level**, so a free-only carve of a
+  FileVault container will surface ciphertext noise; the caveat names the encrypted volumes and snapshot
+  count rather than pretending the carve is clean.
+Verified: APFS on the operator's real containers (V5), ext4 and NTFS on real e2fsprogs/ntfsprogs images.
+Open: ext4 on the Ubuntu VM, NTFS on a real Windows volume.
+
 ## Phase 3 — macOS: ROUND ONE BUILT AND VERIFIED 2026-09-07
 
 > **Round one is done.** Nine steps, `PLAN-SYSTEM-NOISE-FILTERING.md` §10, real-host verified against

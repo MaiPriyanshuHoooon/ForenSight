@@ -24,6 +24,10 @@ needs the operator's password to start). No x64 Windows/Linux hardware.
 | 13 | Spotlight launched a stale dev build | macOS only | no equivalent | no equivalent |
 | 14 | DMG window white on resize | macOS only | zip — no window | tar.gz — no window |
 | 15 | GUI elevation | osascript (verified) | UAC | pkexec + `xhost +SI:localuser:root` — **open** on a real Wayland desktop |
+| 16 | `--carve-free-space-only` fell back to the full surface on every real disk (FAT only; raw device length never known) | `AllocationMap` APFS/ext4/NTFS + GPT, `DeviceLength` ioctls (shared) — APFS **verified** on the operator's drives 2026-09-30 (V5, `tools/verify-apfs-v5.sh`): idle external container within 1 block of `diskutil`, busy internal within live churn | NTFS map + `IOCTL_DISK_GET_LENGTH_INFO` — **open** (real `mkntfs` image matched `ntfsinfo` 2026-09-29; slack path unverified on a real volume) | ext4 map + `BLKGETSIZE64` — code; real e2fsprogs images match `dumpe2fs`; **open** on the Ubuntu VM |
+| 17 | Every carved body was 0 bytes on a 4Kn raw device | `AlignedDeviceStream` probes block size largest-first (shared) | code | code — Linux VM NVMe serves 512, was never affected |
+| 18 | darwin-arm64 `ioctl` segfault (variadics on the stack) | padded overload gated on macOS + Arm64 | n/a — kernel32 `DeviceIoControl` is not variadic | n/a — direct call is correct on linux-arm64/x64 ABIs |
+| 19 | **One USB stick, two licence fingerprints** — the same Samsung T7 hashed to `9ffae37b…` on macOS (USB iSerialNumber) and `7b6d92c3…` on Windows (`Win32_DiskDrive.SerialNumber`, the SCSI/UAS serial), so a stick licence minted on one OS is refused on the other (found 2026-09-30) | `SerialReader*` — fix in progress: bind USB media to the USB iSerialNumber on all three OSes | **open** — needs a real Windows host with the T7 attached | **open** — check `SerialReaderLinux` reads the USB parent's serial |
 
 ## Still needs a person at a real desktop
 
