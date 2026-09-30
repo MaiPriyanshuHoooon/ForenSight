@@ -1,123 +1,108 @@
-# Handoff — 2026-10-01c: carving overhaul, security-audit fix round
+# Handoff — 2026-10-01c: carving overhaul, from the audit re-check to the real-host gate
 
-For the next session, starting cold. Read these first:
+Written for the next session, starting cold. Read these first:
 
 - `CLAUDE.md`
-- `docs/HANDOFF-SESSION-2026-10-01.md` §1–§2 (access, and the operator's carving standard)
-- `docs/HANDOFF-SESSION-2026-10-01b.md` §1–§3b (operator decisions, the chunk 1 and 2 deviations)
+- `docs/HANDOFF-SESSION-2026-10-01.md` §1–§2 (host access and the operator's carving standard)
+- `docs/HANDOFF-SESSION-2026-10-01b.md` §1–§3b (operator decisions, deviations from chunks 1–2)
 - `docs/PLAN-CARVING-PRECISION.md` §4 (the approved plan)
 
-## 0. State — branch `carving-precision` (pushed; `main` untouched)
+## 0. State: branch `carving-precision` (pushed; `main` untouched)
 
 | Commit | What |
 |---|---|
-| `ae703e9` | chunk 1: cluster-stride scan + 10 structural validators |
-| `20abc6e` | chunk 2: guard, relevance chain, dedupe, encrypted verdict, new schema |
-| `d7841f6` | chunk 3: rule 5 `MergeIntoCarves`, report view (`carved-files.js`), docs. Gzip rotated-log rule SKIPPED because measurement 1 has not been run. |
-| `00168cc` | `ScanRunner.DropSystemNoise` deletes the `<output>/carved/` bodies of dropped `Recovered *` rows. **Operator decision: delete, don't orphan.** |
-| `b594191` | test-engineer: +23 tests. Full suite **3827/3827**, npm **62/62** (before the fix rounds). |
-| `1adbcea` | code-review fix round: all 15 findings + cleanups. ReadSpan unification declined. Targeted tests only. |
+| `ae703e9` | Chunk 1: cluster-stride scan and 10 structural validators |
+| `20abc6e` | Chunk 2: self-carve guard, relevance chain, dedupe, encrypted verdict, new schema |
+| `d7841f6` | Chunk 3: rule 5 `MergeIntoCarves`, report view (`carved-files.js`), docs. The gzip rotated-log rule was **skipped** (measurement 1 not yet run). |
+| `00168cc` | `ScanRunner.DropSystemNoise` deletes the `<output>/carved/` bodies of dropped `Recovered *` rows (operator decision: delete, don't orphan) |
+| `b594191` | test-engineer added 23 tests. Code review and security audit ran at this commit. |
+| `1adbcea` | Code-review fix round: all 15 findings plus cleanups. The ReadSpan unification was declined. |
+| `91702f1` | Security-audit fix round: B1–B3, H1, M1–M5, L1–L5, none declined. **Full suite 3864/3864, npm 62/62.** |
 
-**Uncommitted in the working tree at handoff:** the security-audit fix round, which collector-dev was part-way through
-when this chat ended. It touches:
+The one test change in `91702f1` that wasn't part of the round: the `Gzip_bomb_is_capped_quickly` time limit went from 5 s to 30 s.
+The test runs in about 1 s alone and about 12 s under full-suite parallel load.
 
-- `Cli/Program.cs`, `Core/ScanRunner.cs`, `Gui/ViewModels/LiveScanViewModel.cs` (the B3 pre-flight delegate)
-- `DeviceLength`, `FormatStructure.*`, `SignatureCarver`, `StorageMediaProbe`, `CarveGuard`, `CarvingModule`, `MacDeletedCollector`
-- tests, including the new `ForensicIntegrity/CarveAuditRoundTests.cs`
+What the audit round added, and the next session needs to know:
 
-**Its completeness is unknown.** Diff it (`git diff`) against the §2 list below before doing anything else.
-
-## 1. Operator decisions (don't re-litigate)
-
-- Option B (cluster-stride carver). The planner model is Opus.
-- Test → review → audit runs once over the whole overhaul, and has now run. The next step is fixes, then the full suite.
-- Orphaned bodies are deleted from `--output/carved`, and each deletion is disclosed in the footprint.
-- Commit and push each completed step to `carving-precision`. No tag, and no CI run until release (see memory: CI budget).
-
-## 2. Remaining work, in order
-
-1. **Finish the security-audit round.** Check the uncommitted diff against the brief in §3. Launch a fresh collector-dev with
-   that brief, plus "some of this is already in the uncommitted tree — verify, complete, don't redo". Then run the
-   **full suite** (`dotnet test tests/ForenSight.Tests -c Release`) and `npm test` in `src/report-template`, and commit and push.
-2. **Re-check the blocking fixes.** Run a short security-auditor pass limited to B1–B3, H1 and M1–M5 on the new diff.
-   The code-review fixes don't need a new review unless the audit round changed them.
-3. **Real-host gate** (plan §4), which nothing in the overhaul has passed yet:
-   - **T7 APFS + exFAT/USB:** create every seed file first, then delete them. Carve, check the seeds come back (named, where NTFS allows), and check nothing noisy appears.
-   - **Laptop `C:`, with output on the T7:**
-     - ≥95 % of PNGs 256 px or smaller are dropped.
-     - A 256² JPEG avatar and a 192² opaque PNG seed are both kept.
-     - Compare against the baseline `E:\ForenSight-devlen-carve\VERIFY-DEVLEN-20260930\` (6,641 facts).
-     - Check the named-system-file drop counts and that the pruned bodies are gone.
-   - **Linux VM ext4, with output on `/dev/shm`:** gzip-name measurement 1, which decides the skipped rotated-log rule. Also test a mount point with a space in its name, a symlinked `--output`, and a `/dev/root` root device.
-   - **Mac internal disk:** reports "encrypted", with 0 carves.
-   - **Output on the target:** refused on every OS, as a whole-run pre-flight refusal (B3).
-   - **Report:** open `report.html` in a browser against a real `carved/` folder. The `<img>` grid has never been loaded.
-4. Update `docs/MODULE-INTELLIGENCE-PASS.md` and `docs/CROSS-OS-PARITY-CHECKLIST.md`. Merge `carving-precision` into `main` and push. No tag.
+- **Pre-flight.** `CarvePreflight` is a delegate in Core. `ScanRunner` runs it before `Directory.CreateDirectory(output)` whenever the run includes carving, and a refusal throws `InvalidOperationException`. `CarvingModule.PreflightAsync` is wired identically in the CLI (`Program.cs`) and the GUI (`LiveScanViewModel.cs`).
+- **Validator read budget.** The budget is 4× the swept length, with a 256 MiB floor. The test seams are `CarvingModule.ValidatorBudgetMultiplier` and `ValidatorBudgetFloorBytes`.
+- **Target classification.** A target counts as an image only if it is a regular file, checked after canonicalisation. Any other target goes through the guard. Device nodes are detected with the block-device ioctl (`DeviceLength.IsBlockDevice`).
+- **Bodies.** Bodies are written with `FileMode.CreateNew`. A name that is already taken becomes the drop reason "output name already existed".
+- **Stopped runs.** Every stopped exit path goes through one tail: cancel, write failure, unexpected failure and budget stop. That tail publishes the coverage figure, the verdict, the per-format lines and the Carving Summary.
+- **Content index.** `index.db` is now exported after the noise drop.
 
 Known and accepted, not bugs:
 
-- A whole-disk BitLocker sweep never reports "encrypted", because its EFI boot logos validate first (plan §4.1 rule 6 as written).
+- A whole-disk BitLocker sweep never reports "encrypted", because the EFI partition's boot logos validate first. This is plan §4.1 rule 6 as written.
 - On Linux, NFS, FUSE and overlay outputs are over-refused.
-- On Windows, a drive-letter surface is compared by letter or volume GUID, not by disk number.
+- On Windows, a drive-letter surface is compared by drive letter and volume GUID, not by disk number.
+- On Windows, a bus-type read that returns null is **allowed**. The agent could not confirm the struct offset (28), so it chose not to refuse. This is a stated ceiling that the real-host gate must check.
+- `CarvedNameAnalyzer` looks only at each row's primary `offset`, not at `other_offsets`.
 
-## 3. Paste-ready brief — collector-dev, security-audit round
+## 1. Operator decisions (don't re-litigate)
 
-> Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `carving-precision` (head `1adbcea`, plus an UNCOMMITTED
-> partial attempt at this brief in the working tree — `git diff` first; verify, complete and fix it, don't redo what is
-> correct). Read CLAUDE.md, docs/HANDOFF-SESSION-2026-10-01c.md, docs/PLAN-CARVING-PRECISION.md §4. Implement every
-> finding below (the security audit, run at `b594191`). Rules: a regression test for every B/H/M item; one-line comments;
-> collectors keep Severity = null; targeted test slices plus `npm test`; do not commit. Report files changed, test
-> counts, and anything declined, with the reason.
->
-> **BLOCKING**
-> - **B1.** A device target not spelled `/dev/...` (`//dev/sda`, `/./dev/sda`, relative `dev/sda`, a symlink to a device)
->   skips the guard and is disclosed as an "image file" (`CarvingModule.cs` IsRawDevicePath / the File.Exists path).
->   Canonicalise first (GetFullPath + ResolveLinkTarget(returnFinalTarget:true)). Run the guard for every target that is
->   not a regular file (check the file type, not the prefix). Fix the footprint wording.
-> - **B2.** The body write uses `FileMode.Create`, which follows a planted symlink and truncates stale files. Use
->   `FileMode.CreateNew`; on failure, drop the row with the disclosed reason "output name already existed".
-> - **B3.** The guard lives inside the module, so ScanRunner has already created `--output/<case>`, and earlier
->   BulkOutput modules (RAM image, content extraction) have already written onto the evidence device. Run the carve
->   guard as a pre-flight in ScanRunner before `Directory.CreateDirectory(output)` whenever carving is selected against
->   a raw surface. Refuse the WHOLE run, fail closed. Core must not reference Modules, so pass a delegate (like
->   NoiseClassifierDelegate), wired identically in the CLI and the GUI. Keep the module-local check as defence in depth.
->
-> **HIGH**
-> - **H1.** Per-candidate work multiplies across cluster-aligned candidates: ZIP's EOCD FindAll (up to 200 MB),
->   7z's CRC (64 MB), GZIP stored-block chains (50 MB), JPEG APPn chains (30 MB), GIF (10 MB). Add a per-run budget of
->   bytes read by validators (e.g. 4× the surface or extent length). When it runs out, stop early and disclose the
->   counts. Add pre-checks: 7z's NextHeader first byte must be 0x01 or 0x17 before the CRC runs, and ZIP's EOCD search
->   is bounded by the local-header chain.
->
-> **MEDIUM**
-> - **M1.** ZIP overlapping central-directory entries bypass the bomb cap. Require LhOff strictly increasing and
->   non-overlapping, cap the total expanded size relative to the archive size, and apply the ratio check to small
->   entries too.
-> - **M2.** PNG's `new byte[rowLen]` can allocate about 1 GiB. Stream rows through a fixed 64 KiB buffer. Survive
->   OutOfMemoryException and other unexpected exceptions per candidate without losing buffered facts.
-> - **M3.** A cancelled or timed-out carve publishes no coverage, verdict, per-format lines or Carving Summary.
->   Record them in a `finally` on every exit path (cancel, write failure, budget stop).
-> - **M4.** `--output` on a loop device, DMG, sparsebundle or VHD(X) whose backing file sits on the evidence disk
->   passes the guard.
->   - Linux: follow `loop/backing_file` and recurse.
->   - macOS: refuse disk-image devices ("cannot prove").
->   - Windows: refuse when the bus type is virtual.
-> - **M5.** On Windows, a junction or symlink in the `--output` ancestry fails open. Resolve the volume through a
->   handle on the nearest existing ancestor (GetFinalPathNameByHandle / GetVolumeInformationByHandleW), before
->   anything is created.
->
-> **LOW**
-> - **L1.** Orphan delete: re-check the `carved` directory's LinkTarget right before each delete. Count missing and
->   still-referenced bodies correctly. List offset + sha256 per removed body in the footprint. Add a per-format
->   "removed after naming" line so found = Σ drops + kept still reconciles with facts.json and carved/.
-> - **L2.** `index.db` is exported before DropSystemNoise, so it keeps dangling carve rows. Export after the drop (check
->   what depends on the order), or remove those rows.
-> - **L3.** tmpfs is allowed unconditionally. If `/proc/swaps` shows swap on the surface device, refuse.
-> - **L4.** The ancestry walk returns a partial set past 64 nodes. Refuse when that cap is hit.
-> - **L5.** The stride footprint line overstates coverage: extents whose length isn't a stride multiple fall back to
->   512 B steps, so say so. Relabel the macOS ResolvePathAsync "APFS recovery: target" footprint line for the guard caller.
+- Option B (the cluster-stride carver). The planner model is Opus.
+- Test, review and audit have run once over the whole overhaul, and both fix rounds are committed.
+- Orphaned bodies are deleted from `--output/carved`, and the deletion is disclosed.
+- Commit and push each completed step to `carving-precision`. No tag, and no CI run until release.
+- **The Windows laptop is available.** The Windows-only code is verified there at the real-host gate. It is NOT left unverified.
 
-**Short security-auditor re-check brief (after that round is committed):**
-> Audit `git diff 1adbcea...HEAD` on `carving-precision` against the findings list in docs/HANDOFF-SESSION-2026-10-01c.md
-> §3. For each ID, answer fixed / partial / not fixed, with file:line. Flag any new footprint, write-to-target or
-> fail-open issue the fixes introduced. Do not edit.
+## 2. Remaining work, in order
+
+1. **Audit re-check.** Run a short security-auditor pass over `1adbcea...91702f1` (brief in §3). Send anything partial or new to a fresh collector-dev with the diff and the findings. Then run the full suite, commit and push.
+2. **Real-host gate** (plan §4). Nothing in the overhaul has passed it yet. The CLI runs on the real binary, elevated.
+   - **Windows laptop:**
+     - Carve `C:` with output on the T7. At least 95% of PNGs 256 px or smaller must be dropped. The 256² JPEG avatar and the 192² opaque PNG seeds must be kept.
+     - Compare against the baseline `E:\ForenSight-devlen-carve\VERIFY-DEVLEN-20260930\` (6,641 facts). Check the counts of rows dropped as named system files, and check that their bodies were pruned.
+     - Guard checks:
+       - Output on `C:` must be refused as a whole run (the pre-flight).
+       - A junction in the `--output` path, pointing at `C:`, must be refused (`WindowsFinalPath`).
+       - A mounted VHD as output must be refused (`BusTypeOf`, offset 28). Check that the value is actually non-null.
+       - `\\.\HarddiskVolumeN` and `GLOBALROOT` surfaces must be refused.
+       - The accepted surface forms `\\.\C:`, `\\.\Volume{guid}` and `\\.\PhysicalDriveN` must be accepted.
+   - **T7 APFS plus an exFAT USB:** create every seed first, then delete. Carve, and check the seeds come back (named, where NTFS allows) and that nothing noisy appears.
+   - **Linux VM (ext4), output on `/dev/shm`:**
+     - Measure gzip names (measurement 1). That decides the skipped rotated-log rule.
+     - The guard must refuse: an output mount point with a space in its name, a symlinked `--output`, a loop-device output whose backing file is on the surface, and a tmpfs output when swap is on the surface. Check cloud-style `/dev/root` if one can be arranged.
+     - A real block device spelled `//dev/...` must be guarded.
+   - **Mac:**
+     - The internal disk must report "encrypted" with 0 carves.
+     - A DMG as output must be refused. Confirm diskutil really prints `Protocol: Disk Image`.
+     - Output on the target must be refused.
+   - **Report:** open `report.html` in a browser against a real `carved/` folder. The `<img>` grid has never been loaded.
+3. Update `docs/MODULE-INTELLIGENCE-PASS.md` and `docs/CROSS-OS-PARITY-CHECKLIST.md`. Merge `carving-precision` into `main` and push. No tag.
+
+## 3. Paste-ready briefs
+
+**Security-auditor re-check:**
+> Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `carving-precision`. Read CLAUDE.md and
+> docs/HANDOFF-SESSION-2026-10-01c.md. Audit `git diff 1adbcea...91702f1`, the fix round for the security audit you would
+> have run at `b594191`. The findings were:
+> - B1: device targets not spelled `/dev/...` skipped the guard.
+> - B2: `FileMode.Create` followed planted symlinks.
+> - B3: the guard ran only inside the module, after `--output` was created and after earlier bulk writes.
+> - H1: validator work multiplied across cluster-aligned candidates.
+> - M1: overlapping ZIP central-directory entries bypassed the bomb cap.
+> - M2: the PNG row allocation reached about 1 GiB, and an OOM could lose buffered facts.
+> - M3: a cancelled carve disclosed no coverage.
+> - M4: output on a loop, DMG or VHD whose backing file is on the evidence disk.
+> - M5: a Windows junction in the `--output` ancestry.
+> - L1: gaps in the orphan-delete TOCTOU check and its disclosure.
+> - L2: dangling rows in `index.db`.
+> - L3: tmpfs output with swap on the surface.
+> - L4: a partial ancestry walk past 64 nodes.
+> - L5: overstated stride coverage, and a mislabelled macOS footprint line.
+>
+> For each ID, answer fixed, partial or not fixed, with file:line. Also flag any NEW write-to-target, footprint,
+> fail-open or data-loss issue the fixes introduced, paying particular attention to:
+> - the `CarvePreflight` delegate: is it wired identically in the CLI and the GUI, and does it fail closed?
+> - the counting-stream budget
+> - the per-candidate exception catch (does it swallow cancellation?)
+> - `FileMode.CreateNew`
+> - the Windows handle and bus-type code
+>
+> Do not edit anything.
+
+**Collector-dev follow-up (only if the re-check finds anything):** use the same repo and read the same docs. Then give it
+"Fix these re-check findings on top of `91702f1`: <paste the findings>. Add a regression test for each; follow the
+one-line-comment rule; run targeted slices plus `npm test`; do not commit."
