@@ -114,7 +114,7 @@ must not reach `carved/`, facts.json or the report.
 - The Windows PNGs were real bytes, not made up or test output — but machinery: 3,211 ≤64 px, 2,198 at
   65–256 px (256×256, 32×32, 16×16, 48×48 icons from deleted installer/update/browser/icon caches); all 717
   JPGs < 200 KB (thumbnails/web cache).
-- No family photos because: existing photos are allocated (correctly excluded by `--carve-free-space-only`);
+- No family photos because: existing photos are allocated (correctly excluded by the free-space-only `--carve-unallocated`);
   deleted ones on an SSD are TRIM'd and read back as zeros. Every tool has this limit on SSDs. Carving pays
   off on HDDs, USB sticks/SD cards, disk images, external media.
 - Unencrypted APFS (Intel Mac without FileVault, or an unencrypted external APFS such as the T7's "APFS"
