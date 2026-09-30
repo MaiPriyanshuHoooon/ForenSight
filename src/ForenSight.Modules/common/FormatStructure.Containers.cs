@@ -155,6 +155,17 @@ internal static partial class FormatStructure
         var sig = Read(s, offset, 4);
         if (sig is null || sig[0] != 0x50 || sig[1] != 0x4B || sig[2] != 3 || sig[3] != 4) return Verdict.Invalid("not a ZIP local header");
 
+        // Cheap pre-check (H1): a sized first entry must be followed by another zip record, or this is a magic-only hit and the EOCD search (up to 200 MB) is never started.
+        var lh0 = Read(s, offset, 30);
+        if (lh0 is null) return Verdict.Truncated(0, "local header cut off");
+        if ((BinaryPrimitives.ReadUInt16LittleEndian(lh0.AsSpan(6)) & 8) == 0)
+        {
+            long next = 30L + BinaryPrimitives.ReadUInt16LittleEndian(lh0.AsSpan(26)) + BinaryPrimitives.ReadUInt16LittleEndian(lh0.AsSpan(28)) + BinaryPrimitives.ReadUInt32LittleEndian(lh0.AsSpan(18));
+            var nx = next < maxBytes ? Read(s, offset + next, 4) : null;
+            if (nx is null || nx[0] != 0x50 || nx[1] != 0x4B || !(nx[2] == 3 && nx[3] == 4 || nx[2] == 1 && nx[3] == 2 || nx[2] == 5 && nx[3] == 6))
+                return Verdict.Invalid("first entry is not followed by a zip record");
+        }
+
         byte[]? eocd = null; long e = -1;
         foreach (var cand in FindAll(s, offset + 30, offset + maxBytes, ZipEocd))
         {
@@ -192,10 +203,11 @@ internal static partial class FormatStructure
         }
         if (p != cd.Length) return Verdict.Corrupt("central directory has trailing bytes");
 
-        long expanded = 0, firstDataAt = -1; int encrypted = 0;
+        long expanded = 0, firstDataAt = -1, prevEnd = 0; int encrypted = 0;
         var buf = new byte[64 << 10];
-        foreach (var en in list)
+        foreach (var en in list.OrderBy(x => x.LhOff))   // overlapping entries would let one body be inflated many times, so each must start after the previous one's data
         {
+            if (en.LhOff < prevEnd) return Verdict.Corrupt("zip entries overlap");
             if (en.Method is not (0 or 8)) return Verdict.Unsupported($"compression method {en.Method}");
             var lhd = Read(s, offset + en.LhOff, 30);
             if (lhd is null || BinaryPrimitives.ReadUInt32LittleEndian(lhd) != 0x04034B50) return Verdict.Corrupt("local header missing");
@@ -210,10 +222,11 @@ internal static partial class FormatStructure
             long dataAt = en.LhOff + 30 + lnl + lel;
             if (firstDataAt < 0) firstDataAt = dataAt;
             if (dataAt + en.CSize > cdOff) return Verdict.Corrupt("entry data overruns the central directory");
+            prevEnd = dataAt + en.CSize;
             expanded += en.USize;
-            if (expanded > MaxExpand) return Verdict.Bomb("total expanded size exceeds the cap");
+            if (expanded > MaxExpand || expanded > 1000 * Math.Max(total, 1) + (1 << 20)) return Verdict.Bomb("total expanded size exceeds the cap");
             if ((en.Flags & 1) != 0) { encrypted++; continue; }
-            if (en.USize > (64 << 10) && en.USize > 1000 * en.CSize) return Verdict.Bomb("entry expansion ratio exceeds 1000:1");
+            if (en.USize > 1000 * en.CSize + 1024) return Verdict.Bomb("entry expansion ratio exceeds 1000:1");
             if (en.Method == 0 && en.USize != en.CSize) return Verdict.Corrupt("stored entry sizes differ");
 
             try
@@ -412,6 +425,9 @@ internal static partial class FormatStructure
         long total = 32 + (long)nOff + (long)nSize;
         if (total > (200L << 20)) return Verdict.Bomb("7z archive exceeds the size cap");
         if (total > maxBytes) return Verdict.Truncated(0, "declared size exceeds the searchable range");
+        var first = Read(s, offset + 32 + (long)nOff, 1);   // cheap pre-check (H1): a real next header starts with id 0x01 or 0x17
+        if (first is null) return Verdict.Truncated(0, "next header unreadable");
+        if (first[0] is not (0x01 or 0x17)) return Verdict.Corrupt("next header does not start with a 7z header id");
         uint crc = 0; long done = 0;
         var buf = new byte[64 << 10];
         while (done < (long)nSize)

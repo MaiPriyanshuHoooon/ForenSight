@@ -106,6 +106,88 @@ public sealed class CarveGuardTests
         Assert.False(CarveGuard.LinuxDecide("/dev/nvme1n1p3", "/dev/dm-0", "ext4", "", sys).Refuse);
     }
 
+    private static string AddLoop(string sys, string loopName, string majMin, string backingFile)
+    {
+        var real = Path.Combine(sys, "devices", "virtual", loopName);
+        Directory.CreateDirectory(Path.Combine(real, "loop"));
+        File.WriteAllText(Path.Combine(real, "loop", "backing_file"), backingFile + "\n");
+        Directory.CreateSymbolicLink(Path.Combine(sys, "class", "block", loopName), real);
+        Directory.CreateSymbolicLink(Path.Combine(sys, "dev", "block", majMin), real);
+        return loopName;
+    }
+
+    [Fact]
+    public void Linux_loop_device_output_follows_its_backing_file_to_the_surface()
+    {
+        using var dir = new TempDirectory();
+        var sys = FakeSys(dir, ("sda", "sda1", "8:1"), ("sdb", "sdb1", "8:17"));
+        AddLoop(sys, "loop0", "7:0", "/mnt/images/disk.img");
+
+        // Backing file lives on sda1 = the carve surface -> refuse.
+        Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "/dev/loop0", "ext4", "7:0", sys, _ => ("/dev/sda1", "ext4", "8:1")).Refuse);
+        // Backing file lives on another disk -> allow.
+        Assert.False(CarveGuard.LinuxDecide("/dev/sda1", "/dev/loop0", "ext4", "7:0", sys, _ => ("/dev/sdb1", "ext4", "8:17")).Refuse);
+        // Backing file on a mount we cannot resolve, or no resolver at all -> fail closed.
+        Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "/dev/loop0", "ext4", "7:0", sys, _ => null).Refuse);
+        Assert.True(CarveGuard.LinuxDecide("/dev/sdb1", "/dev/loop0", "ext4", "7:0", sys).Refuse);
+    }
+
+    [Fact]
+    public void Linux_tmpfs_output_is_refused_when_swap_sits_on_the_carve_surface()
+    {
+        using var dir = new TempDirectory();
+        var sys = FakeSys(dir, ("sda", "sda1", "8:1"), ("sdb", "sdb2", "8:18"));
+        const string header = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority";
+        Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, null, new[] { header, "/dev/sda1 partition 1024 0 -2" }).Refuse);
+        Assert.True(CarveGuard.LinuxDecide("/dev/sda", "tmpfs", "tmpfs", "0:40", sys, null, new[] { header, "/dev/sda1 partition 1024 0 -2" }).Refuse);   // partition of the surface disk
+        Assert.False(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, null, new[] { header, "/dev/sdb2 partition 1024 0 -2" }).Refuse);
+        Assert.False(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, null, new[] { header }).Refuse);
+        // A swap FILE is followed to its filesystem; one that cannot be tied to a device is refused.
+        Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, _ => ("/dev/sda1", "ext4", "8:1"), new[] { header, "/swapfile file 1024 0 -2" }).Refuse);
+        Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, null, new[] { header, "/swapfile file 1024 0 -2" }).Refuse);
+    }
+
+    [Fact]
+    public void Linux_ancestry_past_the_node_limit_is_incomplete_and_the_decision_refuses()
+    {
+        using var dir = new TempDirectory();
+        var sys = FakeSys(dir, ("sda", "sda1", "8:1"));
+        var cb = Path.Combine(sys, "class", "block");
+        var slaves = Directory.CreateDirectory(Path.Combine(cb, "dm-0", "slaves")).FullName;
+        for (var i = 0; i < 80; i++) File.WriteAllText(Path.Combine(slaves, $"node{i}"), "");
+
+        CarveGuard.Ancestry("dm-0", cb, out var complete);
+        Assert.False(complete);
+        var r = CarveGuard.LinuxDecide("/dev/sdb1", "/dev/dm-0", "ext4", "", sys);
+        Assert.True(r.Refuse);
+        Assert.Contains("walk limit", r.Reason);
+    }
+
+    [Fact]
+    public void Mac_disk_image_and_Windows_virtual_disk_outputs_cannot_be_proven_off_the_surface()
+    {
+        Assert.True(CarveGuard.MacDecide("/dev/rdisk4", "/dev/disk5", "disk5s1", null, diskImageOutput: true).Refuse);
+        Assert.False(CarveGuard.MacDecide("/dev/rdisk4", "/dev/disk5", "disk5s1", null, diskImageOutput: false).Refuse);
+        var info = MacDeletedCollector.ParseDiskutilInfo("   Device Identifier:  disk5s1\n   Protocol:  Disk Image\n   APFS Container Reference:  disk5\n");
+        Assert.True(info.IsDiskImage);
+        Assert.False(MacDeletedCollector.ParseDiskutilInfo("   Protocol:  Apple Fabric\n").IsDiskImage);
+
+        Assert.True(CarveGuard.WindowsBusIsVirtual(14));    // BusTypeVirtual
+        Assert.True(CarveGuard.WindowsBusIsVirtual(15));    // BusTypeFileBackedVirtual (VHD/VHDX)
+        Assert.False(CarveGuard.WindowsBusIsVirtual(11));   // SATA
+        Assert.False(CarveGuard.WindowsBusIsVirtual(null));
+    }
+
+    [Fact]
+    public void Windows_final_path_comes_from_a_handle_on_the_real_directory_and_is_null_elsewhere()
+    {
+        using var dir = new TempDirectory();
+        var final = CarveGuard.WindowsFinalPath(dir.Path);
+        if (!OperatingSystem.IsWindows()) { Assert.Null(final); return; }
+        Assert.NotNull(final);
+        Assert.StartsWith(@"\\?\", final);
+    }
+
     [Theory]
     [InlineData("/dev/rdisk3", "/dev/disk3", "disk3s5", "disk0s2", true)]    // surface = the output's container
     [InlineData("/dev/rdisk3s5", "/dev/disk3", "disk3s5", "disk0s2", true)]  // surface = the output's volume

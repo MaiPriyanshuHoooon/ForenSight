@@ -436,6 +436,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
                     // Same media probe as the CLI: an HDD target collects one module at a time.
                     rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
+                    // Same carve pre-flight as the CLI: refuse before --output exists if it sits on the carve surface.
+                    carvePreflight: ForenSight.Modules.Crossplatform.CarvingModule.PreflightAsync,
                     maxParallelModules: _session.MaxParallelModules,
                     hashAll: _session.HashAll,
                     hashScopeRoots: _session.HashScopeRoots,

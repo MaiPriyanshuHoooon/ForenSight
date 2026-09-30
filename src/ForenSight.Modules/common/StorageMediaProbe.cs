@@ -141,6 +141,19 @@ public static partial class StorageMediaProbe
         return Enumerable.Range(0, count).Select(i => (int)BitConverter.ToUInt32(extents, 8 + 24 * i)).Distinct().ToArray();
     }
 
+    /// <summary>STORAGE_BUS_TYPE of a physical disk (14 = virtual, 15 = file-backed virtual: a VHD/VHDX mounted from a file that may sit on the carve surface);
+    /// null when it cannot be read or off Windows.</summary>
+    internal static int? BusTypeOf(int diskNumber)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var handle = OpenNoAccess($@"\\.\PhysicalDrive{diskNumber}");
+        if (handle.IsInvalid) return null;
+        var query = new byte[12];   // STORAGE_PROPERTY_QUERY: PropertyId 0 (StorageDeviceProperty), QueryType 0 (standard)
+        var result = new byte[1024];
+        if (!DeviceIoControl(handle, IoctlStorageQueryProperty, query, query.Length, result, result.Length, out var got, IntPtr.Zero) || got < 32) return null;
+        return (int)BitConverter.ToUInt32(result, 28);   // STORAGE_DEVICE_DESCRIPTOR.BusType
+    }
+
     // Access 0 = query only: the device is never opened for reading, so nothing on it is touched.
     private static SafeFileHandle OpenNoAccess(string path) =>
         CreateFileW(path, 0, 0x1 | 0x2, IntPtr.Zero, 3, 0, IntPtr.Zero);

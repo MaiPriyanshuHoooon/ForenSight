@@ -57,6 +57,8 @@ public sealed class CarvedBodyRemovalTests : IDisposable
         var refs = kept.Where(f => f.ModuleId == "crossplatform.carving").Select(f => Path.GetFullPath(Path.Combine(_out, f.Fields["relative_path"]!))).ToList();
         Assert.Equal(Directory.GetFiles(Path.Combine(_out, "carved")).Select(Path.GetFullPath).OrderBy(x => x), refs.OrderBy(x => x));
         Assert.Contains("1 recovered bodies removed", Footprint);
+        Assert.Contains("Per format, removed after naming: ", Footprint);
+        Assert.Contains("sha256 sys.png", Footprint);
     }
 
     [Fact]

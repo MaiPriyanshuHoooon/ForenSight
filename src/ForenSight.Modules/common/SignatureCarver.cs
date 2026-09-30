@@ -73,6 +73,12 @@ internal static class SignatureCarver
         public long BytesSwept, ZeroBlocks, TotalBlocks, NonZeroBytes, EntropySamples, HighEntropySamples;
         public bool StoppedAsEncrypted;
 
+        // H1: total bytes validators may read across the run. Crafted headers at every stride could otherwise each make a validator read tens of MB (quadratic work).
+        public long ValidatorBudgetBytes = long.MaxValue;
+        public long ValidatorBytesRead;
+        public bool StoppedOnBudget;
+        public int ValidatorFailures;   // candidates whose validator threw (e.g. out of memory) and were dropped instead of ending the run
+
         // Early-stop thresholds (plan rule 6); fields rather than consts so the module's test seam can lower them.
         public long EarlyStopMinNonZeroBytes = 1L << 30;
         public int MinSamples = 256;
@@ -84,6 +90,42 @@ internal static class SignatureCarver
         public bool LooksEncrypted => EntropySamples >= MinSamples && HighEntropySamples >= HighEntropyShare * EntropySamples;
 
         public FormatCount For(string name) => Formats.TryGetValue(name, out var f) ? f : Formats[name] = new FormatCount();
+    }
+
+    /// <summary>Read-through view that bills every byte a validator pulls against <see cref="CarveStats.ValidatorBudgetBytes"/>; once spent, reads return 0 (end of data) and the run stops.</summary>
+    private sealed class BudgetStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly CarveStats _stats;
+        public BudgetStream(Stream inner, CarveStats stats) { _inner = inner; _stats = stats; }
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _inner.Length;
+        public override long Position { get => _inner.Position; set => _inner.Position = value; }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            if (_stats.ValidatorBytesRead >= _stats.ValidatorBudgetBytes) { _stats.StoppedOnBudget = true; return 0; }
+            int n = _inner.Read(buffer);
+            _stats.ValidatorBytesRead += n;
+            return n;
+        }
+    }
+
+    /// <summary>One validator call that can never end the run: an exception on hostile bytes (out of memory, arithmetic, a library error) drops that candidate only.</summary>
+    private static FormatStructure.Verdict RunValidator(Func<Stream, long, long, FormatStructure.Verdict> validator, Stream source, long pos, long budget, CarveStats? stats)
+    {
+        try { return validator(source, pos, budget); }
+        catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException or ArgumentException or OverflowException or IndexOutOfRangeException or InvalidDataException or NotSupportedException)
+        {
+            if (stats is not null) stats.ValidatorFailures++;
+            return FormatStructure.Verdict.Unsupported($"validator failed on this candidate ({ex.GetType().Name})");
+        }
     }
 
     /// <summary>Formats deliberately NOT carved in phase 1 (no cheap, sound validator) — disclosed by the module.</summary>
@@ -157,7 +199,7 @@ internal static class SignatureCarver
                 total += hit.Length;
                 if (count >= maxFiles || total >= maxTotalBytes) yield break;
             }
-            if (stats is { StoppedAsEncrypted: true }) yield break;
+            if (stats is { StoppedAsEncrypted: true } or { StoppedOnBudget: true }) yield break;
         }
     }
 
@@ -185,6 +227,7 @@ internal static class SignatureCarver
             maxHeader = Math.Max(maxHeader, sig.Header.Length);
         }
 
+        var vsource = stats is { ValidatorBudgetBytes: < long.MaxValue } ? new BudgetStream(source, stats) : source;
         var buf = new byte[Math.Max(windowBytes, maxHeader * 2)];
         long windowStart = -1;
         int filled = 0;
@@ -232,7 +275,8 @@ internal static class SignatureCarver
                     var fc = stats?.For(sig.Name);
                     if (fc is not null) fc.Found++;
                     long budget = Math.Min(sig.MaxBytes, length - pos);
-                    var verdict = sig.Structure(source, pos, budget);
+                    var verdict = RunValidator(sig.Structure, vsource, pos, budget, stats);
+                    if (stats is { StoppedOnBudget: true }) { Drop(fc, verdict.Reason == FormatStructure.DropReason.None ? FormatStructure.DropReason.Truncated : verdict.Reason); yield break; }
                     IReadOnlyList<(long, long)>? fragments = null;
                     int len;
 
@@ -242,7 +286,7 @@ internal static class SignatureCarver
                     }
                     else if (reassembly is not null && sig.CanConfirmReassembly && verdict.DeclaredTotalBytes > 0)
                     {
-                        var stitched = TryReassemble(source, pos, verdict, length, sig, reassembly, ref attempts);
+                        var stitched = TryReassemble(vsource, pos, verdict, length, sig, reassembly, ref attempts, stats);
                         if (stitched is null) { Drop(fc, verdict.Reason); continue; }
                         verdict = stitched.Value.Verdict; fragments = stitched.Value.Fragments;   // the confirming validator already ran once
                         len = (int)fragments.Sum(f => f.Item2);
@@ -313,7 +357,7 @@ internal static class SignatureCarver
     /// </summary>
     private static (IReadOnlyList<(long, long)> Fragments, FormatStructure.Verdict Verdict)? TryReassemble(
         Stream source, long headerOffset, FormatStructure.Verdict verdict, long surfaceEnd,
-        CarveSignature sig, ReassemblyOptions options, ref int attempts)
+        CarveSignature sig, ReassemblyOptions options, ref int attempts, CarveStats? stats)
     {
         long total = verdict.DeclaredTotalBytes;
         long cluster = Math.Max(options.ClusterSize, 1);
@@ -354,7 +398,7 @@ internal static class SignatureCarver
                 if (!ReadFully(spliced, body)) continue;
 
                 // The checksum is the whole verdict. Nothing is emitted on "it parsed" alone.
-                var confirmed = sig.ConfirmAssembled!(body);
+                var confirmed = RunValidator((_, _, _) => sig.ConfirmAssembled!(body), source, 0, 0, stats);
                 if (!confirmed.Complete) continue;
 
                 return (new[] { (headerOffset, firstLength), (second, secondLength) }, confirmed);

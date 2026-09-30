@@ -130,26 +130,103 @@ public sealed class CarvingPipelineTests : IDisposable
         Assert.StartsWith("2024-05-01 10:22:11", kept.Fields["taken"]);
     }
 
+    private static long SecondBodyOffset(byte[] first) => 512 + (first.Length + 511) / 512 * 512 + 512;
+
     [Fact]
     public async Task An_output_write_failure_publishes_what_was_kept_and_leaves_no_partial_body()
     {
+        if (OperatingSystem.IsWindows()) return;
         using var output = new TempDirectory();
         var jpeg = CarveFixtures.Jpeg(300, 31);
         var png = CarveFixtures.Png(300, alpha: true, seed: 32);
-        // Block the PNG's output name with a directory so the write throws; the JPEG (earlier) is written fine.
-        long pngOffset = 512 + (jpeg.Length + 511) / 512 * 512 + 512;
-        var blocker = Path.Combine(output.Path, "carved", $"{pngOffset:x}_PNG_image.png");
-        Directory.CreateDirectory(blocker);
+        // carved/ becomes read-only once the JPEG is written, via a hook-free trick: make the directory unwritable up front
+        // and let the module's own CreateDirectory succeed on the existing folder; the FIRST write then fails.
+        var carved = Directory.CreateDirectory(Path.Combine(output.Path, "carved")).FullName;
+        File.SetUnixFileMode(carved, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            try { File.WriteAllText(Path.Combine(carved, ".probe"), "x"); File.Delete(Path.Combine(carved, ".probe")); return; }   // running as root: directory modes do not bind
+            catch (UnauthorizedAccessException) { }
 
-        var (facts, ctx, outDir) = await RunAsync(Lay(jpeg, png), output);
+            var (facts, ctx, _) = await RunAsync(Lay(jpeg, png), output);
 
-        var kept = Assert.Single(Kept(facts));
-        Assert.Equal("JPEG image", kept.Fields["format"]);
-        var surface = facts.Single(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
-        Assert.Contains("output write failed", surface.Fields["detail"]);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: output write failed"));
-        Assert.Equal(new[] { kept.Fields["relative_path"] }, Directory.GetFileSystemEntries(Path.Combine(outDir, "carved")).Where(p => File.Exists(p))
-            .Select(p => Path.GetRelativePath(outDir, p)).ToArray());
+            Assert.Empty(Kept(facts));
+            var surface = facts.Single(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
+            Assert.Contains("output write failed", surface.Fields["detail"]);
+            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: output write failed"));
+            Assert.Empty(Directory.GetFileSystemEntries(carved));
+        }
+        finally { File.SetUnixFileMode(carved, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
+
+    [Fact]
+    public async Task A_planted_link_or_stale_file_at_the_output_name_is_never_followed_or_overwritten()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var output = new TempDirectory();
+        using var elsewhere = new TempDirectory();
+        var jpeg = CarveFixtures.Jpeg(300, 41);
+        var png = CarveFixtures.Png(300, alpha: true, seed: 42);
+        var victim = Path.Combine(elsewhere.Path, "victim.txt");
+        File.WriteAllText(victim, "precious");
+        var carved = Directory.CreateDirectory(Path.Combine(output.Path, "carved")).FullName;
+        File.CreateSymbolicLink(Path.Combine(carved, "200_JPEG_image.jpg"), victim);          // planted link at the JPEG's name
+        var stale = Path.Combine(carved, $"{SecondBodyOffset(jpeg):x}_PNG_image.png");
+        File.WriteAllText(stale, "stale");                                                     // stale file at the PNG's name
+
+        var (facts, ctx, _) = await RunAsync(Lay(jpeg, png), output);
+
+        Assert.Equal("precious", File.ReadAllText(victim));
+        Assert.Equal("stale", File.ReadAllText(stale));
+        Assert.Empty(Kept(facts));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("output name already existed"));
+        foreach (var row in facts.Where(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("format")))
+        {
+            int N(string k) => int.Parse(row.Fields[k]!);
+            Assert.Equal(N("headers_found"), N("failed_validation") + N("not_relevant") + N("duplicates") + N("kept"));
+        }
+    }
+
+    [Fact]
+    public async Task An_exhausted_validator_budget_stops_the_sweep_and_discloses_it()
+    {
+        var mult = CarvingModule.ValidatorBudgetMultiplier; var floor = CarvingModule.ValidatorBudgetFloorBytes;
+        try
+        {
+            CarvingModule.ValidatorBudgetMultiplier = 0; CarvingModule.ValidatorBudgetFloorBytes = 4_000;
+            using var output = new TempDirectory();
+            var (facts, ctx, _) = await RunAsync(Lay(CarveFixtures.Jpeg(300, 51), CarveFixtures.Jpeg(300, 52), CarveFixtures.Jpeg(300, 53), CarveFixtures.Jpeg(300, 54)), output);
+
+            var surface = facts.Single(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
+            Assert.Contains("validator read budget exhausted", surface.Fields["detail"]);
+            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: validator read budget exhausted"));
+            Assert.True(Kept(facts).Count < 4);
+        }
+        finally { CarvingModule.ValidatorBudgetMultiplier = mult; CarvingModule.ValidatorBudgetFloorBytes = floor; }
+    }
+
+    [Fact]
+    public async Task A_cancelled_carve_still_publishes_its_summary_verdict_and_footprint_before_rethrowing()
+    {
+        using var output = new TempDirectory();
+        using var target = new TempDirectory();
+        var img = Path.Combine(target.Path, "evidence.img");
+        await File.WriteAllBytesAsync(img, Lay(CarveFixtures.Jpeg(300, 61)));
+        var published = new List<Fact>();
+        var ctx = new CollectionContext
+        {
+            TargetPath = img, OutputDirectory = output.Path, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+            HostOs = HostOs.Linux, LabMode = true, CarveUnallocatedOptIn = true, SidecarBaseDirectory = output.Path + "-no-sidecar",
+            PublishFacts = f => published.AddRange(f),
+        };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new CarvingModule().CollectAsync(ctx, cts.Token));
+
+        var surface = Assert.Single(published, f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
+        Assert.Contains("cancelled", surface.Fields["detail"]);
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: cancelled"));
     }
 
     [Fact]

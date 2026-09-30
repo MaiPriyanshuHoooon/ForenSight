@@ -1,4 +1,7 @@
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
 using ForenSight.Modules.Windows;
@@ -84,23 +87,79 @@ internal static class CarveGuard
     private static Result Linux(string surface, string output)
     {
         var mount = LinuxDeletedCollector.ResolveMount(output);
-        return mount is null
-            ? new Result(true, $"could not prove --output is on a different device than the carve surface (no mountinfo row holds '{output}')")
-            : LinuxDecide(surface, mount.Value.Source, mount.Value.FsType, mount.Value.MajMin, "/sys");
+        if (mount is null)
+            return new Result(true, $"could not prove --output is on a different device than the carve surface (no mountinfo row holds '{output}')");
+        string[]? swaps = null;
+        try { swaps = File.ReadAllLines("/proc/swaps"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return LinuxDecide(surface, mount.Value.Source, mount.Value.FsType, mount.Value.MajMin, "/sys", p => LinuxDeletedCollector.ResolveMount(p), swaps);
     }
+
+    internal readonly record struct MountRow(string Source, string FsType, string MajMin);
+
+    private static bool IsMemoryFs(string fsType) => fsType is "tmpfs" or "ramfs";
 
     /// <param name="majMin">mountinfo's major:minor of the output's filesystem; /sys/dev/block/MAJ:MIN names the real device even for /dev/root.</param>
     /// <param name="sysRoot">"/sys" on a host; a fake tree in tests.</param>
-    internal static Result LinuxDecide(string surfaceNode, string source, string fsType, string majMin, string sysRoot)
+    /// <param name="resolveMount">Mount row holding a path; needed to follow a loop device's backing file. Null = backing files cannot be followed, so a loop output is refused.</param>
+    /// <param name="swaps">/proc/swaps lines; a RAM-backed output is refused when it can be swapped onto the carve surface.</param>
+    internal static Result LinuxDecide(string surfaceNode, string source, string fsType, string majMin, string sysRoot,
+        Func<string, (string Source, string FsType, string MajMin)?>? resolveMount = null, IEnumerable<string>? swaps = null)
     {
-        if (fsType is "tmpfs" or "ramfs") return Evaluate(new HashSet<string>(), null, true, surfaceNode, $"{fsType} '{source}'");
         var surfaceName = NodeName(surfaceNode);
         var classBlock = Path.Combine(sysRoot, "class", "block");
+        if (IsMemoryFs(fsType))
+        {
+            // L3: tmpfs pages can be swapped out, and a swap area on the carve surface would be overwritten by output.
+            if (swaps is not null && SwapOnSurface(swaps, surfaceName, sysRoot, classBlock, resolveMount) is { } swapReason)
+                return new(true, $"--output is on {fsType} '{source}' but {swapReason}");
+            return Evaluate(new HashSet<string>(), null, true, surfaceNode, $"{fsType} '{source}'");
+        }
         var name = NameFromMajMin(sysRoot, majMin)
                    ?? (source.StartsWith("/dev/", StringComparison.Ordinal) && Directory.Exists(Path.Combine(classBlock, NodeName(source))) ? NodeName(source) : null);
         if (name is null)   // FAIL CLOSED: no sysfs entry means the device cannot be tied to the surface
             return new(true, $"could not prove --output is on a different device than the carve surface ('{source}' [{fsType}, {majMin}] has no entry in sysfs)");
-        return Evaluate(new HashSet<string> { surfaceName }, Ancestry(name, classBlock), false, surfaceNode, $"{source} [{fsType}] ({name})");
+
+        var backings = new List<string>();
+        var ids = Ancestry(name, classBlock, out var complete, backings);
+        if (!complete) return new(true, $"could not prove --output is on a different device than the carve surface (the stack under '{source}' is deeper than the walk limit)");
+
+        // M4: a loop device's backing file may itself sit on the carve surface; follow it (and any loop under it).
+        for (var hops = 0; backings.Count > hops; hops++)
+        {
+            if (hops >= 16) return new(true, "could not prove --output is on a different device than the carve surface (too many nested loop devices)");
+            if (resolveMount is null) return new(true, $"could not prove --output is on a different device than the carve surface (loop backing file '{backings[hops]}' cannot be followed)");
+            (string Source, string FsType, string MajMin)? row;
+            try { row = resolveMount(CanonicalPath(backings[hops])); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { row = null; }
+            if (row is null) return new(true, $"could not prove --output is on a different device than the carve surface (loop backing file '{backings[hops]}' is not on any known mount)");
+            if (IsMemoryFs(row.Value.FsType)) continue;
+            var n2 = NameFromMajMin(sysRoot, row.Value.MajMin)
+                     ?? (row.Value.Source.StartsWith("/dev/", StringComparison.Ordinal) && Directory.Exists(Path.Combine(classBlock, NodeName(row.Value.Source))) ? NodeName(row.Value.Source) : null);
+            if (n2 is null) return new(true, $"could not prove --output is on a different device than the carve surface (loop backing file '{backings[hops]}' sits on '{row.Value.Source}', which has no sysfs entry)");
+            ids.UnionWith(Ancestry(n2, classBlock, out var c2, backings));
+            if (!c2) return new(true, "could not prove --output is on a different device than the carve surface (the stack under a loop backing file is deeper than the walk limit)");
+        }
+        return Evaluate(new HashSet<string> { surfaceName }, ids, false, surfaceNode, $"{source} [{fsType}] ({name})");
+    }
+
+    // A swap device, or a swap file whose filesystem sits on the surface, means RAM-backed output can land on the carve surface.
+    private static string? SwapOnSurface(IEnumerable<string> swaps, string surfaceName, string sysRoot, string classBlock,
+        Func<string, (string Source, string FsType, string MajMin)?>? resolveMount)
+    {
+        foreach (var line in swaps.Skip(1))
+        {
+            var f = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (f.Length == 0) continue;
+            var path = LinuxDeletedCollector.UnescapeMountinfo(f[0]);
+            string? dev = path.StartsWith("/dev/", StringComparison.Ordinal) ? NodeName(path) : null;
+            if (dev is null)
+            {
+                var row = resolveMount?.Invoke(path);
+                dev = row is null ? null : NameFromMajMin(sysRoot, row.Value.MajMin) ?? (row.Value.Source.StartsWith("/dev/", StringComparison.Ordinal) ? NodeName(row.Value.Source) : null);
+            }
+            if (dev is null) return $"swap area '{path}' could not be tied to a device, so it cannot be proven off the carve surface";
+            if (Ancestry(dev, classBlock, out var ok).Contains(surfaceName) || !ok) return $"swap area '{path}' is on the carve surface";
+        }
+        return null;
     }
 
     private static string? NameFromMajMin(string sysRoot, string majMin)
@@ -114,11 +173,14 @@ internal static class CarveGuard
 
     private static string NodeName(string node) => (File.Exists(node) ? File.ResolveLinkTarget(node, true)?.Name : null) ?? Path.GetFileName(node);
 
-    /// <summary>The device, its partition's parent disk, and (recursively) everything it is stacked on (LVM, dm-crypt, md).
-    /// Empty when the device has no sysfs entry, which the caller treats as "cannot prove".</summary>
-    internal static HashSet<string> Ancestry(string name, string sysClassBlock)
+    internal static HashSet<string> Ancestry(string name, string sysClassBlock) => Ancestry(name, sysClassBlock, out _);
+
+    /// <summary>The device, its partition's parent disk, and (recursively) everything it is stacked on (LVM, dm-crypt, md); loop backing files are collected into
+    /// <paramref name="backingFiles"/>. Empty when the device has no sysfs entry; <paramref name="complete"/> is false when the node limit cut the walk short.</summary>
+    internal static HashSet<string> Ancestry(string name, string sysClassBlock, out bool complete, List<string>? backingFiles = null)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        complete = true;
         if (!Directory.Exists(Path.Combine(sysClassBlock, name))) return seen;
         var todo = new Stack<string>();
         todo.Push(name);
@@ -134,7 +196,11 @@ internal static class CarveGuard
             var slaves = Path.Combine(real, "slaves");
             if (Directory.Exists(slaves))
                 foreach (var e in Directory.GetFileSystemEntries(slaves)) todo.Push(Path.GetFileName(e));
+            var loop = Path.Combine(real, "loop", "backing_file");
+            if (backingFiles is not null && File.Exists(loop))
+                try { backingFiles.Add(File.ReadAllText(loop).Trim()); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { complete = false; }
         }
+        if (todo.Count > 0) complete = false;
         return seen;
     }
 
@@ -142,10 +208,10 @@ internal static class CarveGuard
 
     private static async Task<Result> MacAsync(string moduleId, CollectionContext context, string surface, string output, CancellationToken ct)
     {
-        var r = await MacDeletedCollector.ResolvePathAsync(moduleId, context, output, ct);
+        var r = await MacDeletedCollector.ResolvePathAsync(moduleId, context, output, ct, "--output (carve guard)");
         return r is null
             ? new Result(true, $"could not prove --output is on a different device than the carve surface (no volume resolved for '{output}')")
-            : MacDecide(surface, r.Value.RawDevice, r.Value.VolumeDevice, r.Value.PhysicalStore);
+            : MacDecide(surface, r.Value.RawDevice, r.Value.VolumeDevice, r.Value.PhysicalStore, r.Value.DiskImage);
     }
 
     private static readonly Regex WholeDisk = new(@"^disk\d+", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
@@ -158,8 +224,11 @@ internal static class CarveGuard
 
     // The surface equals the output's container, its volume, the container's physical store, or that store's whole disk;
     // a surface APFS volume (diskNsM) is also widened to its container diskN, which is what the output volume lives in.
-    internal static Result MacDecide(string surfaceNode, string containerRawDevice, string? volumeDevice, string? physicalStore)
+    internal static Result MacDecide(string surfaceNode, string containerRawDevice, string? volumeDevice, string? physicalStore, bool diskImageOutput = false)
     {
+        // M4: an output on a mounted disk image (DMG, sparsebundle) is backed by a file that may sit on the carve surface; that chain is not followed, so refuse.
+        if (diskImageOutput)
+            return new(true, $"could not prove --output is on a different device than the carve surface ({volumeDevice ?? containerRawDevice} is a disk-image device whose backing file may be on the surface)");
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var d in new[] { MacNorm(containerRawDevice), volumeDevice })
         {
@@ -208,16 +277,50 @@ internal static class CarveGuard
         if (surfaceIds is null)
             return new(true, $"could not prove --output is on a different device than the carve surface ('{surface}' is not a drive letter, volume GUID or PhysicalDriveN)");
 
-        var outGuid = WindowsVolumeIdentity.TryGetVolumeGuidPath(output)?.TrimEnd('\\');
+        // M5: ask the OS where the output directory REALLY is (a handle resolves every junction, symlink and mount point); path strings cannot.
+        var final = WindowsFinalPath(output);
+        if (final is null)
+            return new(true, $"could not prove --output is on a different device than the carve surface (no final path for '{output}')");
+        var outGuid = WindowsVolumeIdentity.TryGetVolumeGuidPath(final)?.TrimEnd('\\');
         var outIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (outGuid is not null)
         {
             outIds.Add(outGuid);
-            if (RawVolume.DriveLetter(output) is { } l) outIds.Add(l + ":");
+            var plain = final.StartsWith(@"\\?\", StringComparison.Ordinal) ? final[4..] : final;
+            if (RawVolume.DriveLetter(plain) is { } l) outIds.Add(l + ":");
             var disks = StorageMediaProbe.DiskNumbersOf(outGuid);
             if (disks is null) return new(true, $"could not prove --output is on a different device than the carve surface (disk extents of {outGuid} unreadable)");
-            foreach (var d in disks) outIds.Add("disk:" + d);
+            foreach (var d in disks)
+            {
+                outIds.Add("disk:" + d);
+                // M4: a VHD/VHDX (bus type 14/15) is backed by a file that may sit on the carve surface.
+                if (WindowsBusIsVirtual(StorageMediaProbe.BusTypeOf(d)))
+                    return new(true, $"could not prove --output is on a different device than the carve surface (PhysicalDrive{d} is a virtual disk whose backing file may be on the surface)");
+            }
         }
-        return Evaluate(surfaceIds, outIds, false, surface, outGuid ?? output);
+        return Evaluate(surfaceIds, outIds, false, surface, outGuid ?? final);
     }
+
+    internal static bool WindowsBusIsVirtual(int? busType) => busType is 14 or 15;
+
+    /// <summary>Final, link-resolved path of an existing directory via a no-access handle (GetFinalPathNameByHandle); null off Windows or on any failure.</summary>
+    internal static string? WindowsFinalPath(string directory)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            using var h = CreateFileW(directory, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);   // OPEN_EXISTING + FILE_FLAG_BACKUP_SEMANTICS (directories)
+            if (h.IsInvalid) return null;
+            var sb = new StringBuilder(1024);
+            var n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
+            return n == 0 || n >= sb.Capacity ? null : sb.ToString();
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return null; }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle hFile, StringBuilder lpszFilePath, uint cchFilePath, uint dwFlags);
 }

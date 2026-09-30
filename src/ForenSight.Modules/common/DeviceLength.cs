@@ -51,6 +51,18 @@ internal static class DeviceLength
         return -1;
     }
 
+    /// <summary>True when the handle answers the OS's block-device size ioctl, which a regular file never does. Lets callers tell a device node from an image file without a stat().</summary>
+    public static bool IsBlockDevice(SafeFileHandle handle)
+    {
+        try
+        {
+            if (OperatingSystem.IsMacOS()) return MacOsBlockDeviceLength(handle) > 0;
+            if (OperatingSystem.IsLinux()) return LinuxBlockDeviceLength(handle) > 0;
+        }
+        catch (Exception) { /* an ioctl that throws means "not provably a device" */ }
+        return false;
+    }
+
     private static SafeFileHandle? HandleOf(Stream s) => s switch
     {
         FileStream fs => fs.SafeFileHandle,

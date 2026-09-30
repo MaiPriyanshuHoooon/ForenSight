@@ -762,7 +762,7 @@ internal static class MacDeletedCollector
     /// the live mount point + volume name the mount tier needs.</summary>
     /// <param name="TargetSubPath">--target's path relative to MountPoint, or null when --target IS the volume root.</param>
     internal readonly record struct ResolvedTarget(string RawDevice, string? MountPoint, string? VolumeName, string? TargetSubPath = null,
-        string? VolumeDevice = null, string? PhysicalStore = null);
+        string? VolumeDevice = null, string? PhysicalStore = null, bool DiskImage = false);
 
     /// <summary>--target relative to the volume mount point, or null for the volume root itself. Scopes the
     /// snapshot walk so the time budget is spent where the investigator pointed, not on /System.</summary>
@@ -794,7 +794,7 @@ internal static class MacDeletedCollector
         => ResolvePathAsync(moduleId, context, context.TargetPath, ct);
 
     /// <summary>Resolve ANY path (the carve guard resolves --output with it) to its container/volume.</summary>
-    internal static async Task<ResolvedTarget?> ResolvePathAsync(string moduleId, CollectionContext context, string target, CancellationToken ct)
+    internal static async Task<ResolvedTarget?> ResolvePathAsync(string moduleId, CollectionContext context, string target, CancellationToken ct, string role = "target")
     {
         if (target.StartsWith("/dev/", StringComparison.Ordinal) || File.Exists(target))
             return new ResolvedTarget(target, null, null);
@@ -821,10 +821,10 @@ internal static class MacDeletedCollector
                 {
                     var sub = RelativeTargetSubPath(validMp, full);
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"APFS recovery: target '{target}' resolved via 'stat -f %Sd' → /dev/{dev} → container " +
+                        $"APFS recovery: {role} '{target}' resolved via 'stat -f %Sd' → /dev/{dev} → container " +
                         $"/dev/{di.ContainerRef}, volume '{di.VolumeName}' mounted at '{validMp}'" +
                         (sub is null ? " (target IS the volume root)." : $", target subtree '{sub}'."));
-                    return new ResolvedTarget($"/dev/{di.ContainerRef}", validMp, di.VolumeName, sub, dev, di.PhysicalStore);
+                    return new ResolvedTarget($"/dev/{di.ContainerRef}", validMp, di.VolumeName, sub, dev, di.PhysicalStore, di.IsDiskImage);
                 }
             }
         }
@@ -845,11 +845,11 @@ internal static class MacDeletedCollector
                     // tier's existing "no live mount point is known" skip, not a bogus mount.
                     var validMp = ValidatedMountPoint(info.MountPoint);
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"APFS recovery: folder target '{target}' resolved via 'diskutil info {candidate}' " +
+                        $"APFS recovery: folder {role} '{target}' resolved via 'diskutil info {candidate}' " +
                         $"→ container /dev/{info.ContainerRef}" +
                         (validMp is null ? " (no validated live mount point — mount tier will skip)." : $", mount point '{validMp}'."));
                     return new ResolvedTarget($"/dev/{info.ContainerRef}", validMp, info.VolumeName,
-                        validMp is null ? null : RelativeTargetSubPath(validMp, Path.GetFullPath(target)), PhysicalStore: info.PhysicalStore);
+                        validMp is null ? null : RelativeTargetSubPath(validMp, Path.GetFullPath(target)), PhysicalStore: info.PhysicalStore, DiskImage: info.IsDiskImage);
                 }
             }
             var parent = Path.GetDirectoryName(candidate.TrimEnd(Path.DirectorySeparatorChar));
@@ -862,11 +862,12 @@ internal static class MacDeletedCollector
 
     /// <summary>Key fields off `diskutil info` (single-volume key:value form, distinct from `diskutil
     /// apfs list`'s tree form parsed by <see cref="FdeStateParsers.ParseDiskutilApfs"/>).</summary>
-    internal readonly record struct DiskutilInfoResult(string? ContainerRef, string? VolumeName, string? MountPoint, string? PhysicalStore = null);
+    internal readonly record struct DiskutilInfoResult(string? ContainerRef, string? VolumeName, string? MountPoint, string? PhysicalStore = null, bool IsDiskImage = false);
 
     internal static DiskutilInfoResult ParseDiskutilInfo(string output)
     {
         string? containerRef = null, partOfWhole = null, volumeName = null, mountPoint = null, physicalStore = null;
+        bool diskImage = false;
         foreach (var raw in output.Split('\n'))
         {
             var line = raw.Trim();
@@ -874,11 +875,13 @@ internal static class MacDeletedCollector
             else if (TryDiskutilField(line, "APFS Container", out var ac)) containerRef = ac;
             else if (TryDiskutilField(line, "APFS Physical Store", out var ps)) physicalStore = ps;
             else if (TryDiskutilField(line, "Part of Whole", out var pw)) partOfWhole = pw;
+            else if ((TryDiskutilField(line, "Protocol", out var proto) || TryDiskutilField(line, "Device / Media Name", out proto))
+                     && proto.Contains("Disk Image", StringComparison.OrdinalIgnoreCase)) diskImage = true;
             else if (TryDiskutilField(line, "Volume Name", out var vn)) volumeName = vn;
             else if (TryDiskutilField(line, "Mount Point", out var mp) && !mp.Equals("Not Mounted", StringComparison.OrdinalIgnoreCase))
                 mountPoint = mp;
         }
-        return new DiskutilInfoResult(containerRef ?? partOfWhole, volumeName, mountPoint, physicalStore);
+        return new DiskutilInfoResult(containerRef ?? partOfWhole, volumeName, mountPoint, physicalStore, diskImage);
     }
 
     private static bool TryDiskutilField(string line, string label, out string value)

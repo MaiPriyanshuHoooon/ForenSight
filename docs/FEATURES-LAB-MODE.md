@@ -220,14 +220,15 @@ Headers are probed only at cluster starts (512-byte steps when no allocation map
 
 ### Logic and algorithm
 
-1. **Guard.** If `--output` is on the carve surface's device, the module REFUSES (fail closed, before any directory is created); a tmpfs/ramfs output is allowed.
+1. **Guard.** If `--output` is on the carve surface's device, the WHOLE run is refused by a `ScanRunner` pre-flight before `--output` exists (and again inside the module, fail closed). `--target` is canonicalised first (`//dev/sda`, `/./dev/sda`, a symlink to a device all count) and every non-regular-file target is guarded; a loop device is followed to its backing file, swap on the surface blocks a tmpfs output, a macOS disk-image or Windows virtual-disk output is refused as unprovable. A tmpfs/ramfs output is otherwise allowed.
 2. **Stride scan** of the free extents (or the whole target with `--carve-whole-disk`); after a validated object the scan resumes past it.
 3. **Validate** with the format's full parser (above); truncated, corrupt, magic-only and bomb candidates are dropped and counted.
 4. **Relevance** (by pixel size, never byte size): known-bad hash → keep; known-good hash → drop; duplicate SHA-256 → one row with `Copies Found`; pictures under 80 px and square icons (transparent, or a Windows icon size; JPEG exempt) → drop.
 5. **Surface verdict.** All-zero blocks and byte entropy are sampled; ciphertext (BitLocker/FileVault/Apple-silicon APFS) stops the sweep early with an `encrypted` verdict and 0 carves; `mostly zeros` explains TRIM.
 6. **Name merge (NTFS).** `CarvedNameAnalyzer.MergeIntoCarves` folds a corroborated deleted-`$MFT` name onto the carve row (Original Name/Path, Deleted, User Account, Naming Caveat). If that record is itself system noise the carve is removed with it — except a row standing for several copies or a known-bad hash, which is always kept. ext4/APFS: no block extents, so no merge.
-7. **Write** kept bodies to `--output/carved/`, hash (SHA-256 + MD5), publish once at the end (dedupe updates the first row).
-8. **Disclose** per format `found → validated → relevant → kept` with every drop reason; `found = Σ drops + kept`.
+7. **Validator budget.** Validators may read at most 4× the swept length in total (256 MiB floor); crafted headers at every stride cannot make the scan quadratic. Exhausting it stops the run with a disclosed reason, like a cancel or an output-write failure, and the summary, verdict and per-format lines are still published.
+8. **Write** kept bodies to `--output/carved/` with create-new semantics (a planted link or stale file at the name is never followed or overwritten; the row is dropped as "output name already existed"), hash (SHA-256 + MD5), publish once at the end (dedupe updates the first row).
+9. **Disclose** per format `found → validated → relevant → kept` with every drop reason; `found = Σ drops + kept`.
 
 ### Scope: free space (default) vs. `--carve-whole-disk`
 

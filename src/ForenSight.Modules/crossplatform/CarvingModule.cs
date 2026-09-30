@@ -35,6 +35,8 @@ public sealed class CarvingModule : ICollectorModule
     internal static long MaxTotalBytes = 5L * 1024 * 1024 * 1024;  // 5 GB kept-output ceiling
     internal static long EncryptedStopAfterBytes = 1L << 30;       // non-zero surface swept before the ciphertext early stop may fire
     internal static int EncryptedMinSamples = 256;
+    internal static long ValidatorBudgetMultiplier = 4;             // H1: validators may read this many times the swept length in total
+    internal static long ValidatorBudgetFloorBytes = 256L << 20;
     internal static Func<CollectionContext, string, Task<CarveGuard.Result>>? GuardOverride;   // tests only: forces the guard verdict on an image target
     private const int CopyChunkBytes = 1024 * 1024;              // extraction granularity — bodies never materialize whole
 
@@ -164,7 +166,7 @@ public sealed class CarvingModule : ICollectorModule
         }
         else
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Carving: output guard not applied — the target is an image file, which writes to --output cannot overwrite.");
+                $"Carving: output guard not applied — '{opened}' is a regular file (a disk image), which writes to --output cannot overwrite. A device node under any spelling or link is guarded instead.");
 
         var carvedDir = Path.Combine(context.OutputDirectory, "carved");
         Directory.CreateDirectory(carvedDir);
@@ -191,6 +193,8 @@ public sealed class CarvingModule : ICollectorModule
         // W-CARVE-BUDGET: the furthest offset the sweep actually reached, kept so the footprint can state real coverage.
         long scannedTo = 0;
         var stats = new SignatureCarver.CarveStats { EarlyStopMinNonZeroBytes = EncryptedStopAfterBytes, MinSamples = EncryptedMinSamples };
+        long budgetBasis = scanExtents is not null ? freeSpace.TotalBytes : length;
+        if (budgetBasis > 0) stats.ValidatorBudgetBytes = Math.Max(ValidatorBudgetFloorBytes, ValidatorBudgetMultiplier * budgetBasis);
         void OnScanned(long offset)
         {
             scannedTo = Math.Max(scannedTo, offset);
@@ -216,7 +220,8 @@ public sealed class CarvingModule : ICollectorModule
 
         int reassembled = 0;
         bool cappedOut = false;
-        string? writeFailure = null;
+        string? writeFailure = null, loopFailure = null;
+        OperationCanceledException? cancelled = null;
         try
         {
             foreach (var hit in hits)
@@ -257,6 +262,7 @@ public sealed class CarvingModule : ICollectorModule
                 var outPath = Path.Combine(carvedDir, fileName);
                 string wSha, wMd5; long written;
                 try { (wSha, wMd5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken); }
+                catch (OutputNameTakenException) { Drop(fmt, "output name already existed"); continue; }   // CreateNew never follows a planted link or truncates a stale file
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
                 {
                     try { File.Delete(outPath); } catch (Exception del) when (del is IOException or UnauthorizedAccessException) { }   // never leave a partial body no fact lists
@@ -310,11 +316,10 @@ public sealed class CarvingModule : ICollectorModule
                 if (rows.Count >= MaxFiles || keptBytes >= MaxTotalBytes) { cappedOut = true; break; }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException oce) { cancelled = oce; }   // published below, THEN rethrown: bodies already written must stay referenced
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException or InvalidOperationException)
         {
-            // Bodies already written to carved/ must stay referenced by a fact, so publish the buffered rows before unwinding.
-            context.PublishFacts(BuildFacts(rows, Array.Empty<Dictionary<string, string?>>()));
-            throw;
+            loopFailure = $"{ex.GetType().Name}: {ex.Message}";
         }
 
         // ---- verdict on the surface itself (rule 6) --------------------------------------------------------
@@ -322,7 +327,12 @@ public sealed class CarvingModule : ICollectorModule
         double highPct = stats.EntropySamples > 0 ? 100.0 * stats.HighEntropySamples / stats.EntropySamples : 0;
         // Free-space mode sweeps extents, so offsets say nothing about coverage: use the bytes actually stepped over and "enumeration finished".
         bool extentMode = scanExtents is not null;
-        bool sweptToEnd = writeFailure is null && (extentMode ? !cappedOut && !stats.StoppedAsEncrypted
+        string? stopReason = cancelled is not null ? "cancelled before the sweep finished"
+            : writeFailure is not null ? $"output write failed ({writeFailure})"
+            : loopFailure is not null ? $"unexpected failure ({loopFailure})"
+            : stats.StoppedOnBudget ? $"validator read budget exhausted ({stats.ValidatorBytesRead:N0} of {stats.ValidatorBudgetBytes:N0} byte(s) read by validators after {stats.TotalValidated:N0} validated object(s) — crafted headers can make every candidate read tens of MB)"
+            : null;
+        bool sweptToEnd = stopReason is null && (extentMode ? !cappedOut && !stats.StoppedAsEncrypted
                                                               : length <= 0 || scannedTo >= length - SignatureCarver.DefaultWindowBytes);
         string surfaceVerdict =
             stats.StoppedAsEncrypted || (stats.LooksEncrypted && stats.TotalValidated == 0) ? "encrypted"
@@ -336,10 +346,13 @@ public sealed class CarvingModule : ICollectorModule
             : length > 0
                 ? $"{sweptPct:F2}% of the surface ({scannedTo:N0} of {length:N0} byte(s))"
                 : $"{scannedTo:N0} byte(s) (the device reported no length, so coverage is unknowable)";
-        if (writeFailure is not null)
+        if (stopReason is not null)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving STOPPED: output write failed ({writeFailure}) — the partial body was deleted, the {rows.Count:N0} object(s) already kept are listed, " +
-                "and the rest of the surface was NOT carved. Free space on --output (or a read error on the surface) is the usual cause; re-run with more room.");
+                $"Carving STOPPED: {stopReason} — the {rows.Count:N0} object(s) already kept are listed, any partial body was deleted, and the rest of the surface was NOT carved." +
+                (writeFailure is not null ? " Free space on --output (or a read error on the surface) is the usual cause; re-run with more room." : ""));
+        if (stats.ValidatorFailures > 0)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Carving: {stats.ValidatorFailures:N0} candidate(s) made their validator fail (out of memory or an internal error on hostile bytes) and were dropped; the run continued.");
 
         if (surfaceVerdict == "encrypted")
             context.Footprint.Record(FootprintKind.Other, Id,
@@ -391,12 +404,13 @@ public sealed class CarvingModule : ICollectorModule
             ["swept_percent"] = sweptPct.ToString("F1"),
             ["stride_bytes"] = strideBytes.ToString(),
         };
-        if (writeFailure is not null) surfaceRow["detail"] = $"stopped: output write failed ({writeFailure})";
+        if (stopReason is not null) surfaceRow["detail"] = $"stopped: {stopReason}";
         summary.Add(surfaceRow);
 
         context.Footprint.Record(FootprintKind.Other, Id,
             $"{FootprintLabel}: headers are probed ONLY at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
-            "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false). " +
+            "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false)." +
+            (extentMode && strideBytes != SignatureCarver.SectorBytes ? " Free extents whose length is not a whole number of clusters (and unpartitioned gaps) are probed at 512-byte steps instead. " : " ") +
             "Formats NOT carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
 
         context.Footprint.Record(FootprintKind.Other, Id,
@@ -437,6 +451,7 @@ public sealed class CarvingModule : ICollectorModule
         // One publish at the end: dedupe updates the first row, so a row is final only once the sweep is over.
         var facts = BuildFacts(rows, summary);
         context.PublishFacts(facts);
+        if (cancelled is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw();
         return facts;
     }
 
@@ -503,6 +518,48 @@ public sealed class CarvingModule : ICollectorModule
         }
     }
 
+    /// <summary>Classify --target WITHOUT opening it: canonicalise first ("//dev/sda", "/./dev/sda", a relative "dev/sda" and a symlink to a device all name the device),
+    /// then a device node is a raw surface whatever its spelling. Only a regular file is an image; everything else is guarded.</summary>
+    internal static async Task<(string? Path, bool Raw)> ResolveSurfaceAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var target = context.TargetPath;
+        if (!OperatingSystem.IsWindows())
+        {
+            try { target = CarveGuard.CanonicalPath(target); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { /* keep the spelling we were given */ }
+        }
+        if (IsRawDevicePath(target) || IsBlockDeviceNode(target)) return (target, true);
+        if (File.Exists(target)) return (target, false);
+        var device = await ResolveDeviceAsync(moduleId, context, ct);
+        return (device, device is not null);
+    }
+
+    // A device node outside /dev (mknod elsewhere) still answers the block-device ioctl; a regular image never does.
+    private static bool IsBlockDeviceNode(string path)
+    {
+        if (OperatingSystem.IsWindows() || !File.Exists(path)) return false;
+        try
+        {
+            using var fs = ReadOnlyOpen.Open(path);
+            return DeviceLength.IsBlockDevice(fs.SafeFileHandle);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Pre-flight for ScanRunner (B3): run BEFORE --output is created. Returns the refusal text when carving is selected, the surface is not a regular
+    /// file and --output could sit on it; null to proceed. Fails closed exactly like the module-local guard, which stays as defence in depth.</summary>
+    public static async Task<string?> PreflightAsync(CollectionContext context, CancellationToken ct)
+    {
+        if (!context.LabMode || !context.CarveUnallocatedOptIn) return null;
+        var (path, raw) = await ResolveSurfaceAsync("crossplatform.carving", context, ct);
+        if (path is null || !raw) return null;
+        var guard = await CarveGuard.CheckAsync("crossplatform.carving", context, path, ct);
+        return guard.Refuse
+            ? $"Carving REFUSED before anything was written: {guard.Reason}. --output must be on other media than the carve surface " +
+              "(e.g. the ForenSight USB); writing to the evidence device would overwrite the free space being recovered."
+            : null;
+    }
+
     /// <summary>Open the target for streaming: a disk image/file opens directly, and a mount point (or any
     /// path on a mounted volume) resolves to the raw device that actually holds it. That resolve is carve-1 —
     /// every recorded sweep passed '/' or 'C:\', which this module used to reject before reading a byte, so
@@ -512,12 +569,7 @@ public sealed class CarvingModule : ICollectorModule
     private static async Task<(Stream? Stream, long Length, bool ElevatedRaw, string? Opened, string LengthSource)> OpenTargetAsync(
         string moduleId, CollectionContext context, CancellationToken ct)
     {
-        var target = context.TargetPath;
-        string? path;
-        bool raw;
-        if (IsRawDevicePath(target)) { path = target; raw = true; }
-        else if (File.Exists(target)) { path = target; raw = false; }
-        else { path = await ResolveDeviceAsync(moduleId, context, ct); raw = path is not null; }
+        var (path, raw) = await ResolveSurfaceAsync(moduleId, context, ct);
 
         if (path is null)
             return (null, 0, false, null, "not reported by the device");
@@ -574,6 +626,12 @@ public sealed class CarvingModule : ICollectorModule
         {
             return (null, 0, raw, path, "not reported by the device");
         }
+    }
+
+    /// <summary>The carved/ name was already taken (a stale file, a directory or a planted link); nothing was written or removed.</summary>
+    private sealed class OutputNameTakenException : IOException
+    {
+        public OutputNameTakenException(string path) : base($"output name already existed: {path}") { }
     }
 
     private static string DropLabel(FormatStructure.DropReason r) => r switch
@@ -642,7 +700,15 @@ public sealed class CarvingModule : ICollectorModule
         long written = 0;
 
         // outPath null = hash-only pass: nothing is written until the object is known to be kept.
-        await using (var outFs = outPath is null ? null : new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        FileStream? created = null;
+        if (outPath is not null)
+        {
+            // CreateNew = O_EXCL: it neither follows a planted symlink nor truncates a stale file; an existing name is reported, never overwritten.
+            try { created = new FileStream(outPath, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+            catch (IOException) when (File.Exists(outPath) || Directory.Exists(outPath) || new FileInfo(outPath).LinkTarget is not null) { throw new OutputNameTakenException(outPath); }
+            catch (UnauthorizedAccessException) when (Directory.Exists(outPath)) { throw new OutputNameTakenException(outPath); }
+        }
+        await using (var outFs = created)
         {
             foreach (var (offset, length) in fragments)
             {

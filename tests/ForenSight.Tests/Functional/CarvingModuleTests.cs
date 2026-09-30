@@ -94,7 +94,7 @@ public sealed class CarvingModuleTests
         string expectedAtimeNote = OperatingSystem.IsLinux()
             ? (fellBackToAtimeUpdatingOpen ? "O_NOATIME refused (EPERM) — atime may update" : "opened O_NOATIME")
             : "no O_NOATIME equivalent — the image file's atime may update; use a write-blocked/read-only mount";
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains($"'{targetFile}' opened read-only for streaming — {expectedAtimeNote}"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains($"'{CarveGuard.CanonicalPath(targetFile)}' opened read-only for streaming — {expectedAtimeNote}"));   // the target is now canonicalised (macOS /var -> /private/var)
 
         // (d) carved output goes ONLY to --output/carved/.
         var fact = Assert.Single(Carved(facts));

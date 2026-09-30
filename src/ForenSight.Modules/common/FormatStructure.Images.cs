@@ -433,17 +433,17 @@ internal static partial class FormatStructure
 
     private static bool InflateRows(Stream z, long rows, long rowLen, ref long total)
     {
-        var row = new byte[rowLen];
+        var scratch = new byte[64 << 10];   // a row can be 1.6 GB wide, so rows are streamed through a fixed buffer, never allocated whole
         for (long r = 0; r < rows; r++)
         {
-            int got = 0;
-            while (got < rowLen)
+            if (z.Read(scratch, 0, 1) != 1) return false;
+            if (scratch[0] > 4) return false;
+            for (long remain = rowLen - 1; remain > 0;)
             {
-                int n = z.Read(row, got, (int)rowLen - got);
+                int n = z.Read(scratch, 0, (int)Math.Min(scratch.Length, remain));
                 if (n == 0) return false;
-                got += n;
+                remain -= n;
             }
-            if (row[0] > 4) return false;
             total += rowLen;
         }
         return true;

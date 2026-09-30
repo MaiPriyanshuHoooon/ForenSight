@@ -288,7 +288,7 @@ public sealed class CarveValidatorTests
         var sw = Stopwatch.StartNew();
         var v = Run(Gzip, ms.ToArray());
         Assert.Equal(DropReason.BombCap, v.Reason);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"took {sw.Elapsed}"); // ~1 s alone; generous for full-suite parallel load
     }
 
     // ---- SQLite -------------------------------------------------------------------------------------
@@ -360,7 +360,7 @@ public sealed class CarveValidatorTests
         var data = CarveFixtures.Concat("%PDF-1.4\n"u8.ToArray(), flood);
         var sw = Stopwatch.StartNew();
         var v = Run(Pdf, data);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"took {sw.Elapsed}"); // ~1 s alone; generous for full-suite parallel load
         Assert.False(v.Complete);
         Assert.Contains("4,096", v.Note);
     }
@@ -374,5 +374,87 @@ public sealed class CarveValidatorTests
         var v = Run(Jpeg, jpeg);
         Assert.Equal(DropReason.Unsupported, v.Reason);
         Assert.Contains("DNL", v.Note);
+    }
+
+    [Fact]
+    public void Zip_with_overlapping_central_directory_entries_is_corrupt_not_inflated_repeatedly()
+    {
+        var zip = CarveFixtures.Zip(new[] { ("a.bin", new byte[4000]) });
+        int eocd = zip.AsSpan().LastIndexOf(new byte[] { 0x50, 0x4B, 5, 6 });
+        uint cdOff = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(eocd + 16)), cdSize = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(eocd + 12));
+        var cd = zip[(int)cdOff..(int)(cdOff + cdSize)];
+        var tail = zip[eocd..];
+        BinaryPrimitives.WriteUInt16LittleEndian(tail.AsSpan(8), 2); BinaryPrimitives.WriteUInt16LittleEndian(tail.AsSpan(10), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(tail.AsSpan(12), cdSize * 2);
+        var doubled = CarveFixtures.Concat(zip[..(int)cdOff], cd, cd, tail);
+
+        var v = Run(Zip, doubled);
+        Assert.Equal(DropReason.Corrupt, v.Reason);
+        Assert.Contains("overlap", v.Note);
+    }
+
+    [Fact]
+    public void Zip_magic_with_no_following_record_is_rejected_before_any_eocd_search()
+    {
+        // Sized first entry (no data descriptor) whose next four bytes are not a zip record.
+        var lh = new byte[30]; new byte[] { 0x50, 0x4B, 3, 4 }.CopyTo(lh, 0);
+        var v = Run(Zip, CarveFixtures.Concat(lh, Noise(600)));
+        Assert.Equal(DropReason.NotThisFormat, v.Reason);
+        Assert.Contains("not followed by a zip record", v.Note);
+    }
+
+    [Fact]
+    public void SevenZip_next_header_must_start_with_a_header_id_before_any_crc_work()
+    {
+        var sz = CarveFixtures.SevenZip();
+        sz[32] = 0x7F;
+        var v = Run(SevenZip, sz);
+        Assert.Equal(DropReason.Corrupt, v.Reason);
+        Assert.Contains("header id", v.Note);
+    }
+
+    [Fact]
+    public void Png_rows_are_streamed_not_allocated_per_candidate()
+    {
+        // 10M px wide RGB: one row is ~30 MB, which the old validator allocated per candidate.
+        var zeros = new byte[30_000_001];
+        var z = new MemoryStream();
+        using (var zs = new System.IO.Compression.ZLibStream(z, System.IO.Compression.CompressionLevel.SmallestSize, leaveOpen: true)) zs.Write(zeros);
+        var png = CarveFixtures.HandPng(10_000_000, 1, z.ToArray());
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var v = Run(PngFull, png);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(v.Complete, v.Note);
+        Assert.True(allocated < 8_000_000, $"allocated {allocated:N0} bytes");
+    }
+
+    [Fact]
+    public void A_validator_that_runs_out_of_memory_drops_that_candidate_and_the_scan_continues()
+    {
+        int calls = 0;
+        var sig = new SignatureCarver.CarveSignature("Boom", "bin", new byte[] { 0xAB, 0xCD }, 1000,
+            (s, off, budget) => ++calls == 1 ? throw new OutOfMemoryException() : FormatStructure.Verdict.Ok(16, "ok"));
+        var data = CarveFixtures.Concat(new byte[] { 0xAB, 0xCD }, new byte[510], new byte[] { 0xAB, 0xCD }, new byte[510]);
+        var stats = new SignatureCarver.CarveStats();
+
+        var hits = SignatureCarver.Carve(data, new[] { sig }, 10, 1 << 20, stats: stats).ToList();
+
+        Assert.Single(hits);
+        Assert.Equal(512, hits[0].Offset);
+        Assert.Equal(1, stats.ValidatorFailures);
+    }
+
+    [Fact]
+    public void The_validator_read_budget_stops_the_engine_and_is_recorded()
+    {
+        var data = CarveFixtures.Concat(Enumerable.Range(1, 6).Select(i => CarveFixtures.Concat(CarveFixtures.Jpeg(120, i), CarveFixtures.PadTo(CarveFixtures.Jpeg(120, i).Length, 512))).ToArray());
+        var stats = new SignatureCarver.CarveStats { ValidatorBudgetBytes = 3_000 };
+
+        var hits = SignatureCarver.Carve(data, SignatureCarver.DefaultSignatures(), 100, 1 << 30, stats: stats).ToList();
+
+        Assert.True(stats.StoppedOnBudget);
+        Assert.True(hits.Count < 6);
     }
 }

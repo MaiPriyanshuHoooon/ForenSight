@@ -797,7 +797,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             deletedScopeRoots: deletedScopeRoots,
             hideUnknownLocationDeleted: hideUnknownDeleted,
             maxParallelModules: parallelModules,
-            rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync);
+            rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
+            carvePreflight: ForenSight.Modules.Crossplatform.CarvingModule.PreflightAsync);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

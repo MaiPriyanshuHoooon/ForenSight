@@ -203,6 +203,7 @@ internal static class CarveFixtures
     {
         var next = new byte[16];
         for (int i = 0; i < next.Length; i++) next[i] = (byte)(i * 13 + 5);
+        next[0] = 0x01;   // a real next header starts with id 0x01 (Header) or 0x17 (EncodedHeader)
         var h = new byte[32];
         new byte[] { 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4 }.CopyTo(h, 0);
         BinaryPrimitives.WriteUInt64LittleEndian(h.AsSpan(12), 0);
