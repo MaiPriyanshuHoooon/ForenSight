@@ -13,7 +13,7 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class DeviceLength
 {
-    /// <summary>Stream.Length, then Seek(End), then (only if both answer nothing) the OS's own ioctl —
+    /// <summary>On Windows the disk ioctl first (it alone gives a volume's own length); elsewhere Stream.Length, then Seek(End), then the OS's own ioctl —
     /// via <paramref name="s"/>'s file handle directly, or, for a stream that wraps one (a device opened
     /// through <see cref="AlignedDeviceStream"/>), its inner handle. -1 when none of the three answer.</summary>
     public static long Probe(Stream s) => Probe(s, out _);
@@ -24,6 +24,12 @@ internal static class DeviceLength
     /// that could itself be lying about a tampered device.</summary>
     public static long Probe(Stream s, out string source)
     {
+        // Windows first: .NET's Stream.Length on a volume handle reports the whole DISK's capacity (real laptop, 2026-09-30).
+        if (OperatingSystem.IsWindows() && HandleOf(s) is { IsInvalid: false } wh)
+        {
+            try { long v = WindowsDiskLength(wh); if (v > 0) { source = "Windows ioctl (IOCTL_DISK_GET_LENGTH_INFO)"; return v; } }
+            catch (Exception) { /* not a device (an image file): fall through to Stream.Length */ }
+        }
         try { if (s.Length > 0) { source = "Stream.Length"; return s.Length; } } catch (Exception ex) when (ex is IOException or NotSupportedException) { }
         try { long end = s.Seek(0, SeekOrigin.End); if (end > 0) { source = "Seek(0, SeekOrigin.End)"; return end; } } catch (Exception ex) when (ex is IOException or NotSupportedException) { }
 
