@@ -469,10 +469,10 @@ public sealed class SerialReaderParsersTests
     }
 
     [Fact]
-    public void Licence_path_names_the_file_the_operator_imported_not_only_the_canonical_copy()
+    public void Licence_path_shows_exactly_the_file_the_operator_imported()
     {
         const string canonical = @"E:\ForenSight\license.forensight";
-        Assert.Equal(@"E:\ForenSight\license1.forensight  (copied to E:\ForenSight\license.forensight)",
+        Assert.Equal(@"E:\ForenSight\license1.forensight",
             ForenSight.Gui.ViewModels.LicensingViewModel.DisplayPath(canonical, @"E:\ForenSight\license1.forensight", canonical));
         Assert.Equal(canonical, ForenSight.Gui.ViewModels.LicensingViewModel.DisplayPath(canonical, null, canonical)); // fresh launch
         Assert.Equal(canonical, ForenSight.Gui.ViewModels.LicensingViewModel.DisplayPath(canonical, canonical, canonical)); // re-import of the copy itself

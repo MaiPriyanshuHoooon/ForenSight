@@ -79,7 +79,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
                     File.Copy(sourcePath, dest, overwrite: true);
                 });
             _importedFrom = Path.GetFullPath(sourcePath);
-            ImportStatusMessage = $"Imported {_importedFrom} — installed as {dest}.";
+            ImportStatusMessage = null;
             SetLicensePath(dest);
         }
         catch (Exception ex)
@@ -153,11 +153,9 @@ public sealed partial class LicensingViewModel : ViewModelBase
         _ = Task.Run(LoadAsync);
     }
 
-    // The file the operator actually picked, with where ForenSight keeps its copy — never a fixed name alone.
+    // Show exactly the file the operator picked; the internal copy is an implementation detail.
     internal static string DisplayPath(string effective, string? importedFrom, string canonical) =>
-        importedFrom is not null && effective == canonical && importedFrom != canonical
-            ? $"{importedFrom}  (copied to {canonical})"
-            : effective;
+        importedFrom is not null && effective == canonical ? importedFrom : effective;
 
     private async Task LoadAsync()
     {
