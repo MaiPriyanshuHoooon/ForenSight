@@ -3,21 +3,6 @@
 Written for the next session (a fresh Claude Code chat) picking this up cold. Read `CLAUDE.md` first.
 The previous handoff (`HANDOFF-SESSION-2026-09-29.md`) is fully closed except the VM gates in §5.
 
-## 0. FIRST THING — permission mode for Windows SSH
-
-The Windows test machine is **Manisha's laptop** (not the operator's): `172.20.10.2` on the phone hotspot
-(this Mac is `172.20.10.4`), account **`manisha malik`** (space in the name → `ssh -l "manisha malik"
-172.20.10.2`). OpenSSH server is installed and running, the network is Private, and the operator says this
-Mac's `id_ed25519.pub` is in `C:\ProgramData\ssh\administrators_authorized_keys` (NOT yet verified — no
-login has succeeded).
-
-**Auto mode's classifier refused every SSH attempt as "Third-Party Attack"**, even after the operator
-explicitly authorised it and added an allow rule. So: **the operator should press Shift+Tab to leave auto
-mode before asking for SSH**; each ssh command then prompts them to approve. Do not try to route around
-the classifier (other tools, scripts, sub-agents) — that is exactly what it forbids.
-
-If SSH still fails, the operator can run everything from the T7 on the laptop themselves (§2).
-
 ## 1. Shipped this session (all on `main`, pushed, NO tag — operator said no tag yet)
 
 | Commit | What |
