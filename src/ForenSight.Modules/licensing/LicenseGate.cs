@@ -161,7 +161,13 @@ internal sealed class LicenseGate : ILicenseGate
         if (!string.Equals(fingerprint, payload.BoundFingerprint, StringComparison.OrdinalIgnoreCase))
             return Fatal(LicenseStatus.SerialMismatch,
                 "This licence is bound to a different device fingerprint than the tool media it is running from " +
-                "(a copied stick, or the wrong USB). A hard, disclosed failure.", disclosures, payload, fingerprintBytes);
+                "(a copied stick, or the wrong USB). A hard, disclosed failure. " +
+                // Names the anchor that WAS read (never the raw serial) so "wrong stick" can be told apart
+                // from "right stick, read by a different reader" (e.g. a licence minted by an older build).
+                $"This run read {serial.Medium ?? "an unnamed medium"} via {serial.Source}; the licence expects " +
+                $"fingerprint {payload.BoundFingerprint[..Math.Min(12, payload.BoundFingerprint.Length)]}…, this medium " +
+                $"gives {fingerprint[..12]}…. If this IS the stick the licence was issued for, request a new licence " +
+                "from this medium.", disclosures, payload, fingerprintBytes);
 
         // (4) Clock-rollback detection (Q4, detect-not-prevent). High-water-mark rides the USB, off-target.
         var rollback = CheckAndAdvanceHighWaterMark(licensePath, footprint, disclosures, scanTargetPath);

@@ -41,6 +41,20 @@ internal static class DeviceFingerprint
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// Canonical form of a USB iSerialNumber (the anchor for ANY USB-attached medium, on every OS), so one
+    /// stick yields one fingerprint whether macOS, Windows or Linux read it: trimmed and upper-cased
+    /// (invariant). Upper-casing because USB serials are ASCII and Windows device instance IDs, which carry
+    /// the serial there, are compared case-insensitively by PnP — case cannot be trusted across stacks.
+    /// Idempotent for the already-upper-case serials in the issuance ledger. Non-USB media never pass
+    /// through here: their derivation is unchanged so every existing internal/VM-disk licence still binds.
+    /// </summary>
+    public static string? CanonicalUsbSerial(string? raw)
+    {
+        var s = raw?.Trim().ToUpperInvariant();
+        return string.IsNullOrEmpty(s) ? null : s;
+    }
+
     /// <summary>The 32 raw fingerprint bytes (HKDF IKM for the entitlement KEK, Q8).</summary>
     public static byte[] ComputeBytes(string serial) =>
         SHA256.HashData(Encoding.UTF8.GetBytes(serial + DevSalt));
@@ -58,7 +72,7 @@ internal static class DeviceFingerprint
         return HostOsDetector.Current switch
         {
             HostOs.MacOS => await SerialReaderMacOs.ReadAsync(toolDir, footprint, ct),
-            HostOs.Windows => SerialReaderWindows.Read(toolDir, footprint),
+            HostOs.Windows => await SerialReaderWindows.ReadAsync(toolDir, footprint, ct),
             HostOs.Linux => SerialReaderLinux.Read(toolDir, footprint),
             _ => SerialReadResult.Unreadable("no reader", $"no controller-serial reader for {HostOsDetector.Current}"),
         };

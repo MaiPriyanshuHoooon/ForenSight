@@ -7,7 +7,8 @@ namespace ForenSight.Modules.Licensing;
 /// returns <see cref="SerialReadResult.Unreadable"/> without touching sysfs (§4). On Linux it resolves
 /// the block device backing the tool volume from <c>/proc/mounts</c> (longest-prefix mount), reduces it
 /// to the whole disk, and reads the udev-exposed serial from <c>/sys/block/&lt;disk&gt;/device/serial</c>
-/// — a read-only sysfs read, no spawn needed.
+/// — a read-only sysfs read, no spawn needed. A disk under a USB device instead binds to that usb_device's
+/// own <c>serial</c> (its iSerialNumber, canonicalised) — the anchor macOS and Windows read for the same stick.
 ///
 /// UNVERIFIED CEILING [§17]: not hardware-verified on this macOS dev host — only the /proc/mounts +
 /// device-name parsers are fixture-tested. Some controllers expose the serial only via
@@ -42,6 +43,27 @@ internal static class SerialReaderLinux
         if (disk is null)
             return SerialReadResult.Unreadable("linux block device",
                 $"could not reduce '{device}' to a whole disk — hard fail.");
+
+        // USB-attached medium: bind to the USB device's own iSerial (canonicalised), exactly what macOS
+        // and Windows read for the same stick — never the SCSI/NVMe inner serial, never a hub's serial.
+        var blockDir = ResolveBlockDir(disk);
+        if (blockDir is null)
+            return SerialReadResult.Unreadable("linux sysfs",
+                $"/sys/block/{disk} could not be resolved, so whether '{disk}' is a USB medium cannot be decided — hard fail.");
+        var usbDevice = NearestUsbDevice(blockDir);
+        if (usbDevice is not null)
+        {
+            var usbSerial = ReadUsbSerial(usbDevice);
+            return usbSerial is null
+                ? SerialReadResult.Unreadable("linux sysfs usb_device",
+                    $"'{disk}' sits on a USB device ({usbDevice}) that reports no USB serial number (iSerialNumber). A " +
+                    "USB medium binds only to its USB serial, the one identifier every OS reads alike, so no inner " +
+                    "SCSI/NVMe or other device's serial is substituted (hard fail).")
+                : new SerialReadResult(usbSerial, $"linux sysfs usb_device serial ({usbDevice})",
+                    $"bound to the USB serial number of the medium holding the tool binary ('{toolDir}' → {disk}), the " +
+                    "same anchor the macOS and Windows readers take for this stick. One licence = one medium.",
+                    DescribeDisk(disk));
+        }
 
         foreach (var candidate in SerialPathCandidates(disk))
         {
@@ -140,18 +162,7 @@ internal static class SerialReaderLinux
     {
         yield return $"/sys/block/{disk}/device/serial";
 
-        string? dir;
-        try
-        {
-            var blockPath = $"/sys/block/{disk}";
-            // /sys/block/<disk> is a symlink into /sys/devices/...; the ancestor chain only exists there.
-            dir = new DirectoryInfo(blockPath).ResolveLinkTarget(returnFinalTarget: true)?.FullName
-                  ?? (Directory.Exists(blockPath) ? blockPath : null);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            dir = null;
-        }
+        var dir = ResolveBlockDir(disk);
 
         // Bounded walk: /sys/devices/... is at most a couple of dozen levels, and stopping at /sys keeps
         // this inside sysfs rather than wandering the filesystem.
@@ -159,6 +170,50 @@ internal static class SerialReaderLinux
         {
             yield return Path.Combine(dir, "serial");
             dir = Path.GetDirectoryName(dir);
+        }
+    }
+
+    /// <summary>/sys/block/&lt;disk&gt; resolved into /sys/devices/…, where the ancestor chain exists; null if absent.</summary>
+    private static string? ResolveBlockDir(string disk)
+    {
+        try
+        {
+            var blockPath = $"/sys/block/{disk}";
+            return new DirectoryInfo(blockPath).ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                   ?? (Directory.Exists(blockPath) ? blockPath : null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The nearest ancestor of a block device's sysfs dir that is a usb_device (it has an
+    /// <c>idVendor</c> attribute; a USB interface dir has none), or null for a non-USB disk. Bounded and
+    /// confined to <paramref name="sysRoot"/>. Pure over the filesystem — fixture-tested with a fake tree.</summary>
+    internal static string? NearestUsbDevice(string? dir, string sysRoot = "/sys")
+    {
+        for (var i = 0; i < 24 && dir is not null && dir.StartsWith(sysRoot + "/", StringComparison.Ordinal); i++)
+        {
+            if (File.Exists(Path.Combine(dir, "idVendor")))
+                return dir;
+            dir = Path.GetDirectoryName(dir);
+        }
+        return null;
+    }
+
+    /// <summary>The usb_device's own <c>serial</c> attribute (its iSerialNumber), canonicalised; null when
+    /// the device has none. Never walks further up: a hub's or root hub's serial is not this medium's.</summary>
+    internal static string? ReadUsbSerial(string usbDeviceDir)
+    {
+        try
+        {
+            var path = Path.Combine(usbDeviceDir, "serial");
+            return File.Exists(path) ? DeviceFingerprint.CanonicalUsbSerial(File.ReadAllText(path)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

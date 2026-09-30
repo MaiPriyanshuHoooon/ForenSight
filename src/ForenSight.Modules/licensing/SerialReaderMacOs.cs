@@ -31,10 +31,11 @@ internal static class SerialReaderMacOs
     private const string IoregPath = "/usr/sbin/ioreg";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
-    // Rooting at the storage device first (the more specific layer, and where internal NVMe/SATA
-    // publish their serial), then at the USB host device (where USB-attached media publish theirs —
-    // the mass-storage layer below leaves 'Serial Number' null on every stick tested).
-    private static readonly string[] IoregClasses = { "IOBlockStorageDevice", "IOUSBHostDevice" };
+    // USB first: a disk under a USB device binds to that device's iSerial (canonicalised), the one anchor
+    // Windows and Linux can also read for the same stick. Only a disk under NO USB device falls through to
+    // the storage-device serial — the unchanged path every internal NVMe/SATA licence was minted from.
+    private const string UsbClass = "IOUSBHostDevice";
+    private const string BlockClass = "IOBlockStorageDevice";
 
     /// <summary>One BSD name's answer: the serial that binds it, plus the descriptive vendor/model/size
     /// used only for the human-readable medium line in a licence request.</summary>
@@ -60,36 +61,63 @@ internal static class SerialReaderMacOs
                 $"the device node backing the tool binary ('{toolDir}') could not be resolved, so the medium the " +
                 "licence binds to is unknown (hard fail).");
 
-        foreach (var ioClass in IoregClasses)
+        var usbXml = await RunIoregAsync(UsbClass, footprint, ct);
+        // A failed USB query must not fall through to the storage-layer serial: USB-ness is then undecidable.
+        if (usbXml is null)
+            return SerialReadResult.Unreadable("macOS ioreg IOUSBHostDevice",
+                $"the USB device query failed, so whether '{wholeDisk}' is a USB medium (bound by its USB serial) cannot " +
+                "be decided — hard fail, no storage-layer serial is substituted.");
+        var (underUsb, usbSerial, um) = string.IsNullOrWhiteSpace(usbXml) ? (false, null, null) : SelectUsbSerial(usbXml, wholeDisk);
+        if (underUsb)
         {
-            string ioregOut;
-            try
-            {
-                var (exit, o, _) = await ProcessRunner.RunAsync(
-                    IoregPath, new[] { "-a", "-l", "-r", "-c", ioClass },
-                    "licensing", "Device Serial", footprint, ct, Timeout);
-                if (exit != 0 || string.IsNullOrWhiteSpace(o))
-                    continue;
-                ioregOut = o;
-            }
-            catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                continue;
-            }
-
-            var serials = ParseMediaByBsdName(ioregOut);
-            if (serials.TryGetValue(wholeDisk, out var m) && !string.IsNullOrWhiteSpace(m.Serial))
-                return new SerialReadResult(m.Serial, $"macOS ioreg {ioClass}, bsd_name {wholeDisk}",
-                    $"bound to the physical medium holding the tool binary ('{toolDir}' → {wholeDisk}), never to " +
-                    "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk all " +
-                    "bind the same way.",
-                    Describe(m, ioClass == "IOUSBHostDevice" ? "USB" : "internal or direct-attached"));
+            return usbSerial is null
+                ? SerialReadResult.Unreadable("macOS ioreg IOUSBHostDevice",
+                    $"'{wholeDisk}' sits on a USB device that reports no USB serial number (iSerialNumber). A USB " +
+                    "medium binds only to its USB serial, the one identifier every OS reads alike, so no storage-layer " +
+                    "or other device's serial is substituted (hard fail).")
+                : new SerialReadResult(usbSerial, $"macOS ioreg {UsbClass} USB serial number, bsd_name {wholeDisk}",
+                    $"bound to the USB serial number of the medium holding the tool binary ('{toolDir}' → {wholeDisk}), " +
+                    "the same anchor the Windows and Linux readers take for this stick. One licence = one medium.",
+                    Describe(um!, "USB"));
         }
+
+        var blockXml = await RunIoregAsync(BlockClass, footprint, ct);
+        if (!string.IsNullOrWhiteSpace(blockXml) && ParseMediaByBsdName(blockXml).TryGetValue(wholeDisk, out var m) && !string.IsNullOrWhiteSpace(m.Serial))
+            return new SerialReadResult(m.Serial, $"macOS ioreg {BlockClass}, bsd_name {wholeDisk}",
+                $"bound to the physical medium holding the tool binary ('{toolDir}' → {wholeDisk}), never to " +
+                "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk all " +
+                "bind the same way.",
+                Describe(m, "internal or direct-attached"));
 
         return SerialReadResult.Unreadable("macOS ioreg",
             $"'{wholeDisk}' holds the tool binary but publishes no hardware serial in the IO Registry (a cheap " +
             "flash controller or a USB bridge that hides it). No other disk's serial is substituted — that silent " +
             "degrade to a weaker anchor is the defect this reader was rewritten to remove (hard fail).");
+    }
+
+    // One absolute-path arg-array ioreg spawn; null on failure, "" when no node of the class exists (exit 0, no output).
+    private static async Task<string?> RunIoregAsync(string ioClass, FootprintLog footprint, CancellationToken ct)
+    {
+        try
+        {
+            var (exit, o, _) = await ProcessRunner.RunAsync(
+                IoregPath, new[] { "-a", "-l", "-r", "-c", ioClass }, "licensing", "Device Serial", footprint, ct, Timeout);
+            return exit != 0 ? null : o ?? "";
+        }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether <paramref name="wholeDisk"/> sits under a USB device in an IOUSBHostDevice dump, and
+    /// if so that device's canonical USB serial (null when it has none). Pure — fixture-tested.</summary>
+    internal static (bool UnderUsb, string? Serial, MacMedium? Medium) SelectUsbSerial(string usbXml, string wholeDisk)
+    {
+        var underUsb = new HashSet<string>(StringComparer.Ordinal);
+        var map = ParseMediaByBsdName(usbXml, underUsb);
+        var m = map.GetValueOrDefault(wholeDisk);
+        return (underUsb.Contains(wholeDisk), DeviceFingerprint.CanonicalUsbSerial(m?.Serial), m);
     }
 
     /// <summary>Parse the device node ("/dev/disk3s5") from df's data row and reduce it to the whole disk
@@ -117,14 +145,14 @@ internal static class SerialReaderMacOs
     /// overrides a shallower one so the most specific device wins over a hub or a controller. Public for
     /// fixture tests (no macOS host needed to exercise the parse).
     /// </summary>
-    internal static Dictionary<string, MacMedium> ParseMediaByBsdName(string ioregXml)
+    internal static Dictionary<string, MacMedium> ParseMediaByBsdName(string ioregXml, HashSet<string>? allBsdNames = null)
     {
         var map = new Dictionary<string, MacMedium>(StringComparer.Ordinal);
         try
         {
             var root = PlistReader.ParseAny(Encoding.UTF8.GetBytes(ioregXml));
             foreach (var node in AsNodes(root))
-                Walk(node, inheritedSerial: null, inheritedModel: null, map);
+                Walk(node, inheritedSerial: null, inheritedModel: null, map, allBsdNames);
         }
         catch (Exception ex) when (ex is InvalidDataException or System.Xml.XmlException or FormatException)
         {
@@ -138,15 +166,25 @@ internal static class SerialReaderMacOs
         $"{m.Model ?? "unnamed device"}, {HardwareText.DescribeCapacity(m.SizeBytes)}, {bus}";
 
     private static void Walk(
-        Dictionary<string, object?> node, string? inheritedSerial, string? inheritedModel, Dictionary<string, MacMedium> map)
+        Dictionary<string, object?> node, string? inheritedSerial, string? inheritedModel,
+        Dictionary<string, MacMedium> map, HashSet<string>? allBsdNames)
     {
-        var serial = FindOwnSerial(node) ?? inheritedSerial;
+        // A USB DEVICE node (device descriptor present) never inherits a hub's serial: a stick with no
+        // iSerial behind a hub that has one must read as serial-less, not as the hub (Q5).
+        var isUsbDevice = node.ContainsKey("idVendor") && node.ContainsKey("bDeviceClass");
+        var serial = FindOwnSerial(node) ?? (isUsbDevice ? null : inheritedSerial);
         var model = FindOwnModel(node) ?? inheritedModel;
-        if (serial is not null && node.TryGetValue("BSD Name", out var bsd) && bsd is string name && name.Length > 0)
-            map[name] = new MacMedium(serial, model, AsLong(node.GetValueOrDefault("Size"))); // deeper wins
+        if (node.TryGetValue("BSD Name", out var bsd) && bsd is string name && name.Length > 0)
+        {
+            allBsdNames?.Add(name);
+            if (serial is not null)
+                map[name] = new MacMedium(serial, model, AsLong(node.GetValueOrDefault("Size"))); // deeper wins
+            else
+                map.Remove(name); // a deeper serial-less device must not keep an outer device's serial
+        }
         if (node.TryGetValue("IORegistryEntryChildren", out var kids))
             foreach (var child in AsNodes(kids))
-                Walk(child, serial, model, map);
+                Walk(child, serial, model, map, allBsdNames);
     }
 
     private static long AsLong(object? v) => v switch

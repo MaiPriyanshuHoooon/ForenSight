@@ -59,7 +59,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
         _session = session;
         _licensePath = _session.EffectiveLicensePath;
         _session.LicensePathChanged += OnSessionLicensePathChanged;
-        _ = LoadAsync();
+        _ = Task.Run(LoadAsync);
     }
 
     public void SetLicensePath(string path) => _session.SetLicensePath(path);
@@ -135,10 +135,19 @@ public sealed partial class LicensingViewModel : ViewModelBase
         Process.Start(start);
     }
 
+    // Raised on the UI thread by Import/retry: the serial read (a PowerShell spawn on Windows) and the gate
+    // run on the pool, never on the UI thread, so a slow or stuck child can never freeze the window.
+    // Operator's local time WITH its offset: a bare "…Z" read as local put a 24 Sep issue on 25 Sep in IST.
+    internal static string LocalWithOffset(DateTimeOffset t, TimeZoneInfo zone)
+    {
+        var local = TimeZoneInfo.ConvertTime(t, zone);
+        return $"{local:yyyy-MM-dd HH:mm} (UTC{local:zzz})";
+    }
+
     private void OnSessionLicensePathChanged()
     {
         LicensePath = _session.EffectiveLicensePath;
-        _ = LoadAsync();
+        _ = Task.Run(LoadAsync);
     }
 
     private async Task LoadAsync()
@@ -174,7 +183,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
                     ? "Licensed" + (d.ClockRollbackSuspected ? " (clock rollback suspected)" : "")
                     : $"Refused — {d.Status}: {d.FailureReason}";
                 tier = LicenseService.TierLabel(d.Tier);
-                expiry = d.ExpiryUtc?.ToString("u") ?? "—";
+                expiry = d.ExpiryUtc is { } e ? LocalWithOffset(e, TimeZoneInfo.Local) : "—";
                 daysLeft = LicenseService.DaysRemainingLabel(d.ExpiryUtc, DateTimeOffset.UtcNow);
                 boundFp = d.BoundFingerprint ?? "—";
             }

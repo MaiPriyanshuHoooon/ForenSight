@@ -118,8 +118,12 @@ public sealed class SerialReaderParsersTests
     private const string TwoDiskJson = """
     {
       "Disks": [
-        { "Index": 1, "DeviceID": "\\\\.\\PHYSICALDRIVE1", "SerialNumber": "USB-STICK-9988" },
-        { "Index": 0, "DeviceID": "\\\\.\\PHYSICALDRIVE0", "SerialNumber": "BOOT-NVME-0001" }
+        { "Index": 1, "DeviceID": "\\\\.\\PHYSICALDRIVE1", "SerialNumber": "SECOND-DISK-9988", "Ancestors": [
+            { "Id": "SCSI\\DISK&VEN_NVME&PROD_WD_BLACK_SN850X\\5&1A2B3C4D&0&010000", "Caps": 0 },
+            { "Id": "PCI\\VEN_15B7&DEV_5030&SUBSYS_501615B7&REV_01\\4&2E3F4A5B&0&00E8", "Caps": 0 } ] },
+        { "Index": 0, "DeviceID": "\\\\.\\PHYSICALDRIVE0", "SerialNumber": "BOOT-NVME-0001", "Ancestors": [
+            { "Id": "SCSI\\DISK&VEN_NVME&PROD_SAMSUNG_MZVL2512\\5&2F2A9B3C&0&000000", "Caps": 0 },
+            { "Id": "PCI\\VEN_144D&DEV_A80A&SUBSYS_A801144D&REV_00\\4&1D2F5A6B&0&0008", "Caps": 0 } ] }
       ],
       "Partitions": [
         { "DiskNumber": 0, "DriveLetter": 67, "AccessPaths": [ "C:\\", "\\\\?\\Volume{aaaa0000-0000-0000-0000-000000000001}\\" ] },
@@ -135,7 +139,7 @@ public sealed class SerialReaderParsersTests
         // disk exists and even though WMI listed the USB first. Both directions of the old bug.
         var usb = SerialReaderWindows.SelectSerialForToolVolume(
             TwoDiskJson, "\\\\?\\Volume{bbbb0000-0000-0000-0000-000000000002}\\", "E:\\");
-        Assert.Equal("USB-STICK-9988", usb.Serial);
+        Assert.Equal("SECOND-DISK-9988", usb.Serial);
         Assert.Equal(1, usb.DiskNumber);
 
         // Installed on the workstation instead: same rule, different medium — 1 licence = 1 PC.
@@ -151,19 +155,19 @@ public sealed class SerialReaderParsersTests
         // No drive letter at all: the letter fallback cannot help, the volume GUID must carry it.
         var r = SerialReaderWindows.SelectSerialForToolVolume(
             TwoDiskJson, "\\\\?\\Volume{bbbb0000-0000-0000-0000-000000000002}\\", driveRoot: null);
-        Assert.Equal("USB-STICK-9988", r.Serial);
+        Assert.Equal("SECOND-DISK-9988", r.Serial);
     }
 
     [Fact]
     public void Windows_falls_back_to_the_drive_letter_when_access_paths_are_absent()
     {
         const string noAccessPaths = """
-        { "Disks": [ { "Index": 1, "SerialNumber": "USB-STICK-9988" } ],
+        { "Disks": [ { "Index": 1, "SerialNumber": "SECOND-DISK-9988", "Ancestors": [ { "Id": "SCSI\\DISK&VEN_X\\1&0" }, { "Id": "PCI\\VEN_1\\2&0" } ] } ],
           "Partitions": [ { "DiskNumber": 1, "DriveLetter": "E" } ] }
         """;
         // DriveLetter as a STRING here; PowerShell 5.1 emits the char's code point instead, covered above.
         var r = SerialReaderWindows.SelectSerialForToolVolume(noAccessPaths, volumeGuidPath: null, driveRoot: "E:\\");
-        Assert.Equal("USB-STICK-9988", r.Serial);
+        Assert.Equal("SECOND-DISK-9988", r.Serial);
     }
 
     [Fact]
@@ -172,7 +176,8 @@ public sealed class SerialReaderParsersTests
         // The tool's own disk reports no serial (virtual disk / cheap flash / USB bridge). The boot
         // disk's serial is right there in the same payload — taking it is exactly the lic-2 bug.
         const string toolDiskHasNoSerial = """
-        { "Disks": [ { "Index": 0, "SerialNumber": "BOOT-NVME-0001" }, { "Index": 1, "SerialNumber": "" } ],
+        { "Disks": [ { "Index": 0, "SerialNumber": "BOOT-NVME-0001", "Ancestors": [ { "Id": "SCSI\\DISK&VEN_X\\1&0" }, { "Id": "PCI\\VEN_1\\2&0" } ] },
+                     { "Index": 1, "SerialNumber": "", "Ancestors": [ { "Id": "SCSI\\DISK&VEN_Y\\3&0" }, { "Id": "PCI\\VEN_2\\4&0" } ] } ],
           "Partitions": [ { "DiskNumber": 0, "DriveLetter": 67 }, { "DiskNumber": 1, "DriveLetter": 69 } ] }
         """;
         var r = SerialReaderWindows.SelectSerialForToolVolume(toolDiskHasNoSerial, null, "E:\\");
@@ -229,5 +234,246 @@ public sealed class SerialReaderParsersTests
     public void Linux_whole_disk_name_strips_the_partition_suffix(string device, string expected)
     {
         Assert.Equal(expected, SerialReaderLinux.WholeDiskName(device));
+    }
+
+    // ---- USB anchor: one stick, one fingerprint, every OS ----
+
+    // Synthetic serial in a real T7 shape; the device reports mixed case so canonicalisation is exercised.
+    private const string DeviceISerial = "S7abcd0T123456x";
+    private static readonly string Expected = DeviceFingerprint.Compute("S7ABCD0T123456X");
+
+    // A UAS USB SSD as Windows presents it: Win32_DiskDrive.SerialNumber is the bridge's SCSI VPD serial,
+    // the disk devnode is SCSI\..., and its PnP parent is the USB device whose instance-ID tail is the iSerial.
+    private static string WindowsUsbJson(string parentId, uint caps) => $$"""
+    { "Disks": [
+        { "Index": 0, "SerialNumber": "BOOT-NVME-0001", "Ancestors": [
+            { "Id": "SCSI\\DISK&VEN_NVME&PROD_SAMSUNG_MZVL2512\\5&2F2A9B3C&0&000000", "Caps": 0 },
+            { "Id": "PCI\\VEN_144D&DEV_A80A&SUBSYS_A801144D&REV_00\\4&1D2F5A6B&0&0008", "Caps": 0 } ] },
+        { "Index": 2, "SerialNumber": "0000_0000_0000_0000_0025_3852_1234_5678.", "Model": "Samsung PSSD T7 SCSI Disk Device",
+          "Size": 500105249280, "InterfaceType": "SCSI", "Ancestors": [
+            { "Id": "SCSI\\DISK&VEN_SAMSUNG&PROD_PSSD_T7&REV_\\7&3A1B2C4D&0&000000", "Caps": 132 },
+            { "Id": "{{parentId.Replace("\\", "\\\\")}}", "Caps": {{caps}} } ] } ],
+      "Partitions": [ { "DiskNumber": 0, "DriveLetter": 67 }, { "DiskNumber": 2, "DriveLetter": 69 } ] }
+    """;
+
+    [Fact]
+    public void Windows_usb_medium_binds_to_the_usb_iserial_not_the_scsi_serial()
+    {
+        // Caps 0x94 = UNIQUEID | REMOVABLE | SURPRISEREMOVALOK: what the hub reports for a device with a real iSerial.
+        var r = SerialReaderWindows.SelectSerialForToolVolume(WindowsUsbJson("USB\\VID_04E8&PID_4001\\S7ABCD0T123456X", 0x94), null, "E:\\");
+        Assert.Equal("S7ABCD0T123456X", r.Serial);
+        Assert.Equal(2, r.DiskNumber);
+        Assert.Equal("USB\\VID_04E8&PID_4001", r.UsbDevice);
+        Assert.Equal("Samsung PSSD T7 SCSI Disk Device, 500.11 GB, USB", r.Medium);
+        Assert.DoesNotContain("S7ABCD", r.UsbDevice); // the source line never carries the raw serial
+
+        // Non-USB disk on the same host keeps Win32_DiskDrive.SerialNumber byte-for-byte.
+        Assert.Equal("BOOT-NVME-0001", SerialReaderWindows.SelectSerialForToolVolume(WindowsUsbJson("USB\\VID_04E8&PID_4001\\X", 0x94), null, "C:\\").Serial);
+    }
+
+    [Fact]
+    public void Windows_superspeed_usbhub3_prefix_is_stripped_so_the_fingerprint_matches_macos()
+    {
+        // Real host 2026-09-30: T7 on a USB 3 port enumerates as MSFT30<iSerial>, caps 0x14.
+        var r = SerialReaderWindows.SelectSerialForToolVolume(WindowsUsbJson("USB\\VID_04E8&PID_4001\\MSFT30S6XPNS0T722830R", 0x14), null, "E:\\");
+        Assert.Equal("S6XPNS0T722830R", r.Serial);
+        Assert.StartsWith("9ffae37b", DeviceFingerprint.Compute(r.Serial!));
+    }
+
+    [Theory]
+    [InlineData("USB\\VID_058F&PID_6387\\6&1234ABC&0&2", 0x84u)]   // no iSerial: Windows-generated ID, UniqueID clear
+    [InlineData("USB\\VID_058F&PID_6387\\6&1234ABC&0&2", 0x94u)]   // generated shape even if the capability read lies
+    [InlineData("USB\\VID_04E8&PID_4001\\S7ABCD0T123456X", 0x84u)] // serial-looking tail but hub did not vouch for it
+    public void Windows_usb_medium_without_a_real_iserial_is_a_hard_fail(string parentId, uint caps)
+    {
+        var r = SerialReaderWindows.SelectSerialForToolVolume(WindowsUsbJson(parentId, caps), null, "E:\\");
+        Assert.Null(r.Serial);
+        Assert.Contains("no USB serial number", r.Failure);
+        Assert.DoesNotContain("0000_0000", r.Failure); // the SCSI serial is never substituted
+    }
+
+    [Fact]
+    public void Windows_bot_stick_and_composite_parent_resolve_to_the_usb_device()
+    {
+        // A bulk-only stick: USBSTOR disk devnode (tail "<serial>&0" is NOT used — the parent's is).
+        const string bot = """
+        { "Disks": [ { "Index": 1, "SerialNumber": "4C530001230515106503", "Ancestors": [
+            { "Id": "USBSTOR\\DISK&VEN_SANDISK&PROD_CRUZER_BLADE&REV_1.00\\4C530001230515106503&0", "Caps": 148 },
+            { "Id": "USB\\VID_0781&PID_5567\\4C530001230515106503", "Caps": 148 } ] } ],
+          "Partitions": [ { "DiskNumber": 1, "DriveLetter": 70 } ] }
+        """;
+        Assert.Equal("4C530001230515106503", SerialReaderWindows.SelectSerialForToolVolume(bot, null, "F:\\").Serial);
+
+        Assert.False(SerialReaderWindows.IsUsbDeviceId("USB\\VID_1234&PID_5678&MI_00\\7&ABC&0&0000"));
+        Assert.False(SerialReaderWindows.IsUsbDeviceId("USBSTOR\\DISK&VEN_X\\1&0"));
+        Assert.True(SerialReaderWindows.IsUsbDeviceId("USB\\VID_1234&PID_5678\\SERIAL01"));
+    }
+
+    [Fact]
+    public void Windows_unreadable_ancestry_is_a_hard_fail_not_a_fallback_to_the_scsi_serial()
+    {
+        // Get-PnpDeviceProperty failed: only the disk itself is known, so USB-ness is undecidable.
+        const string json = """
+        { "Disks": [ { "Index": 2, "SerialNumber": "0000_0000_0025_3852.", "Ancestors": [ { "Id": "SCSI\\DISK&VEN_SAMSUNG\\7&3A&0&000000" } ] } ],
+          "Partitions": [ { "DiskNumber": 2, "DriveLetter": 69 } ] }
+        """;
+        var r = SerialReaderWindows.SelectSerialForToolVolume(json, null, "E:\\");
+        Assert.Null(r.Serial);
+        Assert.Contains("ancestry", r.Failure);
+    }
+
+    [Fact]
+    public void Windows_ancestry_cut_short_below_the_usb_device_is_a_hard_fail()
+    {
+        // Parent read failed at the second hop: no USB node seen, but the walk never reached a bus root either.
+        const string json = """
+        { "Disks": [ { "Index": 2, "SerialNumber": "0000_0000_0025_3852.", "Ancestors": [
+            { "Id": "SCSI\\DISK&VEN_SAMSUNG\\7&3A&0&000000" }, { "Id": "SCSI\\SAMSUNG_UAS_BRIDGE\\8&1&0" } ] } ],
+          "Partitions": [ { "DiskNumber": 2, "DriveLetter": 69 } ] }
+        """;
+        var r = SerialReaderWindows.SelectSerialForToolVolume(json, null, "E:\\");
+        Assert.Null(r.Serial);
+        Assert.Contains("bus root", r.Failure);
+        Assert.DoesNotContain("0000_0000", r.Failure);
+    }
+
+    [Theory]
+    [InlineData("USB\\VID_04E8&PID_4001\\MSFT30")]
+    [InlineData("USB\\VID_04E8&PID_4001\\msft30")]
+    [InlineData("USB\\VID_04E8&PID_4001\\MSFT305&1234&0&2")]
+    public void Windows_usbhub3_prefix_alone_or_over_a_generated_tail_is_never_a_serial(string id)
+    {
+        Assert.Null(SerialReaderWindows.UsbSerialFromInstanceId(id, 0x14));
+    }
+
+    private static string MacUsbPlist(string? serial, bool behindHubWithSerial = false)
+    {
+        var device = $"""
+            <dict>
+              <key>IOObjectClass</key><string>IOUSBHostDevice</string>
+              <key>idVendor</key><integer>1256</integer><key>bDeviceClass</key><integer>0</integer>
+              <key>USB Vendor Name</key><string>Samsung</string><key>USB Product Name</key><string>PSSD T7</string>
+              {(serial is null ? "" : $"<key>USB Serial Number</key><string>{serial}</string>")}
+              <key>IORegistryEntryChildren</key><array><dict>
+                <key>IOObjectClass</key><string>IOUSBHostInterface</string><key>idVendor</key><integer>1256</integer>
+                <key>IORegistryEntryChildren</key><array><dict>
+                  <key>BSD Name</key><string>disk4</string><key>Size</key><integer>500107862016</integer>
+                  <key>IORegistryEntryChildren</key><array><dict><key>BSD Name</key><string>disk5</string></dict></array>
+                </dict></array>
+              </dict></array>
+            </dict>
+            """;
+        var body = behindHubWithSerial
+            ? $"""
+              <dict><key>idVendor</key><integer>2109</integer><key>bDeviceClass</key><integer>9</integer>
+                <key>USB Serial Number</key><string>HUB-SERIAL-0001</string>
+                <key>IORegistryEntryChildren</key><array>{device}</array></dict>
+              """
+            : device;
+        return $"""<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><array>{body}</array></plist>""";
+    }
+
+    [Fact]
+    public void MacOs_usb_medium_binds_to_the_canonical_usb_serial_and_never_inherits_a_hubs()
+    {
+        var r = SerialReaderMacOs.SelectUsbSerial(MacUsbPlist(DeviceISerial), "disk5");
+        Assert.True(r.UnderUsb);
+        Assert.Equal("S7ABCD0T123456X", r.Serial);
+
+        // A serial-less stick behind a hub that HAS a serial: under USB, but no serial — never the hub's.
+        var noSerial = SerialReaderMacOs.SelectUsbSerial(MacUsbPlist(null, behindHubWithSerial: true), "disk4");
+        Assert.True(noSerial.UnderUsb);
+        Assert.Null(noSerial.Serial);
+
+        // An internal disk is not under USB at all → falls through to the unchanged block-storage path.
+        Assert.False(SerialReaderMacOs.SelectUsbSerial(MacUsbPlist(DeviceISerial), "disk0").UnderUsb);
+    }
+
+    private static string FakeLinuxUsbTree(string root, string? deviceSerial)
+    {
+        var usbDev = Path.Combine(root, "sys/devices/pci0000:00/0000:00:14.0/usb2/2-1");
+        var block = Path.Combine(usbDev, "2-1:1.0/host0/target0:0:0/0:0:0:0/block/sdb");
+        Directory.CreateDirectory(block);
+        File.WriteAllText(Path.Combine(root, "sys/devices/pci0000:00/0000:00:14.0/usb2/idVendor"), "1d6b\n");
+        File.WriteAllText(Path.Combine(root, "sys/devices/pci0000:00/0000:00:14.0/usb2/serial"), "0000:00:14.0\n"); // root hub
+        File.WriteAllText(Path.Combine(usbDev, "idVendor"), "04e8\n");
+        if (deviceSerial is not null)
+            File.WriteAllText(Path.Combine(usbDev, "serial"), deviceSerial + "\n");
+        return block;
+    }
+
+    [Fact]
+    public void Linux_usb_medium_binds_to_its_usb_device_serial_and_never_the_root_hubs()
+    {
+        var root = Directory.CreateTempSubdirectory("fs-sysfs-").FullName;
+        try
+        {
+            var block = FakeLinuxUsbTree(root, DeviceISerial);
+            var dev = SerialReaderLinux.NearestUsbDevice(block, Path.Combine(root, "sys"));
+            Assert.EndsWith("/usb2/2-1", dev);
+            Assert.Equal("S7ABCD0T123456X", SerialReaderLinux.ReadUsbSerial(dev!));
+
+            File.Delete(Path.Combine(dev!, "serial")); // no iSerial: null, not the root hub's PCI address
+            Assert.Null(SerialReaderLinux.ReadUsbSerial(dev!));
+
+            Assert.Null(SerialReaderLinux.NearestUsbDevice(Path.Combine(root, "sys/devices/pci0000:00/0000:00:1d.0/nvme/nvme0/nvme0n1"), Path.Combine(root, "sys")));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void Same_usb_iserial_gives_the_same_fingerprint_on_macos_windows_and_linux()
+    {
+        var mac = SerialReaderMacOs.SelectUsbSerial(MacUsbPlist(DeviceISerial), "disk5").Serial!;
+        // Windows carries the serial in the instance ID; case is not trusted, so feed it upper-cased.
+        var win = SerialReaderWindows.SelectSerialForToolVolume(
+            WindowsUsbJson("USB\\VID_04E8&PID_4001\\" + DeviceISerial.ToUpperInvariant(), 0x94), null, "E:\\").Serial!;
+        var root = Directory.CreateTempSubdirectory("fs-sysfs-").FullName;
+        string linux;
+        try
+        {
+            var block = FakeLinuxUsbTree(root, " " + DeviceISerial);
+            linux = SerialReaderLinux.ReadUsbSerial(SerialReaderLinux.NearestUsbDevice(block, Path.Combine(root, "sys"))!)!;
+        }
+        finally { Directory.Delete(root, recursive: true); }
+
+        Assert.Equal(Expected, DeviceFingerprint.Compute(mac));
+        Assert.Equal(Expected, DeviceFingerprint.Compute(win));
+        Assert.Equal(Expected, DeviceFingerprint.Compute(linux));
+    }
+
+    [Fact]
+    public void Canonicalisation_leaves_an_already_canonical_serial_and_its_fingerprint_unchanged()
+    {
+        // Every USB row in the issuance ledger was minted from an upper-case iSerial, so its fingerprint survives.
+        Assert.Equal("S7ABCD0T123456X", DeviceFingerprint.CanonicalUsbSerial("S7ABCD0T123456X"));
+        Assert.Null(DeviceFingerprint.CanonicalUsbSerial("   "));
+    }
+
+    [Fact]
+    public void No_licence_or_gui_code_blocks_on_async_work()
+    {
+        // The Windows reader blocked on ProcessRunner with GetAwaiter().GetResult(); called from the GUI's
+        // UI thread (Licensing → Import licence) the awaited continuation needed that same thread: a
+        // permanent deadlock, and a process left in Task Manager after the window closed.
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ForenSight.sln")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        var roots = new[] { "src/ForenSight.Modules/licensing", "src/ForenSight.Gui" }.Select(r => Path.Combine(dir!.FullName, r));
+        var offenders = roots.SelectMany(r => Directory.EnumerateFiles(r, "*.cs", SearchOption.AllDirectories))
+            .Where(f => !f.Contains("/obj/") && !f.Contains("/bin/") && !f.Contains("\\obj\\") && !f.Contains("\\bin\\"))
+            .Where(f => File.ReadAllText(f) is var t && (t.Contains("GetAwaiter().GetResult()") || t.Contains(".Wait()")))
+            .ToList();
+        Assert.Empty(offenders);
+    }
+
+    [Fact]
+    public void Licence_dates_show_local_time_with_its_offset()
+    {
+        var ist = TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromHours(5.5), "IST", "IST");
+        var issued = new DateTimeOffset(2026, 9, 24, 21, 15, 4, TimeSpan.Zero);
+        Assert.Equal("2026-09-25 02:45 (UTC+05:30)",
+            ForenSight.Gui.ViewModels.LicensingViewModel.LocalWithOffset(issued, ist));
     }
 }
