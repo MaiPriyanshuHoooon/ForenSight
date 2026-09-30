@@ -49,6 +49,7 @@ function clusterBreakRow(gapMs, colSpan, timeField) {
  * spreadsheet exports are still all there, just not in front. `text` is the format label for .txt.
  * Anything unlisted sorts after these, keeping its own relative order. */
 const FORMAT_PRIORITY = ["image", "pdf", "docx", "text", "pptx"];
+const ORPHAN_PATH_PREFIX = "Path unknown (";
 const FORMAT_RANK = new Map(FORMAT_PRIORITY.map((f, i) => [f, i]));
 
 /** A fact's place in FORMAT_PRIORITY, or one past the end when its format is not listed (or absent —
@@ -68,6 +69,17 @@ export function bySequenceDesc(a, b) {
   const bs = Number(b.fact.Fields?.sequence);
   if (Number.isNaN(as) || Number.isNaN(bs)) return 0;
   return bs - as;
+}
+
+/** Orphan rows (path "Path unknown (parent record N)\\name") sort after located rows, grouped by numeric parent record (missing last); 0 between two located rows. */
+export function byOrphanGroup(a, b) {
+  const orphan = (e) => String(e.fact.Fields?.path ?? "").startsWith(ORPHAN_PATH_PREFIX);
+  const ao = orphan(a), bo = orphan(b);
+  if (ao !== bo) return ao ? 1 : -1;
+  if (!ao) return 0;
+  const pr = (e) => { const n = parseInt(e.fact.Fields?.parent_record, 10); return Number.isNaN(n) ? Infinity : n; };
+  const ap = pr(a), bp = pr(b);
+  return ap === bp ? 0 : ap < bp ? -1 : 1;
 }
 
 /** Where the marker rows go, keyed by the index of the row they sit ABOVE.
@@ -783,7 +795,8 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // No *_utc field anywhere on this table, but a collector-stamped emission order to fall back on
   // (shell history without EXTENDED_HISTORY timestamps) — see bySequenceDesc.
   const anySequence = facts.some((f) => f.Fields?.sequence != null && f.Fields.sequence !== "" && !Number.isNaN(Number(f.Fields.sequence)));
-  if (anyDated || defaultSource || anyFormat || anySequence) {
+  const anyOrphan = facts.some((f) => String(f.Fields?.path ?? "").startsWith(ORPHAN_PATH_PREFIX));
+  if (anyDated || defaultSource || anyFormat || anySequence || anyOrphan) {
     const pinned = (fact) => (fact.Fields?.[DEFAULT_SOURCE_FIELD] === "yes" ? 0 : 1);
     // Explicit, because `(b.ts ?? -Infinity) - (a.ts ?? -Infinity)` is NaN when BOTH rows are
     // undated — a comparator that returns NaN has no defined result and would make the format tie-
@@ -792,6 +805,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       a.ts === b.ts ? 0 : a.ts == null ? 1 : b.ts == null ? -1 : b.ts - a.ts;
     rowEntries.sort((a, b) =>
       (defaultSource ? pinned(a.fact) - pinned(b.fact) : 0) ||
+      (anyOrphan ? byOrphanGroup(a, b) : 0) ||
       byRecency(a, b) ||
       (anySequence ? bySequenceDesc(a, b) : 0) ||
       (anyFormat ? formatRank(a.fact) - formatRank(b.fact) : 0));
@@ -1000,6 +1014,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // The ordering rule is stated on the page: a reader must never have to guess why a row is on top.
   const orderNote = [
     defaultSource ? `${defaultSource} (default browser) first` : null,
+    anyOrphan ? "orphans grouped by lost parent after located rows" : null,
     anyDated ? "newest first" : (anySequence ? "most recent entry first (file order, no timestamps recorded)" : null),
   ].filter(Boolean).join(", ");
   function syncTimezoneNote() {

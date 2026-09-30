@@ -299,7 +299,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     findings.Add(BuildHashFinding(fact, verdict));
                 }
                 else if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrEmpty(path)
-                    && fact.Fields.GetValueOrDefault("path_status") != "parent unknown") // placeholder path, nothing to scan
+                    && !Crossplatform.MftDeletedCollector.IsOrphanPath(path)) // placeholder path, nothing to scan
                 {
                     // Unresolved residue — a YARA candidate if it's a scannable class within cap.
                     // THREE independent ways in, none of them alone: the curated extension

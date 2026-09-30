@@ -58,7 +58,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
 
     // A "Path unknown (parent record N)" placeholder is a display string, never an original location.
     private static string? RealPath(IReadOnlyDictionary<string, string?> f) =>
-        f.GetValueOrDefault("path_status") == "parent unknown" ? null : f.GetValueOrDefault("path");
+        Crossplatform.MftDeletedCollector.IsOrphanPath(f.GetValueOrDefault("path")) ? null : f.GetValueOrDefault("path");
 
     public Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {

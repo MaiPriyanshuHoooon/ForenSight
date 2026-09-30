@@ -89,8 +89,9 @@ public sealed class DeletedDisclosureSplitTests
         Assert.Equal(new[] { "Work\\r.docx", "Path unknown (parent record 123)\\a.docx",
             "Path unknown (parent record 777)\\notes.docx", "Path unknown (parent record 777)\\b.docx" },
             facts.Select(f => f.Fields["path"]).ToArray());
-        Assert.Equal("resolved", facts[0].Fields["path_status"]);
-        Assert.All(facts.Skip(1), f => Assert.Equal("parent unknown", f.Fields["path_status"]));
+        Assert.False(MftDeletedCollector.IsOrphanPath(facts[0].Fields["path"]));
+        Assert.All(facts.Skip(1), f => Assert.True(MftDeletedCollector.IsOrphanPath(f.Fields["path"])));
+        Assert.All(facts, f => Assert.False(f.Fields.ContainsKey("path_status")));
         Assert.False(DeletedFileRecoveryModule.HasRecordedLocation(facts[1]));
     }
 

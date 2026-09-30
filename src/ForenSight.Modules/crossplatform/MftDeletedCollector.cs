@@ -24,6 +24,10 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 internal static class MftDeletedCollector
 {
+    private const string OrphanPathPrefix = "Path unknown (";
+
+    internal static bool IsOrphanPath(string? path) => path is not null && path.StartsWith(OrphanPathPrefix, StringComparison.Ordinal);
+
     private const string Sub = "NTFS $MFT (Deleted)";
     private const int ResidentInlineCap = 4096;   // inline recover resident $DATA up to this many bytes
 
@@ -696,8 +700,7 @@ internal static class MftDeletedCollector
                     parentGone++;
             }
             // Tier-one shape for an orphan (Autopsy $OrphanFiles, X-Ways "Path unknown"): name the lost parent.
-            fields["path"] = path ?? $"Path unknown ({(hasParent ? $"parent record {parent}" : "no parent record")})\\{fields.GetValueOrDefault("file_name")}";
-            fields["path_status"] = path is null ? "parent unknown" : "resolved";
+            fields["path"] = path ?? $"{OrphanPathPrefix}{(hasParent ? $"parent record {parent}" : "no parent record")})\\{fields.GetValueOrDefault("file_name")}";
             var state = ContentState(fields, allocation, clusterBytes, out var overwritten);
             fields["content_state"] = state;
             if (state is not null) stateCounts[state] = stateCounts.GetValueOrDefault(state) + 1;
@@ -711,8 +714,8 @@ internal static class MftDeletedCollector
         }
         PairRecycleBinRecords(kept);
         // Orphans sort after resolved rows, grouped by lost parent record (stable, so record order holds within).
-        var ordered = kept.Where(f => f.Fields.GetValueOrDefault("path_status") != "parent unknown")
-            .Concat(kept.Where(f => f.Fields.GetValueOrDefault("path_status") == "parent unknown")
+        var ordered = kept.Where(f => !IsOrphanPath(f.Fields.GetValueOrDefault("path")))
+            .Concat(kept.Where(f => IsOrphanPath(f.Fields.GetValueOrDefault("path")))
                 .OrderBy(f => long.TryParse(f.Fields.GetValueOrDefault("parent_record"), out var pr) ? pr : long.MaxValue))
             .ToList();
         kept = ordered;
