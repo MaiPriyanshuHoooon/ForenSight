@@ -14,6 +14,7 @@ namespace ForenSight.Tests.Functional;
 /// reachable — the panels simply never followed content appended while the operator was already at
 /// the bottom. These drive the real view and append the way a running scan does.
 /// </summary>
+[Collection("HeadlessAvalonia")] // one shared headless UI thread: parallel GUI classes starve each other's dispatcher work on slow runners
 public sealed class LiveScanTailFollowTests
 {
     public LiveScanTailFollowTests() => HeadlessAvaloniaBoot.Ensure();

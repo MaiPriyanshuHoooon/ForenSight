@@ -20,6 +20,7 @@ namespace ForenSight.Tests.Functional;
 /// runs first. All UI work is posted to that boot's dispatcher thread, the only thread allowed to
 /// build controls.
 /// </summary>
+[Collection("HeadlessAvalonia")] // one shared headless UI thread: parallel GUI classes starve each other's dispatcher work on slow runners
 public sealed class ModuleSelectionViewRenderTests
 {
     public ModuleSelectionViewRenderTests() => HeadlessAvaloniaBoot.Ensure();

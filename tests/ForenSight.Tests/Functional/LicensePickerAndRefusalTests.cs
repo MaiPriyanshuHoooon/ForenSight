@@ -94,6 +94,7 @@ internal static class HeadlessAvaloniaBoot
 // Needs a licence bound to THIS host's storage-controller serial (§15). A VM publishes none,
 // so these are excluded on CI and run on real hardware before a tag. See release.yml "Test".
 [Trait("RequiresBoundMedia", "true")]
+[Collection("HeadlessAvalonia")] // one shared headless UI thread: parallel GUI classes starve each other's dispatcher work on slow runners
 public sealed class LicensePickerAndRefusalTests
 {
     private sealed class FastCollectorModule : ICollectorModule

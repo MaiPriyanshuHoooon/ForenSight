@@ -20,6 +20,7 @@ namespace ForenSight.Tests.Functional;
 /// fixture unless the real view is laid out and actually driven — this renders the real
 /// <see cref="LiveScanView"/> under the headless platform and drives it the way an operator would.
 /// </summary>
+[Collection("HeadlessAvalonia")] // one shared headless UI thread: parallel GUI classes starve each other's dispatcher work on slow runners
 public sealed class LiveScanPanelInteractionTests
 {
     public LiveScanPanelInteractionTests() => HeadlessAvaloniaBoot.Ensure();
