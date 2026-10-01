@@ -55,6 +55,9 @@ internal static partial class FormatStructure
 
         public void Align() => _left = 0;
 
+        /// <summary>True when every unread bit of the current byte is 1 (the standard scan padding).</summary>
+        public bool PaddingIsOnes() => (_cur & ((1 << _left) - 1)) == (1 << _left) - 1;
+
         /// <summary>After Align: consume the marker that must follow (already seen, or read now).</summary>
         public int TakeMarker()
         {
@@ -246,7 +249,7 @@ internal static partial class FormatStructure
                     }
 
                     var br = new BitSrc(w);
-                    long done = 0; int rstIdx = 0;
+                    long done = 0; int rstIdx = 0; bool overshot = false;
                     while (done < mcus)
                     {
                         if (restart > 0 && done > 0 && done % restart == 0)
@@ -262,12 +265,19 @@ internal static partial class FormatStructure
                             {
                                 int r = DecodeBlock(br, sdc[ci], sac[ci]);
                                 if (r == 0) continue;
+                                if (r == 1) { overshot = true; continue; }
                                 return r == -1 && br.Marker < 0 ? Verdict.Truncated(w.Pos, "entropy data ended early") : Verdict.Corrupt("invalid or short Huffman coding");
                             }
                         done++;
                     }
+                    bool padOk = br.PaddingIsOnes();
                     br.Align();
-                    marker = br.TakeMarkerAfterScan();
+                    if (overshot)  // a tolerated run overshoot needs a byte-exact ending: ones padding, then FF + a real marker, no pad skipped
+                    {
+                        marker = br.TakeMarker();
+                        if (!padOk || marker is < 0 or 0 or (>= 0xD0 and <= 0xD7)) return Verdict.Corrupt("coefficient run past the block and the scan did not end cleanly");
+                    }
+                    else marker = br.TakeMarkerAfterScan();
                     if (marker < 0) return Verdict.Corrupt("scan not followed by a marker");
                     foreach (var c in sc) c.Scanned = true;
                     sawScan = true;
@@ -281,13 +291,14 @@ internal static partial class FormatStructure
         }
     }
 
-    /// <summary>0 ok, -1 ran out of data, -2 invalid code.</summary>
+    /// <summary>0 ok, 1 ok but a run overshot the block, -1 ran out of data, -2 invalid code.</summary>
     private static int DecodeBlock(BitSrc br, HuffTable dc, HuffTable ac)
     {
         int cat = HuffDecode(br, dc);
         if (cat < 0) return cat;
         if (cat > 11) return -2;
         if (cat > 0 && br.Bits(cat) < 0) return -1;
+        bool over = false;
         for (int k = 1; k < 64;)
         {
             int rs = HuffDecode(br, ac);
@@ -295,15 +306,15 @@ internal static partial class FormatStructure
             int r = rs >> 4, sz = rs & 15;
             if (sz == 0)
             {
-                if (r == 15) { k += 16; continue; }  // libjpeg: a ZRL past 63 just ends the block
+                if (r == 15) { k += 16; over |= k > 64; continue; }  // libjpeg: a ZRL past 63 just ends the block
                 break;
             }
             if (sz > 10) return -2;
-            k += r;  // libjpeg pads its natural-order table for a run past 63: it reads the bits and ends the block, not an error
+            k += r; over |= k > 63;  // libjpeg pads its natural-order table for a run past 63: it reads the bits and ends the block, not an error
             if (br.Bits(sz) < 0) return -1;
             k++;
         }
-        return 0;
+        return over ? 1 : 0;
     }
 
     /// <summary>Reads FF xx skipping fill bytes; -1 when the data ends or the next byte is not FF.</summary>

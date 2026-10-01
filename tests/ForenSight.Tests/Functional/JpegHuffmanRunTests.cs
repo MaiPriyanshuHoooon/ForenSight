@@ -23,7 +23,7 @@ public class JpegHuffmanRunTests
     {
         var v = FormatStructure.Jpeg(new MemoryStream(new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 }), 0, 4);
         Assert.False(v.Complete);
-        Assert.Equal(DropReason.NotThisFormat, v.Reason);
+        Assert.Equal(FormatStructure.DropReason.NotThisFormat, v.Reason);
     }
 
     [Fact]
@@ -35,6 +35,6 @@ public class JpegHuffmanRunTests
         int data = sos + 2 + (j[sos + 2] << 8 | j[sos + 3]);
         var bad = j[..data].Concat(Enumerable.Repeat(new byte[] { 0xFF, 0x00 }, 200).SelectMany(x => x)).Concat(new byte[] { 0xFF, 0xD9 }).ToArray();
         var v = FormatStructure.Jpeg(new MemoryStream(bad), 0, bad.Length);
-        Assert.Equal(DropReason.Corrupt, v.Reason);
+        Assert.Equal(FormatStructure.DropReason.Corrupt, v.Reason);
     }
 }
