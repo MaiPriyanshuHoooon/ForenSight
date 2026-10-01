@@ -1,5 +1,5 @@
 ===============================================================================
- ForenSight 0.9.5 — Command-Line Reference
+ ForenSight 0.9.6 — Command-Line Reference
 ===============================================================================
 
  The window and the command line are two front ends over the same engine.
