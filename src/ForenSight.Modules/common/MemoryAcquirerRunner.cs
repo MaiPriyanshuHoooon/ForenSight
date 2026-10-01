@@ -166,7 +166,7 @@ internal static class MemoryAcquirerRunner
         }
 
         // (3) Extract → verify self-integrity (signed manifest) → chmod +x → run (acquirer writes the
-        // file) → hash the persisted file → validate → purge. Real on Linux/Windows hosts; on macOS
+        // file) → hash the persisted file (off Windows, or when ForenRam's in-stream digest is absent/mismatched) → validate → purge. Real on Linux/Windows hosts; on macOS
         // arm64 the extracted wrong-arch binary fails to exec and degrades honestly.
         return await ExtractRunPurgeAsync(moduleId, spec, context, resourceStream, sidecarPath, capacity,
             integrityVerifier ?? DefaultIntegrityVerifier, ct);
@@ -318,8 +318,8 @@ internal static class MemoryAcquirerRunner
 
             // The acquirer WRITES THE IMAGE FILE ITSELF to the off-target destination (AVML/DumpIt
             // are file-output tools, not stdout streamers) — we then hash the persisted file (§6 Q4,
-            // resolves deferral-D). CWD is pinned to workDir so any relative-path write also stays
-            // off-target.
+            // resolves deferral-D), unless ForenRam reports an in-stream digest covering the file's exact length.
+            // CWD is pinned to workDir so any relative-path write also stays off-target.
             var compress = capacity.Verdict == CapacityVerdict.OkCompressed;
             // Census FIRST so the finally can attribute any newly-registered driver service (#7-1).
             if (NeedsDriverServiceCleanup(spec))
@@ -363,7 +363,14 @@ internal static class MemoryAcquirerRunner
             if (failure is null)
             {
                 var imageBytes = new FileInfo(imagePath).Length;
-                var hash = await ImageHasher.HashFileAsync(imagePath, ct, done =>
+                // ForenRam hashes in-stream (DumpIt/WinPmem method); its digest is used only if it covers exactly the file's length.
+                var (inStream, fallbackReason) = InStreamHash(spec.Os, stdout, imageBytes);
+                // ponytail: tuning instrumentation (read/write/hash split the operator asked for); drop once capture speed is settled.
+                var throughput = AcquirerThroughput(stdout);
+                if (throughput is not null)
+                    context.Footprint.Record(FootprintKind.Other, moduleId, $"RAM: acquirer timing (read vs write vs hash) — {throughput}");
+                var hashedInStream = inStream is not null;
+                var hash = inStream ?? await ImageHasher.HashFileAsync(imagePath, ct, done =>
                     context.Progress.SetActivity($"{Gib(done)} hashed of {Gib(imageBytes)} (SHA-256 + MD5)"));
                 // Zero-byte safety net (§4/§6 "never a fake/zero-byte image"): exit 0 but an empty
                 // image (e.g. a mis-wired output arg) must NOT be a success. ponytail: hard 0-byte
@@ -374,9 +381,17 @@ internal static class MemoryAcquirerRunner
                 else
                 {
                     await ImageHasher.WriteSidecarsAsync(imagePath, hash, ct);
-                    context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"RAM: {spec.Os} physical image written by the acquirer to '{imagePath}' ({Gib(hash.ByteCount)}, {spec.Format}{degradedNote}) " +
-                        $"— hashed over the PERSISTED file: sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. External destination only.");
+                    context.Footprint.Record(FootprintKind.Other, moduleId, hashedInStream
+                        ? $"RAM: {spec.Os} physical image written by the acquirer to '{imagePath}' ({Gib(hash.ByteCount)}, {spec.Format}{degradedNote}) " +
+                          $"— hashed IN-STREAM by the acquirer: SHA-256 and MD5 were computed over the exact " +
+                          "bytes it wrote at each image offset, in file order, with the holes between physical ranges (and any zero-filled " +
+                          "unreadable chunk) hashed as the zeros the file holds there. The file's length was verified equal to the hashed " +
+                          $"length ({hash.ByteCount} bytes) by the acquirer and again by ForenSight. The image was NOT re-read from disk to " +
+                          $"produce these digests: sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. Re-verify offline over the image file with " +
+                          "`shasum -a 256` / `md5sum`, `certutil -hashfile <image> SHA256`, or `Get-FileHash`. External destination only."
+                        : $"RAM: {spec.Os} physical image written by the acquirer to '{imagePath}' ({Gib(hash.ByteCount)}, {spec.Format}{degradedNote}) " +
+                          $"— hashed over the PERSISTED file: sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. External destination only." +
+                          (fallbackReason is null ? "" : $" The whole image was re-read to hash it because {fallbackReason}."));
                     captureSucceeded = true; // only now is the image a keeper — any failure above purges it
 
                     // The acquirer told us part of RAM was unreadable and zero-filled, or that it could
@@ -478,8 +493,8 @@ internal static class MemoryAcquirerRunner
     /// AVML/DumpIt write the file THEMSELVES (they are file-output tools, not stdout streamers, so
     /// deferral-D's stdout ambiguity is gone). Via <see cref="ProcessRunner"/> for its arg-array +
     /// footprint + kill hardening, with CWD pinned to the off-target work dir; no timeout (a real
-    /// multi-GB capture legitimately takes minutes). Returns exit code + stderr; the caller hashes the
-    /// persisted file.</summary>
+    /// multi-GB capture legitimately takes minutes). Returns exit code, stderr and stdout (which carries
+    /// ForenRam's in-stream digest and timing lines); otherwise the caller hashes the persisted file.</summary>
     private static async Task<(int Exit, string StdErr, string StdOut)> RunAcquirerAsync(
         string moduleId, AcquirerSpec spec, string binaryPath, string workDir, string imagePath, bool compress, CollectionContext context, CancellationToken ct)
     {
@@ -524,6 +539,35 @@ internal static class MemoryAcquirerRunner
                 best = mount;
         }
         return best;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ForenRamHashLine = new(
+        @"^forenram: hash sha256=([0-9a-f]{64}) md5=([0-9a-f]{32}) bytes=(\d{1,19})\r?$",
+        System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>ForenRam's in-stream digest when it covers exactly <paramref name="fileLength"/> bytes; otherwise null plus why
+    /// the file must be re-read (reason is null off Windows, where re-reading is simply the method).</summary>
+    internal static (ImageHashResult? Hash, string? FallbackReason) InStreamHash(HostOs os, string stdout, long fileLength)
+    {
+        if (os != HostOs.Windows) return (null, null);
+        // Exactly one well-formed line; absent, malformed or repeated (ambiguous) all fall back.
+        var m = ForenRamHashLine.Matches(stdout);
+        if (m.Count != 1 || !long.TryParse(m[0].Groups[3].Value, out var bytes) || bytes <= 0)
+            return (null, "the acquirer reported no in-stream digest");
+        return bytes == fileLength
+            ? (new ImageHashResult(bytes, m[0].Groups[1].Value, m[0].Groups[2].Value), null)
+            : (null, $"the acquirer's in-stream digest covers {bytes} bytes but the file is {fileLength} bytes");
+    }
+
+    /// <summary>The acquirer's own throughput lines ("forenram: wrote …", "forenram: timing …"), bounded, or null.</summary>
+    internal static string? AcquirerThroughput(string stdout)
+    {
+        var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.StartsWith("forenram: wrote ", StringComparison.Ordinal) || l.StartsWith("forenram: timing ", StringComparison.Ordinal))
+            .Take(2)
+            .Select(l => l.Length > 400 ? l[..400] + "…" : l)
+            .ToList();
+        return lines.Count == 0 ? null : string.Join(" | ", lines);
     }
 
     /// <summary>ForenRam's "capture completed but part of RAM was unreadable and is zero-filled in the

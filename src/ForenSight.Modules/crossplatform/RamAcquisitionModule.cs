@@ -24,7 +24,7 @@ namespace ForenSight.Modules.Crossplatform;
 /// macOS = NO physical image (Apple Silicon ceiling) — the deliverable is the §8.2 logical
 /// volatile-state collector, with an honest "physical unsupported" fact. Only AVML is embedded (see
 /// the .csproj); the acquirer writes its image file directly to the off-target destination and we hash
-/// the persisted file (§6 Q4). AVML's builds are Linux x86-64/aarch64, so on this macOS arm64 dev host
+/// the persisted file (§6 Q4) — on Linux always, on Windows only when ForenRam's in-stream digest is absent or mismatched. AVML's builds are Linux x86-64/aarch64, so on this macOS arm64 dev host
 /// the Linux path extracts-then-fails-to-exec and degrades honestly, and Windows degrades as an honest
 /// "acquirer not provisioned" until the ForenRam build is placed on the sidecar; the macOS path is real
 /// here. On Windows a blocked full capture falls back to a clearly-labeled PARTIAL §8.3 process minidump.
@@ -267,7 +267,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
                        "Method: Physical memory acquisition via MmCopyMemory\n" +
                        "Memory mapping: Validated against MmGetPhysicalMemoryRanges\n" +
                        "Cleanup: Driver service deregistered and unpacked driver deleted after capture\n" +
-                       "Integrity: SHA-256 and MD5 computed over the written image\n" +
+                       "Integrity: SHA-256 and MD5 computed in-stream by the acquirer over the exact bytes written at each offset (holes as zeros), file length verified equal to hashed length; the file is re-read and hashed instead if no in-stream digest matching the file length is reported\n" +
                        "Note: Image size reflects the full physical address space, including MMIO ranges",
             // Raw, offset = physical address: the only layout Volatility/Rekall's raw layer can parse.
             Format: "raw (file offset = physical address, holes zero-filled)",
@@ -329,7 +329,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
 
     private static string FootprintDisclosure(AcquireOutcome o) => o.Degraded
         ? $"DEGRADED — {o.DegradedReason}"
-        : "Memory image written to external media only and hashed (SHA-256, MD5) over the written file; " +
+        : "Memory image written to external media only; its SHA-256 and MD5 cover the complete image byte-for-byte as written to that file (how they were computed is in the Integrity line and the footprint log); " +
           (o.DriverOrModuleLoaded
               ? "kernel code was loaded on the target and its service removed after capture. The residual traces this leaves are listed in the Scan Integrity footprint log."
               : "no kernel module loaded.");

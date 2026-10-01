@@ -10,11 +10,15 @@
 
 #include "../include/forenram_priv.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <stdexcept>
 #include <vector>
 #include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 #include "../include/forenram_ioctl.h"
 
@@ -449,6 +453,47 @@ bool DestinationHasRoom(const std::wstring& root, unsigned long long imageSize)
     return true;
 }
 
+// Seconds on the QPC clock, for per-stage busy-time accounting.
+double Now()
+{
+    static const double freq = [] { LARGE_INTEGER f{}; QueryPerformanceFrequency(&f); return static_cast<double>(f.QuadPart); }();
+    LARGE_INTEGER t{};
+    QueryPerformanceCounter(&t);
+    return static_cast<double>(t.QuadPart) / freq;
+}
+
+std::wstring Hex(const unsigned char* p, size_t n)
+{
+    static const wchar_t digits[] = L"0123456789abcdef";
+    std::wstring s;
+    for (size_t i = 0; i < n; i++) { s += digits[p[i] >> 4]; s += digits[p[i] & 0xF]; }
+    return s;
+}
+
+// One <= 1 MiB step of the image in file order: a chunk read from RAM, or a hole the file holds as zeros.
+struct Item {
+    unsigned long long offset;
+    unsigned long length;
+    bool hole;
+};
+
+// Progress counters (items done) shared by the reader, the writer and the two hashers.
+struct Pipe {
+    std::mutex m;
+    std::condition_variable cv;
+    size_t produced = 0, written = 0, hashed[2] = { 0, 0 };
+    bool abort = false;
+};
+
+struct Hasher {
+    const wchar_t* alg;
+    ULONG digestLen;
+    unsigned char digest[32]{};
+    bool ok = false;
+    double busy = 0;
+    unsigned long long bytes = 0;
+};
+
 int Dump(const wchar_t* path)
 {
     // Everything that can refuse the destination WITHOUT the driver runs first. Loading kernel code
@@ -479,6 +524,13 @@ int Dump(const wchar_t* path)
         // layer assume exactly that; a packed image would be smaller but unreadable downstream.
         // Sorted rather than assumed sorted: imageSize below is the top of the LAST range, and an
         // unordered list would silently under-size the image and the free-space check.
+        // Empty ranges are dropped so the last range really ends the file: imageSize is exactly where the last write ends.
+        ranges.erase(std::remove_if(ranges.begin(), ranges.end(), [](const FORENRAM_RANGE& r) { return r.Length == 0; }),
+                     ranges.end());
+        if (ranges.empty()) {
+            std::fwprintf(stderr, L"forenram: driver reported only empty ranges\n");
+            return 1;
+        }
         std::sort(ranges.begin(), ranges.end(),
                   [](const FORENRAM_RANGE& a, const FORENRAM_RANGE& b) { return a.Base < b.Base; });
         const unsigned long long imageSize = ranges.back().Base + ranges.back().Length;
@@ -486,6 +538,40 @@ int Dump(const wchar_t* path)
                      ping.RangeCount, ping.TotalBytes, imageSize);
 
         if (!DestinationHasRoom(root, imageSize)) return 1;
+
+        // The image in file order as 1 MiB steps; holes are hashed as zeros and skipped by the writer.
+        std::vector<Item> items;
+        unsigned long long cursor = 0;
+        for (const auto& r : ranges) {
+            // Unbuffered writes need page-multiple offsets and lengths; MmGetPhysicalMemoryRanges is page-granular.
+            if (r.Base < cursor || ((r.Base | r.Length) & 0xFFFull) != 0) {
+                std::fwprintf(stderr, L"forenram: range 0x%llx +%llu overlaps the previous one or is not page "
+                                      L"aligned -- refused before writing anything.\n", r.Base, r.Length);
+                return 1;
+            }
+            for (int pass = 0; pass < 2; pass++) {
+                const unsigned long long from = pass == 0 ? cursor : r.Base;
+                const unsigned long long to = pass == 0 ? r.Base : r.Base + r.Length;
+                for (unsigned long long off = from; off < to;) {
+                    const unsigned long len =
+                        static_cast<unsigned long>(std::min<unsigned long long>(FORENRAM_MAX_READ, to - off));
+                    items.push_back(Item{off, len, pass == 0});
+                    off += len;
+                }
+            }
+            cursor = r.Base + r.Length;
+        }
+
+        // kSlots read buffers plus one never-written zero buffer for holes. VirtualAlloc: page-aligned, as NO_BUFFERING requires.
+        constexpr size_t kSlots = 8;
+        struct Ring {
+            unsigned char* p;
+            ~Ring() { if (p) VirtualFree(p, 0, MEM_RELEASE); }
+        } ring{ static_cast<unsigned char*>(VirtualAlloc(nullptr, (kSlots + 1) * size_t{FORENRAM_MAX_READ},
+                                                         MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)) };
+        if (!ring.p) { Fail("VirtualAlloc"); return 1; }
+        unsigned char* const zeros = ring.p + kSlots * size_t{FORENRAM_MAX_READ};
+        auto slot = [&](size_t i) { return ring.p + (i % kSlots) * size_t{FORENRAM_MAX_READ}; };
 
         // Explicit DACL: SYSTEM and Administrators only. Without it the image inherits the destination
         // directory's ACL, and a physical memory image holds every credential and key on the machine.
@@ -496,9 +582,9 @@ int Dump(const wchar_t* path)
                 L"D:P(A;;FA;;;SY)(A;;FA;;;BA)", SDDL_REVISION_1, &sd, nullptr))
             sa.lpSecurityDescriptor = sd;
 
-        // CREATE_NEW, never CREATE_ALWAYS: refuse to overwrite a file that may already be evidence.
+        // CREATE_NEW refuses to overwrite evidence; NO_BUFFERING keeps the stream out of the target's file cache.
         FileHandle out(CreateFileW(path, GENERIC_WRITE, 0, sa.lpSecurityDescriptor ? &sa : nullptr,
-                                   CREATE_NEW, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+                                   CREATE_NEW, FILE_FLAG_NO_BUFFERING, nullptr));
         if (sd) LocalFree(sd);
         if (!out) { Fail("CreateFile(output)"); return 1; }
 
@@ -509,57 +595,158 @@ int Dump(const wchar_t* path)
         if (!DeviceIoControl(out.h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ignored, nullptr))
             std::wprintf(L"forenram: note -- sparse not supported here, holes will be written out in full\n");
 
-        std::vector<unsigned char> buf(FORENRAM_MAX_READ);
+        // Reader (this thread) -> writer + SHA-256 + MD5 threads. A slot is refilled only once all three are past it.
+        Pipe pipe;
+        Hasher sha{ BCRYPT_SHA256_ALGORITHM, 32 };
+        Hasher md5{ BCRYPT_MD5_ALGORITHM, 16 };
         unsigned long long done = 0, failedBytes = 0;
         unsigned long failedChunks = 0;
-        int lastPercent = -1;
-        const ULONGLONG startTick = GetTickCount64();
+        double readBusy = 0, writeBusy = 0;
 
-        for (const auto& r : ranges) {
-            for (unsigned long long off = 0; off < r.Length;) {
-                const unsigned long chunk =
-                    static_cast<unsigned long>(std::min<unsigned long long>(FORENRAM_MAX_READ, r.Length - off));
-                const unsigned long long phys = r.Base + off;
+        auto waitProduced = [&](size_t i) {
+            std::unique_lock<std::mutex> lk(pipe.m);
+            pipe.cv.wait(lk, [&] { return pipe.abort || pipe.produced > i; });
+            return !pipe.abort;
+        };
+        auto advance = [&](size_t& counter, size_t value) {
+            { std::lock_guard<std::mutex> lk(pipe.m); counter = value; }
+            pipe.cv.notify_all();
+        };
+        // Any abort (write failure or a worker throw) fails the capture; the reader and other workers stop waiting.
+        auto abortAll = [&] {
+            { std::lock_guard<std::mutex> lk(pipe.m); pipe.abort = true; }
+            pipe.cv.notify_all();
+        };
 
-                if (ReadChunk(dev, phys, chunk, buf.data()) < 0) {
+        auto writeLoop = [&] {
+          try {
+            int lastPercent = -1;
+            for (size_t i = 0; i < items.size(); i++) {
+                if (!waitProduced(i)) return;
+                const Item& it = items[i];
+                if (!it.hole) {
+                    const double t0 = Now();
+                    LARGE_INTEGER pos;
+                    pos.QuadPart = static_cast<LONGLONG>(it.offset);
+                    DWORD written = 0;
+                    if (!SetFilePointerEx(out.h, pos, nullptr, FILE_BEGIN) ||
+                        !WriteFile(out.h, slot(i), it.length, &written, nullptr) || written != it.length) {
+                        Fail("WriteFile");
+                        abortAll();
+                        return;
+                    }
+                    writeBusy += Now() - t0;
+                    done += it.length;
+                    const int percent = static_cast<int>(done * 100 / ping.TotalBytes);
+                    if (percent != lastPercent && percent % 5 == 0) {
+                        std::wprintf(L"  %3d%%  %llu / %llu bytes\n", percent, done, ping.TotalBytes);
+                        lastPercent = percent;
+                    }
+                }
+                advance(pipe.written, i + 1);
+            }
+          } catch (...) { abortAll(); }
+        };
+
+        // Hashes the image exactly as the file reads back: chunk bytes as written, holes and unreadable chunks as zeros.
+        auto hashLoop = [&](Hasher& h, size_t k) {
+            BCRYPT_ALG_HANDLE alg = nullptr;
+            BCRYPT_HASH_HANDLE hash = nullptr;
+            bool ok = BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, h.alg, nullptr, 0)) &&
+                      BCRYPT_SUCCESS(BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0));
+          try {
+            for (size_t i = 0; i < items.size(); i++) {
+                if (!waitProduced(i)) break;
+                const Item& it = items[i];
+                const double t0 = Now();
+                // A failed digest stops hashing but keeps advancing, so it can never stall or cost the capture.
+                if (ok) ok = BCRYPT_SUCCESS(BCryptHashData(hash, it.hole ? zeros : slot(i), it.length, 0));
+                h.busy += Now() - t0;
+                if (ok) h.bytes += it.length;
+                advance(pipe.hashed[k], i + 1);
+            }
+          } catch (...) { ok = false; abortAll(); }
+            h.ok = ok && h.bytes == imageSize && BCRYPT_SUCCESS(BCryptFinishHash(hash, h.digest, h.digestLen, 0));
+            if (hash) BCryptDestroyHash(hash);
+            if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        };
+
+        const double start = Now();
+        std::vector<std::thread> threads;
+        // Any exit from here (including a throw) aborts the pipeline and joins every thread before out/ring close.
+        struct Joiner {
+            Pipe* p;
+            std::vector<std::thread>* t;
+            ~Joiner() {
+                { std::lock_guard<std::mutex> lk(p->m); p->abort = true; }
+                p->cv.notify_all();
+                for (auto& th : *t) if (th.joinable()) th.join();
+            }
+        } joiner{ &pipe, &threads };
+        threads.emplace_back(writeLoop);
+        threads.emplace_back([&] { hashLoop(sha, 0); });
+        threads.emplace_back([&] { hashLoop(md5, 1); });
+
+        for (size_t i = 0; i < items.size(); i++) {
+            {
+                std::unique_lock<std::mutex> lk(pipe.m);
+                pipe.cv.wait(lk, [&] {
+                    return pipe.abort ||
+                           std::min<size_t>({ pipe.written, pipe.hashed[0], pipe.hashed[1] }) + kSlots > i;
+                });
+                if (pipe.abort) break;
+            }
+            const Item& it = items[i];
+            if (!it.hole) {
+                const double t0 = Now();
+                const bool got = ReadChunk(dev, it.offset, it.length, slot(i)) >= 0;
+                readBusy += Now() - t0;
+                if (!got) {
                     // A page the range list called RAM but that could not be read -- VBS/HVCI keeps
                     // VTL1 pages out of reach, for one. Zero-fill and keep going, because a partial
                     // image beats abandoning a one-shot volatile capture. But it is NEVER silent:
                     // see the stderr report below, which is what marks the image degraded.
-                    std::fill_n(buf.begin(), chunk, static_cast<unsigned char>(0));
-                    failedBytes += chunk;
+                    std::memset(slot(i), 0, it.length);
+                    failedBytes += it.length;
                     failedChunks++;
                 }
-
-                LARGE_INTEGER pos;
-                pos.QuadPart = static_cast<LONGLONG>(phys);
-                DWORD written = 0;
-                if (!SetFilePointerEx(out.h, pos, nullptr, FILE_BEGIN) ||
-                    !WriteFile(out.h, buf.data(), chunk, &written, nullptr) || written != chunk) {
-                    Fail("WriteFile");
-                    return 1;
-                }
-
-                off += chunk;
-                done += chunk;
-                const int percent = static_cast<int>(done * 100 / ping.TotalBytes);
-                if (percent != lastPercent && percent % 5 == 0) {
-                    std::wprintf(L"  %3d%%  %llu / %llu bytes\n", percent, done, ping.TotalBytes);
-                    lastPercent = percent;
-                }
             }
+            advance(pipe.produced, i + 1);
+        }
+        for (auto& th : threads) th.join();
+        const double seconds = Now() - start;
+
+        if (pipe.abort) return 1;
+
+        // Flushed before the size check and the hash line, so the digest is never printed for data still in flight.
+        if (!FlushFileBuffers(out.h)) { Fail("FlushFileBuffers"); return 1; }
+
+        // The hashed length must equal the file length; the last non-empty range ends the file, so this is a backstop.
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(out.h, &size)) { Fail("GetFileSizeEx"); return 1; }
+        if (static_cast<unsigned long long>(size.QuadPart) != imageSize) {
+            std::fwprintf(stderr, L"forenram: image file is %lld bytes, expected %llu -- the file does not match "
+                                  L"the image that was hashed. Refused.\n", size.QuadPart, imageSize);
+            return 1;
         }
 
-        const double seconds = static_cast<double>(GetTickCount64() - startTick) / 1000.0;
+        const double mib = static_cast<double>(done) / (1024.0 * 1024.0);
         // done, not imageSize: imageSize includes holes that were never transferred.
         std::wprintf(L"forenram: wrote %s -- %llu of %llu bytes read, %llu byte image, in %.1fs (%.1f MiB/s)\n",
-                     path, done, ping.TotalBytes, imageSize, seconds,
-                     static_cast<double>(done) / (1024.0 * 1024.0) / (seconds > 0 ? seconds : 1));
+                     path, done, ping.TotalBytes, imageSize, seconds, mib / (seconds > 0 ? seconds : 1));
+        // Busy seconds per stage: whichever is closest to wall is the bottleneck.
+        std::wprintf(L"forenram: timing read_busy=%.1fs write_busy=%.1fs sha256_busy=%.1fs md5_busy=%.1fs "
+                     L"wall=%.1fs read_mib_s=%.1f write_mib_s=%.1f\n",
+                     readBusy, writeBusy, sha.busy, md5.busy, seconds,
+                     mib / (readBusy > 0 ? readBusy : 1), mib / (writeBusy > 0 ? writeBusy : 1));
+        if (sha.ok && md5.ok)
+            std::wprintf(L"forenram: hash sha256=%s md5=%s bytes=%llu\n",
+                         Hex(sha.digest, 32).c_str(), Hex(md5.digest, 16).c_str(), imageSize);
+        else
+            std::wprintf(L"forenram: in-stream hash unavailable (BCrypt failure) -- the caller must hash the file\n");
 
         if (failedChunks) {
-            // STDERR and a distinct exit code, because stdout is discarded by the C# runner. Without
-            // this the manifest reports degraded=false over an image containing fabricated zeros --
-            // an examiner would be certifying manufactured content with a valid-looking hash.
+            // STDERR and a distinct exit code, so the runner never reports fabricated zeros as a clean capture.
             std::fwprintf(stderr, L"forenram: DEGRADED -- %lu chunk(s), %llu bytes, were unreadable and "
                                   L"are ZERO-FILLED in the image. The image is incomplete.\n",
                           failedChunks, failedBytes);
@@ -585,6 +772,8 @@ int wmain(int argc, wchar_t** argv)
     // otherwise write a crash dump under C:\ProgramData\...\WER on what may be the TARGET disk and log
     // Application event 1000 -- an undisclosed target write from a tool that claims it makes none.
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    // std::terminate/abort() must not raise a WER report on the target either.
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 
     try {
     if (argc == 2 && std::wstring(argv[1]) == L"load")   return Load();

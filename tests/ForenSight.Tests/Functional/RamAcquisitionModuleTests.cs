@@ -69,13 +69,9 @@ public sealed class RamAcquisitionModuleTests
         Assert.DoesNotContain("WinPmem", spec.Mechanism);
         Assert.DoesNotContain("DumpIt", spec.Mechanism);
 
-        // x64 was an UNVERIFIED platform until 2026-09-13, when the capture was run end to end on a
-        // real Windows 11 x64 host (see native/winram/TODO.md). The caveat is gone because the thing it
-        // warned about was done — so this now guards the opposite direction: the claim must name BOTH
-        // architectures and must never silently regress to claiming only one.
+        // Arch selection is what the code guarantees: the Engine line names the same per-arch binary the sidecar path resolves.
         Assert.DoesNotContain("NOT yet verified", spec.Mechanism);
-        Assert.Contains("ARM64", spec.Mechanism);
-        Assert.Contains("x64", spec.Mechanism);
+        Assert.Equal($"ForenRam WDM kernel driver ({expected})", spec.Engine);
 
         // Raw, not a crash dump — the file extension and the declared format must agree.
         Assert.EndsWith(".raw", spec.ImageFileName);

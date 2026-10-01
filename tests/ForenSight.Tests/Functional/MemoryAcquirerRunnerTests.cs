@@ -291,4 +291,148 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Null(outcome.ByteCount);
         Assert.Null(outcome.Sha256);
     }
+
+    // ---- ForenRam in-stream digest (Windows): parse, length gate, fallback ----
+
+    private const string Sha = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    private const string Md5 = "098f6bcd4621d373cade4e832627b4f6";
+
+    private static string LoaderStdout(string hashLine) =>
+        "forenram: loaded from E:\\w\\forenram_drv.sys\r\n" +
+        "   5%  536870912 / 10737418240 bytes\r\n" +
+        "forenram: wrote E:\\memory.raw -- 10 of 10 bytes read, 11553210368 byte image, in 70.1s (146.2 MiB/s)\r\n" +
+        "forenram: timing read_busy=20.1s write_busy=66.0s sha256_busy=9.8s md5_busy=17.2s wall=70.1s read_mib_s=500.0 write_mib_s=152.0\r\n" +
+        hashLine + "\r\n" +
+        "forenram: unloaded and deregistered\r\n";
+
+    [Fact]
+    public void ForenRam_hash_line_is_parsed_and_used_when_it_covers_the_whole_file()
+    {
+        var stdout = LoaderStdout($"forenram: hash sha256={Sha} md5={Md5} bytes=11553210368");
+        var (hash, reason) = MemoryAcquirerRunner.InStreamHash(HostOs.Windows, stdout, 11553210368);
+        Assert.Null(reason);
+        Assert.Equal(new ImageHashResult(11553210368, Sha, Md5), hash);
+    }
+
+    [Theory]
+    [InlineData("forenram: hash sha256=ZZ md5=098f6bcd4621d373cade4e832627b4f6 bytes=1")]
+    [InlineData("forenram: hash sha256=9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08 md5=098f6bcd4621d373cade4e832627b4f6 bytes=1")]
+    [InlineData("forenram: hash sha256=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 md5=098f6bcd bytes=1")]
+    [InlineData("forenram: hash sha256=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 md5=098f6bcd4621d373cade4e832627b4f6 bytes=")]
+    [InlineData("forenram: hash sha256=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 md5=098f6bcd4621d373cade4e832627b4f6 bytes=0")]
+    [InlineData("forenram: in-stream hash unavailable (BCrypt failure) -- the caller must hash the file")]
+    public void Malformed_or_missing_hash_line_falls_back_to_rehashing_the_file(string line)
+    {
+        var (hash, reason) = MemoryAcquirerRunner.InStreamHash(HostOs.Windows, LoaderStdout(line), 1);
+        Assert.Null(hash);
+        Assert.Equal("the acquirer reported no in-stream digest", reason);
+    }
+
+    [Fact]
+    public void A_repeated_hash_line_is_ambiguous_and_falls_back()
+    {
+        var line = $"forenram: hash sha256={Sha} md5={Md5} bytes=4096";
+        Assert.Null(MemoryAcquirerRunner.InStreamHash(HostOs.Windows, LoaderStdout(line + "\r\n" + line), 4096).Hash);
+    }
+
+    [Fact]
+    public void Length_mismatch_between_digest_and_file_falls_back_and_says_why()
+    {
+        var stdout = LoaderStdout($"forenram: hash sha256={Sha} md5={Md5} bytes=8192");
+        var (hash, reason) = MemoryAcquirerRunner.InStreamHash(HostOs.Windows, stdout, 4096);
+        Assert.Null(hash);
+        Assert.Contains("covers 8192 bytes but the file is 4096 bytes", reason);
+    }
+
+    [Fact]
+    public void Off_windows_the_hash_line_is_ignored_and_no_fallback_reason_is_given()
+    {
+        var stdout = LoaderStdout($"forenram: hash sha256={Sha} md5={Md5} bytes=4096");
+        Assert.Equal((null, null), MemoryAcquirerRunner.InStreamHash(HostOs.Linux, stdout, 4096));
+    }
+
+    [Fact]
+    public void Throughput_lines_are_extracted_for_the_footprint()
+    {
+        var t = MemoryAcquirerRunner.AcquirerThroughput(LoaderStdout(""));
+        Assert.NotNull(t);
+        Assert.Contains("forenram: wrote ", t);
+        Assert.Contains("write_busy=66.0s", t);
+        Assert.DoesNotContain("unloaded", t);
+        Assert.Null(MemoryAcquirerRunner.AcquirerThroughput("avml: done\n"));
+    }
+
+    // ---- End-to-end through AcquireAsync: a Windows-labelled spec with a sh stand-in (the os gate is the spec's, so this runs off Windows) ----
+
+    private static readonly byte[] E2eImage = Encoding.ASCII.GetBytes(FixtureContent);
+
+    private async Task<(AcquireOutcome Outcome, FootprintLog Log, string Dir)> RunWindowsSpecAsync(string imageShell, string hashLine, HostOs os = HostOs.Windows)
+    {
+        var output = new TempDirectory();
+        var sidecar = new TempDirectory();
+        var log = new FootprintLog();
+        var full = Path.Combine(sidecar.Path, "acquirers", "fake-ram-acquirer");
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, $"#!/bin/sh\n{imageShell}\necho 'forenram: wrote x -- in 1.0s'\necho 'forenram: timing read_busy=1.0s write_busy=2.0s wall=2.0s'\n{hashLine}\n");
+        var spec = new AcquirerSpec(os, "Synthetic", "raw", "ForenSight.Tests.Fixtures.DoesNotExist", "acquirers/fake-ram-acquirer",
+            "fixture-memory.raw", LoadsKernelCode: false, SupportsCompression: false, BuildArgs: (dest, _) => new[] { dest });
+        var o = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, Context(output, sidecar, log), CancellationToken.None, AllowAll, Roomy);
+        return (o, log, output.Path);
+    }
+
+    private static string ImageSh => $"printf '%s' '{FixtureContent}' > \"$1\"";
+
+    [Fact]
+    public async Task InStream_digest_matching_the_file_length_is_trusted_and_sidecars_match_it()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var sha = Convert.ToHexString(SHA256.HashData(E2eImage)).ToLowerInvariant();
+        var md5 = Convert.ToHexString(MD5.HashData(E2eImage)).ToLowerInvariant();
+        var (o, log, dir) = await RunWindowsSpecAsync(ImageSh, $"echo 'forenram: hash sha256={sha} md5={md5} bytes={E2eImage.Length}'");
+        Assert.False(o.Degraded);
+        Assert.Equal((sha, md5), (o.Sha256, o.Md5));
+        Assert.Equal($"{sha}  fixture-memory.raw\n", File.ReadAllText(o.DestinationPath + ".sha256"));
+        Assert.Equal($"{md5}  fixture-memory.raw\n", File.ReadAllText(o.DestinationPath + ".md5"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("hashed IN-STREAM") && e.Detail.Contains("NOT re-read from disk"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("acquirer timing") && e.Detail.Contains("write_busy=2.0s"));
+    }
+
+    [Fact]
+    public async Task Wrong_digest_with_correct_length_is_trusted_without_a_reread_by_design()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        // Documents design behaviour: only LENGTH is cross-checked, so a lying/buggy loader's digest becomes the manifest hash and sidecar.
+        var (o, _, _) = await RunWindowsSpecAsync(ImageSh, $"echo 'forenram: hash sha256={Sha} md5={Md5} bytes={E2eImage.Length}'");
+        Assert.False(o.Degraded);
+        Assert.Equal(Sha, o.Sha256);
+        Assert.NotEqual(Convert.ToHexString(SHA256.HashData(E2eImage)).ToLowerInvariant(), o.Sha256);
+    }
+
+    [Fact]
+    public async Task Length_mismatch_end_to_end_rehashes_the_file_and_discloses_why()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (o, log, _) = await RunWindowsSpecAsync(ImageSh, $"echo 'forenram: hash sha256={Sha} md5={Md5} bytes={E2eImage.Length + 1}'");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(E2eImage)).ToLowerInvariant(), o.Sha256);
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("re-read to hash it because") && e.Detail.Contains("covers"));
+    }
+
+    [Fact]
+    public async Task Non_windows_spec_ignores_a_correct_hash_line_and_rehashes()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (o, log, _) = await RunWindowsSpecAsync(ImageSh, $"echo 'forenram: hash sha256={Sha} md5={Md5} bytes={E2eImage.Length}'", HostOs.Linux);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(E2eImage)).ToLowerInvariant(), o.Sha256);
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("hashed over the PERSISTED file") && !e.Detail.Contains("IN-STREAM") && !e.Detail.Contains("re-read to hash"));
+    }
+
+    [Fact]
+    public async Task Zero_byte_image_still_fails_even_if_the_loader_claims_a_digest()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (o, _, dir) = await RunWindowsSpecAsync(": > \"$1\"", $"echo 'forenram: hash sha256={Sha} md5={Md5} bytes=0'");
+        Assert.True(o.Degraded);
+        Assert.Contains("0-byte", o.DegradedReason);
+        Assert.Empty(Directory.GetFileSystemEntries(dir));
+    }
 }
