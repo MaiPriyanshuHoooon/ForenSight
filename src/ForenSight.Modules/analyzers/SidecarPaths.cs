@@ -15,7 +15,8 @@ internal static class SidecarPaths
 {
     public static string KeywordsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "keywords");
     public static string KeywordsRegexDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "keywords-regex");
-    public static string HashsetsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "hashsets");
+    public static string HashsetsDir(string sidecarBaseDirectory) => Path.Combine(sidecarBaseDirectory, "hashsets");
+    public static string HashsetsDir(AnalysisContext context) => HashsetsDir(context.SidecarBaseDirectory);
     public static string YaraRulesDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara-rules");
     public static string YaraBinaryDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara");
 
@@ -61,11 +62,14 @@ internal static class SidecarPaths
     /// + dataset currency stamp -> footprint log" — makes a match run reproducible.
     /// </summary>
     public static void DisclosureLoad(AnalysisContext context, string moduleId, string kind, string path, int entryCount)
+        => DisclosureLoad(context.Footprint, context.SidecarDigests, moduleId, kind, path, entryCount);
+
+    public static void DisclosureLoad(FootprintLog footprint, SidecarDigests? digests, string moduleId, string kind, string path, int entryCount)
     {
         // Once per scan, shared across analyzers and usually finished before analysis begins.
-        var hash = context.SidecarDigests?.Get(path).GetAwaiter().GetResult() ?? SidecarDigests.Compute(path);
+        var hash = digests?.Get(path).GetAwaiter().GetResult() ?? SidecarDigests.Compute(path);
 
-        context.Footprint.Record(FootprintKind.Other, moduleId,
+        footprint.Record(FootprintKind.Other, moduleId,
             $"Keyword/Hash: loaded {kind} '{Path.GetFileName(path)}' — sha256={hash}, {entryCount} entr{(entryCount == 1 ? "y" : "ies")}.");
     }
 }

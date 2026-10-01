@@ -46,7 +46,8 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
     public string Id => "analyzers.carvedname";
     public string DisplayName => "Carved Names";
 
-    private const string CarvedSub = "Carved File";
+    private const string CarvingModuleId = "crossplatform.carving";
+    private const string CarvedSubPrefix = "Recovered ";   // Recovered Pictures / Documents / Archives / Databases / Media
     private const string DeletedSub = "NTFS $MFT (Deleted)";
 
     private static readonly Regex RunPattern =
@@ -55,11 +56,15 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
     /// <summary>One deleted record's claim on a stretch of the volume.</summary>
     private sealed record Extent(long StartByte, long LengthBytes, Fact Record);
 
+    // A "Path unknown (parent record N)" placeholder is a display string, never an original location.
+    private static string? RealPath(IReadOnlyDictionary<string, string?> f) =>
+        Crossplatform.MftDeletedCollector.IsOrphanPath(f.GetValueOrDefault("path")) ? null : f.GetValueOrDefault("path");
+
     public Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var carved = context.Facts.Where(f => f.SubArtifact == CarvedSub).ToList();
+        var carved = context.Facts.Where(f => f.ModuleId == CarvingModuleId && f.SubArtifact.StartsWith(CarvedSubPrefix, StringComparison.Ordinal)).ToList();
         var deleted = context.Facts
             .Where(f => f.SubArtifact == DeletedSub && !string.IsNullOrWhiteSpace(f.Fields.GetValueOrDefault("content_clusters")))
             .ToList();
@@ -167,7 +172,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
                     ["carved_object"] = carve.Fields.GetValueOrDefault("relative_path"),
                     ["carve_offset"] = $"0x{offset:x}",
                     ["recovered_file_name"] = fields.GetValueOrDefault("file_name"),
-                    ["original_path"] = fields.GetValueOrDefault("path") ?? fields.GetValueOrDefault("original_path"),
+                    ["original_path"] = RealPath(fields) ?? fields.GetValueOrDefault("original_path"),
                     ["user_account"] = fields.GetValueOrDefault("user_account"),
                     ["deleted_utc"] = fields.GetValueOrDefault("deleted_utc") ?? fields.GetValueOrDefault("si_mft_changed_utc"),
                     ["carved_size_bytes"] = carveSize.ToString(CultureInfo.InvariantCulture),
@@ -200,6 +205,102 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
             "never a proof of identity — an $MFT record is a reusable slot.");
 
         return Task.FromResult<IReadOnlyList<Fact>>(findings);
+    }
+
+    private const string NamingSub = "Carved File Naming";
+    private const string MergedClass = "merged-into-carve";
+    private const string SystemNamedClass = "carve-named-system-file";
+
+    /// <summary>Rule 5 (D7): folds each naming fact onto the carve row it names, so one recovered object is one row.
+    /// Runs in the post-pass AFTER noise classification, so a named <c>$MFT</c> record's stamp is visible here.
+    /// Outcomes: a stamped record stamps the carve (dropped later by DropSystemNoise); a kept record adds its
+    /// name fields to the carve; a refusal adds <c>name_not_attributed</c>; the naming fact itself is stamped away.</summary>
+    public static IReadOnlyList<Fact> MergeIntoCarves(IReadOnlyList<Fact> facts, FootprintLog footprint)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(footprint);
+
+        var naming = new List<(int Index, Fact Fact)>();
+        for (var i = 0; i < facts.Count; i++)
+            if (facts[i].ModuleId == "analyzers.carvedname" && facts[i].SubArtifact == NamingSub) naming.Add((i, facts[i]));
+        if (naming.Count == 0) return facts;
+
+        var carveIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < facts.Count; i++)
+            if (facts[i].ModuleId == CarvingModuleId && facts[i].SubArtifact.StartsWith(CarvedSubPrefix, StringComparison.Ordinal)
+                && facts[i].Fields.GetValueOrDefault("relative_path") is { Length: > 0 } rp)
+                carveIndex.TryAdd(rp, i);
+
+        var recordIndex = facts.Where(f => f.SubArtifact == DeletedSub)
+            .GroupBy(f => (f.Fields.GetValueOrDefault("record_number"), f.Fields.GetValueOrDefault("file_name")))
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var result = facts.ToList();
+        int namedKept = 0, namedSystem = 0, refused = 0, multiCopy = 0, knownBad = 0, unmatched = 0;
+
+        foreach (var (nIdx, n) in naming)
+        {
+            var path = n.Fields.GetValueOrDefault("carved_object");
+            if (path is null || !carveIndex.TryGetValue(path, out var ci)) { unmatched++; continue; }
+            var carve = result[ci];
+            var fields = new Dictionary<string, string?>(carve.Fields);
+
+            if (n.Fields.GetValueOrDefault("naming_confidence") == "refused")
+            {
+                fields["name_not_attributed"] = n.Fields.GetValueOrDefault("refusal_reason");
+                refused++;
+            }
+            else
+            {
+                var name = n.Fields.GetValueOrDefault("recovered_file_name");
+                var recNo = n.Fields.GetValueOrDefault("mft_record_number");
+                // Every same-slot same-name record must be stamped before the carve is called system noise; any kept one keeps it.
+                var records = recordIndex.GetValueOrDefault((recNo, name)) ?? new List<Fact>();
+                var stamped = records.Count > 0 && records.All(r => !string.IsNullOrWhiteSpace(r.Fields.GetValueOrDefault(NoiseClassifier.NoiseClassField)));
+                int.TryParse(fields.GetValueOrDefault("occurrence_count"), out var copies);
+                var hasHashMatch = !string.IsNullOrWhiteSpace(fields.GetValueOrDefault("hash_match"));
+
+                // A row standing for several copies, or a known-bad hit, is never dropped on one record's say-so.
+                if (stamped && copies <= 1 && !hasHashMatch)
+                {
+                    var rec = records[0];
+                    fields[NoiseClassifier.NoiseClassField] = SystemNamedClass;
+                    fields[NoiseClassifier.NoiseReasonField] =
+                        $"carved body is the deleted file '{RealPath(rec.Fields) ?? name}', which is system noise ({rec.Fields.GetValueOrDefault(NoiseClassifier.NoiseReasonField)})";
+                    namedSystem++;
+                }
+                else
+                {
+                    fields["original_name"] = name;
+                    fields["original_path"] = n.Fields.GetValueOrDefault("original_path");
+                    fields["deleted_utc"] = n.Fields.GetValueOrDefault("deleted_utc");
+                    fields["user_account"] = n.Fields.GetValueOrDefault("user_account");
+                    fields["name_ceiling"] = n.Fields.GetValueOrDefault("ceiling");
+                    if (copies > 1)
+                    {
+                        fields["name_applies_to"] = $"only the copy at {n.Fields.GetValueOrDefault("carve_offset")} (1 of {copies} identical copies found)";
+                        multiCopy++;
+                    }
+                    if (stamped && hasHashMatch) knownBad++;
+                    namedKept++;
+                }
+            }
+
+            result[ci] = carve with { Fields = fields };
+            var nf = new Dictionary<string, string?>(n.Fields)
+            {
+                [NoiseClassifier.NoiseClassField] = MergedClass,
+                [NoiseClassifier.NoiseReasonField] = "merged onto the carved object's own row (one recovered object is one row)",
+            };
+            result[nIdx] = n with { Fields = nf };
+        }
+
+        footprint.Record(FootprintKind.Other, "analyzers.carvedname",
+            $"Carved File Naming merge: {naming.Count:N0} naming row(s) folded onto their carved object. {namedKept:N0} carve(s) gained the deleted file's " +
+            $"name/path/date; {namedSystem:N0} carve(s) were the deleted file of a system-noise record and were removed with it; {refused:N0} carve(s) carry " +
+            $"'name not attributed' (refusal reason kept); {multiCopy:N0} named row(s) stand for several identical copies and say which copy the name fits; " +
+            $"{knownBad:N0} known-bad-hash carve(s) were kept although their record is noise; {unmatched:N0} naming row(s) matched no carve row. " +
+            "Correlation is NTFS-only in this release: ext4 and APFS deleted-record collectors emit no block extents.");
+        return result;
     }
 
     /// <summary>A refusal, shipped as a row. The offset and the candidate name are both stated: an

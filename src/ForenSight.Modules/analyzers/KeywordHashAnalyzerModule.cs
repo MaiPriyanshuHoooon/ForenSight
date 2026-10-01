@@ -24,6 +24,9 @@ namespace ForenSight.Modules.Analyzers;
 /// </summary>
 public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 {
+    internal static bool IsDeletedFileFact(Fact f) =>
+        f.ModuleId == "crossplatform.deletedfiles" && f.SubArtifact.EndsWith("(Deleted)", StringComparison.Ordinal);
+
     public string Id => "analyzers.keywordhash";
     public string DisplayName => "Keyword Hits";
 
@@ -197,6 +200,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
 
         var suppressedCount = 0;
+        var deletedNotYara = 0; // deleted-file rows kept out of path-based YARA candidacy
         var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
         // Extension/content-mismatch files that became YARA candidates — every one of these gets
         // its own "YARA Scan Result" fact after the tier runs, so a spoofed file's row shows a
@@ -298,7 +302,12 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 {
                     findings.Add(BuildHashFinding(fact, verdict));
                 }
-                else if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrEmpty(path))
+                else if (IsDeletedFileFact(fact))
+                {
+                    deletedNotYara++; // its path names an object that no longer exists; a live file there is a different object
+                }
+                else if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrEmpty(path)
+                    && !Crossplatform.MftDeletedCollector.IsOrphanPath(path)) // placeholder path, nothing to scan
                 {
                     // Unresolved residue — a YARA candidate if it's a scannable class within cap.
                     // THREE independent ways in, none of them alone: the curated extension
@@ -461,6 +470,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 "phone number or card, whatever field they were found in. Operator-supplied keyword and regex " +
                 "lists still scanned these values in full.");
         }
+
+        if (deletedNotYara > 0)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Keyword/Hash: {deletedNotYara:N0} deleted-file row(s) (crossplatform.deletedfiles, sub-artifacts ending '(Deleted)') were NOT offered to YARA by path. " +
+                "A deleted record's path names an object that no longer exists, so opening it would scan whatever LIVE file now sits at that path (a different object, with a " +
+                "possible access-time change) and misattribute any hit to the deleted record's hash. Their recovered content hashes were still matched against the hashsets above; " +
+                "YARA over deleted content belongs to the carving pipeline, which reads the raw surface.");
 
         if (suppressedCount > 0)
         {

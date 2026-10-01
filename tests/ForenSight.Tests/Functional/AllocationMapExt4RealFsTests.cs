@@ -266,10 +266,11 @@ public sealed class AllocationMapExt4RealFsTests
         Assert.Equal(0, (await Run(tools.Mkfs, "-F", "-q", "-b", "4096", img)).ExitCode);
 
         // A one-block carrier: filler, then a CRC-valid PNG at the very tail of the block.
-        var png = CarveFixtures.Png(idatBytes: 8);
+        var png = CarveFixtures.Png(8);
+        Assert.True(png.Length <= 512);
         var carrier = new byte[4096];
         Array.Fill(carrier, (byte)0x41);
-        png.CopyTo(carrier, carrier.Length - png.Length);
+        png.CopyTo(carrier, carrier.Length - 512);   // sector-aligned tail: the carver probes headers only on boundaries
         var carrierPath = Path.Combine(dir.Path, "carrier.bin");
         await File.WriteAllBytesAsync(carrierPath, carrier);
 

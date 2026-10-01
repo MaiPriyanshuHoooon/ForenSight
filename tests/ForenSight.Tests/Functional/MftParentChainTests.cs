@@ -11,16 +11,16 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class MftParentChainTests
 {
-    private static Dictionary<long, string?> Memo() => new() { [5] = string.Empty };
+    private static Dictionary<(long, ushort?), (string? Path, bool ViaJournal)> Memo() => new() { [(5, null)] = (string.Empty, false) };
 
     [Fact]
     public void A_chain_reaching_the_root_resolves_to_a_full_path()
     {
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)>
         {
-            [40] = ("Users", 5, 1, 1),
-            [41] = ("Priyanshu", 40, 1, 1),
-            [42] = ("Downloads", 41, 1, 1),
+            [40] = ("Users", 5, 1, 1, true),
+            [41] = ("Priyanshu", 40, 1, 1, true),
+            [42] = ("Downloads", 41, 1, 1, true),
         };
 
         Assert.Equal(@"Users\Priyanshu\Downloads", MftDeletedCollector.ResolveDirectory(42, dirs, Memo()));
@@ -31,7 +31,7 @@ public sealed class MftParentChainTests
     {
         // The normal state for a file whose parent directory was itself deleted and its record reused.
         // Emitting "Downloads\evidence.docx" here would assert a location the file never had.
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> { [42] = ("Downloads", 99, 1, 1) };
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)> { [42] = ("Downloads", 99, 1, 1, true) };
 
         Assert.Null(MftDeletedCollector.ResolveDirectory(42, dirs, Memo()));
     }
@@ -39,10 +39,10 @@ public sealed class MftParentChainTests
     [Fact]
     public void A_cyclic_parent_chain_terminates_instead_of_hanging()
     {
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)>
         {
-            [10] = ("a", 11, 1, 1),
-            [11] = ("b", 10, 1, 1),
+            [10] = ("a", 11, 1, 1, true),
+            [11] = ("b", 10, 1, 1, true),
         };
 
         Assert.Null(MftDeletedCollector.ResolveDirectory(10, dirs, Memo()));
@@ -51,7 +51,7 @@ public sealed class MftParentChainTests
     [Fact]
     public void A_directory_that_is_its_own_parent_terminates()
     {
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> { [10] = ("a", 10, 1, 1) };
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)> { [10] = ("a", 10, 1, 1, true) };
 
         Assert.Null(MftDeletedCollector.ResolveDirectory(10, dirs, Memo()));
     }
@@ -61,9 +61,9 @@ public sealed class MftParentChainTests
     {
         // 300 nested directories rooted nowhere — past MaxParentDepth, so the walk must give up
         // rather than build a 300-segment string out of a malformed table.
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>();
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)>();
         for (long i = 1000; i < 1300; i++)
-            dirs[i] = ($"d{i}", i + 1, 1, 1);
+            dirs[i] = ($"d{i}", i + 1, 1, 1, true);
 
         Assert.Null(MftDeletedCollector.ResolveDirectory(1000, dirs, Memo()));
     }
@@ -71,7 +71,7 @@ public sealed class MftParentChainTests
     [Fact]
     public void A_child_of_the_root_has_no_leading_separator()
     {
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> { [40] = ("Windows", 5, 1, 1) };
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)> { [40] = ("Windows", 5, 1, 1, true) };
 
         Assert.Equal("Windows", MftDeletedCollector.ResolveDirectory(40, dirs, Memo()));
     }
@@ -83,12 +83,12 @@ public sealed class MftParentChainTests
         // reported inside 'forensight\\bin\\zh-Hant' because that directory had been deleted and
         // recreated enough times to inherit the MFT record their $FILE_NAME still named as parent.
         // The chain resolved cleanly and the path was confident, complete and wrong.
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)>
         {
-            [40] = ("forensight", 5, 1, 1),
-            [41] = ("bin", 40, 1, 1),
+            [40] = ("forensight", 5, 1, 1, true),
+            [41] = ("bin", 40, 1, 1, true),
             // This record has been reused: it is on its 7th incarnation.
-            [42] = ("zh-Hant", 41, 7, 1),
+            [42] = ("zh-Hant", 41, 7, 1, true),
         };
 
         // A child that recorded sequence 7 belongs to the CURRENT occupant, so it still resolves.
@@ -103,14 +103,54 @@ public sealed class MftParentChainTests
     [Fact]
     public void A_recycled_directory_partway_up_the_chain_stops_the_walk()
     {
-        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>
+        var dirs = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)>
         {
-            [40] = ("Users", 5, 9, 1),          // reused since 'Priyanshu' recorded it as its parent
-            [41] = ("Priyanshu", 40, 1, 2),     // recorded parent sequence 2, but 40 is now on 9
-            [42] = ("Downloads", 41, 1, 1),
+            [40] = ("Users", 5, 9, 1, true),          // reused since 'Priyanshu' recorded it as its parent
+            [41] = ("Priyanshu", 40, 1, 2, true),     // recorded parent sequence 2, but 40 is now on 9
+            [42] = ("Downloads", 41, 1, 1, true),
         };
 
         Assert.Null(MftDeletedCollector.ResolveDirectory(42, dirs, Memo(), expectedSequence: 1));
+    }
+
+    private static Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)> Tree(
+        ushort aSeq, bool aInUse) => new()
+    {
+        [40] = ("Documents", 5, 3, 1, true),
+        [41] = ("seed", 40, aSeq, 3, aInUse),
+    };
+
+    [Fact]
+    public void A_deleted_directory_at_recorded_sequence_plus_one_resolves()
+    {
+        // NTFS bumps the sequence when the record is freed, so the child's recorded 5 is now 6.
+        Assert.Equal(@"Documents\seed", MftDeletedCollector.ResolveDirectory(41, Tree(6, false), Memo(), expectedSequence: 5));
+    }
+
+    [Fact]
+    public void Two_levels_of_deleted_directories_resolve()
+    {
+        var dirs = Tree(6, false);
+        dirs[42] = ("files", 41, 8, 5, false); // freed: recorded 7 -> 8; its own parent was recorded at 5, now 6
+        Assert.Equal(@"Documents\seed\files", MftDeletedCollector.ResolveDirectory(42, dirs, Memo(), expectedSequence: 7));
+    }
+
+    [Fact]
+    public void An_in_use_directory_at_sequence_plus_one_is_a_reused_record_and_is_rejected()
+    {
+        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Tree(6, true), Memo(), expectedSequence: 5));
+    }
+
+    [Fact]
+    public void A_deleted_directory_two_ahead_is_rejected()
+    {
+        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Tree(7, false), Memo(), expectedSequence: 5));
+    }
+
+    [Fact]
+    public void Sequence_wrap_skips_zero()
+    {
+        Assert.Equal(@"Documents\seed", MftDeletedCollector.ResolveDirectory(41, Tree(1, false), Memo(), expectedSequence: 0xFFFF));
     }
 
     // ================================================================================================
@@ -212,5 +252,14 @@ public sealed class MftParentChainTests
 
         Assert.Equal(123_456UL, reference & 0x0000_FFFF_FFFF_FFFF);
         Assert.Equal((ushort)7, (ushort)(reference >> 48));
+    }
+
+    [Fact]
+    public void Sequence_0xFFFF_does_not_collide_with_the_unsequenced_memo_key()
+    {
+        var memo = Memo();
+        Assert.Equal(@"Documents\seed", MftDeletedCollector.ResolveDirectory(41, Tree(1, false), memo, expectedSequence: 0xFFFF));
+        Assert.True(memo.ContainsKey((41, (ushort?)0xFFFF)));
+        Assert.False(memo.ContainsKey((41, null)));
     }
 }

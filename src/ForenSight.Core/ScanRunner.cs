@@ -23,6 +23,13 @@ public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
 public delegate Task<(bool? Rotational, string Detail)> RotationalMediaProbe(
     string target, FootprintLog footprint, CancellationToken cancellationToken);
 
+/// <summary>
+/// Carving pre-flight (B3): decides, BEFORE --output is created and before any module writes, whether the carve
+/// surface and --output share a device. Returns a refusal message, or null to proceed. Lives in Modules (per-OS
+/// device resolvers), injected like <see cref="NoiseClassifierDelegate"/> and wired identically by the CLI and the GUI.
+/// </summary>
+public delegate Task<string?> CarvePreflight(CollectionContext context, CancellationToken cancellationToken);
+
 /// <summary>Everything a caller (CLI stdout, GUI result-handoff screen) needs after a scan finishes.</summary>
 public sealed record ScanRunResult(
     IReadOnlyList<Fact> Facts,
@@ -96,14 +103,15 @@ public static class ScanRunner
         // every CLI path leaves it null and the clock starts here, exactly as before.
         DateTimeOffset? scanStartedAt = null,
         int? maxParallelModules = null,
-        RotationalMediaProbe? rotationalMediaProbe = null)
+        RotationalMediaProbe? rotationalMediaProbe = null,
+        CarvePreflight? carvePreflight = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -170,7 +178,9 @@ public static class ScanRunner
         // otherwise DefaultParallelModules. 1 = the legacy one-at-a-time loop, exactly.
         int? maxParallelModules = null,
         // Media-type probe (lives in Modules; Core must not reference it). Null = media type unknown.
-        RotationalMediaProbe? rotationalMediaProbe = null)
+        RotationalMediaProbe? rotationalMediaProbe = null,
+        // B3: refuses the WHOLE run before --output exists when carving would write onto its own surface. Null = no pre-flight.
+        CarvePreflight? carvePreflight = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -243,14 +253,32 @@ public static class ScanRunner
             // run under a UTC run-stamp instead of overwriting, and disclose the nesting — losing a
             // completed scan's report to a re-run is exactly the data loss a case folder exists to
             // prevent. The common path (a case scanned once) is untouched: no run-stamp folder.
-            if (File.Exists(Path.Combine(output, "report.html")) || File.Exists(Path.Combine(output, "facts.json")))
+            if (File.Exists(Path.Combine(output, "report.html")) || File.Exists(Path.Combine(output, "facts.json"))
+                || File.Exists(Path.Combine(output, "footprint.json")) || Directory.Exists(Path.Combine(output, "carved")))   // a cancelled run leaves only these, and CreateNew would drop every re-carved body
             {
                 var runStamp = "run-" + DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss'Z'", CultureInfo.InvariantCulture);
                 output = Path.Combine(output, runStamp);
                 footprint.Record(FootprintKind.Other, "scan",
-                    $"Case folder '{CaseNumber.ToFolderName(caseNumber)}' already contained a completed scan. " +
+                    $"Case folder '{CaseNumber.ToFolderName(caseNumber)}' already contained a scan's output. " +
                     $"This run was written to the sub-folder '{runStamp}' beneath it rather than overwriting the " +
                     "earlier report.html/facts.json — no previously exported exhibit was modified or removed.");
+            }
+        }
+
+        // B3: a carve whose --output sits on its own surface would overwrite the free space being recovered, and
+        // modules that run before it (RAM image, content extraction) would already have written onto the evidence
+        // device. Decide now, before anything is created, and refuse the whole run (fail closed).
+        if (carvePreflight is not null && modules.Any(m => m.Id == "crossplatform.carving"))
+        {
+            var refusal = await carvePreflight(new CollectionContext
+            {
+                TargetPath = target, OutputDirectory = output, LabMode = labMode, Progress = progress, Footprint = footprint,
+                CarveUnallocatedOptIn = carveUnallocated || carveWholeDisk, CarveWholeDisk = carveWholeDisk,
+            }, cancellationToken);
+            if (refusal is not null)
+            {
+                footprint.Record(FootprintKind.Other, "scan", refusal);
+                throw new InvalidOperationException(refusal);
             }
         }
 
@@ -462,26 +490,9 @@ public static class ScanRunner
 
             var allFacts = OrderByModule(factStore.All(), moduleOrder);
 
-            // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
-            // footprint.json/report.html are written so its footprint disclosures (index path, size, its
-            // own SHA-256, encryption key class, that it holds extracted content at rest) land in BOTH.
-            // Built from the already-materialised fact snapshot — the :memory: store is untouched and still
-            // wipes on Dispose. Lab-gated: the CLI supplies a non-null exporter ONLY on --lab --export-index,
-            // and this belt refuses to export outside Lab Mode regardless (Q3).
-            if (indexExporter is not null)
-            {
-                if (!labMode)
-                {
-                    footprint.Record(FootprintKind.Other, "search.contentindex",
-                        "Content-index export was requested but Lab Mode is off — skipped. The persistent " +
-                        "search index is Lab-Mode-only; no index.db was written.");
-                }
-                else
-                {
-                    progress.SetPhase("Content Index Export");
-                    await indexExporter.ExportAsync(allFacts, metadata, output, footprint, cancellationToken);
-                }
-            }
+            // L2: the content-index export (Gateway #10) runs after the noise drop below, from THIS pre-classification snapshot minus the carve rows whose
+            // bodies the drop removed, so index.db never lists a carved body that is no longer in carved/.
+            var indexSnapshot = allFacts;
 
             // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
             // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
@@ -523,7 +534,33 @@ public static class ScanRunner
             // planted artifact that any rule recognised is never dropped for its address alone.
             // Every drop is counted per sub-artifact in the footprint log, so the omission is
             // documented and reproducible rather than silent.
-            allFacts = DropSystemNoise(allFacts, footprint);
+            var removedBodies = new HashSet<string>(StringComparer.Ordinal);
+            allFacts = DropSystemNoise(allFacts, footprint, output, removedBodies);
+
+            var indexFacts = removedBodies.Count == 0
+                ? indexSnapshot
+                : indexSnapshot.Where(f => !(f.ModuleId == "crossplatform.carving" && f.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal)
+                                             && f.Fields.TryGetValue("relative_path", out var rp) && rp is not null && removedBodies.Contains(rp))).ToList();
+            // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
+            // footprint.json/report.html are written so its footprint disclosures (index path, size, its
+            // own SHA-256, encryption key class, that it holds extracted content at rest) land in BOTH.
+            // Built from the already-materialised fact snapshot — the :memory: store is untouched and still
+            // wipes on Dispose. Lab-gated: the CLI supplies a non-null exporter ONLY on --lab --export-index,
+            // and this belt refuses to export outside Lab Mode regardless (Q3).
+            if (indexExporter is not null)
+            {
+                if (!labMode)
+                {
+                    footprint.Record(FootprintKind.Other, "search.contentindex",
+                        "Content-index export was requested but Lab Mode is off — skipped. The persistent " +
+                        "search index is Lab-Mode-only; no index.db was written.");
+                }
+                else
+                {
+                    progress.SetPhase("Content Index Export");
+                    await indexExporter.ExportAsync(indexFacts, metadata, output, footprint, cancellationToken);
+                }
+            }
 
             var factsPath = Path.Combine(output, "facts.json");
             var footprintPath = Path.Combine(output, "footprint.json");
@@ -1108,7 +1145,7 @@ public static class ScanRunner
 
     /// <summary>Removes classifier-tagged system noise from the run's output, keeping anything an
     /// analyzer scored. Returns the survivors and discloses what went, per sub-artifact.</summary>
-    private static List<Fact> DropSystemNoise(IReadOnlyList<Fact> facts, FootprintLog footprint)
+    internal static List<Fact> DropSystemNoise(IReadOnlyList<Fact> facts, FootprintLog footprint, string? outputDirectory = null, ISet<string>? removedCarvedBodies = null)
     {
         const string noiseClassField = "noise_class";
         static bool Scored(Fact f) =>
@@ -1181,7 +1218,8 @@ public static class ScanRunner
         static bool RescuableStamp(Fact f) =>
             !(f.Fields.TryGetValue("noise_reason", out var reason)
               && reason is not null
-              && reason.Contains("vendor-pay", StringComparison.OrdinalIgnoreCase));
+              && reason.Contains("vendor-pay", StringComparison.OrdinalIgnoreCase))
+            && !(f.Fields.TryGetValue(noiseClassField, out var cls) && cls == "merged-into-carve");   // a merged naming row must go: its carve row already carries it (one object, one row)
 
         bool ScoredByPath(Fact f) =>
             f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);
@@ -1197,6 +1235,7 @@ public static class ScanRunner
         bool ScoredElsewhere(Fact f) => RescuableStamp(f) && (ScoredByPath(f) || ScoredByHash(f));
 
         var kept = new List<Fact>(facts.Count);
+        var droppedCarves = new List<Fact>();
         var dropped = new Dictionary<(string Module, string Sub), int>();
         var rescued = 0;
         foreach (var fact in facts)
@@ -1211,9 +1250,17 @@ public static class ScanRunner
                 }
                 var key = (fact.ModuleId, fact.SubArtifact);
                 dropped[key] = dropped.GetValueOrDefault(key) + 1;
+                if (fact.ModuleId == "crossplatform.carving" && fact.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal))
+                    droppedCarves.Add(fact);
                 continue;
             }
             kept.Add(fact);
+        }
+
+        if (outputDirectory is not null && droppedCarves.Count > 0)
+        {
+            var removed = RemoveOrphanedCarvedBodies(droppedCarves, kept, outputDirectory, footprint);
+            removedCarvedBodies?.UnionWith(removed);
         }
 
         if (rescued > 0)
@@ -1250,5 +1297,67 @@ public static class ScanRunner
             string.Join("; ", dropped.OrderByDescending(kv => kv.Value)
                 .Select(kv => $"{kv.Key.Module}/{kv.Key.Sub} {kv.Value:N0}")));
         return kept;
+    }
+
+    /// <summary>Deletes the carved/ body of each dropped Recovered * row that no surviving fact references.
+    /// Only a regular file directly inside the canonical <c>&lt;output&gt;/carved</c> is ever deleted; relative_path is untrusted-shaped.
+    /// Returns the relative paths of the bodies actually removed.</summary>
+    private static HashSet<string> RemoveOrphanedCarvedBodies(List<Fact> droppedCarves, List<Fact> kept, string outputDirectory, FootprintLog footprint)
+    {
+        var carvedRoot = Path.GetFullPath(Path.Combine(outputDirectory, "carved"));
+        string? Resolve(Fact f)
+        {
+            var rel = f.Fields.GetValueOrDefault("relative_path");
+            if (string.IsNullOrWhiteSpace(rel) || rel.IndexOf('\0') >= 0 || Path.IsPathRooted(rel)) return null;
+            var full = Path.GetFullPath(Path.Combine(outputDirectory, rel));
+            return string.Equals(Path.GetDirectoryName(full), carvedRoot, StringComparison.Ordinal) ? full : null;
+        }
+        // Re-checked before EVERY delete: carved/ could be swapped for a link between the first check and this one.
+        bool CarvedIsLink()
+        {
+            try { return new DirectoryInfo(carvedRoot).LinkTarget is not null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+        }
+
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var f in kept)
+            if (f.ModuleId == "crossplatform.carving" && f.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal) && Resolve(f) is { } p)
+                referenced.Add(p);
+
+        var removedRel = new HashSet<string>(StringComparer.Ordinal);
+        var removedList = new List<string>();
+        var perFormat = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        int stillReferenced = 0, missing = 0, refused = 0;
+
+        foreach (var f in droppedCarves)
+        {
+            var path = Resolve(f);
+            if (path is null) { refused++; continue; }
+            if (referenced.Contains(path)) { stillReferenced++; continue; }
+            try
+            {
+                if (CarvedIsLink()) { refused++; continue; }
+                var info = new FileInfo(path);
+                if (!info.Exists) { missing++; removedRel.Add(f.Fields.GetValueOrDefault("relative_path")!); continue; }   // an absent body must not stay indexed either
+                if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) { refused++; continue; }
+                info.Delete();
+                removedRel.Add(f.Fields.GetValueOrDefault("relative_path")!);
+                var fmt = f.Fields.GetValueOrDefault("format") ?? "unknown format";
+                perFormat[fmt] = perFormat.GetValueOrDefault(fmt) + 1;
+                removedList.Add($"{Path.GetFileName(path)} (offset {f.Fields.GetValueOrDefault("offset")}, sha256 {f.Fields.GetValueOrDefault("sha256")})");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { refused++; }
+        }
+
+        footprint.Record(FootprintKind.Other, "report",
+            $"Carved Files: {removedList.Count:N0} recovered bodies removed with their system-file rows (files inside <output>/carved that no remaining fact references; " +
+            "the target was never touched)." +
+            (perFormat.Count > 0 ? " Per format, removed after naming: " + string.Join("; ", perFormat.Select(kv => $"{kv.Key} {kv.Value:N0}")) +
+                                   " — the per-format found → kept lines above count these as kept, so subtract them to reconcile with facts.json and carved/." : "") +
+            (stillReferenced > 0 ? $" {stillReferenced:N0} dropped row(s) shared a body with a surviving row, which was kept." : "") +
+            (missing > 0 ? $" {missing:N0} body file(s) were already absent." : "") +
+            (refused > 0 ? $" {refused:N0} body path(s) were NOT deleted because they were outside carved/, a link, or unreadable." : "") +
+            (removedList.Count > 0 ? " Removed: " + string.Join("; ", removedList.Take(500)) + (removedList.Count > 500 ? $"; …+{removedList.Count - 500:N0} more" : "") + "." : ""));
+        return removedRel;
     }
 }

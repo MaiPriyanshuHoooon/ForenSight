@@ -24,6 +24,10 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 internal static class MftDeletedCollector
 {
+    private const string OrphanPathPrefix = "Path unknown (";
+
+    internal static bool IsOrphanPath(string? path) => path is not null && path.StartsWith(OrphanPathPrefix, StringComparison.Ordinal);
+
     private const string Sub = "NTFS $MFT (Deleted)";
     private const int ResidentInlineCap = 4096;   // inline recover resident $DATA up to this many bytes
 
@@ -116,13 +120,17 @@ internal static class MftDeletedCollector
         var facts = new List<Fact>();
         try
         {
+            // Journal lookup first (own raw handle via the shared reader); null degrades to MFT-only with a disclosed reason.
+            // ponytail: TryLoad re-parses the $MFT index to find $J; upgrade path is taking $J's runs from this collector's own walk.
+            var journal = UsnJournalLookup.TryLoad(moduleId, context, "NTFS $MFT (Deleted)", ct);
             using var vol = new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             // wip/mft-bulk-read round 3: content-hashing's cluster reads can run in parallel across
             // records — unlike the sequential FILE-record walk, different deleted files' clusters are
             // unrelated reads with no ordering to preserve. Each parallel worker needs its OWN handle
             // (FileStream is not thread-safe); read-only, same share flags as `vol` above.
             ReadMft(moduleId, vol, context, facts, ct,
-                openHashWorkerStream: () => new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+                openHashWorkerStream: () => new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
+                journal: journal);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -145,7 +153,8 @@ internal static class MftDeletedCollector
     /// hashing runs fully sequential on <paramref name="vol"/> itself (the safe default — this is what
     /// every existing test and the synthetic-volume equivalence tests use).</summary>
     internal static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts,
-        CancellationToken ct, MftWalkStats? statsOut = null, Func<Stream>? openHashWorkerStream = null)
+        CancellationToken ct, MftWalkStats? statsOut = null, Func<Stream>? openHashWorkerStream = null,
+        UsnJournalLookup? journal = null, long recordScanCap = RecordScanCap, int factCap = FactCap)
     {
         var stats = statsOut ?? new MftWalkStats();
         var totalSw = Stopwatch.StartNew();
@@ -200,7 +209,7 @@ internal static class MftDeletedCollector
         // anywhere in the table, so a chain resolved mid-walk would fail purely on record ordering.
         // Sequence is carried so a child naming this record as its parent can be checked against the
         // record's CURRENT incarnation — see ResolveDirectory.
-        var directories = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>();
+        var directories = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)>();
         var firstFact = facts.Count;
         // wip/mft-bulk-read round 3: a deleted record whose $DATA is NON-RESIDENT needs its clusters
         // read back off the platter to hash — unlike parsing, DIFFERENT records' hash reads are
@@ -226,7 +235,7 @@ internal static class MftDeletedCollector
             // parent chain needs.
             if (rec.IsDirectory && rec.FileName is not null)
                 directories.TryAdd(rec.RecordNumber,
-                    (rec.FileName, rec.ParentRecord, rec.SequenceNumber, rec.ParentSequence));
+                    (rec.FileName, rec.ParentRecord, rec.SequenceNumber, rec.ParentSequence, rec.InUse));
 
             if (rec.InUse || rec.FileName is null)
             {
@@ -311,6 +320,8 @@ internal static class MftDeletedCollector
                 return;
             var hashStart = Stopwatch.GetTimestamp();
             var results = new (string Sha256, string Md5, long Bytes)?[pendingHashes.Count];
+            var zeroed = new bool[pendingHashes.Count];
+            var partial = new bool[pendingHashes.Count];
             const int MaxHashDegree = 4;
             var degree = openHashWorkerStream is not null ? Math.Min(MaxHashDegree, pendingHashes.Count) : 1;
             using (var pool = new ThreadLocal<Stream>(() => openHashWorkerStream?.Invoke() ?? vol, trackAllValues: true))
@@ -319,7 +330,7 @@ internal static class MftDeletedCollector
                 {
                     Parallel.For(0, pendingHashes.Count,
                         new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = ct },
-                        i => results[i] = HashNonResident(pool.Value!, bytesPerCluster, pendingHashes[i].Record));
+                        i => results[i] = HashNonResident(pool.Value!, bytesPerCluster, pendingHashes[i].Record, out zeroed[i], out partial[i]));
                 }
                 finally
                 {
@@ -333,12 +344,28 @@ internal static class MftDeletedCollector
             }
             stats.HashElapsed += Stopwatch.GetElapsedTime(hashStart);
 
-            foreach (var ((factIndex, _), result) in pendingHashes.Zip(results))
+            for (var k = 0; k < pendingHashes.Count; k++)
             {
-                if (result is { } digest)
+                var (factIndex, _) = pendingHashes[k];
+                var result = results[k];
+                if (result is not null && zeroed[k])
+                {
+                    // An all-zero body (TRIM or wipe) has a digest that matches nothing and collides across files.
+                    hashTally.Zeroed++;
+                    var f = new Dictionary<string, string?>(facts[factIndex].Fields) { [ZeroedMarker] = "true" };
+                    facts[factIndex] = facts[factIndex] with { Fields = f };
+                }
+                else if (result is { } digest)
                 {
                     hashTally.NonResident++;
                     facts[factIndex] = WithHash(facts[factIndex], digest, "read back through the record's cluster runs");
+                    if (partial[k])
+                    {
+                        // Hash is kept; the marker only relabels Content State.
+                        hashTally.PartiallyZeroed++;
+                        var pf = new Dictionary<string, string?>(facts[factIndex].Fields) { [ZeroedMarker] = "partial" };
+                        facts[factIndex] = facts[factIndex] with { Fields = pf };
+                    }
                 }
                 else
                 {
@@ -349,6 +376,7 @@ internal static class MftDeletedCollector
         }
 
         long scanned = 0;
+        var capTripped = false;
         foreach (var (lengthClusters, startLcn) in runs)
         {
             if (startLcn < 0) // sparse hole in $MFT — no records there
@@ -356,27 +384,30 @@ internal static class MftDeletedCollector
             var runByteStart = startLcn * bytesPerCluster;
             var runByteLen = lengthClusters * bytesPerCluster;
             if (!ScanRunChunked(vol, runByteStart, runByteLen, recordSize, ChunkReadBytes, ct,
-                    ref scanned, facts, ApplyParsedRecord, stats))
+                    ref scanned, facts, ApplyParsedRecord, stats, recordScanCap, factCap))
             {
-                // Every fact already added (before the cap tripped) still gets its hash attempt here —
-                // the OLD fully-inline walk always hashed a record the moment it was added, regardless
-                // of whether a LATER record went on to hit the cap.
-                RunPendingHashes();
-                stats.RecordsScanned = scanned;
-                stats.TotalElapsed = totalSw.Elapsed;
-                context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
-                return; // RecordScanCap or FactCap reached mid-run
+                capTripped = true;
+                break; // cap reached: still hash, resolve paths and strip transient markers below
             }
         }
         RunPendingHashes();
         stats.RecordsScanned = scanned;
         stats.TotalElapsed = totalSw.Elapsed;
         context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
+        if (capTripped)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: the walk STOPPED EARLY at a hostile-input backstop — {scanned:N0} FILE-record slot(s) were scanned and {facts.Count - firstFact:N0} fact(s) held " +
+                $"when it tripped (record cap {recordScanCap:N0}, fact cap {factCap:N0}). Every $MFT record after that point was NOT scanned, so deleted files " +
+                "recorded later in the table are absent from this result; this is incomplete coverage, not a finding that nothing else was deleted. " +
+                "The records already read were still hashed, resolved to paths and given a Content State (Gateway #24 §7.3 Q6).");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: content HASHING — {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
             $"the MFT record itself (no extra read), {hashTally.NonResident:N0} read back off the platter " +
-            $"through their cluster runs. NOT hashed: {hashTally.NoContent:N0} with no recoverable content " +
+            $"through their cluster runs ({hashTally.PartiallyZeroed:N0} of those hold at least one whole all-zero cluster, " +
+            $"labelled 'partially zeroed (TRIM likely)' with the hash KEPT — the Content State line below gives the reason and the ceiling). " +
+            $"{hashTally.Zeroed:N0} more were read back as all zero bytes (TRIM or wiped) " +
+            $"and deliberately given NO hash. NOT hashed: {hashTally.NoContent:N0} with no recoverable content " +
             $"(zero-length, or a directory), {hashTally.Sparse:N0} whose runs include a SPARSE hole (the body " +
             $"cannot be reconstructed, so any digest would be of something that never existed on disk), " +
             $"{hashTally.OverCap:N0} larger than the {ContentHashCapBytes / (1024 * 1024)}MB cap, and " +
@@ -395,8 +426,16 @@ internal static class MftDeletedCollector
         // chain needs the directory index the scan itself builds — but only records resolving INSIDE
         // the declared scope survive into the fact set.
         var scope = NtfsCollectionScope.For(context, RawVolume.DriveLetter(context.TargetPath) is { } d ? d + ":\\" : null);
+        // One $Bitmap read per volume, for the Content State overwrite test.
+        AllocationMap.FreeSpace? allocation = null;
+        if (geometry.TotalSectors > 0)
+        {
+            try { allocation = AllocationMap.Read(vol, geometry.TotalSectors * geometry.BytesPerSector + geometry.BytesPerSector); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            { allocation = AllocationMap.FreeSpace.Unrecognised($"{ex.GetType().Name} reading $Bitmap"); }
+        }
         ResolvePaths(moduleId, context, facts, firstFact, directories, scope, tally, filterServicing,
-            userDeletionsOnly: !context.IncludeSystemDeletionsOptIn);
+            userDeletionsOnly: !context.IncludeSystemDeletionsOptIn, allocation, bytesPerCluster, journal);
 
         var disclosure = tally.Describe(Sub, facts.Count);
         if (disclosure is not null)
@@ -434,7 +473,8 @@ internal static class MftDeletedCollector
     /// tested.</summary>
     internal static bool ScanRunChunked(Stream vol, long runByteStart, long runByteLen, int recordSize,
         long chunkBytes, CancellationToken ct, ref long scanned, List<Fact> facts,
-        Action<MftRecord, long> applyRecord, MftWalkStats? stats = null)
+        Action<MftRecord, long> applyRecord, MftWalkStats? stats = null,
+        long recordScanCap = RecordScanCap, int factCap = FactCap)
     {
         chunkBytes = Math.Max(chunkBytes, recordSize); // a chunk must fit at least one record
         byte[]? carry = null; // a record's leading bytes read in the PREVIOUS chunk, completed by this one
@@ -478,7 +518,7 @@ internal static class MftDeletedCollector
                     var whole = new byte[recordSize];
                     carry.CopyTo(whole, 0);
                     Array.Copy(chunk, 0, whole, carry.Length, need);
-                    if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
+                    if (scanned++ >= recordScanCap || facts.Count >= factCap)
                         capHit = true;
                     else
                     {
@@ -497,7 +537,7 @@ internal static class MftDeletedCollector
             while (!capHit && pos + recordSize <= chunk.Length)
             {
                 ct.ThrowIfCancellationRequested();
-                if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
+                if (scanned++ >= recordScanCap || facts.Count >= factCap)
                 {
                     capHit = true;
                     break;
@@ -571,11 +611,20 @@ internal static class MftDeletedCollector
     /// walk. Rewrites only the facts this walk added (<paramref name="firstFact"/> onward), never the
     /// trash tier's.</summary>
     internal static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
-        int firstFact, Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> directories,
+        int firstFact, Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)> directories,
         NtfsCollectionScope scope,
-        ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly)
+        ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly,
+        AllocationMap.FreeSpace? allocation = null, long clusterBytes = 0, UsnJournalLookup? journal = null)
     {
+        var resolvedViaMft = 0;
+        var resolvedViaJournal = 0;
+        var deletedTimesFilled = 0;
         var systemDeletions = 0;
+        var licenceNotices = 0;      // third-party licence text dropped as machinery (§1a)
+        var licenceUnlocated = 0;
+        var hashesSuppressed = 0;    // overwritten bodies whose digest described another file's bytes
+        var stateCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var namesStored = 0;         // names kept for the footprint listing, capped at DroppedNameListCap
         // D-DELETED-DISCLOSURE item 1: Hide and Drop-but-addressable were counted together as
         // "hiddenSystem" — both get the SAME stamp-as-noise treatment, but they are different
         // verdicts and the next sweep needs to see which one is eating a record.
@@ -586,13 +635,13 @@ internal static class MftDeletedCollector
         // ONE summary row per (parent_record, extension class), naming every dropped file so 100% of
         // the record survives at a fraction of the row count.
         var unlocatedDrops = new Dictionary<(long ParentRecord, string ExtClass), UnlocatedDropGroup>();
-        var memo = new Dictionary<long, string?> { [RootDirectoryEntry] = string.Empty };
+        var memo = new Dictionary<(long, ushort?), (string? Path, bool ViaJournal)> { [(RootDirectoryEntry, null)] = (string.Empty, false) };
         // The two causes are counted apart because they mean different things, and because a walk that
         // simply MISSED directory records would otherwise look identical to a volume whose deleted
         // files genuinely have no surviving parent — the indistinguishable-failure shape this
         // codebase's verification gate exists to catch.
-        var parentGone = 0;     // the parent's record is no longer a directory: deleted and reused
-        var ancestryBroken = 0; // the parent is a live directory, but ITS chain does not reach the root
+        var parentGone = 0;     // the parent's record is not in the directory index
+        var ancestryBroken = 0; // the parent is indexed but rejected (reused) or ITS chain does not reach the root
 
         var total = facts.Count - firstFact;
         var kept = new List<Fact>(total);
@@ -602,9 +651,22 @@ internal static class MftDeletedCollector
             string? path = null;
             var hasParent = long.TryParse(fields.GetValueOrDefault("parent_record"), out var parent);
             var parentSeq = ushort.TryParse(fields.GetValueOrDefault("parent_sequence"), out var ps) ? ps : (ushort?)null;
-            if (hasParent && ResolveDirectory(parent, directories, memo, parentSeq) is { } parentPath
+            var usedJournal = false;
+            if (hasParent && ResolveDirectory(parent, directories, memo, parentSeq, journal) is { } parentPath
                 && fields.GetValueOrDefault("file_name") is { Length: > 0 } name)
+            {
                 path = parentPath.Length == 0 ? name : parentPath + "\\" + name;
+                usedJournal = parentPath.Length > 0 && memo[(parent, parentSeq)].ViaJournal;
+            }
+            // Deletion time from the journal: transient sequence was bumped on free, so the delete record matches seq-1 first.
+            var deletedFromJournal = false;
+            if (fields.Remove(SequenceMarker, out var seqText) && journal is not null
+                && long.TryParse(fields.GetValueOrDefault("record_number"), out var recNo) && ushort.TryParse(seqText, out var recSeq)
+                && journal.DeleteTime(recNo, recSeq, fields.GetValueOrDefault("file_name")) is { } deleteFt && FileTimeIso(deleteFt) is { } deleteIso)
+            {
+                fields["deleted_utc"] = deleteIso;
+                deletedFromJournal = true;
+            }
 
             if (!scope.Contains(path))
                 continue;
@@ -612,6 +674,13 @@ internal static class MftDeletedCollector
             // the parent chain is resolved. An unlocated record has no path and is therefore kept.
             if (tally.ShouldSuppressAsset(fields.GetValueOrDefault("file_name"), path, filterServicing))
                 continue;
+            // Third-party licence text is machinery; one under a user's own folder is kept (saved on purpose).
+            if (IsLicenceNotice(fields.GetValueOrDefault("file_name")) && (path is null || IsVendorTreePath(path)))
+            {
+                licenceNotices++;
+                if (path is null) licenceUnlocated++;
+                continue;
+            }
             // The user-deleted-only posture (operator decision 2026-09-05): report what a PERSON
             // deleted, not what the OS deleted while maintaining itself. Off with
             // --include-system-deletions; the dropped count is disclosed below either way.
@@ -657,13 +726,20 @@ internal static class MftDeletedCollector
                         var key = (parent, ExtensionClass(fields.GetValueOrDefault("file_name")));
                         if (!unlocatedDrops.TryGetValue(key, out var group))
                             unlocatedDrops[key] = group = new UnlocatedDropGroup();
+                        var storeName = namesStored < DroppedNameListCap;
+                        if (storeName) namesStored++;
                         group.Add(fields.GetValueOrDefault("file_name"),
-                            fields.GetValueOrDefault("si_mft_changed_utc"));
+                            fields.GetValueOrDefault("deleted_utc") ?? fields.GetValueOrDefault("si_mft_changed_utc"), storeName);
                     }
                     continue;
                 }
             }
             fields["user_account"] = UserDeletionScope.AccountFromPath(path);
+            if (path is not null)
+            {
+                fields["path_source"] = usedJournal ? "MFT + $UsnJrnl" : "MFT";
+                if (usedJournal) resolvedViaJournal++; else resolvedViaMft++;
+            }
 
             if (path is null)
             {
@@ -672,12 +748,28 @@ internal static class MftDeletedCollector
                 else
                     parentGone++;
             }
-            fields["path"] = path;
+            // Tier-one shape for an orphan (Autopsy $OrphanFiles, X-Ways "Path unknown"): name the lost parent.
+            fields["path"] = path ?? $"{OrphanPathPrefix}{(hasParent ? $"parent record {parent}" : "no parent record")})\\{fields.GetValueOrDefault("file_name")}";
+            var state = ContentState(fields, allocation, clusterBytes, out var overwritten);
+            fields["content_state"] = state;
+            fields.Remove(ZeroedMarker);
+            if (state is not null) stateCounts[state] = stateCounts.GetValueOrDefault(state) + 1;
+            if (overwritten && fields.Remove("sha256"))
+            {
+                // The digest is of whoever owns those clusters now — it must not match a hashset against this name.
+                fields.Remove("md5"); fields.Remove("hashed_bytes"); fields.Remove("hash_source");
+                hashesSuppressed++;
+            }
+            if (deletedFromJournal) deletedTimesFilled++;
             kept.Add(facts[i] with { Fields = fields });
         }
         PairRecycleBinRecords(kept);
-        foreach (var ((parentRecord, extClass), group) in unlocatedDrops)
-            kept.Add(BuildUnlocatedDropSummaryFact(moduleId, parentRecord, extClass, group));
+        // Orphans sort after resolved rows, grouped by lost parent record (stable, so record order holds within).
+        var ordered = kept.Where(f => !IsOrphanPath(f.Fields.GetValueOrDefault("path")))
+            .Concat(kept.Where(f => IsOrphanPath(f.Fields.GetValueOrDefault("path")))
+                .OrderBy(f => long.TryParse(f.Fields.GetValueOrDefault("parent_record"), out var pr) ? pr : long.MaxValue))
+            .ToList();
+        kept = ordered;
 
         facts.RemoveRange(firstFact, facts.Count - firstFact);
         facts.AddRange(kept);
@@ -697,9 +789,8 @@ internal static class MftDeletedCollector
                 "scope, including one at the volume root such as \\Work or \\cases — the mode drops the " +
                 "five named vendor trees, it does not keep only a blessed list. Re-run with " +
                 "--include-system-deletions to report every deleted record regardless of who deleted it. " +
-                $"D-DELETED-DISCLOSURE item 3: the {unlocatedCount:N0} unlocated record(s) among these are NOT " +
-                $"silently gone — they survive as {unlocatedDrops.Count:N0} summary row(s) below, one per " +
-                "(parent record, extension class), each naming every file it stands for.");
+                $"The {unlocatedCount:N0} unlocated record(s) among these are NOT silently gone — they are " +
+                "counted and named in the dropped-record disclosure that follows, not emitted as rows.");
         }
 
         if (hideCount + dropAddressableCount > 0)
@@ -712,20 +803,16 @@ internal static class MftDeletedCollector
                 "runs). Both get the SAME treatment: they are still COLLECTED rather than discarded at " +
                 "collection, so they reach the analyzers at all. WHAT THE ANALYZERS CAN ACTUALLY DO WITH " +
                 "THEM IS NARROWER THAN 'COLLECTED' SUGGESTS, AND THE DIFFERENCE IS STATED HERE RATHER THAN " +
-                "LEFT TO BE ASSUMED: a deleted record carries NO hash field — this collector computes none, " +
-                "because the content behind an unallocated record is not read — so known-bad and known-good " +
-                "hash matching can never match one, and YARA candidacy (which requires both a hash and a " +
-                "resolved path) can never select one. What DOES reach them is keyword, regex and PII " +
-                "matching over their text fields: a file NAME can still produce a finding, its content " +
-                "cannot. What happens to a stamped row AFTER that is the report stage's call, and under the " +
-                "current policy (CLAUDE.md §2a) it is REMOVED from both facts.json and report.html unless a " +
-                "finding scored Medium or above names the same path. FOR THE verdict=Hide ROWS THAT CLAUSE " +
-                "CANNOT FIRE AT ALL: those rows have no resolved path by definition, and the rescue is " +
-                "keyed on path, so their removal is unconditional in practice — not 'unless', simply always. " +
-                "It is the verdict=Drop-but-addressable rows, which do carry a path, for which the clause is " +
-                "a live possibility. Closing that gap needs the addressable content hashed at collection " +
-                "(docs/NOISE-PROGRAMME-PHASES.md, W-FINDING-2 item 1); until that ships, this paragraph " +
-                "describes the limit rather than implying protection that is not there. The exact number " +
+                "LEFT TO BE ASSUMED: this collector hashes the content it can still reach (resident in the MFT " +
+                "record, or read back through unallocated cluster runs), so known-bad hash matching and YARA " +
+                "candidacy can select a stamped row that has a hash AND a resolved path. A hash is absent when " +
+                "the body was overwritten, all zero (TRIM or wiped), sparse, too large or unreadable, and a " +
+                "verdict=Hide row has no resolved path, so YARA candidacy cannot select it. Keyword, regex and " +
+                "PII matching over the text fields (a file NAME) always reaches them. What happens to a stamped " +
+                "row AFTER that is the report stage's call, and under the current policy (CLAUDE.md §2a) it is " +
+                "REMOVED from both facts.json and report.html unless a finding scored Medium or above names " +
+                "the same path; that rescue is keyed on path, so for verdict=Hide rows (no path) removal is " +
+                "unconditional in practice. The exact number " +
                 "removed, per sub-artifact, is disclosed separately by the 'System-noise drop' entry — read " +
                 "the two together, because this count is what was stamped, not what survived.");
 
@@ -735,22 +822,65 @@ internal static class MftDeletedCollector
                 .GroupBy(kv => kv.Key.ExtClass)
                 .Select(g => (Ext: g.Key, Count: g.Sum(kv => kv.Value.Count)))
                 .OrderByDescending(x => x.Count);
+            var totalDropped = unlocatedDrops.Values.Sum(g => g.Count);
+            var listed = unlocatedDrops.Values.Sum(g => g.Names.Count);
+            var listing = string.Join(" | ", unlocatedDrops.OrderBy(kv => kv.Key.ParentRecord).ThenBy(kv => kv.Key.ExtClass)
+                .Where(kv => kv.Value.Names.Count > 0)
+                .Select(kv => $"[parent record {kv.Key.ParentRecord}, {kv.Key.ExtClass}, {kv.Value.Count:N0} record(s)] " +
+                    string.Join("; ", kv.Value.Names)));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: unlocated-and-dropped record(s), by extension class — " +
-                $"{string.Join(", ", byExtClass.Select(x => $"{x.Ext}={x.Count:N0}"))} — so the next sweep can " +
-                "measure what the name test eats. An unlocated record's extension is the ONLY signal it " +
-                "carries; this is exactly the breakdown the D-DELETED-DISCLOSURE finding asked for.");
+                $"{Sub}: {totalDropped:N0} unlocated deleted record(s) were dropped (parent directory gone, name " +
+                "not a user document/script/archive type) and are NOT rows. By extension class: " +
+                $"{string.Join(", ", byExtClass.Select(x => $"{x.Ext}={x.Count:N0}"))} " +
+                $"(sums to {byExtClass.Sum(x => x.Count):N0}). An unlocated record's extension is the only signal it " +
+                $"carries. File names they stood for, grouped by lost parent record — {listed:N0} of {totalDropped:N0} " +
+                $"listed (cap {DroppedNameListCap:N0} names in total; the rest are counted above but not named): {listing}");
         }
 
-        if (parentGone + ancestryBroken > 0)
+        if (licenceNotices > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {parentGone + ancestryBroken:N0} of {kept.Count:N0} collected record(s) carry NO resolved " +
-                $"path. {parentGone:N0} because the record their $FILE_NAME names as parent is no longer a " +
-                $"directory — deleted and its record reused, the normal state when a whole tree was removed " +
-                $"together; {ancestryBroken:N0} because a directory further up that chain is itself gone. No " +
-                "partial path is ever emitted: naming a surviving ancestor alone would place the recovered " +
-                "file somewhere it never was. Those records still report file_name and parent_record — they " +
-                $"are not omitted, only unlocated. {kept.Count - parentGone - ancestryBroken:N0} resolved fully. " +
+                $"{Sub}: {licenceNotices:N0} deleted third-party licence/notice file(s) were dropped as software " +
+                $"machinery ({licenceUnlocated:N0} unlocated, {licenceNotices - licenceUnlocated:N0} under AppData, " +
+                "Program Files or ProgramData). A licence file under a user's own Documents, Desktop or Downloads " +
+                "is kept — a person may have saved it on purpose.");
+
+        if (stateCounts.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: Content State of the {kept.Count:N0} collected record(s) — " +
+                string.Join(", ", stateCounts.Select(kv => $"{kv.Key}={kv.Value:N0}")) + ". " +
+                (allocation is { Recognised: true }
+                    ? "Allocation read from the raw volume's $Bitmap (on a mounted volume it can lag clusters freed moments earlier). "
+                    : "The volume's $Bitmap could not be read, so no record could be tested for overwrite" +
+                      (allocation is null ? "" : $" ({allocation.Reason})") + ". ") +
+                $"{hashesSuppressed:N0} content hash(es) were REMOVED from overwritten records: the digest was of the " +
+                "bytes now occupying those clusters, another file's, and would have matched a hashset against the " +
+                $"deleted name. {stateCounts.GetValueOrDefault(ZeroedState):N0} further body(ies) read back as ALL ZERO bytes (SSD TRIM or a wipe) and " +
+                "were never given a hash: a zero digest matches nothing useful and would collide across unrelated files. " +
+                $"{stateCounts.GetValueOrDefault(PartiallyZeroedState):N0} body(ies) are 'partially zeroed (TRIM likely)': at least one whole cluster read back as zero bytes, so the SSD likely TRIMmed part of the file; " +
+                "their hash is KEPT (a deleted executable can legitimately hold a whole zero cluster and known-bad matching must not lose it) " +
+                "but a partial-TRIM digest will usually match no hashset, and a genuine file with a whole zero cluster (executables, databases, disk images) also lands here — a disclosed ceiling. " +
+                "'hashed from free clusters (unverified)' means the clusters were unallocated when read and the digest " +
+                "is of whatever they held then; it is NOT proof the body is the original file.");
+
+        if (kept.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: path resolution of the {kept.Count:N0} collected record(s) — {resolvedViaMft:N0} resolved via the $MFT " +
+                $"directory index alone, {resolvedViaJournal:N0} resolved via $UsnJrnl (at least one directory level was named by " +
+                $"the change journal because its MFT record had been reused or was gone; path_source = \"MFT + $UsnJrnl\"), and " +
+                $"{parentGone + ancestryBroken:N0} still UNLOCATED: {parentGone:N0} because the parent record is not in the $MFT " +
+                $"directory index and the journal lookup could not supply a complete chain either (it may name the parent yet not reach the root)" + (journal is null ? " (no journal lookup was available this run)" : "") +
+                $", and {ancestryBroken:N0} because the parent is indexed but rejected (its record was reused for another " +
+                "folder) or a directory further up the chain could not be reached. A deleted parent at recorded sequence + 1 is " +
+                "accepted, since NTFS bumps the sequence when a record is freed; a journal level must match the exact " +
+                "(record, sequence) the child recorded. No partial path is ever emitted: naming a surviving ancestor alone would " +
+                "place the file somewhere it never was. Unlocated records still report file_name and parent_record. " +
+                (journal is not null
+                    ? $"{deletedTimesFilled:N0} record(s) received a deleted_utc from a journal FILE_DELETE record, matched on the " +
+                      "record number, the sequence it had while alive (current sequence - 1, then the current sequence) AND the file name " +
+                      "(case-insensitive); the rest carry no deletion time from the journal, which is absent rather than guessed. " +
+                      "Where a Recycle Bin $I record is paired, deleted_utc is the time the file was moved to the bin; otherwise it is the " +
+                      "journal FILE_DELETE time, which for a $R body is when the bin was emptied. "
+                    : "No deletion time could be filled without the journal. ") +
                 $"The directory index built from this walk holds {directories.Count:N0} directories.");
 
         // §7.2: the roots walked are listed verbatim, always.
@@ -797,8 +927,8 @@ internal static class MftDeletedCollector
             {
                 ["original_path"] = meta.OriginalPath,
                 ["original_size_bytes"] = meta.OriginalSize.ToString(),
-                ["deleted_utc"] = meta.DeletedUtc?.ToString("O"),
             };
+            if (meta.DeletedUtc is { } recycled) fields["deleted_utc"] = recycled.ToString("O");
             kept[i] = kept[i] with { Fields = fields };
         }
     }
@@ -813,10 +943,10 @@ internal static class MftDeletedCollector
         public string? EarliestUtc { get; private set; }
         public string? LatestUtc { get; private set; }
 
-        public void Add(string? name, string? whenUtc)
+        public void Add(string? name, string? whenUtc, bool storeName)
         {
             Count++;
-            if (name is { Length: > 0 })
+            if (storeName && name is { Length: > 0 })
                 Names.Add(name);
             if (whenUtc is { Length: > 0 })
             {
@@ -837,95 +967,145 @@ internal static class MftDeletedCollector
         return dot < 0 ? "(no extension)" : fileName[dot..].ToLowerInvariant();
     }
 
-    /// <summary>D-DELETED-DISCLOSURE item 3 — the Linux R1 pattern (5f786b7): one consolidated row
-    /// replaces every unlocated record this group's name test dropped, naming every file so 100% of
-    /// the record survives the merge (CLAUDE.md §2c) at a fraction of the row count.</summary>
-    private static Fact BuildUnlocatedDropSummaryFact(
-        string moduleId, long parentRecord, string extClass, UnlocatedDropGroup group) =>
-        new(moduleId, Sub, FactClassification.SystemContextMetric,
-            new Dictionary<string, string?>
-            {
-                ["summary_type"] = "unlocated_deletion_dropped",
-                ["parent_record"] = parentRecord.ToString(),
-                ["extension_class"] = extClass,
-                ["dropped_record_count"] = group.Count.ToString(),
-                ["earliest_utc"] = group.EarliestUtc,
-                ["latest_utc"] = group.LatestUtc,
-                ["file_names"] = string.Join("; ", group.Names),
-                ["note"] = $"summarises {group.Count:N0} unlocated deleted record(s) sharing this parent " +
-                    "record number and extension class, none of which resolved to a full path (the parent " +
-                    "directory's own record is gone or its chain is broken) and whose name is not a user " +
-                    "document/script/archive type — the USER-DELETED-ONLY posture's default for that shape " +
-                    "is Drop. Every file name this group stands for is listed in file_names rather than " +
-                    "lost with the individual rows.",
-            });
+    private const int DroppedNameListCap = 2000;
+
+    /// <summary>Webpack/vendor licence text: machinery, not a person's document (CLAUDE.md §1a).</summary>
+    internal static bool IsLicenceNotice(string? fileName)
+    {
+        if (string.IsNullOrEmpty(fileName)) return false;
+        var n = fileName.ToLowerInvariant();
+        var txt = n.EndsWith(".txt", StringComparison.Ordinal);
+        return n is "license" or "notice" or "notice.txt" or "copying"
+            || n.StartsWith("licence", StringComparison.Ordinal)
+            || (txt && (n.Contains(".license") || n.StartsWith("license-", StringComparison.Ordinal)
+                || n.EndsWith("_license.txt", StringComparison.Ordinal) || n == "license.txt"
+                || n.StartsWith("third party notices", StringComparison.Ordinal)
+                || n.StartsWith("thirdpartynotices", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A located path under AppData, Program Files or ProgramData (volume-relative, backslash form).</summary>
+    private static bool IsVendorTreePath(string path)
+    {
+        var p = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (p.Length == 0) return false;
+        return p[0].Equals("Program Files", StringComparison.OrdinalIgnoreCase)
+            || p[0].Equals("Program Files (x86)", StringComparison.OrdinalIgnoreCase)
+            || p[0].Equals("ProgramData", StringComparison.OrdinalIgnoreCase)
+            || (p.Length > 2 && p[0].Equals("Users", StringComparison.OrdinalIgnoreCase)
+                && p[2].Equals("AppData", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ClusterRun =
+        new(@"LCN (\d+) x(\d+)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Decoded fact (never a severity) on whether the deleted body can still be trusted. "Overwritten"
+    /// wins over "hashed": a hash of clusters another file now owns describes that file, not this one.</summary>
+    internal static string? ContentState(IReadOnlyDictionary<string, string?> f, AllocationMap.FreeSpace? allocation,
+        long clusterBytes, out bool overwritten)
+    {
+        overwritten = false;
+        if (f.GetValueOrDefault("is_directory") == "true") return null;
+        long.TryParse(f.GetValueOrDefault("size_bytes"), out var size);
+        if (size == 0) return "empty (zero length)";
+        if (f.GetValueOrDefault("resident_data") == "true") return "resident in the MFT record";
+        var runs = f.GetValueOrDefault("content_clusters") ?? string.Empty;
+        if (allocation is { Recognised: true } && clusterBytes > 0)
+            foreach (System.Text.RegularExpressions.Match m in ClusterRun.Matches(runs))
+                if (long.TryParse(m.Groups[1].Value, out var lcn) && long.TryParse(m.Groups[2].Value, out var len)
+                    && !AllocationMap.RangeIsFree(allocation.Extents, lcn * clusterBytes, len * clusterBytes))
+                {
+                    overwritten = true;
+                    return "overwritten — clusters now allocated to another file";
+                }
+        if (runs.Contains("sparse", StringComparison.Ordinal)) return "not recoverable (sparse)";
+        if (f.GetValueOrDefault(ZeroedMarker) == "true") return ZeroedState;
+        if (f.GetValueOrDefault(ZeroedMarker) == "partial") return PartiallyZeroedState;
+        if (!string.IsNullOrEmpty(f.GetValueOrDefault("sha256")))
+            return allocation is { Recognised: true } ? "hashed from free clusters (unverified)" : "hashed (allocation map unavailable)";
+        if (size > ContentHashCapBytes) return $"too large to hash (>{ContentHashCapBytes / (1024 * 1024)} MB)";
+        return "not hashed (clusters could not be read)";
+    }
 
     /// <summary>Entry number of the NTFS volume root directory.</summary>
     private const long RootDirectoryEntry = 5;
 
-    /// <summary>Walk a directory's parent chain to a full path, memoizing every level. Bounded by a
-    /// visited set AND a depth cap because the chain is attacker-controlled data off a seized volume:
-    /// a crafted $MFT can point a directory at itself, or build a chain with no root. Returns null
-    /// when the chain does not reach the volume root — never a partial path, which would place a
-    /// recovered file somewhere it never was.</summary>
-    internal static string? ResolveDirectory(long entry,
-        Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> directories,
-        Dictionary<long, string?> memo, ushort? expectedSequence = null)
+    // NTFS bumps a record's sequence when it is FREED, so a deleted directory sits at recorded + 1 (wrap skips 0).
+    private static bool SequenceMatches(ushort actual, ushort recorded, bool inUse)
     {
-        // The record number alone is not an identity. NTFS reuses a freed record for an unrelated
-        // file and bumps its sequence number when it does, so a deleted file's stored parent number
-        // may now point at a directory that has nothing to do with it. Without this check the walk
-        // produced a full, confident, WRONG path — 387 Windows Update files reported inside this
-        // tool's own deployment folder on the 2026-09-06 host, because that folder had been deleted
-        // and recreated often enough to inherit the record. Returning null here makes the record
-        // UNLOCATED, which is the honest answer: its parent is gone, not somewhere else.
-        if (expectedSequence is { } want && directories.TryGetValue(entry, out var target)
-            && target.Sequence != want)
-            return null;
+        if (actual == recorded) return true;
+        var next = (ushort)(recorded + 1);
+        if (next == 0) next = 1;
+        return !inUse && actual == next;
+    }
 
-        if (memo.TryGetValue(entry, out var cached))
-            return cached;
+    /// <summary>A directory level from the MFT index (sequence-checked) or else from the journal (exact identity).</summary>
+    private static (string Name, long? Parent, ushort ParentSequence, bool FromJournal)? Level(long record, ushort? sequence,
+        Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)> directories,
+        UsnJournalLookup? journal)
+    {
+        if (directories.TryGetValue(record, out var d) && (sequence is not { } want || SequenceMatches(d.Sequence, want, d.InUse)))
+            return (d.Name, d.Parent, d.ParentSequence, false);
+        if (sequence is { } q && journal is not null && journal.TryGetDirectory(record, q, out var j))
+            return (j.Name, j.ParentRecord, j.ParentSequence, true);
+        return null;
+    }
 
-        var chain = new List<long>();
-        var seen = new HashSet<long>();
+    /// <summary>Walk a directory's parent chain to a full path, memoizing every level. Each level comes from the MFT
+    /// index or, when that record is missing or was reused, from the $UsnJrnl lookup; the chain must reach the
+    /// root or the result is null, never a partial path. Bounded by a visited set AND a depth cap because the
+    /// chain is attacker-controlled data off a seized volume. The memo records, per key, whether the
+    /// path needed the journal at any level.</summary>
+    internal static string? ResolveDirectory(long entry,
+        Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence, bool InUse)> directories,
+        Dictionary<(long, ushort?), (string? Path, bool ViaJournal)> memo, ushort? expectedSequence = null,
+        UsnJournalLookup? journal = null)
+    {
+        // The record number alone is not an identity: NTFS bumps the sequence when a record is freed and may then
+        // reuse it (387 wrong Windows Update paths on the 2026-09-06 host), so every hop is checked by sequence.
+        if (entry == RootDirectoryEntry) return string.Empty;
+        var topKey = (entry, expectedSequence);
+        if (memo.TryGetValue(topKey, out var cachedTop)) return cachedTop.Path;
+
+        var chain = new List<((long, ushort?) Key, string Name, bool FromJournal)>();
+        var seen = new HashSet<(long, ushort?)>();
         string? basePath = null;
-        for (var current = entry; ;)
+        var baseViaJournal = false;
+        long cur = entry;
+        ushort? curSeq = expectedSequence;
+        while (true)
         {
-            if (memo.TryGetValue(current, out var hit)) { basePath = hit; break; }
-            if (!seen.Add(current) || chain.Count >= MaxParentDepth) break; // cyclic or absurdly deep
-            if (!directories.TryGetValue(current, out var dir)) break;      // parent not in the table
-            chain.Add(current);
-            if (dir.Parent is not { } next || next == current) break;
-            // Same identity check one level up: a directory whose OWN parent record has been recycled
-            // cannot contribute a trustworthy path segment either, so the chain stops here rather
-            // than continuing into an unrelated tree.
-            if (directories.TryGetValue(next, out var up) && up.Sequence != dir.ParentSequence)
-                break;
-            current = next;
+            if (cur == RootDirectoryEntry) { basePath = string.Empty; break; }
+            var key = (cur, curSeq);
+            if (memo.TryGetValue(key, out var hit)) { basePath = hit.Path; baseViaJournal = hit.ViaJournal; break; }
+            if (!seen.Add(key) || chain.Count >= MaxParentDepth) break;
+            if (Level(cur, curSeq, directories, journal) is not { } lv) break;
+            chain.Add((key, lv.Name, lv.FromJournal));
+            if (lv.Parent is not { } next || next == cur) break;
+            cur = next;
+            curSeq = lv.ParentSequence;
         }
 
-        // Walk back down, naming and memoizing each level. Once basePath is null everything below it
-        // stays null: a directory whose own ancestry is unresolved has no resolved path either.
+        var journalUsed = baseViaJournal;
         for (var i = chain.Count - 1; i >= 0; i--)
         {
             if (basePath is not null)
             {
-                var name = directories[chain[i]].Name;
-                basePath = string.IsNullOrEmpty(name) ? null
-                    : basePath.Length == 0 ? name : basePath + "\\" + name;
+                var name = chain[i].Name;
+                basePath = string.IsNullOrEmpty(name) ? null : basePath.Length == 0 ? name : basePath + "\\" + name;
+                journalUsed |= chain[i].FromJournal;
             }
-            memo[chain[i]] = basePath;
+            memo[chain[i].Key] = (basePath, basePath is not null && journalUsed);
         }
         if (chain.Count == 0)
-            memo[entry] = basePath;
-        return memo[entry];
+            memo[topKey] = (basePath, false);
+        return memo[topKey].Path;
     }
 
     /// <summary>Why each deleted record did or did not get a content hash. Every bucket is disclosed:
     /// "not hashed" has five distinct causes and they are not interchangeable to an examiner.</summary>
     private struct HashTally
     {
-        public int Resident, NonResident, NoContent, Sparse, OverCap, ReadFailed;
+        public int Resident, NonResident, PartiallyZeroed, Zeroed, NoContent, Sparse, OverCap, ReadFailed;
     }
 
     /// <summary>Which of the five buckets in <see cref="HashTally"/> a record's content falls into —
@@ -997,9 +1177,12 @@ internal static class MftDeletedCollector
     /// already cluster-aligned); a read is "complete" once it returns at least the bytes the FILE
     /// actually needs from it, not the full rounded-up length — the file's last cluster, or the
     /// volume's very last cluster, legitimately contains fewer real bytes than a whole cluster.</summary>
-    private static (string Sha256, string Md5, long Bytes)? HashNonResident(
-        Stream vol, long bytesPerCluster, MftRecord rec)
+    internal static (string Sha256, string Md5, long Bytes)? HashNonResident(
+        Stream vol, long bytesPerCluster, MftRecord rec, out bool allZero, out bool partiallyZeroed)
     {
+        allZero = true;
+        var anyZeroCluster = false;
+        partiallyZeroed = false;
         var size = rec.RealSize ?? 0;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
@@ -1036,6 +1219,12 @@ internal static class MftDeletedCollector
                 if (got < neededHere)
                     return null; // short of what the FILE needs — a genuine failure, caller counts ReadFailed
 
+                if (allZero && buffer.AsSpan(0, neededHere).ContainsAnyExcept((byte)0))
+                    allZero = false;
+                // Whole clusters only: the final partial cluster is excluded.
+                if (!anyZeroCluster)
+                    for (var c = 0; (c + 1) * clusterSize <= neededHere; c++)
+                        if (!buffer.AsSpan(c * clusterSize, clusterSize).ContainsAnyExcept((byte)0)) { anyZeroCluster = true; break; }
                 sha.AppendData(buffer, 0, neededHere);
                 md5.AppendData(buffer, 0, neededHere);
                 remaining -= neededHere;
@@ -1044,6 +1233,7 @@ internal static class MftDeletedCollector
         }
         if (remaining > 0)
             return null; // runs did not cover the stated size
+        partiallyZeroed = anyZeroCluster && !allZero;
 
         return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
                 Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
@@ -1054,6 +1244,16 @@ internal static class MftDeletedCollector
     /// chain that reaches it is malformed or hostile.</summary>
     private const int MaxParentDepth = 256;
 
+    /// <summary>Transient field set when a read-back body was all zero bytes; ResolvePaths consumes and removes it.</summary>
+    private const string ZeroedMarker = "_body_zeroed";
+
+    private const string ZeroedState = "zeroed (TRIM or wiped)";
+
+    private const string PartiallyZeroedState = "partially zeroed (TRIM likely)";
+
+    /// <summary>Transient field carrying the record's CURRENT sequence to ResolvePaths for the journal delete-time join; removed there.</summary>
+    private const string SequenceMarker = "_record_sequence";
+
     /// <summary>internal (not private) so the sparse-run rendering is unit-testable without a live
     /// Windows volume — the same reason <see cref="Windows.MftTimelineCollector.ToFact"/> is.</summary>
     internal static Fact ToFact(string moduleId, MftRecord rec) =>
@@ -1061,16 +1261,16 @@ internal static class MftDeletedCollector
             new Dictionary<string, string?>
             {
                 ["record_number"] = rec.RecordNumber.ToString(),
+                [SequenceMarker] = rec.SequenceNumber.ToString(),
                 ["file_name"] = rec.FileName,
                 // Filled by ResolvePaths after the walk — the directory index is only complete then.
                 ["path"] = null,
                 ["is_directory"] = rec.IsDirectory ? "true" : "false",
-                // All four filled by ResolvePaths once the parent chain is known: the account from the
-                // path Windows lays out, and the recycle triple from the paired $I stub's resident body.
+                // All three filled by ResolvePaths once the parent chain is known: the account from the
+                // path Windows lays out, and the recycle pair from the paired $I stub's resident body.
                 ["user_account"] = null,
                 ["original_path"] = null,
                 ["original_size_bytes"] = null,
-                ["deleted_utc"] = null,
                 ["parent_record"] = rec.ParentRecord?.ToString(),
                 ["parent_sequence"] = rec.ParentSequence.ToString(),
                 ["size_bytes"] = rec.RealSize?.ToString(),
@@ -1148,7 +1348,7 @@ internal static class MftDeletedCollector
 
         int firstAttr = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x14));
         ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x16));
-        // NTFS bumps this every time the record is REUSED for a different file. Comparing it against
+        // NTFS bumps this when the record is FREED (deletion), so a deleted parent sits at child's recorded + 1. Comparing it against
         // the sequence a child's $FILE_NAME recorded for its parent is the filesystem's own way of
         // telling a live parent from a recycled one — see ResolveDirectory.
         ushort sequence = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x10));

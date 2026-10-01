@@ -101,7 +101,7 @@ internal static class YaraRunner
                 ct.ThrowIfCancellationRequested();
                 var (_, stdout, _) = await ProcessRunner.RunAsync(
                     yaraBinaryPath,
-                    new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, candidate },
+                    new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, "--", candidate },
                     moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromSeconds(30));
                 // The invocation completed (whatever its exit code) — this candidate WAS scanned,
                 // even if stdout carried no rule hit for it. Marked before parsing so a per-file

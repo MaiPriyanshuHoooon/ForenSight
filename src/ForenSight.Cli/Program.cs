@@ -369,7 +369,7 @@ var noCarveOption = new Option<bool>("--no-carve")
                   "of the target. Carving is the one forced flag with an open-ended runtime, which is " +
                   "why it alone gets an override -- RAM capture is bounded by the size of RAM and is " +
                   "the volatile evidence that cannot be collected later, so it stays non-negotiable. " +
-                  "The footprint records that carving was declined, so a report with no Carved File " +
+                  "The footprint records that carving was declined, so a report with no Recovered * " +
                   "rows can never be mistaken for a carve that found nothing.",
 };
 var recoverFileVaultSnapshotsOption = new Option<bool>("--recover-filevault-snapshots")
@@ -767,7 +767,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             footprint.Record(FootprintKind.Other, "scan",
                 "Carving: DECLINED by --no-carve. Signature carving was requested (by --carve-unallocated, " +
                 "--carve-whole-disk or the chosen template) and deliberately turned off for this run, so " +
-                "NO part of the disk was carved and no Carved File rows can appear. An absent Carved File " +
+                "NO part of the disk was carved and no Recovered * rows can appear. An absent Recovered * result " +
                 "section in this report therefore means the carve was never run, NOT that it ran and recovered " +
                 "nothing. RAM capture is unaffected: volatile memory cannot be collected after the fact.");
         }
@@ -797,7 +797,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             deletedScopeRoots: deletedScopeRoots,
             hideUnknownLocationDeleted: hideUnknownDeleted,
             maxParallelModules: parallelModules,
-            rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync);
+            rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
+            carvePreflight: ForenSight.Modules.Crossplatform.CarvingModule.PreflightAsync);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

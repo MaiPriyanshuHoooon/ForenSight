@@ -1374,7 +1374,7 @@ internal static class LinuxDeletedCollector
         catch { return null; }
 
         string? best = null; int bestLen = -1; string? bestFsType = null;
-        foreach (var (mountPoint, fst, dev) in ParseMountinfo())
+        foreach (var (mountPoint, fst, dev, _) in ParseMountinfo())
         {
             if ((real == mountPoint || real.StartsWith(mountPoint.TrimEnd('/') + "/", StringComparison.Ordinal))
                 && mountPoint.Length > bestLen && dev.StartsWith("/dev/", StringComparison.Ordinal))
@@ -1386,15 +1386,33 @@ internal static class LinuxDeletedCollector
         return best;
     }
 
-    /// <summary>Parse /proc/self/mountinfo rows as (mountpoint, fstype, device). Shared by
+    /// <summary>The mount row holding <paramref name="path"/> (longest mountpoint, last row wins a tie), whatever its
+    /// source: tmpfs and network mounts are returned too, unlike <see cref="ResolveBlockDevice"/>. Null if unresolvable.</summary>
+    internal static (string Source, string FsType, string MajMin)? ResolveMount(string path, IEnumerable<string>? mountinfoLines = null)
+    {
+        string real;
+        try { real = Path.GetFullPath(path); }
+        catch { return null; }
+        (string, string, string)? best = null; int bestLen = -1;
+        foreach (var (mountPoint, fst, dev, majMin) in mountinfoLines is null ? ParseMountinfo() : ParseMountinfoLines(mountinfoLines))
+            if ((real == mountPoint || real.StartsWith(mountPoint.TrimEnd('/') + "/", StringComparison.Ordinal)) && mountPoint.Length >= bestLen)
+            { best = (dev, fst, majMin); bestLen = mountPoint.Length; }
+        return best;
+    }
+
+    /// <summary>Parse /proc/self/mountinfo rows as (mountpoint, fstype, device, major:minor). Shared by
     /// <see cref="ResolveBlockDevice"/> and the live-tree path-completion mount-boundary check.</summary>
-    private static List<(string MountPoint, string FsType, string Device)> ParseMountinfo()
+    private static List<(string MountPoint, string FsType, string Device, string MajMin)> ParseMountinfo()
     {
         string[] lines;
         try { lines = File.ReadAllLines("/proc/self/mountinfo"); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
+        return ParseMountinfoLines(lines);
+    }
 
-        var rows = new List<(string, string, string)>();
+    internal static List<(string MountPoint, string FsType, string Device, string MajMin)> ParseMountinfoLines(IEnumerable<string> lines)
+    {
+        var rows = new List<(string, string, string, string)>();
         foreach (var line in lines)
         {
             // mountinfo: "... <mountpoint> ... - <fstype> <device> ..."; split on the " - " separator.
@@ -1403,10 +1421,28 @@ internal static class LinuxDeletedCollector
             var pre = line[..sep].Split(' ');
             var post = line[(sep + 3)..].Split(' ');
             if (pre.Length < 5 || post.Length < 2) continue;
-            rows.Add((pre[4], post[0], post[1]));
+            rows.Add((UnescapeMountinfo(pre[4]), post[0], UnescapeMountinfo(post[1]), pre[2]));
         }
         return rows;
     }
+
+    /// <summary>mountinfo writes space, tab, newline and backslash as \040 \011 \012 \134 (octal bytes); decode them so paths compare.</summary>
+    internal static string UnescapeMountinfo(string field)
+    {
+        if (field.IndexOf('\\') < 0) return field;
+        var sb = new System.Text.StringBuilder(field.Length);
+        var pending = new List<byte>();
+        void Flush() { if (pending.Count > 0) { sb.Append(System.Text.Encoding.UTF8.GetString(pending.ToArray())); pending.Clear(); } }
+        for (var i = 0; i < field.Length; i++)
+        {
+            if (field[i] == '\\' && IsOctal(field, i + 1)) { pending.Add((byte)Convert.ToInt32(field.Substring(i + 1, 3), 8)); i += 3; }
+            else { Flush(); sb.Append(field[i]); }
+        }
+        Flush();
+        return sb.ToString();
+    }
+
+    private static bool IsOctal(string s, int at) => at + 3 <= s.Length && s.AsSpan(at, 3).IndexOfAnyExceptInRange('0', '7') < 0;
 
     /// <summary>Internal: shared with <see cref="XfsDeletedCollector"/>'s XDB3/XDD3 name recovery.</summary>
     internal static bool IsPlausibleName(string name)

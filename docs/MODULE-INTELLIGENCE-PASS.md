@@ -250,6 +250,15 @@ bare, MBR- or GPT-partitioned. Relevance rules that hold for this artifact:
 Verified: APFS on the operator's real containers (V5), ext4 and NTFS on real e2fsprogs/ntfsprogs images.
 Open: ext4 on the Ubuntu VM, NTFS on a real Windows volume.
 
+**Carving precision overhaul (2026-10, branch `carving-precision`; code-complete, real-host gate OPEN).** Measured need: 30% of a
+Linux carve was the tool re-finding its own output, 5,409 of 6,209 Windows PNGs were icons, Mac gzip 1,698/1,698 invalid.
+Now: self-carve guard (REFUSE), cluster-stride probing, full structural validators (10 formats), relevance by pixel size,
+known-good/known-bad hash rules, SHA-256 dedupe (`occurrence_count`), encrypted/zeroed-surface verdict with early stop,
+kept-only caps, and NTFS name merge (`MergeIntoCarves`: a corroborated deleted-record name lands on the carve; a
+system-noise record removes it; multi-copy rows and known-bad hashes are never dropped on one record). Report: five
+`Recovered *` groups with a lazy `<img>` grid + `Carving Summary`. Not done: gzip rotated-log rule (needs plan §4.6
+measurement 1), ext4/APFS name merge (their collectors emit no block extents), real-host runs.
+
 ## Phase 3 — macOS: ROUND ONE BUILT AND VERIFIED 2026-09-07
 
 > **Round one is done.** Nine steps, `PLAN-SYSTEM-NOISE-FILTERING.md` §10, real-host verified against
@@ -875,6 +884,20 @@ it one event or several, and here the answer is several:
   collision is `.bash_history` carrying **no timestamps at all**, not repeated records of one act.
 
 **No other Linux sub-artifact shows the pattern.** Re-run this survey per OS before closing a phase.
+
+## Carving precision + deleted-files $UsnJrnl — real-host gate, 2026-10-01
+
+Branch `carving-precision`. Full numbers are in `docs/HANDOFF-SESSION-2026-10-01e.md` §1.
+
+- **Windows laptop C: (`crossplatform.deletedfiles`, run C7).** 100/100 deleted seeds were returned, including all 45 JPG/PNG. All 100 resolved to their real folder via "MFT + $UsnJrnl" (the folder's own MFT record had already been reused). `deleted_utc` was within 0.1 s of the delete. Journal load was under 1 s. Content State, as measured on an NVMe with TRIM: most non-resident bodies were zeroed or partially zeroed. A re-hash from the raw disk equalled the collector's digest, so the read path is correct. That measurement produced the new state `partially zeroed (TRIM likely)`, which keeps its hash.
+- **T7 exFAT (carving).** The avatar, 192 PNG, camera JPEG (Canon EOS 80D), PDF and docx were kept with exact hashes. The 256² RGBA PNG was dropped. Nothing was TRIMmed.
+- **Ubuntu VM (carving).** The output guard refused all 6 cases and wrote nothing. Measurement #1: 89% of the kept gzips are rotated `dmesg.0` → rotated-log drop.
+- **Mac.** The guard refused output on the internal disk and on a DMG. The T7 APFS seeds came back. The internal disk's free space is plaintext, not ciphertext; it held Siri catalogs, now dropped.
+- **Bugs the gate caught:**
+  - the JPEG validator rejected valid files with pad bytes before EOI;
+  - the zeros footprint said "100.0%" and "absence expected" while objects were kept;
+  - deleted-file paths were fed to YARA as live files (security);
+  - the USN walker could crash on a hostile $J.
 
 ## Real-host verification
 

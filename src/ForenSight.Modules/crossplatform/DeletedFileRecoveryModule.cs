@@ -152,7 +152,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
     /// <see cref="HasRecordedLocation"/> so both agree on what counts as "recorded".</summary>
     private static List<string> RecordedPaths(Fact fact) =>
         new[] { "original_path", "macos_original_path", "full_path", "path" }
-            .Select(k => fact.Fields.GetValueOrDefault(k))
+            .Select(k => k == "path" && MftDeletedCollector.IsOrphanPath(fact.Fields.GetValueOrDefault("path")) ? null : fact.Fields.GetValueOrDefault(k))
             .Where(p => !string.IsNullOrWhiteSpace(p))
             .Select(p => Normalise(p!))
             .ToList();

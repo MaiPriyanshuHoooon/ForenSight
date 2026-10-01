@@ -36,7 +36,7 @@ public sealed class ApfsRealDeviceTests
         var mountPoint = Path.Combine(scratch, "mnt");
         Directory.CreateDirectory(mountPoint);
         var dmgPath = Path.Combine(scratch, "probe.dmg");
-        var jpeg = CarveFixtures.Jpeg(64 * 1024);
+        var jpeg = CarveFixtures.Jpeg(160);
         string? containerDevice = null;
         var attachedDevices = new List<string>(); // N6: every /dev/diskN this attach produced, not just the container
         try
@@ -148,7 +148,7 @@ public sealed class ApfsRealDeviceTests
             CarveWholeDisk = !freeSpaceOnly,
         };
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
-        return facts.Select(f => f.Fields["sha256"]!).ToHashSet();
+        return facts.Where(f => f.SubArtifact.StartsWith("Recovered ")).Select(f => f.Fields["sha256"]!).ToHashSet();
     }
 
     private static async Task<string> RunAsync(string exe, params string[] args)

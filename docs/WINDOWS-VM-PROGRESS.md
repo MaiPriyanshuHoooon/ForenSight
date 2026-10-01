@@ -908,3 +908,17 @@ security-audit findings.
       carrying no record of the registry-resolved source path, `EvaluateVolumeMatch` failing open,
       swallowed `.partial` cleanup failure, unvalidated drive-letter character, untested write path).
 - [x] Suite green: 2,672 → **2,682**.
+
+## Carving precision + deleted-files $UsnJrnl — real-host gate, 2026-10-01
+
+Branch `carving-precision`. Full numbers are in `docs/HANDOFF-SESSION-2026-10-01e.md` §1.
+
+- **Windows laptop C: (`crossplatform.deletedfiles`, run C7).** 100/100 deleted seeds were returned, including all 45 JPG/PNG. All 100 resolved to their real folder via "MFT + $UsnJrnl" (the folder's own MFT record had already been reused). `deleted_utc` was within 0.1 s of the delete. Journal load was under 1 s. Content State, as measured on an NVMe with TRIM: most non-resident bodies were zeroed or partially zeroed. A re-hash from the raw disk equalled the collector's digest, so the read path is correct. That measurement produced the new state `partially zeroed (TRIM likely)`, which keeps its hash.
+- **T7 exFAT (carving).** The avatar, 192 PNG, camera JPEG (Canon EOS 80D), PDF and docx were kept with exact hashes. The 256² RGBA PNG was dropped. Nothing was TRIMmed.
+- **Ubuntu VM (carving).** The output guard refused all 6 cases and wrote nothing. Measurement #1: 89% of the kept gzips are rotated `dmesg.0` → rotated-log drop.
+- **Mac.** The guard refused output on the internal disk and on a DMG. The T7 APFS seeds came back. The internal disk's free space is plaintext, not ciphertext; it held Siri catalogs, now dropped.
+- **Bugs the gate caught:**
+  - the JPEG validator rejected valid files with pad bytes before EOI;
+  - the zeros footprint said "100.0%" and "absence expected" while objects were kept;
+  - deleted-file paths were fed to YARA as live files (security);
+  - the USN walker could crash on a hostile $J.

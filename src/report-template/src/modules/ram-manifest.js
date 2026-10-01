@@ -46,7 +46,7 @@ function boolLabel(value) {
  * valid href. `relative_path` is tool-generated, not attacker-controlled, but
  * this still goes through the same "never hand-build a URL by string-pasting
  * raw text" discipline export.js's Blob URLs follow. */
-function relativeHref(relativePath) {
+export function relativeHref(relativePath) {
   return "./" + relativePath.split(/[\\/]/).map(encodeURIComponent).join("/");
 }
 

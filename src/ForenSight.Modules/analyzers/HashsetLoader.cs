@@ -60,11 +60,15 @@ internal static class HashsetLoader
     internal static int MaxHashsetEntries = 5_000_000;
 
     public static IReadOnlyList<LoadedHashset> LoadAll(AnalysisContext context, string moduleId)
+        => LoadAll(context.SidecarBaseDirectory, context.Footprint, context.SidecarDigests, moduleId);
+
+    /// <summary>Collector-side entry: a collector has no <see cref="AnalysisContext"/>, only the sidecar directory.</summary>
+    public static IReadOnlyList<LoadedHashset> LoadAll(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId)
     {
-        var baseDir = SidecarPaths.HashsetsDir(context);
+        var baseDir = SidecarPaths.HashsetsDir(sidecarBaseDirectory);
         var results = new List<LoadedHashset>();
-        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-good"), knownGood: true, context, moduleId));
-        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-bad"), knownGood: false, context, moduleId));
+        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-good"), knownGood: true, footprint, digests, moduleId));
+        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-bad"), knownGood: false, footprint, digests, moduleId));
         return results;
     }
 
@@ -82,11 +86,11 @@ internal static class HashsetLoader
     /// tell "nothing was hashed" apart from "nothing matched" in the footprint — it never changes
     /// what gets read.</summary>
     public static bool AnyKnownGoodSetPresent(string sidecarBaseDirectory) =>
-        SidecarPaths.ListFiles(Path.Combine(sidecarBaseDirectory, "hashsets", "known-good")).Count > 0;
+        SidecarPaths.ListFiles(Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-good")).Count > 0;
 
     public static KnownBadSizeIndexResult LoadKnownBadSizeIndex(string sidecarBaseDirectory, string moduleId, FootprintLog footprint)
     {
-        var dir = Path.Combine(sidecarBaseDirectory, "hashsets", "known-bad");
+        var dir = Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-bad");
         var sizes = new HashSet<long>();
         var hasSizeless = false;
 
@@ -122,7 +126,7 @@ internal static class HashsetLoader
         return new KnownBadSizeIndexResult(sizes, hasSizeless);
     }
 
-    private static IEnumerable<LoadedHashset> LoadFolder(string dir, bool knownGood, AnalysisContext context, string moduleId)
+    private static IEnumerable<LoadedHashset> LoadFolder(string dir, bool knownGood, FootprintLog footprint, SidecarDigests? digests, string moduleId)
     {
         var results = new List<LoadedHashset>();
         foreach (var file in SidecarPaths.ListFiles(dir))
@@ -133,7 +137,7 @@ internal static class HashsetLoader
             var (entries, truncated) = ParseFile(file);
             if (truncated)
             {
-                context.Footprint.Record(FootprintKind.Other, moduleId,
+                footprint.Record(FootprintKind.Other, moduleId,
                     $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} hashset '{Path.GetFileName(file)}' " +
                     $"exceeded the loader's {MaxHashsetFileBytes / (1024 * 1024)}MB/{MaxHashsetEntries:N0}-entry " +
                     "safety cap — truncated (some entries not loaded). This is a corrupt/hostile-file backstop " +
@@ -153,7 +157,7 @@ internal static class HashsetLoader
             var (name, severity) = ParseSeveritySuffix(stem, Severity.High);
 
             results.Add(new LoadedHashset(name, knownGood, algo, entries, severity));
-            SidecarPaths.DisclosureLoad(context, moduleId, knownGood ? "known-good hashset" : "known-bad hashset", file, entries.Count);
+            SidecarPaths.DisclosureLoad(footprint, digests, moduleId, knownGood ? "known-good hashset" : "known-bad hashset", file, entries.Count);
         }
         return results;
     }
