@@ -210,7 +210,6 @@ public sealed partial class LicensingViewModel : ViewModelBase
             Tier = tier;
             ExpiryLabel = expiry;
             DaysRemaining = daysLeft;
-            DeviceFingerprint = deviceFp;
             BoundFingerprint = boundFp;
 
             RequestMedium = medium?.Medium ?? "not reported by this device";
@@ -227,6 +226,8 @@ public sealed partial class LicensingViewModel : ViewModelBase
                   "before. Move ForenSight onto a different USB stick or external SSD and try again; some cheap " +
                   "flash controllers and USB bridges do not publish a serial at all, and such a device cannot " +
                   "be licensed.";
+            // Assigned LAST: it is the "load finished" sentinel, so a reader off the UI thread never sees it set with the request card still on placeholders.
+            DeviceFingerprint = deviceFp;
         });
     }
 }
