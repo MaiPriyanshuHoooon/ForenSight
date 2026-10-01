@@ -32,7 +32,7 @@ work are in `docs/HANDOFF-SESSION-2026-10-01e.md` §1 and in the 2026-10-01 sect
 | # | Decision | Notes |
 |---|---|---|
 | D1 | **Licence gate without PowerShell.** Read the controller serial through `IOCTL_STORAGE_QUERY_PROPERTY` instead of spawning PowerShell. | Deferred 2026-10-01. Today the PowerShell child churns MFT records (it reused a just-deleted folder's record within seconds) and writes AMSI probe files. It is a §15 security change and needs its own review. |
-| D2 | **Full Mac internal-disk carve** (about 3 h, needs sudo). | Only 10% was swept. It found 148 objects, all Siri catalogs. The other 90% may reveal more OS noise families. |
+| D2 | *(Optional; the operator leans toward skipping it.)* Full Mac internal-disk carve. | Only 10% was swept, and everything found there (148 objects) was Siri catalogs, now dropped. The rest of the disk is better covered by the macOS relevance pass (§2 #6). |
 
 ## 2. Remaining work, in order
 
@@ -43,6 +43,7 @@ work are in `docs/HANDOFF-SESSION-2026-10-01e.md` §1 and in the 2026-10-01 sect
 | 3 | 26 "corrupt" JPEGs on the Linux VM carve | They were not investigated after the pad fix, and most are probably genuine fragments. Re-carve and break the reasons down; if one is a valid baseline JPEG, it's another validator bug. |
 | 4 | Small carving gaps | (a) Man pages with dotted stems (`systemd.service.5`) are not dropped, because the pattern is deliberately strict so that `notes.txt.1` survives. If wanted, add an explicit stem list. (b) Two no-FNAME text gzips with a NUL in the first 4 KiB survive the web-cache rule (a gnupg `.info` page and a CUPS `access_log`). The `contents` = "text" check looks at only 512 bytes while the web-cache check looks at 4 KiB, so the two disagree. Low priority. |
 | 5 | Optional performance work | `UsnJournalLookup.TryLoad` makes a second full $MFT index parse (there is a `ponytail:` comment on it). It is under 1 s on the laptop; only take $J's runs from the collector's own walk if a large volume measures slow. |
+| 5b | **Carving throughput on non-zero free space** (`perf-engineer`) | Measured 2026-10-01. Time depends on how much free space is NON-zero, because zero blocks are skipped cheaply and non-zero data gets the full signature sweep. Measurements: Linux VM, 43 GB free and 81% zeros: 143 s. T7 exFAT, 75 GB free and 82% zeros: 224 s. Windows C:, mostly zeros: 14 min. **Mac internal, mostly non-zero plaintext: about 25 GB in 18 min, about 23 MB/s, so a projected 3 h for 245 GB.** Profile the non-zero path in `SignatureCarver` (per-stride header checks, entropy sampling, validator reads) before any field use on a Mac. |
 | 6 | **Next programme phase** | Per `CLAUDE.md`: the Forensic Relevance pass, Phase 3 (macOS). Read `docs/MODULE-INTELLIGENCE-PASS.md` and `docs/NOISE-REDUCTION-PLAYBOOK.md` first. Then the finishing tasks (memory: packaging and branding, signed cross-OS packages). |
 
 ## 3. Access recipes
