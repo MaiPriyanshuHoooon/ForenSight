@@ -225,6 +225,24 @@ internal static class MemoryAcquirerRunner
         return (null, null);
     }
 
+    // The acquirer writes the image itself, so the only live signal is the file growing on the tool's own
+    // media. No total is shown: the image runs to the highest physical address, not the installed RAM.
+    private static async Task ReportImageGrowthAsync(string imagePath, CollectionContext context, CancellationToken stop)
+    {
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var info = new FileInfo(imagePath);
+                context.Progress.SetActivity(info.Exists && info.Length > 0
+                    ? $"{Gib(info.Length)} written to the memory image"
+                    : "Loading the memory driver");
+                await Task.Delay(500, stop);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
     private static async Task<AcquireOutcome> ExtractRunPurgeAsync(
         string moduleId, AcquirerSpec spec, CollectionContext context,
         Stream? embedded, string? sidecarPath, CapacityDecision capacity,
@@ -306,6 +324,8 @@ internal static class MemoryAcquirerRunner
             int exit;
             string stderr;
             string stdout;
+            using var pollStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var poll = ReportImageGrowthAsync(imagePath, context, pollStop.Token);
             try
             {
                 (exit, stderr, stdout) = await RunAcquirerAsync(moduleId, spec, extractedBinary, workDir, imagePath, compress, context, ct);
@@ -316,6 +336,11 @@ internal static class MemoryAcquirerRunner
             {
                 acquirerProcessStarted = false;
                 throw;
+            }
+            finally
+            {
+                pollStop.Cancel();
+                await poll;
             }
 
             // A degraded capture is NOT a failure: the image exists and is worth keeping, it simply
@@ -333,7 +358,9 @@ internal static class MemoryAcquirerRunner
 
             if (failure is null)
             {
-                var hash = await ImageHasher.HashFileAsync(imagePath, ct);
+                var imageBytes = new FileInfo(imagePath).Length;
+                var hash = await ImageHasher.HashFileAsync(imagePath, ct, done =>
+                    context.Progress.SetActivity($"{Gib(done)} hashed of {Gib(imageBytes)} (SHA-256 + MD5)"));
                 // Zero-byte safety net (§4/§6 "never a fake/zero-byte image"): exit 0 but an empty
                 // image (e.g. a mis-wired output arg) must NOT be a success. ponytail: hard 0-byte
                 // floor only — a GB-scale plausibility floor needs the real binary's minimum-size

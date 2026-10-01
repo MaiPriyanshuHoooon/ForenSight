@@ -65,15 +65,20 @@ public sealed partial class FolderScope : ObservableObject
             root.IsSelected = turnOn;
     }
 
-    public void Rebuild(IEnumerable<string> folders) =>
-        Rebuild(folders.Select(d => (d, Path.GetFileName(d.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : d)));
+    /// <summary>The folders grouped under the volume they sit on, each group headed by that drive.</summary>
+    public IReadOnlyList<FolderGroup> Groups { get; private set; } = Array.Empty<FolderGroup>();
 
-    public void Rebuild(IEnumerable<(string Path, string Name)> folders)
+    public void Rebuild(IEnumerable<string> folders) =>
+        Rebuild(folders.Select(d => (d, Path.GetFileName(d.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : d, Path.GetPathRoot(d) ?? d, false)));
+
+    /// <param name="folders">Each folder, the selected volume it was listed under, and whether it is
+    /// pre-ticked as one of the places this module's evidence most often lives.</param>
+    public void Rebuild(IEnumerable<(string Path, string Name, string Volume, bool Ticked)> folders)
     {
         Roots.Clear();
-        foreach (var (dir, name) in folders)
+        foreach (var (dir, name, volume, ticked) in folders)
         {
-            var item = new HashRootItem { Path = dir, Name = name };
+            var item = new HashRootItem { Path = dir, Name = name, Volume = volume, IsSelected = ticked };
             item.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(HashRootItem.IsSelected))
@@ -81,6 +86,10 @@ public sealed partial class FolderScope : ObservableObject
             };
             Roots.Add(item);
         }
+        Groups = Roots.GroupBy(r => r.Volume)
+            .Select(g => new FolderGroup(ScopeSelectionViewModel.VolumeHeading(g.Key), g.ToList()))
+            .ToList();
+        OnPropertyChanged(nameof(Groups));
         OnPropertyChanged(nameof(HasRoots));
         Changed();
     }
@@ -136,3 +145,6 @@ public sealed partial class FolderScope : ObservableObject
             .ToList();
     }
 }
+
+/// <summary>One drive's folders in a <see cref="FolderScope"/>, under a heading naming that drive.</summary>
+public sealed record FolderGroup(string Heading, IReadOnlyList<HashRootItem> Items);

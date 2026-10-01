@@ -90,6 +90,10 @@ internal static class WindowsHiveAccess
     public static RegistryHive? TryOpenHive(
         string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string hivePath, string artifactLabel)
     {
+        // Sibling tiers of one module share a parse: SYSTEM alone was read and parsed four times per scan.
+        if (raw is not null && raw.ParsedHives.TryGetValue(hivePath, out var cached))
+            return cached;
+
         var bytes = TryReadFileBytes(moduleId, context, raw, hivePath);
         if (bytes is null)
             return null; // already disclosed by TryReadFileBytes / the raw reader itself
@@ -103,6 +107,7 @@ internal static class WindowsHiveAccess
                     $"{artifactLabel}: '{hivePath}' did not parse as a valid registry hive — skipped.");
                 return null;
             }
+            raw?.ParsedHives.TryAdd(hivePath, hive);
             return hive;
         }
         catch (OperationCanceledException) { throw; }

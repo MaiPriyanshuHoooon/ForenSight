@@ -43,6 +43,11 @@ internal static class OcrSidecarRunner
     /// natural detail, looking for text that is not there.</summary>
     private const int ScreeningLongEdge = 2000;
 
+    // Tesseract's OpenMP build starts a thread per core in EVERY process; with one process per core
+    // already running in parallel that is cores² threads thrashing. Tesseract's own docs prescribe this.
+    private static readonly IReadOnlyDictionary<string, string> SingleThreaded =
+        new Dictionary<string, string> { ["OMP_THREAD_LIMIT"] = "1" };
+
     // Max PDF pages rasterized+OCR'd per file (§6 Q8) — bounds worst-case OCR wall-clock on a
     // huge scanned PDF; pages beyond this are disclosed as not-scanned, never silently dropped.
     public const int MaxOcrPagesPerPdf = 20;
@@ -276,7 +281,7 @@ internal static class OcrSidecarRunner
         try
         {
             var (exit, stdout, stderr) = await ProcessRunner.RunAsync(
-                binary, args, moduleId, "OCR (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget);
+                binary, args, moduleId, "OCR (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget, environment: SingleThreaded);
             if (exit != 0 && string.IsNullOrWhiteSpace(stdout))
                 return new OcrResult(null, null, false, $"tesseract exited {exit}: {Truncate(stderr, 200)}");
 
@@ -319,7 +324,7 @@ internal static class OcrSidecarRunner
         try
         {
             var (exit, stdout, _) = await ProcessRunner.RunAsync(
-                binary, args, moduleId, "OCR screen (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget);
+                binary, args, moduleId, "OCR screen (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget, environment: SingleThreaded);
             if (exit != 0 && string.IsNullOrWhiteSpace(stdout)) return null;
             var (text, confidence, looksLikeTsv) = ParseTsv(stdout);
             if (!looksLikeTsv && !string.IsNullOrWhiteSpace(stdout)) return null;

@@ -19,14 +19,11 @@ internal static class ArtifactTierRunner
         CollectionContext context, List<Fact> facts, string moduleId, string modulePrefix, string tier,
         Func<IEnumerable<Fact>> collect)
     {
-        try { facts.AddRange(collect()); }
+        var clock = Begin(context, tier);
+        try { Publish(context, facts, moduleId, modulePrefix, tier, collect().ToList(), clock); }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{modulePrefix}: {tier} tier aborted on a malformed/hostile artifact " +
-                $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
-        }
+        catch (Exception ex) { Aborted(context, moduleId, modulePrefix, tier, ex); }
+        finally { End(context, tier); }
     }
 
     /// <summary>Async variant — for parent modules whose sub-collectors are
@@ -35,15 +32,56 @@ internal static class ArtifactTierRunner
         CollectionContext context, List<Fact> facts, string moduleId, string modulePrefix, string tier,
         Func<Task<IReadOnlyList<Fact>>> collect)
     {
-        try { facts.AddRange(await collect()); }
+        var clock = Begin(context, tier);
+        try { Publish(context, facts, moduleId, modulePrefix, tier, await collect(), clock); }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) { Aborted(context, moduleId, modulePrefix, tier, ex); }
+        finally { End(context, tier); }
+    }
+
+    // Tiers running right now, per module run (keyed on its progress child) — a module may run tiers in parallel lanes.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProgressBroadcaster, List<string>> Running = new();
+
+    // Names the sub-module(s) on the live scan screen while they run.
+    private static System.Diagnostics.Stopwatch Begin(CollectionContext context, string tier)
+    {
+        var running = Running.GetOrCreateValue(context.Progress);
+        lock (running)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{modulePrefix}: {tier} tier aborted on a malformed/hostile artifact " +
-                $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
+            running.Add(tier);
+            context.Progress.SetActivity(string.Join(" · ", running));
+        }
+        return System.Diagnostics.Stopwatch.StartNew();
+    }
+
+    private static void End(CollectionContext context, string tier)
+    {
+        var running = Running.GetOrCreateValue(context.Progress);
+        lock (running)
+        {
+            running.Remove(tier);
+            if (running.Count > 0)
+                context.Progress.SetActivity(string.Join(" · ", running));
         }
     }
+
+    // Streams the tier's facts to the store as soon as it ends, so the live count moves per tier, not per module.
+    private static void Publish(
+        CollectionContext context, List<Fact> facts, string moduleId, string modulePrefix, string tier,
+        IReadOnlyList<Fact> tierFacts, System.Diagnostics.Stopwatch clock)
+    {
+        lock (facts)
+            facts.AddRange(tierFacts);
+        context.PublishFacts(tierFacts);
+        context.Progress.ReportItems(tierFacts.Count);
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{modulePrefix}: {tier} tier — {tierFacts.Count:N0} fact(s) in {clock.Elapsed.TotalSeconds:F1} s.");
+    }
+
+    private static void Aborted(CollectionContext context, string moduleId, string modulePrefix, string tier, Exception ex) =>
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{modulePrefix}: {tier} tier aborted on a malformed/hostile artifact " +
+            $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
 
     /// <summary>
     /// Shared ephemeral-scratch-directory lifecycle for the two Live-tier parent modules that need

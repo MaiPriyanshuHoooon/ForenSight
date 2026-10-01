@@ -35,6 +35,11 @@ public sealed class AnalysisContext
     /// <summary>This scan's shared sidecar digests (started at scan start). Null outside a scan run —
     /// callers then hash on demand.</summary>
     public SidecarDigests? SidecarDigests { get; init; }
+
+    /// <summary>Objects one analyzer builds and a later one reuses within this scan (the loaded hashsets,
+    /// parsed once instead of once per analyzer). ScanRunner owns it and disposes its values after analysis;
+    /// null outside a real scan, where each analyzer builds and disposes its own.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>>? ScanMemo { get; init; }
 }
 
 /// <summary>

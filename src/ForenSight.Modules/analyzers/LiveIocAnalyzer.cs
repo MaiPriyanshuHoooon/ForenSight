@@ -134,7 +134,8 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // Bullet 1: REUSE the Gateway #4 hash engine against the shared hashsets/known-bad|good
         // folders — never a separate ioc/hashsets/ tree (see the class doc's "smaller honest
         // design" note).
-        using var hashMatcher = HashMatcher.Load(context, Id);
+        var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
+        using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
         hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id);
 
         var c2Ips = LoadC2IpRules(context);

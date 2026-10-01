@@ -86,6 +86,13 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// Windows ("Windows", "Data") but on Unix .NET simply echoes the mount point back, so there
     /// the last path segment is the closest honest name available without shelling out to
     /// diskutil/lsblk (a process spawn this screen has no business making).</summary>
+    /// <summary>The heading a folder list shows for the volume a folder sits on.</summary>
+    public static string VolumeHeading(string root)
+    {
+        try { return $"{FriendlyLabel(new DriveInfo(root))}  ·  {root}"; }
+        catch (Exception) { return root; }
+    }
+
     private static string FriendlyLabel(DriveInfo drive)
     {
         var root = drive.RootDirectory.FullName;
@@ -172,17 +179,26 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             ordered[i] = (drive, isPrimary);
         }
 
+        // The default target is the machine's OWN system drive. It used to be the current directory's
+        // drive, which is the ForenSight drive itself when the tool is launched from it — so the tool's
+        // own medium was pre-selected as the evidence to scan.
+        var systemRoot = OperatingSystem.IsWindows() ? Path.GetPathRoot(Environment.SystemDirectory) : "/";
+        var toolRoot = ordered.Select(o => o.Drive.RootDirectory.FullName)
+            .Where(r => AppContext.BaseDirectory.StartsWith(r, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(r => r.Length).FirstOrDefault();
         foreach (var (drive, isPrimary) in ordered)
         {
             double gb = drive.TotalSize / 1024d / 1024d / 1024d;
+            var root = drive.RootDirectory.FullName;
+            var isToolDrive = root == toolRoot && root != systemRoot;
             Drives.Add(new DriveItem
             {
-                RootPath = drive.RootDirectory.FullName,
-                Label = FriendlyLabel(drive),
-                PathLabel = drive.RootDirectory.FullName,
+                RootPath = root,
+                Label = isToolDrive ? $"{FriendlyLabel(drive)} — ForenSight drive (the tool runs from here)" : FriendlyLabel(drive),
+                PathLabel = root,
                 SizeLabel = $"{gb:0.#} GB · {drive.DriveType}",
                 IsPrimary = isPrimary,
-                IsSelected = isPrimary && drive.RootDirectory.FullName == Path.GetPathRoot(Environment.CurrentDirectory),
+                IsSelected = isPrimary && string.Equals(root, systemRoot, StringComparison.OrdinalIgnoreCase),
             });
         }
 
@@ -230,6 +246,9 @@ public sealed partial class HashRootItem : ObservableObject
 {
     public required string Path { get; init; }
     public required string Name { get; init; }
+
+    /// <summary>The selected volume this folder was listed under, so a list spanning drives says which drive each row is.</summary>
+    public string Volume { get; init; } = "";
 
     [ObservableProperty]
     private bool _isSelected;

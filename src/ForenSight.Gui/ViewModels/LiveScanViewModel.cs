@@ -20,6 +20,62 @@ public sealed partial class ScanActivityItem : ObservableObject
 
     [ObservableProperty]
     private long _count;
+
+    /// <summary>What the row shows: <see cref="Count"/> walked by the screen's odometer.</summary>
+    [ObservableProperty]
+    private long _displayedCount;
+
+    internal readonly Odometer Odometer = new();
+}
+
+/// <summary>Walks a DISPLAYED count one frame toward the real one, for every counter on the live scan
+/// screen. Two regimes, because they are two different things to read: a burst (the delta a 400ms poll
+/// brings in during a heavy sweep) eases in proportionally, converging inside ~800ms at 60Hz; a trickle
+/// of a hundred or fewer steps one per frame-pair (~32ms) so each item visibly ticks. The value only
+/// ever moves TOWARD the real one and is clamped to it, so the screen never shows a number the scanner
+/// has not actually reached.</summary>
+internal sealed class Odometer
+{
+    private const long BurstDelta = 100; // above this, ease; at or below, tick one at a time
+    private long _shown;
+    private long _target = -1;
+    private bool _burst;
+    private int _tick;
+
+    public long Step(long target)
+    {
+        if (_shown == target)
+            return _shown;
+
+        // A reset (or the pathological case of the real count going backwards) is not an animation.
+        if (target < _shown)
+            return Snap(target);
+
+        // The regime is decided when a new target ARRIVES, not re-judged every frame. Judging it per
+        // frame meant a burst eased down to within 100 and then switched to one-at-a-time for the
+        // last stretch, so it took seconds to settle instead of finishing its ~800ms animation.
+        if (target != _target)
+        {
+            _target = target;
+            _burst = target - _shown > BurstDelta;
+        }
+
+        // 15% of the remaining gap per frame: fast at first, decelerating, never stalling short.
+        if (_burst)
+            return _shown = Math.Min(target, _shown + Math.Max(1L, (long)Math.Ceiling((target - _shown) * 0.15)));
+
+        // Trickle: every other frame, so a slow scan reads as individual items arriving.
+        if (++_tick % 2 == 0)
+            _shown++;
+        return _shown;
+    }
+
+    public long Snap(long target)
+    {
+        _target = target;
+        _burst = false;
+        return _shown = target;
+    }
 }
 
 /// <summary>Per-module row state for the live scan's MODULES checklist (this round's addition,
@@ -44,6 +100,12 @@ public sealed partial class ModuleChecklistItem : ObservableObject
 
     [ObservableProperty]
     private long _count;
+
+    /// <summary>What the row shows: <see cref="Count"/> walked by the screen's odometer.</summary>
+    [ObservableProperty]
+    private long _displayedCount;
+
+    internal readonly Odometer Odometer = new();
 
     /// <summary>This module's own current activity line — the "Running now" strip's per-row detail.
     /// Empty once the module leaves the running set.</summary>
@@ -98,11 +160,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     // exact the moment the scan stops (UI.md's indeterminate-progress rule — nothing here implies a
     // total or a percentage, and the number shown is always one the scanner actually reached).
     private DispatcherTimer? _odometerTimer;
-    private int _odometerTick;
-    private long _odometerTarget = -1;
-    private bool _odometerBurst;
+    private readonly Odometer _itemsOdometer = new();
+    private readonly Odometer _hitsOdometer = new();
     private const int OdometerIntervalMs = 16; // ~60fps
-    private const long BurstDelta = 100; // above this, ease; at or below, tick one fact at a time
 
     /// <summary>The running scan's broadcaster, read by the poll tick via its thread-safe
     /// <see cref="ProgressBroadcaster.Snapshot"/>. Counters are PULLED once per tick rather than
@@ -177,6 +237,40 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
     [ObservableProperty]
     private long _hits;
+
+    /// <summary>The ring's centre. A RAM capture runs first and alone and produces no facts for its whole
+    /// run, so while it is the only module the ring shows the gigabytes it has written or hashed instead
+    /// of a frozen "0 artifacts".</summary>
+    public string RingValue => _ramRing?.Value ?? DisplayedItemsProcessed.ToString("N0");
+
+    public string RingLabel => _ramRing?.Label ?? "ARTIFACTS";
+
+    private (string Value, string Label)? _ramRing;
+
+    partial void OnDisplayedItemsProcessedChanged(long value) => OnPropertyChanged(nameof(RingValue));
+
+    private static readonly System.Text.RegularExpressions.Regex RamActivity =
+        new(@"^(?<gib>[\d.]+ GiB) (?<verb>written|hashed)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private void UpdateRamRing(IReadOnlyDictionary<string, string> running)
+    {
+        (string, string)? ring = null;
+        if (running.Count == 1 && running.TryGetValue("crossplatform.ramacquisition", out var activity))
+        {
+            var m = RamActivity.Match(activity);
+            ring = m.Success ? (m.Groups["gib"].Value, "MEMORY " + m.Groups["verb"].Value.ToUpperInvariant())
+                : ("RAM", "CAPTURING MEMORY");
+        }
+        if (ring == _ramRing)
+            return;
+        _ramRing = ring;
+        OnPropertyChanged(nameof(RingValue));
+        OnPropertyChanged(nameof(RingLabel));
+    }
+
+    /// <summary>What the screen shows for <see cref="Hits"/> — same odometer as the artifact count.</summary>
+    [ObservableProperty]
+    private long _displayedHits;
 
     /// <summary>This screen is revisitable after the scan ends (Back / sidebar step jump to
     /// step 4) — a plain phase-text label read naturally as "still going" days after a scan
@@ -294,8 +388,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         OnPropertyChanged(nameof(LogText));
         Phase = "Idle";
         ItemsProcessed = 0;
-        DisplayedItemsProcessed = 0;
+        DisplayedItemsProcessed = _itemsOdometer.Snap(0);
         Hits = 0;
+        DisplayedHits = _hitsOdometer.Snap(0);
         ErrorMessage = null;
         LicenceRefused = false;
         IsComplete = false;
@@ -379,6 +474,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             // hard-refuses the scan (nothing is collected, nothing written). The same gate is passed
             // into ScanRunner so its launch assert + per-dispatch ReVerifyEntitled (Q8) also run.
             var licensePath = _session.EffectiveLicensePath;
+            // Reading the medium's serial takes several seconds on Windows; say so rather than show a blank screen.
+            progress.SetPhase("Verifying licence");
             var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(
                 licensePath, footprint, token, scanTargetPath: target);
             if (!gate.Decision.IsValid)
@@ -597,52 +694,15 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
     private void OnOdometerTick(object? sender, EventArgs e) => StepOdometer();
 
-    /// <summary>Walks the displayed count one frame toward the real one.
-    ///
-    /// Two regimes, because they are two different things to read. A burst (the delta a 400ms poll
-    /// brings in during a heavy sweep) eases in proportionally, so it spins fast and settles —
-    /// converging inside roughly 800ms at 60Hz. A trickle of a hundred or fewer steps one fact per
-    /// frame-pair (~32ms) so each collected artifact visibly ticks rather than sliding past.
-    ///
-    /// The displayed value only ever moves TOWARD the real one and is clamped to it, so the screen
-    /// can never show a number the scanner has not actually reached.</summary>
+    /// <summary>One frame for every counter on the screen — see <see cref="Odometer"/>.</summary>
     private void StepOdometer()
     {
-        var target = ItemsProcessed;
-        var shown = DisplayedItemsProcessed;
-        if (shown == target)
-            return;
-
-        // A reset (or the pathological case of the real count going backwards) is not an animation.
-        if (target < shown)
-        {
-            DisplayedItemsProcessed = target;
-            _odometerTarget = target;
-            _odometerBurst = false;
-            return;
-        }
-
-        // The regime is decided when a new target ARRIVES, not re-judged every frame. Judging it per
-        // frame meant a burst eased down to within 100 and then switched to one-at-a-time for the
-        // last stretch, so it took seconds to settle instead of finishing its ~800ms animation.
-        if (target != _odometerTarget)
-        {
-            _odometerTarget = target;
-            _odometerBurst = target - shown > BurstDelta;
-        }
-
-        if (_odometerBurst)
-        {
-            // 15% of the remaining gap per frame: fast at first, decelerating, always at least one
-            // so it can never stall short of the target. Converges inside ~800ms at 60Hz.
-            var step = Math.Max(1L, (long)Math.Ceiling((target - shown) * 0.15));
-            DisplayedItemsProcessed = Math.Min(target, shown + step);
-            return;
-        }
-
-        // Trickle: every other frame, so a slow scan reads as individual facts arriving.
-        if (++_odometerTick % 2 == 0)
-            DisplayedItemsProcessed = shown + 1;
+        DisplayedItemsProcessed = _itemsOdometer.Step(ItemsProcessed);
+        DisplayedHits = _hitsOdometer.Step(Hits);
+        foreach (var item in ModuleChecklist)
+            item.DisplayedCount = item.Odometer.Step(item.Count);
+        foreach (var row in Activity)
+            row.DisplayedCount = row.Odometer.Step(row.Count);
     }
 
     /// <summary>Snap to the real count and stop animating. Called when the run ends.</summary>
@@ -650,7 +710,12 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     {
         _odometerTimer?.Stop();
         _odometerTimer = null;
-        DisplayedItemsProcessed = ItemsProcessed;
+        DisplayedItemsProcessed = _itemsOdometer.Snap(ItemsProcessed);
+        DisplayedHits = _hitsOdometer.Snap(Hits);
+        foreach (var item in ModuleChecklist)
+            item.DisplayedCount = item.Odometer.Snap(item.Count);
+        foreach (var row in Activity)
+            row.DisplayedCount = row.Odometer.Snap(row.Count);
     }
 
     private void PumpUi()
@@ -662,7 +727,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             ActivityDetail = snapshot.Activity;
             ItemsProcessed = snapshot.ItemsProcessed;
             Hits = snapshot.Hits;
-            RefreshRunningModules(progress.RunningModules, progress.FinishedModules);
+            var running = progress.RunningModules;
+            RefreshRunningModules(running, progress.FinishedModules);
+            UpdateRamRing(running);
         }
 
         while (_pendingPhases.TryDequeue(out var phase))

@@ -136,7 +136,15 @@ public sealed class FileCategoryModule : ICollectorModule
                 hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, candidates, knownBad.Sizes, context, cancellationToken));
             }
 
-            if (knownBad.HasSizelessSet)
+            // Live Triage: a size-less set opens EVERY category match for a full read and, on a real laptop,
+            // matched nothing. Known-malware matching on scene is the running-process check (Live System).
+            if (knownBad.HasSizelessSet && !context.LabMode)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    "File Categories: size-less known-bad hashset(s) were NOT used to hash category-matched files — " +
+                    "Live Triage. That pass opens every matched file for a full read; it runs in Lab Mode. Running " +
+                    "processes and persistence targets ARE still hashed and matched (Live System). A size-PREFILTERED " +
+                    "set above is unaffected, since it opens only files whose exact size is in the set.");
+            else if (knownBad.HasSizelessSet)
             {
                 // B1 fix: a plain hash-per-line known-bad list (the common abuse.ch/MalwareBazaar MD5
                 // export shape) carries no sizes at all, so it can never drive the MAG24 prefilter —

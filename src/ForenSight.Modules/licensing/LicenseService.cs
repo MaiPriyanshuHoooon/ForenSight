@@ -19,6 +19,9 @@ public static class LicenseService
     private static readonly string[] AcquirerBinaryNames =
         { "avml", "avml-aarch64", "forenram_x64.exe", "forenram_arm64.exe" };
 
+    /// <summary>Start reading the tool medium's serial in the background so a scan's gate does not wait on it.</summary>
+    public static void PrewarmMediumRead() => DeviceFingerprint.Prewarm();
+
     /// <summary>Build the launch-time gate for a licence file (or its absence). The returned
     /// <see cref="ILicenseGate.Decision"/> is Q7-authoritative: if it is not valid, the caller must
     /// refuse to run any module. Pass <paramref name="scanTargetPath"/> when a scan is about to run so

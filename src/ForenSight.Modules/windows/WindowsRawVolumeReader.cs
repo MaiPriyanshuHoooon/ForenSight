@@ -70,6 +70,9 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     private readonly NtfsBootSector _geometry;
     private readonly string _volumePath;
 
+    // Parsed registry hives, scoped to this reader (one module run) so they are freed when the module ends.
+    internal System.Collections.Concurrent.ConcurrentDictionary<string, Registry.RegistryHive> ParsedHives { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     // Parsed ONCE per instance, never per call (the $MFT parse is the expensive part). Null +
     // _indexAttempted == true means the parse was tried and failed — do not retry it per lookup.
     private Dictionary<string, FileRecord>? _pathIndex;
@@ -1091,9 +1094,11 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// validate the "FILE" magic and apply the update-sequence fixup before trusting the bytes.</summary>
     private byte[]? ReadRawFileRecord(uint entryNumber)
     {
-        using var mftStream = OpenMftStream();
-        if (mftStream is null)
+        // Unbuffered: OpenMftStream's 1 MiB read-ahead made every single-record read a 1 MiB device read.
+        var runs = MftDataRuns();
+        if (runs is null)
             return null;
+        using var mftStream = OpenRunStream(runs, length: long.MaxValue, initializedLength: long.MaxValue);
         long offset = (long)entryNumber * _geometry.RecordSize;
         if (offset < 0 || offset + _geometry.RecordSize > mftStream.Length)
             return null;
@@ -1623,12 +1628,36 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     private List<(uint EntryNumber, ushort SequenceNumber)> TryFindChildInDirectory(
         byte[] dirRaw, uint dirEntryNumber, string name, out string? structuralReason)
     {
-        var candidates = new List<(uint EntryNumber, ushort SequenceNumber)>();
+        // Parse each directory's index ONCE per scan; re-scanning \Windows for every Prefetch/LNK read was the cost.
+        var listing = _directoryListings.GetOrAdd((dirEntryNumber, ReadRecordSequence(dirRaw)), _ =>
+        {
+            var map = new Dictionary<string, List<(uint EntryNumber, ushort SequenceNumber)>>(StringComparer.OrdinalIgnoreCase);
+            ScanDirectoryIndex(dirRaw, dirEntryNumber, map, out var reason);
+            return (map, reason);
+        });
+        structuralReason = listing.Reason;
+        if (!listing.Map.TryGetValue(name, out var found))
+            return new();
+        if (structuralReason is null && found.Contains(UnrepresentableReference))
+            structuralReason = "an INDEX_ENTRY's file reference sets bits above the " +
+                "32-bit entry number this reader represents — refusing to truncate it";
+        return new List<(uint, ushort)>(found);
+    }
+
+    private static readonly (uint EntryNumber, ushort SequenceNumber) UnrepresentableReference = (uint.MaxValue, ushort.MaxValue);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Entry, ushort Sequence),
+        (Dictionary<string, List<(uint EntryNumber, ushort SequenceNumber)>> Map, string? Reason)> _directoryListings = new();
+
+    private void ScanDirectoryIndex(
+        byte[] dirRaw, uint dirEntryNumber, Dictionary<string, List<(uint EntryNumber, ushort SequenceNumber)>> candidates,
+        out string? structuralReason)
+    {
         structuralReason = null;
         if (!IsRecordDirectory(dirRaw))
         {
             structuralReason = "expected a directory FILE record but its flags say otherwise";
-            return candidates;
+            return;
         }
 
         var baseAttrs = ScanI30Attributes(dirRaw);
@@ -1646,7 +1675,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             {
                 structuralReason = "directory record carries a NON-RESIDENT $ATTRIBUTE_LIST — its index " +
                     "attributes may be split across extension records via a list this walk does not decode";
-                return candidates;
+                return;
             }
 
             var seenEntries = new HashSet<uint> { dirEntryNumber }; // already scanned, above
@@ -1662,12 +1691,12 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 {
                     structuralReason = $"the directory's $ATTRIBUTE_LIST names FILE record {entry.MftEntryNumber} " +
                         "for $I30 but it could not be read off the volume";
-                    return candidates;
+                    return;
                 }
                 if (!TryFixupRecord(extRaw, out var extFixupReason))
                 {
                     structuralReason = extFixupReason;
-                    return candidates;
+                    return;
                 }
                 // The list's own version of the $I30 stale-entry check: a slot the list still points at
                 // may since have been reused for something unrelated.
@@ -1675,7 +1704,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 {
                     structuralReason = $"the directory's $ATTRIBUTE_LIST references FILE record " +
                         $"{entry.MftEntryNumber} for $I30, but that record's sequence has since changed — the slot was reused";
-                    return candidates;
+                    return;
                 }
 
                 var extAttrs = ScanI30Attributes(extRaw);
@@ -1683,7 +1712,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 {
                     structuralReason = $"extension FILE record {entry.MftEntryNumber} itself carries a nested " +
                         "$ATTRIBUTE_LIST — not followed";
-                    return candidates;
+                    return;
                 }
                 indexRootContent ??= extAttrs.IndexRootContent;
                 if (extAttrs.IndexAllocationAttribute is not null)
@@ -1696,12 +1725,12 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         if (indexRootContent is null)
         {
             structuralReason = "directory record has no $INDEX_ROOT:$I30 attribute (including via its $ATTRIBUTE_LIST)";
-            return candidates;
+            return;
         }
         if (indexRootContent.Length < 32)
         {
             structuralReason = "$INDEX_ROOT content is too short to hold its own header";
-            return candidates;
+            return;
         }
 
         // $INDEX_ROOT content layout: IndexedAttributeType(4) CollationType(4) IndexBlockSize(4)
@@ -1717,19 +1746,19 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         if (entriesStart < 0 || entriesEnd > indexRootContent.Length || entriesStart > entriesEnd)
         {
             structuralReason = "$INDEX_ROOT header declares an out-of-bounds index-entry range";
-            return candidates;
+            return;
         }
 
-        if (!CollectIndexEntries(indexRootContent, entriesStart, entriesEnd, name, candidates, out structuralReason))
-            return candidates;
+        if (!CollectIndexEntries(indexRootContent, entriesStart, entriesEnd, candidates, out structuralReason))
+            return;
 
         if (indexAllocationInstances.Count == 0)
-            return candidates; // complete: everything this directory has fit inside $INDEX_ROOT alone
+            return; // complete: everything this directory has fit inside $INDEX_ROOT alone
 
         if (indexBlockSize <= 0 || indexBlockSize > 1024 * 1024)
         {
             structuralReason = $"$INDEX_ROOT declares an implausible index-record size ({indexBlockSize:N0} bytes)";
-            return candidates;
+            return;
         }
 
         // Usually exactly one $INDEX_ALLOCATION instance. On a directory large/fragmented enough that
@@ -1743,18 +1772,18 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             IndexAllocation instance;
             try { instance = new IndexAllocation(attrBytes); }
             catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { structuralReason = $"$INDEX_ALLOCATION would not parse ({ex.GetType().Name})"; return candidates; }
+            catch (Exception ex) { structuralReason = $"$INDEX_ALLOCATION would not parse ({ex.GetType().Name})"; return; }
 
             if ((instance.AttributeDataFlag & (AttributeDataFlag.Compressed | AttributeDataFlag.Encrypted)) != 0)
             {
                 structuralReason = $"$INDEX_ALLOCATION is {instance.AttributeDataFlag} — this walk does not decode that";
-                return candidates;
+                return;
             }
             var nonResidentInstance = instance.NonResidentData;
             if (nonResidentInstance is null)
             {
                 structuralReason = "$INDEX_ALLOCATION has no non-resident data (unexpected NTFS shape)";
-                return candidates;
+                return;
             }
             fragments.Add((nonResidentInstance.StartingVirtualClusterNumber, nonResidentInstance.EndingVirtualClusterNumber, nonResidentInstance.DataRuns));
             declaredActualSize = Math.Max(declaredActualSize, (long)nonResidentInstance.ActualSize); // every fragment repeats the whole stream's own size
@@ -1765,12 +1794,12 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         if (runs is null)
         {
             structuralReason = $"$INDEX_ALLOCATION's fragments do not cover a contiguous VCN range (gap at VCN {gapAtVcn})";
-            return candidates;
+            return;
         }
         if (runs.Count == 0)
         {
             structuralReason = "$INDEX_ALLOCATION's cluster-run list is empty or corrupt";
-            return candidates;
+            return;
         }
 
         // B1/B2: NTFS reuses a freed INDX block lazily, and the freed block keeps both its "INDX"
@@ -1786,27 +1815,27 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             if (bitmapContent is null)
             {
                 structuralReason = bitmapReadReason;
-                return candidates;
+                return;
             }
         }
         if (bitmapContent is null)
         {
             structuralReason = "$INDEX_ALLOCATION is present but $BITMAP:$I30 is missing — cannot tell a live INDX block from a freed one";
-            return candidates;
+            return;
         }
 
         var actualSize = declaredActualSize;
         if (actualSize <= 0 || actualSize > MaxFileBytes)
         {
             structuralReason = $"$INDEX_ALLOCATION declares an implausible size ({actualSize:N0} bytes)";
-            return candidates;
+            return;
         }
 
         using var stream = OpenRunStream(runs, actualSize, long.MaxValue);
         if (stream.Length < actualSize)
         {
             structuralReason = "$INDEX_ALLOCATION's cluster runs do not cover its declared size";
-            return candidates;
+            return;
         }
 
         var block = new byte[indexBlockSize];
@@ -1830,7 +1859,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             if (read != indexBlockSize)
             {
                 structuralReason = $"a short read at INDX block offset {offset:N0} in $INDEX_ALLOCATION";
-                return candidates;
+                return;
             }
 
             // $BITMAP already excluded every freed block above; a LIVE block missing the "INDX"
@@ -1844,7 +1873,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             {
                 structuralReason = $"INDX block at offset {offset:N0} has a valid signature but a failed " +
                     "update-sequence fixup — the volume's copy is torn or corrupt";
-                return candidates;
+                return;
             }
 
             // Block header: "INDX"(4) UsaOffset/Count(4) LogFileSequenceNumber(8) ThisBlockVcn(8) = 0x18,
@@ -1857,14 +1886,14 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             if (blockEntriesStart < 0 || blockEntriesEnd > block.Length || blockEntriesStart > blockEntriesEnd)
             {
                 structuralReason = $"INDX block at offset {offset:N0} declares an out-of-bounds index-entry range";
-                return candidates;
+                return;
             }
 
-            if (!CollectIndexEntries(block, blockEntriesStart, blockEntriesEnd, name, candidates, out structuralReason))
-                return candidates;
+            if (!CollectIndexEntries(block, blockEntriesStart, blockEntriesEnd, candidates, out structuralReason))
+                return;
         }
 
-        return candidates; // scanned every live block; `candidates` holds every match found (maybe none)
+        return; // scanned every live block
     }
 
     /// <summary>Walk one node's (either $INDEX_ROOT's or one INDX block's) INDEX_ENTRY list, appending
@@ -1876,8 +1905,8 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// never sets bits 32-47, so a set bit there means a full 48-bit reference this reader would
     /// otherwise silently truncate into the wrong 32-bit entry number.</summary>
     private static bool CollectIndexEntries(
-        ReadOnlySpan<byte> buf, int start, int end, string wantedName,
-        List<(uint EntryNumber, ushort SequenceNumber)> candidates, out string? structuralReason)
+        ReadOnlySpan<byte> buf, int start, int end,
+        Dictionary<string, List<(uint EntryNumber, ushort SequenceNumber)>> candidates, out string? structuralReason)
     {
         structuralReason = null;
         var pos = start;
@@ -1901,16 +1930,12 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                     if (nameLenChars > 0 && 66 + nameBytes <= keyLength && keyStart + 66 + nameBytes <= buf.Length)
                     {
                         var candidateName = Encoding.Unicode.GetString(buf.Slice(keyStart + 66, nameBytes));
-                        if (string.Equals(candidateName, wantedName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            if ((fileRef & 0xFFFF_0000_0000UL) != 0)
-                            {
-                                structuralReason = "an INDEX_ENTRY's file reference sets bits above the " +
-                                    "32-bit entry number this reader represents — refusing to truncate it";
-                                return false;
-                            }
-                            candidates.Add(((uint)(fileRef & 0x0000_FFFF_FFFF_FFFFUL), (ushort)(fileRef >> 48)));
-                        }
+                        if (!candidates.TryGetValue(candidateName, out var list))
+                            candidates[candidateName] = list = new();
+                        // A reference this reader cannot represent poisons only THAT name, as before the listing cache.
+                        list.Add((fileRef & 0xFFFF_0000_0000UL) != 0
+                            ? UnrepresentableReference
+                            : ((uint)(fileRef & 0x0000_FFFF_FFFF_FFFFUL), (ushort)(fileRef >> 48)));
                     }
                 }
             }
@@ -2890,5 +2915,9 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    public void Dispose() => _volume.Dispose();
+    public void Dispose()
+    {
+        ParsedHives.Clear();
+        _volume.Dispose();
+    }
 }

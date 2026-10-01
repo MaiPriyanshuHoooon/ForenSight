@@ -66,6 +66,41 @@ internal static class DeviceFingerprint
     /// </summary>
     public static async Task<SerialReadResult> ReadToolMediaSerialAsync(FootprintLog footprint, CancellationToken ct)
     {
+        // The binary is running FROM this medium, so its serial cannot change for the life of the process:
+        // read it once (the Windows read spawns PowerShell, ~5 s) and replay its footprint into every later caller.
+        Task<(SerialReadResult Result, IReadOnlyList<FootprintEntry> Footprint)> read;
+        lock (MemoGate)
+            read = _memo ??= ReadOnceAsync();
+        var (result, entries) = await read.WaitAsync(ct);
+        if (!result.Readable)
+        {
+            // Never memoise a failure: the next gate retries the live read, so it still fails closed on its own evidence.
+            lock (MemoGate)
+                if (ReferenceEquals(_memo, read))
+                    _memo = null;
+        }
+        foreach (var e in entries)
+            footprint.Record(e.Kind, e.ModuleId,
+                $"[performed once for this process at {e.TimestampUtc:HH:mm:ss.fff}Z and reused] {e.Detail}");
+        return result;
+    }
+
+    private static readonly object MemoGate = new();
+    private static Task<(SerialReadResult, IReadOnlyList<FootprintEntry>)>? _memo;
+
+    /// <summary>Start the serial read in the background (the GUI calls this at launch) so the scan's
+    /// licence gate finds it already done instead of waiting on it.</summary>
+    public static void Prewarm() => _ = ReadToolMediaSerialAsync(new FootprintLog(), CancellationToken.None);
+
+    private static async Task<(SerialReadResult, IReadOnlyList<FootprintEntry>)> ReadOnceAsync()
+    {
+        var own = new FootprintLog();
+        var result = await ReadLiveAsync(own, CancellationToken.None);
+        return (result, own.Snapshot());
+    }
+
+    private static async Task<SerialReadResult> ReadLiveAsync(FootprintLog footprint, CancellationToken ct)
+    {
         // The "USB" the licence binds to is the volume the running binary lives on (OUTRIDER BYOD model):
         // resolve it from the binary's own path, never a hardcoded absolute path (§3).
         var toolDir = AppContext.BaseDirectory;

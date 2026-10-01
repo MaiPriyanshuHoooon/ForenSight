@@ -290,7 +290,7 @@ public static class ScanRunner
         // could gate hashing in one place and be invisible in the other.
         var sidecar = SidecarBase.Resolve(sidecarBaseDirectory);
         // Hash the sidecar's reference sets now, on the tool drive, while collection reads the target.
-        var sidecarDigests = SidecarDigests.StartFor(sidecar);
+        var sidecarDigests = SidecarDigests.StartFor(sidecar, includeKnownGood: labMode); // Live never loads known-good
         if (sidecarBaseDirectory is null && !string.Equals(sidecar, AppContext.BaseDirectory, StringComparison.Ordinal))
             footprint.Record(FootprintKind.Other, "scan",
                 $"Sidecar base directory = '{sidecar}'. No reference-data folders sat beside the program " +
@@ -416,8 +416,10 @@ public static class ScanRunner
                     $"Analysis phase: sidecar base directory = '{sidecar}' (keywords/, keywords-regex/, " +
                     "hashsets/, yara/, yara-rules/ resolve relative to this — never the target, never the network).");
 
+                var analysisMemo = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>>(StringComparer.Ordinal);
                 AnalysisContext? analysisContext = new()
                 {
+                    ScanMemo = analysisMemo,
                     // All() already returns a freshly built List; .ToList() only bought a second one.
                     Facts = OrderByModule(factStore.All(), moduleOrder),
                     LabMode = labMode,
@@ -435,8 +437,11 @@ public static class ScanRunner
                     // a genuine cancellation still propagates (never swallowed).
                     try
                     {
+                        var analyzerClock = System.Diagnostics.Stopwatch.StartNew();
                         IReadOnlyList<Fact>? findings = await analyzer.AnalyzeAsync(analysisContext!, cancellationToken);
                         factStore.AddRange(findings);
+                        footprint.Record(FootprintKind.Other, analyzer.Id,
+                            $"Analyzer '{analyzer.DisplayName}' finished in {analyzerClock.Elapsed.TotalSeconds:F1} s ({findings.Count:N0} finding(s)).");
                         findings = null; // hoisted across the await, same as the collector list above
                         modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName));
                     }
@@ -460,6 +465,9 @@ public static class ScanRunner
                 // not do it: this local lives across an await, so it is a state-machine field that
                 // stays rooted until RunAsync itself completes.
                 analysisContext = null;
+                foreach (var shared in analysisMemo.Values)
+                    if (shared.IsValueCreated && shared.Value is IDisposable disposable)
+                        disposable.Dispose();
             }
             // The scan ENGINE's end: the instant the last analyzer finished, taken before facts.json
             // is written, before it is hashed, and before the exhibit budget runs. Those are

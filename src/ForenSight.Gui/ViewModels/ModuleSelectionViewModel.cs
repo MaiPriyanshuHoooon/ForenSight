@@ -217,7 +217,18 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public FolderScope DeletedScope { get; } = new("Show deleted files that were in", "The deleted-files report",
         "will NOT be reported — recovery still reads the whole volume, and deleted files from there remain in the evidence");
 
-    public IReadOnlyList<string> SelectedHashRoots => IsLabMode && MalwareDetection ? MalwareScope.Selected : Array.Empty<string>();
+    // Nothing ticked means the drives chosen on the Scope step — never "every fixed drive on the host",
+    // which on Windows includes a USB SSD such as the ForenSight drive itself.
+    public IReadOnlyList<string> SelectedHashRoots =>
+        !IsLabMode || !MalwareDetection ? Array.Empty<string>()
+        : MalwareScope.Selected is { Count: > 0 } chosen ? chosen : _scanRoots;
+
+    private IReadOnlyList<string> _scanRoots = Array.Empty<string>();
+
+    // Pre-ticked: where each module's evidence most often lives. Pictures is left for the operator to
+    // add — OCR of a photo library was 17 of 37 minutes on a real Lab sweep.
+    private static readonly HashSet<string> DocumentDefaults = new(StringComparer.OrdinalIgnoreCase) { "Desktop", "Documents", "Downloads" };
+    private static readonly HashSet<string> MalwareDefaults = new(StringComparer.OrdinalIgnoreCase) { "Users", "ProgramData", "home", "Applications", "Library", "opt", "tmp" };
 
     public IReadOnlyList<string> SelectedContentRoots => IsLabMode ? DocumentScope.Selected : Array.Empty<string>();
 
@@ -228,12 +239,17 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// because that is where a planted binary blends in best.</summary>
     public void SetScanRoots(IReadOnlyList<string> roots)
     {
-        var top = roots.SelectMany(FolderScope.TopLevelFolders).ToList();
-        var user = roots.SelectMany(FolderScope.UserFolders).ToList();
-        var userFirst = user.Concat(top.Select(d => (d, Path.GetFileName(d.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : d))).ToList();
-        MalwareScope.Rebuild(top);
-        DocumentScope.Rebuild(userFirst);
-        DeletedScope.Rebuild(userFirst);
+        _scanRoots = roots;
+        static string Leaf(string d) => Path.GetFileName(d.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : d;
+        var top = roots.SelectMany(r => FolderScope.TopLevelFolders(r).Select(d => (Path: d, Name: Leaf(d), Volume: r))).ToList();
+        var user = roots.SelectMany(r => FolderScope.UserFolders(r).Select(u => (u.Path, u.Name, Volume: r))).ToList();
+        MalwareScope.Rebuild(top.Select(t => (t.Path, t.Name, t.Volume, MalwareDefaults.Contains(t.Name))));
+        DocumentScope.Rebuild(user.Select(u => (u.Path, u.Name, u.Volume, DocumentDefaults.Contains(Leaf(u.Path))))
+            .Concat(top.Select(t => (t.Path, t.Name, t.Volume, false))));
+        // Deleted files: a REPORT filter that saves no time (recovery reads the whole volume either way),
+        // so nothing is pre-ticked — narrowing it by default would only hide deleted files.
+        DeletedScope.Rebuild(user.Select(u => (u.Path, u.Name, u.Volume, false))
+            .Concat(top.Select(t => (t.Path, t.Name, t.Volume, false))));
     }
 
     partial void OnMalwareDetectionChanged(bool value)

@@ -17,17 +17,31 @@
         </Expander.Header>
         <StackPanel Spacing="10">
           <Button Classes="ghost" Content="{Binding SelectAllLabel}" Command="{Binding ToggleAllCommand}" HorizontalAlignment="Left" />
-          <ItemsControl ItemsSource="{Binding Roots}">
+          <!-- One block per drive, headed by the drive it is on; each row names the folder and shows its
+               full path, so it is never a guess which volume or user a box belongs to. -->
+          <ItemsControl ItemsSource="{Binding Groups}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <WrapPanel Orientation="Horizontal" />
+                <StackPanel Spacing="12" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:HashRootItem">
-                <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,18,4">
-                  <TextBlock Text="{Binding Name}" Classes="mono" VerticalAlignment="Center" />
-                </CheckBox>
+              <DataTemplate x:DataType="vm:FolderGroup">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding Heading}" Classes="microLabel" />
+                  <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:HashRootItem">
+                        <CheckBox IsChecked="{Binding IsSelected}" Margin="0,2">
+                          <StackPanel Spacing="0">
+                            <TextBlock Text="{Binding Name}" Classes="body" />
+                            <TextBlock Text="{Binding Path}" Classes="mono caption" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                        </CheckBox>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>

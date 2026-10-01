@@ -83,8 +83,6 @@ public sealed class MacArtifactsLabModule : ICollectorModule
 
         await RunTier("FSEvents", () => FsEventsCollector.Collect(Id, context));
         await RunTier("Spotlight", () => MacSpotlightCollector.Collect(Id, context));
-
-        context.Progress.ReportItems(facts.Count);
         return facts;
     }
 }

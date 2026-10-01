@@ -97,8 +97,6 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
         RunTier("$UsnJrnl", () => UsnJrnlCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("Page & Hibernation Files — Export", () => PageHibernationExportCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("Volume Shadow Copies", () => VssEnumerationCollector.Collect(Id, context, raw, cancellationToken));
-
-        context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
     }
 }

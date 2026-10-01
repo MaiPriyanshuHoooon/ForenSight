@@ -59,11 +59,11 @@ public sealed class LinuxContainersModule : ICollectorModule
         foreach (var home in homes)
         {
             var cred = LinuxDockerCollector.CollectRegistryCreds(Id, home, context);
-            if (cred is not null)
-                facts.Add(cred);
+            if (cred is null)
+                continue;
+            facts.Add(cred);
+            context.Progress.ReportItems(1);
         }
-
-        context.Progress.ReportItems(facts.Count);
         return facts;
     }
 }

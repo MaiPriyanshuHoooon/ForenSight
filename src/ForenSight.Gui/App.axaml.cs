@@ -19,6 +19,8 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // The licence's medium serial takes ~5 s on Windows; read it while the operator fills in the wizard.
+        ForenSight.Modules.Licensing.LicenseService.PrewarmMediumRead();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // macOS reads the Dock icon only from an .app bundle, so a raw `dotnet run` or a direct

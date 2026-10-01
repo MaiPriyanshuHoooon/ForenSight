@@ -125,7 +125,7 @@ public sealed class ProcessRunnerArgvTests
 
         dynamic task = method.Invoke(null, new object?[]
         {
-            fileName, args, moduleId, subArtifact, footprint, ct, timeout, null,
+            fileName, args, moduleId, subArtifact, footprint, ct, timeout, null, null,
         })!;
         return await task;
     }
@@ -144,7 +144,7 @@ public sealed class ProcessRunnerArgvTests
 
         dynamic task = method.Invoke(null, new object?[]
         {
-            fileName, args, moduleId, subArtifact, footprint, ct, null, null, // timeout, workingDirectory
+            fileName, args, moduleId, subArtifact, footprint, ct, null, null, null, // timeout, workingDirectory, environment
         })!;
         return await task;
     }

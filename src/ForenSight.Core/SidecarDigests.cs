@@ -15,7 +15,7 @@ public sealed class SidecarDigests
     private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _byPath = new(StringComparer.Ordinal);
 
     /// <summary>Begin hashing every file under the sidecar's hashsets/ folder — the only large inputs.</summary>
-    public static SidecarDigests StartFor(string sidecarBaseDirectory)
+    public static SidecarDigests StartFor(string sidecarBaseDirectory, bool includeKnownGood = true)
     {
         var digests = new SidecarDigests();
         var hashsets = Path.Combine(sidecarBaseDirectory, "hashsets");
@@ -23,7 +23,8 @@ public sealed class SidecarDigests
         {
             if (Directory.Exists(hashsets))
                 foreach (var file in Directory.EnumerateFiles(hashsets, "*", SearchOption.AllDirectories))
-                    if (!Path.GetFileName(file).StartsWith("._", StringComparison.Ordinal))
+                    if (!Path.GetFileName(file).StartsWith("._", StringComparison.Ordinal)
+                        && (includeKnownGood || !file.Contains(Path.DirectorySeparatorChar + "known-good" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
                         _ = digests.Get(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

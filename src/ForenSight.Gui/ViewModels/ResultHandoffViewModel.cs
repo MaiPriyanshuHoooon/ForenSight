@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ForenSight.Gui.Models;
@@ -24,6 +25,17 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
 
     [ObservableProperty]
     private long _hitCount;
+
+    /// <summary>What the screen shows: the totals roll up to their real values with the live scan's odometer.</summary>
+    [ObservableProperty]
+    private long _displayedFactCount;
+
+    [ObservableProperty]
+    private long _displayedHitCount;
+
+    private readonly Odometer _factOdometer = new();
+    private readonly Odometer _hitOdometer = new();
+    private DispatcherTimer? _odometerTimer;
 
     /// <summary>The scan ENGINE's duration — collection plus analysis, ending the millisecond the
     /// last analyzer finished. Read straight off the metadata the report also states, never measured
@@ -58,6 +70,18 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         OutputDirectory = Path.GetDirectoryName(result.ReportPath) ?? _session.OutputDirectory;
         FactCount = result.Facts.Count;
         HitCount = _session.FinalHits;
+        DisplayedFactCount = _factOdometer.Snap(0);
+        DisplayedHitCount = _hitOdometer.Snap(0);
+        _odometerTimer?.Stop();
+        _odometerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _odometerTimer.Tick += (_, _) =>
+        {
+            DisplayedFactCount = _factOdometer.Step(FactCount);
+            DisplayedHitCount = _hitOdometer.Step(HitCount);
+            if (DisplayedFactCount == FactCount && DisplayedHitCount == HitCount)
+                _odometerTimer?.Stop();
+        };
+        _odometerTimer.Start();
         ElapsedText = FormatElapsed(result.Metadata.ScanEndUtc - result.Metadata.ScanStartUtc);
         StatusMessage = null;
     }

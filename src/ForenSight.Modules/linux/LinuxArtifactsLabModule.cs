@@ -71,8 +71,6 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
         await RunTier("journald", () => JournaldCollector.Collect(Id, context));
         await RunTier("syslog/messages", () => Task.FromResult(LinuxSyslogCollector.Collect(Id, context)));
         await RunTier("audit.log", () => Task.FromResult(LinuxAuditCollector.Collect(Id, context)));
-
-        context.Progress.ReportItems(facts.Count);
         return facts;
     }
 }

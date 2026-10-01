@@ -38,15 +38,38 @@ internal sealed class HashMatcher : IDisposable
 
     public bool HasAnySets => _knownGood.Count > 0 || _knownBad.Count > 0;
 
-    public static HashMatcher Load(AnalysisContext context, string moduleId)
-        => Load(context.SidecarBaseDirectory, context.Footprint, context.SidecarDigests, moduleId);
+    // Known-good (NSRL) only earns its cost in Lab Mode, where it decides YARA candidacy. In Live it only
+    // silenced a handful of heuristic rows, for ~4 s of USB lookups plus a 2.3 GB re-hash per scan.
+    // Shared through the scan memo when there is one (the 72 MB MalwareBazaar list was parsed once per
+    // analyzer); `owned` tells the caller whether disposing it is its job.
+    public static HashMatcher Load(AnalysisContext context, string moduleId, out bool owned)
+    {
+        HashMatcher Fresh() => Load(context.SidecarBaseDirectory, context.Footprint, context.SidecarDigests, moduleId, includeKnownGood: context.LabMode);
+        owned = context.ScanMemo is null;
+        if (owned)
+            return Fresh();
+        var shared = context.ScanMemo!.GetOrAdd(nameof(HashMatcher), _ => new Lazy<object>(Fresh));
+        if (shared.IsValueCreated)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Keyword/Hash: reused the hashsets already loaded (and disclosed above) for this scan — not re-read.");
+        return (HashMatcher)shared.Value;
+    }
 
     /// <summary>Collector-side entry (the carving module hashes bodies itself): same sets, no AnalysisContext.</summary>
-    public static HashMatcher Load(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId)
+    public static HashMatcher Load(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId,
+        bool includeKnownGood = true)
     {
         var matcher = new HashMatcher();
+        if (!includeKnownGood)
+            footprint.Record(FootprintKind.Other, moduleId,
+                "Keyword/Hash: known-good sets (hashsets/known-good, e.g. NSRL) were NOT consulted — Live Triage. " +
+                "Known-bad matching is unaffected. Consequence: no file is suppressed as known-good, so a stock " +
+                "binary showing a heuristic signal (e.g. running from Temp) is reported rather than silenced. " +
+                "Lab Mode consults them.");
         foreach (var set in HashsetLoader.LoadAll(sidecarBaseDirectory, footprint, digests, moduleId))
         {
+            if (set.KnownGood && !includeKnownGood)
+                continue;
             var store = HashSetStoreFactory.Build(set);
             (set.KnownGood ? matcher._knownGood : matcher._knownBad).Add((set, store));
         }
@@ -60,6 +83,8 @@ internal sealed class HashMatcher : IDisposable
                      (false, Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-bad")),
                  })
         {
+            if (knownGood && !includeKnownGood)
+                continue;
             foreach (var file in SidecarPaths.ListFiles(dir))
             {
                 if (!file.EndsWith(".hashidx", StringComparison.OrdinalIgnoreCase))

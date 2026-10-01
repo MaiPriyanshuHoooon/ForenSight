@@ -352,6 +352,7 @@ public sealed class KeywordHashAnalyzerTests
             Progress = progress,
             Footprint = footprint,
             SidecarBaseDirectory = sidecar.Path,
+            LabMode = true, // known-good sets are consulted in Lab Mode only
         };
 
         var analyzer = new KeywordHashAnalyzerModule();

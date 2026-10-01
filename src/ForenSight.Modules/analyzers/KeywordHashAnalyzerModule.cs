@@ -195,7 +195,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
         var keywordLists = KeywordListLoader.LoadKeywordLists(context, Id);
         var regexLists = KeywordListLoader.LoadRegexLists(context, Id);
-        using var hashMatcher = HashMatcher.Load(context, Id);
+        var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
+        using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
         var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
         hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
 
@@ -218,37 +219,66 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var piiFirstIndex = new Dictionary<PiiOccurrence, int>();
         var piiOccurrences = new Dictionary<PiiOccurrence, int>();
 
-        foreach (var fact in context.Facts)
+        // The matching itself is pure and was most of the analysis phase run serially, so it runs in
+        // parallel first; everything order-dependent (dedupe, counters, findings) stays in the serial
+        // loop below, in fact order, so the output is identical to a serial run. Identical inputs
+        // (two-thirds of all field values repeat) are matched once and the result reused.
+        var facts = context.Facts;
+        var fieldMatches = new FieldMatch[facts.Count][];
+        var matchMemo = new System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), FieldMatch>();
+        Parallel.For(0, facts.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var findingsBefore = findings.Count;
-
-            // ---- keyword/regex/PII text matching over every string field this fact carries ----
+            var fact = facts[i];
+            var row = new List<FieldMatch>(fact.Fields.Count);
             foreach (var (fieldName, value) in fact.Fields)
             {
                 if (string.IsNullOrEmpty(value))
                     continue;
-
-                foreach (var list in keywordLists)
+                row.Add(matchMemo.GetOrAdd((fieldName, fact.SubArtifact, value), key =>
                 {
-                    foreach (var hit in list.FindMatches(value))
+                    var (name, sub, text) = key;
+                    var keywordHits = keywordLists.Select(list => list.FindMatches(text)).ToArray();
+                    var regexHits = regexLists.Select(list => list.FindMatches(text)).ToArray();
+                    IReadOnlyList<PiiHit>? piiHits = null;
+                    int skipped = 0, vendorSkipped = 0;
+                    if (!PiiExemptFields.Contains(name))
+                        piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped);
+                    return new FieldMatch(name, text, keywordHits, regexHits, piiHits, skipped, vendorSkipped);
+                }));
+            }
+            fieldMatches[i] = row.ToArray();
+        });
+
+        for (var factIndex = 0; factIndex < facts.Count; factIndex++)
+        {
+            var fact = facts[factIndex];
+            cancellationToken.ThrowIfCancellationRequested();
+            var findingsBefore = findings.Count;
+
+            // ---- keyword/regex/PII text matching over every string field this fact carries ----
+            foreach (var (fieldName, value, keywordHits, regexHits, piiMatches, skippedHere, vendorSkippedHere) in fieldMatches[factIndex])
+            {
+                for (var l = 0; l < keywordLists.Count; l++)
+                {
+                    var list = keywordLists[l];
+                    foreach (var hit in keywordHits[l])
                         findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
                 }
 
-                foreach (var list in regexLists)
+                for (var l = 0; l < regexLists.Count; l++)
                 {
-                    foreach (var hit in list.FindMatches(value))
+                    var list = regexLists[l];
+                    foreach (var hit in regexHits[l])
                         findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
                 }
 
-                if (PiiExemptFields.Contains(fieldName))
+                if (piiMatches is null)
                 {
                     piiExemptFieldsSkipped++; // counted and disclosed below, never silent
                 }
                 else
                 {
-                    var piiHits = PiiEngine.FindMatches(fieldName, value, fact.SubArtifact,
-                        out var skippedHere, out var vendorSkippedHere);
+                    var piiHits = piiMatches;
                     guidFragmentsSkipped += skippedHere;
                     vendorAddressesSkipped += vendorSkippedHere;
                     foreach (var hit in piiHits)
@@ -968,4 +998,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     private static readonly Regex WhitespaceRun = new(@"\s+", RegexOptions.Compiled);
 
     private static string Truncate(string value) => value.Length <= MaxExcerptLength ? value : value[..MaxExcerptLength] + "…";
+
+    private readonly record struct FieldMatch(
+        string FieldName, string Value, IReadOnlyList<KeywordHit>[] KeywordHits, IReadOnlyList<KeywordHit>[] RegexHits,
+        IReadOnlyList<PiiHit>? PiiHits, int GuidFragmentsSkipped, int VendorAddressesSkipped);
 }

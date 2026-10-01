@@ -91,8 +91,6 @@ public sealed class LinuxArtifactsModule : ICollectorModule
             await RunTier("Package History", () => LinuxPackageHistoryCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
             await RunTier("Recent/Mount", () => Task.FromResult(LinuxRecentMountCollector.Collect(Id, context)));
         });
-
-        context.Progress.ReportItems(facts.Count);
         return facts;
     }
 }

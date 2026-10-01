@@ -56,12 +56,37 @@ public sealed class LiveIocAnalyzerTests
 
         var fact = BinaryIntegrityFact("/usr/bin/known-good-tool", sha256: goodHash);
         var footprint = new FootprintLog();
-        var ctx = Analysis(new List<Fact> { fact }, sidecar.Path, footprint);
+        var ctx = new AnalysisContext
+        {
+            Facts = new List<Fact> { fact },
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path,
+            LabMode = true, // known-good sets are consulted in Lab Mode only
+        };
 
         var findings = await new LiveIocAnalyzer().AnalyzeAsync(ctx, CancellationToken.None);
 
         Assert.Empty(findings);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("known-good hash suppression matched 1"));
+    }
+
+    [Fact]
+    public async Task Live_triage_does_not_consult_known_good_sets_and_says_so()
+    {
+        using var sidecar = new TempDirectory();
+        var goodHash = "bb".PadRight(64, 'b');
+        var dir = Path.Combine(sidecar.Path, "hashsets", "known-good");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "nsrl.txt"), goodHash + "\n");
+
+        var footprint = new FootprintLog();
+        var ctx = Analysis(new List<Fact> { BinaryIntegrityFact("/usr/bin/known-good-tool", sha256: goodHash) }, sidecar.Path, footprint);
+
+        await new LiveIocAnalyzer().AnalyzeAsync(ctx, CancellationToken.None);
+
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("known-good hash suppression matched 1"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("known-good sets") && e.Detail.Contains("NOT consulted"));
     }
 
     // ---- C2 endpoint: dormant -> High, ESTABLISHED -> CriticalIoc, CIDR support -------------

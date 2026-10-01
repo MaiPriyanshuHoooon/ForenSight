@@ -35,7 +35,8 @@ internal static class ProcessRunner
         FootprintLog footprint,
         CancellationToken ct,
         TimeSpan? timeout = null,
-        string? workingDirectory = null)
+        string? workingDirectory = null,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -59,6 +60,8 @@ internal static class ProcessRunner
         };
         foreach (var a in args)
             psi.ArgumentList.Add(a);
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>())
+            psi.Environment[name] = value;
 
         using var proc = new Process { StartInfo = psi };
         proc.Start();

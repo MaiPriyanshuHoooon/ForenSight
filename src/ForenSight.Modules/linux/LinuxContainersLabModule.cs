@@ -48,8 +48,6 @@ public sealed class LinuxContainersLabModule : ICollectorModule
             await RunTier($"Podman (rootless, {Path.GetFileName(home)}, full layers)",
                 () => LinuxPodmanLabCollector.CollectAsync(Id, root, context, cancellationToken));
         }
-
-        context.Progress.ReportItems(facts.Count);
         return facts;
     }
 }

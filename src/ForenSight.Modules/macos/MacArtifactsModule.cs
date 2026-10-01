@@ -94,8 +94,6 @@ public sealed class MacArtifactsModule : ICollectorModule
             await RunTier("Shell History", () => Task.FromResult(MacShellHistoryCollector.Collect(Id, context)));
             await RunTier("Install/Gatekeeper", () => MacInstallLogCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
         });
-
-        context.Progress.ReportItems(facts.Count);
         return facts;
     }
 }
