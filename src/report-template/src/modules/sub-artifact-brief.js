@@ -19,7 +19,7 @@ export function subArtifactBrief(subArtifact) {
             "ul",
             { class: "space-y-1" },
             (b.shows ?? []).map((s) =>
-              el("li", { class: "flex gap-2 text-[13px] text-text-secondary leading-relaxed" }, [el("span", { class: "text-accent-cyan" }, "•"), s])
+              el("li", { class: "flex gap-2 text-[13px] text-text-secondary leading-relaxed" }, [el("span", { class: "mt-2 h-1 w-1 shrink-0 rounded-full bg-accent-cyan", "aria-hidden": "true" }), s])
             )
           ),
         ]),
