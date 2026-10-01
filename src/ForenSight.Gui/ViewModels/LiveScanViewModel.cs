@@ -241,31 +241,49 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// <summary>The ring's centre. A RAM capture runs first and alone and produces no facts for its whole
     /// run, so while it is the only module the ring shows the gigabytes it has written or hashed instead
     /// of a frozen "0 artifacts".</summary>
-    public string RingValue => _ramRing?.Value ?? DisplayedItemsProcessed.ToString("N0");
+    public string RingValue => _ramRing switch
+    {
+        null => DisplayedItemsProcessed.ToString("N0"),
+        { Label: "CAPTURING MEMORY" } => "RAM",
+        _ => $"{_ramShown / 100.0:0.00} GiB",
+    };
 
     public string RingLabel => _ramRing?.Label ?? "ARTIFACTS";
 
-    private (string Value, string Label)? _ramRing;
+    // GiB in hundredths so the same odometer that rolls the artifact count rolls the RAM figure.
+    private (long Hundredths, string Label)? _ramRing;
+    private readonly Odometer _ramOdometer = new();
+    private long _ramShown;
 
     partial void OnDisplayedItemsProcessedChanged(long value) => OnPropertyChanged(nameof(RingValue));
 
     private static readonly System.Text.RegularExpressions.Regex RamActivity =
-        new(@"^(?<gib>[\d.]+ GiB) (?<verb>written|hashed)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        new(@"^(?<gib>[\d.,]+) GiB (?<verb>written|hashed)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    private void UpdateRamRing(IReadOnlyDictionary<string, string> running)
+    internal void UpdateRamRing(IReadOnlyDictionary<string, string> running)
     {
-        (string, string)? ring = null;
+        (long, string)? ring = null;
         if (running.Count == 1 && running.TryGetValue("crossplatform.ramacquisition", out var activity))
         {
             var m = RamActivity.Match(activity);
-            ring = m.Success ? (m.Groups["gib"].Value, "MEMORY " + m.Groups["verb"].Value.ToUpperInvariant())
-                : ("RAM", "CAPTURING MEMORY");
+            ring = m.Success && double.TryParse(m.Groups["gib"].Value.Replace(',', '.'),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gib)
+                ? ((long)Math.Round(gib * 100), "MEMORY " + m.Groups["verb"].Value.ToUpperInvariant())
+                : (0, "CAPTURING MEMORY");
         }
         if (ring == _ramRing)
             return;
         _ramRing = ring;
         OnPropertyChanged(nameof(RingValue));
         OnPropertyChanged(nameof(RingLabel));
+    }
+
+    private void StepRamRing()
+    {
+        if (_ramRing is not { } ring || _ramShown == ring.Hundredths)
+            return;
+        _ramShown = _ramOdometer.Step(ring.Hundredths);
+        OnPropertyChanged(nameof(RingValue));
     }
 
     /// <summary>What the screen shows for <see cref="Hits"/> — same odometer as the artifact count.</summary>
@@ -699,6 +717,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     {
         DisplayedItemsProcessed = _itemsOdometer.Step(ItemsProcessed);
         DisplayedHits = _hitsOdometer.Step(Hits);
+        StepRamRing();
         foreach (var item in ModuleChecklist)
             item.DisplayedCount = item.Odometer.Step(item.Count);
         foreach (var row in Activity)

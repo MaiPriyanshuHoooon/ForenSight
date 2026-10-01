@@ -246,9 +246,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         MalwareScope.Rebuild(top.Select(t => (t.Path, t.Name, t.Volume, MalwareDefaults.Contains(t.Name))));
         DocumentScope.Rebuild(user.Select(u => (u.Path, u.Name, u.Volume, DocumentDefaults.Contains(Leaf(u.Path))))
             .Concat(top.Select(t => (t.Path, t.Name, t.Volume, false))));
-        // Deleted files: a REPORT filter that saves no time (recovery reads the whole volume either way),
-        // so nothing is pre-ticked — narrowing it by default would only hide deleted files.
-        DeletedScope.Rebuild(user.Select(u => (u.Path, u.Name, u.Volume, false))
+        // Deleted files: every user folder pre-ticked — what a person deleted, not OS churn (operator, 2026-10-02).
+        DeletedScope.Rebuild(user.Select(u => (u.Path, u.Name, u.Volume, true))
             .Concat(top.Select(t => (t.Path, t.Name, t.Volume, false))));
     }
 

@@ -92,4 +92,24 @@ public sealed class LiveScanOdometerTests
         for (var i = 0; i < 200; i++) vm.TickOdometerForTest(); // and then stay put
         Assert.Equal(42, vm.DisplayedItemsProcessed);
     }
+
+    // RAM capture produces no facts, so the ring shows gigabytes written — rolled, not jumped.
+    [Fact]
+    public void The_ram_ring_rolls_toward_the_gigabytes_written()
+    {
+        var vm = Vm();
+        var ram = new Dictionary<string, string> { ["crossplatform.ramacquisition"] = "0.30 GiB written to the memory image" };
+        vm.UpdateRamRing(ram);
+        Assert.Equal("MEMORY WRITTEN", vm.RingLabel);
+
+        vm.TickOdometerForTest();
+        Assert.NotEqual("0.30 GiB", vm.RingValue); // mid-roll
+        for (var i = 0; i < 200; i++) vm.TickOdometerForTest();
+        Assert.Equal($"{0.30:0.00} GiB", vm.RingValue);
+
+        ram["crossplatform.ramacquisition"] = "0.05 GiB hashed of 0.30 GiB (SHA-256 + MD5)";
+        vm.UpdateRamRing(ram);
+        vm.TickOdometerForTest();
+        Assert.Equal(("MEMORY HASHED", $"{0.05:0.00} GiB"), (vm.RingLabel, vm.RingValue)); // a new phase snaps
+    }
 }
