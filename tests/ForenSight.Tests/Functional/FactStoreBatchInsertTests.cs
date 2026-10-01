@@ -57,9 +57,12 @@ public sealed class FactStoreBatchInsertTests
 
         store.AfterChunkCommitted = () =>
         {
-            var read = Task.Run(() => store.GroupCounts()); // a real second thread, not a reentrant same-thread lock
-            if (read.Wait(TimeSpan.FromSeconds(5)))
-                partialCounts.Add(read.Result.Count > 0 ? read.Result[0].Count : 0);
+            // A dedicated thread, not Task.Run: a starved thread pool under the parallel suite can delay a pool work item past 5s without the gate being held at all.
+            IReadOnlyList<FactGroupCount>? counts = null;
+            var reader = new Thread(() => counts = store.GroupCounts()) { IsBackground = true };
+            reader.Start();
+            if (reader.Join(TimeSpan.FromSeconds(5)))
+                partialCounts.Add(counts!.Count > 0 ? counts[0].Count : 0);
             else
                 readTimedOut = true; // gate was still held 5s after the chunk that released it committed
         };

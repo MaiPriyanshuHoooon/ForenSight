@@ -182,6 +182,16 @@ internal static class ContainerLogRules
         Rx(@"^[A-Za-z][\w.]*-\d+(?:\s+[\w.-]+)?$"),
     };
 
+    // Pay each compiled regex's one-time JIT here so the 200ms hostile-input guard never fires on the JIT of a first real line under CPU load and silently drops it.
+    static ContainerLogRules()
+    {
+        foreach (var rx in Indicators.Select(i => i.Pattern).Concat(OperationalNoise))
+        {
+            try { rx.IsMatch("warm-up"); }
+            catch (RegexMatchTimeoutException) { }
+        }
+    }
+
     /// <summary>Why a line was not collected — kept apart so the footprint can distinguish "this log
     /// was liveness chatter" from "this log had content, none of it security-relevant".</summary>
     public enum Outcome { Kept, OperationalNoise, NoIndicator }
