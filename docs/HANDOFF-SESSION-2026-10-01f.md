@@ -27,6 +27,10 @@ work are in `docs/HANDOFF-SESSION-2026-10-01e.md` §1 and in the 2026-10-01 sect
 - The Siri rule was checked on the 144 real catalogs and the rotated-log rule on the 17 real `dmesg.0` files.
 - **The plan's assumption that Mac internal free space is ciphertext was false** on this Apple-silicon Mac. It is readable plaintext.
 
+## 0a. Released v0.9.6 (pre-release), 2026-10-01
+
+https://github.com/MaiPriyanshuHoooon/ForenSight/releases/tag/v0.9.6, tag at `7bc5267`, all 6 platforms green on the third CI run. Runs 1 and 2 failed on CI-only test portability (Windows fake-sysfs colons, admin runner, x64 float JPEG fixture, relatime, ext4 uninit groups, parallel headless GUI classes on osx-x64); all fixed in tests. D1 stays deferred and disclosed (operator decision). Follow-up: a ContainerLogRules regex timeout still drops a line with no counter or disclosure.
+
 ## 1. Decisions waiting on the operator
 
 | # | Decision | Notes |
