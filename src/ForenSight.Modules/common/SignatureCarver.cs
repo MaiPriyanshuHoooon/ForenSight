@@ -187,12 +187,13 @@ internal static class SignatureCarver
     {
         long total = 0;
         int count = 0;
+        var buf = new byte[WindowSize(signatures, windowBytes)];   // one window for every extent, not one 8 MB array per extent
         foreach (var (offset, len) in extents)
         {
             if (len <= 0) continue;
             long stride = len % strideBytes == 0 ? strideBytes : SectorBytes;
             foreach (var hit in CarveRange(source, offset, offset + len, signatures,
-                                           maxFiles - count, maxTotalBytes - total, windowBytes, reassembly, onScanned, ct, stride, stats))
+                                           maxFiles - count, maxTotalBytes - total, windowBytes, reassembly, onScanned, ct, stride, stats, buf))
             {
                 yield return hit;
                 count++;
@@ -207,10 +208,17 @@ internal static class SignatureCarver
     /// &lt;= 0 means "unknown surface" — run until the first short read.</summary>
     /// <param name="onScanned">Called with the absolute offset the scan has reached, once per window refill.</param>
     /// <param name="ct">Checked once per window refill, so Cancel takes effect within a window.</param>
+    private static int WindowSize(IReadOnlyList<CarveSignature> signatures, int windowBytes)
+    {
+        int maxHeader = 1;
+        foreach (var sig in signatures) maxHeader = Math.Max(maxHeader, sig.Header.Length);
+        return Math.Max(windowBytes, maxHeader * 2);
+    }
+
     private static IEnumerable<CarveHit> CarveRange(
         Stream source, long start, long end, IReadOnlyList<CarveSignature> signatures, int maxFiles,
         long maxTotalBytes, int windowBytes, ReassemblyOptions? reassembly,
-        Action<long>? onScanned, CancellationToken ct, long strideBytes, CarveStats? stats)
+        Action<long>? onScanned, CancellationToken ct, long strideBytes, CarveStats? stats, byte[]? window = null)
     {
         if (end <= 0) end = long.MaxValue; // unknown surface — Fill's short read ends the scan
         long length = end;                 // every bound below is an absolute end-of-range
@@ -228,7 +236,7 @@ internal static class SignatureCarver
         }
 
         var vsource = stats is { ValidatorBudgetBytes: < long.MaxValue } ? new BudgetStream(source, stats) : source;
-        var buf = new byte[Math.Max(windowBytes, maxHeader * 2)];
+        var buf = window ?? new byte[WindowSize(signatures, windowBytes)];
         long windowStart = -1;
         int filled = 0;
         bool eof = false;
@@ -254,9 +262,11 @@ internal static class SignatureCarver
                 if (stats is { StoppedAsEncrypted: true }) yield break;
                 onScanned?.Invoke(pos);
                 windowStart = pos;
-                filled = Fill(source, windowStart, buf);
+                // Read only to the range end plus header look-ahead, never a full window past a small extent.
+                int want = end == long.MaxValue ? buf.Length : (int)Math.Min(buf.Length, end + maxHeader - windowStart);
+                filled = ReadInto(source, windowStart, buf.AsSpan(0, want));
                 if (filled <= 0) yield break;
-                eof = filled < buf.Length;
+                eof = filled < want;
                 windowEnd = windowStart + filled;
             }
 
