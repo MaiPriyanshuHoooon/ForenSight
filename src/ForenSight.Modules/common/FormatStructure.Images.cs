@@ -65,6 +65,23 @@ internal static partial class FormatStructure
             while (n == 0xFF) n = _w.Next();
             return n;
         }
+
+        /// <summary>End of scan: libjpeg-style, skips up to 64 KiB of stray pad bytes before the next real marker.</summary>
+        public int TakeMarkerAfterScan()
+        {
+            if (Marker >= 0) { int m = Marker; Marker = -1; return m; }
+            for (int skipped = 0; skipped <= 64 << 10; skipped++)
+            {
+                int b = _w.Next();
+                if (b < 0) return -1;
+                if (b != 0xFF) continue;
+                int n = _w.Next();
+                while (n == 0xFF) n = _w.Next();
+                if (n < 0) return -1;
+                if (n != 0 && n is < 0xD0 or > 0xD7) return n;
+            }
+            return -1;
+        }
     }
 
     /// <summary>Symbol, -1 when the data ran out, -2 when no code matches.</summary>
@@ -248,7 +265,7 @@ internal static partial class FormatStructure
                         done++;
                     }
                     br.Align();
-                    marker = br.TakeMarker();
+                    marker = br.TakeMarkerAfterScan();
                     if (marker < 0) return Verdict.Corrupt("scan not followed by a marker");
                     foreach (var c in sc) c.Scanned = true;
                     sawScan = true;

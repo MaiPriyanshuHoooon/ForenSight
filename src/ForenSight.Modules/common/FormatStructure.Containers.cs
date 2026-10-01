@@ -334,11 +334,14 @@ internal static partial class FormatStructure
         }
 
         var h = head.AsSpan(0, Math.Min(headLen, 512));
+        bool siri = head.AsSpan(0, headLen).StartsWith(SiriCatalogPrefix);   // macOS Siri dialogue asset catalog: protobuf "CATPB" + version tag
         bool webCache = name is null && GzPayloadEmptyOrText(head.AsSpan(0, headLen), headLen == head.Length);
         if (headLen >= 262 && h.Slice(257, 5).SequenceEqual("ustar"u8)) contents = "tar archive";
         else if (headLen > 0 && !h.ToArray().Any(b => b == 0x7F || (b < 32 && b is not (9 or 10 or 13)))) contents = "text";
-        return Verdict.Ok(pos, "inflated to the end; CRC-32 and size match", detail: contents, name: name, modified: mtime, webCache: webCache);
+        return Verdict.Ok(pos, "inflated to the end; CRC-32 and size match", detail: contents, name: name, modified: mtime, webCache: webCache, siriCatalog: siri);
     }
+
+    private static ReadOnlySpan<byte> SiriCatalogPrefix => new byte[] { 0x0A, 0x05, 0x43, 0x41, 0x54, 0x50, 0x42, 0x12 };
 
     /// <summary>True for an empty payload, or one with no NUL that is valid UTF-8 (a cut multibyte tail is tolerated when the sample was capped).</summary>
     private static bool GzPayloadEmptyOrText(ReadOnlySpan<byte> p, bool capped)

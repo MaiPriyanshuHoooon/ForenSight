@@ -395,10 +395,7 @@ public sealed class CarvingModule : ICollectorModule
                 $"{rows.Count:N0} object(s) were carved. That is a property of the surface, not evidence that nothing was deleted. " +
                 "Carve a decrypted image or the unlocked volume instead.");
         else if (surfaceVerdict == "mostly zeros")
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: {zeroPct:F1}% of the free space reads as zeros. On an SSD this is consistent with TRIM (deleted blocks are erased and read back " +
-                "as zeros) or with a wiped volume. Deleted files whose blocks were zeroed cannot be recovered by any carving tool. The absence of " +
-                "recovered pictures here is expected, not a scan failure.");
+            context.Footprint.Record(FootprintKind.Other, Id, ZeroFootprint(stats.ZeroBlocks, stats.TotalBlocks, rows.Count));
 
         // ---- found → validated → relevant → kept, per format; found = Σ drops + kept (rule 7) --------------------
         var summary = new List<Dictionary<string, string?>>();
@@ -561,7 +558,8 @@ public sealed class CarvingModule : ICollectorModule
 
     /// <summary>Why a gzip/zip/wav is machinery rather than a person's file, or null (validator-decoded facts only; executable-bearing archives never qualify).</summary>
     internal static string? ContentDropReason(FormatStructure.Verdict v) =>
-        v.WebCache ? "web response / script cache (gzip, no stored name)"
+        v.SiriCatalog ? "Siri asset catalog (macOS)"
+        : v.WebCache ? "web response / script cache (gzip, no stored name)"
         : v.AppPackage ? "application component package"
         : v.Seconds is < 3 ? "UI sound (under 3 s)" : null;
 
@@ -735,6 +733,18 @@ public sealed class CarvingModule : ICollectorModule
     {
         public OutputNameTakenException(string path) : base($"output name already existed: {path}") { }
     }
+    // Never prints 100.0% unless every block is zero; wording depends on whether anything was kept.
+    internal static string ZeroFootprint(long zero, long total, int kept)
+    {
+        double pct = total > 0 ? 100.0 * zero / total : 0;
+        string shown = zero == total ? "100.0%" : pct >= 99.95 ? ">99.9%" : $"{pct:F1}%";
+        string tail = kept == 0
+            ? "The absence of recovered pictures here is expected, not a scan failure."
+            : $"Most of the free space is zeroed; the {kept:N0} recovered object(s) came from the non-zero remainder.";
+        return $"Carving: {shown} of the free space reads as zeros. On an SSD this is consistent with TRIM (deleted blocks are erased and read back " +
+               "as zeros) or with a wiped volume. Deleted files whose blocks were zeroed cannot be recovered by any carving tool. " + tail;
+    }
+
 
     private static string DropLabel(FormatStructure.DropReason r) => r switch
     {

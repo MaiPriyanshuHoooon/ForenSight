@@ -34,7 +34,7 @@ internal static partial class FormatStructure
         bool Complete, long TotalBytes, string Note, long DeclaredTotalBytes = 0,
         DropReason Reason = DropReason.None, int Width = 0, int Height = 0, bool Alpha = false,
         string? Detail = null, string? Extension = null, string? OriginalName = null, DateTime? ModifiedUtc = null,
-        bool WebCache = false, bool AppPackage = false, string? Executables = null, double? Seconds = null)
+        bool WebCache = false, bool AppPackage = false, string? Executables = null, double? Seconds = null, bool SiriCatalog = false)
     {
         public static Verdict Invalid(string note) => new(false, 0, note, Reason: DropReason.NotThisFormat);
         public static Verdict Corrupt(string note) => new(false, 0, note, Reason: DropReason.Corrupt);
@@ -44,8 +44,8 @@ internal static partial class FormatStructure
             => new(false, 0, validPrefix > 0 ? $"{note} (structure parsed cleanly to byte {validPrefix:N0})" : note, declaredTotal, DropReason.Truncated);
         public static Verdict Ok(long total, string note, int w = 0, int h = 0, bool alpha = false,
             string? detail = null, string? ext = null, string? name = null, DateTime? modified = null,
-            bool webCache = false, bool appPackage = false, string? executables = null, double? seconds = null)
-            => new(true, total, note, 0, DropReason.None, w, h, alpha, detail, ext, name, modified, webCache, appPackage, executables, seconds);
+            bool webCache = false, bool appPackage = false, string? executables = null, double? seconds = null, bool siriCatalog = false)
+            => new(true, total, note, 0, DropReason.None, w, h, alpha, detail, ext, name, modified, webCache, appPackage, executables, seconds, siriCatalog);
     }
 
     /// <summary>Decoded-pixel ceiling shared by every image validator (decompression-bomb guard).</summary>
