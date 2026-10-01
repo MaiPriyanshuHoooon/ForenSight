@@ -65,7 +65,7 @@ public sealed class CarvingModuleTests
 
         await Task.Delay(1100); // let filesystem timestamp granularity settle before the "before" snapshot
         var beforeStat = FileStat.Capture(targetFile);
-        var beforeBytes = await File.ReadAllBytesAsync(targetFile);
+        var beforeBytes = content;   // never re-read: under relatime only the first read after a write moves atime, and that one must be left for the carver to (wrongly) trigger
         var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
 
         var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
@@ -190,6 +190,7 @@ public sealed class CarvingModuleTests
     [Fact]
     public async Task Mac_volume_node_open_failure_names_the_real_cause_only_when_already_elevated()
     {
+        if (Environment.IsPrivilegedProcess) return;   // asserts the non-elevated branch; CI Windows runs as admin
         using var output = new TempDirectory();
         // Nonexistent device path: FileStream's open throws FileNotFoundException (an IOException), the
         // same exception SHAPE a real EPERM-on-a-mounted-volume-node failure is caught alongside — this
@@ -205,7 +206,6 @@ public sealed class CarvingModuleTests
         // AS ROOT" wording is only correct once we ALREADY know elevation didn't help, which needs a real
         // elevated run to observe (see the class doc's manual command). Both branches must still name the
         // CONTAINER-device fix, since that is true regardless of privilege.
-        Assert.False(Environment.IsPrivilegedProcess, "this test asserts the NON-elevated branch");
         Assert.Contains("re-run elevated", detail);
         Assert.Contains("CONTAINER device instead", detail);
         Assert.DoesNotContain("EVEN AS ROOT", detail);

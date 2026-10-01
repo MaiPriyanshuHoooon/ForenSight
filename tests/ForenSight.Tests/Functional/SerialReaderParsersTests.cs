@@ -405,6 +405,7 @@ public sealed class SerialReaderParsersTests
     [Fact]
     public void Linux_usb_medium_binds_to_its_usb_device_serial_and_never_the_root_hubs()
     {
+        if (OperatingSystem.IsWindows()) return;   // sysfs fixtures need colon-named paths, invalid on NTFS
         var root = Directory.CreateTempSubdirectory("fs-sysfs-").FullName;
         try
         {
@@ -424,6 +425,7 @@ public sealed class SerialReaderParsersTests
     [Fact]
     public void Same_usb_iserial_gives_the_same_fingerprint_on_macos_windows_and_linux()
     {
+        if (OperatingSystem.IsWindows()) return;   // sysfs fixtures need colon-named paths, invalid on NTFS
         var mac = SerialReaderMacOs.SelectUsbSerial(MacUsbPlist(DeviceISerial), "disk5").Serial!;
         // Windows carries the serial in the instance ID; case is not trusted, so feed it upper-cased.
         var win = SerialReaderWindows.SelectSerialForToolVolume(

@@ -26,13 +26,103 @@ internal static class CarveFixtures
         return img;
     }
 
-    /// <summary>A real baseline JPEG of random pixels (<paramref name="side"/> × <paramref name="side"/>).</summary>
+    /// <summary>A real baseline JPEG of random pixels (<paramref name="side"/> × <paramref name="side"/>), integer-only so the bytes are identical on every CPU (ImageSharp's float FDCT is not).</summary>
     public static byte[] Jpeg(int side = 48, int seed = 1)
     {
-        using var img = NoiseImage(side, side, seed);
-        var ms = new MemoryStream();
-        img.SaveAsJpeg(ms, new JpegEncoder { Quality = 90 });
-        return ms.ToArray();
+        var rng = new Random(seed);
+        var px = new byte[4];
+        var planes = new int[3][];
+        for (int c = 0; c < 3; c++) planes[c] = new int[side * side];
+        for (int i = 0; i < side * side; i++)
+        {
+            rng.NextBytes(px);
+            int r = px[0], g = px[1], b = px[2];
+            planes[0][i] = (77 * r + 150 * g + 29 * b + 128) >> 8;
+            planes[1][i] = Math.Clamp(((-43 * r - 85 * g + 128 * b + 128) >> 8) + 128, 0, 255);
+            planes[2][i] = Math.Clamp(((128 * r - 107 * g - 21 * b + 128) >> 8) + 128, 0, 255);
+        }
+
+        var o = new MemoryStream();
+        void W(params int[] v) { foreach (var x in v) o.WriteByte((byte)x); }
+        void Seg(int marker, byte[] body) { W(0xFF, marker, (body.Length + 2) >> 8, (body.Length + 2) & 255); o.Write(body); }
+
+        const int Q = 3;   // flat quant table: every coefficient stays inside the 10-bit AC / 11-bit DC categories
+        W(0xFF, 0xD8);
+        Seg(0xE0, new byte[] { (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 });
+        Seg(0xDB, new byte[1 + 64].Select((_, i) => (byte)(i == 0 ? 0 : Q)).ToArray());
+        Seg(0xC0, new byte[] { 8, (byte)(side >> 8), (byte)side, (byte)(side >> 8), (byte)side, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0 });
+        // Fixed-length canonical codes: DC = 12 symbols at 4 bits, AC = the 162 baseline symbols at 8 bits (never all-ones).
+        var acSyms = new List<int> { 0x00, 0xF0 };
+        for (int r = 0; r < 16; r++) for (int sz = 1; sz <= 10; sz++) acSyms.Add(r << 4 | sz);
+        var acCode = new Dictionary<int, int>();
+        for (int i = 0; i < acSyms.Count; i++) acCode[acSyms[i]] = i;
+        var dht = new List<byte> { 0x00 };
+        for (int l = 1; l <= 16; l++) dht.Add((byte)(l == 4 ? 12 : 0));
+        for (int i = 0; i < 12; i++) dht.Add((byte)i);
+        Seg(0xC4, dht.ToArray());
+        dht = new List<byte> { 0x10 };
+        for (int l = 1; l <= 16; l++) dht.Add((byte)(l == 8 ? acSyms.Count : 0));
+        foreach (var sym in acSyms) dht.Add((byte)sym);
+        Seg(0xC4, dht.ToArray());
+        Seg(0xDA, new byte[] { 3, 1, 0x00, 2, 0x00, 3, 0x00, 0, 63, 0 });
+
+        // Integer DCT matrix, 2^12-scaled orthonormal basis, so a block costs only integer multiplies and shifts.
+        var cm = new long[8, 8];
+        for (int u = 0; u < 8; u++)
+            for (int x = 0; x < 8; x++)
+                cm[u, x] = (long)Math.Round((u == 0 ? Math.Sqrt(1.0 / 8) : 0.5) * Math.Cos((2 * x + 1) * u * Math.PI / 16) * 4096);
+        int[] zz = {
+            0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
+            35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63 };
+
+        long acc = 0; int nbits = 0;
+        void Bits(int code, int len)
+        {
+            acc = acc << len | (uint)code & ((1u << len) - 1); nbits += len;
+            while (nbits >= 8)
+            {
+                int b = (int)(acc >> (nbits - 8)) & 0xFF; nbits -= 8;
+                o.WriteByte((byte)b); if (b == 0xFF) o.WriteByte(0);
+            }
+            acc &= (1L << nbits) - 1;
+        }
+        static int Cat(int v) { v = Math.Abs(v); int n = 0; while (v > 0) { n++; v >>= 1; } return n; }
+        void Amp(int v, int cat) { if (cat > 0) Bits(v < 0 ? v + (1 << cat) - 1 : v, cat); }
+
+        var dcPred = new int[3];
+        var tmp = new long[8, 8]; var q = new int[64];
+        for (int by = 0; by < (side + 7) / 8; by++)
+            for (int bx = 0; bx < (side + 7) / 8; bx++)
+                for (int c = 0; c < 3; c++)
+                {
+                    var blk = new long[8, 8];
+                    for (int y = 0; y < 8; y++)
+                        for (int x = 0; x < 8; x++)
+                            blk[y, x] = planes[c][Math.Min(by * 8 + y, side - 1) * side + Math.Min(bx * 8 + x, side - 1)] - 128;
+                    for (int u = 0; u < 8; u++)
+                        for (int x = 0; x < 8; x++) { long t = 0; for (int k = 0; k < 8; k++) t += cm[u, k] * blk[k, x]; tmp[u, x] = t; }
+                    for (int u = 0; u < 8; u++)
+                        for (int v = 0; v < 8; v++)
+                        {
+                            long t = 0; for (int k = 0; k < 8; k++) t += tmp[u, k] * cm[v, k];
+                            long f = (t + (1L << 23)) >> 24;
+                            q[u * 8 + v] = (int)((f >= 0 ? f + Q / 2 : f - Q / 2) / Q);
+                        }
+                    int diff = q[0] - dcPred[c]; dcPred[c] = q[0];
+                    int dcCat = Cat(diff); Bits(dcCat, 4); Amp(diff, dcCat);
+                    int run = 0;
+                    for (int k = 1; k < 64; k++)
+                    {
+                        int v = q[zz[k]];
+                        if (v == 0) { run++; continue; }
+                        for (; run > 15; run -= 16) Bits(acCode[0xF0], 8);
+                        int ac = Cat(v); Bits(acCode[run << 4 | ac], 8); Amp(v, ac); run = 0;
+                    }
+                    if (run > 0) Bits(acCode[0x00], 8);
+                }
+        if (nbits > 0) Bits(0xFF, 8 - nbits);
+        W(0xFF, 0xD9);
+        return o.ToArray();
     }
 
     /// <summary>A real baseline JPEG carrying an EXIF block (camera make/model and capture time).</summary>

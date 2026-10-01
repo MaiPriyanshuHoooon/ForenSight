@@ -39,6 +39,7 @@ public sealed class CarveGuardTests
     [Fact]
     public void Linux_same_device_partition_of_the_surface_disk_and_tmpfs()
     {
+        if (OperatingSystem.IsWindows()) return;   // Linux mountinfo paths do not resolve on Windows
         using var dir = new TempDirectory();
         var sys = FakeSys(dir, ("sda", "sda1", "8:1"));
 
@@ -52,6 +53,7 @@ public sealed class CarveGuardTests
     [Fact]
     public void Linux_dev_root_with_no_class_block_entry_resolves_by_major_minor_and_otherwise_fails_closed()
     {
+        if (OperatingSystem.IsWindows()) return;   // Linux mountinfo paths do not resolve on Windows
         using var dir = new TempDirectory();
         var sys = FakeSys(dir, ("sda", "sda1", "8:1"));
         // /dev/root has no /sys/class/block/root; MAJ:MIN 8:1 still names sda1 -> same device as the surface -> refuse.
@@ -67,6 +69,7 @@ public sealed class CarveGuardTests
     [Fact]
     public void Linux_mount_point_with_a_space_is_matched_after_octal_unescape()
     {
+        if (OperatingSystem.IsWindows()) return;   // Linux mountinfo paths do not resolve on Windows
         var lines = new[]
         {
             "22 1 8:2 / / rw - ext4 /dev/sda2 rw",
@@ -119,6 +122,7 @@ public sealed class CarveGuardTests
     [Fact]
     public void Linux_loop_device_output_follows_its_backing_file_to_the_surface()
     {
+        if (OperatingSystem.IsWindows()) return;   // Linux mountinfo paths do not resolve on Windows
         using var dir = new TempDirectory();
         var sys = FakeSys(dir, ("sda", "sda1", "8:1"), ("sdb", "sdb1", "8:17"));
         AddLoop(sys, "loop0", "7:0", "/mnt/images/disk.img");
@@ -135,6 +139,7 @@ public sealed class CarveGuardTests
     [Fact]
     public void Linux_tmpfs_output_is_refused_when_swap_sits_on_the_carve_surface()
     {
+        if (OperatingSystem.IsWindows()) return;   // Linux mountinfo paths do not resolve on Windows
         using var dir = new TempDirectory();
         var sys = FakeSys(dir, ("sda", "sda1", "8:1"), ("sdb", "sdb2", "8:18"));
         const string header = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority";
@@ -150,6 +155,7 @@ public sealed class CarveGuardTests
     [Fact]
     public void Linux_ancestry_past_the_node_limit_is_incomplete_and_the_decision_refuses()
     {
+        if (OperatingSystem.IsWindows()) return;   // Linux mountinfo paths do not resolve on Windows
         using var dir = new TempDirectory();
         var sys = FakeSys(dir, ("sda", "sda1", "8:1"));
         var cb = Path.Combine(sys, "class", "block");
@@ -192,6 +198,7 @@ public sealed class CarveGuardTests
     [Fact]
     public void Linux_tmpfs_output_with_unreadable_swap_list_is_refused()
     {
+        if (OperatingSystem.IsWindows()) return;   // Linux mountinfo paths do not resolve on Windows
         using var dir = new TempDirectory();
         var sys = FakeSys(dir, ("sda", "sda1", "8:1"));
         Assert.True(CarveGuard.LinuxDecide("/dev/sda1", "tmpfs", "tmpfs", "0:40", sys, null, null).Refuse);

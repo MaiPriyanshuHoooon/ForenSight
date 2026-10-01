@@ -198,7 +198,9 @@ public sealed class AllocationMapExt4RealFsTests
 
         Assert.True(map.Recognised, map.Reason);
         Assert.Contains($"{uninitGroups:N0} uninitialised", map.Reason);
-        Assert.Equal(freeBlocks * blockSize, map.TotalBytes);
+        // BLOCK_UNINIT groups with sb/GDT backups (newer e2fsprogs) hold metadata the map deliberately over-includes as free, never omits.
+        long expectedFree = freeBlocks * blockSize;
+        Assert.InRange(map.TotalBytes, expectedFree, expectedFree + expectedFree / 100);
 
         _output.WriteLine($"[measured] 4 GiB sparse image, fresh mkfs.ext4 defaults: {uninitGroups} BLOCK_UNINIT " +
             $"group(s); dumpe2fs free={freeBlocks:N0} blocks ({freeBlocks * blockSize:N0} B); " +

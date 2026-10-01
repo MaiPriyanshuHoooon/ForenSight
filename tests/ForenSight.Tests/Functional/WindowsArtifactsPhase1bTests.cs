@@ -600,8 +600,9 @@ public sealed class WindowsArtifactsPhase1bTests
     [Fact]
     public void ProbeTargetLiveness_reports_missing_only_for_a_provably_absent_path()
     {
+        // Generous deadline: a starved CI thread pool must not turn Missing into a timeout's Undeterminable.
         var missingPath = Path.Combine(Path.GetTempPath(), $"forensight-a10-missing-{Guid.NewGuid():N}.txt");
-        var liveness = LnkJumpListCollector.ProbeTargetLiveness(missingPath, TimeSpan.FromSeconds(3));
+        var liveness = LnkJumpListCollector.ProbeTargetLiveness(missingPath, TimeSpan.FromSeconds(60));
         Assert.Equal(LnkJumpListCollector.TargetLiveness.Missing, liveness);
     }
 
