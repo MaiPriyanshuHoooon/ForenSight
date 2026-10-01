@@ -561,7 +561,16 @@ public sealed class CarvingModule : ICollectorModule
         v.SiriCatalog ? "Siri asset catalog (macOS)"
         : v.WebCache ? "web response / script cache (gzip, no stored name)"
         : v.AppPackage ? "application component package"
+        : IsRotatedSystemText(v) ? "rotated system log / man page"
         : v.Seconds is < 3 ? "UI sound (under 3 s)" : null;
+
+    // Explicit OS log-rotation / doc names only; man stems carry no dot so a user's notes.txt.1 never matches.
+    private static readonly System.Text.RegularExpressions.Regex SystemTextName = new(
+        @"^(?:(?:dmesg|syslog|messages|kern\.log|auth\.log|daemon\.log|dpkg\.log|alternatives\.log|Xorg\.\d+\.log|wtmp|btmp)(?:\.\d+)?|[A-Za-z0-9_+\-]+\.[1-9][a-z]*|changelog.*|NEWS.*)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static bool IsRotatedSystemText(FormatStructure.Verdict v) =>
+        v.Detail == "text" && v.OriginalName is { Length: > 0 } n && SystemTextName.IsMatch(Path.GetFileName(n.Replace('\\', '/')));
 
     /// <summary>Why a picture is machinery rather than a person's photo, or null. By pixel size, never byte size.</summary>
     internal static string? PictureDropReason(string format, FormatStructure.Verdict v)
