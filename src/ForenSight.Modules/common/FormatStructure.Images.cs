@@ -109,7 +109,7 @@ internal static partial class FormatStructure
 
         var dc = new HuffTable?[4];
         var ac = new HuffTable?[4];
-        bool sawDqt = false, sawScan = false;
+        bool sawDqt = false, sawScan = false, anySeg = false;
         var qt = new bool[4];
         JpegComp[]? comps = null;
         int width = 0, height = 0, hmax = 1, vmax = 1, restart = 0;
@@ -120,12 +120,14 @@ internal static partial class FormatStructure
             if (marker < 0) return Verdict.Truncated(w.Pos, "ran off the end mid-marker");
             if (marker == 0xD9)
             {
+                if (!anySeg) return Verdict.Invalid("SOI followed directly by EOI, no image");  // 4-byte FF D8 FF D9 stub
                 if (comps is null || !sawScan) return Verdict.Corrupt("EOI before any scan");
                 if (comps.Any(c => !c.Scanned)) return Verdict.Corrupt("a frame component was never scanned");
                 return Verdict.Ok(w.Pos, "decoded every Huffman symbol to EOI", width, height, false, $"{width} × {height}");
             }
             if (marker is 0xD8 or 0x01 or 0x00 or (>= 0xD0 and <= 0xD7)) return Verdict.Corrupt("marker not valid between segments");
 
+            anySeg = true;
             int len = w.U16BE();
             if (len < 0) return Verdict.Truncated(w.Pos, "segment header cut off");
             if (len < 2) return Verdict.Corrupt("segment length under 2");
@@ -293,12 +295,11 @@ internal static partial class FormatStructure
             int r = rs >> 4, sz = rs & 15;
             if (sz == 0)
             {
-                if (r == 15) { k += 16; if (k > 64) return -2; continue; }
+                if (r == 15) { k += 16; continue; }  // libjpeg: a ZRL past 63 just ends the block
                 break;
             }
             if (sz > 10) return -2;
-            k += r;
-            if (k > 63) return -2;
+            k += r;  // libjpeg pads its natural-order table for a run past 63: it reads the bits and ends the block, not an error
             if (br.Bits(sz) < 0) return -1;
             k++;
         }
