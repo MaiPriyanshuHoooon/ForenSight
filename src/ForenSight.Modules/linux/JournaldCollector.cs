@@ -220,7 +220,8 @@ internal static class JournaldCollector
     /// DEFAULT (non-Lab) module, because on utmp-deprecated distros the journal is the only place
     /// most logons are recorded at all. <paramref name="sub"/> labels the caller in footprint
     /// entries so the two readers stay distinguishable in the log.</summary>
-    internal static List<SourcedEntry> ReadEntries(string moduleId, CollectionContext context, string sub)
+    internal static List<SourcedEntry> ReadEntries(string moduleId, CollectionContext context, string sub,
+        JournaldParser.JournalMatch? match = null)
     {
         var entries = new List<SourcedEntry>();
         int totalCorruptSkipped = 0;
@@ -228,72 +229,74 @@ internal static class JournaldCollector
         int totalXzUnsupported = 0, totalOverCap = 0, totalDecodeFailed = 0, totalUnknownFlagBits = 0;
         bool anyCompact = false, anyTruncatedFile = false, capHit = false;
 
+        var files = new List<string>();
         foreach (var dir in CandidateDirectories(moduleId, context, sub))
         {
-            if (capHit)
-                break;
-
-            List<string> files;
             try
             {
                 if (!Directory.Exists(dir))
                     continue;
-                files = Directory.EnumerateFiles(dir)
+                files.AddRange(Directory.EnumerateFiles(dir)
                     .Where(f => f.EndsWith(".journal", StringComparison.OrdinalIgnoreCase)
                              || f.EndsWith(".journal~", StringComparison.OrdinalIgnoreCase))
-                    .Take(MaxFilesPerDirectory)
-                    .ToList();
+                    .Take(MaxFilesPerDirectory));
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{sub}: listing '{dir}' failed ({ex.GetType().Name}) — journald logs are typically " +
                     "restricted to the adm/systemd-journal groups; likely a permission gap. Skipped.");
-                continue;
             }
+        }
 
-            foreach (var file in files)
+        // Each file is read and parsed on its own core (pure: bytes in, entries out); results are merged
+        // below strictly in file order, so output and footprint order do not depend on scheduling.
+        // Batches of one file per core, so memory stays bounded and the entry cap still stops further reads.
+        int batch = Math.Max(1, Environment.ProcessorCount);
+        var parsed = new (JournaldParser.ParseResult? Result, string? Error)[files.Count];
+        for (int start = 0; start < files.Count && !capHit; start += batch)
+        {
+            Parallel.For(start, Math.Min(files.Count, start + batch), i =>
             {
-                if (entries.Count >= JournaldParser.MaxEntries)
-                {
-                    capHit = true;
-                    break;
-                }
-
                 byte[] bytes;
                 try
                 {
-                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{sub}: read '{file}' via the standard file API — no Linux raw-volume-bypass route " +
-                        "exists in this codebase yet (disclosed fallback; may touch this file's atime on a " +
-                        "strictatime mount).");
+                    using var stream = new FileStream(files[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxBytesPerFile);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{sub}: '{file}' unreadable or exceeded the {MaxBytesPerFile / (1024 * 1024):N0}MB cap " +
+                    parsed[i] = (null, $"{sub}: '{files[i]}' unreadable or exceeded the {MaxBytesPerFile / (1024 * 1024):N0}MB cap " +
                         $"({ex.GetType().Name}) — skipped, other files unaffected.");
-                    continue;
+                    return;
                 }
-
-                JournaldParser.ParseResult? result;
                 try
                 {
-                    result = JournaldParser.Parse(bytes);
+                    parsed[i] = (JournaldParser.Parse(bytes, match), null);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // JournaldParser is documented "never throws" but is not actually proven so (a
-                    // hostile object size can defeat a bounds check via integer overflow — see the
-                    // ulong-arithmetic fix in JournaldParser itself). Isolate THIS ONE file's
-                    // exception here so it can't unwind through RunTier and discard every OTHER
-                    // journal file's already-parsed facts too — the same per-file isolation this
-                    // method already applies around the FileStream read a few lines up.
-                    context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{sub}: '{file}' failed to parse due to an unexpected parser exception " +
+                    // JournaldParser is documented "never throws" but is not proven so (a hostile object size
+                    // can defeat a bounds check via integer overflow) — isolate THIS file's exception so it
+                    // cannot discard every other journal file's facts.
+                    parsed[i] = (null, $"{sub}: '{files[i]}' failed to parse due to an unexpected parser exception " +
                         $"({ex.GetType().Name}) — isolated, other journal files unaffected.");
+                }
+            });
+
+            for (int i = start; i < Math.Min(files.Count, start + batch) && !capHit; i++)
+            {
+                var file = files[i];
+                var (result, error) = parsed[i];
+                parsed[i] = default; // release this file's entries once merged
+                if (error is null || !error.Contains("unreadable", StringComparison.Ordinal))
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"{sub}: read '{file}' via the standard file API — no Linux raw-volume-bypass route " +
+                        "exists in this codebase yet (disclosed fallback; may touch this file's atime on a " +
+                        "strictatime mount).");
+                if (error is not null)
+                {
+                    context.Footprint.Record(FootprintKind.Other, moduleId, error);
                     continue;
                 }
 

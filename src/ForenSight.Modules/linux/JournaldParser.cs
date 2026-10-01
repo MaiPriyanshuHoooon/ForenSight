@@ -79,7 +79,17 @@ internal static class JournaldParser
     /// <summary>Parse a whole journal file's bytes. Returns null if the file does not start with the
     /// journal magic or has an internally-impossible <c>header_size</c> — FAIL CLOSED, same posture
     /// as an unrecognized FsEvents/Shimcache signature: no trustworthy structure to walk at all.</summary>
-    internal static ParseResult? Parse(byte[] buf)
+    /// <summary>journalctl-style field match: an entry is kept when one of its <see cref="Fields"/> values
+    /// is accepted by <see cref="Accept"/>.</summary>
+    internal sealed record JournalMatch(string[] Fields, Func<string, string, bool> Accept)
+    {
+        public byte[][] Prefixes { get; } = Fields.Select(f => Encoding.UTF8.GetBytes(f + "=")).ToArray();
+    }
+
+    /// <param name="match">When set, only entries carrying an accepted field are materialised, and an
+    /// uncompressed DATA object is decoded only when such an entry references it — the bulk of a journal
+    /// (every other entry's MESSAGE) is never turned into strings.</param>
+    internal static ParseResult? Parse(byte[] buf, JournalMatch? match = null)
     {
         if (buf.Length < MinHeaderBytes)
             return null;
@@ -101,6 +111,8 @@ internal static class JournaldParser
             : buf.Length; // degrade to the physical file length if arena_size looks wrong/absent
 
         var dataObjects = new Dictionary<ulong, (string Key, string Value)>();
+        var matchedObjects = new HashSet<ulong>();
+        var plainObjects = new Dictionary<ulong, (int Start, int Length)>(); // decoded on first use (match mode)
         var entries = new List<JournalEntry>();
         bool truncated = false;
         bool entryCapHit = false;
@@ -234,8 +246,14 @@ internal static class JournaldParser
                     {
                         case 0:
                             // Uncompressed — short fields fall below journald's compression threshold.
+                            if (match is not null && !StartsWithAny(payload, match.Prefixes))
+                            {
+                                plainObjects[(ulong)objStart] = ((int)objStart + payloadOffset, payloadLen);
+                                break;
+                            }
                             var (keyPlain, valuePlain) = SplitKeyValue(payload);
                             dataObjects[(ulong)objStart] = (keyPlain, valuePlain);
+                            if (match?.Accept(keyPlain, valuePlain) == true) matchedObjects.Add((ulong)objStart);
                             break;
 
                         case DataObjectFlags.Xz:
@@ -250,6 +268,7 @@ internal static class JournaldParser
                                 lz4Decoded++;
                                 var (keyLz4, valueLz4) = SplitKeyValue(decoded);
                                 dataObjects[(ulong)objStart] = (keyLz4, valueLz4);
+                            if (match?.Accept(keyLz4, valueLz4) == true) matchedObjects.Add((ulong)objStart);
                             }
                             break;
 
@@ -260,6 +279,7 @@ internal static class JournaldParser
                                 zstdDecoded++;
                                 var (keyZstd, valueZstd) = SplitKeyValue(decoded);
                                 dataObjects[(ulong)objStart] = (keyZstd, valueZstd);
+                            if (match?.Accept(keyZstd, valueZstd) == true) matchedObjects.Add((ulong)objStart);
                             }
                             break;
 
@@ -284,27 +304,41 @@ internal static class JournaldParser
                         break;
                     }
 
+                    int itemSize = compact ? EntryItemSizeCompact : EntryItemSizeRegular;
+                    int itemsBytes = (int)size - EntryFixed;
+                    int itemsCount = itemSize > 0 ? itemsBytes / itemSize : 0;
+                    long itemsStart = objStart + EntryFixed;
+                    ulong ItemOffset(int i) => compact
+                        ? BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan((int)(itemsStart + (long)i * itemSize), 4))
+                        : BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)(itemsStart + (long)i * itemSize), 8));
+                    if (match is not null)
+                    {
+                        bool any = false;
+                        for (int i = 0; i < itemsCount && !any; i++)
+                            any = matchedObjects.Contains(ItemOffset(i));
+                        if (!any)
+                            break;
+                    }
+
                     ulong seqnum = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)objStart + 16, 8));
                     ulong realtime = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)objStart + 24, 8));
                     ulong monotonic = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)objStart + 32, 8));
                     string bootIdHex = Convert.ToHexString(buf.AsSpan((int)objStart + 40, 16));
 
-                    int itemSize = compact ? EntryItemSizeCompact : EntryItemSizeRegular;
-                    int itemsBytes = (int)size - EntryFixed;
-                    int itemsCount = itemSize > 0 ? itemsBytes / itemSize : 0;
-
                     var fields = new Dictionary<string, string>();
                     int fieldUnresolvedSkipped = 0;
-                    long itemsStart = objStart + EntryFixed;
                     for (int i = 0; i < itemsCount; i++)
                     {
-                        long itemPos = itemsStart + (long)i * itemSize;
-                        ulong dataOffset = compact
-                            ? BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan((int)itemPos, 4))
-                            : BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan((int)itemPos, 8));
+                        ulong dataOffset = ItemOffset(i);
 
                         if (dataObjects.TryGetValue(dataOffset, out var kv))
                             fields[kv.Key] = kv.Value;
+                        else if (plainObjects.Remove(dataOffset, out var loc))
+                        {
+                            kv = SplitKeyValue(buf.AsSpan(loc.Start, loc.Length));
+                            dataObjects[dataOffset] = kv;
+                            fields[kv.Key] = kv.Value;
+                        }
                         else
                             // Skipped or corrupt DATA object — same "field missing" disclosure either way.
                             fieldUnresolvedSkipped++;
@@ -331,6 +365,14 @@ internal static class JournaldParser
         return new ParseResult(entries, truncated, compact, lz4Decoded, zstdDecoded,
             xzUnsupportedSkipped, overCapSkipped, decodeFailedSkipped, unknownFlagBitsSkipped,
             corruptSkipped, entryCapHit);
+    }
+
+    private static bool StartsWithAny(ReadOnlySpan<byte> payload, byte[][] prefixes)
+    {
+        foreach (var p in prefixes)
+            if (payload.StartsWith(p))
+                return true;
+        return false;
     }
 
     // Splits a DATA object's KEY=value payload — shared by the plaintext and decoded paths.

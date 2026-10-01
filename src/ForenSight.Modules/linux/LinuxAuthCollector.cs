@@ -678,7 +678,9 @@ internal static class LinuxAuthCollector
     {
         var facts = new List<Fact>();
         var machineSessions = 0;
-        var rawEntries = JournaldCollector.ReadEntries(moduleId, context, SubJournald);
+        // Only entries the loop below can keep are materialised — the same OR of field matches, applied per
+        // DATA object like `journalctl _COMM=sshd + ...`, instead of building every entry on the host.
+        var rawEntries = JournaldCollector.ReadEntries(moduleId, context, SubJournald, JournaldAuthMatch);
         var entries = JoinSudoContinuationLines(rawEntries, out var joinedContinuations);
         foreach (var (file, e) in entries)
         {
@@ -786,6 +788,10 @@ internal static class LinuxAuthCollector
     /// <summary>The unit whose records are collected regardless of producer — kept beside
     /// <see cref="AuthIdentifiers"/> so the delegation test and the collection test cannot drift.</summary>
     internal const string LogindUnit = "systemd-logind.service";
+
+    private static readonly JournaldParser.JournalMatch JournaldAuthMatch = new(
+        new[] { "_COMM", "SYSLOG_IDENTIFIER", "_SYSTEMD_UNIT" },
+        static (key, value) => key == "_SYSTEMD_UNIT" ? value == LogindUnit : AuthIdentifiers.Contains(value));
 
     // ---- wtmpdb / lastlog2 (SQLite successors to wtmp/lastlog) ---------------------------------
 

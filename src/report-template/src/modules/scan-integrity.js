@@ -1,3 +1,4 @@
+import { makeColumnsResizable } from "./resizable-table.js";
 import { el, fmtDateTimeUtc, fmtDuration } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { countFootprintByKind, footprintElapsedMinutes, footprintCumulative } from "./data.js";
@@ -231,9 +232,9 @@ function footprintLogTable(entries) {
     ]);
 
     const row = el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 cursor-pointer" }, [
-      el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary whitespace-nowrap" }, fmtDateTimeUtc(entry.TimestampUtc)),
-      el("td", { class: "px-3 py-1.5" }, kindBadge(entry.Kind)),
-      el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary whitespace-nowrap" }, entry.ModuleId),
+      el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary truncate" }, fmtDateTimeUtc(entry.TimestampUtc)),
+      el("td", { class: "px-3 py-1.5 overflow-hidden" }, kindBadge(entry.Kind)),
+      el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary truncate", title: entry.ModuleId ?? "" }, entry.ModuleId),
       el("td", { class: "px-3 py-1.5 text-[14px] text-text-secondary" }, [el("div", { class: "truncate" }, entry.Detail)]),
     ]);
 
@@ -244,12 +245,50 @@ function footprintLogTable(entries) {
       detail.classList.toggle("hidden");
     });
 
+    row._search = [fmtDateTimeUtc(entry.TimestampUtc), KIND_LABEL[entry.Kind] ?? entry.Kind, entry.ModuleId, entry.Detail].join(" ").toLowerCase();
+    row._detail = detail;
     return [row, detail];
   });
   const tbody = el("tbody", {}, rows);
 
+  const summary = el("p", { class: "text-[12px] text-text-muted mb-2", "aria-live": "polite" }, `Showing ${entries.length.toLocaleString()} of ${entries.length.toLocaleString()} entries.`);
+  const search = el("input", {
+    type: "search",
+    name: "footprint-search",
+    autocomplete: "off",
+    placeholder: "Search the footprint log…",
+    "aria-label": "Search the footprint log",
+    class: "hover-glow no-print w-full sm:w-80 bg-bg-tertiary/40 border border-border-rest rounded-lg px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted mb-2",
+    onInput: (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      let shown = 0;
+      for (const row of rows) {
+        if (!row._detail) continue;
+        const hit = q === "" || row._search.includes(q);
+        row.classList.toggle("hidden", !hit);
+        if (!hit) row._detail.classList.add("hidden");
+        if (hit) shown++;
+      }
+      summary.textContent = `Showing ${shown.toLocaleString()} of ${entries.length.toLocaleString()} entries.`;
+    },
+  });
+
+  // Explicit widths on every <col> and on the table itself: what makes table-layout:fixed clip a long
+  // cell instead of letting it spill into its neighbour, and what makeColumnsResizable needs.
+  const widths = [190, 170, 240, 760];
+  const cols = widths.map((w) => el("col", { style: `width:${w}px` }));
+  const table = el("table", { class: "text-[14px]", style: `table-layout:fixed;width:${widths.reduce((a, b) => a + b)}px;min-width:100%` }, [
+    el("colgroup", {}, cols),
+    thead,
+    tbody,
+  ]);
+  makeColumnsResizable(table, thead.rows[0], cols);
+
   return el("div", { class: "glass-card p-5" }, [
-    el("h2", { class: "text-[18px] font-semibold text-text-primary mb-1" }, "Footprint log"),
+    el("div", { class: "flex items-center gap-2 mb-1" }, [
+      el("h2", { class: "text-[18px] font-semibold text-text-primary" }, "Footprint log"),
+      el("span", { class: "mono text-[12px] px-2 py-0.5 rounded-full border border-border-rest text-text-muted" }, entries.length.toLocaleString()),
+    ]),
     el(
       "p",
       { class: "text-[13px] text-text-secondary leading-relaxed mb-3" },
@@ -257,21 +296,9 @@ function footprintLogTable(entries) {
         "order it occurred — presented verbatim, unsorted and unfiltered, for court-defensibility. " +
         "Select any row to read its full entry."
     ),
-    // `table-layout: fixed` + a Detail column that takes the remaining width is
-    // what gives the truncated cell something to clip against; without it the
-    // Detail column simply grows to fit and the horizontal scroll returns.
-    el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [
-      el("table", { class: "w-full text-[14px]", style: "table-layout:fixed" }, [
-        el("colgroup", {}, [
-          el("col", { style: "width:190px" }),
-          el("col", { style: "width:170px" }),
-          el("col", { style: "width:200px" }),
-          el("col", {}),
-        ]),
-        thead,
-        tbody,
-      ]),
-    ]),
+    search,
+    summary,
+    el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [table]),
   ]);
 }
 

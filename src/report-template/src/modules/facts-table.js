@@ -8,6 +8,7 @@ import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js"
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "./content-viewer.js";
 import { fieldLabelFor, fieldValueFor } from "./field-labels.js";
 import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
+import { subArtifactBrief } from "./sub-artifact-brief.js";
 
 // Temporal clustering (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 6). A quiet hour is where one
 // sitting at the machine ends and the next begins, so that is where the table gets a visible break.
@@ -522,6 +523,8 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       timezoneNote,
     ])
   );
+  const brief = subArtifactBrief(subArtifact);
+  if (brief) container.appendChild(brief);
 
   if (facts.length === 0) {
     container.appendChild(el("p", { class: "text-[13px] text-text-muted" }, "No facts collected for this sub-artifact."));

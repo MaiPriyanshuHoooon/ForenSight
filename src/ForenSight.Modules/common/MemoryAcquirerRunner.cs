@@ -22,7 +22,11 @@ internal sealed record AcquirerSpec(
     string ImageFileName,
     bool LoadsKernelCode,
     bool SupportsCompression,
-    Func<string, bool, IReadOnlyList<string>> BuildArgs);
+    Func<string, bool, IReadOnlyList<string>> BuildArgs)
+{
+    /// <summary>The mechanism's "Engine:" line alone — for one-line footprint prose.</summary>
+    public string Engine => Mechanism.Split('\n')[0] is var first && first.StartsWith("Engine: ", StringComparison.Ordinal) ? first[8..] : first;
+}
 
 /// <summary>Neutral outcome of one physical-capture attempt — the manifest fields (§0.2/§4).</summary>
 /// <param name="PartialDumps">For the Windows §8.3 minidump degraded consolation only: the per-process dumps produced ("name(pid) → file sha256=…"). Null on every full-image path.</param>
@@ -90,7 +94,7 @@ internal static class MemoryAcquirerRunner
         if (resourceStream is null && sidecarPath is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: {spec.Os} physical capture SKIPPED — the vendored acquirer for '{spec.Mechanism}' is not " +
+                $"RAM: {spec.Os} physical capture SKIPPED — the vendored acquirer for '{spec.Engine}' is not " +
                 $"provisioned (neither embedded resource '{spec.EmbeddedResourceName}' nor USB sidecar " +
                 $"'{spec.SidecarRelativePath}' is present). An absent acquirer is a normal shape, not a " +
                 "failure. On WINDOWS it is the normal EXPECTED state, but for a different reason than the other " +
@@ -288,7 +292,7 @@ internal static class MemoryAcquirerRunner
             var acquirerHash = await ImageHasher.HashFileAsync(extractedBinary, ct);
             var (cleared, verifyDetail) = integrityVerifier(binaryName, acquirerHash.Sha256Hex);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: extracted the '{spec.Mechanism}' acquirer '{binaryName}' sha256={acquirerHash.Sha256Hex} to " +
+                $"RAM: extracted the '{spec.Engine}' acquirer '{binaryName}' sha256={acquirerHash.Sha256Hex} to " +
                 $"'{extractedBinary}' ({(usedTmpfs ? "RAM-backed tmpfs fallback — output media rejected exec" : "off-target output working dir")}, " +
                 $" — never the target's persistent disk; purged after the run. Manifest check: {verifyDetail}");
             if (!cleared)
@@ -307,7 +311,7 @@ internal static class MemoryAcquirerRunner
 
             if (spec.LoadsKernelCode)
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"RAM: {spec.Os} physical capture loads KERNEL CODE — the '{spec.Mechanism}' acquirer's own " +
+                    $"RAM: {spec.Os} physical capture loads KERNEL CODE — the '{spec.Engine}' acquirer's own " +
                     "signed driver/module is loaded to read physical memory. This is an affirmative kernel-state " +
                     "change on the target (service/module registration + load/unload). Disclosed openly — this is " +
                     "the ONE module that cannot be zero-footprint on the target.");

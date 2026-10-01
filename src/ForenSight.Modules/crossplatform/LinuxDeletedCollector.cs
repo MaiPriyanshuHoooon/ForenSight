@@ -176,12 +176,13 @@ internal static class LinuxDeletedCollector
         long rejectedSlots = 0;                           // dtime set, but structurally not an inode
         long descriptors = 0, dataBlocksRead = 0;         // journal coverage — a starved walk is invisible without it
         uint maxSeqSeen = 0;
+        var journal = new JournalWindow(dev, g, journalBlocks);
 
         // Walk the journal. A descriptor block's tags each map to the NEXT journal data blocks in order.
         for (int j = 1; j < journalBlocks.Count && facts.Count < FactCap; j++)
         {
             ct.ThrowIfCancellationRequested();
-            var blk = ReadBlock(dev, g, journalBlocks[j]);
+            var blk = journal.Get(j);
             if (blk is null || blk.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(blk) != Jbd2Magic)
                 continue;
             if (BinaryPrimitives.ReadUInt32BigEndian(blk.AsSpan(4)) != Jbd2Descriptor)
@@ -203,7 +204,7 @@ internal static class LinuxDeletedCollector
                 int dataIdx = firstData + t;
                 if (dataIdx >= journalBlocks.Count)
                     break;
-                var data = ReadBlock(dev, g, journalBlocks[dataIdx]);
+                var data = journal.Get(dataIdx);
                 if (data is null)
                     continue;
                 long fsBlock = tags[t].FsBlock;
@@ -788,29 +789,44 @@ internal static class LinuxDeletedCollector
         var pseudo = new[] { "/proc", "/sys", "/dev", "/run" };
         var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
 
-        var stack = new Stack<string>();
-        stack.Push(root);
+        // Level by level, each level's directories stat'd and listed in parallel: the walk is metadata I/O
+        // bound, one syscall pair per directory. Stops once every wanted inode has been found — a directory
+        // inode has exactly one path on its own filesystem, and other mounts are not entered.
+        var level = new List<string> { root };
         int visited = 0;
         bool capped = false;
-        while (stack.Count > 0)
+        var gate = new object();
+        while (level.Count > 0 && matches.Count < wanted.Count)
         {
-            if (visited >= LiveDirVisitCap) { capped = true; break; }
-            var dir = stack.Pop();
-            visited++;
-            if (TryGetDirInode(dir, out var ino) && wanted.Contains(ino))
+            if (visited + level.Count > LiveDirVisitCap)
             {
-                if (!matches.TryGetValue(ino, out var list)) matches[ino] = list = new List<string>();
-                list.Add(dir);
+                level = level.Order(StringComparer.Ordinal).Take(LiveDirVisitCap - visited).ToList();
+                capped = true;
             }
-            IEnumerable<string> children;
-            try { children = Directory.EnumerateDirectories(dir, "*", opts).ToList(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-            foreach (var child in children)
+            visited += level.Count;
+            var next = new List<string>();
+            Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Environment.ProcessorCount * 2) }, dir =>
             {
-                if (Array.IndexOf(pseudo, child) >= 0 || otherMounts.Contains(child)) continue;
-                stack.Push(child);
-            }
+                bool hit = TryGetDirInode(dir, out var ino) && wanted.Contains(ino);
+                List<string> children;
+                try { children = Directory.EnumerateDirectories(dir, "*", opts).ToList(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { children = new(); }
+                children.RemoveAll(child => Array.IndexOf(pseudo, child) >= 0 || otherMounts.Contains(child));
+                lock (gate)
+                {
+                    if (hit)
+                    {
+                        if (!matches.TryGetValue(ino, out var list)) matches[ino] = list = new List<string>();
+                        list.Add(dir);
+                    }
+                    next.AddRange(children);
+                }
+            });
+            if (capped) break;
+            level = next;
         }
+        foreach (var list in matches.Values)
+            list.Sort(StringComparer.Ordinal);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"ext4 path recovery: live-filesystem cross-reference visited {visited} director" +
@@ -1091,12 +1107,9 @@ internal static class LinuxDeletedCollector
             byte fileType = block[pos + 7];
             if (recLen < 8 || pos + recLen > limit || (recLen & 3) != 0)
                 break; // rec_len is always 4-aligned and covers the header — bail on a bad chain
-            if (inode != 0 && nameLen > 0 && pos + 8 + nameLen <= limit)
-            {
-                var name = System.Text.Encoding.UTF8.GetString(block.Slice(pos + 8, nameLen));
-                if (name is "." or ".." || IsPlausibleName(name)) // "."/".." carry parent-chain evidence, not just filenames
-                    result.Add((inode, name, fileType));
-            }
+            if (inode != 0 && nameLen > 0 && pos + 8 + nameLen <= limit
+                && AcceptNameBytes(block.Slice(pos + 8, nameLen))) // "."/".." carry parent-chain evidence, not just filenames
+                result.Add((inode, System.Text.Encoding.UTF8.GetString(block.Slice(pos + 8, nameLen)), fileType));
             pos += recLen;
         }
         return result;
@@ -1124,12 +1137,19 @@ internal static class LinuxDeletedCollector
             byte fileType = block[pos + 7];
             if (nameLen < 1 || nameLen > 255 || pos + 8 + nameLen > block.Length)
                 continue;
-            var name = System.Text.Encoding.UTF8.GetString(block.Slice(pos + 8, nameLen));
-            if (name is "." or ".." || IsPlausibleName(name))
-                result.Add((inode, name, fileType));
+            var nameBytes = block.Slice(pos + 8, nameLen);
+            if (AcceptNameBytes(nameBytes))
+                result.Add((inode, System.Text.Encoding.UTF8.GetString(nameBytes), fileType));
         }
         return result;
     }
+
+    /// <summary>"." / ".." or <see cref="IsPlausibleName"/>, decided on the raw bytes so the slack scan's
+    /// thousands of rejected offsets per block allocate nothing. Exactly equivalent: UTF-8 bytes below 0x80
+    /// decode to themselves and invalid sequences to U+FFFD, so a control char or '/' survives decoding
+    /// iff its byte was there.</summary>
+    internal static bool AcceptNameBytes(ReadOnlySpan<byte> name) =>
+        name.Length > 0 && name.IndexOfAnyInRange((byte)0, (byte)0x1F) < 0 && name.IndexOf((byte)'/') < 0;
 
     // EXT4_FT_* dirent file-type nibble -> the S_IFMT bits (Mode & 0xF000) it corresponds to.
     private static readonly Dictionary<byte, ushort> Ext4FtToIfmt = new()
@@ -1334,6 +1354,44 @@ internal static class LinuxDeletedCollector
                 var childBlk = ReadBlock(dev, g, child);
                 if (childBlk is not null)
                     CollectExtents(dev, g, childBlk, blocks, maxBlocks, depthGuard - 1);
+            }
+        }
+    }
+
+    /// <summary>Serves journal blocks from 1 MiB windows, each read as its physically contiguous runs —
+    /// one device read per run instead of a seek + 4 KiB read per block (~120k syscalls on a 512 MB
+    /// journal). Returns a copy per block, so callers keep the per-block byte[] they had.</summary>
+    private sealed class JournalWindow(Stream dev, Ext4Geometry g, List<long> blocks)
+    {
+        private const int Span = 256;
+        private readonly byte[]?[] _runs = new byte[Span][];
+        private readonly int[] _offsetInRun = new int[Span];
+        private int _start = -1, _count;
+
+        public byte[]? Get(int j)
+        {
+            if (j < _start || j >= _start + _count)
+                Load(j);
+            var run = _runs[j - _start];
+            int off = _offsetInRun[j - _start] * g.BlockSize;
+            if (run is null || off >= run.Length)
+                return null;
+            return run.AsSpan(off, Math.Min(g.BlockSize, run.Length - off)).ToArray();
+        }
+
+        private void Load(int j)
+        {
+            _start = j;
+            _count = Math.Min(Span, blocks.Count - j);
+            for (int k = 0; k < _count;)
+            {
+                int len = 1;
+                while (k + len < _count && blocks[j + k + len] == blocks[j + k] + len)
+                    len++;
+                var run = blocks[j + k] <= 0 ? null : ReadAt(dev, blocks[j + k] * g.BlockSize, len * g.BlockSize);
+                for (int m = 0; m < len; m++)
+                    (_runs[k + m], _offsetInRun[k + m]) = (run, m);
+                k += len;
             }
         }
     }

@@ -1,4 +1,5 @@
 import { el, fmtDateTimeUtc, fmtDuration } from "./dom.js";
+import { subArtifactBrief } from "./sub-artifact-brief.js";
 
 /** Gateway #7 (docs/gateways/ram-acquisition.md) §6 Q5 — the RAM Capture
  * Manifest is a single structured record (fixed fields), not a bag of many
@@ -62,6 +63,27 @@ function row(label, value, { mono = false, valueClass = "text-text-secondary" } 
   ]);
 }
 
+/** The acquirer's mechanism, written by the C# side as one "Label: value" per line, renders as an
+ * aligned key/value list; anything else (an older report's prose) falls back to a plain row. */
+function mechanismRow(mechanism) {
+  const lines = (mechanism ?? "").split("\n").filter(Boolean);
+  if (lines.length < 2 || !lines.every((l) => l.includes(": "))) return row("Mechanism", mechanism, { valueClass: "text-text-primary" });
+  return el("div", { class: "grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-0.5 sm:gap-3 py-2 border-b border-border-rest/60" }, [
+    el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5" }, "Mechanism"),
+    el(
+      "dl",
+      { class: "grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-[13px]" },
+      lines.flatMap((l) => {
+        const i = l.indexOf(": ");
+        return [
+          el("dt", { class: "flex items-center gap-2 text-text-muted" }, [el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }), l.slice(0, i)]),
+          el("dd", { class: "text-text-primary" }, l.slice(i + 2)),
+        ];
+      })
+    ),
+  ]);
+}
+
 function statusPill(degraded) {
   const cls = degraded
     ? "text-warning-amber border-warning-amber/40 bg-warning-amber/10"
@@ -120,7 +142,7 @@ function renderRamManifestCard(fact) {
   body.push(
     el("div", {}, [
       row("Host OS", f.os),
-      row("Mechanism", f.mechanism, { valueClass: "text-text-primary" }),
+      mechanismRow(f.mechanism),
       row("Format", f.format),
       row(ramSizeIsFallback(f) ? "RAM size on host (lower-bound estimate)" : "Physical RAM on host", fmtBytes(f.physical_ram_bytes)),
       row("RAM size probe", f.physical_ram_source, { mono: true }),
@@ -192,6 +214,8 @@ export function renderRamManifestView(container, { moduleName, subArtifact, fact
   container.appendChild(
     el("div", { class: "mb-4 flex items-center gap-2 text-[12px] text-text-muted" }, [el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }), moduleName])
   );
+  const brief = subArtifactBrief(subArtifact);
+  if (brief) container.appendChild(brief);
 
   if (facts.length === 0) {
     container.appendChild(el("p", { class: "text-[13px] text-text-muted" }, "No capture manifest recorded for this scan."));

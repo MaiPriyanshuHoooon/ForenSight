@@ -167,8 +167,10 @@ public sealed class RamAcquisitionModule : ICollectorModule
 
         return new(
             HostOs.Linux,
-            Mechanism: $"AVML (MIT) — userspace /proc/kcore→/dev/crash→/dev/mem, no kernel module; " +
-                       $"{(arm ? "aarch64" : "x86-64")} build selected for this host",
+            Mechanism: $"Engine: AVML userspace acquirer ({(arm ? "aarch64" : "x86-64")})\n" +
+                       "Method: Physical memory read from /proc/kcore, /dev/crash or /dev/mem\n" +
+                       "Kernel code: None loaded\n" +
+                       "Integrity: SHA-256 and MD5 computed over the written image",
             Format: "LiME",
             EmbeddedResourceName: $"ForenSight.Modules.Resources.{binaryName}",
             SidecarRelativePath: Path.Combine("acquirers", binaryName),
@@ -196,7 +198,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         // Disclosed on EVERY Windows run, not once per build — loading kernel code into a seized host is
         // the single least-reversible thing ForenSight does, so it is stated every time it happens.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: Windows uses ForenRam, ForenSight's OWN kernel-mode driver (native/winram) — not a third-party " +
+            "RAM: Windows uses ForenRam, ForenSight's OWN kernel-mode driver — not a third-party " +
             "acquirer. It makes NO network connection of any kind, emits no telemetry and writes no vendor " +
             "metadata file. What it DOES do to the target is affirmative and disclosed: the loader unpacks the " +
             "signed .sys it carries as a resource into its own off-target working directory, registers it as a " +
@@ -213,9 +215,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "FAT destinations are refused outright: a 4 GiB file cap would truncate the capture into a short " +
             "image that still looks valid. The same is true on x64 for a different reason — RAM starts at 0 " +
             "there, but the firmware's MMIO hole below 4 GiB pushes the top of RAM above the installed size: " +
-            "MEASURED on a real 8 GB x64 host, 11,551,113,216 bytes of image for 8,358,518,784 bytes of RAM. " +
-            "VERIFIED ON BOTH ARCHITECTURES on real hardware — Windows 11 ARM64 and x64, both build " +
-            "10.0.26200 (see native/winram/TODO.md). " +
+            "an 8 GB host typically yields an image of about 11 GB. " +
             "UNAVOIDABLE TRACES, disclosed rather than pretended away: (1) registering the kernel service " +
             "writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\forenram. `sc delete` unlinks the key but the " +
             "cells remain recoverable in the SYSTEM hive and its .LOG1/.LOG2 transaction logs indefinitely, " +
@@ -262,15 +262,13 @@ public sealed class RamAcquisitionModule : ICollectorModule
 
         return new(
             HostOs.Windows,
-            Mechanism: $"ForenSight ForenRam ({binaryName}) — ForenSight's own WDM kernel driver, carried as a " +
-                       "resource inside the loader and unpacked at run time; physical memory read with " +
-                       "MmCopyMemory(MM_COPY_MEMORY_PHYSICAL), validated against MmGetPhysicalMemoryRanges. " +
-                       "Service is deregistered and the unpacked driver deleted after capture. Verified on " +
-                       "real hardware on BOTH architectures: Windows 11 ARM64 build 10.0.26200, and Windows 11 " +
-                       "x64 build 10.0.26200 (8 GB host, 2026-09-13) — 11,551,113,216-byte image for " +
-                       "8,358,518,784 bytes of RAM, the excess being the zero-filled MMIO holes of the x64 " +
-                       "physical address map; recorded SHA-256 reproduced against the written file, no acquirer " +
-                       "service or driver file left behind, and no Defender detection with real-time protection on",
+            // One "Label: value" per line — the report renders these as a key/value list.
+            Mechanism: $"Engine: ForenRam WDM kernel driver ({binaryName})\n" +
+                       "Method: Physical memory acquisition via MmCopyMemory\n" +
+                       "Memory mapping: Validated against MmGetPhysicalMemoryRanges\n" +
+                       "Cleanup: Driver service deregistered and unpacked driver deleted after capture\n" +
+                       "Integrity: SHA-256 and MD5 computed over the written image\n" +
+                       "Note: Image size reflects the full physical address space, including MMIO ranges",
             // Raw, offset = physical address: the only layout Volatility/Rekall's raw layer can parse.
             Format: "raw (file offset = physical address, holes zero-filled)",
             // Still a never-resolving sentinel: the binary is built on Windows and cannot be produced by
@@ -331,6 +329,8 @@ public sealed class RamAcquisitionModule : ICollectorModule
 
     private static string FootprintDisclosure(AcquireOutcome o) => o.Degraded
         ? $"DEGRADED — {o.DegradedReason}"
-        : $"{o.Mechanism}; image written to external media + hashed over the persisted file (SHA-256/MD5); " +
-          $"{(o.DriverOrModuleLoaded ? "kernel code was loaded on the target" : "no kernel module loaded")}.";
+        : "Memory image written to external media only and hashed (SHA-256, MD5) over the written file; " +
+          (o.DriverOrModuleLoaded
+              ? "kernel code was loaded on the target and its service removed after capture. The residual traces this leaves are listed in the Scan Integrity footprint log."
+              : "no kernel module loaded.");
 }

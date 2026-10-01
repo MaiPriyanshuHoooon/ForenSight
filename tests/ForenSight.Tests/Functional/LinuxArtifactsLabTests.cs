@@ -138,6 +138,26 @@ public sealed class LinuxArtifactsLabTests
     // JournaldParser — valid walk
     // ================================================================================================
 
+    // A shared DATA object (journald dedupes "_COMM=sshd") keeps every entry that references it, and
+    // nothing else is materialised.
+    [Fact]
+    public void Parse_with_a_field_match_keeps_only_entries_carrying_a_matching_field()
+    {
+        var b = new JournalFileBuilder();
+        var sshd = b.AddData("_COMM=sshd");
+        var cron = b.AddData("_COMM=cron");
+        var msg = b.AddData("MESSAGE=x");
+        b.AddEntry(seqnum: 1, realtimeUsec: 1, monotonicUsec: 1, sshd, msg);
+        b.AddEntry(seqnum: 2, realtimeUsec: 2, monotonicUsec: 2, cron, msg);
+        b.AddEntry(seqnum: 3, realtimeUsec: 3, monotonicUsec: 3, msg, sshd);
+
+        var result = JournaldParser.Parse(b.ToArray(), new JournaldParser.JournalMatch(new[] { "_COMM" }, (_, v) => v == "sshd"));
+
+        Assert.Equal(new ulong[] { 1, 3 }, result!.Entries.Select(e => e.Seqnum));
+        Assert.Equal("x", result.Entries[0].Fields["MESSAGE"]); // the lazily decoded field still resolves
+        Assert.Equal(3, JournaldParser.Parse(b.ToArray())!.Entries.Count);
+    }
+
     [Fact]
     public void Parse_valid_header_data_and_entry_resolves_fields()
     {

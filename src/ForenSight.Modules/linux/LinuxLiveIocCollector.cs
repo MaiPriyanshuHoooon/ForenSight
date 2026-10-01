@@ -62,6 +62,10 @@ internal static class LinuxLiveIocCollector
             () => Task.FromResult(CollectProcessSnapshot(moduleId, context)), ct, publishLive: false);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Network Connections",
             () => Task.FromResult(CollectNetworkConnections(moduleId, context)), ct, publishLive: false);
+        // The two child-process spawns (~1.5 s and ~2 s) run alongside the reads below instead of after
+        // them; started only now, so the volatile process/socket snapshot above is still taken first.
+        var wifi = CollectVisibleWifiAsync(moduleId, context, ct);
+        var firewall = CollectFirewallAsync(moduleId, context, ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Connected Devices (ARP)",
             () => ActiveNetworkSweep.CollectConnectedDevicesAsync(
                 context, moduleId, () => Task.FromResult(CollectArp(moduleId, context)), ct), ct);
@@ -70,9 +74,9 @@ internal static class LinuxLiveIocCollector
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence (Live Snapshot)",
             () => Task.FromResult(CollectPersistence(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Wi-Fi Networks (Visible)",
-            () => CollectVisibleWifiAsync(moduleId, context, ct), ct);
+            () => wifi, ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Firewall",
-            () => CollectFirewallAsync(moduleId, context, ct), ct);
+            () => firewall, ct);
 
         var integrityCandidates = facts
             .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence (Live Snapshot)")

@@ -1,3 +1,4 @@
+import { subArtifactBrief } from "./sub-artifact-brief.js";
 import { el } from "./dom.js";
 import { fieldLabelFor } from "./field-labels.js";
 import { relativeHref } from "./ram-manifest.js";
@@ -105,6 +106,8 @@ export function renderCarvedFilesView(container, { moduleName, subArtifact, fact
   const pictures = subArtifact === "Recovered Pictures";
   container.appendChild(el("h1", { class: "text-[30px] font-semibold text-text-primary mb-1" }, subArtifact));
   container.appendChild(el("div", { class: "mb-4 flex items-center gap-2 text-[12px] text-text-muted" }, [el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }), `${moduleName} · ${facts.length.toLocaleString()} recovered`]));
+  const brief = subArtifactBrief(subArtifact);
+  if (brief) container.appendChild(brief);
 
   const rows = facts.map((f) => f.Fields ?? {}).filter((f) => f.relative_path);
   if (rows.length === 0) {

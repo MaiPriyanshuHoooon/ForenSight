@@ -27,6 +27,9 @@ internal static class FileHashProvider
     // --hash-all widens WHERE we look, never how big a single file may be.
     private const long MaxHashBytes = 500L * 1024 * 1024;
 
+    private const int HashBatch = 64;
+    private static readonly int HashParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4);
+
     /// <summary>
     /// Computes MD5 and SHA256 in a single streamed pass for the candidates that clear the
     /// <see cref="MaxHashBytes"/> cap, and emits one fact per hashed file.
@@ -57,6 +60,7 @@ internal static class FileHashProvider
         CancellationToken ct = default)
     {
         var results = new List<Fact>();
+        var pending = new List<(string Path, long Size, FormatVerdict Verdict)>();
         var inertSkipped = 0;
         var mismatches = 0;
         foreach (var (path, declaredSize) in candidates)
@@ -89,35 +93,57 @@ internal static class FileHashProvider
                 continue;
             }
 
-            var hashes = TryHashFile(path, ct);
-            if (hashes is null)
-                continue; // vanished/permission-denied between enumerate and read — skip this one candidate
+            pending.Add((path, size, verdict));
+            if (pending.Count >= HashBatch)
+                Flush();
+        }
+        Flush();
 
-            // A decoded fact (CLAUDE.md §4B), not a score — lets the analyzer widen YARA
-            // candidacy to extensionless ELF/Mach-O binaries without re-opening the target file
-            // itself (analyzers never touch the target; this is the collector's own bounded read).
-            var contentType = InertFormatFilter.DetectContentType(path);
-            var fields = new Dictionary<string, string?>
+        // Hashes one batch on several cores, then emits it serially in candidate order — output and
+        // footprint order are what a one-at-a-time loop produced.
+        void Flush()
+        {
+            var hashed = new (string Md5, string Sha256)?[pending.Count];
+            Parallel.For(0, pending.Count, new ParallelOptions { MaxDegreeOfParallelism = HashParallelism }, i =>
             {
-                ["path"] = path,
-                ["size_bytes"] = size.ToString(),
-                ["md5"] = hashes.Value.Md5,
-                ["sha256"] = hashes.Value.Sha256,
-                ["content_type"] = contentType,
-            };
-            if (verdict == FormatVerdict.ExtensionMismatch)
+                try { hashed[i] = TryHashFile(pending[i].Path, ct); }
+                catch (OperationCanceledException) { } // rethrown once, below, not wrapped in an AggregateException
+            });
+            ct.ThrowIfCancellationRequested();
+            for (int i = 0; i < pending.Count; i++)
             {
-                // A decoded FACT about the artifact, never a score (CLAUDE.md §4B) — severity is
-                // still the analyzers' call.
-                fields["risk_indicator"] = InertFormatFilter.MismatchRiskIndicator;
-                mismatches++;
+                var (path, size, verdict) = pending[i];
+                var hashes = hashed[i];
+                if (hashes is null)
+                    continue; // vanished/permission-denied between enumerate and read — skip this one candidate
+
+                // A decoded fact (CLAUDE.md §4B), not a score — lets the analyzer widen YARA
+                // candidacy to extensionless ELF/Mach-O binaries without re-opening the target file
+                // itself (analyzers never touch the target; this is the collector's own bounded read).
+                var contentType = InertFormatFilter.DetectContentType(path);
+                var fields = new Dictionary<string, string?>
+                {
+                    ["path"] = path,
+                    ["size_bytes"] = size.ToString(),
+                    ["md5"] = hashes.Value.Md5,
+                    ["sha256"] = hashes.Value.Sha256,
+                    ["content_type"] = contentType,
+                };
+                if (verdict == FormatVerdict.ExtensionMismatch)
+                {
+                    // A decoded FACT about the artifact, never a score (CLAUDE.md §4B) — severity is
+                    // still the analyzers' call.
+                    fields["risk_indicator"] = InertFormatFilter.MismatchRiskIndicator;
+                    mismatches++;
+                }
+                results.Add(new Fact(moduleId, "File Hash", FactClassification.SystemContextMetric, fields));
+
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"File Hash: promoted '{path}' ({size:N0} bytes) to a full-content read for MD5/SHA256 " +
+                    $"— {(sizeIndex is not null ? "a size-prefiltered candidate" : "a size-less known-bad fallback")}.");
+                context.Progress.ReportItems(1);
             }
-            results.Add(new Fact(moduleId, "File Hash", FactClassification.SystemContextMetric, fields));
-
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Hash: promoted '{path}' ({size:N0} bytes) to a full-content read for MD5/SHA256 " +
-                $"— {(sizeIndex is not null ? "a size-prefiltered candidate" : "a size-less known-bad fallback")}.");
-            context.Progress.ReportItems(1);
+            pending.Clear();
         }
 
         if (inertSkipped > 0)

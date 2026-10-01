@@ -146,102 +146,75 @@ public static class NoiseClassifier
         var stockScheduledTaskCount = 0;
         var staleCount = 0;
 
-        foreach (var fact in facts)
+        // Each fact's verdict is a pure function of the fact, so verdicts are computed in parallel and
+        // tallied below in fact order — identical output to a one-at-a-time loop, on every core.
+        var verdicts = new (Fact Result, NoiseKind Kind, string? Key)[facts.Count];
+        Parallel.For(0, facts.Count, i => verdicts[i] = Decide(facts[i], applicable, pathsWithFindings, staleBefore));
+
+        foreach (var (fact, kind, key) in verdicts)
         {
-            // A fact an analyzer already flagged is never classified as noise. The severity floor in
-            // ReportBudget protects it from the volume cap; this protects it from the toggle, so a
-            // Medium+ finding in a temp directory cannot end up hidden by default.
-            if (fact.Severity is not null and not Core.Severity.Low)
-            {
-                result.Add(fact);
-                continue;
-            }
-
-            var matched = MatchPathRule(fact, applicable);
-            if (matched is not null)
-            {
-                churnCounts[matched.Rule.Id] = churnCounts.GetValueOrDefault(matched.Rule.Id) + 1;
-                result.Add(WithNoise(fact, ClassSystemChurn, matched.Reason));
-                continue;
-            }
-
-            var principalReason = PrincipalNoiseReason(fact);
-            if (principalReason is not null)
-            {
-                principalCount++;
-                result.Add(WithNoise(fact, ClassServicePrincipal, principalReason));
-                continue;
-            }
-
-            var directoryReason = DirectoryRecordNoiseReason(fact);
-            if (directoryReason is not null)
-            {
-                directoryCount++;
-                result.Add(WithNoise(fact, ClassDirectoryRecord, directoryReason));
-                continue;
-            }
-
-            var lifecycleReason = EngineLifecycleNoiseReason(fact);
-            if (lifecycleReason is not null)
-            {
-                lifecycleCount++;
-                result.Add(WithNoise(fact, ClassEngineLifecycle, lifecycleReason));
-                continue;
-            }
-
-            var stockServiceReason = PersistenceServiceNoiseReason(fact);
-            if (stockServiceReason is not null)
-            {
-                stockServiceCount++;
-                result.Add(WithNoise(fact, ClassStockServiceBinary, stockServiceReason));
-                continue;
-            }
-
-            var stockTaskReason = ScheduledTaskMicrosoftNoiseReason(fact);
-            if (stockTaskReason is not null)
-            {
-                stockScheduledTaskCount++;
-                result.Add(WithNoise(fact, ClassStockScheduledTask, stockTaskReason));
-                continue;
-            }
-
-            // Content noise runs AFTER the path rules, and only ever looks at extracted document
-            // bodies so it can never touch another module's facts. A path rule that names the
-            // directory ("Android resource value tables — UI theme declarations") tells an examiner
-            // far more than "this OCR was unreadable", so where a rule exists it wins; this catches
-            // everything else.
-            // Every extracted body is stamped with whether anything matched IN it, noise or not, so
-            // the report can offer it as an explicit chip rather than only as a hidden default.
-            var marked = WithEntityHitMarker(fact, pathsWithFindings) ?? fact;
-
-            var contentReason = ContentNoiseReason(fact, pathsWithFindings);
-            if (contentReason is not null)
-            {
-                contentNoiseCounts[contentReason.Value.Code] = contentNoiseCounts.GetValueOrDefault(contentReason.Value.Code) + 1;
-                result.Add(WithNoise(marked, ClassSystemNoise, contentReason.Value.Reason));
-                continue;
-            }
-
-            if (!ReferenceEquals(marked, fact))
-            {
-                result.Add(marked);
-                continue;
-            }
-
-            if (staleBefore is not null && IsOlderThan(fact, staleBefore.Value))
-            {
-                staleCount++;
-                result.Add(WithNoise(fact, ClassStale,
-                    $"Timestamped before the --since cutoff of {staleBefore:u}. Classified only — the fact is " +
-                    "present in this report behind the noise toggle, and in facts.json in full."));
-                continue;
-            }
-
             result.Add(fact);
+            switch (kind)
+            {
+                case NoiseKind.Churn: churnCounts[key!] = churnCounts.GetValueOrDefault(key!) + 1; break;
+                case NoiseKind.Principal: principalCount++; break;
+                case NoiseKind.Directory: directoryCount++; break;
+                case NoiseKind.Lifecycle: lifecycleCount++; break;
+                case NoiseKind.StockService: stockServiceCount++; break;
+                case NoiseKind.StockTask: stockScheduledTaskCount++; break;
+                case NoiseKind.Content: contentNoiseCounts[key!] = contentNoiseCounts.GetValueOrDefault(key!) + 1; break;
+                case NoiseKind.Stale: staleCount++; break;
+            }
         }
 
         Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, stockServiceCount, stockScheduledTaskCount, staleCount, staleBefore, facts.Count);
         return result;
+    }
+
+    private enum NoiseKind { None, Churn, Principal, Directory, Lifecycle, StockService, StockTask, Content, Stale }
+
+    /// <summary>One fact's classification, first matching class wins. Pure: reads only its arguments.</summary>
+    private static (Fact, NoiseKind, string?) Decide(
+        Fact fact, IReadOnlyList<CompiledRule> applicable, HashSet<string> pathsWithFindings, DateTimeOffset? staleBefore)
+    {
+        // A fact an analyzer already flagged is never classified as noise. The severity floor in
+        // ReportBudget protects it from the volume cap; this protects it from the toggle, so a
+        // Medium+ finding in a temp directory cannot end up hidden by default.
+        if (fact.Severity is not null and not Core.Severity.Low)
+            return (fact, NoiseKind.None, null);
+
+        if (MatchPathRule(fact, applicable) is { } matched)
+            return (WithNoise(fact, ClassSystemChurn, matched.Reason), NoiseKind.Churn, matched.Rule.Id);
+        if (PrincipalNoiseReason(fact) is { } principalReason)
+            return (WithNoise(fact, ClassServicePrincipal, principalReason), NoiseKind.Principal, null);
+        if (DirectoryRecordNoiseReason(fact) is { } directoryReason)
+            return (WithNoise(fact, ClassDirectoryRecord, directoryReason), NoiseKind.Directory, null);
+        if (EngineLifecycleNoiseReason(fact) is { } lifecycleReason)
+            return (WithNoise(fact, ClassEngineLifecycle, lifecycleReason), NoiseKind.Lifecycle, null);
+        if (PersistenceServiceNoiseReason(fact) is { } stockServiceReason)
+            return (WithNoise(fact, ClassStockServiceBinary, stockServiceReason), NoiseKind.StockService, null);
+        if (ScheduledTaskMicrosoftNoiseReason(fact) is { } stockTaskReason)
+            return (WithNoise(fact, ClassStockScheduledTask, stockTaskReason), NoiseKind.StockTask, null);
+
+        // Content noise runs AFTER the path rules, and only ever looks at extracted document
+        // bodies so it can never touch another module's facts. A path rule that names the
+        // directory ("Android resource value tables — UI theme declarations") tells an examiner
+        // far more than "this OCR was unreadable", so where a rule exists it wins; this catches
+        // everything else.
+        // Every extracted body is stamped with whether anything matched IN it, noise or not, so
+        // the report can offer it as an explicit chip rather than only as a hidden default.
+        var marked = WithEntityHitMarker(fact, pathsWithFindings) ?? fact;
+        if (ContentNoiseReason(fact, pathsWithFindings) is { } contentReason)
+            return (WithNoise(marked, ClassSystemNoise, contentReason.Reason), NoiseKind.Content, contentReason.Code);
+        if (!ReferenceEquals(marked, fact))
+            return (marked, NoiseKind.None, null);
+
+        if (staleBefore is not null && IsOlderThan(fact, staleBefore.Value))
+            return (WithNoise(fact, ClassStale,
+                $"Timestamped before the --since cutoff of {staleBefore:u}. Classified only — the fact is " +
+                "present in this report behind the noise toggle, and in facts.json in full."), NoiseKind.Stale, null);
+
+        return (fact, NoiseKind.None, null);
     }
 
     /// <summary>The <c>crossplatform.contentextraction</c> module id, matched rather than imported
