@@ -131,6 +131,56 @@ public sealed class GuiInlineModuleOptionsTests
     }
 
     [Fact]
+    public void Whole_filesystem_option_is_off_by_default_and_warns_only_when_ticked()
+    {
+        var vm = NewVm();
+        var opt = vm.Modules.SelectMany(m => m.Options).First(o => o.Flag == "--all-filesystem-records");
+
+        Assert.False(opt.IsOn);
+        Assert.False(opt.ShowWarning);
+        opt.IsOn = true;
+        Assert.True(opt.ShowWarning);
+        opt.IsOn = false;
+        Assert.False(opt.ShowWarning);
+    }
+
+    [Fact]
+    public void Carving_templates_carve_free_space_only_and_never_arm_the_whole_disk()
+    {
+        var catalog = System.Text.Json.JsonSerializer.Deserialize<ForenSight.Core.ScanTemplateCatalog>(
+            ForenSight.Modules.Common.ScanTemplateCatalogSource.ReadEmbeddedJson(),
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        var carving = catalog.Templates!.Where(t => t.Flag("carveUnallocated")).ToList();
+        Assert.NotEmpty(carving);
+
+        foreach (var template in carving)
+        {
+            var lab = NewVm();
+            lab.SetLabMode(true);
+            lab.ApplyTemplate(template);
+            Assert.True(lab.CarveUnallocated, template.Id);
+            Assert.False(lab.CarveWholeDisk, template.Id);
+
+            // Live mode drops every Lab-only flag.
+            var live = NewVm();
+            live.SetLabMode(false);
+            live.ApplyTemplate(template);
+            Assert.False(live.CarveUnallocated, template.Id);
+            Assert.False(live.CarveWholeDisk, template.Id);
+        }
+    }
+
+    [Fact]
+    public void Whole_disk_carve_option_warns_only_when_ticked()
+    {
+        var opt = NewVm().Modules.SelectMany(m => m.Options).First(o => o.Flag == "--carve-whole-disk");
+        Assert.False(opt.IsOn);
+        Assert.False(opt.ShowWarning);
+        opt.IsOn = true;
+        Assert.True(opt.ShowWarning);
+    }
+
+    [Fact]
     public void The_three_off_host_options_are_marked_as_such_and_nothing_else_is()
     {
         var vm = NewVm();

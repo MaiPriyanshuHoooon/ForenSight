@@ -83,8 +83,9 @@ public sealed partial class ModuleOptionItem : ObservableObject
     private readonly Action<bool> _write;
 
     public ModuleOptionItem(string name, string flag, string cost, Func<bool> read, Action<bool> write,
-        OptionTone tone = OptionTone.Normal, HostOs? onlyOn = null, bool neverInSelectAll = false)
+        OptionTone tone = OptionTone.Normal, HostOs? onlyOn = null, bool neverInSelectAll = false, string? warning = null)
     {
+        Warning = warning;
         Name = name;
         Flag = flag;
         Cost = cost;
@@ -104,6 +105,10 @@ public sealed partial class ModuleOptionItem : ObservableObject
     public string Cost { get; }
 
     public OptionTone Tone { get; }
+
+    /// <summary>Extra amber line shown only while the option is ticked.</summary>
+    public string? Warning { get; }
+    public bool ShowWarning => Warning is not null && IsOn;
     public bool IsSlow => Tone == OptionTone.Slow;
     public bool IsOffHost => Tone == OptionTone.OffHost;
 
@@ -137,12 +142,13 @@ public sealed partial class ModuleOptionItem : ObservableObject
                 return;
             _write(value);
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowWarning));
         }
     }
 
     /// <summary>Re-reads the underlying flag — called when something other than this row changed it
     /// (a template applying, or Lab Mode flipping off and zeroing the Lab-only flags).</summary>
-    public void Refresh() => OnPropertyChanged(nameof(IsOn));
+    public void Refresh() { OnPropertyChanged(nameof(IsOn)); OnPropertyChanged(nameof(ShowWarning)); }
 }
 
 public sealed partial class ModuleSelectionViewModel : ViewModelBase
@@ -676,7 +682,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             new ModuleOptionItem(
                 "Walk the whole filesystem, not just where people act", "--all-filesystem-records",
                 "Normally these walks cover the folders that record what a person did — profiles, program installs, the volume root. This covers every record on the volume instead, which is far slower and mostly returns the operating system's own bookkeeping.",
-                () => AllFilesystemRecords, v => AllFilesystemRecords = v, OptionTone.Slow),
+                () => AllFilesystemRecords, v => AllFilesystemRecords = v, OptionTone.Slow,
+                warning: "Walks every file record on the volume instead of the user-relevant scope. Expect scan and analysis time to grow several-fold (a Lab run went from ~12 to ~37 minutes) and OS noise such as WinSxS to be collected and then discarded."),
             new ModuleOptionItem(
                 "Recover deleted files from an unlocked FileVault Mac", "--recover-filevault-snapshots",
                 "Mounts a local Time Machine snapshot read-only to look for files deleted since it was taken, but only if the faster method found nothing. Briefly adds one mount entry to the machine's mount table, removed automatically — never writes to the disk itself.",
@@ -716,7 +723,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             new ModuleOptionItem(
                 "Carve the whole disk (allocated + free space)", "--carve-whole-disk",
                 "Also searches space still in use, file slack and volume slack. Starts the carve on its own. The slowest operation in the product, and it re-finds files that still exist by name.",
-                () => CarveWholeDisk, v => CarveWholeDisk = v, OptionTone.Slow),
+                () => CarveWholeDisk, v => CarveWholeDisk = v, OptionTone.Slow,
+                warning: "Scans every cluster of the disk, including space still in use, instead of only free space. On a 250 GB disk this alone can take hours, and it re-finds files that still exist by name. Leave it off unless the case needs it."),
         },
         "crossplatform.contentextraction" => new[]
         {
