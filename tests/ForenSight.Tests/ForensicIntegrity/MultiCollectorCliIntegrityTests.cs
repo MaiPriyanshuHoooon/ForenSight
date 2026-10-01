@@ -128,10 +128,33 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
 
         Assert.True(_f.ExitCodeAllSequential == 0, "`--parallel-modules 1` run failed.");
         // osmetrics/encryption read live host state (uptime, memory, mounts) and legitimately differ run to run.
-        static List<string> Stable(string jsonl)
+        // Path -> every "size|mtime" a run recorded for it; a path whose set differs between runs changed on disk mid-test.
+        static Dictionary<string, HashSet<string>> Stamps(string jsonl)
+        {
+            using var doc = FactsJsonl.Parse(jsonl);
+            var map = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            foreach (var f in doc.RootElement.EnumerateArray())
+            {
+                var fields = f.GetProperty("Fields");
+                if (!fields.TryGetProperty("path", out var p) || !fields.TryGetProperty("size_bytes", out var sz)) continue;
+                var mt = fields.TryGetProperty("modified_utc", out var m) ? m.ToString() : "";
+                if (!map.TryGetValue(p.ToString(), out var set)) map[p.ToString()] = set = new HashSet<string>();
+                set.Add(sz + "|" + mt);
+            }
+            return map;
+        }
+        var stampsParallel = Stamps(_f.FactsJsonAll);
+        var stampsSequential = Stamps(_f.FactsJsonAllSequential);
+        // A live file (a running VM disk) that grew between the two scans is excluded by path; everything else is compared in full.
+        var churned = stampsParallel.Keys.Union(stampsSequential.Keys)
+            .Where(k => !(stampsParallel.TryGetValue(k, out var a) && stampsSequential.TryGetValue(k, out var b) && a.SetEquals(b)))
+            .ToHashSet(StringComparer.Ordinal);
+
+        List<string> Stable(string jsonl)
         {
             using var doc = FactsJsonl.Parse(jsonl);
             return doc.RootElement.EnumerateArray()
+                .Where(f => !(f.GetProperty("Fields").TryGetProperty("path", out var fp) && churned.Contains(fp.ToString())))
                 .Where(f => f.GetProperty("ModuleId").GetString() is "crossplatform.browser" or "crossplatform.filecategory")
                 .Select(f => f.GetProperty("ModuleId").GetString() + "|" + f.GetProperty("SubArtifact").GetString() + "|" +
                              string.Join(";", f.GetProperty("Fields").EnumerateObject()

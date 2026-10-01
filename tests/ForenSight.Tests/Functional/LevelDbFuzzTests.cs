@@ -12,13 +12,15 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class LevelDbFuzzTests
 {
-    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(5);
+    // The inputs are tens of bytes (microseconds of work); the slack only absorbs a loaded suite, a real hang still trips it.
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
 
     // Runs an action on a worker thread and fails the test (not hangs the suite) if it doesn't
     // return within Bound — the "hang is a real risk" case for a hostile length/offset field.
     private static T RunBounded<T>(Func<T> action)
     {
-        var task = Task.Run(action);
+        // LongRunning = dedicated thread, so a starved thread pool under full-suite load cannot delay the start.
+        var task = Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         Assert.True(task.Wait(Bound), "operation did not return within the bound — possible hang on hostile input.");
         return task.Result;
     }

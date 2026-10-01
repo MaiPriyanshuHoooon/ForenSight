@@ -66,10 +66,18 @@ public sealed class ApfsRealDeviceTests
             var candidates = Regex.Matches(attachOut, @"^(/dev/disk\d+)\s", RegexOptions.Multiline)
                 .Select(m => m.Groups[1].Value).Distinct().ToList();
             attachedDevices.AddRange(candidates);
-            foreach (var candidate in candidates)
+            string containerInfo = "";
+            // diskutil registers a fresh attach (and drops a vanished node) asynchronously: retry "Could not find disk" instead of failing on the race.
+            for (var attempt = 0; attempt < 20 && containerDevice is null; attempt++)
             {
-                var info = await RunAsync("/usr/sbin/diskutil", "info", candidate);
-                if (info.Contains("APFS Container", StringComparison.Ordinal)) { containerDevice = candidate; break; }
+                if (attempt > 0) await Task.Delay(500);
+                foreach (var candidate in candidates)
+                {
+                    string info;
+                    try { info = await RunAsync("/usr/sbin/diskutil", "info", candidate); }
+                    catch (InvalidOperationException) { continue; }
+                    if (info.Contains("APFS Container", StringComparison.Ordinal)) { containerDevice = candidate; containerInfo = info; break; }
+                }
             }
             Assert.False(string.IsNullOrEmpty(containerDevice),
                 $"no attached device reported itself as an APFS Container among: {string.Join(", ", candidates)}\n{attachOut}");
@@ -77,7 +85,6 @@ public sealed class ApfsRealDeviceTests
             var charDevice = "/dev/r" + Path.GetFileName(containerDevice);
 
             // Cross-check target: diskutil's own reported size, independent of this codebase's parser.
-            var containerInfo = await RunAsync("/usr/sbin/diskutil", "info", containerDevice!);
             var sizeMatch = Regex.Match(containerInfo, @"Disk Size:\s*.*\((\d+)\s*Bytes\)");
             Assert.True(sizeMatch.Success, $"could not parse a Disk Size from diskutil info:\n{containerInfo}");
             long expectedLength = long.Parse(sizeMatch.Groups[1].Value);
