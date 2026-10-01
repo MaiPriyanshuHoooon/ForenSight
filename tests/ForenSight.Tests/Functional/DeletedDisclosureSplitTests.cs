@@ -157,6 +157,53 @@ public sealed class DeletedDisclosureSplitTests
         Assert.Equal(overwritten, ow);
     }
 
+    // 4 KiB clusters at LCN 1; body occupies `size` bytes of the given cluster contents.
+    private static (string? Sha, bool All, bool Partial) Hash(byte[] disk, long size)
+    {
+        var rec = new MftDeletedCollector.MftRecord { RealSize = size, DataRuns = new[] { (LengthClusters: (long)disk.Length / 4096 - 1, StartLcn: 1L) } };
+        var r = MftDeletedCollector.HashNonResident(new MemoryStream(disk), 4096, rec, out var all, out var partial);
+        return (r?.Sha256, all, partial);
+    }
+
+    private static byte[] Disk(params byte[] clusterFill)
+    {
+        var d = new byte[4096 * (clusterFill.Length + 1)];
+        for (var i = 0; i < clusterFill.Length; i++) Array.Fill(d, clusterFill[i], 4096 * (i + 1), 4096);
+        return d;
+    }
+
+    [Fact]
+    public void A_body_with_a_whole_zero_cluster_is_partially_zeroed_and_keeps_its_hash()
+    {
+        var (sha, all, partial) = Hash(Disk(7, 0, 7), 3 * 4096);
+        Assert.NotNull(sha);
+        Assert.False(all);
+        Assert.True(partial);
+        var f = Body("LCN 100 x3", sha, "12288");
+        f["_body_zeroed"] = "partial";
+        Assert.Equal("partially zeroed (TRIM likely)", MftDeletedCollector.ContentState(f, Map, 4096, out _));
+    }
+
+    [Fact]
+    public void Zeros_only_in_the_final_partial_cluster_are_not_partial_zeroing()
+    {
+        var (sha, all, partial) = Hash(Disk(7, 7), 4096 + 100);
+        Assert.NotNull(sha);
+        Assert.False(all);
+        Assert.False(partial);
+        var disk = Disk(7, 0); // second cluster is zero but only 100 bytes of it belong to the file
+        Assert.False(Hash(disk, 4096 + 100).Partial);
+        Assert.Equal("hashed from free clusters (unverified)", MftDeletedCollector.ContentState(Body("LCN 100 x2", sha), Map, 4096, out _));
+    }
+
+    [Fact]
+    public void An_all_zero_body_is_zeroed_not_partial()
+    {
+        var (_, all, partial) = Hash(Disk(0, 0), 2 * 4096);
+        Assert.True(all);
+        Assert.False(partial);
+    }
+
     [Fact]
     public void A_zeroed_body_reports_zeroed_state()
     {

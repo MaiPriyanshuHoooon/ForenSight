@@ -320,6 +320,7 @@ internal static class MftDeletedCollector
             var hashStart = Stopwatch.GetTimestamp();
             var results = new (string Sha256, string Md5, long Bytes)?[pendingHashes.Count];
             var zeroed = new bool[pendingHashes.Count];
+            var partial = new bool[pendingHashes.Count];
             const int MaxHashDegree = 4;
             var degree = openHashWorkerStream is not null ? Math.Min(MaxHashDegree, pendingHashes.Count) : 1;
             using (var pool = new ThreadLocal<Stream>(() => openHashWorkerStream?.Invoke() ?? vol, trackAllValues: true))
@@ -328,7 +329,7 @@ internal static class MftDeletedCollector
                 {
                     Parallel.For(0, pendingHashes.Count,
                         new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = ct },
-                        i => results[i] = HashNonResident(pool.Value!, bytesPerCluster, pendingHashes[i].Record, out zeroed[i]));
+                        i => results[i] = HashNonResident(pool.Value!, bytesPerCluster, pendingHashes[i].Record, out zeroed[i], out partial[i]));
                 }
                 finally
                 {
@@ -357,6 +358,13 @@ internal static class MftDeletedCollector
                 {
                     hashTally.NonResident++;
                     facts[factIndex] = WithHash(facts[factIndex], digest, "read back through the record's cluster runs");
+                    if (partial[k])
+                    {
+                        // Hash is kept; the marker only relabels Content State.
+                        hashTally.PartiallyZeroed++;
+                        var pf = new Dictionary<string, string?>(facts[factIndex].Fields) { [ZeroedMarker] = "partial" };
+                        facts[factIndex] = facts[factIndex] with { Fields = pf };
+                    }
                 }
                 else
                 {
@@ -394,7 +402,11 @@ internal static class MftDeletedCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: content HASHING — {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
             $"the MFT record itself (no extra read), {hashTally.NonResident:N0} read back off the platter " +
-            $"through their cluster runs. {hashTally.Zeroed:N0} more were read back as all zero bytes (TRIM or wiped) " +
+            $"through their cluster runs ({hashTally.PartiallyZeroed:N0} of those contain at least one whole all-zero cluster, so " +
+            $"SSD TRIM likely cleared part of the body: their hash is KEPT because a deleted executable can legitimately hold " +
+            $"a whole zero cluster and known-bad matching must not lose it, but a partially-TRIMmed digest will usually match no hashset; " +
+            $"a genuine file with a whole zero cluster — executables, databases, disk images — also lands here, a disclosed ceiling). " +
+            $"{hashTally.Zeroed:N0} more were read back as all zero bytes (TRIM or wiped) " +
             $"and deliberately given NO hash. NOT hashed: {hashTally.NoContent:N0} with no recoverable content " +
             $"(zero-length, or a directory), {hashTally.Sparse:N0} whose runs include a SPARSE hole (the body " +
             $"cannot be reconstructed, so any digest would be of something that never existed on disk), " +
@@ -611,6 +623,7 @@ internal static class MftDeletedCollector
         var licenceNotices = 0;      // third-party licence text dropped as machinery (§1a)
         var licenceUnlocated = 0;
         var hashesSuppressed = 0;    // overwritten bodies whose digest described another file's bytes
+        var partiallyZeroedBodies = 0; // bodies hashed but holding a whole zero cluster
         var zeroedBodies = 0;        // bodies read back as all zero bytes — no hash was ever stored
         var stateCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var namesStored = 0;         // names kept for the footprint listing, capped at DroppedNameListCap
@@ -740,7 +753,9 @@ internal static class MftDeletedCollector
             fields["path"] = path ?? $"{OrphanPathPrefix}{(hasParent ? $"parent record {parent}" : "no parent record")})\\{fields.GetValueOrDefault("file_name")}";
             var state = ContentState(fields, allocation, clusterBytes, out var overwritten);
             fields["content_state"] = state;
-            if (fields.Remove(ZeroedMarker) && state == "zeroed (TRIM or wiped)") zeroedBodies++;
+            fields.Remove(ZeroedMarker);
+            if (state == "zeroed (TRIM or wiped)") zeroedBodies++;
+            else if (state == PartiallyZeroedState) partiallyZeroedBodies++;
             if (state is not null) stateCounts[state] = stateCounts.GetValueOrDefault(state) + 1;
             if (overwritten && fields.Remove("sha256"))
             {
@@ -843,6 +858,9 @@ internal static class MftDeletedCollector
                 "bytes now occupying those clusters, another file's, and would have matched a hashset against the " +
                 $"deleted name. {zeroedBodies:N0} further body(ies) read back as ALL ZERO bytes (SSD TRIM or a wipe) and " +
                 "were never given a hash: a zero digest matches nothing useful and would collide across unrelated files. " +
+                $"{partiallyZeroedBodies:N0} body(ies) are 'partially zeroed (TRIM likely)': at least one whole cluster read back as zero bytes, so the SSD likely TRIMmed part of the file; " +
+                "their hash is KEPT (a deleted executable can legitimately hold a whole zero cluster and known-bad matching must not lose it) " +
+                "but a partial-TRIM digest will usually match no hashset, and a genuine file with a whole zero cluster (executables, databases, disk images) also lands here — a disclosed ceiling. " +
                 "'hashed from free clusters (unverified)' means the clusters were unallocated when read and the digest " +
                 "is of whatever they held then; it is NOT proof the body is the original file.");
 
@@ -1001,6 +1019,7 @@ internal static class MftDeletedCollector
                 }
         if (runs.Contains("sparse", StringComparison.Ordinal)) return "not recoverable (sparse)";
         if (f.GetValueOrDefault(ZeroedMarker) == "true") return "zeroed (TRIM or wiped)";
+        if (f.GetValueOrDefault(ZeroedMarker) == "partial") return PartiallyZeroedState;
         if (!string.IsNullOrEmpty(f.GetValueOrDefault("sha256")))
             return allocation is { Recognised: true } ? "hashed from free clusters (unverified)" : "hashed (allocation map unavailable)";
         if (size > ContentHashCapBytes) return $"too large to hash (>{ContentHashCapBytes / (1024 * 1024)} MB)";
@@ -1089,7 +1108,7 @@ internal static class MftDeletedCollector
     /// "not hashed" has five distinct causes and they are not interchangeable to an examiner.</summary>
     private struct HashTally
     {
-        public int Resident, NonResident, Zeroed, NoContent, Sparse, OverCap, ReadFailed;
+        public int Resident, NonResident, PartiallyZeroed, Zeroed, NoContent, Sparse, OverCap, ReadFailed;
     }
 
     /// <summary>Which of the five buckets in <see cref="HashTally"/> a record's content falls into —
@@ -1161,10 +1180,12 @@ internal static class MftDeletedCollector
     /// already cluster-aligned); a read is "complete" once it returns at least the bytes the FILE
     /// actually needs from it, not the full rounded-up length — the file's last cluster, or the
     /// volume's very last cluster, legitimately contains fewer real bytes than a whole cluster.</summary>
-    private static (string Sha256, string Md5, long Bytes)? HashNonResident(
-        Stream vol, long bytesPerCluster, MftRecord rec, out bool allZero)
+    internal static (string Sha256, string Md5, long Bytes)? HashNonResident(
+        Stream vol, long bytesPerCluster, MftRecord rec, out bool allZero, out bool partiallyZeroed)
     {
         allZero = true;
+        var anyZeroCluster = false;
+        partiallyZeroed = false;
         var size = rec.RealSize ?? 0;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
@@ -1203,6 +1224,10 @@ internal static class MftDeletedCollector
 
                 if (allZero && buffer.AsSpan(0, neededHere).ContainsAnyExcept((byte)0))
                     allZero = false;
+                // Whole clusters only: the final partial cluster is excluded.
+                if (!anyZeroCluster)
+                    for (var c = 0; (c + 1) * clusterSize <= neededHere; c++)
+                        if (!buffer.AsSpan(c * clusterSize, clusterSize).ContainsAnyExcept((byte)0)) { anyZeroCluster = true; break; }
                 sha.AppendData(buffer, 0, neededHere);
                 md5.AppendData(buffer, 0, neededHere);
                 remaining -= neededHere;
@@ -1211,6 +1236,7 @@ internal static class MftDeletedCollector
         }
         if (remaining > 0)
             return null; // runs did not cover the stated size
+        partiallyZeroed = anyZeroCluster && !allZero;
 
         return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
                 Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
@@ -1223,6 +1249,8 @@ internal static class MftDeletedCollector
 
     /// <summary>Transient field set when a read-back body was all zero bytes; ResolvePaths consumes and removes it.</summary>
     private const string ZeroedMarker = "_body_zeroed";
+
+    private const string PartiallyZeroedState = "partially zeroed (TRIM likely)";
 
     /// <summary>Transient field carrying the record's CURRENT sequence to ResolvePaths for the journal delete-time join; removed there.</summary>
     private const string SequenceMarker = "_record_sequence";
