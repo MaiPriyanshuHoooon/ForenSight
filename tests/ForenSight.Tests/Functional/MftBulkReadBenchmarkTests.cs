@@ -331,6 +331,23 @@ public sealed class MftBulkReadBenchmarkTests
     /// rewrite (RawVolume.ReadInto, one reused buffer, up to 4 MiB per call) moved the same bytes it
     /// always did, just faster.</summary>
     [Fact]
+    public void A_cap_trip_still_resolves_paths_and_leaves_no_transient_markers()
+    {
+        var (volume, _, _) = BuildVolumeWithOddSizedFiles();
+        using var vol = new MemoryStream(volume);
+        var facts = new List<Fact>();
+
+        MftDeletedCollector.ReadMft("captest", vol, NewContext(), facts, CancellationToken.None, factCap: 1);
+
+        Assert.NotEmpty(facts);
+        Assert.All(facts, f =>
+        {
+            Assert.DoesNotContain(f.Fields.Keys, k => k.StartsWith('_'));
+            Assert.True(f.Fields.ContainsKey("content_state"));
+        });
+    }
+
+    [Fact]
     public void NonResidentHash_MatchesIndependentlyComputedDigest()
     {
         var (volume, content) = BuildSingleNonResidentFileVolume(contentClusters: 50); // ~200 KiB

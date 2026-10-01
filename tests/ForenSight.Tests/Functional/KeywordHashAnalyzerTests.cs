@@ -254,6 +254,24 @@ public sealed class KeywordHashAnalyzerTests
     }
 
     [Fact]
+    public async Task YaraRunner_puts_double_dash_before_the_candidate_path()
+    {
+        if (OperatingSystem.IsWindows()) return; // stub is a POSIX shell script
+        using var dir = new TempDirectory();
+        var argLog = Path.Combine(dir.Path, "args.txt");
+        var stub = Path.Combine(dir.Path, "yr");
+        File.WriteAllText(stub, "#!/bin/sh\nif [ \"$1\" = compile ]; then : > \"$3\"; exit 0; fi\nprintf '%s\\n' \"$@\" >> '" + argLog + "'\n");
+        File.SetUnixFileMode(stub, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var rules = Path.Combine(dir.Path, "r.yar");
+        File.WriteAllText(rules, "rule x { condition: false }");
+
+        await YaraRunner.ScanAsync(stub, rules, new[] { "--negate" }, "test.keywordhash", new FootprintLog(), CancellationToken.None);
+
+        var args = File.ReadAllLines(argLog);
+        Assert.Equal(new[] { "--", "--negate" }, args[^2..]);
+    }
+
+    [Fact]
     public async Task YaraRunner_skips_and_footprint_logs_when_the_binary_is_absent_rather_than_throwing()
     {
         var footprint = new FootprintLog();
@@ -538,5 +556,29 @@ public sealed class KeywordHashAnalyzerTests
         Assert.Equal(expectedSha256, fact.Fields["sha256"]);
         Assert.Equal(FactClassification.SystemContextMetric, fact.Classification); // collector fact — never pre-scored
         Assert.Null(fact.Severity);
+    }
+
+    [Fact]
+    public async Task Deleted_file_rows_are_never_yara_candidates_and_the_footprint_says_so()
+    {
+        using var sidecar = new TempDirectory();
+        var knownBadDir = Path.Combine(sidecar.Path, "hashsets", "known-bad");
+        Directory.CreateDirectory(knownBadDir);
+        File.WriteAllText(Path.Combine(knownBadDir, "other.txt"), new string('a', 64) + "\n");
+        var facts = new List<Fact>
+        {
+            new("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["path"] = @"Users\x\Documents\evil.exe", ["size_bytes"] = "10", ["sha256"] = new string('b', 64) }),
+        };
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = facts, LabMode = true, Progress = new ProgressBroadcaster(), Footprint = footprint, SidecarBaseDirectory = sidecar.Path,
+        };
+
+        await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("1 file(s) were unresolved by the hash tiers"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("deleted-file row(s)") && e.Detail.Contains("NOT offered to YARA"));
     }
 }

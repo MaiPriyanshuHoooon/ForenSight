@@ -11,7 +11,7 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class MftParentChainTests
 {
-    private static Dictionary<long, string?> Memo() => new() { [5] = string.Empty };
+    private static Dictionary<(long, ushort?), (string? Path, bool ViaJournal)> Memo() => new() { [(5, null)] = (string.Empty, false) };
 
     [Fact]
     public void A_chain_reaching_the_root_resolves_to_a_full_path()
@@ -252,5 +252,14 @@ public sealed class MftParentChainTests
 
         Assert.Equal(123_456UL, reference & 0x0000_FFFF_FFFF_FFFF);
         Assert.Equal((ushort)7, (ushort)(reference >> 48));
+    }
+
+    [Fact]
+    public void Sequence_0xFFFF_does_not_collide_with_the_unsequenced_memo_key()
+    {
+        var memo = Memo();
+        Assert.Equal(@"Documents\seed", MftDeletedCollector.ResolveDirectory(41, Tree(1, false), memo, expectedSequence: 0xFFFF));
+        Assert.True(memo.ContainsKey((41, (ushort?)0xFFFF)));
+        Assert.False(memo.ContainsKey((41, null)));
     }
 }

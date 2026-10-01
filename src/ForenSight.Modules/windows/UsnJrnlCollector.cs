@@ -491,50 +491,49 @@ internal static class UsnJrnlCollector
         var results = new List<UsnEntry>();
         skipped = 0;
         unsupportedVersion = 0;
-        int pos = 0;
-        var span = buffer.AsSpan();
+        if (maxRecords > 0)
+            Walk(buffer, true, 0, e => { results.Add(e); return results.Count < maxRecords; }, ref skipped, ref unsupportedVersion);
+        return results;
+    }
 
-        while (pos + 4 <= buffer.Length && results.Count < maxRecords)
+    /// <summary>The ONE span walker over a $J buffer, shared by <see cref="WalkBuffer"/> and the deleted-files
+    /// journal lookup. Calls <paramref name="onEntry"/> per record (return false to stop) and returns the bytes
+    /// consumed (never more than the span length); <paramref name="streamBase"/> is the stream offset of span[0], so
+    /// re-alignment lands on the STREAM's 8-byte grid; when <paramref name="atEnd"/> is false a record straddling the span edge is left unconsumed.</summary>
+    internal static int Walk(ReadOnlySpan<byte> span, bool atEnd, long streamBase, Func<UsnEntry, bool> onEntry, ref int skipped, ref int unsupportedVersion)
+    {
+        var pos = 0;
+        while (pos + 4 <= span.Length)
         {
-            // Sparse $J commonly has large zero-filled holes between allocated ranges (Windows
-            // manages the journal as a sparse file as it wraps). A RecordLength of 0 here means
-            // either genuine end-of-data or the start of such a hole — skip straight to the next
-            // non-zero byte instead of stepping one byte at a time, which would be prohibitively
-            // slow across a multi-MB/GB hole. IndexOfAnyExcept is the .NET vectorized primitive for
-            // exactly this scan.
-            if (buffer[pos] == 0 && buffer[pos + 1] == 0 && buffer[pos + 2] == 0 && buffer[pos + 3] == 0)
+            var declared = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(pos, 4));
+            if (declared == 0)
             {
-                int next = span[pos..].IndexOfAnyExcept((byte)0);
-                if (next < 0)
-                    break; // rest of the buffer is all zero — nothing more to find
-                pos += next;
+                // Sparse hole: jump to the next non-zero byte, then re-align down — a record whose length has a zero low byte (0x100) starts one byte earlier.
+                var next = span[pos..].IndexOfAnyExcept((byte)0);
+                if (next < 0) return span.Length;
+                var aligned = ((streamBase + pos + next) & ~7L) - streamBase;
+                pos = aligned > pos ? (int)aligned : pos + 8;
                 continue;
             }
-
-            var entry = ParseRecord(span, pos, out int recordLength, out bool isUnsupportedVersion);
+            if (!atEnd && declared <= 64 * 1024 && pos + declared > span.Length) break; // straddles the edge
+            var entry = ParseRecord(span, pos, out var recordLength, out var isUnsupportedVersion);
             if (entry is not null)
             {
-                results.Add(entry);
                 pos += recordLength;
+                if (!onEntry(entry)) return pos;
             }
             else if (isUnsupportedVersion)
             {
-                // Well-formed header, deliberately-unhandled version — skip cleanly by its own
-                // declared length instead of the 8-byte corrupt-data step below.
                 unsupportedVersion++;
                 pos += recordLength;
             }
             else
             {
-                // Garbage/corrupt nonzero bytes at this offset (bad MajorVersion, or a RecordLength
-                // that would read past the buffer): advance by the USN journal's own 8-byte record
-                // alignment and keep scanning. Isolates this one bad spot without aborting the walk
-                // or discarding anything already parsed — the whole point of this per-record guard.
-                skipped++;
+                skipped++; // corrupt bytes: step the journal's 8-byte alignment and keep scanning
                 pos += 8;
             }
         }
-        return results;
+        return Math.Min(pos, span.Length); // a corrupt-record step can overshoot the span
     }
 
     /// <summary>Parse ONE USN_RECORD (Microsoft-documented fixed layout) starting at
@@ -564,7 +563,7 @@ internal static class UsnJrnlCollector
         // (§4.3: every byte here is attacker-controlled seized-device data). A real USN record never
         // approaches 64KB (FileName is capped at MAX_PATH-scale), so an absurd declared length is
         // rejected the same way a too-small or past-the-buffer one is.
-        if (declaredLength < V2HeaderSize || declaredLength > 64 * 1024 || offset + declaredLength > buffer.Length)
+        if (declaredLength < V2HeaderSize || declaredLength > 64 * 1024 || (declaredLength & 7) != 0 || offset + declaredLength > buffer.Length) // USN records are 8-byte aligned
             return null;
 
         int majorVersion = BinaryPrimitives.ReadUInt16LittleEndian(buffer.Slice(offset + 4, 2));

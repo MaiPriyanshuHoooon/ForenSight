@@ -34,7 +34,7 @@ public sealed class UsnJournalPathRecoveryTests
         [12] = ("Documents", 11, 1, 1, true),
     };
 
-    private static Dictionary<long, string?> Memo() => new() { [5] = string.Empty };
+    private static Dictionary<(long, ushort?), (string? Path, bool ViaJournal)> Memo() => new() { [(5, null)] = (string.Empty, false) };
 
     [Fact]
     public void A_reused_mft_record_is_bypassed_by_the_journal_and_the_path_is_rebuilt()
@@ -42,10 +42,10 @@ public sealed class UsnJournalPathRecoveryTests
         var dirs = Mft();
         dirs[41] = ("__PSScriptPolicyTest", 12, 26, 1, true); // the record the deleted folder used to own
         var j = Journal(E(41, 20, 12, 1, "seed", Dir, Delete));
-        var via = new HashSet<long>();
+        var memo = Memo();
 
-        Assert.Equal(@"Users\bob\Documents\seed", MftDeletedCollector.ResolveDirectory(41, dirs, Memo(), 20, j, via));
-        Assert.NotEmpty(via);
+        Assert.Equal(@"Users\bob\Documents\seed", MftDeletedCollector.ResolveDirectory(41, dirs, memo, 20, j));
+        Assert.True(memo[(41, 20)].ViaJournal);
         Assert.Null(MftDeletedCollector.ResolveDirectory(41, dirs, Memo(), 20)); // MFT-only stays unlocated
     }
 
@@ -53,28 +53,28 @@ public sealed class UsnJournalPathRecoveryTests
     public void A_two_level_journal_only_chain_resolves()
     {
         var j = Journal(E(41, 20, 42, 7, "seed", Dir, Delete), E(42, 7, 12, 1, "files", Dir, Delete));
-        Assert.Equal(@"Users\bob\Documents\files\seed", MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j, new()));
+        Assert.Equal(@"Users\bob\Documents\files\seed", MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j));
     }
 
     [Fact]
     public void A_journal_chain_that_misses_the_root_is_null()
     {
         var j = Journal(E(41, 20, 99, 1, "seed", Dir, Delete));
-        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j, new()));
+        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j));
     }
 
     [Fact]
     public void A_cycle_in_journal_data_terminates()
     {
         var j = Journal(E(41, 20, 42, 1, "a", Dir, Delete), E(42, 1, 41, 20, "b", Dir, Delete));
-        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j, new()));
+        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j));
     }
 
     [Fact]
     public void A_journal_record_for_the_wrong_sequence_is_not_used()
     {
         var j = Journal(E(41, 19, 12, 1, "seed", Dir, Delete));
-        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j, new()));
+        Assert.Null(MftDeletedCollector.ResolveDirectory(41, Mft(), Memo(), 20, j));
     }
 
     private static Fact Deleted(string name, long parent, ushort parentSeq, long record, ushort recordSeq) => new(
@@ -174,6 +174,89 @@ public sealed class UsnJournalPathRecoveryTests
 
         Assert.Equal(2, j.RecordsRead);
         Assert.True(j.TryGetDirectory(41, 20, out var d) && d.Name == "seed" && d.ParentRecord == 12);
-        Assert.Equal(2000, j.DeleteTime(500, 26));
+        Assert.Equal(2000, j.DeleteTime(500, 26, "REPORT.docx"));
+    }
+
+    [Fact]
+    public void A_delete_time_needs_the_file_name_to_match()
+    {
+        var j = Journal(E(500, 25, 41, 20, "other.txt", 0x20, Delete, 777));
+        Assert.Null(j.DeleteTime(500, 26, "report.docx"));
+        Assert.Equal(777, j.DeleteTime(500, 26, "OTHER.TXT"));
+        var (facts, _) = Run(j, 12, 1);
+        Assert.False(Assert.Single(facts).Fields.ContainsKey("deleted_utc"));
+    }
+
+    [Fact]
+    public void A_record_whose_length_has_a_zero_low_byte_is_found_after_a_zero_gap()
+    {
+        var nb = Encoding.Unicode.GetBytes("big");
+        var b = new byte[0x100]; // length 0x100: bytes 00 01 00 00
+        BinaryPrimitives.WriteUInt32LittleEndian(b, 0x100);
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(4), 2);
+        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(8), Ref(77, 3));
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(40), Delete);
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(56), (ushort)nb.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(58), 60);
+        nb.CopyTo(b.AsSpan(60));
+        var buf = new byte[4096 + 0x100];
+        b.CopyTo(buf, 4096);
+
+        var entries = UsnJrnlCollector.WalkBuffer(buf, 10, out var skipped);
+        Assert.Equal("big", Assert.Single(entries).FileName);
+        Assert.Equal(0, skipped);
+        var j = UsnJournalLookup.LoadFromStream(new MemoryStream(buf), 0, CancellationToken.None);
+        Assert.Equal(1, j.RecordsRead);
+    }
+
+    private static byte[] UsnRec(ulong fr, string name, uint reason = Delete)
+    {
+        var nb = Encoding.Unicode.GetBytes(name);
+        var b = new byte[(60 + nb.Length + 7) & ~7];
+        BinaryPrimitives.WriteUInt32LittleEndian(b, (uint)b.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(4), 2);
+        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(8), fr);
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(40), reason);
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(56), (ushort)nb.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(58), 60);
+        nb.CopyTo(b.AsSpan(60));
+        return b;
+    }
+
+    [Fact]
+    public void Walk_never_returns_past_the_span_and_rejects_odd_declared_lengths()
+    {
+        var good = UsnRec(Ref(5, 1), "a");
+        var odd = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(odd, 0x45); // declared length not a multiple of 8
+        var tail = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF }; // 4 bytes: a corrupt step of 8 would overshoot
+        var buf = good.Concat(odd).Concat(UsnRec(Ref(6, 1), "b")).Concat(tail).ToArray();
+        int skipped = 0, unsupported = 0, seen = 0;
+
+        var consumed = UsnJrnlCollector.Walk(buf, false, 0, _ => { seen++; return true; }, ref skipped, ref unsupported);
+
+        Assert.Equal(2, seen);
+        Assert.True(skipped >= 1);
+        Assert.InRange(consumed, 0, buf.Length);
+    }
+
+    [Fact]
+    public void A_hostile_chunk_edge_neither_throws_nor_loses_the_records_around_it()
+    {
+        var ms = new MemoryStream();
+        ms.Write(UsnRec(Ref(41, 20), "seed", Delete | 0));
+        var odd = new byte[8]; BinaryPrimitives.WriteUInt32LittleEndian(odd, 0x45);
+        ms.Write(odd);
+        var last = UsnRec(Ref(500, 25), "report.docx");
+        ms.Write(new byte[8 * 1024 * 1024 - (int)ms.Length - 4 - last.Length + 4 - 4]); // zeros up to just before the chunk edge
+        ms.Write(new byte[4]);
+        ms.Position = ms.Length - 4;
+        ms.Write(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF }); // 0xFFFFFFFF in the chunk's last 4 bytes
+        ms.Write(last);
+        ms.Position = 0;
+
+        var j = UsnJournalLookup.LoadFromStream(ms, 0, CancellationToken.None);
+
+        Assert.True(j.RecordsRead >= 1);
+        Assert.True(j.SkippedCorrupt >= 1);
     }
 }
