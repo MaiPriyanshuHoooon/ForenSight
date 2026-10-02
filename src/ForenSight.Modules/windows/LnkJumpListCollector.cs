@@ -121,12 +121,16 @@ internal static class LnkJumpListCollector
 
     internal enum TargetLiveness { Present, Missing, Undeterminable }
 
-    internal static TargetLiveness ProbeTargetLiveness(string? targetPath, TimeSpan deadline)
+    internal static TargetLiveness ProbeTargetLiveness(string? targetPath, TimeSpan deadline) =>
+        ProbeTargetLiveness(targetPath, deadline, CheckExistence);
+
+    // The check is injectable so a test can block it; a real stat can beat even a zero deadline.
+    internal static TargetLiveness ProbeTargetLiveness(string? targetPath, TimeSpan deadline, Func<string, TargetLiveness> check)
     {
         if (string.IsNullOrWhiteSpace(targetPath))
             return TargetLiveness.Undeterminable;
 
-        var task = Task.Run(() => CheckExistence(targetPath));
+        var task = Task.Run(() => check(targetPath));
         if (task.Wait(deadline))
             return task.Result;
 

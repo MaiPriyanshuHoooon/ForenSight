@@ -646,15 +646,16 @@ public sealed class WindowsArtifactsPhase1bTests
     [Fact]
     public void ProbeTargetLiveness_reports_undeterminable_when_the_deadline_is_exceeded_rather_than_fabricating_present_or_missing()
     {
-        var tempFile = Path.GetTempFileName();
+        using var release = new ManualResetEventSlim();
         try
         {
-            var liveness = LnkJumpListCollector.ProbeTargetLiveness(tempFile, TimeSpan.Zero);
+            var liveness = LnkJumpListCollector.ProbeTargetLiveness(@"C:\Users\suspect\report.docx", TimeSpan.FromMilliseconds(50),
+                _ => { release.Wait(); return LnkJumpListCollector.TargetLiveness.Present; });
             Assert.Equal(LnkJumpListCollector.TargetLiveness.Undeterminable, liveness);
         }
         finally
         {
-            File.Delete(tempFile);
+            release.Set();
         }
     }
 
