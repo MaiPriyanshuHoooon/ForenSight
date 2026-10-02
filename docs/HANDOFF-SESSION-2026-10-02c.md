@@ -134,6 +134,14 @@ The laptop is `ssh -F <scratch>/ssh_config win`; see handoff 10-02 §6 for the c
    - the new amber warnings appear when "whole filesystem" or "Carve the whole disk" is ticked;
    - the "About this artifact" bullets show as cyan dots.
 
+### Result of the Windows run (2026-10-02, `windows_live_ram_0997`): PASSED
+
+- Total 143 s (was 210 s). RAM 100 s (was 142 s): `write_busy=92.9s` of `wall=99.8s`, `write_mib_s=85.8`; the hashes overlap the write and the re-read is gone.
+- certutil SHA-256/MD5 match the sidecars, facts.json `shasum` matches the in-stream hash, `sc query forenram` → 1060, no Defender detection, `.forensight-scratch` purged, no `AppData\Local\Temp` paths in the footprint.
+- **Buffered writer tried and REJECTED** (`windows_live_ram_0997b`): dropping `FILE_FLAG_NO_BUFFERING` gave `write_mib_s=73.1`, RAM 117 s. That is slower, and it also pushes the image through the target's file cache. Reverted to `d1f54e35`. The write is bound by the T7 itself, not by the flag; the old ~157 MB/s figure does not reproduce. Do not retry this.
+- The fact-count drop against `windows_live_optimize_test` (17,417 → 9,256) is configuration, not regression: that GUI run had whole-filesystem + `--hide-unknown-deleted` ticked. The Amcache/Shimcache drop is the R3-2 signed-vendor rule firing (0 → 791/55 stamped).
+- No Lab run, per the operator.
+
 ## 5. Before the tag
 
 1. **Cross-OS suite**, per the memory rule "pre-tag-cross-os-suite": run CI's filter `dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true"` on the Windows laptop AND the Linux VM (`ssh priyanshu@172.16.247.129`). In v0.9.6 the Mac was green and that hid 16 failures.
