@@ -199,6 +199,8 @@ jobs:
           mv "stage/$name/forensight${{ matrix.exe }}"     "stage/$name/ForenSight-cli${{ matrix.exe }}"
           mv "stage/$name/ForenSight.Gui${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
           cp docs/dist/README.txt docs/dist/README-CLI.txt docs/dist/README-LICENSE-ACTIVATION.txt "stage/$name/"
+          # The READMEs carry {{VERSION}} so the tag, not a hand edit, names the release.
+          perl -pi -e 's/\{\{VERSION\}\}/${{ steps.version.outputs.version }}/g' "stage/$name"/README*.txt
           echo "PACKAGE_NAME=$name" >> "$GITHUB_ENV"
           ls -l "stage/$name"
 
