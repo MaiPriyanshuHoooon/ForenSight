@@ -284,6 +284,22 @@ public static class ScanRunner
 
         // Output dir is the ONLY location this may write to (§3).
         Directory.CreateDirectory(output);
+        var scratchRoot = CollectionContext.ScratchRootFor(output);
+        footprint.Record(FootprintKind.Other, "scan",
+            $"Scratch root = '{scratchRoot}'. Every working copy this run needs (locked-SQLite safe-open copies, " +
+            "wallet WAL copies, decoded attachments and rasterized PDF pages, compiled YARA rules) is written HERE, " +
+            "inside --output on the operator's output media — not to the host's temp folder (Path.GetTempPath(), which " +
+            "on a live target is the evidence disk). It is on the output media UNLESS --output itself points at the " +
+            "target, in which case these copies land on the evidence disk like the report does. The content-search " +
+            "index is built in memory and never written here in cleartext. SQLite connections over these copies keep " +
+            "their sort/temp spill in memory (temp_store=MEMORY). Sidecar tools ForenSight spawns (tesseract, yara) are " +
+            "launched with TMP/TEMP/TMPDIR set to this folder; whether a given tool build honours those variables is " +
+            "not verified per tool. The directory is DELETED (recursively, with one retry) when the run ends — on " +
+            "success, failure and cancel — before footprint.json is written; a failed deletion is recorded below, never " +
+            "silent. Deleted is not wiped: the copies remain recoverable from the output media's free space until " +
+            "overwritten, so treat the output media as holding evidence. A hard kill or power loss mid-run skips the " +
+            "deletion and leaves the folder behind; a later scan of the same case then writes into a new run-* " +
+            "sub-folder and does NOT remove the earlier run's scratch — delete it manually.");
 
         // One sidecar base for both phases: the collector's MAG24 size prefilter and the
         // analyzer's list/hashset/rule loading must read the SAME tool-media tree, or a hashset
@@ -400,6 +416,13 @@ public static class ScanRunner
             // Facts land in the store in completion order; restore registry order so output never depends on timing.
             var moduleOrder = modules.Select(m => m.Id).Concat(analyzers.Select(a => a.Id)).ToList();
 
+            // The ONE full materialisation of the store this run makes; analyzer findings are appended below in store order.
+            var stageClock = System.Diagnostics.Stopwatch.StartNew();
+            var collectedFacts = factStore.All();
+            footprint.Record(FootprintKind.Other, "scan",
+                $"Fact snapshot (read back from the ephemeral store for analysis and output) — {collectedFacts.Count:N0} fact(s) in {stageClock.Elapsed.TotalSeconds:F1} s.");
+            var analyzerFindings = new List<Fact>();
+
             // Phase 2 — analyzers over the collected facts. Deliberately a plain "collectors then
             // analyzers" sequence, not a DAG: every analyzer sees the same immutable snapshot of
             // collector facts (never each other's findings), so ordering between analyzers can
@@ -420,13 +443,13 @@ public static class ScanRunner
                 AnalysisContext? analysisContext = new()
                 {
                     ScanMemo = analysisMemo,
-                    // All() already returns a freshly built List; .ToList() only bought a second one.
-                    Facts = OrderByModule(factStore.All(), moduleOrder),
+                    Facts = OrderByModule(collectedFacts, moduleOrder),
                     LabMode = labMode,
                     Progress = progress,
                     Footprint = footprint,
                     SidecarBaseDirectory = sidecar,
                     SidecarDigests = sidecarDigests,
+                    ScratchDirectory = scratchRoot,
                 };
                 foreach (var analyzer in analyzers)
                 {
@@ -440,6 +463,7 @@ public static class ScanRunner
                         var analyzerClock = System.Diagnostics.Stopwatch.StartNew();
                         IReadOnlyList<Fact>? findings = await analyzer.AnalyzeAsync(analysisContext!, cancellationToken);
                         factStore.AddRange(findings);
+                        analyzerFindings.AddRange(findings);
                         footprint.Record(FootprintKind.Other, analyzer.Id,
                             $"Analyzer '{analyzer.DisplayName}' finished in {analyzerClock.Elapsed.TotalSeconds:F1} s ({findings.Count:N0} finding(s)).");
                         findings = null; // hoisted across the await, same as the collector list above
@@ -458,12 +482,9 @@ public static class ScanRunner
                     }
                 }
 
-                // Release the PRE-analysis snapshot before the post-analysis one is materialised
-                // below. The two differ by only the analyzers' few thousand findings, but each is a
-                // full set of Fact objects (683k on a real Windows Lab sweep, ~2.4 KB each) and
-                // holding both at once was roughly half the measured 4.8 GB peak. Scope exit does
-                // not do it: this local lives across an await, so it is a state-machine field that
-                // stays rooted until RunAsync itself completes.
+                // Release the analyzers' ordered copy and the scan memo. The Fact objects themselves are shared with
+                // the output snapshot below (never materialised twice); this local lives across an await, so it is
+                // a state-machine field that stays rooted until RunAsync completes unless nulled here.
                 analysisContext = null;
                 foreach (var shared in analysisMemo.Values)
                     if (shared.IsValueCreated && shared.Value is IDisposable disposable)
@@ -496,7 +517,14 @@ public static class ScanRunner
                 InstalledVersion: installedVersion,
                 VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion));
 
-            var allFacts = OrderByModule(factStore.All(), moduleOrder);
+            // Same list a second store.All() would return (collector rows, then each analyzer's findings in AddRange
+            // order), without deserialising every row again; OrderByModule is a stable sort, so facts.json is byte-identical.
+            stageClock.Restart();
+            var allFacts = OrderByModule(analyzerFindings.Count == 0 ? collectedFacts : collectedFacts.Concat(analyzerFindings).ToList(), moduleOrder);
+            collectedFacts = null!; // async locals stay rooted until RunAsync returns; release the pre-output snapshot now
+            analyzerFindings = null!;
+            footprint.Record(FootprintKind.Other, "scan",
+                $"Fact snapshot for output (collected facts plus analyzer findings, registry order) — {allFacts.Count:N0} fact(s) in {stageClock.Elapsed.TotalSeconds:F1} s.");
 
             // L2: the content-index export (Gateway #10) runs after the noise drop below, from THIS pre-classification snapshot minus the carve rows whose
             // bodies the drop removed, so index.db never lists a carved body that is no longer in carved/.
@@ -511,15 +539,20 @@ public static class ScanRunner
             // Live Triage and Lab Mode (§6.1.6 — a report-render step, not a target-facing collection pass).
             // Fails per-file, never per-batch: a fact whose file is missing/oversized/undecodable is simply
             // returned unmodified, with no ThumbnailBase64 key at all.
+            stageClock.Restart();
             allFacts = ThumbnailStage.Attach(allFacts, footprint, cancellationToken);
+            RecordStageTime(footprint, "Critical Hits thumbnail pass (ThumbnailStage)", allFacts.Count, stageClock);
 
             // Gateway #19 §4 Option C, layer 2 — noise CLASSIFICATION. Deliberately here and not as an
             // IAnalyzerModule: analyzers emit new facts and never mutate existing ones, and this has to
             // tag the facts already collected. It only ever ADDS two fields; nothing is dropped, and
             // facts.json below is still written from this same complete list.
+            stageClock.Restart();
             allFacts = noiseClassifier is null
                 ? allFacts
                 : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint);
+            if (noiseClassifier is not null)
+                RecordStageTime(footprint, "Noise classification (Gateway #19 layer 2)", allFacts.Count, stageClock);
 
             // Content-extraction triage BY OUTCOME (user-locked): drop extracted files that produced
             // no hit AND live in a dependency/build tree, and shorten the stored body of no-hit
@@ -527,7 +560,9 @@ public static class ScanRunner
             // anything?" is only answerable once matching has happened — and the collector is
             // forbidden from making that judgement (§0.1). Never an extension filter: see the class
             // doc for why refusing to open .json/.txt would be the wrong fix twice over.
+            stageClock.Restart();
             allFacts = ContentSignalStage.Apply(allFacts, footprint);
+            RecordStageTime(footprint, "Content-extraction outcome triage (ContentSignalStage)", allFacts.Count, stageClock);
 
             // OPERATOR-DIRECTED (2026-09-11): classifier-tagged system noise is removed from the
             // run's OUTPUT, not merely hidden behind the report's toggle. The instruction was
@@ -543,7 +578,9 @@ public static class ScanRunner
             // Every drop is counted per sub-artifact in the footprint log, so the omission is
             // documented and reproducible rather than silent.
             var removedBodies = new HashSet<string>(StringComparer.Ordinal);
+            stageClock.Restart();
             allFacts = DropSystemNoise(allFacts, footprint, output, removedBodies);
+            RecordStageTime(footprint, "System-noise removal (DropSystemNoise), survivors", allFacts.Count, stageClock);
 
             var indexFacts = removedBodies.Count == 0
                 ? indexSnapshot
@@ -582,19 +619,51 @@ public static class ScanRunner
             // Measured cause of the 4 GB ceiling: a sweep whose facts occupy ~4.1 GB private bytes has
             // nothing left to spend on a second full copy of its own output. WriteFactsJsonAsync
             // writes fact by fact into the file, so peak is independent of output size.
-            await WriteFactsJsonAsync(factsPath, allFacts, cancellationToken);
+            stageClock.Restart();
+            var factsWrite = await WriteFactsJsonAsync(factsPath, allFacts, cancellationToken);
+            RecordStageTime(footprint, $"facts.json write ({factsWrite.Bytes:N0} bytes, SHA-256 taken in-stream)", allFacts.Count, stageClock);
+            footprint.Record(FootprintKind.Other, "report",
+                "facts.json bytes per (module, sub-artifact), largest first: " +
+                string.Join("; ", factsWrite.BytesByGroup.OrderByDescending(g => g.Value)
+                    .Select(g => $"{g.Key.ModuleId} / {g.Key.SubArtifact} = {g.Value:N0}")) + ".");
 
             // The exhibit prints as a summary by default, so it must be able to point at the complete
-            // record and prove it is the one on disk. Hashed AFTER the write, from the bytes actually
-            // persisted — never from the in-memory list, which would attest to something that was
-            // never on disk. A hash failure degrades to null and is disclosed; it never fails the scan.
-            metadata = metadata with { FactsFileFactCount = allFacts.Count, FactsFileSha256 = await TryHashFileAsync(factsPath, footprint, cancellationToken) };
+            // record by hash. Hashed IN-STREAM — it attests the bytes WRITTEN, not a read-back (operator decision 2026-10-02): the
+            // SHA-256 is fed the exact byte chunks handed to the file stream, in order, as they are written —
+            // never the in-memory fact list. Then the hashed byte count is checked against the closed file's
+            // length; on any mismatch the in-stream digest is discarded and the file is re-read from disk and
+            // hashed instead, disclosed. A hash failure degrades to null and is disclosed; it never fails the scan.
+            stageClock.Restart();
+            var factsLength = new FileInfo(factsPath).Length;
+            string? factsSha;
+            if (factsLength == factsWrite.Bytes)
+            {
+                factsSha = factsWrite.Sha256;
+                footprint.Record(FootprintKind.Other, "report",
+                    $"facts.json SHA-256 {factsSha} was computed in-stream over the {factsWrite.Bytes:N0} byte(s) written to the " +
+                    "file, in write order, and the hashed byte count equals the closed file's on-disk length " +
+                    $"({factsLength:N0}). The file was not read back; `shasum -a 256 facts.json` reproduces this value.");
+            }
+            else
+            {
+                factsSha = await TryHashFileAsync(factsPath, footprint, cancellationToken);
+                footprint.Record(FootprintKind.Other, "report",
+                    $"facts.json in-stream hash REJECTED: {factsWrite.Bytes:N0} byte(s) were hashed but the closed file is " +
+                    $"{factsLength:N0} byte(s) on disk. The in-stream digest was discarded and the file was re-read from " +
+                    $"disk and hashed instead; the recorded SHA-256 ({factsSha ?? "none — re-read failed, see above"}) is " +
+                    "over the persisted bytes.");
+            }
+            RecordStageTime(footprint, "facts.json hash verification", allFacts.Count, stageClock);
+            metadata = metadata with { FactsFileFactCount = allFacts.Count, FactsFileSha256 = factsSha };
 
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
+            stageClock.Restart();
             var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
+            RecordStageTime(footprint, "Report volume budget (ReportBudget), facts carried into report.html", reportFacts.Count, stageClock);
             footprint.Record(FootprintKind.Other, "report",
                 ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
 
+            PurgeScratch(scratchRoot, footprint);
             await WriteFootprintAsync(output, footprint, cancellationToken);
 
             // The exhibit's footprint budget — same layer-3 job ReportBudget does for facts, and
@@ -623,6 +692,7 @@ public static class ScanRunner
         catch (Exception ex)
         {
             footprint.Record(FootprintKind.Other, "scan", TerminationDisclosure(ex, progress.Snapshot.Phase, output));
+            PurgeScratch(scratchRoot, footprint);
             try
             {
                 await WriteFootprintAsync(output, footprint, CancellationToken.None);
@@ -635,6 +705,37 @@ public static class ScanRunner
                     "any network emissions, are recorded nowhere.", ex, writeEx);
             }
             throw;
+        }
+    }
+
+    // Deletes this run's scratch root; idempotent, one retry, and a failure is disclosed in the footprint, never swallowed.
+    internal static void PurgeScratch(string scratchRoot, FootprintLog footprint)
+    {
+        try
+        {
+            try
+            {
+                if (Directory.Exists(scratchRoot))
+                    Directory.Delete(scratchRoot, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Retry once: clear read-only bits and give a just-released handle (AV, SQLite) a moment.
+                if (!Directory.Exists(scratchRoot))
+                    return; // the first delete finished the job before it threw
+                foreach (var f in Directory.EnumerateFileSystemEntries(scratchRoot, "*", SearchOption.AllDirectories))
+                    File.SetAttributes(f, FileAttributes.Normal);
+                Thread.Sleep(200);
+                Directory.Delete(scratchRoot, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            footprint.Record(FootprintKind.Other, "scan",
+                $"FAILED to delete this run's scratch root '{scratchRoot}' at run end — {ex.GetType().Name}: {ex.Message}. " +
+                "It sits inside --output (the operator's output media unless --output is on the target) and may still hold working copies of target " +
+                "data (SQLite/WAL copies, decoded attachments, rasterized pages). Remove it manually before " +
+                "the output media leaves the operator's custody.");
         }
     }
 
@@ -1060,8 +1161,12 @@ public static class ScanRunner
     /// one buffer. Typed on the element, so a stage returning something other than a List can no longer
     /// bind silently to the object-typed SerializeAsync overload.
     /// </summary>
-    private static async Task WriteFactsJsonAsync(string path, IEnumerable<Fact> facts, CancellationToken cancellationToken)
+    internal static async Task<(string Sha256, long Bytes, Dictionary<(string ModuleId, string SubArtifact), long> BytesByGroup)> WriteFactsJsonAsync(
+        string path, IEnumerable<Fact> facts, CancellationToken cancellationToken)
     {
+        using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        long flushed = 0;
+        var bytesByGroup = new Dictionary<(string, string), long>();
         await using var stream = new FileStream(
             path, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 64 * 1024, useAsync: true);
         // Buffered in memory rather than writing straight to the FileStream: a line terminator can only
@@ -1074,30 +1179,45 @@ public static class ScanRunner
             Indented = false,
             // Consecutive root-level values is exactly what JSON Lines is; the array validator forbids it.
             SkipValidation = true,
-            Encoder = ForenSightJsonContext.Default.Options.Encoder,
+            // facts.json is JSON Lines, never HTML: relaxed escaping keeps non-ASCII text and '+' literal (same values
+            // after parse). report.html's embedded JSON does NOT come through here and keeps the default safe encoder.
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         });
 
         foreach (var fact in facts)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var before = buffer.WrittenCount;
             JsonSerializer.Serialize(writer, fact, ForenSightJsonContext.Default.Fact);
             writer.Flush();
             System.Buffers.BuffersExtensions.Write(buffer, "\n"u8);
             writer.Reset();
+            System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(bytesByGroup, (fact.ModuleId, fact.SubArtifact), out _) += buffer.WrittenCount - before;
             // On bytes, not on a fact count: an extracted document body or a Gateway #16 base64
             // thumbnail makes one fact orders of magnitude larger than an $MFT row, so "every N facts"
             // would still let the buffer run to hundreds of MB on exactly the runs that can least
             // afford it.
             if (buffer.WrittenCount >= FactsFlushThresholdBytes)
             {
+                sha.AppendData(buffer.WrittenSpan);
+                flushed += buffer.WrittenCount;
                 await stream.WriteAsync(buffer.WrittenMemory, cancellationToken);
                 buffer.ResetWrittenCount();
             }
         }
 
         if (buffer.WrittenCount > 0)
+        {
+            sha.AppendData(buffer.WrittenSpan);
+            flushed += buffer.WrittenCount;
             await stream.WriteAsync(buffer.WrittenMemory, cancellationToken);
+        }
+        return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(), flushed, bytesByGroup);
     }
+
+    // One "<stage> — N fact(s) in X s" footprint line, the same shape the collector tier lines use.
+    private static void RecordStageTime(FootprintLog footprint, string stage, int facts, System.Diagnostics.Stopwatch clock) =>
+        footprint.Record(FootprintKind.Other, "scan", $"{stage} — {facts:N0} fact(s) in {clock.Elapsed.TotalSeconds:F1} s.");
 
     /// <summary>Bytes allowed to accumulate in the JSON buffer before it is pushed to the file.</summary>
     private const int FactsFlushThresholdBytes = 256 * 1024;

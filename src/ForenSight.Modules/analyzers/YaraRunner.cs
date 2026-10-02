@@ -41,6 +41,9 @@ internal readonly record struct YaraScanResult(IReadOnlyList<YaraHit> Hits, IRea
 /// </summary>
 internal static class YaraRunner
 {
+    // Concurrent yara-x children per scan; each is a short single-file process.
+    private const int YaraLanes = 4;
+    internal static TimeSpan PerFileTimeout = TimeSpan.FromSeconds(30);   // test seam
 
     public static async Task<YaraScanResult> ScanAsync(
         string yaraBinaryPath,
@@ -48,7 +51,8 @@ internal static class YaraRunner
         IReadOnlyList<string> candidatePaths,
         string moduleId,
         FootprintLog footprint,
-        CancellationToken ct)
+        CancellationToken ct,
+        string scratchDirectory)
     {
         if (candidatePaths.Count == 0)
             return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
@@ -73,9 +77,9 @@ internal static class YaraRunner
         // file would be 6.7 hours over 10,000 candidates. Compiled once up front and reused via
         // "-C", each file costs ~165ms instead.
         //
-        // The compiled rules go to the HOST's temp dir, never the target and never --output: it is
-        // scan-scoped scratch, deleted in the finally below (Planning.md §3 ephemeral state).
-        var compiled = Path.Combine(Path.GetTempPath(), $"forensight-yara-{Guid.NewGuid():N}.yarc");
+        // Compiled rules go to the run's scratch root inside --output (deleted below and at run end).
+        Directory.CreateDirectory(scratchDirectory);
+        var compiled = Path.Combine(scratchDirectory, $"forensight-yara-{Guid.NewGuid():N}.yarc");
         var hits = new List<YaraHit>();
         var scanned = new HashSet<string>();
 
@@ -83,7 +87,7 @@ internal static class YaraRunner
         {
             var (compileExit, _, compileErr) = await ProcessRunner.RunAsync(
                 yaraBinaryPath, new List<string> { "compile", "-o", compiled, rulesPath },
-                moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromMinutes(2));
+                moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromMinutes(2), tempDirectory: scratchDirectory);
 
             if (compileExit != 0 || !File.Exists(compiled))
             {
@@ -96,20 +100,45 @@ internal static class YaraRunner
                 return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
             }
 
-            foreach (var candidate in candidatePaths)
+            // Four lanes, each its own child; outputs land by candidate index so hit order equals the serial loop's.
+            var outputs = new string?[candidatePaths.Count];
+            var wall = System.Diagnostics.Stopwatch.StartNew();
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                var (_, stdout, _) = await ProcessRunner.RunAsync(
-                    yaraBinaryPath,
-                    new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, "--", candidate },
-                    moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromSeconds(30));
-                // The invocation completed (whatever its exit code) — this candidate WAS scanned,
-                // even if stdout carried no rule hit for it. Marked before parsing so a per-file
-                // outcome caller can tell "scanned, no match" apart from "never scanned".
-                scanned.Add(candidate);
-                // Exit code is not a reliable "found nothing" signal, so parse whatever stdout
-                // carried either way — same degrade-never-throw posture as the rest of the tier.
-                hits.AddRange(ParseOutput(stdout));
+                await Parallel.ForEachAsync(
+                    Enumerable.Range(0, candidatePaths.Count),
+                    new ParallelOptions { MaxDegreeOfParallelism = YaraLanes, CancellationToken = ct },
+                    async (i, token) =>
+                    {
+                        try
+                        {
+                            var (_, stdout, _) = await ProcessRunner.RunAsync(
+                                yaraBinaryPath,
+                                new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, "--", candidatePaths[i] },
+                                moduleId, "YARA", footprint, token, timeout: PerFileTimeout, tempDirectory: scratchDirectory);
+                            // A completed invocation (any exit code) means this candidate WAS scanned, even with no hit.
+                            outputs[i] = stdout;
+                        }
+                        // One file's 30 s timeout or output-cap overrun must not cancel the sibling lanes; it stays unscanned (outputs[i] null).
+                        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
+                        {
+                            footprint.Record(FootprintKind.Other, moduleId,
+                                $"YARA: '{candidatePaths[i]}' was NOT scanned — {ex.Message} Every other candidate continued.");
+                        }
+                    });
+            }
+            finally
+            {
+                // Assembled in candidate order even when a lane threw, so hits found before the failure are kept.
+                for (var i = 0; i < outputs.Length; i++)
+                {
+                    if (outputs[i] is not { } o) continue;
+                    scanned.Add(candidatePaths[i]);
+                    hits.AddRange(ParseOutput(o));
+                }
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"YARA timing: {scanned.Count} of {candidatePaths.Count} candidate file(s) scanned across {YaraLanes} parallel lane(s) " +
+                    $"(one yara-x child per file) in {wall.Elapsed.TotalSeconds:0.0}s wall-clock, {hits.Count} rule hit(s).");
             }
 
             return new YaraScanResult(hits, scanned);

@@ -108,7 +108,7 @@ record instead of reproducing it:
 | Field | Meaning |
 |---|---|
 | `FactsFileFactCount` | Total facts in `facts.json` — the untrimmed count |
-| `FactsFileSha256` | SHA-256 of `facts.json`, hashed **after** the write, from the bytes on disk |
+| `FactsFileSha256` | SHA-256 of `facts.json`, hashed **in-stream** over the bytes handed to the OS as they were written (not read back from disk); only the byte count is checked against the closed file's length |
 
 Hashing after the write is deliberate. Hashing the in-memory list instead would attest to something
 that was never on disk. A reviewer can verify independently:

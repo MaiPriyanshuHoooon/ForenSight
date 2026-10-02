@@ -163,32 +163,46 @@ public sealed class EphemeralFactStore : IDisposable
     public IReadOnlyList<Fact> All()
     {
         var results = new List<Fact>();
+        var rows = new (string Module, string Sub, string Class, string Json, string? Severity)[AllChunkRows];
+        var chunk = new Fact[AllChunkRows];
 
         lock (_gate)
         {
             using var cmd = _connection.CreateCommand();
             cmd.CommandText = "SELECT module_id, sub_artifact, classification, fields_json, severity FROM facts ORDER BY seq;";
             using var reader = cmd.ExecuteReader();
-            while (reader.Read())
+            var more = true;
+            while (more)
             {
-                var raw = JsonSerializer.Deserialize(
-                              reader.GetString(3),
-                              ForenSightJsonContext.Default.DictionaryStringString)
-                          ?? new Dictionary<string, string>();
-                // Same NativeAOT source-gen nullability bridge as Add() (see comment there).
-                var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
-                var severity = reader.IsDBNull(4) ? (Severity?)null : Enum.Parse<Severity>(reader.GetString(4));
-
-                results.Add(new Fact(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    Enum.Parse<FactClassification>(reader.GetString(2)),
-                    fields,
-                    severity));
+                // Rows are read serially (one connection), then the chunk's JSON is deserialised in parallel; index order is kept.
+                var n = 0;
+                while (n < AllChunkRows && (more = reader.Read()))
+                    rows[n++] = (reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                                 reader.IsDBNull(4) ? null : reader.GetString(4));
+                if (n == 0) break;
+                if (n < ParallelThresholdRows)
+                    for (var i = 0; i < n; i++) chunk[i] = ToFact(rows[i]);
+                else
+                    Parallel.For(0, n, i => chunk[i] = ToFact(rows[i]));
+                for (var i = 0; i < n; i++) results.Add(chunk[i]);
             }
         }
 
         return results;
+    }
+
+    // Bounded so the raw JSON strings of a 800k-fact store are never all alive at once beside the facts built from them.
+    private const int AllChunkRows = 16_384;
+    private const int ParallelThresholdRows = 512;
+
+    private static Fact ToFact((string Module, string Sub, string Class, string Json, string? Severity) row)
+    {
+        var raw = JsonSerializer.Deserialize(row.Json, ForenSightJsonContext.Default.DictionaryStringString)
+                  ?? new Dictionary<string, string>();
+        // Same NativeAOT source-gen nullability bridge as Add() (see comment there).
+        var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
+        return new Fact(row.Module, row.Sub, Enum.Parse<FactClassification>(row.Class), fields,
+            row.Severity is null ? null : Enum.Parse<Severity>(row.Severity));
     }
 
     /// <summary>

@@ -23,9 +23,13 @@ internal static class SubArtifactRunner
         // which of a module's twenty sub-artifacts is the one taking four minutes. Every module built
         // on this runner gets a live status line and live fact counts from these three lines.
         context.Progress.SetActivity(subArtifact);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             var result = await collect();
+            // Only a store that takes >= 1s earns a line: a profile has ~10 sub-artifacts and fast ones would just bloat the footprint.
+            if (timer.Elapsed >= TimeSpan.FromSeconds(1))
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"Sub-artifact timing: {subArtifact} took {timer.Elapsed.TotalSeconds:0.0}s for {result.Count:N0} fact(s).");
             facts.AddRange(result);
             if (result.Count > 0)
             {

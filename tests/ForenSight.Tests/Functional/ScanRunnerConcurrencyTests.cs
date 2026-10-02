@@ -573,22 +573,18 @@ public sealed class ScanRunnerConcurrencyTests
     }
 
     [Fact]
-    public void Own_scratch_dirs_and_the_output_real_path_are_recognised_but_nothing_else()
+    public void The_output_real_path_and_its_scratch_root_are_recognised_but_nothing_else()
     {
         using var scratch = new TempDirectory();
-        var temp = Path.Combine(scratch.Path, "tmp");
         var real = Path.Combine(scratch.Path, "real-out");
-        Directory.CreateDirectory(temp);
         Directory.CreateDirectory(real);
         var link = Path.Combine(scratch.Path, "link-out");
         Directory.CreateSymbolicLink(link, real);
 
-        var own = new ForenSight.Modules.Common.OwnRunPaths(link, temp);
+        var own = new ForenSight.Modules.Common.OwnRunPaths(link);
 
-        Assert.True(own.IsOwn(Path.Combine(temp, "forensight-browser-scratch-0123", "History")));
-        Assert.True(own.IsOwn(Path.Combine(temp, "forensight-macartifacts-scratch-ab")));
-        Assert.False(own.IsOwn(Path.Combine(temp, "forensight-notes", "a.txt")));
-        Assert.False(own.IsOwn(Path.Combine(scratch.Path, "forensight-browser-scratch-x"))); // not under temp
+        Assert.True(own.IsOwn(Path.Combine(CollectionContext.ScratchRootFor(link), "forensight-browser-scratch-0123", "History")));
+        Assert.False(own.IsOwn(Path.Combine(scratch.Path, "forensight-browser-scratch-x"))); // a look-alike name elsewhere is not ours
         Assert.True(own.IsOwn(Path.Combine(link, "memory.raw")));
         Assert.True(own.IsOwn(Path.Combine(ForenSight.Modules.Common.OwnRunPaths.RealPath(real), "carved", "x.jpg")));
         Assert.False(own.IsOwn(real + "-sibling"));
@@ -602,7 +598,7 @@ public sealed class ScanRunnerConcurrencyTests
         Directory.CreateDirectory(Path.Combine(output, "carved"));
         File.WriteAllText(Path.Combine(output, "carved", "x.bin"), "x");
         File.WriteAllText(Path.Combine(scratch.Path, "keep.bin"), "k");
-        var own = new ForenSight.Modules.Common.OwnRunPaths(output, Path.Combine(scratch.Path, "no-temp"));
+        var own = new ForenSight.Modules.Common.OwnRunPaths(output);
         var footprint = new FootprintLog();
 
         var files = own.Enumerate(scratch.Path, directories: false,

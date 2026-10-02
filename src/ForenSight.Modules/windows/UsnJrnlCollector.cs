@@ -162,7 +162,7 @@ internal static class UsnJrnlCollector
             // 54.2% of this journal was Windows component-store churn on the measured 2026-09-01
             // sweep (.cat/.mum/.manifest). Suppressed by vendor-artifact identity, disclosed below,
             // opted out with --keep-servicing-artifacts. See ServicingArtifactFilter.
-            var tally = new ServicingArtifactFilter.Tally();
+            var tally = new ServicingArtifactFilter.Tally(context.ScratchNamesCreated);
             var filterServicing = !context.KeepServicingArtifactsOptIn;
             // A USN record names its parent by MFT entry number and carries no path of its own, so the
             // Gateway #24 §7 scope — and every path-keyed noise/keyword rule — needs the parent chain

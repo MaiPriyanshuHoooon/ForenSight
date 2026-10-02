@@ -84,7 +84,7 @@ the omission is **stated and verifiable**, so the summary cites the complete rec
 | Field | Meaning |
 |---|---|
 | `FactsFileFactCount` | The complete, untrimmed fact count |
-| `FactsFileSha256` | SHA-256 of `facts.json`, computed **after** the write from the bytes on disk |
+| `FactsFileSha256` | SHA-256 of `facts.json`, computed **in-stream** over the bytes handed to the OS as they were written — it attests the bytes written, not a read-back from disk; only the byte count is checked against the closed file's length (read from disk and hashed instead on a mismatch, disclosed) |
 
 Hashing after the write is deliberate. Hashing the in-memory list would attest to something that was
 never on disk.

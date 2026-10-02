@@ -83,7 +83,7 @@ public sealed class ProcessRunnerArgvTests
 
         var killEntry = Assert.Single(footprint.Snapshot().Where(e => e.Detail.Contains("forcibly killed")));
         Assert.Contains($"killed pid {pidText}", killEntry.Detail);
-        Assert.Contains("operator cancel/skip", killEntry.Detail);
+        Assert.Contains("caller's cancellation token fired", killEntry.Detail);
 
         // The process must actually be gone, not merely orphaned — `kill -0` fails once it has exited.
         await Task.Delay(200);
@@ -125,7 +125,7 @@ public sealed class ProcessRunnerArgvTests
 
         dynamic task = method.Invoke(null, new object?[]
         {
-            fileName, args, moduleId, subArtifact, footprint, ct, timeout, null, null,
+            fileName, args, moduleId, subArtifact, footprint, ct, timeout, null, null, default(ReadOnlyMemory<byte>), null,
         })!;
         return await task;
     }
@@ -144,7 +144,7 @@ public sealed class ProcessRunnerArgvTests
 
         dynamic task = method.Invoke(null, new object?[]
         {
-            fileName, args, moduleId, subArtifact, footprint, ct, null, null, null, // timeout, workingDirectory, environment
+            fileName, args, moduleId, subArtifact, footprint, ct, null, null, null, default(ReadOnlyMemory<byte>), null, // timeout, workingDirectory, environment, stdinBytes, tempDirectory
         })!;
         return await task;
     }

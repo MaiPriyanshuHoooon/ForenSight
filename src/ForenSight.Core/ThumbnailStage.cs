@@ -268,6 +268,18 @@ public static class ThumbnailStage
     /// bytes). A second decoder elsewhere would be a second set of those guards to keep in step, and
     /// the first one to drift would be the one nobody re-audited.</summary>
     public static bool TryDownscale(string sourcePath, int maxEdge, string destPath, out string? reason)
+        => TryDownscaleCore(sourcePath, maxEdge, img => img.SaveAsPng(destPath), out reason);
+
+    /// <summary>Same guards and resize as the file overload, but the PNG proxy is returned in memory (no scratch write).</summary>
+    public static bool TryDownscaleToPng(string sourcePath, int maxEdge, out byte[] png, out string? reason)
+    {
+        byte[]? captured = null;
+        var ok = TryDownscaleCore(sourcePath, maxEdge, img => { using var ms = new MemoryStream(); img.SaveAsPng(ms); captured = ms.ToArray(); }, out reason);
+        png = captured ?? Array.Empty<byte>();
+        return ok;
+    }
+
+    private static bool TryDownscaleCore(string sourcePath, int maxEdge, Action<Image> save, out string? reason)
     {
         try
         {
@@ -299,7 +311,7 @@ public static class ThumbnailStage
             image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(maxEdge, maxEdge) }));
             // PNG, not JPEG: a lossy re-encode of a proxy that exists to be read by OCR would add
             // compression artifacts to the very glyph edges the consumer is trying to resolve.
-            image.SaveAsPng(destPath);
+            save(image);
             reason = $"{info.Width}x{info.Height} -> {image.Width}x{image.Height}";
             return true;
         }

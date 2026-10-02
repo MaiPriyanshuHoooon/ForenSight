@@ -187,7 +187,9 @@ internal static class FsEventsCollector
     /// GUIDs inside these paths as Bitcoin addresses, which was 58% of the entire PII artifact.
     /// <see cref="SystemPathExclusions.IsOwnReportOutput"/> covers a previous run's OUTPUT folder;
     /// this covers the transient scratch, which has no facts.json to recognise it by. macOS puts a
-    /// process's TMPDIR under private/var/folders/&lt;x&gt;/&lt;y&gt;/T, so both spellings are matched.
+    /// process's TMPDIR under private/var/folders/&lt;x&gt;/&lt;y&gt;/T, so both spellings are matched,
+    /// plus THIS run's <c>.forensight-scratch</c> dirs via ServicingArtifactFilter.IsInOwnScratch (this run's GUID
+    /// names only — a look-alike folder elsewhere is kept; a cancelled run has no facts.json for IsOwnReportOutputRow).
     /// </summary>
     private static readonly Regex OwnScratchPath = new(
         @"^private/(?:tmp|var/folders/[^/]+/[^/]+/T)/forensight-", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -376,7 +378,7 @@ internal static class FsEventsCollector
     /// user's copy and the volume-root copy of the same Apple-managed directory.</summary>
     private static readonly Regex UserHomePrefix = new(@"^Users/[^/]+/", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    internal static string? HardExcludeRuleId(string rawPath)
+    internal static string? HardExcludeRuleId(string rawPath, IReadOnlyDictionary<string, byte>? runScratchNames = null)
     {
         foreach (var prefix in HardExcludedPathPrefixes)
             if (rawPath.StartsWith(prefix, StringComparison.Ordinal))
@@ -396,7 +398,7 @@ internal static class FsEventsCollector
         if (AppBundleInterior.IsMatch(rawPath))
             return "app-bundle-interior";
 
-        if (OwnScratchPath.IsMatch(rawPath))
+        if (OwnScratchPath.IsMatch(rawPath) || ServicingArtifactFilter.IsInOwnScratch(rawPath, runScratchNames))
             return "forensight-own-scratch";
 
         if (DeveloperToolchainState.IsMatch(rawPath))
@@ -500,7 +502,7 @@ internal static class FsEventsCollector
                         }
                         rawRecordsSeen++;
 
-                        var excludeRuleId = HardExcludeRuleId(r.Path);
+                        var excludeRuleId = HardExcludeRuleId(r.Path, context.ScratchNamesCreated);
                         if (excludeRuleId is not null)
                         {
                             hardExcludeCounts[excludeRuleId] = hardExcludeCounts.GetValueOrDefault(excludeRuleId) + 1;

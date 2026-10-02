@@ -45,6 +45,28 @@ public sealed class EphemeralFactStoreTests
     }
 
     [Fact]
+    public void All_keeps_insertion_order_and_values_across_parallel_deserialise_chunks()
+    {
+        using var store = new EphemeralFactStore();
+        const int n = 40_000; // spans several 16,384-row chunks plus a partial tail
+        store.AddRange(Enumerable.Range(0, n).Select(i => new Fact(
+            "m" + (i % 7), "s" + i, i % 5 == 0 ? FactClassification.ThreatAnomaly : FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["i"] = i.ToString(), ["n"] = i % 3 == 0 ? null : "x" },
+            i % 5 == 0 ? Severity.High : null)));
+
+        var all = store.All();
+
+        Assert.Equal(n, all.Count);
+        for (var i = 0; i < n; i++)
+        {
+            Assert.Equal("s" + i, all[i].SubArtifact);
+            Assert.Equal(i.ToString(), all[i].Fields["i"]);
+            Assert.Equal(i % 3 == 0 ? null : "x", all[i].Fields["n"]);
+            Assert.Equal(i % 5 == 0 ? Severity.High : null, all[i].Severity);
+        }
+    }
+
+    [Fact]
     public void All_on_a_fresh_store_is_empty()
     {
         using var store = new EphemeralFactStore();

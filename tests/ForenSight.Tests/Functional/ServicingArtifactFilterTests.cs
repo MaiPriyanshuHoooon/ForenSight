@@ -1,3 +1,4 @@
+using ForenSight.Core;
 using ForenSight.Modules.Common;
 using Xunit;
 
@@ -45,9 +46,10 @@ public sealed class ServicingArtifactFilterTests
         // Self-contamination: this appeared in the measured sweep's deleted-record walk as recovered
         // "evidence". It is ours, so it is never reportable, opt-out or not.
         const string ours = "forensight-content-scratch-f0f598a1a44a4c839c401935ef234c8a";
-        Assert.True(ServicingArtifactFilter.IsOwnArtifact(ours));
+        var run = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase) { [ours] = 0 };
+        Assert.True(ServicingArtifactFilter.IsOwnArtifact(ours, run));
 
-        var tally = new ServicingArtifactFilter.Tally();
+        var tally = new ServicingArtifactFilter.Tally(run);
         Assert.True(tally.ShouldSuppress(ours, filterServicing: false));
         Assert.Equal(1, tally.OwnArtifacts);
     }
@@ -95,5 +97,30 @@ public sealed class ServicingArtifactFilterTests
         var tally = new ServicingArtifactFilter.Tally();
         Assert.False(tally.ShouldSuppress("statement.pdf", filterServicing: true));
         Assert.Null(tally.Describe("NTFS $MFT (Deleted)", kept: 1));
+    }
+
+    [Fact]
+    public void Only_scratch_this_run_created_is_ours_never_a_look_alike()
+    {
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/", OutputDirectory = "/o", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+        };
+        var ours = Path.GetFileName(ctx.NewScratchPath("forensight-browser-scratch"));
+        var run = (ctx with { LabMode = true }).ScratchNamesCreated; // per-module copies share the registry
+        const string other = "forensight-browser-scratch-f0f598a1a44a4c839c401935ef234c8a"; // right shape, not this run's
+
+        Assert.True(ServicingArtifactFilter.IsOwnArtifact(ours, run));
+        Assert.False(ServicingArtifactFilter.IsOwnArtifact(other, run));
+        Assert.False(ServicingArtifactFilter.IsOwnArtifact(ours)); // no registry, no suppression
+        Assert.True(ServicingArtifactFilter.IsInOwnScratch($@"cases\X\.forensight-scratch\{ours}\0a_History", run));
+        Assert.True(ServicingArtifactFilter.IsInOwnScratch($"Volumes/USB/X/.forensight-scratch/{ours}/x", run));
+        Assert.False(ServicingArtifactFilter.IsInOwnScratch($"Users/x/.forensight-scratch/{other}/secret.docx", run));
+        Assert.False(ServicingArtifactFilter.IsInOwnScratch($"Users/x/{ours}/secret.docx", run)); // not under a scratch root
+
+        var tally = new ServicingArtifactFilter.Tally(run);
+        Assert.True(tally.ShouldSuppressAsset("0a_History", $"/o/.forensight-scratch/{ours}/0a_History", filterServicing: false));
+        Assert.False(tally.ShouldSuppressAsset("secret.docx", $"/u/.forensight-scratch/{other}/secret.docx", filterServicing: false));
+        Assert.Equal(1, tally.OwnArtifacts);
     }
 }

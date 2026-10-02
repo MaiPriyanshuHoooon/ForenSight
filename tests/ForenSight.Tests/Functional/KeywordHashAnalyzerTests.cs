@@ -240,7 +240,7 @@ public sealed class KeywordHashAnalyzerTests
 
         var footprint = new FootprintLog();
         var result = await YaraRunner.ScanAsync(binary!, ruleFile, new[] { hitFile, cleanFile },
-                                              "test.keywordhash", footprint, CancellationToken.None);
+                                              "test.keywordhash", footprint, CancellationToken.None, dir.Path);
 
         // The matching file is found, the clean one produces no hit, and metadata containing the
         // exact characters that made the old text format unparseable survives intact.
@@ -254,21 +254,26 @@ public sealed class KeywordHashAnalyzerTests
     }
 
     [Fact]
-    public async Task YaraRunner_puts_double_dash_before_the_candidate_path()
+    public async Task YaraRunner_puts_double_dash_before_the_candidate_path_and_points_the_childs_temp_at_scratch()
     {
         if (OperatingSystem.IsWindows()) return; // stub is a POSIX shell script
         using var dir = new TempDirectory();
         var argLog = Path.Combine(dir.Path, "args.txt");
+        var envLog = Path.Combine(dir.Path, "env.txt");
+        var scratch = Path.Combine(dir.Path, ".forensight-scratch");
         var stub = Path.Combine(dir.Path, "yr");
-        File.WriteAllText(stub, "#!/bin/sh\nif [ \"$1\" = compile ]; then : > \"$3\"; exit 0; fi\nprintf '%s\\n' \"$@\" >> '" + argLog + "'\n");
+        File.WriteAllText(stub, "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$TMPDIR\" \"$TMP\" \"$TEMP\" >> '" + envLog + "'\nif [ \"$1\" = compile ]; then : > \"$3\"; exit 0; fi\nprintf '%s\\n' \"$@\" >> '" + argLog + "'\n");
         File.SetUnixFileMode(stub, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var rules = Path.Combine(dir.Path, "r.yar");
         File.WriteAllText(rules, "rule x { condition: false }");
 
-        await YaraRunner.ScanAsync(stub, rules, new[] { "--negate" }, "test.keywordhash", new FootprintLog(), CancellationToken.None);
+        await YaraRunner.ScanAsync(stub, rules, new[] { "--negate" }, "test.keywordhash", new FootprintLog(), CancellationToken.None, scratch);
 
         var args = File.ReadAllLines(argLog);
         Assert.Equal(new[] { "--", "--negate" }, args[^2..]);
+        // Both the compile and the scan child got the scratch root as TMPDIR/TMP/TEMP.
+        Assert.Equal(new[] { $"{scratch}|{scratch}|{scratch}", $"{scratch}|{scratch}|{scratch}" }, File.ReadAllLines(envLog));
+        Assert.DoesNotContain(Directory.EnumerateFiles(scratch), f => f.EndsWith(".yarc", StringComparison.Ordinal)); // compiled rules removed
     }
 
     [Fact]
@@ -277,7 +282,7 @@ public sealed class KeywordHashAnalyzerTests
         var footprint = new FootprintLog();
         var result = await YaraRunner.ScanAsync(
             "/does/not/exist/yara", "/does/not/exist/rules.yar",
-            new[] { "/some/candidate" }, "test.keywordhash", footprint, CancellationToken.None);
+            new[] { "/some/candidate" }, "test.keywordhash", footprint, CancellationToken.None, "/does/not/exist/scratch");
 
         Assert.Empty(result.Hits);
         Assert.Empty(result.ScannedPaths);

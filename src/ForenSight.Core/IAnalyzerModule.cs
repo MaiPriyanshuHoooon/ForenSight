@@ -40,6 +40,10 @@ public sealed class AnalysisContext
     /// parsed once instead of once per analyzer). ScanRunner owns it and disposes its values after analysis;
     /// null outside a real scan, where each analyzer builds and disposes its own.</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>>? ScanMemo { get; init; }
+
+    /// <summary>This run's scratch root on the output media (<see cref="CollectionContext.ScratchRootFor"/>). ScanRunner
+    /// always sets it; null only in in-process test harnesses.</summary>
+    public string? ScratchDirectory { get; init; }
 }
 
 /// <summary>

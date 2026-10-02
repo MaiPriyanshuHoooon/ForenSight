@@ -36,13 +36,16 @@ internal static class ProcessRunner
         CancellationToken ct,
         TimeSpan? timeout = null,
         string? workingDirectory = null,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null,
+        ReadOnlyMemory<byte> stdinBytes = default,
+        string? tempDirectory = null)
     {
         var psi = new ProcessStartInfo
         {
             FileName = fileName,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = !stdinBytes.IsEmpty,
             // UTF-8, explicitly, because the DEFAULT here is the console's active code page and on
             // Windows that is an OEM one (437/850). Every sidecar this runs emits UTF-8 — tesseract's
             // transcription, yara-x's NDJSON — so the default silently reinterpreted their bytes.
@@ -62,6 +65,13 @@ internal static class ProcessRunner
             psi.ArgumentList.Add(a);
         foreach (var (name, value) in environment ?? new Dictionary<string, string>())
             psi.Environment[name] = value;
+        // Sidecar tools get the run's scratch root as their temp dir, so their own temp files stay off the target.
+        if (tempDirectory is not null)
+        {
+            Directory.CreateDirectory(tempDirectory);
+            foreach (var name in new[] { "TMP", "TEMP", "TMPDIR" })
+                psi.Environment[name] = tempDirectory;
+        }
 
         using var proc = new Process { StartInfo = psi };
         proc.Start();
@@ -83,12 +93,15 @@ internal static class ProcessRunner
         void OnCap() { capExceeded = true; timeoutCts.Cancel(); }
         var stdOutTask = ReadCappedAsync(proc.StandardOutput, OnCap, timeoutCts.Token);
         var stdErrTask = ReadCappedAsync(proc.StandardError, OnCap, timeoutCts.Token);
+        // Fed concurrently with the reads so a child that answers before it has consumed all input cannot deadlock the pipe.
+        var stdinTask = stdinBytes.IsEmpty ? Task.CompletedTask : WriteStdinAsync(proc, stdinBytes, timeoutCts.Token);
 
         try
         {
             await proc.WaitForExitAsync(timeoutCts.Token);
             var stdOut = await stdOutTask;
             var stdErr = await stdErrTask;
+            await stdinTask;
             return (proc.ExitCode, stdOut, stdErr);
         }
         catch (OperationCanceledException)
@@ -98,7 +111,7 @@ internal static class ProcessRunner
             // forensic-integrity bug, not just a leaked handle. Record BEFORE the kill since the
             // kill is the real action on the host.
             var reason = ct.IsCancellationRequested
-                ? "operator cancel/skip"
+                ? "the caller's cancellation token fired (an operator cancel/skip, or an internal cancellation linked to it — this log cannot tell which)"
                 : capExceeded
                     ? $"stdout/stderr exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap"
                     : $"timed out after {timeout}";
@@ -112,6 +125,7 @@ internal static class ProcessRunner
             // left unobserved.
             await ObserveAsync(stdOutTask);
             await ObserveAsync(stdErrTask);
+            await ObserveAsync(stdinTask);
 
             if (ct.IsCancellationRequested)
                 throw new OperationCanceledException(ct);
@@ -120,6 +134,14 @@ internal static class ProcessRunner
                     $"'{fileName}' output exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap.");
             throw new TimeoutException($"'{fileName}' timed out after {timeout}.");
         }
+    }
+
+    /// <summary>Writes the bytes then closes stdin; a child that exits early (broken pipe) is not an error here, its exit code and stdout say what happened.</summary>
+    private static async Task WriteStdinAsync(Process proc, ReadOnlyMemory<byte> bytes, CancellationToken ct)
+    {
+        try { await proc.StandardInput.BaseStream.WriteAsync(bytes, ct); await proc.StandardInput.BaseStream.FlushAsync(ct); }
+        catch (IOException) { }
+        finally { try { proc.StandardInput.Close(); } catch (IOException) { } }
     }
 
     /// <summary>Reads a stream to end, aborting (via <paramref name="onCapExceeded"/>) once the

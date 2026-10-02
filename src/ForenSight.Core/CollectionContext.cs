@@ -14,6 +14,28 @@ public sealed record CollectionContext
     /// <summary>The report output directory — the ONLY location a collector may write to.</summary>
     public required string OutputDirectory { get; init; }
 
+    /// <summary>Name of the per-run scratch root inside <see cref="OutputDirectory"/>; ScanRunner deletes it at run end.</summary>
+    public const string ScratchFolderName = ".forensight-scratch";
+
+    /// <summary>This run's scratch root — on the operator's output media, never the target's temp folder.</summary>
+    public string ScratchDirectory => ScratchRootFor(OutputDirectory);
+
+    /// <summary>The scratch root ScanRunner creates and purges for an output directory.</summary>
+    public static string ScratchRootFor(string outputDirectory) => Path.Combine(outputDirectory, ScratchFolderName);
+
+    /// <summary>Every scratch dir name <see cref="NewScratchPath"/> handed out THIS run — shared by each per-module
+    /// <c>with</c> copy, so self-suppression matches this run's unguessable names, never a volume-wide pattern.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, byte> ScratchNamesCreated { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A fresh, not-yet-created path under <see cref="ScratchDirectory"/> named <paramref name="prefix"/>-&lt;guid&gt;.</summary>
+    public string NewScratchPath(string prefix)
+    {
+        var name = prefix + "-" + Guid.NewGuid().ToString("N");
+        ScratchNamesCreated.TryAdd(name, 0); // registered before creation, so a concurrent walk can't see it unregistered
+        return Path.Combine(ScratchDirectory, name);
+    }
+
     /// <summary>Live Triage (default) vs Lab Mode (§2.4). Live does fast metadata/hash only;
     /// Lab unlocks heavy analysis meant to run later at HQ.</summary>
     public bool LabMode { get; init; }

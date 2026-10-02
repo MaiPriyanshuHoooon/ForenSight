@@ -422,6 +422,7 @@ internal static class SqliteDeletedRecords
         int stride = 4 + journalPageSize + 4;
         int offset = headerBytes;
         int decoded = 0, outOfRange = 0;
+        var image = new byte[journalPageSize];   // one page buffer for every frame; decoded cells copy their values out
 
         while (offset + stride <= bytes.Length)
         {
@@ -440,7 +441,7 @@ internal static class SqliteDeletedRecords
                 break;
             }
 
-            var image = bytes.AsSpan(offset + 4, journalPageSize).ToArray();
+            bytes.AsSpan(offset + 4, journalPageSize).CopyTo(image);
             if (TryDecodeTableLeafPage(image, pgno, isPage1: pgno == 1, SqliteRecoverySource.Journal, null,
                     cells, ref skippedOverflow, ref undecodable, maxRecords))
                 decoded++;
@@ -490,6 +491,7 @@ internal static class SqliteDeletedRecords
         int stride = 24 + walPageSize;
         int offset = 32;
         int decoded = 0;
+        var image = new byte[walPageSize];   // one page buffer for every frame; decoded cells copy their values out
 
         while (offset + stride <= bytes.Length)
         {
@@ -512,7 +514,7 @@ internal static class SqliteDeletedRecords
 
             if (pgno >= 1)
             {
-                var image = bytes.AsSpan(offset + 24, walPageSize).ToArray();
+                bytes.AsSpan(offset + 24, walPageSize).CopyTo(image);
                 if (TryDecodeTableLeafPage(image, pgno, isPage1: pgno == 1, SqliteRecoverySource.Wal, genIndex,
                         cells, ref skippedOverflow, ref undecodable, maxRecords))
                     decoded++;
@@ -898,7 +900,7 @@ internal static class SqliteDeletedRecords
             ["browser_family"] = browserFamily,
             ["profile"] = profile,
             ["read_failed"] = "true",
-            ["statement"] = $"Deleted-record recovery could not be completed for this profile: {RedactExaminerPaths(reason)}. " +
+            ["statement"] = $"Deleted-record recovery could not be completed for this profile: {reason}. " +
                              "This store was NOT examined. This is an unresolved read failure and must not be read as " +
                              "evidence that no deleted browsing history exists. It is recorded here rather than omitted " +
                              "from the report.",
@@ -925,7 +927,7 @@ internal static class SqliteDeletedRecords
             outcome.Freelist == EmptyFreelist && outcome.Journal == EmptyJournal && outcome.Wal == EmptyWal)
         {
             fields["read_failed"] = "true";
-            fields["statement"] = $"This store could not be read: {RedactExaminerPaths(totalFailure)}. It was NOT examined, " +
+            fields["statement"] = $"This store could not be read: {totalFailure}. It was NOT examined, " +
                                    "and this must not be read as a zero-recovery result — it is an unresolved read " +
                                    "failure, not evidence that no deleted data exists. It is recorded here rather " +
                                    "than omitted from the report.";
@@ -961,13 +963,13 @@ internal static class SqliteDeletedRecords
         }
 
         if (outcome.FailureReason is { } partialFailure)
-            fields["partial_read_failure"] = RedactExaminerPaths(partialFailure);
+            fields["partial_read_failure"] = partialFailure;
 
         fields["journal_present"] = outcome.Journal.Present.ToString();
         if (outcome.Journal.ReadFailure is { } journalFailure)
         {
             fields["journal_read_failed"] = "true";
-            fields["journal_read_failure_reason"] = RedactExaminerPaths(journalFailure);
+            fields["journal_read_failure_reason"] = journalFailure;
         }
         else
         {
@@ -979,7 +981,7 @@ internal static class SqliteDeletedRecords
         if (outcome.Wal.ReadFailure is { } walFailure)
         {
             fields["wal_read_failed"] = "true";
-            fields["wal_read_failure_reason"] = RedactExaminerPaths(walFailure);
+            fields["wal_read_failure_reason"] = walFailure;
         }
         else
         {
@@ -1009,32 +1011,31 @@ internal static class SqliteDeletedRecords
         return fields;
     }
 
+    /// <summary>One line per scanned store: how long the raw recovery scan took and how much it had to read, so the slow store is identifiable from the footprint alone.</summary>
+    public static void RecordScanTiming(
+        FootprintLog footprint, string moduleId, string subArtifact, string browserFamily, string profile, ScanOutcome outcome, TimeSpan elapsed) =>
+        footprint.Record(FootprintKind.Other, moduleId,
+            $"{subArtifact} timing ({browserFamily}, {profile}): raw recovery scan took {elapsed.TotalSeconds:0.0}s — " +
+            $"journal {(outcome.Journal.Present ? $"{outcome.Journal.SizeBytes:N0} bytes, {outcome.Journal.PageImagesDecoded:N0} page image(s) decoded" : "absent")}, " +
+            $"WAL {(outcome.Wal.Present ? $"{outcome.Wal.SizeBytes:N0} bytes, {outcome.Wal.FramesDecoded:N0} frame(s) decoded across {outcome.Wal.SaltGenerations:N0} salt generation(s)" : "absent")}, " +
+            $"{outcome.Freelist.LeafPageCount:N0} freelist leaf page(s), {outcome.Cells.Count:N0} record(s) recovered{(outcome.RecordCapHit ? " (record cap hit)" : "")}.");
+
     /// <summary>Fix 2 companion: mirrors the "could not read this store" disclosure into the
     /// footprint log so a read failure is visible there too, not only inside the fact fields.
     /// A no-op when the store is simply absent or was read successfully.</summary>
-    /// <summary>Failure reasons are built from exception messages, which on the scratch-copy path
-    /// carry the EXAMINER's temp layout (/var/folders/…/forensight-browser-scratch-…). Target paths
-    /// belong in an evidence document; the examining workstation's private directory structure does
-    /// not, so it is replaced before any of this reaches the report or the footprint log.</summary>
-    private static string RedactExaminerPaths(string message)
-    {
-        var temp = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
-        return string.IsNullOrEmpty(temp) ? message : message.Replace(temp, "<examiner scratch>", StringComparison.Ordinal);
-    }
-
     public static void RecordFailureFootprint(
         FootprintLog footprint, string moduleId, string subArtifact, string browserFamily, string profile, ScanOutcome outcome)
     {
         if (outcome.MainDbPresent && outcome.FailureReason is { } reason)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact} ({browserFamily}, {profile}): deleted-record recovery could not read this store — {RedactExaminerPaths(reason)}");
+                $"{subArtifact} ({browserFamily}, {profile}): deleted-record recovery could not read this store — {reason}");
 
         if (outcome.Journal.Present && outcome.Journal.ReadFailure is { } journalReason)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact} ({browserFamily}, {profile}): rollback journal exists but could not be read — {RedactExaminerPaths(journalReason)}");
+                $"{subArtifact} ({browserFamily}, {profile}): rollback journal exists but could not be read — {journalReason}");
 
         if (outcome.Wal.Present && outcome.Wal.ReadFailure is { } walReason)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact} ({browserFamily}, {profile}): WAL exists but could not be read — {RedactExaminerPaths(walReason)}");
+                $"{subArtifact} ({browserFamily}, {profile}): WAL exists but could not be read — {walReason}");
     }
 }

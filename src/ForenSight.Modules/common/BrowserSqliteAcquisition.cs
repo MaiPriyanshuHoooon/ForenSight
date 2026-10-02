@@ -65,6 +65,7 @@ internal static class BrowserSqliteAcquisition
                 // suspect's browser DBs behind in %TEMP% (an ephemeral-state violation, §3).
                 var conn = new SqliteConnection($"Data Source={scratchMain};Pooling=False");
                 await conn.OpenAsync(ct);
+                TempStoreInMemory(conn);
                 return conn;
             }
             else
@@ -79,6 +80,7 @@ internal static class BrowserSqliteAcquisition
                 var uri = new Uri(dbPath).AbsoluteUri;
                 var conn = new SqliteConnection($"Data Source={uri}?mode=ro&immutable=1;Pooling=False");
                 await conn.OpenAsync(ct);
+                TempStoreInMemory(conn);
                 return conn;
             }
         }
@@ -90,6 +92,14 @@ internal static class BrowserSqliteAcquisition
                 "machinery, not yet built) to recover; not attempted this round.");
             return null;
         }
+    }
+
+    // Sort/temp-index spill stays in RAM — SQLite would otherwise write it to the OS temp dir, i.e. the target.
+    private static void TempStoreInMemory(SqliteConnection conn)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "PRAGMA temp_store=MEMORY;";
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>

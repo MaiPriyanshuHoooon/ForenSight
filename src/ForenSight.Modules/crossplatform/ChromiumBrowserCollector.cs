@@ -58,7 +58,11 @@ internal static class ChromiumBrowserCollector
         foreach (var (browser, profileDir, cacheDir) in DiscoverAllProfiles(moduleId, context, BrowserHomes.ResolveHomeDirectories(moduleId, context)))
         {
             anyProfile = true;
+            var profileTimer = System.Diagnostics.Stopwatch.StartNew();
+            var factsBefore = facts.Count;
             await CollectProfileAsync(moduleId, browser, profileDir, cacheDir, scratchDir, facts, context, ct);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Browser timing: {browser} profile '{System.IO.Path.GetFileName(profileDir)}' (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} fact(s).");
         }
 
         if (!context.LabMode && anyProfile)
@@ -1227,7 +1231,9 @@ internal static class ChromiumBrowserCollector
     private static IReadOnlyList<Fact> ReadDeletedHistoryCore(
         SqliteConnection conn, string moduleId, string browser, string profileDir, string historyPath, FootprintLog footprint, CancellationToken ct)
     {
+        var scanTimer = System.Diagnostics.Stopwatch.StartNew();
         var outcome = SqliteDeletedRecords.Scan(historyPath, ct);
+        SqliteDeletedRecords.RecordScanTiming(footprint, moduleId, SubDeletedHistory, browser, System.IO.Path.GetFileName(profileDir), outcome, scanTimer.Elapsed);
         SqliteDeletedRecords.RecordFailureFootprint(footprint, moduleId, SubDeletedHistory, browser, System.IO.Path.GetFileName(profileDir), outcome);
         var matchedCounts = new Dictionary<SqliteRecoverySource, int>();
         var facts = new List<Fact>();

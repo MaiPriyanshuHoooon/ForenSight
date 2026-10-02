@@ -106,16 +106,16 @@ public sealed class ContentExtractionModule : ICollectorModule
         }
 
 
-        var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-content-scratch-" + Guid.NewGuid().ToString("N"));
+        var scratchDir = context.NewScratchPath("forensight-content-scratch");
         Directory.CreateDirectory(scratchDir);
 
         // Footprint completeness (gateway §3 a+c): this is the module that reads the MOST target
         // file bodies, so disclose ONCE per run — (a) the read-only-shared-handle atime posture
         // (every document/image body is opened FileAccess.Read; standard file APIs do touch atime
         // on the read artifacts, the same posture already disclosed for File Category signature
-        // reads and File Hash content reads — mtime/ctime are never mutated), and (b) that an
-        // OFF-target ephemeral scratch dir is used for attachment materialization + PDF-raster
-        // spill and is purged on exit. A per-file line would flood the log across up to
+        // reads and File Hash content reads — mtime/ctime are never mutated), and (b) that a
+        // scratch dir in the run's scratch root (inside --output) holds attachment + PDF-raster
+        // spill and is deleted on exit. A per-file line would flood the log across up to
         // every candidate file, so this is the blanket-posture disclosure (FileCategoryModule
         // precedent) rather than one line per open.
         var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
@@ -128,7 +128,12 @@ public sealed class ContentExtractionModule : ICollectorModule
             "host; on macOS (APFS/HFS+) there is no O_NOATIME equivalent and a read updates access time " +
             "whenever it is older than modification time — the target's on-disk atime may change as a " +
             $"result of this scan. Decoded attachment bytes and rasterized page images spill ONLY to the " +
-            $"off-target ephemeral scratch dir '{scratchDir}', purged (recursive) on exit regardless of outcome.");
+            $"ephemeral scratch dir '{scratchDir}', inside this run's scratch root in --output (the operator's output " +
+            "media unless --output is on the target; never the host's temp folder), deleted (recursive) when this " +
+            "module ends regardless of outcome and again with the whole scratch root at run end. Deleted, not wiped: " +
+            "the bytes stay recoverable from the output media's free space until overwritten. tesseract is spawned " +
+            "with TMP/TEMP/TMPDIR set to the scratch root; whether this tesseract/Leptonica build writes any temp file " +
+            "of its own, and whether it honours those variables, is not verified.");
 
         try
         {
@@ -167,7 +172,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             // or the report destination itself) — never walked, so the tool never indexes its own
             // inputs/output against itself.
             var excludedRoots = new List<string> { context.SidecarBaseDirectory, context.OutputDirectory };
-            var ownPaths = OwnRunPaths.For(context); // --output by real path, plus our own temp scratch dirs
+            var ownPaths = OwnRunPaths.For(context); // --output by real path, which holds this run's scratch root
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var candidates = new List<string>();
@@ -280,6 +285,8 @@ public sealed class ContentExtractionModule : ICollectorModule
         }
         finally
         {
+            // Emitted even when the operator skips mid-walk, so a partial run still reports what its spawns cost.
+            OcrSidecarRunner.RecordTimingSummary(Id, context);
             // Ephemeral scratch purge regardless of outcome (§3/§6 — rasterization spill + attachment
             // materialization must never survive past this module's own run).
             PurgeScratchDir(scratchDir, context.Footprint, Id);
@@ -705,10 +712,9 @@ public sealed class ContentExtractionModule : ICollectorModule
                 $"Content Extraction: {prunedSelfExclusion.Count} director" +
                 (prunedSelfExclusion.Count == 1 ? "y" : "ies") +
                 $" under '{targetPath}' were NOT traversed — {string.Join(", ", prunedSelfExclusion)} — because " +
-                "each is the resolved sidecar base directory, the --output report folder for this very run, or one of " +
-                "ForenSight's own temporary forensight-*-scratch-* working directories. " +
-                "Each can legitimately sit inside --target on-scene (the examiner's own USB, the report " +
-                "destination, or a live-triage temp folder on the target being swept); reading them back would index the tool's own " +
+                "each is the resolved sidecar base directory or the --output report folder for this very run (which also " +
+                "holds this run's .forensight-scratch working copies). Either can legitimately sit inside --target on-scene " +
+                "(the examiner's own USB or the report destination); reading them back would index the tool's own " +
                 "keyword/regex/PII lists and its own report against itself, not evidence.");
 
         if (failedSubtrees.Count > 0)

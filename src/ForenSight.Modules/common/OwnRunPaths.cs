@@ -5,8 +5,8 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Directories THIS run owns and no walk may enter: the --output folder (a sibling module may be growing
-/// a RAM image, carved/ files or a snapshot mount there right now) and the tool's own
-/// <c>forensight-*-scratch-*</c> directories under the temp folder (browser, artifact and content copies).
+/// a RAM image, carved/ files or a snapshot mount there right now), which also holds this run's
+/// <c>.forensight-scratch</c> root (browser, artifact and content copies).
 /// Roots are resolved once — the given path AND its symlink-free real path (macOS /tmp → /private/tmp) —
 /// and matched case-sensitively on Linux, case-insensitively on Windows/macOS. Thread-safe; skips counted.
 /// </summary>
@@ -16,19 +16,14 @@ internal sealed class OwnRunPaths
         OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
     private readonly string[] _outputRoots;
-    private readonly string[] _tempRoots;
     private int _outputSkips;
-    private int _scratchSkips;
 
-    internal OwnRunPaths(string? outputDirectory, string tempDirectory)
-    {
+    internal OwnRunPaths(string? outputDirectory) =>
         _outputRoots = string.IsNullOrEmpty(outputDirectory) ? Array.Empty<string>() : Forms(outputDirectory);
-        _tempRoots = Forms(tempDirectory);
-    }
 
-    public static OwnRunPaths For(CollectionContext context) => new(context.OutputDirectory, Path.GetTempPath());
+    public static OwnRunPaths For(CollectionContext context) => new(context.OutputDirectory);
 
-    /// <summary>True when <paramref name="fullPath"/> is inside --output or one of our scratch dirs; counted
+    /// <summary>True when <paramref name="fullPath"/> is inside --output (scratch included); counted
     /// when <paramref name="count"/>. Call it on directories to prune whole subtrees.</summary>
     public bool IsOwn(string fullPath, bool count = true)
     {
@@ -39,19 +34,6 @@ internal sealed class OwnRunPaths
                     Interlocked.Increment(ref _outputSkips);
                 return true;
             }
-        foreach (var temp in _tempRoots)
-        {
-            if (!fullPath.StartsWith(temp + Path.DirectorySeparatorChar, Cmp))
-                continue;
-            var rest = fullPath.AsSpan(temp.Length + 1);
-            var cut = rest.IndexOf(Path.DirectorySeparatorChar);
-            if (IsScratchName(cut < 0 ? rest : rest[..cut]))
-            {
-                if (count)
-                    Interlocked.Increment(ref _scratchSkips);
-                return true;
-            }
-        }
         return false;
     }
 
@@ -68,18 +50,15 @@ internal sealed class OwnRunPaths
     /// <summary>One footprint line when anything was skipped — the count of pruned entries, never silent.</summary>
     public void Disclose(FootprintLog footprint, string moduleId, string label)
     {
-        if (_outputSkips + _scratchSkips == 0)
+        if (_outputSkips == 0)
             return;
         footprint.Record(FootprintKind.Other, moduleId,
             $"{label}: did not enter {_outputSkips:N0} director(ies) at or inside this run's own --output folder " +
-            $"('{string.Join("' / '", _outputRoots)}') or {_scratchSkips:N0} of ForenSight's own temporary " +
-            "forensight-*-scratch-* directories. Both are written by THIS tool during THIS run — a sibling module's " +
-            "RAM image, carved files or working copies — so they are the tool reading itself back, not evidence. " +
+            $"('{string.Join("' / '", _outputRoots)}'), which includes this run's .forensight-scratch working copies. " +
+            "It is written by THIS tool during THIS run — a sibling module's " +
+            "RAM image, carved files or working copies — so it is the tool reading itself back, not evidence. " +
             "Directories were pruned whole, so their contents were never enumerated or opened.");
     }
-
-    internal static bool IsScratchName(ReadOnlySpan<char> name) =>
-        name.StartsWith("forensight-", Cmp) && name.Contains("-scratch", Cmp);
 
     private static bool IsUnderOrEqual(string path, string root) =>
         path.Equals(root, Cmp) || path.StartsWith(root + Path.DirectorySeparatorChar, Cmp);

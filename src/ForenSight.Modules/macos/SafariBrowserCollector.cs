@@ -797,7 +797,9 @@ internal static class SafariBrowserCollector
 
     private static IReadOnlyList<Fact> ReadDeletedHistoryCore(SqliteConnection conn, string moduleId, string historyDbPath, FootprintLog footprint, CancellationToken ct)
     {
+        var scanTimer = System.Diagnostics.Stopwatch.StartNew();
         var outcome = SqliteDeletedRecords.Scan(historyDbPath, ct);
+        SqliteDeletedRecords.RecordScanTiming(footprint, moduleId, SubDeletedHistory, "Safari", "History.db", outcome, scanTimer.Elapsed);
         SqliteDeletedRecords.RecordFailureFootprint(footprint, moduleId, SubDeletedHistory, "Safari", "History.db", outcome);
         var matchedCounts = new Dictionary<SqliteRecoverySource, int>();
         var facts = new List<Fact>();

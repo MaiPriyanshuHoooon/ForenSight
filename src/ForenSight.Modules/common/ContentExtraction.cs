@@ -236,7 +236,7 @@ internal static class ContentExtraction
         // recursive ExtractAsync call, so we match on the "path" field to avoid clobbering them.
         // ponytail: a second full read pass per extracted file (content files are output-capped, Lab-
         // Mode/HQ) — fold the hash into the extractor's own read if this ever proves I/O-bound.
-        var sourceDocSha256 = await TryHashSourceDocAsync(path, ct);
+        var sourceDocSha256 = OcrSidecarRunner.TakeKnownSha256(context, path) ?? await TryHashSourceDocAsync(path, ct);
         return sourceDocSha256 is null ? facts : StampSourceDocSha256(facts, path, sourceDocSha256);
     }
 

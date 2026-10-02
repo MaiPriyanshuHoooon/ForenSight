@@ -35,11 +35,8 @@ public sealed class BrowserArtifactsModule : ICollectorModule
                 "browser-artifacts.md §5 #8, never the default Live Triage path.");
         }
 
-        // Gateway §5 #2: locked-DB byte copies live in a scratch-scoped temp location — never
-        // the target volume, never in-memory-only (SQLite needs a real file path to replay a
-        // WAL against). Created fresh per scan, deleted before this method returns regardless
-        // of outcome — nothing survives the run (§3 ephemeral state).
-        var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-browser-scratch-" + Guid.NewGuid().ToString("N"));
+        // Gateway §5 #2: locked-DB copies go to the run's scratch root on the output media; deleted before return.
+        var scratchDir = context.NewScratchPath("forensight-browser-scratch");
         Directory.CreateDirectory(scratchDir);
 
         context.Footprint.Record(FootprintKind.Other, Id,

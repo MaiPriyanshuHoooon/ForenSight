@@ -62,7 +62,11 @@ internal static class FirefoxBrowserCollector
             foreach (var profileDir in DiscoverProfileDirs(root, moduleId, context.Footprint))
             {
                 anyProfile = true;
+                var profileTimer = System.Diagnostics.Stopwatch.StartNew();
+                var factsBefore = facts.Count;
                 await CollectProfileAsync(moduleId, profileDir, scratchDir, facts, context, ct);
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Browser timing: Firefox profile '{Path.GetFileName(profileDir)}' (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} fact(s).");
             }
         }
 
@@ -683,7 +687,9 @@ internal static class FirefoxBrowserCollector
     private static IReadOnlyList<Fact> ReadDeletedHistoryCore(
         SqliteConnection conn, string moduleId, string profileDir, string placesPath, FootprintLog footprint, CancellationToken ct)
     {
+        var scanTimer = System.Diagnostics.Stopwatch.StartNew();
         var outcome = SqliteDeletedRecords.Scan(placesPath, ct);
+        SqliteDeletedRecords.RecordScanTiming(footprint, moduleId, SubDeletedHistory, "Firefox", Path.GetFileName(profileDir), outcome, scanTimer.Elapsed);
         SqliteDeletedRecords.RecordFailureFootprint(footprint, moduleId, SubDeletedHistory, "Firefox", Path.GetFileName(profileDir), outcome);
         var matchedCounts = new Dictionary<SqliteRecoverySource, int>();
         var facts = new List<Fact>();

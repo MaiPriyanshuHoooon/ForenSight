@@ -546,7 +546,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var rulesFile = ResolveYaraRules(context);
                 var distinctCandidatePaths = yaraCandidates.Select(c => c.Path).Distinct().ToList();
 
-                if (yaraBinary is not null && rulesFile is not null)
+                if (context.ScratchDirectory is null && yaraBinary is not null && rulesFile is not null)
+                {
+                    // No run scratch root (an in-process harness, not a scan): never fall back to the host's temp folder.
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        "YARA: tier skipped — no run scratch root was supplied for the compiled rules (this analyzer " +
+                        "was invoked outside a ScanRunner scan). Compiled rules are never written to the host's temp folder.");
+                }
+                else if (yaraBinary is not null && rulesFile is not null && context.ScratchDirectory is not null)
                 {
                     DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
                     var ruleCount = YaraRunner.CountRules(rulesFile);
@@ -556,7 +563,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     // ScanAsync compiles once and then invokes yara-x per file, because its CLI takes
                     // exactly one target path, so batching argv here would be wrong (see YaraRunner).
                     var scanResult = await YaraRunner.ScanAsync(
-                        yaraBinary, rulesFile, distinctCandidatePaths, Id, context.Footprint, cancellationToken);
+                        yaraBinary, rulesFile, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory);
                     var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
                     var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));
                     foreach (var hit in scanResult.Hits)

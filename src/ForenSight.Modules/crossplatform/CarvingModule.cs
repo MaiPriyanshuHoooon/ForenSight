@@ -39,6 +39,7 @@ public sealed class CarvingModule : ICollectorModule
     internal static long ValidatorBudgetFloorBytes = 256L << 20;
     internal static Func<CollectionContext, string, Task<CarveGuard.Result>>? GuardOverride;   // tests only: forces the guard verdict on an image target
     private const int CopyChunkBytes = 1024 * 1024;              // extraction granularity — bodies never materialize whole
+    internal static long MaxHeldBodyBytes = 8L << 20;               // bodies up to this size stay in memory from the hash pass and are decoded/written from there
 
     // Raw surface read plus carved/ bodies written into --output.
     public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan | ModuleLoad.BulkOutput;
@@ -236,23 +237,41 @@ public sealed class CarvingModule : ICollectorModule
         bool cappedOut = false;
         string? writeFailure = null, loopFailure = null;
         OperationCanceledException? cancelled = null;
+        // Phase timers (Stopwatch ticks) + byte counters for the one phase-split footprint line below.
+        long scanTicks = 0, hashTicks = 0, nsrlTicks = 0, decodeTicks = 0, writeTicks = 0;
+        long hashPassBytes = 0, writtenBytes = 0, heldBodies = 0, reReadBodies = 0, reReadBytes = 0;
+        var held = new BodyBuffer();
+        long Now() => System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            foreach (var hit in hits)
+            using var hitEnum = hits.GetEnumerator();
+            while (true)
             {
+                var scanStart = Now();
+                var more = hitEnum.MoveNext();   // the lazy engine does the sweep + structural validation inside MoveNext
+                scanTicks += Now() - scanStart;
+                if (!more) break;
+                var hit = hitEnum.Current;
                 cancellationToken.ThrowIfCancellationRequested();
                 var fmt = hit.Signature.Name;
                 var ext = hit.Verdict.Extension ?? hit.Signature.Extension;
                 var fragments = hit.Fragments ?? new[] { (hit.Offset, (long)hit.Length) };
 
                 // Step 1: hash the body read-only (nothing is written until it is known to be kept).
-                string sha, md5;
-                try { var h = await ExtractAsync(stream, fragments, null, cancellationToken); (sha, md5) = (h.Sha, h.Md5); }
+                // Bodies <= MaxHeldBodyBytes stay in `held` so the decode and the write below never re-read the surface.
+                string sha, md5; long hashed;
+                var hashStart = Now();
+                try { var h = await ExtractAsync(stream, fragments, null, cancellationToken, held); (sha, md5, hashed) = (h.Sha, h.Md5, h.Written); }
                 catch (IOException) { Drop(fmt, "unreadable when hashed"); continue; }
+                finally { hashTicks += Now() - hashStart; }
+                hashPassBytes += hashed;
+                if (held.Held) heldBodies++;
 
                 // Step 2: known-bad overrides every relevance drop; known-good is dropped before anything is written.
+                var nsrlStart = Now();
                 var verdict = matcher.MatchFact(new Fact(Id, SummarySub, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?> { ["sha256"] = sha, ["md5"] = md5 }));
+                nsrlTicks += Now() - nsrlStart;
                 bool knownBad = verdict.Outcome == HashMatchOutcome.KnownBad;
                 if (verdict.Outcome == HashMatchOutcome.Suppressed) { Drop(fmt, $"known-good hash ({verdict.SetName})"); continue; }
 
@@ -260,7 +279,10 @@ public sealed class CarvingModule : ICollectorModule
                 bool picture = group == "Recovered Pictures" && hit.Verdict.Width > 0 && hit.Verdict.Height > 0;
                 if (!knownBad && picture && PictureDropReason(fmt, hit.Verdict) is { } pictureDrop) { Drop(fmt, pictureDrop); continue; }
                 if (!knownBad && ContentDropReason(hit.Verdict) is { } contentDrop) { Drop(fmt, contentDrop); continue; }
-                if (!knownBad && picture && MonogramColour(stream, fragments, hit.Verdict) is { } bg)
+                var decodeStart = Now();
+                var monogramBg = !knownBad && picture ? MonogramColour(stream, fragments, hit.Verdict, held) : null;
+                decodeTicks += Now() - decodeStart;
+                if (monogramBg is { } bg)
                 {
                     Drop(fmt, MonogramReason);
                     monograms.Add((hit.Offset, hit.Verdict.Width, hit.Verdict.Height, bg, sha));
@@ -282,7 +304,17 @@ public sealed class CarvingModule : ICollectorModule
                 var fileName = $"{hit.Offset:x}_{fmt.Replace(' ', '_').Replace('/', '-')}" + (hit.IsReassembled ? "_reassembled" : "") + $".{ext}";
                 var outPath = Path.Combine(carvedDir, fileName);
                 string wSha, wMd5; long written;
-                try { (wSha, wMd5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken); }
+                var writeStart = Now();
+                try
+                {
+                    if (held.Held) (wSha, wMd5, written) = await WriteHeldAsync(held, sha, md5, outPath, cancellationToken);
+                    else
+                    {
+                        reReadBodies++;
+                        (wSha, wMd5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
+                        reReadBytes += written;
+                    }
+                }
                 catch (OutputNameTakenException) { Drop(fmt, "output name already existed"); continue; }   // CreateNew never follows a planted link or truncates a stale file
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
                 {
@@ -291,6 +323,8 @@ public sealed class CarvingModule : ICollectorModule
                     writeFailure = $"{ex.GetType().Name}: {ex.Message}";
                     break;
                 }
+                finally { writeTicks += Now() - writeStart; }
+                writtenBytes += written;
                 if (hit.IsReassembled) reassembled++;
                 if (written < hit.Length)
                     context.Footprint.Record(FootprintKind.Other, Id,
@@ -309,7 +343,10 @@ public sealed class CarvingModule : ICollectorModule
                     ["_group"] = group,
                 };
                 if (picture) row["dimensions"] = $"{hit.Verdict.Width} × {hit.Verdict.Height}";
-                if (fmt == "JPEG image" && ExifSummary(stream, hit) is (var camera, var taken))
+                var exifStart = Now();
+                var exif = fmt == "JPEG image" ? ExifSummary(stream, hit, held) : null;
+                decodeTicks += Now() - exifStart;
+                if (exif is (var camera, var taken))
                 {
                     if (camera is not null) row["camera"] = camera;
                     if (taken is not null) row["taken"] = taken;
@@ -462,6 +499,15 @@ public sealed class CarvingModule : ICollectorModule
                         ? " THE SCAN STOPPED AT THE CAP — everything past the swept offset above was NOT looked at."
                         : ""));
 
+        double Sec(long ticks) => (double)ticks / System.Diagnostics.Stopwatch.Frequency;
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"Carving timing: sweep+structural validation {Sec(scanTicks):0.0}s (time spent inside the carver's own enumeration), " +
+            $"hash pass {Sec(hashTicks):0.0}s ({hashPassBytes:N0} byte(s) read and SHA-256/MD5 hashed across every validated object, kept or dropped), " +
+            $"known-file (NSRL/hashset) lookup {Sec(nsrlTicks):0.0}s, picture/EXIF decode {Sec(decodeTicks):0.0}s, write {Sec(writeTicks):0.0}s " +
+            $"({writtenBytes:N0} byte(s) written to '{carvedDir}'). {heldBodies:N0} object(s) of {MaxHeldBodyBytes / (1024 * 1024)} MB or less were held in memory from the hash pass and decoded/written from it " +
+            $"with no second read of the surface; {reReadBodies:N0} larger kept object(s) were read a second time to be written ({reReadBytes:N0} byte(s) re-read). " +
+            "Phases are wall-clock and the sweep phase includes the raw device reads it performs; the sum is slightly below total module time (summary building, disclosure).");
+
         // N5 (security audit 2026-09-29): a raw device's block-aligning layer silently retries and
         // sometimes gives up — disclose both, and the cause, rather than let a mid-disk I/O error look
         // identical to a clean scan that simply reached the end of a shorter device.
@@ -517,7 +563,7 @@ public sealed class CarvingModule : ICollectorModule
     internal const string MonogramReason = "generated letter tile (contact monogram)";
 
     /// <summary>Background hex when a square picture (side 80..256) is a generated letter tile: one saturated colour covers >= 85%. Any decode failure means null (keep).</summary>
-    internal static string? MonogramColour(Stream source, IReadOnlyList<(long, long)> fragments, FormatStructure.Verdict v)
+    internal static string? MonogramColour(Stream source, IReadOnlyList<(long, long)> fragments, FormatStructure.Verdict v, BodyBuffer? held = null)
     {
         if (v.Width != v.Height || v.Width > 256) return null;
         try
@@ -525,14 +571,23 @@ public sealed class CarvingModule : ICollectorModule
             long total = fragments.Sum(f => f.Item2);
             if (total <= 0 || total > (1 << 20)) return null;
             var buf = new byte[total];
-            int n = 0;
-            foreach (var (off, len) in fragments)
+            if (held is { Held: true })
             {
-                source.Seek(off, SeekOrigin.Begin);
-                int got = 0, r;
-                while (got < len && (r = source.Read(buf, n + got, (int)len - got)) > 0) got += r;
-                if (got < len) return null;
-                n += got;
+                // Held body from the hash pass: a short body means the surface ended early, which the re-read path also treated as keep.
+                if (held.Length != total) return null;
+                Buffer.BlockCopy(held.Data, 0, buf, 0, (int)total);
+            }
+            else
+            {
+                int n = 0;
+                foreach (var (off, len) in fragments)
+                {
+                    source.Seek(off, SeekOrigin.Begin);
+                    int got = 0, r;
+                    while (got < len && (r = source.Read(buf, n + got, (int)len - got)) > 0) got += r;
+                    if (got < len) return null;
+                    n += got;
+                }
             }
             using var img = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgb24>(buf);
             var buckets = new int[4096];
@@ -583,14 +638,23 @@ public sealed class CarvingModule : ICollectorModule
     }
 
     /// <summary>Camera make/model and capture time from the EXIF block alone (ImageSharp Identify — no pixel decode).</summary>
-    private static (string? Camera, string? Taken)? ExifSummary(Stream source, SignatureCarver.CarveHit hit)
+    private static (string? Camera, string? Taken)? ExifSummary(Stream source, SignatureCarver.CarveHit hit, BodyBuffer? held = null)
     {
         try
         {
-            var buf = new byte[(int)Math.Min(hit.Length, 1 << 20)];
-            source.Seek(hit.Offset, SeekOrigin.Begin);
-            int n = 0, r;
-            while (n < buf.Length && (r = source.Read(buf, n, buf.Length - n)) > 0) n += r;
+            byte[] buf; int n;
+            if (held is { Held: true })
+            {
+                // A JPEG is never reassembled, so its held body starts at hit.Offset exactly like the contiguous re-read did.
+                buf = held.Data; n = (int)Math.Min(held.Length, 1 << 20);
+            }
+            else
+            {
+                buf = new byte[(int)Math.Min(hit.Length, 1 << 20)];
+                source.Seek(hit.Offset, SeekOrigin.Begin);
+                n = 0; int r;
+                while (n < buf.Length && (r = source.Read(buf, n, buf.Length - n)) > 0) n += r;
+            }
             using var ms = new MemoryStream(buf, 0, n, writable: false);
             var exif = SixLabors.ImageSharp.Image.Identify(ms).Metadata.ExifProfile;
             if (exif is null) return null;
@@ -813,12 +877,18 @@ public sealed class CarvingModule : ICollectorModule
     /// <summary>Copy a carved object out chunk-by-chunk, hashing as it goes — a 500 MB body never lands in RAM.
     /// Returns the hashes and the byte count actually recovered (short when the surface ended early).</summary>
     private static async Task<(string Sha, string Md5, long Written)> ExtractAsync(
-        Stream source, IReadOnlyList<(long Offset, long Length)> fragments, string? outPath, CancellationToken ct)
+        Stream source, IReadOnlyList<(long Offset, long Length)> fragments, string? outPath, CancellationToken ct, BodyBuffer? keep = null)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var buf = new byte[CopyChunkBytes];
         long written = 0;
+        // Hash-only pass for a small body: read straight into the reusable held buffer so later phases need no second read of the surface.
+        long planned = 0;
+        foreach (var f in fragments) planned += Math.Max(0, f.Length);
+        var hold = keep is not null && outPath is null && planned > 0 && planned <= MaxHeldBodyBytes;
+        if (keep is not null) { keep.Held = false; keep.Length = 0; }
+        if (hold && keep!.Data.Length < planned) keep.Data = new byte[planned];
 
         // outPath null = hash-only pass: nothing is written until the object is known to be kept.
         FileStream? created = null;
@@ -838,18 +908,43 @@ public sealed class CarvingModule : ICollectorModule
                 while (done < length)
                 {
                     ct.ThrowIfCancellationRequested();
-                    int n = await source.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, length - done)), ct);
+                    int want = (int)Math.Min(buf.Length, length - done);
+                    int n = hold
+                        ? await source.ReadAsync(keep!.Data.AsMemory((int)written, want), ct)
+                        : await source.ReadAsync(buf.AsMemory(0, want), ct);
                     if (n == 0) break;
-                    sha.AppendData(buf, 0, n);
-                    md5.AppendData(buf, 0, n);
+                    var (chunkArr, chunkAt) = hold ? (keep!.Data, (int)written) : (buf, 0);
+                    sha.AppendData(chunkArr, chunkAt, n);
+                    md5.AppendData(chunkArr, chunkAt, n);
                     if (outFs is not null) await outFs.WriteAsync(buf.AsMemory(0, n), ct);
                     done += n;
                     written += n;
                 }
             }
         }
+        if (hold) { keep!.Held = true; keep.Length = (int)written; }
         return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
                 Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
                 written);
+    }
+
+    /// <summary>A reusable in-memory copy of the body just hashed (the loop is sequential, so one buffer serves every hit).</summary>
+    internal sealed class BodyBuffer
+    {
+        public byte[] Data = Array.Empty<byte>();
+        public int Length;
+        public bool Held;
+    }
+
+    /// <summary>Writes the held body with the same CreateNew (O_EXCL) discipline as the streaming path; its hashes are the hash pass's, since they cover these exact bytes.</summary>
+    private static async Task<(string Sha, string Md5, long Written)> WriteHeldAsync(BodyBuffer body, string sha, string md5, string outPath, CancellationToken ct)
+    {
+        FileStream created;
+        try { created = new FileStream(outPath, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+        catch (IOException) when (File.Exists(outPath) || Directory.Exists(outPath) || new FileInfo(outPath).LinkTarget is not null) { throw new OutputNameTakenException(outPath); }
+        catch (UnauthorizedAccessException) when (Directory.Exists(outPath)) { throw new OutputNameTakenException(outPath); }
+        await using (created)
+            await created.WriteAsync(body.Data.AsMemory(0, body.Length), ct);
+        return (sha, md5, body.Length);
     }
 }

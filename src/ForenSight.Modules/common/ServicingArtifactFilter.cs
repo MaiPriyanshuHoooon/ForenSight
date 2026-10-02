@@ -54,11 +54,6 @@ public static class ServicingArtifactFilter
     private static readonly Regex SxsIdentity = new(
         @"^(amd64|arm64|wow64|x86|msil)(\.(amd64|arm64|wow64|x86|msil))?_[a-z0-9._\-]+_[0-9a-f]{16}_", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Scratch directories THIS tool creates while extracting document/attachment bodies.
-    /// They showed up in the deleted-record walk of the measured sweep as recovered "evidence" —
-    /// self-contamination, and excluded regardless of whether the servicing filter is on.</summary>
-    private const string OwnScratchPrefix = "forensight-content-scratch-";
-
     /// <summary>Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7. The tool's own CLI binary, once
     /// extracted/executed on a target, leaves USN journal churn on itself: 17 <c>$UsnJrnl</c> rows on
     /// the measured host, always paired 1:1 with <c>createdump.exe</c> (the generic .NET crash-dump
@@ -75,10 +70,27 @@ public static class ServicingArtifactFilter
     private static readonly string[] OwnBinaryNames = { "forensight.exe", "triage.exe" };
 
     /// <summary>True when this tool created the artifact itself. Never reportable as evidence.</summary>
-    public static bool IsOwnArtifact(string? fileName) =>
+    /// <summary>True when this tool created the artifact itself: its own binary, or a scratch dir THIS run created
+    /// (<paramref name="runScratchNames"/> = CollectionContext.ScratchNamesCreated — unguessable GUID names, never a pattern).</summary>
+    public static bool IsOwnArtifact(string? fileName, IReadOnlyDictionary<string, byte>? runScratchNames = null) =>
         fileName is not null
-        && (fileName.StartsWith(OwnScratchPrefix, StringComparison.OrdinalIgnoreCase)
+        && (runScratchNames?.ContainsKey(fileName) == true
             || OwnBinaryNames.Contains(fileName, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>True when <paramref name="path"/> has a <c>.forensight-scratch</c> component directly followed by a
+    /// scratch dir THIS run created — files inside carry arbitrary names (a copied <c>History</c>), so only the
+    /// resolved parent chain can attribute them. A look-alike folder from anywhere else is never matched.</summary>
+    public static bool IsInOwnScratch(string? path, IReadOnlyDictionary<string, byte>? runScratchNames)
+    {
+        if (string.IsNullOrEmpty(path) || runScratchNames is not { Count: > 0 })
+            return false;
+        var parts = path.Split('/', '\\');
+        for (var i = 0; i + 1 < parts.Length; i++)
+            if (string.Equals(parts[i], ForenSight.Core.CollectionContext.ScratchFolderName, StringComparison.OrdinalIgnoreCase)
+                && runScratchNames.ContainsKey(parts[i + 1]))
+                return true;
+        return false;
+    }
 
     /// <summary>True when the name identifies a Windows servicing/component-store artifact.</summary>
     public static bool IsServicingArtifact(string? fileName)
@@ -94,7 +106,7 @@ public static class ServicingArtifactFilter
     }
 
     /// <summary>Counts what a walk suppressed, so the footprint can state it exactly.</summary>
-    public sealed class Tally
+    public sealed class Tally(IReadOnlyDictionary<string, byte>? runScratchNames = null)
     {
         public int Servicing { get; private set; }
         public int OwnArtifacts { get; private set; }
@@ -111,7 +123,7 @@ public static class ServicingArtifactFilter
         /// opt-out); this tool's own scratch is dropped either way.</summary>
         public bool ShouldSuppress(string? fileName, bool filterServicing)
         {
-            if (IsOwnArtifact(fileName))
+            if (IsOwnArtifact(fileName, runScratchNames))
             {
                 OwnArtifacts++;
                 return true;
@@ -153,6 +165,12 @@ public static class ServicingArtifactFilter
         /// keeps the record. See <see cref="MetadataNoiseRules.IsApplicationAsset"/>.</summary>
         public bool ShouldSuppressAsset(string? fileName, string? path, bool filterServicing)
         {
+            // Our own scratch contents are suppressed whatever the opt-out, like IsOwnArtifact.
+            if (IsInOwnScratch(path, runScratchNames))
+            {
+                OwnArtifacts++;
+                return true;
+            }
             if (!filterServicing || !MetadataNoiseRules.IsApplicationAsset(fileName, path))
                 return false;
             AppAsset++;
@@ -193,7 +211,8 @@ public static class ServicingArtifactFilter
                           "a walked \\Windows subtree, or a profile's AppData — never under a user's own folders)");
             if (OwnArtifacts > 0)
                 parts.Add($"{OwnArtifacts:N0} scratch item(s) created by ForenSight itself during this run " +
-                          "(its own extracted content-scratch directories, or the tool's own forensight.exe binary " +
+                          "(the forensight-*-scratch-<guid> working directories THIS run created under its .forensight-scratch " +
+                          "root and their contents, matched by this run's own GUID names, or the tool's own forensight.exe binary " +
                           "— generic .NET crash-dump helpers such as createdump.exe are NOT suppressed here, " +
                           "since they could point at any managed process on a real target)");
 

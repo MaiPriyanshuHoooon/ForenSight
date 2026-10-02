@@ -217,7 +217,7 @@ public sealed class FileCategoryModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-wallet-scratch-" + Guid.NewGuid().ToString("N"));
+        var scratchDir = context.NewScratchPath("forensight-wallet-scratch");
         try
         {
             Directory.CreateDirectory(scratchDir);
@@ -229,10 +229,9 @@ public sealed class FileCategoryModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        // M1 fix: disclosed unconditionally, not only on failure — on macOS GetTempPath() is on
-        // the Data volume (the target), and a WAL-mode wallet.dat gets byte-copied here.
+        // M1 fix: disclosed unconditionally — a WAL-mode wallet.dat gets byte-copied here.
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Wallet deep parse: scratch directory '{scratchDir}' created for locked-DB WAL copies (Path.GetTempPath() — on macOS this is the target's Data volume, not a separate disk); deleted before this stage returns.");
+            $"Wallet deep parse: scratch directory '{scratchDir}' created for locked-DB WAL copies — inside this run's scratch root in --output (the operator's output media unless --output is on the target), not the host's temp folder; deleted before this stage returns, and the whole scratch root is deleted again at run end.");
 
         try
         {

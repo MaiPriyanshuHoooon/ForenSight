@@ -158,7 +158,7 @@ internal static class MftDeletedCollector
     {
         var stats = statsOut ?? new MftWalkStats();
         var totalSw = Stopwatch.StartNew();
-        var tally = new ServicingArtifactFilter.Tally();
+        var tally = new ServicingArtifactFilter.Tally(context.ScratchNamesCreated);
         var hashTally = new HashTally();
         var filterServicing = !context.KeepServicingArtifactsOptIn;
         // $Boot geometry is shared with WindowsRawVolumeReader — one parse, one set of range checks

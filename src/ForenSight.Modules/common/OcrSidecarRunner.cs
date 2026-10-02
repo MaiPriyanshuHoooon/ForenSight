@@ -45,6 +45,7 @@ internal static class OcrSidecarRunner
 
     // Tesseract's OpenMP build starts a thread per core in EVERY process; with one process per core
     // already running in parallel that is cores² threads thrashing. Tesseract's own docs prescribe this.
+    // TMP/TEMP/TMPDIR point at the run's scratch root so tesseract's own temp files never land on the target.
     private static readonly IReadOnlyDictionary<string, string> SingleThreaded =
         new Dictionary<string, string> { ["OMP_THREAD_LIMIT"] = "1" };
 
@@ -174,6 +175,48 @@ internal static class OcrSidecarRunner
 
     public readonly record struct OcrResult(string? Text, double? Confidence, bool Truncated, string? Error);
 
+    // Per-scan OCR counters + the identical-file result cache; keyed off the CollectionContext like DisclosedSidecarBinaries so a second scan in one process starts clean.
+    private sealed class OcrStats
+    {
+        public long ScreenSpawns, FullSpawns, ScreenTicks, FullTicks, StdinScreens, FileScreens, Reused, Hashed, HashTicks;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ShaByPath = new(StringComparer.Ordinal);
+        public volatile bool StdinBroken;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Path, OcrResult Result)> BySha256 = new();
+    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CollectionContext, OcrStats> StatsByScan = new();
+    private static OcrStats StatsFor(CollectionContext context) => StatsByScan.GetValue(context, _ => new OcrStats());
+
+    private static double Secs(long ticks) => (double)ticks / System.Diagnostics.Stopwatch.Frequency;
+
+    private const int MaxListedReuses = 50;
+
+    /// <summary>The SHA-256 this scan already computed for <paramref name="path"/> before OCR (taken once), or null.</summary>
+    public static string? TakeKnownSha256(CollectionContext context, string path) =>
+        StatsFor(context).ShaByPath.TryRemove(path, out var sha) ? sha : null;
+
+    /// <summary>ONE aggregate line for the whole scan (not per spawn): screen vs full spawn counts and summed wall seconds, so the
+    /// OMP_THREAD_LIMIT=1 fix and the stdin/reuse savings are measurable from a single footprint entry. Counters reset after emitting.</summary>
+    public static void RecordTimingSummary(string moduleId, CollectionContext context)
+    {
+        var st = StatsFor(context);
+        var screen = Interlocked.Exchange(ref st.ScreenSpawns, 0);
+        var full = Interlocked.Exchange(ref st.FullSpawns, 0);
+        var reused = Interlocked.Exchange(ref st.Reused, 0);
+        var hashed = Interlocked.Exchange(ref st.Hashed, 0);
+        var screenTicks = Interlocked.Exchange(ref st.ScreenTicks, 0);
+        var fullTicks = Interlocked.Exchange(ref st.FullTicks, 0);
+        var hashTicks = Interlocked.Exchange(ref st.HashTicks, 0);
+        var viaStdin = Interlocked.Exchange(ref st.StdinScreens, 0);
+        var viaFile = Interlocked.Exchange(ref st.FileScreens, 0);
+        if (screen + full + reused + hashed == 0) return;
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"OCR timing: {screen} screen spawn(s) ({Secs(screenTicks):0.0}s summed child wall-clock, avg {(screen == 0 ? 0 : Secs(screenTicks) / screen):0.0}s; " +
+            $"{viaStdin} fed the downscaled PNG on stdin, {viaFile} via a scratch PNG file) + {full} full-resolution spawn(s) " +
+            $"({Secs(fullTicks):0.0}s summed, avg {(full == 0 ? 0 : Secs(fullTicks) / full):0.0}s) with OMP_THREAD_LIMIT=1; " +
+            $"{reused} image(s) reused an identical file's OCR text instead of spawning{(reused > MaxListedReuses ? $" (only the first {MaxListedReuses} are listed individually above)" : "")}, from {hashed} image(s) SHA-256-hashed before OCR ({Secs(hashTicks):0.0}s summed). " +
+            "Summed child wall-clock exceeds elapsed scan time because spawns run in parallel; each spawn's own wall time is inflated by CPU contention between them.");
+    }
+
     /// <summary>OCRs one standalone raster image (PNG/JPG/TIFF/BMP) via the sidecar tesseract CLI.
     /// Returns a degraded (Error-set) result if tesseract/tessdata are not provisioned — never
     /// throws, never fakes a transcription.</summary>
@@ -203,6 +246,36 @@ internal static class OcrSidecarRunner
     /// recognised alphanumeric character, not a word count or a confidence floor.</summary>
     public static async Task<OcrResult> OcrImageAsync(
         string moduleId, string imagePath, CollectionContext context, string? scratchDir, CancellationToken ct)
+    {
+        var st = StatsFor(context);
+        // Same bytes -> same text: hash first and reuse a prior transcription for an identical file. Only error-free results are cached.
+        // ponytail: two identical files OCR'd at the same instant both spawn (completed results only); add in-flight sharing if duplicates prove common.
+        string? sha = null;
+        var hashStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { sha = (await ImageHasher.HashFileAsync(imagePath, ct)).Sha256Hex; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        Interlocked.Add(ref st.HashTicks, System.Diagnostics.Stopwatch.GetTimestamp() - hashStart);
+        if (sha is not null)
+        {
+            st.ShaByPath[imagePath] = sha;   // handed to ContentExtraction so it does not re-read the file for source_doc_sha256
+            Interlocked.Increment(ref st.Hashed);
+            if (st.BySha256.TryGetValue(sha, out var prior))
+            {
+                // Only the first MaxListedReuses reuses get their own line; the summary carries the full count.
+                if (Interlocked.Increment(ref st.Reused) <= MaxListedReuses)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Content Extraction: OCR reused from identical file '{prior.Path}' for '{imagePath}' (same SHA-256 {sha}) — no tesseract spawn; the transcription is byte-for-byte what OCR of this file would produce.");
+                return prior.Result;
+            }
+        }
+        var result = await OcrImageCoreAsync(moduleId, imagePath, context, scratchDir, st, ct);
+        if (sha is not null && result.Error is null)
+            st.BySha256.TryAdd(sha, (imagePath, result));
+        return result;
+    }
+
+    private static async Task<OcrResult> OcrImageCoreAsync(
+        string moduleId, string imagePath, CollectionContext context, string? scratchDir, OcrStats st, CancellationToken ct)
     {
         var binary = TesseractBinaryPath(context);
         var tessdata = TessdataDir(context);
@@ -248,40 +321,29 @@ internal static class OcrSidecarRunner
         // failure of the optimisation can only cost time, never recall.
         if (scratchDir is not null && Directory.Exists(scratchDir))
         {
-            var proxyPath = Path.Combine(scratchDir, $"ocrscreen_{Guid.NewGuid():N}.png");
-            // TryDownscale is itself the gate: it refuses an image already within the cap, so anything
-            // at or under ScreeningLongEdge is never screened and takes the unchanged path.
-            if (ThumbnailStage.TryDownscale(absoluteImagePath, ScreeningLongEdge, proxyPath, out var downscaleNote))
+            // The helper is itself the gate: it refuses an image already within ScreeningLongEdge, so anything
+            // at or under the cap is never screened and takes the unchanged path.
+            var (attempted, screen, downscaleNote) = await ScreenAsync(binary, absoluteImagePath, imagePath, languages, tessdata, scratchDir, moduleId, context, st, ct);
+            if (attempted && screen.HasValue && !screen.Value.Text.Any(char.IsLetterOrDigit))
             {
-                try
-                {
-                    var screen = await SpawnTesseractAsync(binary, proxyPath, languages, tessdata, moduleId, context, ct);
-                    if (screen.HasValue && !screen.Value.Text.Any(char.IsLetterOrDigit))
-                    {
-                        context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"Content Extraction: OCR of '{imagePath}' was SCREENED OUT — a {ScreeningLongEdge}px " +
-                            $"proxy ({downscaleNote}) yielded no alphanumeric character at all, so the image was not " +
-                            "OCR'd at full resolution. Measured basis: a photograph costs ~7x more to OCR than the " +
-                            "same canvas as a document, and yields nothing. DISCLOSED CEILING: an image whose ONLY " +
-                            "text is too small to survive the downscale is screened out here and its text is NOT " +
-                            "recovered. Any single recognised character is enough to send an image to the full pass.");
-                        return new OcrResult(null, null, false, null);
-                    }
-                }
-                finally
-                {
-                    // The proxy is ephemeral by construction — purged the moment it has served, whether
-                    // or not OCR of it worked, so a long walk cannot accumulate megabytes of scratch.
-                    try { File.Delete(proxyPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                }
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Content Extraction: OCR of '{imagePath}' was SCREENED OUT — a {ScreeningLongEdge}px " +
+                    $"proxy ({downscaleNote}) yielded no alphanumeric character at all, so the image was not " +
+                    "OCR'd at full resolution. Measured basis: a photograph costs ~7x more to OCR than the " +
+                    "same canvas as a document, and yields nothing. DISCLOSED CEILING: an image whose ONLY " +
+                    "text is too small to survive the downscale is screened out here and its text is NOT " +
+                    "recovered. Any single recognised character is enough to send an image to the full pass.");
+                return new OcrResult(null, null, false, null);
             }
         }
 
         var args = new List<string> { absoluteImagePath, "stdout", "-l", languages, "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
+        var fullStart = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
+            Interlocked.Increment(ref st.FullSpawns);
             var (exit, stdout, stderr) = await ProcessRunner.RunAsync(
-                binary, args, moduleId, "OCR (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget, environment: SingleThreaded);
+                binary, args, moduleId, "OCR (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget, environment: SingleThreaded, tempDirectory: context.ScratchDirectory);
             if (exit != 0 && string.IsNullOrWhiteSpace(stdout))
                 return new OcrResult(null, null, false, $"tesseract exited {exit}: {Truncate(stderr, 200)}");
 
@@ -311,29 +373,88 @@ internal static class OcrSidecarRunner
                 $"Content Extraction: OCR invocation failed for '{imagePath}' — {ex.GetType().Name}: {ex.Message}. Treated as no transcription for this file.");
             return new OcrResult(null, null, false, $"{ex.GetType().Name}: {ex.Message}");
         }
+        finally { Interlocked.Add(ref st.FullTicks, System.Diagnostics.Stopwatch.GetTimestamp() - fullStart); }
+    }
+
+    /// <summary>The R3-9 screen: downscale to the proxy and OCR it. The proxy is fed to tesseract on STDIN (no multi-MB scratch write+read);
+    /// if that spawn fails, one retry goes through a scratch PNG, and success there marks stdin as unusable for the rest of the scan
+    /// (a tesseract build that cannot read PNG from stdin) so the cost is paid once. Attempted=false means no proxy was made (image already small/undecodable).</summary>
+    private static async Task<(bool Attempted, (string Text, double? Confidence)? Result, string? Note)> ScreenAsync(
+        string binary, string absoluteImagePath, string imagePath, string languages, string tessdata, string scratchDir,
+        string moduleId, CollectionContext context, OcrStats st, CancellationToken ct)
+    {
+        if (!st.StdinBroken)
+        {
+            if (!ThumbnailStage.TryDownscaleToPng(absoluteImagePath, ScreeningLongEdge, out var png, out var note))
+                return (false, null, note);
+            var (viaStdin, stdinTimedOut) = await SpawnTesseractAsync(binary, "stdin", png, imagePath, languages, tessdata, moduleId, context, st, ct);
+            if (viaStdin is not null)
+            {
+                Interlocked.Increment(ref st.StdinScreens);
+                return (true, viaStdin, note);
+            }
+            // A 60 s timeout says nothing about stdin support: no retry, no verdict; the caller's full pass runs as for any failed screen.
+            if (stdinTimedOut) return (true, null, note);
+            var retried = await ScreenViaFileAsync(binary, absoluteImagePath, imagePath, languages, tessdata, scratchDir, moduleId, context, st, ct);
+            if (retried.Result is not null && !st.StdinBroken)
+            {
+                st.StdinBroken = true;
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Content Extraction: OCR screen of '{imagePath}' failed with the PNG proxy on tesseract's stdin but succeeded through a scratch PNG file — " +
+                    "this tesseract build is treated as unable to read PNG from stdin; the rest of this scan screens through scratch PNG files (same results, slower).");
+            }
+            return (true, retried.Result, note);
+        }
+        return await ScreenViaFileAsync(binary, absoluteImagePath, imagePath, languages, tessdata, scratchDir, moduleId, context, st, ct);
+    }
+
+    private static async Task<(bool Attempted, (string Text, double? Confidence)? Result, string? Note)> ScreenViaFileAsync(
+        string binary, string absoluteImagePath, string imagePath, string languages, string tessdata, string scratchDir,
+        string moduleId, CollectionContext context, OcrStats st, CancellationToken ct)
+    {
+        var proxyPath = Path.Combine(scratchDir, $"ocrscreen_{Guid.NewGuid():N}.png");
+        if (!ThumbnailStage.TryDownscale(absoluteImagePath, ScreeningLongEdge, proxyPath, out var note))
+            return (false, null, note);
+        try
+        {
+            var (r, _) = await SpawnTesseractAsync(binary, proxyPath, ReadOnlyMemory<byte>.Empty, imagePath, languages, tessdata, moduleId, context, st, ct);
+            if (r is not null) Interlocked.Increment(ref st.FileScreens);
+            return (true, r, note);
+        }
+        finally
+        {
+            // The proxy is ephemeral by construction — purged the moment it has served, so a long walk cannot accumulate scratch.
+            try { File.Delete(proxyPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>One tesseract spawn, for the R3-9 screening pass only. Null means the screen could not
     /// be trusted (spawn failed, or the output was not the TSV shape we asked for) — the caller then
-    /// runs the full-resolution pass, because "the screen broke" must never be read as "no text".</summary>
-    private static async Task<(string Text, double? Confidence)?> SpawnTesseractAsync(
-        string binary, string imagePath, string languages, string tessdata, string moduleId,
-        CollectionContext context, CancellationToken ct)
+    /// runs the full-resolution pass, because "the screen broke" must never be read as "no text".
+    /// <paramref name="imageArg"/> is "stdin" when <paramref name="stdinPng"/> carries the image.</summary>
+    private static async Task<((string Text, double? Confidence)? Result, bool TimedOut)> SpawnTesseractAsync(
+        string binary, string imageArg, ReadOnlyMemory<byte> stdinPng, string sourcePath, string languages, string tessdata, string moduleId,
+        CollectionContext context, OcrStats st, CancellationToken ct)
     {
-        var args = new List<string> { imagePath, "stdout", "-l", languages, "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
+        var args = new List<string> { imageArg, "stdout", "-l", languages, "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Interlocked.Increment(ref st.ScreenSpawns);
         try
         {
+            var label = stdinPng.IsEmpty ? "OCR screen (tesseract)" : $"OCR screen (tesseract, stdin proxy of '{sourcePath}')";
             var (exit, stdout, _) = await ProcessRunner.RunAsync(
-                binary, args, moduleId, "OCR screen (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget, environment: SingleThreaded);
-            if (exit != 0 && string.IsNullOrWhiteSpace(stdout)) return null;
+                binary, args, moduleId, label, context.Footprint, ct, timeout: OcrTimeBudget, environment: SingleThreaded, stdinBytes: stdinPng, tempDirectory: context.ScratchDirectory);
+            if (exit != 0 && string.IsNullOrWhiteSpace(stdout)) return (null, false);
             var (text, confidence, looksLikeTsv) = ParseTsv(stdout);
-            if (!looksLikeTsv && !string.IsNullOrWhiteSpace(stdout)) return null;
-            return (text ?? string.Empty, confidence);
+            if (!looksLikeTsv && !string.IsNullOrWhiteSpace(stdout)) return (null, false);
+            return ((text ?? string.Empty, confidence), false);
         }
-        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (TimeoutException) { return (null, true); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            return null;
+            return (null, false);
         }
+        finally { Interlocked.Add(ref st.ScreenTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start); }
     }
 
     /// <summary>Extracts the embedded page images from an image-only/scanned PDF (bounded to
