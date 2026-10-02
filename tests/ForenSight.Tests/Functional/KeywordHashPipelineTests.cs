@@ -434,6 +434,7 @@ public sealed class KeywordHashPipelineTests
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             SidecarBaseDirectory = testSidecar.Path,
+            ScratchDirectory = evidenceDir.Path, // YARA refuses to run without a run scratch root
         };
 
         var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
