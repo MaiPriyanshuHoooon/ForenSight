@@ -132,7 +132,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☐ | Live IOC | `LinuxLiveIocCollector` | Not a full pass. 2026-09-06 addendum: Persistence (Live Snapshot)'s systemd-unit rows (337 of 374) now delegate to `linux.artifacts`' dedicated collector when it ran in the same scan — 374 → 37. See `PLAN-SYSTEM-NOISE-FILTERING.md` §8.6/§8.9 step 7. |
 | ☑ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE and verified on the real host (1,573 → 88).** Hard-excludes distro plumbing and Debian base system; adds `install_type` + `installed_on`; drops 2 constant columns |
 | ☑ | Content extraction (Document Content) | `ContentExtractionModule` | **4,825 → 667 verified, OCR runs 1,348 → 50.** Shared stock-OS path exclusions, dependency caches, and the tool's own prior output |
-| ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, Saved Wi-Fi. **USB Device History: rebuilt 2026-10-07 (kernel/udisks carve, one row per device, ISO-8601 UTC times); verified on the VM against virtual devices only, physical-stick pass-through still manual** |
+| ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, Saved Wi-Fi. **USB Device History: rebuilt 2026-10-07 (kernel/udisks carve, one row per device, ISO-8601 UTC times); verified on the VM against virtual devices only, physical-stick pass-through still manual; review fixes 2026-10-07 evening (boot ids per reboot, local-mtime year, 0x ids, device_type dropped) built but not re-run on the VM** |
 
 ---
 
@@ -910,3 +910,10 @@ the report. Run it for every change before marking a row ☑.
 | Module / sub-artifact | Change | Commit |
 |---|---|---|
 | `crossplatform.osmetrics` :: Installed Applications | Hard-excluded auto-installed packages with no desktop entry (1,515 → ~150 expected). Added `install_type` (User-installed / Pre-installed (launchable)) and `installed_on` from dpkg.log. Renamed `name` → `application`. Dropped `status` and `source`, both 100% constant. | `541aadf` |
+
+### USB Device History — cross-OS status (2026-10-07 evening)
+- One schema on all three OSes (`common/UsbColumns.cs`); `device_type` removed everywhere; ids `0x04E8`, revision `1.00`, times ISO UTC, users joined with "; ".
+- Windows: review fixes done, re-verified on the laptop (12 rows; see WINDOWS-VM-PROGRESS.md).
+- macOS: attached rows no longer use Finder DateLastSeen or the fseventsd-uuid birth as last_connected; physical_device only with a serial; lead devices keyed per USB node; IOUSBHostDevice children behind hubs/docks walked. Host run with no drive attached (9 detached rows); the attached-drive path still needs a re-run with the T7 plugged in.
+- Linux: review fixes built, not re-run on the VM.
+- Full Disk Access: probe opens TCC.db directly (no File.Exists gate), operator home via getpwnam, MacDeletedCollector reuses the shared probe.
