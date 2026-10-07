@@ -150,9 +150,9 @@ public sealed class LicensingScanRunnerTests
         Assert.Contains(result.Metadata.ModulesRun, m => m.Id == "crossplatform.osmetrics");
         Assert.Contains(result.Facts, f => f.ModuleId == "crossplatform.osmetrics");
 
-        // The non-entitled module never ran: no ModuleRun credit, no facts, and its CollectAsync
+        // The non-entitled module never ran: credited only to say why, no facts, and its CollectAsync
         // was never even invoked (proven separately below).
-        Assert.DoesNotContain(result.Metadata.ModulesRun, m => m.Id == "test.not-entitled");
+        Assert.True(Assert.Single(result.Metadata.ModulesRun, m => m.Id == "test.not-entitled").NotRun);
         Assert.DoesNotContain(result.Facts, f => f.ModuleId == "test.not-entitled");
         Assert.False(notEntitled.WasInvoked);
         Assert.True(entitled.WasInvoked);

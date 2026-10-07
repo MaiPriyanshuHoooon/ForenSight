@@ -70,58 +70,337 @@ internal static class MacOsMetricsCollector
             "module's §7 scope; macOS launchd persistence is collected by 'macOS Artifacts'. Their absence " +
             "from this section is a routing decision, not a finding about the target.");
 
-    // ---- USB connection history (best-effort v1: current-session snapshot) ---------------
+    // ---- USB / external-media history: persistent bookmark volumes + live hardware, joined on volume UUID ----
+    private const int MaxVolumeHistoryEntries = 2_000;
+    private const string VolumesRoot = "/Volumes/";
+    private const string UsbSub = "USB Device History";
+
+    /// <summary>One device/volume row under construction; many sources fold into it.</summary>
+    internal sealed class UsbRow
+    {
+        public Dictionary<string, string?> F { get; } = new(StringComparer.Ordinal);
+        public SortedSet<string> Users { get; } = new(StringComparer.Ordinal);
+        public DateTime? LastSeen { get; set; }
+        public long? SizeBytes { get; set; }
+        public DateTime? CreatedUtc { get; set; }
+        public AttachedUsb? Hw { get; set; }
+    }
+
+    internal sealed record AttachedVolume(
+        string? Bsd, string? Mount, string? Name, string? Uuid, string? FileSystem, long? Size,
+        string? Protocol, string? Product, string? Media);
+
+    internal sealed record AttachedUsb(
+        string? Name, string? Vendor, string? VendorId, string? ProductId, string? Serial,
+        string? Revision, bool IsStorage, IReadOnlyList<string> Disks, long? SessionTicks = null, long? WholeSize = null);
+
     private static async Task<IReadOnlyList<Fact>> CollectUsbDevicesAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
-        var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
-            "/usr/sbin/system_profiler", new[] { "SPUSBDataType", "-json" },
-            moduleId, "USB Device History", context.Footprint, ct, DefaultTimeout);
-        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
-            return Array.Empty<Fact>();
+        var usb = await ReadIoregUsbAsync(moduleId, context, ct);
+        var ioregUsed = usb.Count > 0;
+        if (!ioregUsed)
+            usb = await ReadSpUsbAsync(moduleId, context, ct);
+        var volumes = await ReadAttachedVolumesAsync(moduleId, context, ct);
+        var rows = new List<UsbRow>();
+        var byUuid = new Dictionary<string, UsbRow>(StringComparer.OrdinalIgnoreCase);
+        var counts = CollectVolumeHistory(moduleId, context, rows, byUuid);
 
-        var facts = new List<Fact>();
-        using var doc = JsonDocument.Parse(stdOut);
-        if (doc.RootElement.TryGetProperty("SPUSBDataType", out var buses))
-            foreach (var bus in buses.EnumerateArray())
-                WalkUsbNode(bus, moduleId, facts);
+        var clock = MacClock.Sample();
+        var timeStats = new TimeStats();
+        var joinedToPersistent = 0;
+        var attachedOnly = 0;
+        var consumedUsb = new HashSet<AttachedUsb>();
+        foreach (var vol in volumes)
+        {
+            // Internal buses and disk images are not removable media; an unknown protocol is KEPT.
+            if (vol.Protocol is "Apple Fabric" or "SATA" or "PCI-Express" or "NVMExpress" or "Disk Image")
+                continue;
+            var hw = vol.Bsd is null ? null : usb.FirstOrDefault(u => u.Disks.Contains(WholeDisk(vol.Bsd), StringComparer.Ordinal));
+            if (hw is not null)
+                consumedUsb.Add(hw);
 
-        var attached = facts.Count;
-        var internalMounts = await ReadInternalMountsAsync(moduleId, context, ct);
-        facts.AddRange(CollectRemovableVolumeHistory(moduleId, context, internalMounts));
+            UsbRow row;
+            if (vol.Uuid is not null && byUuid.TryGetValue(vol.Uuid, out var existing))
+            {
+                row = existing;
+                joinedToPersistent++;
+            }
+            else
+            {
+                if (rows.Count >= MaxVolumeHistoryEntries)
+                    continue;
+                row = new UsbRow();
+                row.F["volume_name"] = vol.Name;
+                row.F["volume_guid"] = vol.Uuid;
+                rows.Add(row);
+                if (vol.Uuid is not null)
+                    byUuid[vol.Uuid] = row;
+                attachedOnly++;
+            }
+            ApplyAttached(row, vol, hw, clock, timeStats, m => context.Footprint.Record(FootprintKind.Other, moduleId, m));
+        }
+
+        var unmatchedUsb = 0;
+        var skippedNonStorage = 0;
+        foreach (var node in usb.Where(u => !consumedUsb.Contains(u)))
+        {
+            if (ioregUsed && !node.IsStorage) { skippedNonStorage++; continue; }
+            if (rows.Count >= MaxVolumeHistoryEntries)
+                break;
+            var row = new UsbRow();
+            ApplyUsb(row, node);
+            row.F["attached_now"] = "yes";
+            if (node.SessionTicks is { } nt && clock.AttachTimeFor(nt) is { } nat)
+            {
+                if (nat.Exact) { row.F["last_connected"] = Iso(nat.Utc); row.F["connect_times"] = Iso(nat.Utc); }
+            }
+            rows.Add(row);
+            unmatchedUsb++;
+        }
+
+        var historicalSeen = 0;
+        foreach (var r in rows.Where(r => r.F.GetValueOrDefault("attached_now") == "no" && r.LastSeen is not null))
+        {
+            r.F["last_connected"] = Iso(r.LastSeen!.Value);
+            historicalSeen++;
+        }
+        // One lead device per physical USB node, not per label: two identical models stay two devices.
+        var devices = rows.Where(r => r.Hw?.WholeSize is > 0 && r.F.GetValueOrDefault("physical_device") is not null)
+            .GroupBy(r => r.Hw!)
+            .Select(g => new LeadDevice(g.First().F["physical_device"]!, g.Key.WholeSize!.Value,
+                g.Where(r => r.SizeBytes is > 0).Select(r => (r.F.GetValueOrDefault("volume_name") ?? "?", r.SizeBytes!.Value, r.CreatedUtc)).ToList()))
+            .ToList();
+        var leads = 0;
+        foreach (var r in rows.Where(r => r.F.GetValueOrDefault("attached_now") == "no" && r.SizeBytes is > 0))
+            if (PossiblySame(r.SizeBytes!.Value, r.CreatedUtc, devices) is { } lead)
+            {
+                r.F["possibly_same_device"] = lead;
+                leads++;
+            }
+        var facts = rows.Select(r => ToFact(moduleId, r)).ToList();
+        var storageDeviceFields = volumes.Any(v => v.Product is not null);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"USB Device History: {attached} device(s) attached at scan time (system_profiler SPUSBDataType " +
-            "is a live snapshot — an Apple Silicon laptop with nothing plugged in legitimately reports zero, " +
-            $"which is a finding, not a failure), plus {facts.Count - attached} external volume(s) from mount " +
-            "history. macOS keeps no USBSTOR-equivalent registry of past devices; the unified log's " +
-            "IOUSBHostFamily records were measured at ~100 seconds to scan 30 days and retained nothing " +
-            "useful past rotation, so the Finder shared-file-list is the persistent source.");
-
+            $"USB Device History: {facts.Count} row(s) — {counts.Persistent} persistent external volume(s) from Finder " +
+            $"FavoriteVolumes bookmarks (one row per volume UUID, deduplicated across .sfl2/.sfl3/.sfl4 and users), " +
+            $"{joinedToPersistent} of them also attached now (joined on volume UUID via SPStorageDataType), " +
+            $"{attachedOnly} attached external volume(s) with no bookmark history, {unmatchedUsb} attached USB device(s) " +
+            $"with no mounted volume. Suppressed (counted, by the bookmark's own NSURL volume flags, never by name): " +
+            $"{counts.DiskImage} disk-image/installer volume(s) or file(s), {counts.Internal} internal volume(s), " +
+            $"{counts.Network} non-local volume(s) (network shares are reported under Mapped Network Drives), " +
+            $"{counts.NotVolume} bookmark(s) whose target is not a /Volumes mount point. " +
+            $"Device links: {rows.Count(r => r.F.ContainsKey("physical_device"))} attached row(s) carry physical_device (proven: joined to an ioreg USB device by whole disk, and only when that device reports a serial number); " +
+            $"{leads} detached row(s) carry possibly_same_device, a LEAD only: detached capacity <= the attached device's whole-disk size AND (capacity within 1% of that whole-disk size, or within 1% of one of its current volumes, " +
+            "or volume_created within 24 h of one of its current volumes). macOS keeps no serial for unplugged volumes, so a lead is never promoted to physical_device. " +
+            $"Times: {timeStats.Exact} attached row(s) have an exact attach time from the USB enumeration sessionID (ioreg mach ticks / hw.tbfrequency vs CLOCK_UPTIME_RAW, valid because kern.waketime shows no sleep since attach), " +
+            $"{timeStats.SleptFallback} attached row(s) had a sessionID but the Mac slept since attach so it is reported only as an upper bound in connect_times, " +
+            $"{timeStats.NoTime} attached row(s) have no exact time and so no last_connected (Finder's DateLastSeen and the fseventsd-uuid birth are not used for attached rows: neither is this attach's time); {historicalSeen} detached row(s) carry Finder's DateLastSeen as last_connected. " +
+            "First-connected, last-removed and per-mount times of detached devices are NOT stored by macOS outside the unified log (declined) and FSEvents Mount/Unmount records on Volumes/<name>, which are collected by the Lab-tier FSEvents module (macos.artifacts.lab) and not joined here; no time is estimated. Volume fields are read from the " +
+            "bookmark's target table of contents only (id 0x1); the boot-volume table (0xF000) is never merged. " +
+            $"Live hardware: {usb.Count} USB device(s) read from " +
+            (ioregUsed ? $"ioreg IOUSBHostDevice (IOService plane, plist output; {skippedNonStorage} attached device(s) with no storage volume such as hubs/keyboards were not listed)"
+                       : "SPUSBDataType (ioreg returned nothing)") +
+            (usb.Count == 0 && volumes.Count > 0
+                ? "; neither source returned a USB node, so serial number, vendor ID and product ID are NOT available for attached drives" +
+                  (storageDeviceFields ? " (SPStorageDataType's drive name is used as product instead)" : "")
+                : "") +
+            ". macOS stores no first/last-connected time, serial number or vendor/product ID for a device that is no " +
+            "longer attached (the unified log keeps ~3 days and costs minutes to scan; it was measured and declined), so " +
+            "those columns are omitted for historical rows rather than guessed.");
         return facts;
     }
 
-    // ---- Persistent external-media history (the counterpart to the live snapshot) --------------
-    // The Finder's FavoriteVolumes shared-file-list accumulates an entry per volume mounted on this
-    // machine, including USB media long since unplugged. Stale .sfl2/.sfl3 generations are read
-    // alongside the current .sfl4 — they hold volumes already dropped from the live list.
-    private const int MaxVolumeHistoryEntries = 2_000;
-    private const string VolumesRoot = "/Volumes/";
+    internal readonly record struct AttachTime(DateTime Utc, bool Exact);
 
-    private static IReadOnlyList<Fact> CollectRemovableVolumeHistory(
-        string moduleId, CollectionContext context, IReadOnlyDictionary<string, string> internalMounts)
+    /// <summary>A paired sample of the uptime clock, wall clock and last wake, so tick conversions share one "now".</summary>
+    internal sealed record MacClock(double TickHz, double UptimeNowSec, DateTime NowUtc, DateTime? LastWakeUtc, bool WakeKnown)
     {
-        var facts = new List<Fact>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var diskImages = 0;
-        var internalVolumes = 0;
+        public static MacClock Sample()
+        {
+            var uptime = MacNative.UptimeRawNs() / 1e9;
+            var now = DateTime.UtcNow;
+            var hz = MacNative.SysctlU64("hw.tbfrequency") ?? 0;
+            var wake = MacNative.WakeTimeUtc(out var known);
+            return new MacClock(hz, uptime, now, wake, known);
+        }
+
+        /// <summary>Converts a mach-tick sessionID to wall time. Exact only if the uptime clock (which stops during
+        /// sleep) has run continuously since the attach, i.e. the attach is after the last wake.</summary>
+        public AttachTime? AttachTimeFor(long ticks)
+        {
+            if (TickHz <= 0 || UptimeNowSec <= 0 || ticks <= 0) return null;
+            var sessionSec = ticks / TickHz;
+            if (sessionSec > UptimeNowSec) return null;
+            var utc = NowUtc - TimeSpan.FromSeconds(UptimeNowSec - sessionSec);
+            // Uptime at the last wake = uptime now minus wall time elapsed since the wake.
+            var exact = WakeKnown && (LastWakeUtc is null || sessionSec >= UptimeNowSec - (NowUtc - LastWakeUtc.Value).TotalSeconds - 1);
+            return new AttachTime(utc, exact);
+        }
+    }
+
+    private static class MacNative
+    {
+        [System.Runtime.InteropServices.DllImport("libSystem.dylib", EntryPoint = "clock_gettime_nsec_np")]
+        private static extern ulong ClockNs(uint clockId);
+
+        [System.Runtime.InteropServices.DllImport("libSystem.dylib", EntryPoint = "sysctlbyname")]
+        private static extern int Sysctl([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStr)] string name,
+            byte[]? oldp, ref nuint oldlen, IntPtr newp, nuint newlen);
+
+        public static ulong UptimeRawNs() => ClockNs(8); // CLOCK_UPTIME_RAW: no tick during sleep, same base as mach_absolute_time
+
+        private static byte[]? Raw(string name)
+        {
+            try
+            {
+                nuint len = 0;
+                if (Sysctl(name, null, ref len, IntPtr.Zero, 0) != 0 || len == 0 || len > 64) return null;
+                var buf = new byte[len];
+                return Sysctl(name, buf, ref len, IntPtr.Zero, 0) == 0 ? buf : null;
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return null; }
+        }
+
+        public static ulong? SysctlU64(string name) =>
+            Raw(name) is { Length: 8 } b ? BitConverter.ToUInt64(b) : Raw(name) is { Length: 4 } c ? BitConverter.ToUInt32(c) : null;
+
+        /// <summary>kern.waketime is a struct timeval; sec==0 means the Mac has not slept since boot.</summary>
+        public static DateTime? WakeTimeUtc(out bool known)
+        {
+            known = false;
+            if (Raw("kern.waketime") is not { Length: >= 12 } b) return null;
+            known = true;
+            var sec = BitConverter.ToInt64(b, 0);
+            return sec <= 0 ? null : DateTimeOffset.FromUnixTimeSeconds(sec).UtcDateTime.AddTicks(BitConverter.ToInt32(b, 8) * 10L);
+        }
+    }
+
+    internal sealed record LeadDevice(string Label, long WholeSize, IReadOnlyList<(string Name, long Size, DateTime? Created)> Volumes);
+
+    private static bool Within1Pct(long a, long b) => b > 0 && Math.Abs(a - b) <= b / 100.0;
+
+    /// <summary>A lead (never proof) that a detached volume lived on an attached physical device; null when no rule fires.</summary>
+    internal static string? PossiblySame(long size, DateTime? created, IReadOnlyList<LeadDevice> devices)
+    {
+        var parts = new List<string>();
+        foreach (var d in devices.Where(d => size <= d.WholeSize))
+        {
+            string? reason = null;
+            if (Within1Pct(size, d.WholeSize))
+                reason = $"capacity matches the device's whole-disk size ({HardwareText.DescribeCapacity(size)} vs {HardwareText.DescribeCapacity(d.WholeSize)})";
+            else if (d.Volumes.FirstOrDefault(v => Within1Pct(size, v.Size)) is { Size: > 0 } sv)
+                reason = $"capacity matches its current {sv.Name} volume ({HardwareText.DescribeCapacity(size)} vs {HardwareText.DescribeCapacity(sv.Size)})";
+            else if (created is { } c && d.Volumes.FirstOrDefault(v => v.Created is { } vc && Math.Abs((vc - c).TotalHours) <= 24) is { Created: { } vcr } cv)
+                reason = $"created within 24 h of its current {cv.Name} volume ({Iso(c)} vs {Iso(vcr)})";
+            if (reason is not null)
+                parts.Add($"Possibly {d.Label} — {reason}; not proven: macOS keeps no serial for unplugged volumes");
+        }
+        return parts.Count > 0 ? string.Join(" | ", parts) : null;
+    }
+
+    private static string WholeDisk(string bsd)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(bsd, @"^disk\d+");
+        return m.Success ? m.Value : bsd;
+    }
+
+    internal static string Iso(DateTime utc) => utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+    internal sealed class TimeStats { public int Exact, SleptFallback, NoTime; }
+
+    private static void ApplyAttached(UsbRow row, AttachedVolume vol, AttachedUsb? hw, MacClock clock, TimeStats stats, Action<string> log)
+    {
+        row.F["attached_now"] = "yes";
+        row.F["mount_point"] = vol.Mount;
+        row.F["filesystem"] = vol.FileSystem;
+        row.F.TryAdd("capacity", Capacity(vol.Size));
+        row.F["product"] = vol.Product ?? vol.Media;
+        row.F.TryAdd("device_name", vol.Product ?? vol.Name);
+        row.SizeBytes ??= vol.Size;
+        if (hw is not null)
+        {
+            ApplyUsb(row, hw);
+            row.Hw = hw;
+            var label = string.Join(' ', new[] { hw.Vendor, hw.Name }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (hw.Serial is { Length: > 0 } sn)
+                row.F["physical_device"] = $"{(label.Length > 0 ? label : "USB device")} (serial {sn})";
+        }
+
+        var note = new System.Text.StringBuilder();
+        note.Append("Currently attached: the live storage map confirms this volume UUID is mounted right now")
+            .Append(hw is null ? ", but no USB device registry node matched, so serial number and vendor/product ID are unavailable." : ".");
+
+        string? last = null;
+        AttachTime? at = hw?.SessionTicks is { } ticks ? clock.AttachTimeFor(ticks) : null;
+        if (at is { Exact: true } ex)
+        {
+            last = Iso(ex.Utc);
+            row.F["connect_times"] = last;
+            stats.Exact++;
+            note.Append($" Connect time {last} is exact: the USB host controller's enumeration sessionID ({hw!.SessionTicks} mach ticks) " +
+                        $"converted with hw.tbfrequency to seconds of uptime and subtracted from now; kern.waketime shows no sleep since attach.");
+        }
+        else
+        {
+            // Finder's DateLastSeen and the fseventsd-uuid birth are not this attach's time, so an attached row without an exact time has none.
+            stats.NoTime++;
+            if (at is { } approx)
+            {
+                stats.SleptFallback++;
+                note.Append($" The USB sessionID converts to {Iso(approx.Utc)}, but the Mac slept since the device attached, so that is only an " +
+                            "upper bound on the attach time and is not used as last_connected.");
+            }
+        }
+        if (last is not null) row.F["last_connected"] = last;
+        if (row.LastSeen is { } s2 && at is { Exact: true })
+            note.Append($" Finder DateLastSeen {Iso(s2)} corroborates.");
+        log($"USB Device History: row for {vol.Mount} (volume UUID {vol.Uuid}, {vol.Bsd}): {note}");
+    }
+
+
+    private static void ApplyUsb(UsbRow row, AttachedUsb n)
+    {
+        row.F["device_name"] ??= n.Name;
+        row.F["product"] = n.Name ?? row.F.GetValueOrDefault("product");
+        row.F["vendor"] = n.Vendor;
+        row.F["vendor_id"] = n.VendorId;
+        row.F["product_id"] = n.ProductId;
+        row.F["serial_number"] = n.Serial;
+        row.F["revision"] = n.Revision;
+    }
+
+    private static string? Capacity(long? bytes) => bytes is > 0 ? HardwareText.DescribeCapacity(bytes.Value) : null;
+
+    private static Fact ToFact(string moduleId, UsbRow r)
+    {
+        var f = new Dictionary<string, string?>(r.F.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)), StringComparer.Ordinal);
+        if (r.Users.Count > 0) f["users"] = string.Join("; ", r.Users);
+        // volume_name is the one name column; the others appear only when they add information.
+        if (f.TryGetValue("volume_name", out var vn))
+        {
+            if (string.Equals(f.GetValueOrDefault("device_name"), vn, StringComparison.OrdinalIgnoreCase)) f.Remove("device_name");
+            if (f.GetValueOrDefault("mount_point") == VolumesRoot + vn) f.Remove("mount_point");
+        }
+        return new Fact(moduleId, UsbSub, FactClassification.SystemContextMetric, UsbColumns.Ordered(f));
+    }
+
+    internal readonly record struct VolumeCounts(int Persistent, int DiskImage, int Internal, int Network, int NotVolume);
+
+    // Finder's FavoriteVolumes lists every volume mounted for this user, including long-unplugged USB media.
+    private static VolumeCounts CollectVolumeHistory(
+        string moduleId, CollectionContext context, List<UsbRow> rows, Dictionary<string, UsbRow> byUuid)
+    {
+        var byName = new Dictionary<string, UsbRow>(StringComparer.Ordinal);
+        int diskImages = 0, internalVolumes = 0, network = 0, notVolume = 0, persistent = 0;
 
         foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
         {
             var sflDir = Path.Combine(home, "Library", "Application Support", "com.apple.sharedfilelist");
             if (!Directory.Exists(sflDir))
                 continue;
+            var user = Path.GetFileName(home);
 
-            IReadOnlyList<string> files;
+            string[] files;
             try
             {
                 files = Directory.GetFiles(sflDir, "com.apple.LSSharedFileList.FavoriteVolumes.sfl*");
@@ -139,58 +418,57 @@ internal static class MacOsMetricsCollector
                 {
                     using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     var bytes = BoundedFileReader.ReadAllBytesCapped(stream);
-                    foreach (var blob in AppleBookmark.EnumerateBlobs(bytes))
+                    var items = AppleBookmark.ReadItems(bytes, out var overBudget);
+                    if (overBudget)
+                        context.Footprint.Record(FootprintKind.Other, moduleId,
+                            $"USB Device History: '{file}' is a keyed archive that exceeded the parse work budget (crafted or corrupt); per-item dates were skipped and bookmark blobs were read by the plain scan instead.");
+                    if (items.Count == 0)
+                        items = AppleBookmark.EnumerateBlobs(bytes).Select(b => new AppleBookmark.Item(b, null)).ToList();
+                    foreach (var item in items)
                     {
+                        var blob = item.Blob;
                         var target = AppleBookmark.TryReadTarget(blob);
-
-                        // Not a volume mount point at all — a disk-image FILE the user opened
-                        // (~/Downloads/Installer.dmg), which Finder files in this same list.
+                        var vol = AppleBookmark.TryReadVolume(blob);
                         if (target is null || !target.Path.StartsWith(VolumesRoot, StringComparison.Ordinal))
                         {
-                            if (target is not null)
-                                diskImages++;
+                            if (target is not null) notVolume++;
                             continue;
                         }
-
-                        // Mounted, but served by a disk image rather than by physical media — an
-                        // installer somebody double-clicked, not a drive somebody plugged in.
-                        if (target.ImageBacked)
-                        {
-                            diskImages++;
-                            continue;
-                        }
+                        if (target.ImageBacked || vol is { DiskImage: true }) { diskImages++; continue; }
+                        if (vol is { Internal: true }) { internalVolumes++; continue; }
+                        if (vol is { HasFlags: true, Local: false }) { network++; continue; }
 
                         var slash = target.Path.IndexOf('/', VolumesRoot.Length);
                         var mountPoint = slash < 0 ? target.Path : target.Path[..slash];
-                        var name = mountPoint[VolumesRoot.Length..];
-                        if (name.Length == 0 || !seen.Add(mountPoint) || facts.Count >= MaxVolumeHistoryEntries)
+                        var name = vol?.Name ?? mountPoint[VolumesRoot.Length..];
+                        if (name.Length == 0)
                             continue;
 
-                        // Still mounted AND sitting on this machine's own internal disk — an APFS volume
-                        // on the boot drive, not something anybody plugged in.
-                        if (internalMounts.ContainsKey(mountPoint))
+                        var uuid = vol?.Uuid;
+                        UsbRow? row = null;
+                        if (uuid is not null) byUuid.TryGetValue(uuid, out row);
+                        else byName.TryGetValue(name, out row);
+                        if (row is null)
                         {
-                            internalVolumes++;
-                            continue;
+                            if (rows.Count >= MaxVolumeHistoryEntries)
+                                continue;
+                            row = new UsbRow();
+                            row.F["attached_now"] = "no";
+                            row.F["volume_name"] = name;
+                            row.F["device_name"] = name;
+                            row.F["mount_point"] = mountPoint;
+                            row.F["volume_guid"] = uuid;
+                            row.F["capacity"] = Capacity(vol?.Size);
+                            row.SizeBytes = vol?.Size;
+                            row.CreatedUtc = vol?.CreatedUtc;
+                            row.F["volume_created"] = vol?.CreatedUtc is { } cu ? Iso(cu) : null;
+                            rows.Add(row);
+                            persistent++;
+                            if (uuid is not null) byUuid[uuid] = row; else byName[name] = row;
                         }
-
-                        facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
-                            new Dictionary<string, string?>
-                            {
-                                ["name"] = name,
-                                ["device_kind"] = "external-volume",
-                                ["mount_point"] = mountPoint,
-                                ["attached_now"] = "no",
-                                ["user"] = Path.GetFileName(home),
-                                ["source"] = $"Finder FavoriteVolumes shared-file-list ({Path.GetFileName(file)})",
-                                ["evidence"] = "A volume that was mounted on this machine at some point in the past. " +
-                                               "Recovered from the bookmark's TARGET path, so disk-image files opened " +
-                                               "from disk are excluded — but a volume that was itself served by a disk " +
-                                               "image cannot be told apart from physical media here, because the entry " +
-                                               "carries no device record. No connect timestamp, vendor/product ID or " +
-                                               "serial number is available: the bookmark stores none for an unmounted " +
-                                               "volume. A network share mounts under /Volumes too and would appear here.",
-                            }));
+                        row.Users.Add(user);
+                        if (item.LastSeenUtc is { } seen && (row.LastSeen is null || seen > row.LastSeen))
+                            row.LastSeen = seen;
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -200,50 +478,122 @@ internal static class MacOsMetricsCollector
                 }
             }
         }
-
-        context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"USB Device History: {facts.Count} external volume(s) reported from the Finder FavoriteVolumes " +
-            $"shared-file-list; {diskImages} entry(ies) suppressed as disk-image/installer FILES rather than " +
-            $"mounted media, and {internalVolumes} suppressed as volume(s) currently mounted on this machine's " +
-            "OWN internal disk. Suppression is by the bookmark's target path and the live storage map, not by " +
-            "name matching. Every entry was parsed and counted — nothing was skipped unread.");
-
-        return facts;
+        return new VolumeCounts(persistent, diskImages, internalVolumes, network, notVolume);
     }
 
-    /// <summary>Mount points currently served by this machine's INTERNAL storage, mapped to the device
-    /// that serves them. Used to keep a local APFS volume on the boot drive out of the external-media
-    /// list. Only covers what is mounted right now — an unmounted historical volume cannot be checked,
-    /// which is why its row says so rather than claiming it was external.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> ReadInternalMountsAsync(
+
+    private static async Task<IReadOnlyList<AttachedVolume>> ReadAttachedVolumesAsync(
         string moduleId, CollectionContext context, CancellationToken ct)
     {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var list = new List<AttachedVolume>();
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/sbin/system_profiler", new[] { "SPStorageDataType", "-json" },
-            moduleId, "USB Device History", context.Footprint, ct, DefaultTimeout);
+            moduleId, UsbSub, context.Footprint, ct, DefaultTimeout);
         if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
-            return map;
-
+            return list;
         using var doc = JsonDocument.Parse(stdOut);
         if (!doc.RootElement.TryGetProperty("SPStorageDataType", out var volumes))
-            return map;
-
-        foreach (var volume in volumes.EnumerateArray())
+            return list;
+        foreach (var v in volumes.EnumerateArray())
         {
-            var mount = GetString(volume, "mount_point");
-            if (mount is null || !volume.TryGetProperty("physical_drive", out var drive))
-                continue;
-            // "Apple Fabric"/"SATA"/"PCI-Express" are internal buses; "USB"/"Thunderbolt"/"Disk Image"
-            // are not. Only an internal-bus match suppresses a row, so an unknown protocol is KEPT.
-            var protocol = GetString(drive, "protocol");
-            if (protocol is "Apple Fabric" or "SATA" or "PCI-Express" or "NVMExpress")
-                map[mount] = protocol;
+            string? protocol = null, product = null, media = null;
+            if (v.TryGetProperty("physical_drive", out var drive))
+            {
+                protocol = GetString(drive, "protocol");
+                product = GetString(drive, "device_name");
+                media = GetString(drive, "media_name");
+            }
+            long? size = v.TryGetProperty("size_in_bytes", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt64() : null;
+            list.Add(new AttachedVolume(GetString(v, "bsd_name"), GetString(v, "mount_point"), GetString(v, "_name"),
+                GetString(v, "volume_uuid"), GetString(v, "file_system"), size, protocol, product, media));
         }
-        return map;
+        return list;
     }
 
-    private static void WalkUsbNode(JsonElement node, string moduleId, List<Fact> facts)
+    // ioreg's IOService plane keeps serial/VID/PID where SPUSBDataType is empty (macOS 27); the device's descendant IOMedia carries the BSD name.
+    private static async Task<IReadOnlyList<AttachedUsb>> ReadIoregUsbAsync(
+        string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var list = new List<AttachedUsb>();
+        var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
+            "/usr/sbin/ioreg", new[] { "-r", "-c", "IOUSBHostDevice", "-l", "-w0", "-a" },
+            moduleId, UsbSub, context.Footprint, ct, DefaultTimeout);
+        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
+            return list;
+        try
+        {
+            // Devices behind a hub or dock are IOUSBHostDevice children of the hub's node, so walk the whole tree once.
+            var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var stack = new Stack<(Dictionary<string, object?> Node, int Depth)>();
+            if (PlistReader.ParseAny(Encoding.UTF8.GetBytes(stdOut)) is List<object?> roots)
+                foreach (var d in roots.OfType<Dictionary<string, object?>>()) stack.Push((d, 0));
+            while (stack.Count > 0 && list.Count < MaxVolumeHistoryEntries)
+            {
+                var (d, depth) = stack.Pop();
+                if (!seen.Add(d) || depth > 64) continue;
+                if (d.GetValueOrDefault("IOObjectClass") is null or "IOUSBHostDevice" && IoregUsbDevice(d) is { } dev
+                    && !list.Any(x => x.SessionTicks is not null && x.SessionTicks == dev.SessionTicks && x.VendorId == dev.VendorId))
+                    list.Add(dev);
+                if (d.GetValueOrDefault("IORegistryEntryChildren") is List<object?> kids)
+                    foreach (var k in kids.OfType<Dictionary<string, object?>>()) stack.Push((k, depth + 1));
+            }
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or InvalidDataException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"USB Device History: ioreg IOUSBHostDevice output could not be parsed ({ex.GetType().Name}) — falling back to SPUSBDataType.");
+        }
+        return list;
+    }
+
+    internal static AttachedUsb? IoregUsbDevice(Dictionary<string, object?> d)
+    {
+        if (!d.TryGetValue("idVendor", out var v) || v is not long vid)
+            return null;
+        var disks = new List<string>();
+        var wholeSizes = new List<long>();
+        CollectBsdNames(d, disks, wholeSizes, 0);
+        var pid = d.GetValueOrDefault("idProduct") as long?;
+        var bcd = d.GetValueOrDefault("bcdDevice") as long?;
+        return new AttachedUsb(d.GetValueOrDefault("USB Product Name") as string, d.GetValueOrDefault("USB Vendor Name") as string,
+            $"0x{vid:X4}", pid is { } p ? $"0x{p:X4}" : null, d.GetValueOrDefault("USB Serial Number") as string,
+            bcd is { } b ? $"{b >> 8:X}.{b & 0xFF:X2}" : null, disks.Count > 0, disks.Distinct().ToList(),
+            d.GetValueOrDefault("sessionID") as long?, wholeSizes.Count > 0 ? wholeSizes.Max() : null);
+    }
+
+    private static void CollectBsdNames(Dictionary<string, object?> node, List<string> disks, List<long> wholeSizes, int depth)
+    {
+        if (depth > 64 || !node.TryGetValue("IORegistryEntryChildren", out var c) || c is not List<object?> kids)
+            return;
+        foreach (var k in kids.OfType<Dictionary<string, object?>>())
+        {
+            if (k.GetValueOrDefault("IOObjectClass") as string == "IOUSBHostDevice")
+                continue; // a downstream hub child is its own device
+            if (k.GetValueOrDefault("BSD Name") is string bsd)
+                disks.Add(WholeDisk(bsd));
+            if (k.GetValueOrDefault("Whole") is true && k.GetValueOrDefault("Size") is long ws && ws > 0)
+                wholeSizes.Add(ws); // IOMedia Whole=Yes is the physical disk, not a partition
+            CollectBsdNames(k, disks, wholeSizes, depth + 1);
+        }
+    }
+
+    private static async Task<IReadOnlyList<AttachedUsb>> ReadSpUsbAsync(
+        string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var list = new List<AttachedUsb>();
+        var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
+            "/usr/sbin/system_profiler", new[] { "SPUSBDataType", "-json" },
+            moduleId, UsbSub, context.Footprint, ct, DefaultTimeout);
+        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
+            return list;
+        using var doc = JsonDocument.Parse(stdOut);
+        if (doc.RootElement.TryGetProperty("SPUSBDataType", out var buses))
+            foreach (var bus in buses.EnumerateArray())
+                WalkUsbNode(bus, list);
+        return list;
+    }
+
+    private static void WalkUsbNode(JsonElement node, List<AttachedUsb> list)
     {
         var hasIdentity = node.TryGetProperty("serial_num", out _)
             || node.TryGetProperty("vendor_id", out _)
@@ -251,29 +601,19 @@ internal static class MacOsMetricsCollector
 
         if (hasIdentity)
         {
-            // A USB node carrying a BSD name is mass storage — the OS gave it a disk device.
-            var isStorage = node.TryGetProperty("Media", out _) || node.TryGetProperty("bsd_name", out _);
-            facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["name"] = GetString(node, "_name"),
-                    ["device_kind"] = isStorage ? "mass-storage" : "usb-device",
-                    ["vendor"] = GetString(node, "manufacturer"),
-                    ["vendor_id"] = GetString(node, "vendor_id"),
-                    ["product_id"] = GetString(node, "product_id"),
-                    ["serial_number"] = GetString(node, "serial_num"),
-                    ["attached_now"] = "yes",
-                    ["source"] = "system_profiler SPUSBDataType",
-                    ["evidence"] = "Attached to this machine at the moment of the scan. macOS keeps no " +
-                                   "USBSTOR-equivalent registry of past devices, so a device removed before " +
-                                   "the scan does not appear here — the external-volume rows are the " +
-                                   "historical record.",
-                }));
+            var disks = new List<string>();
+            if (GetString(node, "bsd_name") is { } b) disks.Add(WholeDisk(b));
+            if (node.TryGetProperty("Media", out var media) && media.ValueKind == JsonValueKind.Array)
+                foreach (var m in media.EnumerateArray())
+                    if (GetString(m, "bsd_name") is { } mb) disks.Add(WholeDisk(mb));
+            list.Add(new AttachedUsb(GetString(node, "_name"), GetString(node, "manufacturer"),
+                GetString(node, "vendor_id"), GetString(node, "product_id"), GetString(node, "serial_num"),
+                GetString(node, "bcd_device"), disks.Count > 0 || node.TryGetProperty("Media", out _), disks));
         }
 
         if (node.TryGetProperty("_items", out var children))
             foreach (var child in children.EnumerateArray())
-                WalkUsbNode(child, moduleId, facts);
+                WalkUsbNode(child, list);
     }
 
     // ---- Recently logged-on users (login records via `last`, read-only) --------------------

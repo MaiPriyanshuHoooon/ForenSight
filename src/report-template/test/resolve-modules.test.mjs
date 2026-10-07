@@ -27,3 +27,9 @@ test("no ModulesRun at all falls back to whatever has facts", () => {
   const index = new Map([["x", new Map()]]);
   assert.deepEqual(resolveModules({}, index), [{ Id: "x", DisplayName: "x" }]);
 });
+
+test("a zero-finding analyzer is dropped; an empty collector and an analyzer with findings are kept", () => {
+  const meta = { ModulesRun: [{ Id: "c", DisplayName: "C" }, { Id: "z", DisplayName: "Z", IsAnalyzer: true }, { Id: "f", DisplayName: "F", IsAnalyzer: true }] };
+  const index = new Map([["f", new Map()]]);
+  assert.deepEqual(resolveModules(meta, index).map((m) => m.Id), ["c", "f"]);
+});

@@ -123,7 +123,8 @@ export function groupFacts(facts) {
  * declared order; undeclared ones are appended, named from the ModuleId
  * itself since stats carry no DisplayName. */
 export function resolveModules(scanMetadata, factsByModule) {
-  const declared = Array.isArray(scanMetadata?.ModulesRun) ? scanMetadata.ModulesRun : [];
+  // A zero-finding analyzer is dropped: operators select collectors, not analyzers, so only collectors get the empty-module treatment.
+  const declared = (Array.isArray(scanMetadata?.ModulesRun) ? scanMetadata.ModulesRun : []).filter((m) => !m.IsAnalyzer || factsByModule.has(m.Id));
   const declaredIds = new Set(declared.map((m) => m.Id));
   const undeclared = [...factsByModule.keys()]
     .filter((id) => !declaredIds.has(id))
@@ -220,11 +221,14 @@ export function collectColumns(facts) {
   const seen = new Set();
   const hasValue = new Set();
   for (const fact of facts) {
+    let prev = null;
     for (const [key, value] of Object.entries(fact.Fields ?? {})) {
+      // A key first seen on a later row slots in after its predecessor in that row, not at the far right.
       if (!seen.has(key)) {
         seen.add(key);
-        columns.push(key);
+        columns.splice(prev === null ? 0 : columns.indexOf(prev) + 1, 0, key);
       }
+      prev = key;
       if (value != null && value !== "") hasValue.add(key);
     }
   }

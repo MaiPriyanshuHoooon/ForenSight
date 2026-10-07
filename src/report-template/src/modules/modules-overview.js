@@ -29,17 +29,13 @@ export function renderModulesOverview(container, { modules, factsByModule }) {
     )
   );
 
-  const present = modules.filter((mod) => factsByModule.get(mod.Id));
-  if (present.length === 0) {
-    container.appendChild(el("p", { class: "text-[13px] text-text-muted" }, "No modules produced any facts this scan."));
-    return;
-  }
-
-  const tiles = present.map((mod) => {
+  // Every selected module gets a tile; only those with facts get summary charts below.
+  const tiles = modules.map((mod) => {
     const subArtifacts = factsByModule.get(mod.Id);
     const factCount = [...subArtifacts.values()].reduce((n, list) => n + list.length, 0);
-    return moduleTile(mod.DisplayName, factCount, subArtifacts.size, `#module-${slug(mod.Id)}`);
+    return moduleTile(mod.DisplayName, factCount, subArtifacts.size, `#module-${slug(mod.Id)}`, mod.IncompleteReason, mod.NotRun);
   });
+  const present = modules.filter((mod) => factsByModule.get(mod.Id)?.size > 0);
   container.appendChild(el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8" }, tiles));
 
   // Attached BEFORE the charts are built, not after. A chart card resolves the view it belongs to

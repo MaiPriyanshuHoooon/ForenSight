@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:local="using:ForenSight.Gui.Views"
              xmlns:facts="using:ForenSight.Gui.Converters"
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.LiveScanView"
@@ -9,7 +10,10 @@
   <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="0,0,0,24">
 
-    <SelectableTextBlock Grid.Row="0" Text="Live scan" Classes="sectionHeading" Margin="0,0,0,16" />
+    <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,16">
+      <SelectableTextBlock Text="Live scan" Classes="sectionHeading" />
+      <local:FullDiskAccessBanner />
+    </StackPanel>
 
     <!-- Header + Cancel. StatusHeadline (not the raw Phase) is what's shown: this screen is
          revisitable after the scan ends (Back / sidebar step 4), and a bare phase string like

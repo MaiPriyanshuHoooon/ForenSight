@@ -176,8 +176,8 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
   const childLinks = [];
 
   modules.forEach((mod) => {
+    // A module with no facts keeps its row (badge "0") so the operator sees every selected module.
     const subArtifacts = [...(viewIndex.get(mod.Id)?.keys() ?? [])];
-    if (subArtifacts.length === 0) return;
     const moduleSlug = slug(mod.Id);
     const parentId = `module-${moduleSlug}`;
 
@@ -202,7 +202,7 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
     );
 
     const parentLabel = el("span", { class: "nav-label truncate min-w-0" }, mod.DisplayName);
-    const exhibitTotal = subArtifacts.reduce((n, s) => n + (viewIndex.get(mod.Id).get(s)?.count ?? 0), 0);
+    const exhibitTotal = subArtifacts.reduce((n, s) => n + (viewIndex.get(mod.Id)?.get(s)?.count ?? 0), 0);
     const collectedTotal = subArtifacts.reduce((n, s) => n + collectedCount(rawIndex, viewIndex, mod.Id, s), 0);
     // The badge states what CLICKING actually shows, which is the capped exhibit count. Leading with
     // the collected total read as a promise the table then broke — a sidebar saying 34,964 opening a
@@ -211,8 +211,9 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
     const countBadge = el(
       "span",
       {
-        class: "nav-label ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted",
-        title: collectedTotal !== exhibitTotal ? `${exhibitTotal.toLocaleString()} shown of ${collectedTotal.toLocaleString()} collected` : null,
+        // Amber when the module is incomplete, failed or did not run — never styled as a clean run.
+        class: `nav-label ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary ${mod.IncompleteReason ? "text-warning-amber" : "text-text-muted"}`,
+        title: mod.IncompleteReason ?? (collectedTotal !== exhibitTotal ? `${exhibitTotal.toLocaleString()} shown of ${collectedTotal.toLocaleString()} collected` : null),
       },
       String(exhibitTotal)
     );
@@ -241,6 +242,11 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
       [parentLabel, countBadge]
     );
 
+    // No sub-artifacts means nothing to expand, so the chevron stays out of the tab order and out of sight.
+    if (subArtifacts.length === 0) {
+      chevronBtn.style.visibility = "hidden";
+      chevronBtn.tabIndex = -1;
+    }
     const parentRow = el("div", { class: "nav-parent-btn w-full flex items-center gap-1 pr-2 rounded-lg transition-colors duration-200 min-w-0" }, [
       parentLink,
       chevronBtn,

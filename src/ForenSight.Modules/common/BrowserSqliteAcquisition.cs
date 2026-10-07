@@ -44,47 +44,50 @@ internal static class BrowserSqliteAcquisition
 
         try
         {
-            if (File.Exists(walPath))
+            if (File.Exists(walPath) && !string.IsNullOrEmpty(scratchDir))
             {
                 var scratchMain = Path.Combine(scratchDir, Guid.NewGuid().ToString("N") + "_" + SafeFileName(dbPath));
-                await CopyReadOnlyAsync(dbPath, scratchMain, ct);
-                await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
-                if (File.Exists(shmPath))
-                    await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
+                try
+                {
+                    await CopyReadOnlyAsync(dbPath, scratchMain, ct);
+                    await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
+                    if (File.Exists(shmPath))
+                        await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
 
-                footprint.Record(FootprintKind.Other, moduleId,
-                    $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
-                    "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
-                    "there; the on-target path was only ever read, never opened read-write.");
+                    footprint.Record(FootprintKind.Other, moduleId,
+                        $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
+                        "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
+                        "there; the on-target path was only ever read, never opened read-write.");
 
-                // Pooling=False: Microsoft.Data.Sqlite pools connections by default, so Dispose()
-                // would return the native handle to the pool instead of closing it. The scratch
-                // file this handle points at gets deleted by BrowserArtifactsModule right after
-                // this collector returns — a pooled, still-open handle keeps that delete from
-                // ever succeeding on Windows (no FILE_SHARE_DELETE), leaving copies of the
-                // suspect's browser DBs behind in %TEMP% (an ephemeral-state violation, §3).
-                var conn = new SqliteConnection($"Data Source={scratchMain};Pooling=False");
-                await conn.OpenAsync(ct);
-                TempStoreInMemory(conn);
-                return conn;
+                    // Pooling=False: a pooled handle would keep the scratch copy undeletable on Windows (§3).
+                    var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = scratchMain, Pooling = false }.ToString());
+                    await conn.OpenAsync(ct);
+                    try { TempStoreInMemory(conn); } catch { conn.Dispose(); throw; }
+                    return conn;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+                {
+                    footprint.Record(FootprintKind.Other, moduleId,
+                        $"{subArtifact}: scratch copy of '{Path.GetFileName(dbPath)}' failed ({ex.GetType().Name}: {ex.Message}) — " +
+                        "falling back to the immutable read-only open; rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included.");
+                }
             }
-            else
+            else if (File.Exists(walPath))
             {
-                // Closed-browser fast path: immutable=1 tells SQLite the file cannot and will
-                // not change — no locks, no checkpoint, no -wal/-shm creation on the target.
-                // Pooling=False here too: a pooled handle on the ON-TARGET file would otherwise
-                // stay open for the rest of the process's life, well past this collector's own
-                // scope, which is its own quiet integrity smell even though it isn't the
-                // scratch-cleanup failure the WAL-copy branch above has.
-                // ponytail: T4 — a dbPath containing '?'/'#' breaks this query-string append (pre-existing, not in this change set); URI-escape or a query-param builder if a real target ever hits it.
-                var uri = new Uri(dbPath).AbsoluteUri;
-                var conn = new SqliteConnection($"Data Source={uri}?mode=ro&immutable=1;Pooling=False");
-                await conn.OpenAsync(ct);
-                TempStoreInMemory(conn);
-                return conn;
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"{subArtifact}: no scratch area available for live WAL-mode DB '{Path.GetFileName(dbPath)}' — " +
+                    "opened immutable read-only; rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included.");
             }
+
+            // Closed-browser fast path: immutable=1 — no locks, no checkpoint, no -wal/-shm creation on the target; Pooling=False so no handle outlives this scope.
+            // Uri escapes '?' and '#'; ';' is escaped by hand and the builder quotes the value, so a hostile path cannot inject connection-string keywords.
+            var uri = new Uri(dbPath).AbsoluteUri.Replace(";", "%3B", StringComparison.Ordinal);
+            var roConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = uri + "?mode=ro&immutable=1", Pooling = false }.ToString());
+            await roConn.OpenAsync(ct);
+            try { TempStoreInMemory(roConn); } catch { roConn.Dispose(); throw; }
+            return roConn;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             footprint.Record(FootprintKind.Other, moduleId,
                 $"{subArtifact}: skipped '{Path.GetFileName(dbPath)}' — {ex.GetType().Name}: {ex.Message}. " +

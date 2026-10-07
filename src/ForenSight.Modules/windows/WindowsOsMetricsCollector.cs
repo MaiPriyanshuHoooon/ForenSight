@@ -18,7 +18,7 @@ namespace ForenSight.Modules.Windows;
 /// a write on the seized machine). Installed applications come from the Uninstall hive keys.
 ///
 /// Deliberately NOT collected here, because another module already collects them and a second copy
-/// would double-count in the report: USB device history + mounted devices, scheduled tasks
+/// would double-count in the report: scheduled tasks
 /// (windows.artifacts); live network connections, ARP, external IP, services, firewall, visible
 /// Wi-Fi (crossplatform.liveioc). <see cref="DiscloseDelegatedSubArtifacts"/> says so in the
 /// footprint log so an empty row here is never read as a finding about the target.
@@ -77,6 +77,9 @@ internal static class WindowsOsMetricsCollector
             () => Task.FromResult(CollectOsInstallInfo(moduleId, context, software, system, controlSet)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Hardware Footprint",
             () => Task.FromResult(CollectHardwareFootprint(moduleId, context, software, system, controlSet)), ct);
+        // Same module on every OS (macOS/Linux emit this sub-artifact here too); SYSTEM/SOFTWARE/NTUSER hit the shared parse cache.
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "USB Device History",
+            () => Task.FromResult(UsbRegistryCollector.Collect(moduleId, context, raw, ct)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Mapped Network Drives",
             () => Task.FromResult(CollectMappedDrives(moduleId, context, raw, ct)), ct);
         // Passwords are gathered first so they can be stamped onto the network rows as a COLUMN —
@@ -586,10 +589,10 @@ internal static class WindowsOsMetricsCollector
     /// module on Windows, so an investigator never reads their absence here as absence on the host.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artifacts (Windows): four sub-artifacts in this module's scope are deliberately NOT collected " +
+            "OS Artifacts (Windows): sub-artifacts in this module's scope are deliberately NOT collected " +
             "here because another module already collects them, and a second copy would double-count in the " +
-            "report — USB device history + mounted devices and scheduled tasks come from 'Windows Artifacts' " +
-            "(hive/Task-Scheduler-store reads); active network connections, services, external IP, firewall " +
+            "report — scheduled tasks come from 'Windows Artifacts' " +
+            "(Task-Scheduler-store reads; USB Device History, which absorbed Mounted Devices, is collected HERE on every OS); active network connections, services, external IP, firewall " +
             "and visible Wi-Fi come from 'Live System Artifacts & IoC Radar'. Their absence from this section " +
             "is a routing decision, not a finding about the target.");
 

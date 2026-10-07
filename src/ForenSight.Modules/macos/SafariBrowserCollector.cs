@@ -40,16 +40,43 @@ internal static class SafariBrowserCollector
 
     // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
     // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
-    public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
+    public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, string scratchDir, CollectionContext context, CancellationToken ct,
+        IReadOnlyList<string>? resolvedHomes = null)
     {
         // Runtime OS gate (§4): never executes a macOS-only code path off-host, never throws.
         if (context.HostOs != HostOs.MacOS)
             return Array.Empty<Fact>();
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var safariDir = Path.Combine(home, "Library", "Safari");
-
         var facts = new List<Fact>();
+        var anyData = false;
+        var denials = new BrowserDenials();
+
+        // Every resolved home (all users when elevated), each contained so one user's failure keeps the others' facts.
+        foreach (var home in resolvedHomes ?? BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            var before = facts.Count;
+            try { anyData |= await CollectHomeAsync(moduleId, scratchDir, home, facts, context, denials, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Safari ('{home}'): skipped — {ex.GetType().Name}: {ex.Message}");
+            }
+            BrowserHomes.StampUser(facts, before, BrowserHomes.NameOf(home));
+        }
+
+        var blocked = denials.ToFacts(moduleId, context).ToList();
+        facts.AddRange(blocked);
+
+        if (!context.LabMode && (anyData || facts.Count > 0))
+            facts.Add(DisclosureFact(moduleId));
+
+        return facts;
+    }
+
+    private static async Task<bool> CollectHomeAsync(
+        string moduleId, string scratchDir, string home, List<Fact> facts, CollectionContext context, BrowserDenials denials, CancellationToken ct)
+    {
+        var safariDir = Path.Combine(home, "Library", "Safari");
         var anyData = false;
 
         // Whole-directory FDA probe up front: ~/Library/Safari is TCC-protected, and on some
@@ -57,13 +84,21 @@ internal static class SafariBrowserCollector
         // opens. One clear guidance entry here (rather than four near-duplicate per-sub-artifact
         // ones) covers that case; per-file probes below still catch the more common case where
         // stat() succeeds but open() is denied.
+        var user = BrowserHomes.NameOf(home);
+        if (!Directory.Exists(safariDir) && BrowserHomes.ProbeDenied(safariDir) is { } probeDenied)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"Safari ('{home}', all sub-artifacts): {FdaGuidance}");
+            denials.Add(context, moduleId, "Safari", user, safariDir, probeDenied);
+            return false;
+        }
         if (Directory.Exists(safariDir))
         {
             try { _ = Directory.GetFileSystemEntries(safariDir); }
-            catch (UnauthorizedAccessException)
+            catch (UnauthorizedAccessException ex)
             {
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"Safari (all sub-artifacts): {FdaGuidance}");
-                return Array.Empty<Fact>();
+                denials.Add(context, moduleId, "Safari", user, safariDir, ex);
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"Safari ('{home}', all sub-artifacts): {FdaGuidance}");
+                return false;
             }
             catch (IOException ex)
             {
@@ -71,8 +106,8 @@ internal static class SafariBrowserCollector
                 // error) — same "skip, log, never throw" rule as the FDA case, just not FDA
                 // specifically, so it gets a plain diagnostic instead of the FDA prompt.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Safari (all sub-artifacts): skipped — {ex.GetType().Name}: {ex.Message}");
-                return Array.Empty<Fact>();
+                    $"Safari ('{home}', all sub-artifacts): skipped — {ex.GetType().Name}: {ex.Message}");
+                return false;
             }
         }
 
@@ -142,10 +177,7 @@ internal static class SafariBrowserCollector
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
             () => Task.FromResult(ReadCookies(moduleId, home, context)), ct, publishLive: false);
 
-        if (!context.LabMode && (anyData || facts.Count > 0))
-            facts.Add(DisclosureFact(moduleId));
-
-        return facts;
+        return anyData;
     }
 
     /// <summary>

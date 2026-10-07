@@ -5,12 +5,17 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace ForenSight.Core;
 
-/// <summary>One collector module that ran, for the report header. See report-data-contract.md.
+/// <summary>One collector module the operator selected, for the report header. See report-data-contract.md.
 /// <paramref name="IncompleteReason"/> is null when the module ran to completion, and otherwise says
-/// why its facts are only partial — a collector that failed mid-run after publishing facts live is
-/// still credited here, because dropping it would take evidence already collected out of the exhibit
-/// without saying so.</summary>
-public sealed record ModuleRun(string Id, string DisplayName, string? IncompleteReason = null);
+/// why it is partial, empty or absent — failed, skipped, superseded or not entitled. Every selected
+/// collector is credited, because a module missing from this list is invisible in the report.
+/// <paramref name="NotRun"/> is true when it was never started (superseded or not entitled);
+/// <paramref name="IsAnalyzer"/> marks an analyzer, which the operator does not select.</summary>
+public sealed record ModuleRun(string Id, string DisplayName, string? IncompleteReason = null, bool NotRun = false, bool IsAnalyzer = false)
+{
+    /// <summary>Opening words of the human IncompleteReason sentence for a NotRun module.</summary>
+    public const string NotRunPrefix = "Not run: ";
+}
 
 /// <summary>One module's facts island: the module id and the script element carrying its facts.</summary>
 public sealed record ReportModuleIsland(string ModuleId, string ElementId);

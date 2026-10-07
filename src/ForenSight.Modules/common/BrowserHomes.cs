@@ -127,4 +127,58 @@ internal static class BrowserHomes
         }
         return found;
     }
+
+    /// <summary>The home FOLDER name (e.g. "priyanshu") — a folder label, not a resolved account name.</summary>
+    public static string NameOf(string home) => Path.GetFileName(home.TrimEnd('/', '\\'));
+
+    /// <summary>Adds a <c>home_folder</c> field (the owning home folder name) to facts[from..] so rows from different accounts are distinguishable.</summary>
+    public static void StampUser(List<Fact> facts, int from, string user)
+    {
+        if (user.Length == 0) return;
+        for (var i = from; i < facts.Count; i++)
+        {
+            var f = facts[i];
+            var fields = new Dictionary<string, string?>(f.Fields, StringComparer.Ordinal) { ["home_folder"] = user };
+            facts[i] = f with { Fields = fields };
+        }
+    }
+
+    /// <summary>The permission-denied exception for <paramref name="path"/> if it exists-but-is-unreadable, else null. Distinguishes TCC/EPERM from genuinely absent: Directory.Exists/File.Exists report both as false.</summary>
+    public static UnauthorizedAccessException? ProbeDenied(string path)
+    {
+        try { File.GetAttributes(path); return null; }
+        catch (UnauthorizedAccessException ex) { return ex; }
+        catch (Exception) { return null; }
+    }
+}
+
+/// <summary>Collects every browser root/store permission denial for one family so each becomes ONE "Collection Blocked" row per browser per user (never silently "not present").</summary>
+internal sealed class BrowserDenials
+{
+    public const string SubBlocked = "Collection Blocked";
+    private readonly List<(string Browser, string User, string Path, string Error)> _items = new();
+
+    public void Add(CollectionContext context, string moduleId, string browser, string user, string path, Exception ex)
+    {
+        lock (_items) _items.Add((browser, user, path, $"{ex.GetType().Name}: {ex.Message}"));
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{browser} ('{user}'): ACCESS DENIED reading '{path}' — {ex.GetType().Name}: {ex.Message}. Not 'no browsing': the data was blocked.");
+    }
+
+    public IEnumerable<Fact> ToFacts(string moduleId, CollectionContext context)
+    {
+        var fix = context.HostOs == HostOs.MacOS
+            ? "Grant ForenSight Full Disk Access: System Settings > Privacy & Security > Full Disk Access, then re-run the scan."
+            : "Re-run ForenSight elevated or fix the permissions on this path, then re-run the scan.";
+        foreach (var g in _items.GroupBy(i => (i.Browser, i.User)))
+            yield return new Fact(moduleId, SubBlocked, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = g.Key.Browser,
+                    ["home_folder"] = g.Key.User,
+                    ["path"] = string.Join("; ", g.Select(x => x.Path).Distinct()),
+                    ["error"] = string.Join("; ", g.Select(x => x.Error).Distinct()),
+                    ["fix"] = fix,
+                });
+    }
 }

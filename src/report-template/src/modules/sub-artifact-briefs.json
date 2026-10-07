@@ -1195,14 +1195,6 @@
     ],
     "matters": "Shows files the user opened, including ones on USB drives or since deleted."
   },
-  "Mounted Devices": {
-    "summary": "Windows' record of drives that have been assigned a drive letter.",
-    "shows": [
-      "The drive letter",
-      "The device it was assigned to"
-    ],
-    "matters": "Helps link USB drives and other storage to drive letters seen elsewhere."
-  },
   "Prefetch": {
     "summary": "Prefetch, the Windows record that a program ran, used to speed up later launches.",
     "shows": [

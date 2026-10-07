@@ -951,16 +951,13 @@ internal static class MacDeletedCollector
     {
         if (!OperatingSystem.IsMacOS())
             return null;
-        const string tccDb = "/Library/Application Support/com.apple.TCC/TCC.db";
-        try
+        // One probe, shared with the GUI/CLI preflight.
+        return ForenSight.Core.FullDiskAccess.ProbeTccDb() switch
         {
-            using var fs = new FileStream(tccDb, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            Span<byte> buf = stackalloc byte[16];
-            fs.Read(buf);
-            return true;
-        }
-        catch (UnauthorizedAccessException) { return false; }
-        catch (Exception) { return null; } // inconclusive — proceed and let the mount attempt decide
+            ForenSight.Core.FullDiskAccessStatus.Granted => true,
+            ForenSight.Core.FullDiskAccessStatus.Denied => false,
+            _ => null,
+        };
     }
 
     /// <summary>Three-state liveness: true = present, false = PROVABLY absent, null = cannot determine.</summary>

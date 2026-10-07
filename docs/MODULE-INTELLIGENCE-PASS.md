@@ -132,7 +132,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☐ | Live IOC | `LinuxLiveIocCollector` | Not a full pass. 2026-09-06 addendum: Persistence (Live Snapshot)'s systemd-unit rows (337 of 374) now delegate to `linux.artifacts`' dedicated collector when it ran in the same scan — 374 → 37. See `PLAN-SYSTEM-NOISE-FILTERING.md` §8.6/§8.9 step 7. |
 | ☑ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE and verified on the real host (1,573 → 88).** Hard-excludes distro plumbing and Debian base system; adds `install_type` + `installed_on`; drops 2 constant columns |
 | ☑ | Content extraction (Document Content) | `ContentExtractionModule` | **4,825 → 667 verified, OCR runs 1,348 → 50.** Shared stock-OS path exclusions, dependency caches, and the tool's own prior output |
-| ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, USB Device History, Saved Wi-Fi |
+| ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, Saved Wi-Fi. **USB Device History: rebuilt 2026-10-07 (kernel/udisks carve, one row per device, ISO-8601 UTC times); verified on the VM against virtual devices only, physical-stick pass-through still manual** |
 
 ---
 

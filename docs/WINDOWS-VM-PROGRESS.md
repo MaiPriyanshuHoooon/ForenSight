@@ -922,3 +922,22 @@ Branch `carving-precision`. Full numbers are in `docs/HANDOFF-SESSION-2026-10-01
   - the zeros footprint said "100.0%" and "absence expected" while objects were kept;
   - deleted-file paths were fed to YARA as live files (security);
   - the USN walker could crash on a hostile $J.
+
+## 2026-10-07 — W-USB: USB Device History rebuilt (docs/PLAN-USB-DEVICE-HISTORY.md §4.1, §7 steps 1-4)
+
+- [x] Code + synthetic-fixture tests: `UsbRegistryCollector` (I/O), `UsbDeviceCorrelator` (one row per ContainerID group),
+  `UsbEventSources` (1006 / Kernel-PnP / setupapi / VBR / MountedDevices decoders). `UsbDeviceHistoryTests` (14) cover
+  USBSTOR stick, UAS SSD (SCSI-only), MTP phone, hub, root hub, internal webcam, composite, serial-less stick, wiped-Enum
+  event-only devices, examiner media. Times are ISO-8601 UTC (`2025-06-01T09:00:00Z`).
+- [!] **Real-host gate NOT run.** The Windows VM is VMware-encrypted: `vmrun start` fails with "A password is required",
+  so it could not be powered on from this session (it was off; only the Ubuntu VM was running). No real-host counts exist.
+  Still unverified: (1) the real `Properties\{83da6326...}\0064-0067` key layout (the reader accepts the value in the key or a
+  `00000000` child), (2) the real 1006 EventData field names (`ParentId`, `SerialNumber`, `Capacity`, `PartitionTableBytes`,
+  `Vbr0..3`), (3) a UAS device on real hardware, (4) the operator's laptop. Expected on the VM: USBSTOR absent, so zero
+  device rows unless virtual USB devices exist; footprint must show the exclusion counts and MountedDevices attach/drop line.
+  Run: `tools/vm-seed/verify-windows-module.sh windows.artifacts` once the VM is up, with a stick passed through.
+
+### 2026-10-07 (later) — W-USB real-host gate on the operator's Windows laptop
+- Ran `forensight.exe scan --module crossplatform.osmetrics` (USB Device History now lives in OS Artifacts on every OS, not windows.artifacts). 12 rows: the real UAS Samsung PSSD T7 (serial S6XPNS0T722830R after stripping Windows' `MSFT30` prefix, 8 connections, E:) and Seagate One Touch (00000000NACN0L5W, 2 connections), plus 10 device-only rows rebuilt from MountedDevices USBSTOR paths whose Enum keys no longer exist.
+- Real-data fixes: 1006 `PartitionTable` is a DRIVE_LAYOUT_INFORMATION_EX (GPT partition id at entry+48) not a raw MBR/GPT sector; `PartitionTableBytes` is only a count; this Windows build has no Vbr fields, so volume_serial/filesystem need EMDMgmt or a Vbr-bearing build; revision comes from the USB HardwareID `REV_0100`; ids are `0x04E8` style.
+- Timing: USB sub-artifact ~1 s when run inside OS Artifacts (hives come from the shared parse cache). The ~50 s seen earlier was the EZ Registry `ParseHive` of SOFTWARE (raw read 1.1 s, parse 51.6 s), now paid once by the OS Artifacts module itself, whole module 26 s.

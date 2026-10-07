@@ -302,6 +302,21 @@ internal static class EvtxBuilder
         return records;
     }
 
+    /// <summary>One single-chunk file holding the given events (id, time, EventData), recorded in order.</summary>
+    internal static byte[] BuildFileOfEvents(string channel, params (int EventId, DateTime TimeUtc, (string Name, string Value)[] Data)[] events)
+    {
+        var records = new List<byte[]>();
+        var start = EvtxParser.ChunkHeaderSize;
+        ulong id = 1;
+        foreach (var e in events)
+        {
+            var r = BuildRecord(id++, start, e.EventId, "Prov", channel, "HOST", 4, 8, e.Data, e.TimeUtc);
+            records.Add(r);
+            start += r.Length;
+        }
+        return Wrap(chunkCount: 1, records);
+    }
+
     private static byte[] Wrap(int chunkCount, List<byte[]> records)
     {
         var recordsBytes = records.SelectMany(r => r).ToArray();
@@ -346,7 +361,7 @@ internal static class EvtxBuilder
 
     private static byte[] BuildRecord(
         ulong recordId, int chunkRelativeRecordStart, int eventId, string provider, string channel, string computer,
-        uint processId, uint threadId, (string Name, string Value)[] eventData)
+        uint processId, uint threadId, (string Name, string Value)[] eventData, DateTime? timeUtc = null)
     {
         // The record's own fixed header (magic4+size4+recordid8+filetime8 = 24 bytes) precedes the
         // BinXML content this writer emits — the fragment-header byte (0x0f) it writes first therefore
@@ -409,7 +424,7 @@ internal static class EvtxBuilder
         var sizePlaceholderPos = ms.Position;
         bw.Write(0u); // size — patched below
         bw.Write(recordId);
-        bw.Write(DateTime.UtcNow.ToFileTimeUtc());
+        bw.Write((timeUtc ?? DateTime.UtcNow).ToFileTimeUtc());
         bw.Write(binXml);
         var totalSize = (uint)(ms.Position + 4); // + trailing size copy
         bw.Write(totalSize);

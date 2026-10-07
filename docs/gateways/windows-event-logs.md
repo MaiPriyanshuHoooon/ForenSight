@@ -241,7 +241,7 @@ Separate module rather than a tier inside `windows.artifacts` so it is independe
 | `Service Installs` | 7045 / 7034 / 7036 / 4697 |
 | `Process Execution` | 4688 (with command line where audited) / 4104 / 4103 |
 | `RDP Sessions` | 1149 + LocalSessionManager 21–25 |
-| `Device Events` | 20001 / 2003–2102 / Partition 1006 |
+| `Device Events` | **System 20001 only** (see Amendment 2026-10-07 below; was 20001 / 2003–2102 / Partition 1006) |
 | `Log Tampering` | **1102** and **104** — audit log cleared. Emitted as a fact; the analyzer layer scores it |
 | `Task Events` | TaskScheduler 106 / 140 / 141 / 200 / 201 |
 | `Log Integrity` | Per-file: chunk count, CRC pass/fail, dirty/full flags, records parsed vs. malformed |
@@ -507,3 +507,20 @@ field-name denylist, so it protects every module that emits a GUID). Full suite:
 - The B1 depth bomb is fixed structurally (the guard is unconditional at function entry) but no
   crafted nested-substitution fixture was synthesized to drive it; the added depth tests cover element
   nesting, not the type-`0x21` substitution chain specifically.
+
+---
+
+## Amendment 2026-10-07 — Device Events narrowed to System 20001; USB channels moved to the USB collector
+
+Extension of the approved gateway, no new gateway (docs/PLAN-USB-DEVICE-HISTORY.md §0.3, §5).
+
+- **Why.** `EventLogsCollector.Bucket` mapped `1006 / 2003-2102` under the **`System`** channel. Those ids are
+  written to `Microsoft-Windows-Partition/Diagnostic` (1006) and `Microsoft-Windows-DriverFrameworks-UserMode/Operational`
+  (2003-2102), and neither channel is in the gateway-locked 8-channel Live list (§5.3), so the mapping was dead code:
+  the `Device Events` row could only ever fire for System 20001 (the 4 rows measured in §8.5).
+- **Change.** The dead `1006` and `2003-2102` branch is deleted. `Device Events` = System 20001 only.
+  §5.3's 8-channel Live list is unchanged.
+- **Ownership.** `Microsoft-Windows-Partition/Diagnostic` (1006) and `Microsoft-Windows-Kernel-PnP/Configuration`
+  (400/410/420) are now read by `UsbRegistryCollector` (`windows.artifacts`, sub-artifact `USB Device History`), which
+  folds them into one row per physical device. `windows.eventlogs` (Live) never reads them and Lab drops them via
+  `IsHighValueRecord`, so there is no double count. DriverFrameworks-UserMode/Operational is not read by either module.

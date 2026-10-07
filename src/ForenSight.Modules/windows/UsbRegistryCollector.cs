@@ -1,25 +1,25 @@
 using ForenSight.Core;
+using ForenSight.Modules.Licensing;
 
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// USB device history sub-collector for Gateway #15 phase-1a: <c>SYSTEM</c> hive
-/// <c>ControlSet00x\Enum\USBSTOR</c> (device serial, vendor/product, first/last-write-time-of-key
-/// as an attach-recency proxy) and <c>SYSTEM\MountedDevices</c> (device → drive-letter mapping).
-///
-/// Deviation from the phase-1a brief, disclosed here rather than silently "fixed": the brief
-/// describes MountedDevices as living under
-/// <c>SOFTWARE\Microsoft\Windows NT\CurrentVersion\...\MountedDevices</c>. On a real Windows
-/// install that key does not exist there — <c>MountedDevices</c> is a ROOT-LEVEL key of the SYSTEM
-/// hive (<c>HKLM\SYSTEM\MountedDevices</c>, sibling to the ControlSetNNN keys), not something under
-/// SOFTWARE\...\CurrentVersion. This collector reads the real location; the sub-artifact (device →
-/// drive-letter mapping) is exactly what was asked for.
+/// USB Device History (Gateway #15 phase-1a, extended per docs/PLAN-USB-DEVICE-HISTORY.md; no new gateway).
+/// ONE row per physical device, correlated by <see cref="UsbDeviceCorrelator"/> from: SYSTEM Enum\USB / USBSTOR /
+/// SCSI / SWD\WPDBUSENUM / STORAGE\Volume + Properties 0064-0067 + MountedDevices, SOFTWARE Portable Devices /
+/// EMDMgmt / VolumeInfoCache, every NTUSER.DAT MountPoints2, Partition/Diagnostic 1006, Kernel-PnP 400/410/420 and
+/// setupapi.dev.log. Runs inside crossplatform.osmetrics (OS Artifacts) on every OS, so SYSTEM/SOFTWARE/NTUSER come from the sibling sub-artifacts' shared parse cache. OWNER of the Partition/Diagnostic and Kernel-PnP/Configuration channels: windows.eventlogs
+/// (Live and Lab) never reads them, so nothing is double counted. The old separate "Mounted Devices" sub-artifact
+/// is retired (its removable entries fold into the device rows). MountedDevices is a ROOT-LEVEL key of SYSTEM.
 /// </summary>
 internal static class UsbRegistryCollector
 {
-    private const string Sub = "USB Device History";
-    private const string MountedSub = "Mounted Devices";
-    private const int MaxDeviceKeys = 10_000; // defensive; real USBSTOR trees are dozens to low hundreds
+    private const string Sub = UsbDeviceCorrelator.Sub;
+    private const int MaxUserProfiles = 200;
+    private const int MaxEvents = 200_000;
+    private const long MaxSetupApiBytes = 64L * 1024 * 1024;
+    internal const string PartitionChannel = "Microsoft-Windows-Partition/Diagnostic";
+    internal const string KernelPnpChannel = "Microsoft-Windows-Kernel-PnP/Configuration";
 
     public static IReadOnlyList<Fact> Collect(
         string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
@@ -27,106 +27,141 @@ internal static class UsbRegistryCollector
         if (context.HostOs != HostOs.Windows)
             return Array.Empty<Fact>();
 
-        var systemPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "config", "SYSTEM");
-        var hive = WindowsHiveAccess.TryOpenHive(moduleId, context, raw, systemPath, Sub);
-        if (hive is null)
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var phases = new List<string>();
+        T Phase<T>(string name, Func<T> f) { var t0 = sw.Elapsed; var r = f(); phases.Add($"{name} {(sw.Elapsed - t0).TotalSeconds:0.0}s"); return r; }
+
+        var system = Phase("SYSTEM hive", () => WindowsHiveAccess.TryOpenHive(moduleId, context, raw, Path.Combine(windows, "System32", "config", "SYSTEM"), Sub));
+        if (system is null)
             return Array.Empty<Fact>();
-
-        var facts = new List<Fact>();
-        var controlSet = WindowsHiveAccess.ResolveCurrentControlSet(hive, moduleId, context);
-
-        var usbstor = hive.GetKey($@"{controlSet}\Enum\USBSTOR");
-        if (usbstor is not null)
+        var software = Phase("SOFTWARE hive", () => WindowsHiveAccess.TryOpenHive(moduleId, context, raw, Path.Combine(windows, "System32", "config", "SOFTWARE"), Sub));
+        var users = Phase("NTUSER hives", () => OpenUserHives(moduleId, context, raw, ct));
+        var partition = Phase("Partition/Diagnostic evtx", () => ReadEvents(moduleId, context, raw, windows, PartitionChannel, UsbEventSources.ToPartitionEvent, ct));
+        var pnp = Phase("Kernel-PnP evtx", () => ReadEvents(moduleId, context, raw, windows, KernelPnpChannel, UsbEventSources.ToPnpEvent, ct));
+        var setup = Phase("setupapi", () => ReadSetupApi(moduleId, context, raw, windows));
+        var examiner = Phase("examiner serial", () => ReadExaminerSerial(moduleId, context, ct));
+        var inputs = new UsbInputs
         {
-            var count = 0;
-            foreach (var deviceClass in usbstor.SubKeys) // e.g. "Disk&Ven_SanDisk&Prod_Cruzer&Rev_1.00"
-            {
-                var (vendor, product, revision) = ParseDeviceClass(deviceClass.KeyName);
-                foreach (var instance in deviceClass.SubKeys) // keyed by the device serial number
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (++count > MaxDeviceKeys)
-                        break;
-                    var friendlyName = instance.Values
-                        .FirstOrDefault(v => v.ValueName.Equals("FriendlyName", StringComparison.OrdinalIgnoreCase))
-                        ?.ValueData;
-                    // Column names are the cross-OS USB Device History schema (see
-                    // docs/WINDOWS-VM-PROGRESS.md) — macOS and Linux emit the same keys.
-                    facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
-                        new Dictionary<string, string?>
-                        {
-                            ["name"] = friendlyName ?? product,
-                            ["device_kind"] = "mass-storage",
-                            ["vendor"] = vendor,
-                            ["product"] = product,
-                            ["revision"] = revision,
-                            ["serial_number"] = instance.KeyName,
-                            ["attached_now"] = "unknown",
-                            ["last_seen_utc"] = instance.LastWriteTime?.UtcDateTime.ToString("o"),
-                            ["device_class"] = deviceClass.KeyName,
-                            ["source"] = $@"SYSTEM\{controlSet}\Enum\USBSTOR",
-                            ["evidence"] =
-                                "A USB MASS-STORAGE device that was attached to this machine at some point — " +
-                                "USBSTOR records storage only, so a keyboard or dongle never appears here. " +
-                                "'last_seen_utc' is an attach-recency PROXY, not a true first/last-attach " +
-                                "timestamp: the device's USBSTOR key's last-write updates whenever Windows " +
-                                "re-enumerates it, not only on first install.",
-                        }));
-                }
-            }
-        }
-        else
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{controlSet}\\Enum\\USBSTOR' not found in this SYSTEM hive — skipped.");
-        }
-
-        // Root-level key of the SYSTEM hive — see the class doc for why this differs from the brief.
-        var mounted = hive.GetKey("MountedDevices");
-        if (mounted is not null)
-        {
-            foreach (var v in mounted.Values.Take(MaxDeviceKeys))
-            {
-                ct.ThrowIfCancellationRequested();
-                facts.Add(new Fact(moduleId, MountedSub, FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?>
-                    {
-                        ["value_name"] = v.ValueName, // e.g. "\DosDevices\C:" or "\??\Volume{guid}"
-                        // D-MACHEX: a removable-device value here is the device's PnP interface path
-                        // ("\??\STORAGE#RemovableMedia#7&...") written as UTF-16LE bytes, which the
-                        // library renders as a hex dump — every 6-byte window of which then LOOKS
-                        // like a MAC address to a shape-only regex (146 false hits, measured). Decode
-                        // to the real text (§4A); a fixed-disk signature that is genuinely binary
-                        // fails the decode and keeps the hex exactly as before.
-                        ["value_data"] = DecodeMountedDeviceValue(v.ValueDataRaw, v.ValueData),
-                    }));
-            }
-        }
-        else
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{MountedSub}: 'MountedDevices' not found at the root of this SYSTEM hive — skipped.");
-        }
-
-        return facts;
+            System = system,
+            ControlSet = WindowsHiveAccess.ResolveCurrentControlSet(system, moduleId, context),
+            Software = software, Users = users, PartitionEvents = partition, PnpEvents = pnp, SetupSections = setup, ExaminerSerial = examiner,
+        };
+        context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: read phases — {string.Join(", ", phases)}.");
+        return CollectFrom(moduleId, context, inputs);
     }
 
-    /// <summary>Splits a USBSTOR device-class key name like "Disk&amp;Ven_SanDisk&amp;Prod_Cruzer&amp;Rev_1.00"
-    /// into vendor/product/revision. Defensive: an unexpected format yields nulls, never a throw.</summary>
-    private static (string? Vendor, string? Product, string? Revision) ParseDeviceClass(string keyName)
+    /// <summary>Correlates already-loaded inputs and discloses the counts; the seam the synthetic-fixture tests drive.</summary>
+    internal static IReadOnlyList<Fact> CollectFrom(string moduleId, CollectionContext context, UsbInputs inputs)
     {
-        string? Extract(string tag)
-        {
-            var start = keyName.IndexOf(tag, StringComparison.OrdinalIgnoreCase);
-            if (start < 0)
-                return null;
-            start += tag.Length;
-            var end = keyName.IndexOf('&', start);
-            return end < 0 ? keyName[start..] : keyName[start..end];
-        }
+        var r = UsbDeviceCorrelator.Build(moduleId, inputs);
+        foreach (var n in r.Notes)
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: {n}");
+        var excluded = r.Exclusions.Count == 0 ? "none" : string.Join(", ", r.Exclusions.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}"));
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: {r.Facts.Count} device row(s) (one per physical device, grouped on ContainerID with ParentIdPrefix/serial fallbacks); " +
+            $"hard-excluded as non-evidentiary: {excluded}. Mass storage, phones/cameras (MTP/PTP) and unclassified USB devices are always kept. " +
+            "Times: Properties 0065/0066/0067 are written by Windows at install/arrival/removal; Partition/Diagnostic 1006 is cleared by feature updates; " +
+            "Kernel-PnP and setupapi.dev.log roll over, so a device may show fewer connections than really occurred. " +
+            "Running ForenSight from a USB stick writes that stick's own entries into these keys and logs; it is flagged is_examiner_media=yes, not hidden. " +
+            "Per-row caveats (no per-row evidence column): first_connected taken from setupapi.dev.log is host LOCAL time (marked in the value); " +
+            "mount_point is the CURRENT MountedDevices mapping and may have been reassigned since; users are those whose NTUSER MountPoints2 holds the volume " +
+            "(Explorer mounted it in their session); last_removed older than last_connected means the device may still be attached or its removal was not recorded; " +
+            "serial_is_unique=no means Windows invented the instance id, so identical units cannot be told apart; connection_count merges records within 2 minutes; " +
+            "capacity, filesystem and volume_serial need a retained Partition/Diagnostic 1006 record (cleared by feature updates). " +
+            "'attached_now' is 'unknown' because an offline hive cannot say whether a device is plugged in.");
+        return r.Facts;
+    }
 
-        return (Extract("Ven_"), Extract("Prod_"), Extract("Rev_"));
+    private static string? ReadExaminerSerial(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        // Cache-only: the licence gate already read the serial; this collector must never start that PowerShell read itself.
+        var memo = DeviceFingerprint.TryGetMemoised();
+        if (memo is null)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: the examiner-media serial was not memoised by the licence gate in this process, so is_examiner_media was NOT assessed (this collector never starts that read: it spawns PowerShell).");
+        return memo?.Serial;
+    }
+
+    private static IReadOnlyList<(string User, Registry.RegistryHive Hive)> OpenUserHives(
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
+    {
+        var result = new List<(string, Registry.RegistryHive)>();
+        var usersRoot = Directory.GetParent(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))?.FullName;
+        if (usersRoot is null || !Directory.Exists(usersRoot))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: no Users root — per-user MountPoints2 attribution skipped.");
+            return result;
+        }
+        WindowsHiveAccess.DiscloseHostRootedEnumeration(moduleId, context, Sub, usersRoot);
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(usersRoot).Take(MaxUserProfiles))
+            {
+                ct.ThrowIfCancellationRequested();
+                var ntuser = Path.Combine(dir, "NTUSER.DAT");
+                if (WindowsHiveAccess.TryOpenHive(moduleId, context, raw, ntuser, Sub) is { } h)
+                    result.Add((Path.GetFileName(dir), h));
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: listing '{usersRoot}' failed ({ex.GetType().Name}) — per-user attribution partial.");
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<T> ReadEvents<T>(
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string windows, string channel,
+        Func<EvtxParser.EventRecord, T?> select, CancellationToken ct) where T : class
+    {
+        var path = Path.Combine(windows, "System32", "winevt", "Logs", EventLogChannels.ChannelToFileName(channel));
+        if (!File.Exists(path))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: channel '{channel}' — '{path}' does not exist on this host (never enabled, rolled or purged); no connection records from it.");
+            return [];
+        }
+        var bytes = WindowsHiveAccess.TryReadFileBytes(moduleId, context, raw, path);
+        if (bytes is null) return [];
+        try
+        {
+            var parsed = EvtxParser.Parse(bytes, includeRawXml: false, MaxEvents);
+            if (parsed is null)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{path}' is not a valid EVTX file — skipped.");
+                return [];
+            }
+            var list = parsed.Records.Select(select).Where(x => x is not null).Select(x => x!).ToList();
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: channel '{channel}' — {parsed.Records.Count:N0} record(s) read, {list.Count:N0} relevant (events " +
+                (channel == PartitionChannel ? "1006" : "400/410/420") + ")" + (parsed.RecordCapHit ? " — record cap hit, oldest records not read." : "."));
+            return list;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{path}' failed to parse ({ex.GetType().Name}: {ex.Message}) — skipped.");
+            return [];
+        }
+    }
+
+    private static IReadOnlyList<UsbSetupSection> ReadSetupApi(string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string windows)
+    {
+        var path = Path.Combine(windows, "INF", "setupapi.dev.log");
+        if (!File.Exists(path))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{path}' does not exist — no first-install fallback from setupapi.");
+            return [];
+        }
+        var bytes = WindowsHiveAccess.TryReadFileBytes(moduleId, context, raw, path);
+        if (bytes is null) return [];
+        var len = (int)Math.Min(bytes.Length, MaxSetupApiBytes);
+        var list = UsbEventSources.ParseSetupApi(System.Text.Encoding.UTF8.GetString(bytes, 0, len));
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: setupapi.dev.log — {list.Count:N0} USB/USBSTOR install section(s)" +
+            (bytes.Length > len ? $"; only the first {MaxSetupApiBytes / (1024 * 1024)} MB of {bytes.Length / (1024 * 1024)} MB read (cap)" : "") +
+            ". Timestamps are the host's LOCAL time with no UTC offset; rotated setupapi.dev.*.log archives are not read.");
+        return list;
     }
 
     /// <summary>D-MACHEX: MountedDevices' REG_BINARY value for a removable device is the UTF-16LE

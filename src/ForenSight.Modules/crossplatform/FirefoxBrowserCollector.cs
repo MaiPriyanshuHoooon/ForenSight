@@ -50,25 +50,37 @@ internal static class FirefoxBrowserCollector
     // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
     // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
-        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
+        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct,
+        IReadOnlyList<string>? resolvedHomes = null)
     {
         var facts = new List<Fact>();
-        var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
+        var homes = resolvedHomes ?? BrowserHomes.ResolveHomeDirectories(moduleId, context);
         var anyProfile = false;
+        var denials = new BrowserDenials();
 
         foreach (var home in homes)
         {
+            var homeUser = BrowserHomes.NameOf(home);
             foreach (var root in FirefoxRoots(context.HostOs, home))
-            foreach (var profileDir in DiscoverProfileDirs(root, moduleId, context.Footprint))
+            foreach (var profileDir in DiscoverProfileDirsReporting(root, moduleId, context.Footprint,
+                         (path, ex) => denials.Add(context, moduleId, "Firefox", homeUser, path, ex)))
             {
                 anyProfile = true;
                 var profileTimer = System.Diagnostics.Stopwatch.StartNew();
                 var factsBefore = facts.Count;
-                await CollectProfileAsync(moduleId, profileDir, scratchDir, facts, context, ct);
+                try { await CollectProfileAsync(moduleId, profileDir, scratchDir, facts, context, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) // one profile must not cost every other profile's facts
+                {
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"Firefox profile '{Path.GetFileName(profileDir)}': skipped the remainder — {ex.GetType().Name}: {ex.Message}");
+                }
+                BrowserHomes.StampUser(facts, factsBefore, BrowserHomes.NameOf(home));
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Browser timing: Firefox profile '{Path.GetFileName(profileDir)}' (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} fact(s).");
             }
         }
+
+        facts.AddRange(denials.ToFacts(moduleId, context));
 
         if (!context.LabMode && anyProfile)
             facts.Add(DisclosureFact(moduleId));
@@ -99,16 +111,32 @@ internal static class FirefoxBrowserCollector
         }
     }
 
-    private static IEnumerable<string> DiscoverProfileDirs(string firefoxRoot, string moduleId, FootprintLog footprint)
+    private static IEnumerable<string> DiscoverProfileDirs(string firefoxRoot, string moduleId, FootprintLog footprint) =>
+        DiscoverProfileDirsReporting(firefoxRoot, moduleId, footprint, null);
+
+    private static IEnumerable<string> DiscoverProfileDirsReporting(string firefoxRoot, string moduleId, FootprintLog footprint,
+        Action<string, Exception>? onDenied)
     {
         var iniPath = Path.Combine(firefoxRoot, "profiles.ini");
         if (!File.Exists(iniPath))
+        {
+            // Exists() is false for BOTH absent and TCC-denied; only the latter is a finding.
+            var denied = BrowserHomes.ProbeDenied(iniPath) ?? BrowserHomes.ProbeDenied(firefoxRoot);
+            if (denied is null && Directory.Exists(firefoxRoot))
+            {
+                try { _ = Directory.GetFileSystemEntries(firefoxRoot); }
+                catch (UnauthorizedAccessException ex) { denied = ex; }
+                catch (IOException) { }
+            }
+            if (denied is not null)
+                onDenied?.Invoke(firefoxRoot, denied);
             yield break;
+        }
 
         string[] lines;
         try { lines = File.ReadAllLines(iniPath); }
         catch (IOException) { yield break; }
-        catch (UnauthorizedAccessException) { yield break; }
+        catch (UnauthorizedAccessException ex) { onDenied?.Invoke(iniPath, ex); yield break; }
 
         // profiles.ini is suspect-controlled data (§0.2 untrusted input), not our own state. A
         // planted "IsRelative=0" absolute Path=, or a relative Path= containing "../", would

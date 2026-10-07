@@ -36,8 +36,16 @@ public sealed class BrowserArtifactsModule : ICollectorModule
         }
 
         // Gateway §5 #2: locked-DB copies go to the run's scratch root on the output media; deleted before return.
+        // Creation failure (read-only/TCC-denied output media) must not kill the module: "" = no scratch, WAL-mode stores open immutable instead.
         var scratchDir = context.NewScratchPath("forensight-browser-scratch");
-        Directory.CreateDirectory(scratchDir);
+        try { Directory.CreateDirectory(scratchDir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Scratch area '{scratchDir}' could not be created ({ex.GetType().Name}: {ex.Message}) — live WAL-mode browser stores are " +
+                "read immutable (read-only, no WAL replay) so their WAL-pending rows are NOT included; every other store is unaffected.");
+            scratchDir = string.Empty;
+        }
 
         context.Footprint.Record(FootprintKind.Other, Id,
             "macOS/Linux profile reads use a read-only shared FileStream handle (no raw-volume " +
@@ -75,27 +83,46 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "row count is distinct URLs. No value is altered by the rename — only the key it is filed under.");
 
         var facts = new List<Fact>();
+        // Resolved ONCE: each resolve records a footprint entry, so four calls inflated the elevation count.
+        IReadOnlyList<string> homes;
+        try { homes = BrowserHomes.ResolveHomeDirectories(Id, context); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id, $"Home directory discovery failed ({ex.GetType().Name}: {ex.Message}) — no browser profiles examined.");
+            homes = Array.Empty<string>();
+        }
         try
         {
-            var chromium = await ChromiumBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken);
-            facts.AddRange(chromium);
-
-            var firefox = await FirefoxBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken);
-            facts.AddRange(firefox);
-
-            // Safari is internally OS-gated (returns empty cleanly on Windows/Linux) — called
-            // unconditionally here, same pattern as OsMetricsModule's per-OS routing.
-            var safari = await SafariBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken);
-            facts.AddRange(safari);
+            // Each family is contained: a failure in one is disclosed and the others' facts are kept.
+            await RunFamilyAsync("Chromium-family", () => ChromiumBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken, homes), facts, context);
+            await RunFamilyAsync("Firefox", () => FirefoxBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken, homes), facts, context);
+            // Safari is internally OS-gated (empty on Windows/Linux) and iterates every resolved home.
+            await RunFamilyAsync("Safari", () => SafariBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken, homes), facts, context);
         }
         finally
         {
-            try { Directory.Delete(scratchDir, recursive: true); }
+            try { if (scratchDir.Length > 0) Directory.Delete(scratchDir, recursive: true); }
             catch (IOException) { /* best-effort scratch cleanup; nothing here is target data */ }
             catch (UnauthorizedAccessException) { /* same */ }
         }
 
-        return StampDefaultBrowser(facts, context);
+        try { return StampDefaultBrowser(facts, context, homes); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Stamping only orders the report; losing it must never lose the facts.
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Default-browser stamping failed ({ex.GetType().Name}: {ex.Message}) — facts returned unstamped.");
+            return facts;
+        }
+    }
+
+    private async Task RunFamilyAsync(string family, Func<Task<IReadOnlyList<Fact>>> collect, List<Fact> facts, CollectionContext context)
+    {
+        try { facts.AddRange(await collect()); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id, $"{family} browsers: skipped — {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -119,10 +146,10 @@ public sealed class BrowserArtifactsModule : ICollectorModule
     /// field is filterable. Added LAST so it never displaces an existing column's place in the
     /// report's own field-order-driven filter picks.
     /// </summary>
-    private IReadOnlyList<Fact> StampDefaultBrowser(List<Fact> facts, CollectionContext context)
+    private IReadOnlyList<Fact> StampDefaultBrowser(List<Fact> facts, CollectionContext context, IReadOnlyList<string> homes)
     {
         var (defaultBrowser, source) = DefaultBrowserDetector.Detect(
-            context.HostOs, BrowserHomes.ResolveHomeDirectories(Id, context));
+            context.HostOs, homes);
 
         context.Footprint.Record(FootprintKind.Other, Id,
             defaultBrowser is null

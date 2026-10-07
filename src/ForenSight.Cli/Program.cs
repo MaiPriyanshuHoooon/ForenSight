@@ -578,6 +578,15 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         Console.Error.WriteLine($"Licence OK: {decision.Licensee} / tier {decision.Tier} / expires {decision.ExpiryUtc:u}" +
             (decision.ClockRollbackSuspected ? " [CLOCK ROLLBACK SUSPECTED — see report]" : ""));
 
+        // Probed only after the licence passes, so a refused run touches nothing on the host.
+        var fdaDenied = FullDiskAccess.Check() == FullDiskAccessStatus.Denied;
+        FullDiskAccess.DrainInto(footprint);
+        if (fdaDenied)
+        {
+            Console.Error.WriteLine($"WARNING: {FullDiskAccess.Warning}");
+            footprint.Record(FootprintKind.Other, "scan", FullDiskAccess.Warning);
+        }
+
         // 'all' = every collector the registry exposes for this host AND entitled by the licence
         // (Q6 registry gate), in registry order; otherwise a single id or a comma-separated list. Any
         // unknown id fails the whole run (same error path as a single unknown id always did).

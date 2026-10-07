@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:local="using:ForenSight.Gui.Views"
              x:Class="ForenSight.Gui.Views.ModuleSelectionView"
              x:DataType="vm:ModuleSelectionViewModel">
   <!-- The "Search in" dropdown each big folder-walking module carries. Collapsed by default; the header
@@ -138,6 +139,7 @@
            reads as "the machine has no history" rather than "this run could not see it". And an
            absent warning is not a confirmation — sudo caches credentials per terminal, so an elevated
            launch often never prompts and this line is the only thing that says it took. -->
+      <local:FullDiskAccessBanner />
       <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsUnprivileged}"
               BorderBrush="{StaticResource WarningAmberBrush}">
         <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"

@@ -105,15 +105,14 @@ function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf
   contentPane.appendChild(modulesOverviewView);
   lazyViews.register(
     "modules-overview",
-    // Filtered to modules that produced facts: `subArtifactsOf` returns an empty Map for one that
-    // did not, and an empty Map is truthy — which would give a module with nothing a tile of its own.
-    () => renderModulesOverview(modulesOverviewView, { modules, factsByModule: new Map(modules.filter((m) => viewIndex.has(m.Id)).map((m) => [m.Id, subArtifactsOf(m.Id)])) }),
+    // Every module the operator selected gets a tile, including one that found nothing.
+    () => renderModulesOverview(modulesOverviewView, { modules, factsByModule: new Map(modules.map((m) => [m.Id, subArtifactsOf(m.Id)])) }),
     whenAll
   );
 
   modules.forEach((mod) => {
-    const subArtifacts = viewIndex.get(mod.Id);
-    if (!subArtifacts) return;
+    // A module with no facts still gets its Level-2 view, which says why it is empty.
+    const subArtifacts = viewIndex.get(mod.Id) ?? new Map();
     const moduleSlug = slug(mod.Id);
     const whenMine = whenModules([mod.Id]);
 

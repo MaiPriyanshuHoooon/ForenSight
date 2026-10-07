@@ -54,7 +54,7 @@ public sealed class PartialCollectorCreditTests
     }
 
     [Fact]
-    public async Task A_collector_that_failed_having_published_nothing_is_not_credited_at_all()
+    public async Task A_collector_that_failed_having_published_nothing_is_still_credited_with_the_failure()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
@@ -66,7 +66,10 @@ public sealed class PartialCollectorCreditTests
             target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(),
             CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance);
 
-        Assert.DoesNotContain(result.Metadata.ModulesRun, m => m.Id == barren.Id);
+        // Selected modules are always named in the report, with why they are empty.
+        var credit = Assert.Single(result.Metadata.ModulesRun, m => m.Id == barren.Id);
+        Assert.StartsWith("Collection failed", credit.IncompleteReason);
+        Assert.Contains("nothing was collected", credit.IncompleteReason, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(result.Facts);
     }
 
@@ -136,7 +139,70 @@ public sealed class PartialCollectorCreditTests
         }
     }
 
-    /// <summary>Fails before publishing anything — today's behaviour is preserved: no credit.</summary>
+    /// <summary>Zero-fact and superseded collectors are still listed, in selected order.</summary>
+    [Fact]
+    public async Task Every_selected_collector_is_credited_in_selected_order_even_when_empty_or_superseded()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+
+        var empty = new FixtureModule("test.empty", "Empty", null);
+        var subset = new FixtureModule("test.subset", "Subset", "test.superset");
+        var superset = new FixtureModule("test.superset", "Superset", null);
+
+        var result = await ScanRunner.RunAsync(
+            new ICollectorModule[] { empty, subset, superset }, Array.Empty<IAnalyzerModule>(),
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(),
+            CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance);
+
+        Assert.Equal(new[] { "test.empty", "test.subset", "test.superset" }, result.Metadata.ModulesRun.Select(m => m.Id));
+        // A clean zero-fact run is credited as a clean run.
+        Assert.Null(result.Metadata.ModulesRun[0].IncompleteReason);
+        // A superseded module names the module that covered it, and never ran.
+        Assert.Equal(ModuleRun.NotRunPrefix + "covered by 'Superset' which was also selected — its facts are in that module.",
+            result.Metadata.ModulesRun[1].IncompleteReason);
+        Assert.True(result.Metadata.ModulesRun[1].NotRun);
+        Assert.False(subset.WasInvoked);
+        Assert.Null(result.Metadata.ModulesRun[2].IncompleteReason);
+        Assert.All(result.Metadata.ModulesRun.Where(m => m.Id != "test.subset"), m => Assert.False(m.NotRun));
+    }
+
+    [Fact]
+    public void Gui_checklist_reconciles_clean_failed_not_run_and_uncredited_rows_to_distinct_states()
+    {
+        var rows = new[] { "clean", "failed", "notrun", "missing" }
+            .Select(id => new ForenSight.Gui.ViewModels.ModuleChecklistItem { Id = id, DisplayName = id }).ToList();
+        ForenSight.Gui.ViewModels.LiveScanViewModel.ReconcileModuleChecklist(rows, new List<ModuleRun>
+        {
+            new("clean", "Clean"),
+            new("failed", "Failed", "Collection failed — IOException: x. Nothing was collected."),
+            new("notrun", "Not Run", ModuleRun.NotRunPrefix + "not entitled by the current licence.", NotRun: true),
+        });
+
+        Assert.Equal(
+            new[] { ForenSight.Gui.ViewModels.ModuleChecklistState.Complete, ForenSight.Gui.ViewModels.ModuleChecklistState.Incomplete,
+                    ForenSight.Gui.ViewModels.ModuleChecklistState.Skipped, ForenSight.Gui.ViewModels.ModuleChecklistState.Skipped },
+            rows.Select(r => r.State));
+        Assert.StartsWith("Collection failed", rows[1].IncompleteReason);
+        Assert.Null(rows[0].IncompleteReason);
+    }
+
+    private sealed class FixtureModule(string id, string displayName, string? supersededBy) : ICollectorModule
+    {
+        public string Id => id;
+        public string DisplayName => displayName;
+        public string? SupersededBy => supersededBy;
+        public bool WasInvoked { get; private set; }
+        public IReadOnlySet<HostOs> SupportedOs { get; } =
+            new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+
+        public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+        {
+            WasInvoked = true;
+            return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
+        }
+    }
+
     private sealed class ThrowsWithoutPublishingCollectorModule : ICollectorModule
     {
         public string Id => "test.barrencollector";

@@ -222,6 +222,19 @@ export function renderModuleDashboard(container, { module, subArtifacts }) {
   const allFacts = [...subArtifacts.values()].flat();
 
   container.appendChild(el("h1", { class: "text-[24px] font-semibold text-text-primary mb-1" }, module.DisplayName));
+  // An incomplete, failed or not-run module says so first, as a warning — never as a clean run.
+  if (module.IncompleteReason)
+    container.appendChild(
+      el("div", { class: "glass-card p-4 mb-5 border border-warning-amber/50 bg-warning-amber/10" }, [
+        el("p", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-warning-amber mb-1" }, module.NotRun ? "Not run" : "Incomplete"),
+        el("p", { class: "text-[13px] text-text-primary" }, module.IncompleteReason),
+      ])
+    );
+  if (allFacts.length === 0) {
+    if (!module.IncompleteReason)
+      container.appendChild(el("p", { class: "text-[13px] text-text-secondary mb-5" }, "No facts from this module are in this report. An empty result and a broken collector look the same — see Scan Integrity → footprint log for what it read, and anything removed as system noise."));
+    return;
+  }
   container.appendChild(
     el(
       "p",

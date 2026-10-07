@@ -83,7 +83,7 @@ internal sealed class Odometer
 /// completion by reconciling against <c>ScanRunResult.Metadata.ModulesRun</c> — never inferred live,
 /// since a module simply not having started yet is indistinguishable from "will never run" until the
 /// scan is actually done (§8 gate/license-skip and "hasn't reached it yet" look identical mid-scan).</summary>
-public enum ModuleChecklistState { Pending, Running, Complete, Skipped }
+public enum ModuleChecklistState { Pending, Running, Complete, Incomplete, Skipped }
 
 /// <summary>One MODULES checklist row — one per <c>ScanSession.SelectedModules</c> entry, in the same
 /// order <see cref="ScanRunner"/> itself iterates them. State is driven off
@@ -95,7 +95,7 @@ public sealed partial class ModuleChecklistItem : ObservableObject
     public required string DisplayName { get; init; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsPending), nameof(IsRunning), nameof(IsComplete), nameof(IsSkipped))]
+    [NotifyPropertyChangedFor(nameof(IsPending), nameof(IsRunning), nameof(IsComplete), nameof(IsIncomplete), nameof(IsSkipped))]
     private ModuleChecklistState _state = ModuleChecklistState.Pending;
 
     [ObservableProperty]
@@ -125,6 +125,12 @@ public sealed partial class ModuleChecklistItem : ObservableObject
     public bool IsRunning => State == ModuleChecklistState.Running;
     public bool IsComplete => State == ModuleChecklistState.Complete;
     public bool IsSkipped => State == ModuleChecklistState.Skipped;
+    // Started but failed or was operator-skipped mid-run; the reason is the report's IncompleteReason.
+    public bool IsIncomplete => State == ModuleChecklistState.Incomplete;
+
+    /// <summary>The scan's IncompleteReason for this row, set at reconciliation; null for a clean run.</summary>
+    [ObservableProperty]
+    private string? _incompleteReason;
 }
 
 /// <summary>
@@ -254,6 +260,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private (long Hundredths, string Label)? _ramRing;
     private readonly Odometer _ramOdometer = new();
     private long _ramShown;
+
+    partial void OnIsRunningChanged(bool value) => FullDiskAccessViewModel.SetScanRunning(value);
 
     partial void OnDisplayedItemsProcessedChanged(long value) => OnPropertyChanged(nameof(RingValue));
 
@@ -444,6 +452,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
         var progress = new ProgressBroadcaster();
         var footprint = new FootprintLog();
+        FullDiskAccess.DrainInto(footprint);
+        if (FullDiskAccessViewModel.Instance.IsDenied)
+            footprint.Record(FootprintKind.Other, "scan", FullDiskAccess.Warning);
         _progress = progress;
         progress.Updated += OnProgressUpdated;
         progress.Updated += OnActivityUpdated;
@@ -639,14 +650,22 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// <summary>Final, one-time reconciliation of every <see cref="ModuleChecklist"/> row against the
     /// scan's actual <c>ModulesRun</c> credit list — the ONLY place <see cref="ModuleChecklistState.Skipped"/>
     /// gets set (never inferred live; §8/§15 license-or-OS-gated modules and errored modules are
-    /// indistinguishable from "hasn't started yet" until the run is actually over). Anything credited
-    /// becomes/stays Complete; anything not credited (gated, unentitled, or a collector that threw)
-    /// becomes Skipped. Runs on the UI thread — caller already dispatches here.</summary>
-    private void ReconcileModuleChecklist(ScanRunResult result)
+    /// indistinguishable from "hasn't started yet" until the run is actually over). Clean run → Complete;
+    /// started but failed or operator-skipped → Incomplete; never started (NotRun, or not credited) → Skipped.
+    /// Runs on the UI thread.</summary>
+    private void ReconcileModuleChecklist(ScanRunResult result) => ReconcileModuleChecklist(ModuleChecklist, result.Metadata.ModulesRun);
+
+    internal static void ReconcileModuleChecklist(IEnumerable<ModuleChecklistItem> checklist, IReadOnlyList<ModuleRun> modulesRun)
     {
-        var ranIds = new HashSet<string>(result.Metadata.ModulesRun.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
-        foreach (var item in ModuleChecklist)
-            item.State = ranIds.Contains(item.Id) ? ModuleChecklistState.Complete : ModuleChecklistState.Skipped;
+        var byId = modulesRun.DistinctBy(m => m.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(m => m.Id, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in checklist)
+        {
+            var run = byId.GetValueOrDefault(item.Id);
+            item.IncompleteReason = run?.IncompleteReason;
+            item.State = run is null || run.NotRun ? ModuleChecklistState.Skipped
+                : run.IncompleteReason is null ? ModuleChecklistState.Complete
+                : ModuleChecklistState.Incomplete;
+        }
     }
 
     /// <summary>Drives <see cref="ModuleChecklist"/> and <see cref="RunningNow"/> off a real snapshot of

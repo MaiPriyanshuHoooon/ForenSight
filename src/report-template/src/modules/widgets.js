@@ -42,8 +42,8 @@ export function statTileLink(label, value, href, accentClass = "text-text-primar
 
 /** Module tile — Modules overview's "name + fact count + sub-artifact count,
  * clickable through to the module dashboard" (UI.md §4 Level 1b, v2.3). */
-export function moduleTile(name, factCount, subArtifactCount, href) {
-  return el("a", { href, class: "glass-card hover-glow ambient-glow p-4 flex flex-col gap-3 block" }, [
+export function moduleTile(name, factCount, subArtifactCount, href, incompleteReason, notRun) {
+  return el("a", { href, class: "glass-card hover-glow ambient-glow p-4 flex flex-col gap-3 block", title: incompleteReason ?? null }, [
     el("span", { class: "text-[13px] font-medium text-text-primary truncate" }, name),
     el("div", { class: "flex items-baseline gap-5" }, [
       el("div", { class: "flex flex-col gap-0.5" }, [
@@ -55,6 +55,12 @@ export function moduleTile(name, factCount, subArtifactCount, href) {
         el("span", { class: "text-[10px] uppercase tracking-[0.5px] text-text-muted" }, "sub-artifacts"),
       ]),
     ]),
+    // Full reason on hover; the tile itself only flags it.
+    incompleteReason
+      ? el("span", { class: "text-[10px] uppercase tracking-[0.5px] font-medium text-warning-amber" }, notRun ? "Not run — see module" : "Incomplete — see module")
+      : factCount === 0
+        ? el("span", { class: "text-[10px] uppercase tracking-[0.5px] text-text-muted" }, "No facts")
+        : null,
   ]);
 }
 

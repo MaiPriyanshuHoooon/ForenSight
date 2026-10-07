@@ -205,7 +205,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
         Put("scan_end_utc", m.ScanEndUtc.ToString("O"));
         Put("host_os", m.HostOs.ToString());
         Put("privilege_level", m.PrivilegeLevel);
-        Put("modules_run", string.Join(", ", m.ModulesRun.Select(r => $"{r.Id} ({r.DisplayName})")));
+        Put("modules_run", string.Join(", ", m.ModulesRun.Where(r => !r.NotRun).Select(r => $"{r.Id} ({r.DisplayName})"))); // never-started modules did not run
         Put("index_build_utc", DateTimeOffset.UtcNow.ToString("O"));
         Put("source_fact_count", sourceFactCount.ToString());
         Put("indexed_fact_count", indexedFactCount.ToString());

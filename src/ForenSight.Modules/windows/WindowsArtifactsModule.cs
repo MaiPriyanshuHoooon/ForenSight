@@ -11,7 +11,7 @@ namespace ForenSight.Modules.Windows;
 ///
 ///  - <see cref="PrefetchCollector"/> — <c>*.pf</c> run count / last-run times / referenced files.
 ///  - <see cref="AmcacheShimcacheCollector"/> — Amcache.hve (hive) + AppCompatCache (hand-parsed blob).
-///  - <see cref="UsbRegistryCollector"/> — SYSTEM hive USBSTOR + MountedDevices.
+///  - USB Device History moved to crossplatform.osmetrics (OS Artifacts) so it lives in one module on every OS.
 ///  - <see cref="RunKeysCollector"/> — SOFTWARE + every NTUSER.DAT's Run/RunOnce.
 ///
 /// Phase-1b (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1b") adds two more:
@@ -85,7 +85,6 @@ public sealed class WindowsArtifactsModule : ICollectorModule
             },
             new (string, Func<WindowsRawVolumeReader?, IEnumerable<Fact>>)[]
             {
-                ("USBSTOR/MountedDevices", raw => UsbRegistryCollector.Collect(Id, context, raw, cancellationToken)),
                 ("BAM/DAM", raw => BamCollector.Collect(Id, context, raw, cancellationToken)),
                 ("Page & Hibernation Files", raw => PageHibernationFilesCollector.Collect(Id, context, raw, cancellationToken)),
                 ("UserAssist", raw => UserAssistCollector.Collect(Id, context, raw, cancellationToken)),

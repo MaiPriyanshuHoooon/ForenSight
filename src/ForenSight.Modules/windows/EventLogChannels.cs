@@ -9,6 +9,8 @@ namespace ForenSight.Modules.Windows;
 /// </summary>
 internal static class EventLogChannels
 {
+    // Microsoft-Windows-Partition/Diagnostic and Microsoft-Windows-Kernel-PnP/Configuration are OWNED by UsbRegistryCollector
+    // (crossplatform.osmetrics, USB Device History); they are deliberately absent from Live and dropped by IsHighValueRecord in Lab.
     /// <summary>The 8 curated Live-tier channels — gateway §5.3, exact set, do not add/remove without
     /// a gateway amendment.</summary>
     public static readonly string[] Live =

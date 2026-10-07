@@ -41,7 +41,10 @@ function metaRow(label, value) {
 }
 
 function metadataCard(meta) {
-  const modulesRun = Array.isArray(meta.ModulesRun) ? meta.ModulesRun : [];
+  const modulesListed = Array.isArray(meta.ModulesRun) ? meta.ModulesRun : [];
+  // Superseded/unentitled modules are listed so the report names them, but they did not run.
+  const modulesRun = modulesListed.filter((m) => !m.NotRun);
+  const notRun = modulesListed.length - modulesRun.length;
   return el("div", { class: "glass-card p-5" }, [
     el("h2", { class: "text-[18px] font-semibold text-text-primary mb-3" }, "Scan metadata"),
     el("div", { class: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-1" }, [
@@ -58,6 +61,7 @@ function metadataCard(meta) {
       metaRow("Scan template", meta.ScanTemplateId ?? "None — modules selected individually"),
       metaRow("Items processed", meta.ItemsProcessed == null ? null : String(meta.ItemsProcessed)),
       metaRow("Modules run", String(modulesRun.length)),
+      notRun > 0 ? metaRow("Modules selected but not run", String(notRun)) : null,
     ]),
   ]);
 }

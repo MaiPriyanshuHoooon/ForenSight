@@ -891,7 +891,8 @@ internal static class EventLogsCollector
                 return null;
             case "System":
                 if (eventId is 7045 or 7034 or 7036) return "Service Installs";
-                if (eventId == 20001 || eventId == 1006 || (eventId >= 2003 && eventId <= 2102)) return "Device Events";
+                // Partition/Diagnostic 1006 and DriverFrameworks 2003-2102 never lived in System; the USB collector owns those channels.
+                if (eventId == 20001) return "Device Events";
                 if (eventId == 104) return "Log Tampering";
                 return null;
             case "Microsoft-Windows-PowerShell/Operational":

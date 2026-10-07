@@ -85,6 +85,17 @@ internal static class DeviceFingerprint
         return result;
     }
 
+    /// <summary>Cache-only peek: the memoised serial if a read already COMPLETED and succeeded, else null. Never starts a read (no spawn, no wait).</summary>
+    public static SerialReadResult? TryGetMemoised()
+    {
+        Task<(SerialReadResult Result, IReadOnlyList<FootprintEntry> Footprint)>? m;
+        lock (MemoGate) m = _memo;
+        return Peek(m);
+    }
+
+    internal static SerialReadResult? Peek(Task<(SerialReadResult Result, IReadOnlyList<FootprintEntry> Footprint)>? m) =>
+        m is { IsCompletedSuccessfully: true } && m.Result.Result.Readable ? m.Result.Result : null;
+
     private static readonly object MemoGate = new();
     private static Task<(SerialReadResult, IReadOnlyList<FootprintEntry>)>? _memo;
 

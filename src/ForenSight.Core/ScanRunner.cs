@@ -388,16 +388,8 @@ public static class ScanRunner
             // happen before this line, and charging none of that to the scan under-reported it.
             var scanStart = scanStartedAt ?? DateTimeOffset.UtcNow;
 
-            // Collection phase — every selected collector feeds the SAME store in registry order,
-            // each credited as its own ModuleRun. A collector throwing must not kill the rest of the
-            // run (mirrors the per-analyzer M3 containment below): footprint-log it, drop its (absent)
-            // facts, keep going; a genuine cancellation still propagates. A failed collector that had
-            // already published facts live is credited with an IncompleteReason (the facts are in the
-            // store either way, and an uncredited module is an invisible one); one that published
-            // nothing is not credited, exactly like a failed analyzer.
-            // A module whose declared superset is ALSO in this run collects nothing the other will not,
-            // so running it only writes the same facts twice. Disclosed, never silent: a module the
-            // operator asked for and did not get must say so and say why.
+            // Collection phase: a throwing collector is contained and credited with an IncompleteReason; every selected collector is listed.
+            // A module whose declared superset is also selected is not run (it would only duplicate facts) and is disclosed, never silent.
             var selectedIds = modules.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
             var superseded = modules
                 .Where(m => m.SupersededBy is { Length: > 0 } by && selectedIds.Contains(by))
@@ -408,10 +400,17 @@ public static class ScanRunner
                     "selected and collects everything it does. Running both writes every one of this module's " +
                     "facts into the report twice. Nothing is missing — the superset module's facts are in " +
                     $"this report in full. Run '{module.Id}' on its own to collect it as its own module.");
+            var selectedModules = modules;
             modules = modules.Except(superseded).ToList();
 
-            var modulesRun = await RunCollectorsAsync(
+            var ran = await RunCollectorsAsync(
                 modules, context, factStore, progress, footprint, licenseGate, skipControl, parallel.Cap, cancellationToken);
+            // Every selected collector is credited, in selected order — superseded ones say which module covered them.
+            var ranById = ran.DistinctBy(r => r.Id).ToDictionary(r => r.Id, StringComparer.Ordinal);
+            var modulesRun = selectedModules.DistinctBy(m => m.Id).Select(m => ranById.TryGetValue(m.Id, out var r) ? r
+                : new ModuleRun(m.Id, m.DisplayName, ModuleRun.NotRunPrefix +
+                    $"covered by '{selectedModules.FirstOrDefault(s => s.Id == m.SupersededBy)?.DisplayName ?? m.SupersededBy}' which was also selected — its facts are in that module.",
+                    NotRun: true)).ToList();
 
             // Facts land in the store in completion order; restore registry order so output never depends on timing.
             var moduleOrder = modules.Select(m => m.Id).Concat(analyzers.Select(a => a.Id)).ToList();
@@ -467,7 +466,7 @@ public static class ScanRunner
                         footprint.Record(FootprintKind.Other, analyzer.Id,
                             $"Analyzer '{analyzer.DisplayName}' finished in {analyzerClock.Elapsed.TotalSeconds:F1} s ({findings.Count:N0} finding(s)).");
                         findings = null; // hoisted across the await, same as the collector list above
-                        modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName));
+                        modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName, IsAnalyzer: true));
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
@@ -800,7 +799,7 @@ public static class ScanRunner
         var slots = new ModuleRun?[modules.Count];
         var loads = modules.Select(m => m.LoadFor(context)).ToArray();
         var pending = Enumerable.Range(0, modules.Count).ToList();
-        var running = new Dictionary<Task<ModuleRun?>, int>();
+        var running = new Dictionary<Task<ModuleRun>, int>();
         const ModuleLoad exclusive = ModuleLoad.VolumeScan | ModuleLoad.BulkOutput;
 
         // Q8 REDUNDANT re-verification at module dispatch (docs/gateways/licensing.md §7 Q8): not the launch
@@ -809,13 +808,16 @@ public static class ScanRunner
         // "isEntitled" boolean to patch; a jump that skips the launch gate still hits this per-module crypto
         // gate. A non-entitled/failed module is skipped + disclosed, never a hard-crash of the whole run.
         // Always on this dispatcher thread, never inside a concurrently running collector's task.
-        bool Entitled(ICollectorModule module)
+        bool Entitled(int index)
         {
+            var module = modules[index];
             if (licenseGate.ReVerifyEntitled(module.Id))
                 return true;
             footprint.Record(FootprintKind.Other, module.Id,
                 $"Licence gate: module '{module.Id}' is not entitled by the current licence (tier/LE gate, " +
                 "re-verified at dispatch) — skipped. Its facts are absent from this report.");
+            // Credited so the report still names it, with the reason it never ran.
+            slots[index] = new(module.Id, module.DisplayName, ModuleRun.NotRunPrefix + "not entitled by the current licence.", NotRun: true);
             return false;
         }
 
@@ -859,7 +861,7 @@ public static class ScanRunner
             foreach (var index in pending.Where(i => loads[i].HasFlag(ModuleLoad.VolatileFirst)).ToList())
             {
                 pending.Remove(index);
-                if (!Entitled(modules[index]))
+                if (!Entitled(index))
                     continue;
                 Start(index);
                 await AwaitOneAsync();
@@ -877,7 +879,7 @@ public static class ScanRunner
                         continue;
                     }
                     pending.RemoveAt(p);
-                    if (!Entitled(modules[index]))
+                    if (!Entitled(index))
                         continue;
                     Start(index);
                     held |= loads[index] & exclusive;
@@ -900,8 +902,8 @@ public static class ScanRunner
 
     /// <summary>One collector, start to finish — the former loop body. Its own publish set and lock and its
     /// own context copy, so modules running at once can never clear or double-store each other's facts.
-    /// Returns its ModuleRun credit, or null when it failed having published nothing.</summary>
-    private static async Task<ModuleRun?> CollectOneAsync(
+    /// Returns its ModuleRun credit — always, with an IncompleteReason when it failed or was skipped.</summary>
+    private static async Task<ModuleRun> CollectOneAsync(
         ICollectorModule module, CollectionContext baseContext, EphemeralFactStore factStore,
         ProgressBroadcaster progress, FootprintLog footprint, ModuleSkipControl? skipControl,
         CancellationToken cancellationToken)
@@ -985,9 +987,8 @@ public static class ScanRunner
             // The operator's Skip click, not a scan-wide cancel (that filter already ran and
             // lost above) and not a collector failure — contained exactly like one, reusing
             // the same IncompleteReason mechanism, but disclosed as what it actually was: an
-            // exhibit must never look quietly incomplete. Credited UNCONDITIONALLY (unlike a
-            // failure with zero facts, below) — the operator deliberately cut a module they
-            // watched running short of zero results is still something the report must say.
+            // exhibit must never look quietly incomplete. Credited unconditionally — the operator
+            // deliberately cut a module they watched running short of zero results is still something the report must say.
             int published;
             lock (publishGate)
                 published = publishedThisModule.Count;
@@ -1003,11 +1004,9 @@ public static class ScanRunner
         }
         catch (Exception ex)
         {
-            // Facts it published live (Gateway #17) are already in the store, so the module MUST
-            // still be credited — the report builds its module list from ModulesRun, and a module
-            // missing from that list takes every one of its collected facts out of the exhibit
-            // while they sit in facts.json. Credited as INCOMPLETE, never as a clean run; a module
-            // that published nothing is not credited at all.
+            // Always credited as INCOMPLETE, never as a clean run and never dropped — the report builds
+            // its module list from ModulesRun, so an uncredited module vanishes from the exhibit (and
+            // takes any facts it published live with it) while the operator selected it.
             int published;
             lock (publishGate)
                 published = publishedThisModule.Count;
@@ -1019,13 +1018,13 @@ public static class ScanRunner
                 (published > 0
                     ? $"{published:N0} fact(s) it had already collected are in this report, which marks the " +
                       "module INCOMPLETE; whatever it had not reached when it failed is absent."
-                    : "It had published nothing, so it is not listed as a module that ran."));
-            return published > 0
-                ? new(module.Id, module.DisplayName,
-                    $"Collection stopped early — {ex.GetType().Name}: {ex.Message}. {published:N0} fact(s) " +
-                    "collected before the failure are in this report; anything this module had not reached " +
-                    "is absent from BOTH this report and facts.json.")
-                : null;
+                    : "It had published nothing; the report lists it as a module whose collection failed."));
+            return new(module.Id, module.DisplayName,
+                $"Collection failed — {ex.GetType().Name}: {ex.Message}. " +
+                (published > 0
+                    ? $"{published:N0} fact(s) collected before the failure are in this report; anything this " +
+                      "module had not reached is absent from BOTH this report and facts.json."
+                    : "Nothing was collected, so this module's section is empty because it failed, not because the host is clean."));
         }
         finally
         {

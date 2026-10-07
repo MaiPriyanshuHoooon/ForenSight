@@ -50,20 +50,32 @@ internal static class ChromiumBrowserCollector
     // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
     // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
-        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
+        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct,
+        IReadOnlyList<string>? resolvedHomes = null)
     {
         var facts = new List<Fact>();
         var anyProfile = false;
 
-        foreach (var (browser, profileDir, cacheDir) in DiscoverAllProfiles(moduleId, context, BrowserHomes.ResolveHomeDirectories(moduleId, context)))
+        var homes = resolvedHomes ?? BrowserHomes.ResolveHomeDirectories(moduleId, context);
+        var denials = new BrowserDenials();
+        foreach (var (home, browser, profileDir, cacheDir) in DiscoverAllProfilesWithHome(moduleId, context, homes,
+                     (h, b, path, ex) => denials.Add(context, moduleId, b, BrowserHomes.NameOf(h), path, ex)))
         {
             anyProfile = true;
             var profileTimer = System.Diagnostics.Stopwatch.StartNew();
             var factsBefore = facts.Count;
-            await CollectProfileAsync(moduleId, browser, profileDir, cacheDir, scratchDir, facts, context, ct);
+            try { await CollectProfileAsync(moduleId, browser, profileDir, cacheDir, scratchDir, facts, context, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) // one profile must not cost every other profile's facts
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{browser} profile '{System.IO.Path.GetFileName(profileDir)}': skipped the remainder — {ex.GetType().Name}: {ex.Message}");
+            }
+            BrowserHomes.StampUser(facts, factsBefore, BrowserHomes.NameOf(home));
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Browser timing: {browser} profile '{System.IO.Path.GetFileName(profileDir)}' (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} fact(s).");
         }
+
+        facts.AddRange(denials.ToFacts(moduleId, context));
 
         if (!context.LabMode && anyProfile)
             facts.Add(DisclosureFact(moduleId, "Chromium-family"));
@@ -78,7 +90,13 @@ internal static class ChromiumBrowserCollector
     /// permission-denied profile root is skipped and disclosed here, not silently dropped.
     /// </summary>
     public static IEnumerable<(string Browser, string ProfileDir, string? CacheDir)> DiscoverAllProfiles(
-        string moduleId, CollectionContext context, IReadOnlyList<string> homes)
+        string moduleId, CollectionContext context, IReadOnlyList<string> homes) =>
+        DiscoverAllProfilesWithHome(moduleId, context, homes, null).Select(p => (p.Browser, p.ProfileDir, p.CacheDir));
+
+    /// <summary>Same discovery, also yielding the owning home; <paramref name="onDenied"/> receives (home, browser, path, exception) for every permission denial.</summary>
+    internal static IEnumerable<(string Home, string Browser, string ProfileDir, string? CacheDir)> DiscoverAllProfilesWithHome(
+        string moduleId, CollectionContext context, IReadOnlyList<string> homes,
+        Action<string, string, string, Exception>? onDenied)
     {
         foreach (var home in homes)
         {
@@ -89,17 +107,18 @@ internal static class ChromiumBrowserCollector
                 List<(string Browser, string ProfileDir, string? CacheDir)> profiles;
                 try
                 {
-                    profiles = DiscoverProfileDirs(root).ToList();
+                    profiles = DiscoverProfileDirsReporting(root, onDenied is null ? null : (b, path, ex) => onDenied(home, b, path, ex)).ToList();
                 }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"{root.Browser} profile discovery: skipped root '{root.Path}' — {ex.GetType().Name}: {ex.Message}");
+                    if (ex is UnauthorizedAccessException) onDenied?.Invoke(home, root.Browser, root.Path, ex);
                     continue;
                 }
 
                 foreach (var p in profiles)
-                    yield return p;
+                    yield return (home, p.Browser, p.ProfileDir, p.CacheDir);
             }
         }
     }
@@ -158,15 +177,29 @@ internal static class ChromiumBrowserCollector
         }
     }
 
-    private static IEnumerable<(string Browser, string ProfileDir, string? CacheDir)> DiscoverProfileDirs(ChromiumRoot root)
+    private static IEnumerable<(string Browser, string ProfileDir, string? CacheDir)> DiscoverProfileDirs(ChromiumRoot root) =>
+        DiscoverProfileDirsReporting(root, null);
+
+    private static IEnumerable<(string Browser, string ProfileDir, string? CacheDir)> DiscoverProfileDirsReporting(ChromiumRoot root, Action<string, string, Exception>? onDenied)
     {
         if (!Directory.Exists(root.Path))
+        {
+            // Exists() is false for BOTH absent and TCC-denied; only the latter is a finding.
+            if (BrowserHomes.ProbeDenied(root.Path) is { } denied)
+                onDenied?.Invoke(root.Browser, root.Path, denied);
             yield break;
+        }
 
         if (!root.MultiProfile)
         {
             if (LooksLikeProfile(root.Path))
                 yield return (root.Browser, root.Path, root.CacheBase);
+            else
+            {
+                try { _ = Directory.GetFileSystemEntries(root.Path); }
+                catch (UnauthorizedAccessException ex) { onDenied?.Invoke(root.Browser, root.Path, ex); }
+                catch (IOException) { }
+            }
             yield break;
         }
 
@@ -183,6 +216,7 @@ internal static class ChromiumBrowserCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             entries = Array.Empty<string>();
+            if (ex is UnauthorizedAccessException) onDenied?.Invoke(root.Browser, root.Path, ex);
         }
 
         foreach (var dir in entries)
@@ -747,7 +781,7 @@ internal static class ChromiumBrowserCollector
 
         IEnumerable<string> idDirs;
         try { idDirs = Directory.EnumerateDirectories(root).Take(RowCap); }
-        catch (IOException) { return result; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return result; }
 
         foreach (var idDir in idDirs)
         {
@@ -757,7 +791,7 @@ internal static class ChromiumBrowserCollector
 
             string? versionDir;
             try { versionDir = Directory.EnumerateDirectories(idDir).OrderBy(d => d, StringComparer.Ordinal).LastOrDefault(); }
-            catch (IOException) { continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
             if (versionDir is null)
                 continue;
 
@@ -847,7 +881,7 @@ internal static class ChromiumBrowserCollector
 
         List<string> files;
         try { files = Directory.EnumerateFiles(sessionsDir).Take(RowCap).ToList(); }
-        catch (IOException) { return Array.Empty<Fact>(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Array.Empty<Fact>(); }
 
         var facts = new List<Fact>();
         var unparsed = 0;
@@ -862,7 +896,7 @@ internal static class ChromiumBrowserCollector
 
             DateTime fileWritten;
             try { fileWritten = new FileInfo(file).LastWriteTimeUtc; }
-            catch (IOException) { continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
 
             var tabs = SnssSessionParser.Parse(file);
             if (tabs.Count == 0)
@@ -965,7 +999,7 @@ internal static class ChromiumBrowserCollector
                     length = info.Length;
                     written = info.LastWriteTimeUtc;
                 }
-                catch (IOException) { continue; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
 
                 totalSize += length;
                 if (written > mostRecent)
@@ -1000,7 +1034,7 @@ internal static class ChromiumBrowserCollector
                 }
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Array.Empty<Fact>();
         }

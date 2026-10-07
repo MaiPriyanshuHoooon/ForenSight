@@ -526,68 +526,104 @@ internal static class LinuxOsMetricsCollector
         return facts;
     }
 
-    // ---- USB devices (currently attached, via sysfs) --------------------------------------------
+    // ---- USB device history: kernel/udisks log carve + sysfs snapshot join (docs/PLAN-USB-DEVICE-HISTORY.md 4.3) ----
+    private const string UsbSub = "USB Device History";
+
+    private sealed record SysfsUsb(string Vid, string Pid, string? Serial, string? Product, string? Mfr, string Kind, string Node);
+
     private static IReadOnlyList<Fact> CollectUsbDevices(string moduleId, CollectionContext context, CancellationToken ct)
     {
         const string usbRoot = "/sys/bus/usb/devices";
-        if (!Directory.Exists(usbRoot))
-            return Array.Empty<Fact>();
+        var passwd = LinuxAuthCollector.TryReadPasswdUidMap("/etc/passwd", m => context.Footprint.Record(FootprintKind.Other, moduleId, "USB Device History: " + m));
+        string? Name(int uid) => passwd.TryGetValue(uid, out var n) ? n : null;
 
-        var facts = new List<Fact>();
+        // 1. sysfs snapshot (what is plugged in now), positively-classified non-media suppressed and counted.
+        bool sysfsOk = Directory.Exists(usbRoot);
+        var snapshot = new List<SysfsUsb>();
         var suppressed = new List<string>();
-        foreach (var dev in Directory.EnumerateDirectories(usbRoot).Take(MaxUsbDevices))
-        {
-            ct.ThrowIfCancellationRequested();
-            var vendorId = ReadFirstLine(Path.Combine(dev, "idVendor"));
-            if (vendorId is null)
-                continue; // interface node (e.g. "1-1:1.0"), not a device node
-
-            var kind = ClassifyUsbDevice(dev);
-
-            // This sub-artifact reports EXTERNAL MEDIA. A root hub, keyboard or webcam is a USB device
-            // but not media, so it is suppressed and counted. Fail-open on purpose: only a POSITIVE
-            // non-storage identification suppresses, so an unreadable interface class keeps the device
-            // rather than emptying the section (an empty section is indistinguishable from a broken
-            // collector — CLAUDE.md's real-host gate).
-            if (kind is "hub" or "hid" or "video" or "wireless" or "printer" or "audio")
+        if (sysfsOk)
+            foreach (var dev in Directory.EnumerateDirectories(usbRoot).Take(MaxUsbDevices))
             {
-                suppressed.Add(kind);
-                continue;
+                ct.ThrowIfCancellationRequested();
+                var vendorId = ReadFirstLine(Path.Combine(dev, "idVendor"));
+                if (vendorId is null)
+                    continue; // interface node (e.g. "1-1:1.0"), not a device node
+                var kind = ClassifyUsbDevice(dev);
+                // Fail-open: only a POSITIVE non-storage class suppresses; an unreadable class keeps the device.
+                if (kind is "hub" or "hid" or "video" or "wireless" or "printer" or "audio")
+                {
+                    suppressed.Add(kind);
+                    continue;
+                }
+                snapshot.Add(new SysfsUsb(vendorId.Trim().ToLowerInvariant(),
+                    (ReadFirstLine(Path.Combine(dev, "idProduct")) ?? "").Trim().ToLowerInvariant(),
+                    Clean(ReadFirstLine(Path.Combine(dev, "serial"))), Clean(ReadFirstLine(Path.Combine(dev, "product"))),
+                    Clean(ReadFirstLine(Path.Combine(dev, "manufacturer"))), kind, Path.GetFileName(dev)));
             }
 
-            // Column names are the cross-OS USB Device History schema (see
-            // docs/LINUX-VM-PROGRESS.md) — macOS and Windows emit the same keys.
-            facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["name"] = Clean(ReadFirstLine(Path.Combine(dev, "product"))),
-                    ["device_kind"] = kind,
-                    ["vendor"] = Clean(ReadFirstLine(Path.Combine(dev, "manufacturer"))),
-                    ["vendor_id"] = Clean(vendorId),
-                    ["product_id"] = Clean(ReadFirstLine(Path.Combine(dev, "idProduct"))),
-                    ["serial_number"] = Clean(ReadFirstLine(Path.Combine(dev, "serial"))),
-                    ["attached_now"] = "yes",
-                    ["sysfs_node"] = Clean(Path.GetFileName(dev)),
-                    ["source"] = usbRoot,
-                    ["evidence"] = "Attached to this machine at the moment of the scan. Linux keeps no " +
-                                   "USBSTOR-equivalent registry of past devices, so a device removed before " +
-                                   "the scan does not appear here — historical attachments live in the kernel " +
-                                   "log (journald / /var/log/kern.log), collected by the Linux Artifacts module.",
-                }));
+        // 2. history carve from the kernel/udisks log.
+        const string sub = UsbSub;
+        var (lines, journalLines, textLines, earliest) = LinuxUsbHistory.ReadLogs(moduleId, context, sub, ct);
+        var (devices, excluded, unattributed, excludedKeys, ambiguousUas) = LinuxUsbHistory.Build(lines);
+        ct.ThrowIfCancellationRequested();
+
+        // 3. emit one row per device, join the snapshot on (VID, PID, serial or product).
+        var facts = new List<Fact>();
+        var links = new List<LinuxUsbHistory.LinkRow>();
+        var snapKeys = snapshot.Select(s => LinuxUsbHistory.KeyOf(s.Vid, s.Pid, s.Serial, s.Product)).ToHashSet(StringComparer.Ordinal); // two identical no-serial units share a key
+        var matched = new HashSet<string>();
+        foreach (var d in devices.Take(MaxUsbDevices))
+        {
+            bool? attached = sysfsOk ? snapKeys.Contains(d.Key) : null;
+            if (attached == true) matched.Add(d.Key);
+            var fields = LinuxUsbHistory.ToFields(d, attached, Name);
+            links.Add(new(d.Vid, d.Pid, d.Serial, d.Product, d.Manufacturer, d.CapacityBytes, fields));
+            facts.Add(new Fact(moduleId, UsbSub, FactClassification.SystemContextMetric, fields));
+        }
+        int snapshotOnly = 0;
+        foreach (var s in snapshot.Where(s => LinuxUsbHistory.KeyOf(s.Vid, s.Pid, s.Serial, s.Product) is var k && !matched.Contains(k) && !excludedKeys.Contains(k)))
+        {
+            snapshotOnly++;
+            var f = new Dictionary<string, string?>();
+            void Put(string k, string? v) { if (!string.IsNullOrWhiteSpace(v)) f[k] = v; }
+            Put("device_name", s.Product); Put("vendor", s.Mfr); Put("product", s.Product);
+            Put("vendor_id", LinuxUsbHistory.Hex(s.Vid)); Put("product_id", LinuxUsbHistory.Hex(s.Pid)); Put("serial_number", s.Serial);
+            if (string.IsNullOrEmpty(s.Serial)) f["serial_is_unique"] = "no";
+            f["attached_now"] = "yes";
+            links.Add(new(s.Vid, s.Pid, s.Serial, s.Product, s.Mfr, 0, f));
+            facts.Add(new Fact(moduleId, UsbSub, FactClassification.SystemContextMetric, f));
         }
 
-        var kinds = suppressed.Count == 0
-            ? "none"
-            : string.Join(", ", suppressed.GroupBy(k => k).Select(g => $"{g.Count()}x {g.Key}"));
+        var (proven, leadRows) = LinuxUsbHistory.Link(links);
+
+        // 4. disclosure.
+        var persistent = Directory.Exists("/var/log/journal");
+        var kinds = suppressed.Count == 0 ? "none" : string.Join(", ", suppressed.GroupBy(k => k).Select(g => $"{g.Count()}x {g.Key}"));
+        var exc = excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Value}x {kv.Key}"));
+        var span = lines.Count == 0 ? "no USB log records were found" : $"records span {lines.Min(l => l.Time).UtcDateTime:yyyy-MM-dd HH:mm} to {lines.Max(l => l.Time).UtcDateTime:yyyy-MM-dd HH:mm} UTC";
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "USB Device History: this is a snapshot of what is PLUGGED IN RIGHT NOW (sysfs), not a history. " +
-            "Linux keeps no USBSTOR-equivalent registry of past devices — historical attachments live in " +
-            "the kernel log (journald / /var/log/kern.log), which the Linux Artifacts module collects " +
-            "separately. An empty result means nothing is currently attached, NOT that nothing ever was. " +
-            $"{facts.Count} device(s) reported; non-media devices suppressed from this section: {kinds}. " +
-            "Suppression requires a POSITIVE non-storage USB class match — a device whose class cannot be " +
-            "read is reported, never silently dropped.");
-        return facts;
+            "USB Device History: Linux keeps no USBSTOR-equivalent registry, so history is CARVED from the kernel's own USB lines " +
+            $"(journald read natively, no child process, only system*.journal files — kernel and udisksd records never live in per-user user-*.journal files, which are skipped unread; {journalLines:N0} line(s); rotated kern.log*/syslog*/messages* text and .gz read ONLY for time ranges " +
+            $"before the earliest journald entry, {textLines:N0} line(s); duplicate copies of one line across kern.log and syslog are merged) plus udisks " +
+            $"'Mounted ... on behalf of uid' lines for mount point and user. One row per (vendor id, product id, serial) — a device with no serial is keyed on " +
+            $"(vendor id, product id, product name), flagged serial_is_unique=no, and different units of it are indistinguishable. {devices.Count} device row(s) from the log, " +
+            $"{snapshotOnly} sysfs-only row(s) (attached now, no log record); attached_now comes from a sysfs join. Hard-excluded from the log history (counted, " +
+            $"devices not lines): {exc}; unclassified devices are KEPT. Non-media devices suppressed from the sysfs snapshot: {kinds} (positive class match only). " +
+            $"{unattributed} udisks mount line(s) could not be tied to a USB disk in the same boot and were dropped. Retention is the ceiling of this artifact: " +
+            (persistent
+                ? "journald is persistent (/var/log/journal) but size-capped (default 10% of the filesystem, max 4 GB), so old attachments age out; "
+                : "journald is VOLATILE on this host (no /var/log/journal) — journal history is SINCE BOOT ONLY; anything older exists only in rotated text logs, if rsyslog wrote them; ") +
+            $"journal reads are bounded to {LinuxUsbHistory.JournalByteBudget / (1024 * 1024 * 1024)} GB / {LinuxUsbHistory.JournalTimeBudget.TotalSeconds:N0} s newest-first and text logs to " +
+            $"{LinuxUsbHistory.TextByteBudget / (1024 * 1024):N0} MB; Debian/Ubuntu kern.log rotates weekly x 4. This scan: {span}. " +
+            $"Device links: {proven} row(s) carry physical_device (PROVEN: the kernel logged a real SerialNumber for the USB device, which persists in the log so detached devices qualify; mounts joined by the sdX/udisks/filesystem-uuid state machine inherit it); " +
+            $"{leadRows} row(s) carry possibly_same_device, a LEAD only (no-serial device with another row of the same vendor id, product id and capacity within 1%, ). " +
+            $"{unattributed} udisks mount record(s) matched no USB disk and are not shown on any row, so no lead can be attached to them. A lead is never promoted to physical_device. " +
+            $"A UAS (USB 3 SSD) disk logs no port: its storage (capacity, filesystem, mount) is joined to a USB device only when exactly one non-hub, non-HID device connected in that boot within 30 s before the SCSI host line; {ambiguousUas} UAS storage host(s) were ambiguous, so their storage fields and any mounts are NOT attached to any device row (the USB device rows keep physical_device, which comes from the kernel serial, with no lead). " +
+            "Traditional (non-ISO) syslog stamps carry no year or zone: the year comes from the file's LOCAL modification time and the zone is this host's; each 'Linux version' boot banner in text logs starts a new boot, so a port is never joined across a reboot. " +
+            "Times are kernel/udisks record times, not filesystem timestamps. udisksd lines also appear as raw Lab-tier journal rows; this row is the synthesised device view, a different artifact. " +
+            (sysfsOk ? "" : "/sys/bus/usb is absent (container or restricted host), so attached_now is not reported. ") +
+            "An empty result means no retained log held a USB attachment, NOT that none ever occurred.");
+        return facts.Select(f => f with { Fields = UsbColumns.Ordered(f.Fields) }).ToList();
     }
 
     /// <summary>USB class of a sysfs device node, from its own bDeviceClass or — for the usual
@@ -596,7 +632,7 @@ internal static class LinuxOsMetricsCollector
     private static string ClassifyUsbDevice(string dev)
     {
         var deviceClass = ReadFirstLine(Path.Combine(dev, "bDeviceClass"))?.Trim();
-        if (deviceClass is not null && deviceClass != "00")
+        if (deviceClass is not null && deviceClass is not ("00" or "ef")) // 00/ef = class lives on the interfaces
             return UsbClassName(deviceClass);
 
         try

@@ -55,7 +55,7 @@ internal static class DefaultBrowserDetector
                 _ => new Result(null, "unsupported host OS"),
             };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Never take the browser module down over a preference lookup — an unknown default just
             // means no browser gets sorted to the top.
@@ -85,8 +85,14 @@ internal static class DefaultBrowserDetector
             if (!File.Exists(path))
                 continue;
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(stream)) is not Dictionary<string, object?> root)
+            Dictionary<string, object?>? root;
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                root = PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(stream)) as Dictionary<string, object?>;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { continue; } // one unreadable/odd home must not hide the others
+            if (root is null)
                 continue;
             if (root.GetValueOrDefault("LSHandlers") is not List<object?> handlers)
                 continue;

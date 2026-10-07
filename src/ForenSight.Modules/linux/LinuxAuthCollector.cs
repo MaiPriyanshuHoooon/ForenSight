@@ -927,20 +927,25 @@ internal static class LinuxAuthCollector
         return facts;
     }
 
-    private static Dictionary<int, string> TryReadPasswdUidMap(string path)
+    internal static Dictionary<int, string> TryReadPasswdUidMap(string path, Action<string>? disclose = null)
     {
+        const int MaxPasswdLines = 10_000, MaxPasswdLineChars = 1024;
         var map = new Dictionary<int, string>();
+        int read = 0, longLines = 0;
         try
         {
             if (!File.Exists(path)) return map;
             foreach (var line in File.ReadLines(path))
             {
+                if (++read > MaxPasswdLines) { disclose?.Invoke($"{path}: read capped at {MaxPasswdLines:N0} lines for uid-to-name resolution; later accounts are shown as 'uid N'."); break; }
+                if (line.Length > MaxPasswdLineChars) { longLines++; continue; }
                 var f = line.Split(':');
                 if (f.Length >= 3 && int.TryParse(f[2], out var uid))
                     map.TryAdd(uid, f[0]);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort label only */ }
+        if (longLines > 0) disclose?.Invoke($"{path}: {longLines:N0} line(s) over {MaxPasswdLineChars} characters were skipped for uid-to-name resolution.");
         return map;
     }
 

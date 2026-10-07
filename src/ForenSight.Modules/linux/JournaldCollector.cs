@@ -221,9 +221,12 @@ internal static class JournaldCollector
     /// most logons are recorded at all. <paramref name="sub"/> labels the caller in footprint
     /// entries so the two readers stay distinguishable in the log.</summary>
     internal static List<SourcedEntry> ReadEntries(string moduleId, CollectionContext context, string sub,
-        JournaldParser.JournalMatch? match = null)
+        JournaldParser.JournalMatch? match = null, long maxTotalBytes = 0, TimeSpan? maxTime = null, Func<string, bool>? fileFilter = null)
     {
         var entries = new List<SourcedEntry>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long bytesRead = 0;
+        bool budgetHit = false;
         int totalCorruptSkipped = 0;
         int totalLz4Decoded = 0, totalZstdDecoded = 0;
         int totalXzUnsupported = 0, totalOverCap = 0, totalDecodeFailed = 0, totalUnknownFlagBits = 0;
@@ -249,6 +252,14 @@ internal static class JournaldCollector
             }
         }
 
+        // A caller that knows which files can hold its records skips the rest unread (USB carve: kernel lines live only in system*.journal).
+        if (fileFilter is not null)
+            files = files.Where(fileFilter).ToList();
+
+        // A budgeted caller (USB carve) reads newest files first so the cap sheds the OLDEST history.
+        if (maxTotalBytes > 0)
+            files = files.OrderByDescending(f => { try { return File.GetLastWriteTimeUtc(f); } catch (Exception) { return DateTime.MinValue; } }).ToList();
+
         // Each file is read and parsed on its own core (pure: bytes in, entries out); results are merged
         // below strictly in file order, so output and footprint order do not depend on scheduling.
         // Batches of one file per core, so memory stays bounded and the entry cap still stops further reads.
@@ -256,8 +267,21 @@ internal static class JournaldCollector
         var parsed = new (JournaldParser.ParseResult? Result, string? Error)[files.Count];
         for (int start = 0; start < files.Count && !capHit; start += batch)
         {
+            if (maxTotalBytes > 0 && (bytesRead >= maxTotalBytes || clock.Elapsed > maxTime))
+            {
+                budgetHit = true;
+                break;
+            }
+            for (int i = start; i < Math.Min(files.Count, start + batch); i++)
+                try { bytesRead += new FileInfo(files[i]).Length; } catch (Exception) { }
             Parallel.For(start, Math.Min(files.Count, start + batch), i =>
             {
+                if (maxTotalBytes > 0 && clock.Elapsed > maxTime)
+                {
+                    parsed[i] = (null, $"{sub}: '{files[i]}' unreadable in this run — read time budget reached, skipped.");
+                    budgetHit = true;
+                    return;
+                }
                 byte[] bytes;
                 try
                 {
@@ -370,6 +394,11 @@ internal static class JournaldCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{sub}: at least one journal file uses systemd's newer 'compact' on-disk layout (32-bit object " +
                 "offsets) — detected and parsed with the compact object layout, not misread as the regular one.");
+        if (budgetHit)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: read budget reached ({maxTotalBytes / (1024 * 1024):N0} MB or {maxTime?.TotalSeconds:N0} s, " +
+                $"{bytesRead / (1024 * 1024):N0} MB read, newest journal files first) — older journal files were NOT read, " +
+                "so history older than the oldest file read is missing from this artifact.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{sub}: hit the {JournaldParser.MaxEntries:N0}-entry cap for this run — the timeline is TRUNCATED.");

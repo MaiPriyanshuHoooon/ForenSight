@@ -122,11 +122,11 @@ public sealed class KeywordHashPipelineTests
         Assert.Contains(footprint.Snapshot(), e =>
             e.ModuleId == throwing.Id && e.Detail.Contains("failed and was skipped") && e.Detail.Contains("InvalidOperationException"));
 
-        // ModulesRun credits both healthy collectors, in registry order, but never the failed one.
+        // ModulesRun credits every collector in registry order; the failed one carries its reason.
         Assert.Equal(
-            new[] { "test.before", "test.after" },
+            new[] { "test.before", throwing.Id, "test.after" },
             result.Metadata.ModulesRun.Select(m => m.Id));
-        Assert.DoesNotContain(result.Metadata.ModulesRun, m => m.Id == throwing.Id);
+        Assert.Contains("InvalidOperationException", Assert.Single(result.Metadata.ModulesRun, m => m.Id == throwing.Id).IncompleteReason);
 
         // The report still generates — a mid-run collector failure must never cost the operator
         // the facts already safely collected by the rest of the run.
