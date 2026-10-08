@@ -38,7 +38,8 @@ internal static class ProcessRunner
         string? workingDirectory = null,
         IReadOnlyDictionary<string, string>? environment = null,
         ReadOnlyMemory<byte> stdinBytes = default,
-        string? tempDirectory = null)
+        string? tempDirectory = null,
+        Action<string>? stdoutLineSink = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -91,7 +92,10 @@ internal static class ProcessRunner
         // full timeout.
         var capExceeded = false;
         void OnCap() { capExceeded = true; timeoutCts.Cancel(); }
-        var stdOutTask = ReadCappedAsync(proc.StandardOutput, OnCap, timeoutCts.Token);
+        // stdoutLineSink: stdout is fed line by line to the sink (single reader thread) and NOT buffered, so no capture cap applies and a timeout still leaves the caller every line read so far.
+        var stdOutTask = stdoutLineSink is null
+            ? ReadCappedAsync(proc.StandardOutput, OnCap, timeoutCts.Token)
+            : StreamLinesAsync(proc.StandardOutput, stdoutLineSink, timeoutCts.Token);
         var stdErrTask = ReadCappedAsync(proc.StandardError, OnCap, timeoutCts.Token);
         // Fed concurrently with the reads so a child that answers before it has consumed all input cannot deadlock the pipe.
         var stdinTask = stdinBytes.IsEmpty ? Task.CompletedTask : WriteStdinAsync(proc, stdinBytes, timeoutCts.Token);
@@ -146,6 +150,14 @@ internal static class ProcessRunner
 
     /// <summary>Reads a stream to end, aborting (via <paramref name="onCapExceeded"/>) once the
     /// capture cap would be crossed rather than buffering unbounded adversarial output.</summary>
+    private static async Task<string> StreamLinesAsync(StreamReader reader, Action<string> sink, CancellationToken ct)
+    {
+        string? line;
+        while ((line = await reader.ReadLineAsync(ct)) is not null)
+            sink(line);
+        return "";
+    }
+
     private static async Task<string> ReadCappedAsync(StreamReader reader, Action onCapExceeded, CancellationToken ct)
     {
         var sb = new StringBuilder();

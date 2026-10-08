@@ -17,9 +17,9 @@ namespace ForenSight.Modules.MacOS;
 ///  - <see cref="MacRecentItemsCollector"/> — per-app Shared File List (*.sfl2, reduced-fidelity).
 ///  - <see cref="MacShellHistoryCollector"/> — .zsh_history / .bash_history / .python_history.
 ///  - <see cref="MacInstallLogCollector"/> — install.log (bounded tail) + reduced-scope Gatekeeper.
+///  - <see cref="MacUnifiedLogCollector"/> — Gateway #25: one curated <c>log show</c> pass (user-intent events), run concurrently.
 ///
-/// All Live tier (no full-volume/FSEvents/Spotlight/Unified-Log parsing — that is phase-2b, Lab
-/// tier, separately gated). macOS-only; runtime-gated (§4), never throws, returns empty on any
+/// All Live tier (no full-volume/FSEvents/Spotlight parsing — that is phase-2b, Lab tier, separately gated). macOS-only; runtime-gated (§4), never throws, returns empty on any
 /// other host.
 ///
 /// COLLECTOR-type: emits FACTS only — no scoring/severity (§6.1; the analyzer layer owns that).
@@ -85,15 +85,23 @@ public sealed class MacArtifactsModule : ICollectorModule
         // O1: shared lifecycle helper (ArtifactTierRunner.RunWithScratchDirAsync) rather than a
         // hand-copied create/try/finally-delete block — previously duplicated verbatim with
         // LinuxArtifactsModule's identical scratch-dir block.
-        await ArtifactTierRunner.RunWithScratchDirAsync(context, Id, "forensight-macartifacts-scratch", async scratchDir =>
+        // Gateway #25 §7: started first, awaited last (in a finally, so it never outlives the module); Publish locks `facts`.
+        var logTask = ArtifactTierRunner.RunAsync(context, facts, Id, "macOS Live Artifacts", "Unified Logs",
+            () => MacUnifiedLogCollector.CollectAsync(Id, context, cancellationToken));
+
+        try
         {
-            await RunTier("Persistence", () => Task.FromResult(MacPersistenceCollector.Collect(Id, context)));
-            await RunTier("Execution/Usage", () => MacExecutionUsageCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
-            await RunTier("TCC Privacy Grants", () => MacTccCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
-            await RunTier("Recent/MRU", () => Task.FromResult(MacRecentItemsCollector.Collect(Id, context)));
-            await RunTier("Shell History", () => Task.FromResult(MacShellHistoryCollector.Collect(Id, context)));
-            await RunTier("Install/Gatekeeper", () => MacInstallLogCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
-        });
+            await ArtifactTierRunner.RunWithScratchDirAsync(context, Id, "forensight-macartifacts-scratch", async scratchDir =>
+            {
+                await RunTier("Persistence", () => Task.FromResult(MacPersistenceCollector.Collect(Id, context)));
+                await RunTier("Execution/Usage", () => MacExecutionUsageCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
+                await RunTier("TCC Privacy Grants", () => MacTccCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
+                await RunTier("Recent/MRU", () => Task.FromResult(MacRecentItemsCollector.Collect(Id, context)));
+                await RunTier("Shell History", () => Task.FromResult(MacShellHistoryCollector.Collect(Id, context)));
+                await RunTier("Install/Gatekeeper", () => MacInstallLogCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
+            });
+        }
+        finally { await logTask; }
         return facts;
     }
 }

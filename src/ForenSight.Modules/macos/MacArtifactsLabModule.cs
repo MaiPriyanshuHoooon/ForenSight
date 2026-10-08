@@ -21,18 +21,8 @@ namespace ForenSight.Modules.MacOS;
 ///    the format has no official vendor spec. Built and verified against real bytes on this dev
 ///    host; see the class's own doc comment for exactly what's proven vs. still degraded.
 ///
-/// ponytail: Unified Logs (<c>/var/db/diagnostics/*.tracev3</c>) remains deliberately NOT included
-/// this round — same posture as EVTX's deferral in <c>WindowsArtifactsLabModule</c> (phase-1c).
-/// Investigated (docs/gateways/filesystem-system-artifacts.md §7 "Phase-2b notes") and found to be
-/// chunked, LZ4-compressed, AND cross-referenced against separate <c>uuidtext</c>/<c>dsc</c>
-/// string-cache files whose own layout changes across macOS versions (e.g. Monterey) — a
-/// materially bigger and riskier lift than either FSEvents or Spotlight, comparable to or
-/// exceeding EVTX's binary-XML complexity. No offline-mirrorable library exists (checked
-/// <c>/Users/priyanshu/nuget-offline</c> — nothing Unified-Log-related is there, unsurprising
-/// since the reference implementations are all Python/Rust DFIR tools, not NuGet packages, and
-/// this codebase does not shell out to external interpreters). Upgrade path: a future, SEPARATELY
-/// gated Gateway review once either an offline-mirrorable library is found or a hand-rolled parser
-/// is scoped on its own.
+/// Unified Logs: a curated user-intent subset is collected by the Live tier of <c>macos.artifacts</c> (Gateway #25,
+/// docs/gateways/macos-unified-logs.md); a full tracev3 parse (dead-box images) remains not built here.
 ///
 /// FSEvents is genuinely FULL-tier (a heavy/whole-artifact-directory parse, not the bounded Live
 /// subset — §6.6): Lab-Mode-gated the same way <c>WindowsArtifactsLabModule</c>/<c>CarvingModule</c>
@@ -81,8 +71,16 @@ public sealed class MacArtifactsLabModule : ICollectorModule
         Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>
             ArtifactTierRunner.RunAsync(context, facts, Id, "macOS Lab Artifacts", tier, collect);
 
-        await RunTier("FSEvents", () => FsEventsCollector.Collect(Id, context));
-        await RunTier("Spotlight", () => MacSpotlightCollector.Collect(Id, context));
+        // Gateway #25 §9: started first, awaited last (in a finally, so it never outlives the module); Publish locks `facts`.
+        var logTask = ArtifactTierRunner.RunAsync(context, facts, Id, "macOS Lab Artifacts", "Unified Logs (Lab)",
+            () => MacUnifiedLogCollector.CollectLabAsync(Id, context, cancellationToken));
+
+        try
+        {
+            await RunTier("FSEvents", () => FsEventsCollector.Collect(Id, context));
+            await RunTier("Spotlight", () => MacSpotlightCollector.Collect(Id, context));
+        }
+        finally { await logTask; }
         return facts;
     }
 }

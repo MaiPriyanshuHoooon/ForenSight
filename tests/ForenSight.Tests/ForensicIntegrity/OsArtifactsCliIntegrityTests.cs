@@ -200,8 +200,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
     // ---- §4: process-spawn discipline ------------------------------------------------------------
 
     /// <summary>
-    /// All six modules are pure on-disk readers — none spawns a child process today (no `mdls`,
-    /// `log show`, `rpm -qa`, `journalctl` shell-out anywhere in the suite). A spawn is disclosed as
+    /// All six modules are on-disk readers; the only allowlisted spawn is the Gateway #25 `/usr/bin/log show` (macOS Unified Logs), with no `mdls`, `rpm -qa` or `journalctl` shell-out. A spawn is disclosed as
     /// a <c>FootprintKind.CliChild</c> entry, so this is the tripwire: the day a collector here
     /// starts shelling out, this fails and the argument-array discipline
     /// (<c>ProcessRunnerArgvTests</c>) has to be re-verified for it.
@@ -216,6 +215,8 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
             .Where(e => e.GetProperty("Kind").GetString() == "CliChild")
             .Where(e => AllModuleIds.Contains(e.GetProperty("ModuleId").GetString(), StringComparer.Ordinal))
             .Select(e => e.GetProperty("Detail").GetString())
+            .Where(d => !d!.StartsWith("Unified Logs: spawned '/usr/bin/log show --style ndjson --predicate ", StringComparison.Ordinal)
+                     && !d!.StartsWith("Unified Logs (Lab): spawned '/usr/bin/log show --style ndjson --predicate ", StringComparison.Ordinal)) // Gateway #25 Live + Lab: the disclosed, argv-array spawns
             .ToList();
 
         Assert.True(spawns.Count == 0,

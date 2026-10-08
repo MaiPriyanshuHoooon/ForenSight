@@ -195,7 +195,7 @@ internal static class MacOsMetricsCollector
             $"Times: {timeStats.Exact} attached row(s) have an exact attach time from the USB enumeration sessionID (ioreg mach ticks / hw.tbfrequency vs CLOCK_UPTIME_RAW, valid because kern.waketime shows no sleep since attach), " +
             $"{timeStats.SleptFallback} attached row(s) had a sessionID but the Mac slept since attach so it is reported only as an upper bound in connect_times, " +
             $"{timeStats.NoTime} attached row(s) have no exact time and so no last_connected (Finder's DateLastSeen and the fseventsd-uuid birth are not used for attached rows: neither is this attach's time); {historicalSeen} detached row(s) carry Finder's DateLastSeen as last_connected. " +
-            "First-connected, last-removed and per-mount times of detached devices are NOT stored by macOS outside the unified log (declined) and FSEvents Mount/Unmount records on Volumes/<name>, which are collected by the Lab-tier FSEvents module (macos.artifacts.lab) and not joined here; no time is estimated. Volume fields are read from the " +
+            "First-connected, last-removed and per-mount times of detached devices are NOT stored by macOS outside the unified log (not collected, see Gateway #25) and FSEvents Mount/Unmount records on Volumes/<name>, which are collected by the Lab-tier FSEvents module (macos.artifacts.lab) and not joined here; no time is estimated. Volume fields are read from the " +
             "bookmark's target table of contents only (id 0x1); the boot-volume table (0xF000) is never merged. " +
             $"Live hardware: {usb.Count} USB device(s) read from " +
             (ioregUsed ? $"ioreg IOUSBHostDevice (IOService plane, plist output; {skippedNonStorage} attached device(s) with no storage volume such as hubs/keyboards were not listed)"
@@ -205,7 +205,7 @@ internal static class MacOsMetricsCollector
                   (storageDeviceFields ? " (SPStorageDataType's drive name is used as product instead)" : "")
                 : "") +
             ". macOS stores no first/last-connected time, serial number or vendor/product ID for a device that is no " +
-            "longer attached (the unified log keeps ~3 days and costs minutes to scan; it was measured and declined), so " +
+            "longer attached (USB attach events are NOT collected from the unified log; Gateway #25 collects only a curated set of user-intent events there), so " +
             "those columns are omitted for historical rows rather than guessed.");
         return facts;
     }

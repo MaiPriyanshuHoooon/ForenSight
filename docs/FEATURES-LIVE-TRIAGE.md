@@ -986,6 +986,7 @@ differ between the two tiers. Feeds the analyzers like every other collector.
 | `Shell Command History` | `.zsh_history`, `.bash_history`, `.python_history` |
 | `OS Install Log` | `/var/log/install.log` |
 | `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
+| `Unified Logs` | One curated `log show` pass (Gateway #25): sudo, SSH, screen-share and console logins, screen unlock, rejected passwords, password changes, Gatekeeper/XProtect checks and detections, manual profile installs |
 
 ### In plain language
 
@@ -1035,6 +1036,30 @@ both as evidence and as a check on what the machine could observe.
 - **Persistence here is a different artefact class** from the `crossplatform.liveioc` persistence
   scan. That one skips `/System/Library` as Apple-baseline noise for an on-scene quick look; this
   one deliberately includes it, because the catalog asks for the full launchd surface.
+
+### Unified Logs (Gateway #25)
+
+One read-only `log show --style ndjson --predicate <curated>` child (never `log collect`, never
+`--info`/`--debug`), 5-minute timeout, started before the other macOS tiers and awaited after them so
+its ~60 s overlaps theirs. It keeps only rows recording an act a person performed; `tccd`,
+`loginwindow` UI chatter, screen lock, firewall and clean XProtect scans are excluded on measured
+evidence (the broad predicate was 896,853 rows in 193 s; the curated one is ~107 rows in ~60 s).
+
+| Column | Meaning |
+|---|---|
+| Event | Sudo Command, Sudo Authentication Failure, SSH Login / Failed / Invalid User, Screen Sharing Authentication, Console Login, Screen Unlocked, Password Rejected, Account Password Changed / Change Failed, Downloaded File Opened, Gatekeeper Blocked File, XProtect Remediator Detection, Configuration Profile Change (manual) |
+| Event Time | UTC |
+| User Account | Parsed from the message; `opendirectoryd` GeneratedUIDs resolved from the local directory plists (root only), otherwise the GUID; else the log row's uid |
+| Unlock Method | On Screen Unlocked: `Touch ID` when an `APEventTouchIDMatch` falls within 10 s before the unlock, otherwise `Password or other`. The match row is folded in; an `APEventTouchIDNoMatch` is its own `Touch ID Rejected` row (Failure) |
+| Outcome, Command, Run As, Working Directory | sudo `COMMAND=`, `USER=`, `PWD=` |
+| Remote Address, Authentication Method | SSH |
+| File Path, Risk Indicator | Gatekeeper destination URL (decoded) and risk category; XProtect `status_message` / `caused_by` |
+| Logging Process, Records Merged, Log Message | Rows of one act within 2 s merge; every original message is kept verbatim |
+
+Ceilings, disclosed in the footprint: only the ring-buffer's retained window (about 11 days on the
+dev host) is covered; Apple redacts dynamic arguments as `<private>` at write time and root does not
+unredact; the `log` child may update the atime of `tracev3` files; USB attach events are not collected
+from the unified log; a timeout returns empty, never partial.
 
 ### The System/Data volume split — the trap on modern macOS
 

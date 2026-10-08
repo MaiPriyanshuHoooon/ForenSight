@@ -461,7 +461,32 @@ inclusion, and record cap differ. Feeds the analyzers like every other collector
 
 > Gateway #15 phase-2b · **macOS only** · `LabOnly = true`
 
-**Sub-artifacts:** `macOS FSEvents` · `Spotlight Store`
+**Sub-artifacts:** `macOS FSEvents` · `Spotlight Store` · `Unified Logs (Lab)`
+
+### Unified Logs (Lab) — Gateway #25 §9
+
+One read-only `log show --style ndjson --predicate <lab clauses>` child (10-minute timeout), started
+before FSEvents and awaited after Spotlight so it overlaps them. It queries **only** the Lab clauses;
+the Live clauses already run in `macos.artifacts`, so nothing is duplicated.
+
+| Event | Source | Notes |
+|---|---|---|
+| AirDrop Transfer | `sharingd` `AirDrop.TransferResult` metric; `Successfully issued sandbox extension for` | Direction (Sent/Received), size bucket, success, source app; the sandbox line gives the file path (best-effort) |
+| Bluetooth Device Activity | `bluetoothd` `Server.TimeLine.Device` | **One row per device per UTC day**: first/last seen, connect/disconnect counts. At most 20 raw messages kept per row, disclosed |
+| System Sleep / System Wake | `powerd` `sleepWake` | Reason field. Maintenance, Sleep Service and Notification Wake rows are dropped as machinery |
+| Screen Locked / User Logout | `loginwindow` | Pattern of life |
+| Application Crash | `ReportCrash` `recordCrashEvent` | Application name from the report filename; file path is the `.ips` report. Rows with an empty `log:` are dropped |
+| System Extension State | `sysextd` `now in state` | Deduplicated on extension + version + state: first/last seen, record count |
+| Network Share Connection | `NetAuthSysAgent` `URL = ` | Remote address is the URL. Not seen on the dev host |
+| USB Mass Storage Attached | `kernel` `USBMSC` | Best-effort serial / vendor / product parse. Not seen on the dev host |
+| Browser Safe Storage Access | `securityd` | Prompted vs Denied. Not seen on the dev host |
+| Firewall Blocked Connection | `socketfilterfw` `Deny` | Not seen on the dev host |
+
+**Declined, and disclosed in the footprint:** Wi-Fi association (every SSID is redacted), volume mounts
+(the volume name is `<private>`), app launches (knowledgeC App Usage covers them), TCC prompts
+(`TCC.db` is collected). Account attribution follows the Live rule: a uid-0 writing daemon is never
+reported as the user. Ceilings are the same as the Live tier: the ring-buffer's retained window,
+`<private>` redaction, a possible tracev3 atime update, and a timeout returns empty.
 
 ### Spotlight Store — added 2026-08-23 (Gateway #22)
 
