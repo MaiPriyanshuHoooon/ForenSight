@@ -36,7 +36,10 @@ internal sealed record PiiPattern(
     Func<string, bool>? Checksum = null,
     Func<string, bool>? Accept = null,
     bool HumanTextOnly = false,
-    Func<string, string, string, bool>? AcceptInContext = null);
+    Func<string, string, string, bool>? AcceptInContext = null,
+    int MinLength = 0,
+    int MinDigits = 0,
+    string? RequiresAny = null);
 
 internal static class PiiPatterns
 {
@@ -131,21 +134,30 @@ internal static class PiiPatterns
         //
         // A single '/' only. A URL host is preceded by '//' and stays reported: measured, 6 findings
         // including "http://13.233.140.32/" and a known-bad "http://45.93.20.61:5466/api/h".
-        if (IsVersionPathComponent(value, context))
-            return false;
-
+        // Same verdict as testing the version-path signal first, but the cheap clearing tests run before the (regex) path test.
+        var cleared = false;
         foreach (var part in value.Split('.'))
         {
             if (part.Length == 3)
-                return true; // an octet >= 100
+            {
+                cleared = true; // an octet >= 100
+                break;
+            }
         }
 
-        foreach (var word in NetworkContextWords)
+        if (!cleared)
         {
-            if (context.Contains(word, StringComparison.OrdinalIgnoreCase))
-                return true;
+            foreach (var word in NetworkContextWords)
+            {
+                if (context.Contains(word, StringComparison.OrdinalIgnoreCase))
+                {
+                    cleared = true;
+                    break;
+                }
+            }
         }
-        return false;
+
+        return cleared && !IsVersionPathComponent(value, context);
     }
 
     /// <summary>
@@ -178,10 +190,20 @@ internal static class PiiPatterns
     /// ("2025-09-17 19.24.33.112"), and a quad inside a longer opaque token ("-1.0.1.1-fXqMEQ") does
     /// too. Both are rare and neither is a version label; ruling on them needs its own evidence.
     /// </summary>
-    private static bool IsVersionPathComponent(string value, string context) =>
-        Regex.IsMatch(context, @"(?<!/)/" + Regex.Escape(value), Opts, MatchTimeout)
+    private static bool IsVersionPathComponent(string value, string context)
+    {
+        try
+        {
+            return
+        Regex.IsMatch(context, @"(?<!/)/" + Regex.Escape(value), RegexOptions.CultureInvariant, MatchTimeout)
         || Regex.IsMatch(context,
-            @"(?:version|ver|build|rev|jvm)[\s:=\-]*v?" + Regex.Escape(value), IOpts, MatchTimeout);
+            @"(?:version|ver|build|rev|jvm)[\s:=\-]*v?" + Regex.Escape(value), RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, MatchTimeout);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false; // a timeout is "not a version path", never an analyzer abort
+        }
+    }
 
     /// <summary>
     /// P4-3a: true when a NETWORK INTERFACE NAME introduces the MAC — "en1: 36-56-47-df-ce-80",
@@ -207,12 +229,22 @@ internal static class PiiPatterns
     /// DISCLOSED CEILING: a MAC written in a document that imitates this log format ("en0: aa:bb:...")
     /// is suppressed with the rest. The format is the only signal available at this layer.
     /// </summary>
-    private static bool IsOwnInterfaceEnumeration(string value, string context) =>
+    private static bool IsOwnInterfaceEnumeration(string value, string context)
+    {
+        try
+        {
+            return
         Regex.IsMatch(
             context,
             @"\b(?:en|eth|enp|ens|wlan|wlp|bridge|br|docker|veth|awdl|llw|utun|anpi|p2p|ap|lo)\d+[a-z0-9]*\s*[:=]\s*"
                 + Regex.Escape(value),
-            IOpts, MatchTimeout);
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, MatchTimeout); // per-value pattern: never Compiled (emit costs ~400us a call)
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false; // a timeout keeps the MAC reported, never aborts the analyzer
+        }
+    }
 
     /// <summary>Characters of surrounding text a context-aware accept sees on each side. Matches the
     /// ±80 window the analyzer already publishes with every finding, so what a rule judged on is
@@ -238,20 +270,20 @@ internal static class PiiPatterns
         // pinning the type code to the letters the Income Tax Department actually issues is what
         // stops this from matching every 10-character uppercase token in a document.
         new(PiiKind.IndianPan, Rx(@"\b[A-Z]{3}[ABCFGHLJPTKE][A-Z][0-9]{4}[A-Z]\b"),
-            Accept: NotRepeatedDigits, HumanTextOnly: true),
+            Accept: NotRepeatedDigits, HumanTextOnly: true, MinLength: 10, MinDigits: 4),
 
         // IFSC (RBI): 4 bank letters, a reserved literal '0', 6 branch alphanumerics.
-        new(PiiKind.Ifsc, Rx(@"\b[A-Z]{4}0[A-Z0-9]{6}\b"), HumanTextOnly: true),
+        new(PiiKind.Ifsc, Rx(@"\b[A-Z]{4}0[A-Z0-9]{6}\b"), HumanTextOnly: true, MinLength: 11),
 
         // A bare 9-18 digit run is an invoice number, an order id or a serial as often as it is a
         // bank account, and nothing about the digits themselves separates the two. The label is the
         // evidence, so the label is required.
         new(PiiKind.BankAccount, Rx(@"\b(?:a/c|acc(?:t|ount)?)\s*(?:no\.?|number|#)?\s*[:=]?\s*[0-9]{9,18}\b", ignoreCase: true),
-            Accept: NotRepeatedDigits),
+            Accept: NotRepeatedDigits, MinLength: 12, MinDigits: 9),
 
         // IBAN — mod-97 is a genuine 1-in-97 filter, so the shape can afford to be broad.
         new(PiiKind.Iban, Rx(@"\b[A-Z]{2}[0-9]{2}(?:[ ]?[A-Z0-9]{2,4}){3,8}\b"),
-            Checksum: Checksums.IbanMod97, Accept: Checksums.IbanMod97),
+            Checksum: Checksums.IbanMod97, Accept: Checksums.IbanMod97, MinLength: 10, MinDigits: 2),
 
         // SWIFT/BIC is eight or eleven uppercase characters — a shape that ordinary uppercase prose
         // satisfies constantly, so like the bank account it is only reported when labelled.
@@ -264,7 +296,7 @@ internal static class PiiPatterns
         new(PiiKind.Cvv, Rx(@"\bcvv2?\s*(?:code)?\s*[:=]?\s*[0-9]{3,4}\b", ignoreCase: true), Prefilter: "cvv"),
 
         // Indian passport: a letter (I/O/Q/X/Z are not issued), then 7 digits with a non-zero last.
-        new(PiiKind.Passport, Rx(@"\b[A-PR-WY][1-9][0-9]\s?[0-9]{4}[1-9]\b"), HumanTextOnly: true),
+        new(PiiKind.Passport, Rx(@"\b[A-PR-WY][1-9][0-9]\s?[0-9]{4}[1-9]\b"), HumanTextOnly: true, MinLength: 8, MinDigits: 7),
         new(PiiKind.Passport, Rx(@"\bpassport\s*(?:no\.?|number|#)?\s*[:=]?\s*(?-i:[A-Z0-9]{6,9})\b", ignoreCase: true),
             Prefilter: "passport"),
 
@@ -273,7 +305,7 @@ internal static class PiiPatterns
         // Payment links are self-identifying: the host IS the finding. Deliberately host-anchored
         // rather than "any URL containing 'pay'", which matches half the web.
         new(PiiKind.PaymentGatewayLink,
-            Rx(@"\b(?:https?://)?(?:www\.)?(?:paypal\.me|paypal\.com/paypalme|rzp\.io|pages\.razorpay\.com|checkout\.stripe\.com|buy\.stripe\.com|donate\.stripe\.com|p\.paytm\.me|paytm\.me|phon\.pe|pay\.google\.com|gpay\.app\.goo\.gl|cash\.app)/[^\s""'<>]{1,120}", ignoreCase: true)),
+            Rx(@"\b(?:https?://)?(?:www\.)?(?:paypal\.me|paypal\.com/paypalme|rzp\.io|pages\.razorpay\.com|checkout\.stripe\.com|buy\.stripe\.com|donate\.stripe\.com|p\.paytm\.me|paytm\.me|phon\.pe|pay\.google\.com|gpay\.app\.goo\.gl|cash\.app)/[^\s""'<>]{1,120}", ignoreCase: true), RequiresAny: "/"),
 
         // The UPI deep link a QR code encodes — carries the payee VPA and often the amount.
         new(PiiKind.PaymentGatewayLink, Rx(@"\bupi://pay\?[^\s""'<>]{1,200}", ignoreCase: true), Prefilter: "upi://"),
@@ -315,17 +347,17 @@ internal static class PiiPatterns
         // first; they only LOOK affected because the report labels all four chains 'CRYPTO'.
         new(PiiKind.SolanaAddress, Rx(@"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b"),
             Checksum: Checksums.Ed25519IsOnCurve, Accept: Checksums.Base58Is32Bytes,
-            AcceptInContext: NotEmbeddedInUrl),
+            AcceptInContext: NotEmbeddedInUrl, MinLength: 32),
 
         // Tron uses Bitcoin's base58check with a 0x41 version byte, so the existing validator
         // applies unchanged; the leading 'T' is that version byte's base58 rendering.
         new(PiiKind.TronAddress, Rx(@"\bT[1-9A-HJ-NP-Za-km-z]{33}\b"),
-            Checksum: Checksums.Base58CheckBitcoin, Accept: Checksums.Base58CheckBitcoin),
+            Checksum: Checksums.Base58CheckBitcoin, Accept: Checksums.Base58CheckBitcoin, MinLength: 34),
 
         // Monero standard (95 chars, '4' prefix), subaddress ('8') and integrated (106). The prefix
         // plus the exact length is specific enough on its own that no checksum step is needed to
         // keep the false-positive rate at zero in practice.
-        new(PiiKind.MoneroAddress, Rx(@"\b[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}(?:[1-9A-HJ-NP-Za-km-z]{11})?\b")),
+        new(PiiKind.MoneroAddress, Rx(@"\b[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}(?:[1-9A-HJ-NP-Za-km-z]{11})?\b"), MinLength: 95),
 
         // ===== Identity & credentials ===========================================================
 
@@ -343,7 +375,7 @@ internal static class PiiPatterns
         // The generic labelled form, for every issuer not enumerated above. The assignment operator
         // is mandatory: "api_key" in prose is documentation, "api_key = <32 chars>" is a credential.
         new(PiiKind.ApiKeySecret,
-            Rx(@"\b(?:api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?token)\s*[:=]\s*[""']?[A-Za-z0-9/+_\-\.]{16,255}", ignoreCase: true)),
+            Rx(@"\b(?:api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?token)\s*[:=]\s*[""']?[A-Za-z0-9/+_\-\.]{16,255}", ignoreCase: true), MinLength: 23, RequiresAny: ":="),
 
         // A connection string with an inline password — user:pass@host over a database scheme.
         new(PiiKind.DatabaseCredential,
@@ -356,16 +388,16 @@ internal static class PiiPatterns
             Prefilter: "eyJ"),
 
         // US SSN, with the invalid area/group/serial blocks the SSA never issues excluded.
-        new(PiiKind.UsSsn, Rx(@"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)"), HumanTextOnly: true),
+        new(PiiKind.UsSsn, Rx(@"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)"), HumanTextOnly: true, MinLength: 11, MinDigits: 9, RequiresAny: "-"),
 
         // UK National Insurance number.
-        new(PiiKind.UkNino, Rx(@"\b[A-CEGHJ-PR-TW-Z]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[A-D]\b"), HumanTextOnly: true),
+        new(PiiKind.UkNino, Rx(@"\b[A-CEGHJ-PR-TW-Z]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[A-D]\b"), HumanTextOnly: true, MinLength: 9, MinDigits: 6),
 
         // ===== Communication networks ===========================================================
 
         new(PiiKind.IpAddress,
             Rx(@"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])"),
-            HumanTextOnly: true, AcceptInContext: (v, c, _) => IsCredibleIpv4(v, c)),
+            HumanTextOnly: true, AcceptInContext: (v, c, _) => IsCredibleIpv4(v, c), MinLength: 7, MinDigits: 4, RequiresAny: "."),
 
         // IPv6 in full form, and the '::'-compressed forms. Restricted to human-text fields for the
         // same reason as IPv4 — a network collector's own address fields are the machine's data,
@@ -379,14 +411,14 @@ internal static class PiiPatterns
 
         new(PiiKind.MacAddress, Rx(@"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b"),
             Accept: IsRealMac, HumanTextOnly: true,
-            AcceptInContext: (v, c, _) => !IsOwnInterfaceEnumeration(v, c)),
+            AcceptInContext: (v, c, _) => !IsOwnInterfaceEnumeration(v, c), MinLength: 17, RequiresAny: ":-"),
 
         // ===== Digital identity & mobile ecosystem ==============================================
 
         // Social handles are only reported in their platform-URL form. A bare "@name" is
         // indistinguishable from an email fragment, a mention in prose, or a shell variable.
         new(PiiKind.SocialHandle,
-            Rx(@"\b(?:https?://)?(?:www\.)?(?:instagram\.com|facebook\.com|fb\.com|twitter\.com|x\.com|linkedin\.com/in|tiktok\.com/@|snapchat\.com/add|reddit\.com/u(?:ser)?|youtube\.com/@|discord\.gg|threads\.net/@)/[A-Za-z0-9._\-]{2,64}\b", ignoreCase: true)),
+            Rx(@"\b(?:https?://)?(?:www\.)?(?:instagram\.com|facebook\.com|fb\.com|twitter\.com|x\.com|linkedin\.com/in|tiktok\.com/@|snapchat\.com/add|reddit\.com/u(?:ser)?|youtube\.com/@|discord\.gg|threads\.net/@)/[A-Za-z0-9._\-]{2,64}\b", ignoreCase: true), RequiresAny: "/"),
 
         // IMEI: 15 digits, Luhn-checked. The bare form is admitted (that is how it appears in a
         // device dump) but gated to human-text fields, since 15 digits is also the shape of a
@@ -415,13 +447,13 @@ internal static class PiiPatterns
         // exactly the ones with "IMEI" written beside them. "IMEI: 355123456789012",
         // "imei 355123456789012." and "device 355123456789012 seized" all still match.
         new(PiiKind.Imei, Rx(@"(?<!\d\.)(?<![0-9A-Fa-f])\d{15}(?![0-9A-Fa-f])(?!\.\d)"),
-            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true),
+            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true, MinLength: 15, MinDigits: 15),
         new(PiiKind.Imei, Rx(@"\bimei\s*(?:no\.?|number)?\s*[:=]?\s*\d{15}\b", ignoreCase: true),
             Prefilter: "imei", Checksum: Checksums.Luhn),
 
         // SIM ICCID: ITU-T E.118 assigns '89' to telecoms, then 17-18 more digits, Luhn-checked.
         new(PiiKind.SimIccid, Rx(@"(?<!\d)89\d{17,18}(?!\d)"),
-            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true),
+            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true, MinLength: 19, MinDigits: 19),
 
         // Telegram: invite links, channel links and the deep-link form.
         new(PiiKind.TelegramHandle,
@@ -438,13 +470,13 @@ internal static class PiiPatterns
         // comma-separated number list or a spreadsheet cell pair.
         new(PiiKind.GpsCoordinates,
             Rx(@"(?<![\d.\-])[-+]?(?:[0-8]?\d|90)\.\d{4,10}\s*[,;]\s*[-+]?(?:1[0-7]\d|[0-9]?\d)\.\d{4,10}(?![\d.])"),
-            HumanTextOnly: true),
+            HumanTextOnly: true, MinLength: 11, MinDigits: 10, RequiresAny: ",;"),
 
         // ===== Government documents, KYC & tax ==================================================
 
         // GSTIN: 2-digit state code, the holder's PAN, entity number, a literal 'Z', check char.
         new(PiiKind.Gstin, Rx(@"\b[0-3][0-9][A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b"),
-            Checksum: Checksums.Gstin, HumanTextOnly: true),
+            Checksum: Checksums.Gstin, HumanTextOnly: true, MinLength: 15, MinDigits: 6),
 
         // "NN-NNNNNNN" is also a phone fragment, a part number and a date range, so the EIN label is
         // required — the IRS format carries no checksum to lean on instead.
@@ -505,15 +537,23 @@ internal static class PiiPatterns
     private static readonly Regex UrlContext =
         Rx(@"https?://|%2[46F]|%3[ADF]|[?&][A-Za-z_][A-Za-z0-9_]{0,11}=");
 
-    public static void Append(string fieldName, string text, bool humanTextField, List<PiiHit> hits)
+    public static void Append(string fieldName, string text, bool humanTextField, List<PiiHit> hits, int digitCount = -1)
     {
         var claimed = new Dictionary<PiiKind, List<(int Start, int End)>>();
+        var digits = digitCount; // -1 = not supplied, counted on first need
 
         foreach (var pattern in All)
         {
             if (pattern.HumanTextOnly && !humanTextField)
                 continue;
             if (pattern.Prefilter is not null && text.IndexOf(pattern.Prefilter, StringComparison.OrdinalIgnoreCase) < 0)
+                continue;
+            // Necessary conditions read off each regex (never heuristics): too short, too few digits, or a mandatory char absent.
+            if (text.Length < pattern.MinLength)
+                continue;
+            if (pattern.MinDigits > 0 && (digits >= 0 ? digits : digits = PiiEngine.CountDigits(text)) < pattern.MinDigits)
+                continue;
+            if (pattern.RequiresAny is not null && text.AsSpan().IndexOfAny(pattern.RequiresAny) < 0)
                 continue;
 
             foreach (var m in PiiEngine.SafeMatches(pattern.Rx, text))

@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <IsAotCompatible>true</IsAotCompatible>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Server GC: the post-collection snapshot of ~830k facts ran 6x faster (77 s -> 12 s, same committed memory) because workstation GC did 73 gen2 / 404 gen1 collections against 12 / 30 -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
     <AssemblyName>forensight</AssemblyName>
     <!-- Same Win32 icon resource as the GUI. A console exe on the tool media still shows up in
          Explorer, and an unbranded generic icon on seized-scene kit is the kind of detail that

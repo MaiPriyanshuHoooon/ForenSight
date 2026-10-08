@@ -42,9 +42,13 @@ internal sealed class CompiledKeywordList
             Name = name,
             WholeWord = wholeWord,
             Severity = severity,
-            _pattern = new Regex(patternText, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout),
+            _pattern = new Regex(patternText, MatcherOptions(keywords.Count), MatchTimeout),
         };
     }
+
+    // Compiled pays for itself over millions of values; the 2000 cap is UNMEASURED (entry count, not text length) - a huge alternation stays interpreted to bound emit time.
+    private static RegexOptions MatcherOptions(int keywordCount) =>
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | (keywordCount <= 2000 ? RegexOptions.Compiled : RegexOptions.None);
 
     public IReadOnlyList<KeywordHit> FindMatches(string text)
     {
@@ -100,7 +104,7 @@ internal sealed class CompiledRegexList
         {
             try
             {
-                list._patterns.Add(new Regex(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout));
+                list._patterns.Add(new Regex(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | (patterns.Count <= 500 ? RegexOptions.Compiled : RegexOptions.None), MatchTimeout)); // Compiled: millions of values; the 500 cap is UNMEASURED (entry count, not text length), interpreted past it to bound emit time
             }
             catch (ArgumentException)
             {

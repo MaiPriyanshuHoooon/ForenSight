@@ -226,28 +226,34 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var facts = context.Facts;
         var fieldMatches = new FieldMatch[facts.Count][];
         var matchMemo = new System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), FieldMatch>();
+        long exemptPlain = 0; // exempt fields with nothing else to report: counted, not retained
         Parallel.For(0, facts.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
         {
             var fact = facts[i];
-            var row = new List<FieldMatch>(fact.Fields.Count);
+            List<FieldMatch>? row = null;
+            var exemptHere = 0;
             foreach (var (fieldName, value) in fact.Fields)
             {
                 if (string.IsNullOrEmpty(value))
                     continue;
-                row.Add(matchMemo.GetOrAdd((fieldName, fact.SubArtifact, value), key =>
+                // Values over the cap are effectively unique (0 repeats measured on 223k Spotlight blobs): memoising them only costs memory.
+                var match = value.Length <= MaxMemoLength
+                    ? matchMemo.GetOrAdd((fieldName, fact.SubArtifact, value), key => MatchField(key.Item1, key.Item2, key.Item3, keywordLists, regexLists))
+                    : MatchField(fieldName, fact.SubArtifact, value, keywordLists, regexLists);
+                if (match.IsEmpty)
+                    continue;
+                if (match.IsExemptOnly)
                 {
-                    var (name, sub, text) = key;
-                    var keywordHits = keywordLists.Select(list => list.FindMatches(text)).ToArray();
-                    var regexHits = regexLists.Select(list => list.FindMatches(text)).ToArray();
-                    IReadOnlyList<PiiHit>? piiHits = null;
-                    int skipped = 0, vendorSkipped = 0;
-                    if (!PiiExemptFields.Contains(name))
-                        piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped);
-                    return new FieldMatch(name, text, keywordHits, regexHits, piiHits, skipped, vendorSkipped);
-                }));
+                    exemptHere++;
+                    continue;
+                }
+                (row ??= new List<FieldMatch>(4)).Add(match);
             }
-            fieldMatches[i] = row.ToArray();
+            if (exemptHere > 0)
+                Interlocked.Add(ref exemptPlain, exemptHere);
+            fieldMatches[i] = row is null ? Array.Empty<FieldMatch>() : row.ToArray();
         });
+        piiExemptFieldsSkipped += (int)exemptPlain;
 
         for (var factIndex = 0; factIndex < facts.Count; factIndex++)
         {
@@ -256,8 +262,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var findingsBefore = findings.Count;
 
             // ---- keyword/regex/PII text matching over every string field this fact carries ----
-            foreach (var (fieldName, value, keywordHits, regexHits, piiMatches, skippedHere, vendorSkippedHere) in fieldMatches[factIndex])
+            foreach (var fm in fieldMatches[factIndex])
             {
+                var (fieldName, value, keywordHits, regexHits, piiMatches, skippedHere, vendorSkippedHere) = fm;
                 for (var l = 0; l < keywordLists.Count; l++)
                 {
                     var list = keywordLists[l];
@@ -1006,7 +1013,42 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
     private static string Truncate(string value) => value.Length <= MaxExcerptLength ? value : value[..MaxExcerptLength] + "…";
 
-    private readonly record struct FieldMatch(
+    // Above this length a value is matched without memoising (see the memo comment in AnalyzeAsync).
+    private const int MaxMemoLength = 512;
+
+    private static FieldMatch MatchField(string name, string sub, string text,
+        IReadOnlyList<CompiledKeywordList> keywordLists, IReadOnlyList<CompiledRegexList> regexLists)
+    {
+        IReadOnlyList<KeywordHit>[] keywordHits = keywordLists.Count == 0 ? Array.Empty<IReadOnlyList<KeywordHit>>() : new IReadOnlyList<KeywordHit>[keywordLists.Count];
+        IReadOnlyList<KeywordHit>[] regexHits = regexLists.Count == 0 ? Array.Empty<IReadOnlyList<KeywordHit>>() : new IReadOnlyList<KeywordHit>[regexLists.Count];
+        var any = false;
+        for (var l = 0; l < keywordHits.Length; l++)
+            any |= (keywordHits[l] = keywordLists[l].FindMatches(text)).Count > 0;
+        for (var l = 0; l < regexHits.Length; l++)
+            any |= (regexHits[l] = regexLists[l].FindMatches(text)).Count > 0;
+        IReadOnlyList<PiiHit>? piiHits = null;
+        int skipped = 0, vendorSkipped = 0;
+        if (!PiiExemptFields.Contains(name))
+        {
+            piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped);
+            if (piiHits.Count == 0 && skipped == 0 && vendorSkipped == 0 && !any)
+                return FieldMatch.Empty;
+        }
+        else if (!any)
+        {
+            return FieldMatch.ExemptOnly;
+        }
+        return new FieldMatch(name, text, keywordHits, regexHits, piiHits, skipped, vendorSkipped);
+    }
+
+    // A class (not a struct): memo entries share two singletons for the ~99% of values that have nothing to report.
+    private sealed record FieldMatch(
         string FieldName, string Value, IReadOnlyList<KeywordHit>[] KeywordHits, IReadOnlyList<KeywordHit>[] RegexHits,
-        IReadOnlyList<PiiHit>? PiiHits, int GuidFragmentsSkipped, int VendorAddressesSkipped);
+        IReadOnlyList<PiiHit>? PiiHits, int GuidFragmentsSkipped, int VendorAddressesSkipped)
+    {
+        public static readonly FieldMatch Empty = new("", "", Array.Empty<IReadOnlyList<KeywordHit>>(), Array.Empty<IReadOnlyList<KeywordHit>>(), Array.Empty<PiiHit>(), 0, 0);
+        public static readonly FieldMatch ExemptOnly = new("", "", Array.Empty<IReadOnlyList<KeywordHit>>(), Array.Empty<IReadOnlyList<KeywordHit>>(), null, 0, 0);
+        public bool IsEmpty => ReferenceEquals(this, Empty);
+        public bool IsExemptOnly => ReferenceEquals(this, ExemptOnly);
+    }
 }

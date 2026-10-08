@@ -125,7 +125,7 @@ jobs:
         run: |
           # normal verbosity prints every test with its duration, so a slow runner names its slow tests.
           # blame-hang turns a hang into a named test and a dump instead of a silent stall.
-          dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true" \
+          dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true&Category!=Benchmark" \
             --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 10m
           echo "::notice::excluded $(dotnet test tests/ForenSight.Tests -c Release --no-build \
             --list-tests --filter "RequiresBoundMedia=true|RequiresRealHost=true" 2>/dev/null \

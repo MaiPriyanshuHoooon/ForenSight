@@ -412,6 +412,35 @@ internal static class PiiEngine
 
     /// <summary>2-arg convenience overload for every caller that doesn't need the GUID-fragment
     /// suppression count disclosed (tests, and any future caller with nowhere to disclose it).</summary>
+    // Gate floors, edited WITH the regex above each: every one is a necessary condition of its pattern (pinned by PiiGateInvariantTests).
+    private const int InternationalPhoneMinDigits = 5;   // \+\d{1,3} then two groups of 2+
+    private const int PhoneMinDigits = 6;                // \d{3,5} then one group of 3+
+    private const int BareTenDigitMinDigits = 10;        // [6-9]\d{9}
+    private const int CardMinDigits = 13;                // 4+4+4+1
+    private const int AmexMinDigits = 15;                // 4+6+5
+    private const int AadhaarMinDigits = 12;             // 4+4+4
+    private const int BtcLegacyMinLength = 26;           // [13] + 25
+    private const int GuidMinLength = 36;                // 8-4-4-4-12 with four dashes
+    private const string Bech32Prefix = "bc1";           // case-insensitive pattern
+    private const string EthPrefix = "0x";               // case-sensitive pattern
+
+    /// <summary>Every bespoke pattern with its gate, for the invariant test (the code below applies the same constants).</summary>
+    internal static readonly (string Name, Regex Rx, int MinLength, int MinDigits, string? RequiresAny, string? RequiresSubstring, bool SubstringIgnoreCase)[] BespokeGates =
+    {
+        ("Email", EmailPattern, 0, 0, "@", null, false),
+        ("Upi", UpiPattern, 0, 0, "@", null, false),
+        ("InternationalPhone", InternationalPhonePattern, 0, InternationalPhoneMinDigits, "+", null, false),
+        ("Phone", PhonePattern, 0, PhoneMinDigits, null, null, false),
+        ("BareTenDigitPhone", BareTenDigitPhonePattern, 0, BareTenDigitMinDigits, null, null, false),
+        ("Card", CardPattern, 0, CardMinDigits, null, null, false),
+        ("AmexCard", AmexCardPattern, 0, AmexMinDigits, null, null, false),
+        ("Aadhaar", AadhaarPattern, 0, AadhaarMinDigits, null, null, false),
+        ("BtcLegacy", BtcLegacyPattern, BtcLegacyMinLength, 0, null, null, false),
+        ("Guid", GuidPattern, GuidMinLength, 0, "-", null, false),
+        ("BtcBech32", BtcBech32Pattern, 0, 0, null, Bech32Prefix, true),
+        ("Eth", EthPattern, 0, 0, null, EthPrefix, false),
+    };
+
     public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text) =>
         FindMatches(fieldName, text, null, out _, out _);
 
@@ -434,11 +463,16 @@ internal static class PiiEngine
 
         var hits = new List<PiiHit>();
         var phoneCardEligible = IsPhoneCardEligibleField(fieldName);
+        // Necessary conditions only: each digit-shaped regex below needs at least this many digits to match at all.
+        var digits = CountDigits(text);
+        List<Match>? guidCache = null;
+        List<Match> Guids() => guidCache ??= text.Length >= GuidMinLength && text.Contains('-') ? SafeMatches(GuidPattern, text) : new List<Match>();
 
         // Filtered, not raw: a match whose final label is a file extension ("icon@2x.png") is a
         // file name, not an address. Filtered BEFORE the UPI pass below so those same file names
         // cannot fall through and be re-reported as a payment address either.
-        var emailMatches = IsEmailEligibleField(fieldName, subArtifact)
+        var hasAt = text.Contains('@');
+        var emailMatches = hasAt && IsEmailEligibleField(fieldName, subArtifact)
             ? SafeMatches(EmailPattern, text).Where(m => !EndsInFileExtension(m.Value)).ToList()
             : new List<Match>();
         foreach (var m in emailMatches)
@@ -457,7 +491,7 @@ internal static class PiiEngine
         // A UPI-shaped candidate whose start coincides with an already-counted email (the same
         // "handle@domain" prefix, just without consuming the email's ".tld" suffix) is the same
         // real-world string — don't double-report it under both kinds.
-        foreach (var m in SafeMatches(UpiPattern, text))
+        foreach (var m in hasAt ? SafeMatches(UpiPattern, text) : NoMatches) // no '@', no UPI shape
         {
             if (emailMatches.Any(e => m.Index >= e.Index && m.Index < e.Index + e.Length))
                 continue;
@@ -473,7 +507,7 @@ internal static class PiiEngine
             // Computed once, used by both passes below: every GUID-shaped run in this text, so a
             // phone/card candidate that is a fragment of one can be rejected regardless of which
             // pattern found it or whether it happens to also pass length/Luhn/IIN checks.
-            var guids = SafeMatches(GuidPattern, text);
+            var guids = Guids();
 
             // Three patterns over the same text, most-specific first, each match claiming its own
             // span. Without the claim check "+91 98765 43210" would be reported twice — once whole
@@ -481,6 +515,9 @@ internal static class PiiEngine
             var claimed = new List<(int Start, int End)>();
             foreach (var pattern in new[] { InternationalPhonePattern, PhonePattern, BareTenDigitPhonePattern })
             {
+                var minDigits = pattern == InternationalPhonePattern ? InternationalPhoneMinDigits : pattern == PhonePattern ? PhoneMinDigits : BareTenDigitMinDigits;
+                if (digits < minDigits || (pattern == InternationalPhonePattern && !text.Contains('+')))
+                    continue;
                 foreach (var m in SafeMatches(pattern, text))
                 {
                     if (claimed.Any(c => m.Index < c.End && m.Index + m.Length > c.Start))
@@ -498,7 +535,7 @@ internal static class PiiEngine
             }
 
             var cardClaimed = new List<(int Start, int End)>();
-            foreach (var m in SafeMatches(AmexCardPattern, text).Concat(SafeMatches(CardPattern, text)))
+            foreach (var m in (digits >= AmexMinDigits ? SafeMatches(AmexCardPattern, text) : NoMatches).Concat(digits >= CardMinDigits ? SafeMatches(CardPattern, text) : NoMatches))
             {
                 if (cardClaimed.Any(c => m.Index < c.End && m.Index + m.Length > c.Start))
                     continue;
@@ -531,9 +568,9 @@ internal static class PiiEngine
         // Aadhaar. Verhoeff decides credibility, and a failing checksum is still REPORTED (OCR
         // misreads digits often enough that dropping failures would lose real cards) — it just
         // carries ChecksumValid=false, which keeps it Medium instead of promoting it to High.
-        var aadhaarGuids = SafeMatches(GuidPattern, text);
-        foreach (var m in SafeMatches(AadhaarPattern, text))
+        foreach (var m in digits >= AadhaarMinDigits ? SafeMatches(AadhaarPattern, text) : NoMatches)
         {
+            var aadhaarGuids = Guids();
             // The SAME GUID-fragment suppression the card and phone passes already apply. A GUID's
             // inner digit groups ("...54849625-5478...") satisfy any "digit groups with separators"
             // shape, and Aadhaar's pattern is the loosest of the three, so without this every
@@ -554,7 +591,7 @@ internal static class PiiEngine
             hits.Add(new PiiHit(PiiKind.IndianAadhaar, m.Value, m.Index, Checksums.Verhoeff(m.Value)));
         }
 
-        foreach (var m in SafeMatches(BtcLegacyPattern, text))
+        foreach (var m in text.Length >= BtcLegacyMinLength ? SafeMatches(BtcLegacyPattern, text) : NoMatches)
         {
             // An all-hexadecimal base58 run is an MD5/GUID/content hash, not an address. Base58 omits
             // 0/O/I/l, so ANY 32-char lowercase hex id beginning '1' or '3' and containing no '0'
@@ -569,10 +606,10 @@ internal static class PiiEngine
             hits.Add(new PiiHit(PiiKind.BitcoinAddress, m.Value, m.Index, Checksums.Base58CheckBitcoin(m.Value)));
         }
 
-        foreach (var m in SafeMatches(BtcBech32Pattern, text))
+        foreach (var m in text.Contains(Bech32Prefix, StringComparison.OrdinalIgnoreCase) ? SafeMatches(BtcBech32Pattern, text) : NoMatches)
             hits.Add(new PiiHit(PiiKind.BitcoinAddress, m.Value, m.Index, Checksums.Bech32Checksum(m.Value)));
 
-        foreach (var m in SafeMatches(EthPattern, text))
+        foreach (var m in text.Contains(EthPrefix, StringComparison.Ordinal) ? SafeMatches(EthPattern, text) : NoMatches)
             hits.Add(new PiiHit(PiiKind.EthereumAddress, m.Value, m.Index, Checksums.Eip55(m.Value)));
 
         // Everything whose detection is one regex plus (optionally) one deterministic validator —
@@ -588,7 +625,7 @@ internal static class PiiEngine
         // claimed — and replaces it. Nothing is lost from view either way: the surviving hit's
         // matchedValue carries the narrower one verbatim.
         var tableHits = new List<PiiHit>();
-        PiiPatterns.Append(fieldName, text, phoneCardEligible, tableHits);
+        PiiPatterns.Append(fieldName, text, phoneCardEligible, tableHits, digits);
         foreach (var hit in tableHits)
         {
             var hitEnd = hit.Offset + hit.MatchedValue.Length;
@@ -1046,6 +1083,20 @@ internal static class PiiEngine
     // Not an iterator (C# disallows `yield return` inside a try/catch) — a plain bounded list
     // build so a RegexMatchTimeoutException on hostile target-derived text degrades to "no
     // matches from this pattern" rather than propagating out of the engine.
+    /// <summary>Unicode decimal digits in the text — exactly the characters the regex class \d accepts.</summary>
+    private static readonly IEnumerable<Match> NoMatches = Array.Empty<Match>();
+
+    internal static int CountDigits(string text)
+    {
+        var n = 0;
+        foreach (var c in text)
+        {
+            if (char.IsDigit(c))
+                n++;
+        }
+        return n;
+    }
+
     internal static List<Match> SafeMatches(Regex pattern, string text)
     {
         var result = new List<Match>();
