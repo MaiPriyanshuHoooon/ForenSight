@@ -1341,9 +1341,9 @@
   "Unified Logs (Lab)": {
     "summary": "Additional user-activity events from the Mac's main system log, gathered in Lab mode.",
     "shows": [
-      "AirDrop transfers and Bluetooth devices connected",
-      "Sleep, wake, screen lock and logout times",
-      "App crashes, system extensions, USB storage devices, network share connections, keychain prompts and firewall blocks"
+      "AirDrop transfers and one row per Bluetooth device with how often it connected and disconnected",
+      "Away sessions: when the Mac went to sleep (usually lid closed), whether the screen was locked first, when and why it woke, and logouts",
+      "App crashes (repeated crashes of one app grouped), system extensions, USB storage devices, network share connections, keychain prompts and firewall blocks"
     ],
     "matters": "Fills in when the Mac was in use and what was connected to it, which helps build the user's timeline."
   },
