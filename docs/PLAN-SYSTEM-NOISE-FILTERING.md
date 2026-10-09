@@ -3541,11 +3541,18 @@ back as named fields. Per-host-constancy keys that carry evidence in their non-d
 - **D-D, D-C, D-A, D-B built and verified without root**, on a purpose-built APFS image (12,081 entries, depth 12) and on the two per-user CoreSpotlight stores. Image: 55 of 9,679 records became facts before, 9,678 after; `path_complete` 55 of 55 before (on the 55), 9,678 of 9,678 after, every path existing with a matching inode; Kind, content type, content-type tree and size agree with `mdls` on 264 of 264 sampled items. Per-user stores: records dropped as undecodable 9,321 of 10,810 (86%) and 1,082 of 3,301 (33%) before, 1 each after (the store's own plist record); last-opened / use-count / used-dates 0 before, 2,667 after.
 - **The root cause was larger than the plan's table.** Beyond `0x0A`, `0x08`/`0x09` widths and multi-value framing, a `0x0E` blob with attribute flags `0x80` declares a length one byte longer than the bytes that follow (Khatri: "len is one byte less"). Per-user `_kMDItemPrimaryTextEmbedding` is one, and that single rule moved the per-user truncation from 86% to 0.01%. Not yet confirmed to be the dominant cause on the Data-volume store: probe P3 still decides that.
 - **Kind on the volume store is a `0x0B` localized list (flags `0x83`), not only a `0x0F` through dbStr-5.** Both exist side by side in one attribute table. The list is translations of one value; the English element is chosen (language `en`, else `en_*`), which matches `mdls`. First-element would be wrong: it can be an internal pasteboard type name.
-- **Rules S1-S8 are in `noise-rules.json` as 68 `mac-sp-*` entries and were NOT replayed on real `reconstructed_path` values.** S3 covers browser-extension code only; browser-shipped components (the plan's 9,982-row wallet case) have no path convention that can be written without real-path measurement, so they are left for the replay. S4 is path-only (`Library/Logs/**`); the `content_type == com.apple.log` clause is a content-type-alone rule, which section 12.6 itself declines.
+- **Rules S1-S8 are in `noise-rules.json` as 69 `mac-sp-*` entries and were NOT replayed on real `reconstructed_path` values.** S3 covers browser-extension code only; browser-shipped components (the plan's 9,982-row wallet case) have no path convention that can be written without real-path measurement, so they are left for the replay. S4 is path-only (`Library/Logs/**`); the `content_type == com.apple.log` clause is a content-type-alone rule, which section 12.6 itself declines.
 - **Decision (coordinator, 2026-10-09): unscoped rules do NOT match `reconstructed_path`.** Adding the field would have exposed Spotlight rows to all 27 unscoped rules (`dev-vendor`, `dev-git-internals`, `dev-build-obj` and others), and `dev-vendor` already classified a synthetic `Documents/Extensions/vendor/...` file. `NoiseClassifier.MatchPathRule` now skips a rule with no `sub` on that field; `mac-sp-s8-caches` is the Spotlight-scoped twin of `mac-caches`. The 27 can be widened to Spotlight only after the elevated real-path replay counts their hits under user folders.
 - Parser retention cap stays 400,000 but now counts only non-system-owned records, which are set aside as they are decoded; every record is still walked for the ancestor map. Both counts are in the footprint line.
 - Disclosed ceilings found on the image: `store.db` at an instant need not hold every indexed item (2,406 of 12,081 seeded entries were absent although `mdfind` found them), and Spotlight does not index bundle interiors or user `Library/Caches`. Paths in the index are Unicode-NFD.
 - **Not verified:** `kMDItemLastUsedDate` / `kMDItemUsedDates` on a volume store (an image file cannot be "opened" without driving a user application; the per-user stores do carry them), and everything that needs the Data-volume store: P1 to P5.
+
+### 12.8a Decided (moved out of 12.9)
+
+- **S1 under user-content roots (user, 2026-10-09): CLASSIFY.** Package and dependency trees (`site-packages`, `node_modules`, venvs and the rest of S1) are classified inside Desktop, Documents, Downloads and cloud folders exactly as anywhere else (3,970 rows at planning time). The user's own files around them survive, and a row an analyzer scored Medium or above inside one survives too. No exemption for user-content roots.
+- **S4 carve-out (coordinator, 2026-10-09):** `Library/Logs/DiagnosticReports/` is exempt from `mac-sp-s4-library-logs` through the rule's `except` glob, because a crash report can be the only trace that a non-Apple binary ran.
+
+- **Known divergence (follow-up, not changed in this pass):** Spotlight now exempts `Library/Logs/DiagnosticReports/` from S4, while the FSEvents `crash-diagnostic-report` rule still removes the same crash reports. Align FSEvents in a later pass.
 
 ### 12.9 Decisions that need the user
 
@@ -3556,16 +3563,11 @@ back as named fields. Per-host-constancy keys that carry evidence in their non-d
    - It reports a *current* location, so its rows get a distinct fidelity string.
    - Recommendation: **decide after P4.** If D-A/D-B leave fewer than 1% of rows unresolved, it is
      not worth a new mechanism.
-2. **Dependency trees inside user-content roots** (S1 under Desktop, Downloads or a cloud folder:
-   3,970 rows today).
-   - **Recommended:** classify them like any other package tree. The user's own files around them
-     survive, and a scored hit inside them survives too.
-   - Alternative: exempt user-content roots from S1.
-3. **Parse budget.** Lifting the 400,000 cap means walking at least 462,122 records per generation
+2. **Parse budget.** Lifting the 400,000 cap means walking at least 462,122 records per generation
    (P4 gives the real number). Keeping full property dictionaries only for emitted records keeps
    memory flat. The cost is wall time on a Lab-tier module. Accept it, or set a new disclosed time
    budget.
-4. **`mdls` as a verification oracle** in the main session's harness: read-only, never shipped,
+3. **`mdls` as a verification oracle** in the main session's harness: read-only, never shipped,
    never in the scan path. Needs a yes because it queries the live `mds` daemon on the operator's
    machine.
 

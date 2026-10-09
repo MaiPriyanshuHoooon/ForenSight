@@ -51,7 +51,7 @@ public sealed class SpotlightRoundFourTests
     private static IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Parse(
         byte[] attrOffsets, byte[] attrData, byte[] record, out SpotlightStoreParser.ParseStats stats,
         SpotlightStoreParser.IndexTables? ix = null, (byte[] Offsets, byte[] Data)? cats = null, int max = 100,
-        List<SpotlightStoreParser.AncestorEntry>? anc = null, Func<IReadOnlyDictionary<string, string>, bool>? discard = null)
+        Dictionary<long, (long ParentId, string Name)>? anc = null, Func<IReadOnlyDictionary<string, string>, bool>? discard = null)
     {
         var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
         var catTable = cats is { } c
@@ -195,14 +195,14 @@ public sealed class SpotlightRoundFourTests
     {
         var (ao, ad) = B.BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C), (2, "weird", 0x0D, 0x00));
         var rec = B.BuildRecord(42, 0, 7, 0, (1, B.EncodeStringValue("folder\0")), (2, new byte[] { 0x01 }));
-        var anc = new List<SpotlightStoreParser.AncestorEntry>();
+        var anc = new Dictionary<long, (long ParentId, string Name)>();
         var records = Parse(ao, ad, rec, out var stats, anc: anc);
         Assert.Empty(records);
         Assert.Equal(1, stats.RecordsPropertyLoopTruncated);
         Assert.Equal(1, stats.RecordsWalked);
         Assert.Equal(1, stats.TruncationCauses!.Single(k => k.Key.StartsWith("weird")).Value);
         var a = Assert.Single(anc);
-        Assert.Equal((42L, 7L, "folder"), (a.ItemId, a.ParentId, a.Name));
+        Assert.Equal((42L, 7L, "folder"), (a.Key, a.Value.ParentId, a.Value.Name));
     }
 
     // ---- D-B: the ancestor map is independent of the retention cap --------------------------------
@@ -213,14 +213,14 @@ public sealed class SpotlightRoundFourTests
         var (ao, ad) = B.BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C), (2, "_kMDItemOwnerUserID", 0x07, 0x4C));
         byte[] R(ulong id, ulong parent, string n) => B.BuildRecord(id, 0, 0, parent, 0, (1, B.EncodeStringValue(n + "\0")), (2, Varint(501)));
         var payload = Cat(R(20, 2, "Users"), R(21, 20, "gt"), R(22, 21, "file.txt"));
-        var anc = new List<SpotlightStoreParser.AncestorEntry>();
+        var anc = new Dictionary<long, (long ParentId, string Name)>();
         var store = B.BuildStore(0x30, B.BuildDataBlock(payload));
         var records = SpotlightStoreParser.ParseStore(store, SpotlightStoreParser.ParseAttributeTable(ao, ad),
             SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>()), out var stats, 1, null, null, anc);
         Assert.Single(records);
         Assert.True(stats.RecordCapHit);
         Assert.Equal(3, stats.RecordsWalked);
-        Assert.Equal(new[] { "Users", "gt", "file.txt" }, anc.Select(a => a.Name));
+        Assert.Equal(new[] { "Users", "gt", "file.txt" }, anc.Values.Select(a => a.Name));
     }
 
     [Fact]
@@ -229,11 +229,7 @@ public sealed class SpotlightRoundFourTests
         // The directory record (item 21) is in the ancestor list only: it was never retained as a fact.
         var file = new SpotlightStoreParser.SpotlightRecord(22, 0, 21, null,
             new Dictionary<string, string> { ["_kMDItemFileName"] = "plan.docx", ["_kMDItemOwnerUserID"] = "501" });
-        var ancestors = new[]
-        {
-            new SpotlightStoreParser.AncestorEntry(20, 2, "Users"), new SpotlightStoreParser.AncestorEntry(21, 20, "gt"),
-            new SpotlightStoreParser.AncestorEntry(22, 21, "plan.docx"),
-        };
+        var ancestors = new Dictionary<long, (long ParentId, string Name)> { [20] = (2, "Users"), [21] = (20, "gt"), [22] = (21, "plan.docx") };
         var f = Assert.Single(MacSpotlightCollector.MergeGenerationsIntoFacts("t", "/", "/s",
             new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)> { ("store.db", new[] { file }) }, ancestors));
         Assert.Equal("True", f.Fields["path_complete"]);
@@ -245,11 +241,11 @@ public sealed class SpotlightRoundFourTests
     {
         var (ao, ad) = B.BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C), (2, "_kMDItemOwnerUserID", 0x07, 0x4C));
         var rec = B.BuildRecord(30, 0, 0, 2, 0, (1, B.EncodeStringValue("Users\0")), (2, Varint(0)));
-        var anc = new List<SpotlightStoreParser.AncestorEntry>();
+        var anc = new Dictionary<long, (long ParentId, string Name)>();
         var records = Parse(ao, ad, rec, out var stats, anc: anc, discard: MacSpotlightCollector.IsSystemOwned);
         Assert.Empty(records);
         Assert.Equal(1, stats.RecordsDiscarded);
-        Assert.Equal("Users", Assert.Single(anc).Name);
+        Assert.Equal("Users", Assert.Single(anc).Value.Name);
     }
 
     // ---- §12.7 columns ----------------------------------------------------------------------------
@@ -335,7 +331,7 @@ public sealed class SpotlightRoundFourTests
     [InlineData("/Users/u/Library/Application Support/App/Cache/Cache_Data/f_000001")]      // S2
     [InlineData("/Users/u/Library/Application Support/App/Partitions/p1/Cache/x")]          // S2 partitions
     [InlineData("/Users/u/Library/Application Support/Google/Chrome/Default/Extensions/abcd/1.0/bg.js")] // S3
-    [InlineData("/Users/u/Library/Logs/DiagnosticReports/app.crash")]                       // S4
+    [InlineData("/Users/u/Library/Logs/app/app.log")]                                       // S4
     [InlineData("/Users/u/Library/Application Support/GForce/presets/a.fxp")]               // S5
     [InlineData("/Users/u/.rustup/toolchains/x.rs")]                                       // S6
     [InlineData("/Users/u/Library/Developer/Xcode/DerivedData/a.o")]                        // S6

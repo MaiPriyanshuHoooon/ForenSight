@@ -544,7 +544,7 @@ The real remaining limits:
   reported: a garbled filename is a false statement about a suspect. Since the 2026-10-09 value-decoder
   fix that is the store's own plist record only on the stores measured; a dropped record still
   contributes its header and file name to the path map.
-- **Every record header is walked** to build the path map, whatever the fact cap; only the facts are capped.
+- **Record headers are walked past the fact cap** to build the path map, so only the facts are capped, unless the parse time budget, the path-map size cap or an impossible record length stops the walk, in which case the footprint says so and omits "every record was still walked". Past the cap a record is read for its name only, is not evaluated for ownership, and its name is trusted for path building only when it is the record's first property.
 - **Kind** is the English translation of the localized list (or the dbStr-5 string); **usage history**
   (`last_opened_utc`, `open_count`, `opened_dates`) is the one field here that exists nowhere else on the file system.
 - **Binary property values are reported as extracted printable text, not as hex.** The underlying

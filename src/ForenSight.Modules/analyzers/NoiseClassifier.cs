@@ -19,7 +19,9 @@ public sealed record NoiseRule(
     /// PSReadLine's console history and the Recent/LNK store live — so an unscoped path rule over it
     /// would hide the browser and shell-history modules' own findings. Null keeps the original
     /// every-artifact behaviour every shipped rule before it had.</summary>
-    [property: JsonPropertyName("sub")] string? Sub = null);
+    [property: JsonPropertyName("sub")] string? Sub = null,
+    /// <summary>A glob that VETOES the rule: a path matching it is never classified by this rule even when <see cref="Glob"/> matches (a carve-out, for example crash reports inside a logs tree).</summary>
+    [property: JsonPropertyName("except")] string? Except = null);
 
 /// <summary>The rule file's root object.</summary>
 public sealed record NoiseRuleSet(
@@ -651,6 +653,8 @@ public static class NoiseClassifier
 
     private static CompiledRule? MatchPathRule(Fact fact, IReadOnlyList<CompiledRule> rules)
     {
+        // Unscoped rules stay off Spotlight rows until a real-path replay counts their hits under user folders (plan section 12 build status).
+        var spotlight = string.Equals(fact.SubArtifact, "Spotlight Store", StringComparison.OrdinalIgnoreCase);
         foreach (var field in PathFields)
         {
             if (!fact.Fields.TryGetValue(field, out var value) || string.IsNullOrWhiteSpace(value))
@@ -661,9 +665,9 @@ public static class NoiseClassifier
                 if (rule.Rule.Sub is { Length: > 0 } sub
                     && !string.Equals(sub, fact.SubArtifact, StringComparison.OrdinalIgnoreCase))
                     continue;
-                if (field == "reconstructed_path" && string.IsNullOrEmpty(rule.Rule.Sub))
-                    continue; // unscoped rules stay off Spotlight paths until a real-path replay counts their hits under user folders (plan section 12 build status)
-                if (rule.Matches(normalized))
+                if (spotlight && string.IsNullOrEmpty(rule.Rule.Sub))
+                    continue;
+                if (rule.Matches(normalized) && !(rule.Rule.Except is { Length: > 0 } ex && GlobMatches(ex, normalized)))
                     return rule;
             }
         }
