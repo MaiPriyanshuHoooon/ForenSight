@@ -541,7 +541,12 @@ The real remaining limits:
   anything excluded from indexing (`.noindex`, Spotlight Privacy) never had a record at all — so
   **absence proves nothing**.
 - **Records that do not decode to exactly their declared length are dropped and counted**, not
-  reported: a garbled filename is a false statement about a suspect.
+  reported: a garbled filename is a false statement about a suspect. Since the 2026-10-09 value-decoder
+  fix that is the store's own plist record only on the stores measured; a dropped record still
+  contributes its header and file name to the path map.
+- **Record headers are walked past the fact cap** to build the path map, so only the facts are capped, unless the parse time budget, the path-map size cap or an impossible record length stops the walk, in which case the footprint says so and omits "every record was still walked". Past the cap a record is read for its name only, is not evaluated for ownership, and its name is trusted for path building only when it is the record's first property.
+- **Kind** is the English translation of the localized list (or the dbStr-5 string); **usage history**
+  (`last_opened_utc`, `open_count`, `opened_dates`) is the one field here that exists nowhere else on the file system.
 - **Binary property values are reported as extracted printable text, not as hex.** The underlying
   preview is capped at 128 bytes upstream, so a longer value says so; a value with no readable text is
   labelled as undecoded with its true length rather than silently emptied.

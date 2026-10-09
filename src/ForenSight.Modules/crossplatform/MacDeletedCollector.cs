@@ -969,19 +969,95 @@ internal static class MacDeletedCollector
     /// them apart; anything indeterminate returns Undeterminable and the caller must NOT emit a fact.</summary>
     internal static Liveness CheckLiveness(string livePath)
     {
-        // File.GetAttributes, unlike File.Exists, reports WHY it failed. Verified on macOS/.NET 8:
-        // absent => FileNotFoundException; exists-but-parent-unreadable => UnauthorizedAccessException
-        // (File.Exists returns false for BOTH — that is the fabrication bug). Also matches names
-        // containing '*'/'?' literally, unlike a search-pattern probe.
+        // File.GetAttributes, unlike File.Exists, reports WHY it failed (absent => FileNotFound/DirectoryNotFound; unreadable parent => UnauthorizedAccess).
+        // On Unix it stat()s THROUGH a symlink, so a link is detected first with FileInfo.LinkTarget (a pure readlink) and GetAttributes only ever sees non-link components.
+        // ponytail: a live process can still swap a directory for a link between two components (TOCTOU); upgrade path is openat with O_NOFOLLOW per component.
         try
         {
-            _ = File.GetAttributes(livePath);
+            if (OperatingSystem.IsWindows()) { _ = File.GetAttributes(livePath); return Liveness.Present; }
+            var full = Path.GetFullPath(livePath);
+            if (IsUnderNetworkMount(full)) return Liveness.Undeterminable; // stat'ing under an autofs/NFS/SMB mount can trigger a network mount
+            var rest = full.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var cur = "";
+            for (int i = 0; i < rest.Length; i++)
+            {
+                cur += "/" + rest[i];
+                var link = new FileInfo(cur).LinkTarget;
+                if (link is not null)
+                {
+                    if (i == rest.Length - 1) return Liveness.Present; // a symlink leaf exists; its target is never examined
+                    if (IsOsRootLink(cur, link)) continue; // the OS's own /var, /tmp, /etc
+                    return Liveness.Undeterminable; // a symlink parent is never followed
+                }
+                _ = File.GetAttributes(cur); // absent => FileNotFound/DirectoryNotFound below
+            }
             return Liveness.Present;
         }
         catch (FileNotFoundException) { return Liveness.ProvablyAbsent; }
         catch (DirectoryNotFoundException) { return Liveness.ProvablyAbsent; }
         catch (Exception) { return Liveness.Undeterminable; }
     }
+
+    private static readonly string[] NetworkFsTypes = { "autofs", "nfs", "smbfs", "afpfs", "webdav", "cifs", "ftp" };
+
+    // Used when the mount table cannot be read, and always unioned with it.
+    private static readonly string[] FallbackNetworkRoots =
+    {
+        "/net", "/home", "/Network", "/automount",
+        "/System/Volumes/Data/net", "/System/Volumes/Data/home", "/System/Volumes/Data/Network", "/System/Volumes/Data/automount",
+    };
+
+    private static readonly Lazy<string[]> NetworkRoots = new(LoadNetworkRoots);
+
+    private static bool IsUnderNetworkMount(string full)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        foreach (var r in NetworkRoots.Value)
+            if (full.Equals(r, StringComparison.OrdinalIgnoreCase) || full.StartsWith(r.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getmntinfo")]
+    private static extern int GetMntInfoPlain(out IntPtr buf, int flags);
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getmntinfo$INODE64")]
+    private static extern int GetMntInfo64(out IntPtr buf, int flags);
+
+    // osx-x64's plain getmntinfo returns the legacy 32-bit-inode struct; $INODE64 gives the layout below (arm64's plain symbol already does).
+    private static int GetMntInfo(out IntPtr buf, int flags) =>
+        System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64
+            ? GetMntInfo64(out buf, flags) : GetMntInfoPlain(out buf, flags);
+
+    /// <summary>The kernel mount table as (filesystem type, mount point); empty when unreadable. macOS struct statfs: f_fstypename at 72 (16 bytes), f_mntonname at 88 (1024 bytes), 2168 bytes in all.</summary>
+    internal static List<(string Type, string MountPoint)> ReadMountTable()
+    {
+        var list = new List<(string, string)>();
+        if (!OperatingSystem.IsMacOS()) return list;
+        try
+        {
+            int n = GetMntInfo(out var buf, 2 /* MNT_NOWAIT: reads the kernel table, touches no mount */);
+            for (int i = 0; i < n; i++)
+            {
+                var entry = buf + i * 2168;
+                var type = System.Runtime.InteropServices.Marshal.PtrToStringUTF8(entry + 72);
+                var on = System.Runtime.InteropServices.Marshal.PtrToStringUTF8(entry + 88);
+                if (type is not null && on is not null) list.Add((type, on));
+            }
+        }
+        catch (Exception) { /* P/Invoke unavailable: the fallback list stands */ }
+        return list;
+    }
+
+    private static string[] LoadNetworkRoots()
+    {
+        var roots = new List<string>(FallbackNetworkRoots);
+        foreach (var (type, on) in ReadMountTable())
+            if (on.Length > 0 && NetworkFsTypes.Contains(type, StringComparer.OrdinalIgnoreCase)) roots.Add(on);
+        return roots.ToArray();
+    }
+
+    private static bool IsOsRootLink(string path, string target) =>
+        OperatingSystem.IsMacOS() && path is "/var" or "/tmp" or "/etc" && target == "private" + path;
 
     /// <summary>Kept for callers that only need presence; never use it to conclude a deletion.</summary>
     internal static bool StillLive(string livePath) => CheckLiveness(livePath) != Liveness.ProvablyAbsent;

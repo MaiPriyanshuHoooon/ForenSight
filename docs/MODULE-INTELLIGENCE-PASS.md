@@ -515,6 +515,53 @@ declined it. Fixed and re-verified on the host at 0 of 10,526 pairs.
 - **Spotlight `kMDItemAccountHandles`** mixes real phone numbers with localized UI strings, so it has
   no single meaning to name a column after. Left visible and unclaimed rather than guessed at.
 
+### Phase 3 round four — Spotlight decoder, paths and S1–S9. 2026-10-09.
+
+**Plan and build status: `docs/PLAN-SYSTEM-NOISE-FILTERING.md` §12.** Elevated real-host sweep
+`reports/spotlight-r4/2026-CF-0910` (`macos.artifacts.lab --lab --target /`), measured against
+`reports/lab-timing-2/2026-CF-0907`. Gated: test-engineer (467 synthetic tests incl. hostile store
+bytes), two rounds of code review and security audit, 1,347/1,347 on the filtered suite.
+
+| measure | before (0907) | after (0910) |
+|---|---|---|
+| Spotlight rows with a complete path | 12 of 221,691 | **78,912 of 93,752 (84.2%)** |
+| `where_froms` (download source) rows | 33 | **303** |
+| Spotlight facts collected / after the noise drop | 223,322 / 223,322 | 383,734 / 105,448 |
+| Total facts before / after the noise drop | 826k / 368k | 989k / **253k** |
+| facts.json | 500 MB | **268 MB** |
+| Wall time | 7m00s | **10m12s** (regression, see open items) |
+
+**Survival gate: PASSED, keyed on `item_id` (the inode), not on paths.** The noise drop removes rows
+before `facts.json` is written, so the "before" set is the 0907 run with its paths re-derived by
+anchoring its parent chains on 0910's reconstructed paths. 156,943 baseline rows are absent:
+106,923 resolve to a path and **every one is explained by a named S rule**. The remaining 50,020 are
+all package trees (tensorflow, PyQt, pandas, `.pyc`) under one unrecoverable ancestor. `lost: []` for
+Documents, Downloads, Music, Movies and Pictures. Desktop lost 1,463, all S1 (dependency trees, user
+decision) or S7 (`.framework` interiors); user scripts lost 508, all S3 extension code or S5 Ableton.
+The single `where_froms` row lost was a pre-fix misdecode (binary, not a URL).
+
+**P5 against `mdls` and `lstat`, 300 + 2,000 sampled user rows:** content type 300/300, last-used
+104/104 (where mdls has one), size 1,993/1,995 against the file on disk (both diffs changed since
+indexing). `mdls -plist` reports `kMDItemFSSize` as 0 for every file, so it is not an oracle for size.
+
+**Unscoped rules on real Spotlight paths:** all hits were Desktop dev projects. Build output
+(`bin/Debug`, `bin/Release`, `obj`) and bundled runtimes (`matplotlib`, docx
+template parts) were widened to Spotlight as S9 (user, 2026-10-09; ~6.5k rows projected, not
+re-swept). **The Android `res/*` rules were deliberately NOT widened**: their hits are user project
+source, including `strings.xml` and `google_maps_api.xml`, which can hold API keys.
+
+#### Open, not closed by this round
+
+- **Kind is wrong on 6,446 Spotlight rows (~6%)**: JSON and plain-text files show
+  `NSStringPboardType` / `NSRTFPboardType` instead of "Plain Text Document". Needs the raw dbStr-5
+  Kind list for one such row (root).
+- **Scan time +3 min.** Spotlight tier 60 → 146 s, fact read-back 87.7 → 121 s, Keyword Hits
+  49.7 → 211 s. Cause: the decoder now keeps every record, and 278k of them are classified noise but
+  only dropped after the analyzers have scanned them.
+- **92 block walks per generation end on a zero or oversized record length** (newly disclosed;
+  previously silent). Unknown whether the remainder is padding or records.
+- Not re-measured: the S1–S9 counts after S9, and the store layout probe (P1).
+
 ## Phase 2 — Windows
 
 Real host: Windows 11 Pro ARM64 10.0.26100, `tools/vm-seed/verify-windows-module.sh`.

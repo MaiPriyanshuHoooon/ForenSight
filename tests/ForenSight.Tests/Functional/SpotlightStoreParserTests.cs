@@ -31,7 +31,7 @@ public sealed class SpotlightStoreParserTests
     // Synthetic byte builders — mirror the real, hand-verified '8tsd' container format exactly.
     // ================================================================================================
 
-    private static byte[] EncodeVarintSmall(ulong value)
+    internal static byte[] EncodeVarintSmall(ulong value)
     {
         // Covers 0..16383 (extra 0 or 1) — plenty for every synthetic id/length/delta these tests need.
         if (value < 128) return new[] { (byte)value };
@@ -39,7 +39,7 @@ public sealed class SpotlightStoreParserTests
         throw new ArgumentOutOfRangeException(nameof(value), "synthetic test helper only covers 0..16383");
     }
 
-    private static (byte[] Offsets, byte[] Data) BuildAttrTable(params (long Id, string Name, byte Type, byte Flags)[] entries)
+    internal static (byte[] Offsets, byte[] Data) BuildAttrTable(params (long Id, string Name, byte Type, byte Flags)[] entries)
     {
         var offsets = new byte[4096 * 4];
         var data = new List<byte> { 0 }; // offset 0 is reserved (0 means "unused slot")
@@ -57,7 +57,7 @@ public sealed class SpotlightStoreParserTests
         return (offsets, data.ToArray());
     }
 
-    private static (byte[] Offsets, byte[] Data) BuildCatTable(params (long Id, string Name)[] entries)
+    internal static (byte[] Offsets, byte[] Data) BuildCatTable(params (long Id, string Name)[] entries)
     {
         var offsets = new byte[4096 * 4];
         var data = new List<byte> { 0 };
@@ -73,7 +73,7 @@ public sealed class SpotlightStoreParserTests
         return (offsets, data.ToArray());
     }
 
-    private static byte[] EncodeStringValue(string s)
+    internal static byte[] EncodeStringValue(string s)
     {
         var bytes = Encoding.UTF8.GetBytes(s);
         return EncodeVarintSmall((ulong)bytes.Length).Concat(bytes).ToArray();
@@ -86,11 +86,11 @@ public sealed class SpotlightStoreParserTests
     // item inode, flag byte, STORE ORDINAL, PARENT inode, last-updated. The ordinal sits where an
     // earlier reading of the format had the parent, which is the whole reason reconstruction resolved
     // nothing — so the fixture writes both fields distinctly rather than a placeholder for either.
-    private static byte[] BuildRecord(ulong itemId, byte flag, ulong parentId, ulong lastUpdatedUs,
+    internal static byte[] BuildRecord(ulong itemId, byte flag, ulong parentId, ulong lastUpdatedUs,
         params (long PropId, byte[] Value)[] properties) =>
         BuildRecord(itemId, flag, storeOrdinal: 0, parentId, lastUpdatedUs, properties);
 
-    private static byte[] BuildRecord(ulong itemId, byte flag, ulong storeOrdinal, ulong parentId,
+    internal static byte[] BuildRecord(ulong itemId, byte flag, ulong storeOrdinal, ulong parentId,
         ulong lastUpdatedUs, params (long PropId, byte[] Value)[] properties)
     {
         var body = new List<byte>();
@@ -115,7 +115,7 @@ public sealed class SpotlightStoreParserTests
     }
 
     /// <summary>Wraps a decompressed payload (concatenated records) into a real '2pbd' LZ4 block.</summary>
-    private static byte[] BuildDataBlock(byte[] decompressedPayload)
+    internal static byte[] BuildDataBlock(byte[] decompressedPayload)
     {
         var compressed = new byte[LZ4Codec.MaximumOutputSize(decompressedPayload.Length)];
         int compLen = LZ4Codec.Encode(decompressedPayload, compressed, LZ4Level.L00_FAST);
@@ -134,7 +134,7 @@ public sealed class SpotlightStoreParserTests
         return block;
     }
 
-    private static byte[] BuildStore(int headerSize, params byte[][] blocks)
+    internal static byte[] BuildStore(int headerSize, params byte[][] blocks)
     {
         var header = new byte[headerSize];
         Encoding.ASCII.GetBytes("8tsd").CopyTo(header, 0);
@@ -485,10 +485,9 @@ public sealed class SpotlightStoreParserTests
         // this store) is read correctly rather than a hardcoded constant (Gateway #22 correction #1).
         Assert.Equal(507, stats.BlocksTotal);
         Assert.True(stats.BlocksDecoded >= 500, $"expected the near-total majority of 507 blocks to decode, got {stats.BlocksDecoded}");
-        // 4,102 byte-exact of 38,127 on this fixture. The remaining ~89% still hit an undiscovered value-encoding rule and are DROPPED, never emitted: a drifted record yields plausible-looking text that is actually another property's bytes.
-        Assert.True(records.Count > 3_500, $"expected the byte-exact record set, got {records.Count}");
-        Assert.True(stats.RecordsPropertyLoopTruncated > 30_000, "drifted records must be counted, not silently absent");
-        Assert.True(stats.RecordsPropertyLoopTruncated > 0, "drifted records must be counted, not silently absent");
+        // The "89% dropped" figure this fixture once pinned was the value-type defect fixed in docs/PLAN-SYSTEM-NOISE-FILTERING.md §12: with the type table matching the references, only the store's own plist record fails to decode.
+        Assert.True(records.Count > 30_000, $"expected nearly every record to decode, got {records.Count}");
+        Assert.True(stats.RecordsPropertyLoopTruncated * 100 <= stats.RecordsWalked, "dropped records must stay under 1% and be counted, never silently absent");
 
         // Regression guard for the prefix-varint defect: the field before the timestamp reads as a
         // single 0x00 on the per-user store but is multi-byte on a real volume store, so consuming a

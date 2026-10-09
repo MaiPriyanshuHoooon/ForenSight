@@ -1003,6 +1003,532 @@
       "os": "MacOS",
       "glob": "**/Group Containers/UBF8T346G9.Office/SolutionPackages/**",
       "reason": "docs/ANALYSIS-MACOS-NOISE-M2.md M2-2: Microsoft Office's own web-addin payload, downloaded and cached under the user's group container — PackageResources/OfflineFiles/*.js, fluidhost/static/js/*.chunk.js and their LICENSE.txt. CLAUDE.md §1a names the class verbatim (application auto-update writing under a user profile); it is the macOS face of W-VENDORROOT. Measured 4,588 rows on the 2026-09-22 whole-disk sweep, 29.9% of the entire FSEvents artifact, IDENTICAL on the two sweeps 24h apart. SCOPED TO SolutionPackages DELIBERATELY, not to the Office container: Office AutoRecovery under a group container IS a user document. Probed before shipping — AutoRecovery 0, OfficeFileCache 0, Recent/Drafts/User Content 0, and all 91 document-extension rows are vendor LICENSE/robots/build .txt inside PackageResources. The other 10 Office rows (lck* locks, PropertyStore, MicrosoftRegistrationDB) are left visible — too few to earn a rule (§2b)."
+    },
+    {
+        "id": "mac-sp-s1-site-packages",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/site-packages/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`site-packages`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-dist-packages",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/dist-packages/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`dist-packages`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-node-modules",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/node_modules/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`node_modules`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-dot-venv",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.venv/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.venv`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-venv",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/venv/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`venv`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-pycache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/__pycache__/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`__pycache__`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-dot-tox",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.tox/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.tox`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-dot-mypy-cache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.mypy_cache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.mypy_cache`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s1-dot-pytest-cache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.pytest_cache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.pytest_cache`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-cache-data",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Cache_Data/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Cache_Data`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-code-cache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Code Cache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Code Cache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-gpucache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/GPUCache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`GPUCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-grshadercache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/GrShaderCache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`GrShaderCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-shadercache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/ShaderCache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`ShaderCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-dawnxcache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Dawn*Cache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Dawn*Cache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-service-worker",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Service Worker/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Service Worker`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-cachestorage",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/CacheStorage/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`CacheStorage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-scriptcache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/ScriptCache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`ScriptCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-blob-storage",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/blob_storage/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`blob_storage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-indexeddb",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/IndexedDB/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`IndexedDB`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-local-storage",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Local Storage/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Local Storage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-session-storage",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Session Storage/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Session Storage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-webstorage",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/WebStorage/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`WebStorage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-crashpad",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Crashpad/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Crashpad`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-component-crx-cache",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/component_crx_cache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`component_crx_cache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-shared-dictionary",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Shared Dictionary/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Shared Dictionary`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s2-partitions",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/**/Partitions/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: an Electron app's per-session `Partitions` storage tree, scoped under Application Support because a bare `Partitions` folder name is not browser-specific. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s3-extension-code",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/**/Extensions/*/*/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S3: the shipped code inside an installed browser extension (`Extensions/<id>/<version>/...`). The `<id>` and `<version>` directory rows survive, so which extensions were installed is kept; only the vendor JavaScript goes. Browser-shipped components are NOT covered: they have no path convention to match without real-path measurement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s4-library-logs",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Logs/**",
+        "except": "**/Library/Logs/DiagnosticReports/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S4: application and system logs under Library/Logs. Library/Logs/DiagnosticReports/ is EXEMPT (the rule's `except`): a crash report can be the only trace that a non-Apple binary ran (CLAUDE.md section 1a). Classified, not hard-excluded, so a scored row inside the rest of the tree still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-iwallpaper",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-iwallpaper, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-audio-plugins",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Audio/Plug-Ins/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-audio-plugins, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-avid",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/Avid/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-avid, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-meldaproduction",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/MeldaProduction/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-meldaproduction, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-helix-native",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/Line 6/Helix Native/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-helix-native, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-gforce",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/GForce/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-gforce, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-artwork-agent",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Containers/com.apple.AMPArtworkAgent/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-artwork-agent, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-izotope",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/iZotope/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-izotope, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-ngl-logs",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Logs/NGL/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ngl-logs, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-ilifemediabrowser",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/iLifeMediaBrowser/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ilifemediabrowser, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-wallpaper-aerials",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/com.apple.wallpaper/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-wallpaper-aerials, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-touch-icons",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Safari/Touch Icons Cache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-touch-icons, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-spitfireaudio",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Logs/com.spitfireaudio/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-spitfireaudio, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-ableton",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Application Support/Ableton/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ableton, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s5-ableton-prefs",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Preferences/Ableton/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ableton-prefs, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-library-java-javavirtualmachines",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Java/JavaVirtualMachines/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`Library/Java/JavaVirtualMachines`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-library-developer",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Developer/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`Library/Developer`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-dotnet",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.dotnet/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.dotnet`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-nuget",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.nuget/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.nuget`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-cargo",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.cargo/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.cargo`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-rustup",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.rustup/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.rustup`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-gradle",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.gradle/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.gradle`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-m2",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.m2/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.m2`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-npm",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.npm/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.npm`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-pyenv",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.pyenv/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.pyenv`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-dot-conda",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/.conda/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.conda`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-anaconda3",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/anaconda3/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`anaconda3`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s6-miniconda3",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/miniconda3/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`miniconda3`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-app",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.app/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.app` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-framework",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.framework/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.framework` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-bundle",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.bundle/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.bundle` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-plugin",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.plugin/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.plugin` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-vst3",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.vst3/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.vst3` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-vst",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.vst/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.vst` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-component",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.component/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.component` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-aaxplugin",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.aaxplugin/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.aaxplugin` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-kext",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.kext/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.kext` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-xpc",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.xpc/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.xpc` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s7-bundle-appex",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/?*.appex/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.appex` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+    },
+    {
+        "id": "mac-sp-s8-caches",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/Library/Caches/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S8: Spotlight-scoped twin of mac-caches (unscoped rules do not match Spotlight reconstructed paths). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+    },
+    {
+        "id": "mac-sp-s9-bin-debug",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/bin/Debug/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: build output under a `bin/Debug` folder; the 2026-10-09 real-host replay (reports/spotlight-r4) counted 3,280 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-bin-release",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/bin/Release/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: build output under a `bin/Release` folder; the 2026-10-09 real-host replay counted 2,225 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-obj",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/obj/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: compiler intermediate output under an `obj` folder; the 2026-10-09 real-host replay counted 780 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-matplotlib",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/matplotlib/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: a bundled matplotlib library tree; the 2026-10-09 real-host replay counted 226 hits, all inside a PyInstaller dist or Desktop dev project. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-ooxml-rels",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/_rels/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: the relationship parts of an unpacked OOXML (docx/xlsx) template; the 2026-10-09 real-host replay counted 2 hits, all inside Desktop dev projects. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-ooxml-content-types",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/[Content_Types].xml",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: the content-type manifest of an unpacked OOXML template; the 2026-10-09 real-host replay counted 1 hit, inside a Desktop dev project. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
     }
   ]
 }
