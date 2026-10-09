@@ -191,3 +191,60 @@ Recorded because this file is only as trustworthy as its willingness to say so:
   genuinely NULL in the database (AirDrop is the largest contributor). This round's independent
   recount on this host agreed almost exactly. Only `sender_name` — 100% null on both hosts — was
   prunable.
+
+## Round four (Spotlight) — 2026-10-09, plan `PLAN-SYSTEM-NOISE-FILTERING.md` §12
+
+Sweep: `reports/spotlight-r4/2026-CF-0910`, elevated, `macos.artifacts.lab --lab --target /`,
+10m12s. Baseline: `reports/lab-timing-2/2026-CF-0907` (pre-fix, post-perf), 7m00s.
+
+### Before → after, measured on the real host
+
+| | 0907 | 0910 |
+|---|---|---|
+| Spotlight facts collected | 223,322 | 383,734 |
+| Spotlight facts after the noise drop | 223,322 | 105,448 (278,286 dropped) |
+| Spotlight rows with a complete path | 12 | 78,912 of 93,752 file rows (84.2%) |
+| Rows under `~/`, `~/Desktop`, `~/Downloads` | — | 74,207 / 12,717 / 1,736 |
+| `where_froms` rows | 33 | 303 |
+| Total facts before / after drop | 826,156 / 367,994 | 989,082 / 252,855 |
+| facts.json | 499.8 MB | 268.0 MB |
+| Spotlight tier / read-back / Keyword Hits | 60.2 s / 87.7 s / 49.7 s | 146.2 s / 121.0 s / 211.4 s |
+
+Footprint, Data-volume store: 558,200 headers walked in `store.db`; 372,045 kept, 186,068 set aside as
+system-owned, 87 truncated (86 on an implausible file name, 1 on a zero property-id step); 3 of 4,754
+blocks failed to decompress; 92 block walks ended on a zero or oversized record length. Per-user
+CoreSpotlight stores: 1 truncated record per store (previously 86% / 33% dropped).
+
+### Survival gate — PASSED
+
+Replay in `survival.py` (scratchpad, python3, statistics only). The drop happens before
+`facts.json` is written, so baseline rows were matched by `item_id` and their paths re-derived from
+the baseline's own parent chains, anchored on 0910's reconstructed paths.
+
+- 156,943 baseline rows absent. 106,923 resolve to a path, **all explained by a named S rule**
+  (top: S2 Cache_Data 69,906; S2 Service Worker 15,017; S3 extension code 4,880; S1 node_modules
+  4,001). 50,020 do not resolve; all are package trees under one ancestor (`tensorflow/include`,
+  `PyQt6/Qt6/qml`, `pandas/tests`, `.pyc`).
+- Documents, Downloads, Music, Movies, Pictures: `lost: []`. Desktop: 1,463 lost, all S1/S7.
+  User scripts outside package trees: 508 lost, all S3/S5-Ableton.
+- `where_froms`: 1 of 33 lost — `NI Resources/image/lores/lores.meta`, whose baseline value was
+  misdecoded binary, not a URL.
+
+### P5 — values checked against the host
+
+300 user-owned reconstructed paths against `mdls`: content type 300/300, last-used 104/104 where mdls
+has one, Kind 272/300 (see defect). Size against `lstat` on 2,000: 1,993/1,995 (2 changed since
+indexing). `mdls -plist` returns `kMDItemFSSize = 0` for every file — not usable as a size oracle.
+
+### Defects found by the sweep, not by review
+
+- **Kind = `NSStringPboardType` / `NSRTFPboardType` on 6,446 rows** (public.json 5,752,
+  public.plain-text 543, C++ 80, shell 40). `mdls` says "Plain Text Document". OPEN.
+- **+3 min wall time.** OPEN — the 278k classified rows are scanned by every analyzer before the drop.
+
+### Decisions
+
+- S1 applies inside user-content roots too (user, 2026-10-09).
+- Unscoped build-output/runtime rules widened to Spotlight as S9 (user, 2026-10-09). Android `res/*`
+  NOT widened — hits are user project source (`strings.xml`, `google_maps_api.xml`).
+- Store layout probe P1 (`store.db` vs `.store.db`): run by the user; result not yet recorded here.

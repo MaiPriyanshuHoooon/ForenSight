@@ -1487,6 +1487,48 @@
         "sub": "Spotlight Store",
         "glob": "**/Library/Caches/**",
         "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S8: Spotlight-scoped twin of mac-caches (unscoped rules do not match Spotlight reconstructed paths). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+    },
+    {
+        "id": "mac-sp-s9-bin-debug",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/bin/Debug/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: build output under a `bin/Debug` folder; the 2026-10-09 real-host replay (reports/spotlight-r4) counted 3,280 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-bin-release",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/bin/Release/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: build output under a `bin/Release` folder; the 2026-10-09 real-host replay counted 2,225 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-obj",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/obj/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: compiler intermediate output under an `obj` folder; the 2026-10-09 real-host replay counted 780 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-matplotlib",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/matplotlib/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: a bundled matplotlib library tree; the 2026-10-09 real-host replay counted 226 hits, all inside a PyInstaller dist or Desktop dev project. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-ooxml-rels",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/_rels/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: the relationship parts of an unpacked OOXML (docx/xlsx) template; the 2026-10-09 real-host replay counted 2 hits, all inside Desktop dev projects. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-sp-s9-ooxml-content-types",
+        "os": "MacOS",
+        "sub": "Spotlight Store",
+        "glob": "**/[Content_Types].xml",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: the content-type manifest of an unpacked OOXML template; the 2026-10-09 real-host replay counted 1 hit, inside a Desktop dev project. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
     }
   ]
 }

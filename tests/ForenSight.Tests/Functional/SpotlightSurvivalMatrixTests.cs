@@ -5,7 +5,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Survival matrix for the mac-sp-* (S1-S8) noise rules: every rule fires on its own tree, and none of them eats a near-miss user path.</summary>
+/// <summary>Survival matrix for the mac-sp-* (S1-S9) noise rules: every rule fires on its own tree, and none of them eats a near-miss user path.</summary>
 public sealed class SpotlightSurvivalMatrixTests
 {
     private const string Sub = "Spotlight Store";
@@ -33,9 +33,9 @@ public sealed class SpotlightSurvivalMatrixTests
     public void The_embedded_set_carries_all_eight_groups_scoped_to_the_spotlight_store()
     {
         var rules = SpotlightRules();
-        Assert.Equal(69, rules.Count); // matches the plan build-status block
+        Assert.Equal(75, rules.Count); // matches the plan build-status block
         Assert.All(rules, r => { Assert.Equal("Spotlight Store", r.Sub); Assert.Equal("MacOS", r.Os); Assert.StartsWith("**/", r.Glob); });
-        for (int s = 1; s <= 8; s++) Assert.Contains(rules, r => r.Id.StartsWith($"mac-sp-s{s}-", StringComparison.Ordinal));
+        for (int s = 1; s <= 9; s++) Assert.Contains(rules, r => r.Id.StartsWith($"mac-sp-s{s}-", StringComparison.Ordinal));
         Assert.Equal(rules.Count, rules.Select(r => r.Id).Distinct().Count());
     }
 
@@ -140,6 +140,14 @@ public sealed class SpotlightSurvivalMatrixTests
     [InlineData("/Users/u/Documents/archive.framework.zip")]
     [InlineData("/Users/u/Documents/Foo.xpc")]
     [InlineData("/Users/u/Documents/.xpc/a.txt")]
+    // S9: build output and bundled runtimes, not user folders that share a word
+    [InlineData("/Users/u/Documents/obj-notes.txt")]
+    [InlineData("/Users/u/Desktop/bin/Release notes.pdf")]
+    [InlineData("/Users/u/Documents/Debug/report.docx")]
+    [InlineData("/Users/u/Documents/bin/Debug")]
+    [InlineData("/Users/u/Documents/matplotlib-notes/a.txt")]
+    [InlineData("/Users/u/Documents/Python.framework.zip")]
+    [InlineData("/Users/u/Documents/_rels-backup/a.xml")]
     // S8: caches
     [InlineData("/Users/u/Library/Caches")]
     [InlineData("/Users/u/Library/Cachesx/a.txt")]

@@ -337,6 +337,7 @@ public sealed class SpotlightRoundFourTests
     [InlineData("/Users/u/Library/Developer/Xcode/DerivedData/a.o")]                        // S6
     [InlineData("/Applications/Foo.app/Contents/MacOS/Foo")]                                // S7
     [InlineData("/Users/u/Library/Audio/Plug-Ins/Components/X.component/Contents/Info.plist")] // S5/S7
+    [InlineData("/Users/u/proj/bin/Debug/x.dll")]                                           // S9
     [InlineData("/Users/u/Library/Caches/com.vendor.app/cache.db")]                         // S8, the global mac-caches rule now live
     public void System_and_vendor_trees_are_classified_as_noise(string path) => Assert.True(IsNoise(Row(path)), path);
 
@@ -389,7 +390,7 @@ public sealed class SpotlightUnscopedRuleTests
     [Theory]
     [InlineData("/Users/u/Documents/Extensions/vendor/2026/contract.pdf")] // dev-vendor
     [InlineData("/Users/u/Documents/x/.git/notes.txt")]                    // dev-git-internals
-    [InlineData("/Users/u/Documents/proj/obj/report.docx")]                // dev-build-obj
+    // dev-build-obj is no longer probed here: its Spotlight-scoped twin mac-sp-s9-obj now classifies obj trees on purpose (user, 2026-10-09)
     public void Unscoped_rules_do_not_classify_Spotlight_paths(string path) => Assert.False(IsNoise(Spot(path)), path);
 
     [Fact]
