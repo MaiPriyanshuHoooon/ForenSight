@@ -18,7 +18,7 @@ resumed.
 
 **Real host:** elevated sweep `reports/spotlight-r4/2026-CF-0910`, against baseline `reports/lab-timing-2/2026-CF-0907`.
 - **Paths:** 84.2% of Spotlight file rows carry a complete path (was 12 rows). `where_froms` went 33 → 303. `facts.json` went 500 → 268 MB.
-- **Survival gate PASSED**, keyed on `item_id`. The replay script is at `tools/` — NOT committed; it was in the old session's scratchpad. Its method is written up in `docs/MACOS-VM-PROGRESS.md` "Round four".
+- **Survival gate PASSED**, keyed on `item_id`. Replay it with `python3 tools/spotlight-survival-replay.py` (edit the `NEW`/`OLD` paths at the top). The method is in `docs/MACOS-VM-PROGRESS.md` "Round four".
 - **P5:** content type 300/300 and last-used 104/104 against `mdls`; size 1,993/1,995 against `lstat`.
 - **Full write-up:** `docs/MODULE-INTELLIGENCE-PASS.md` (Phase 3 round four) and `docs/MACOS-VM-PROGRESS.md` (Round four).
 
