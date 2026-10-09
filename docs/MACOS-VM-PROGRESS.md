@@ -247,4 +247,9 @@ indexing). `mdls -plist` returns `kMDItemFSSize = 0` for every file — not usab
 - S1 applies inside user-content roots too (user, 2026-10-09).
 - Unscoped build-output/runtime rules widened to Spotlight as S9 (user, 2026-10-09). Android `res/*`
   NOT widened — hits are user project source (`strings.xml`, `google_maps_api.xml`).
-- Store layout probe P1 (`store.db` vs `.store.db`): run by the user; result not yet recorded here.
+- **Store layout probe P1 — answered (user, 2026-10-09).** `store.db` (77,975,552 bytes) and `.store.db`
+  are distinct files: `cmp` reports `differ: char 5`, i.e. inside the header, so they are two real
+  generations, matching the parser's model (558,200 vs 557,960 records walked). Note `store.db`'s mtime
+  was 19:49, inside the scan window (19:46–19:57): `mds` rewrote its own store mid-read. ForenSight opens
+  it read-only; the consequence is that a live store can change under the parse, so the two generations
+  are not a point-in-time snapshot.

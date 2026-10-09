@@ -26,7 +26,7 @@ resumed.
 
 ## 2. Waiting on the user
 
-- **P1 store-layout probe output** (`sudo ls -la` + `cmp` on `/System/Volumes/Data/.Spotlight-V100/Store-V2/*/`). The user ran it; paste the result into `docs/MACOS-VM-PROGRESS.md` "Round four → Decisions".
+Nothing. P1 is answered and recorded in `docs/MACOS-VM-PROGRESS.md` Round four → Decisions.
 
 ## 3. Next, in order
 
@@ -98,5 +98,4 @@ resumed.
 ## 5. What to tell the user first
 
 - **Spotlight round 4 is on `main`.** It is verified on their Mac, and the survival check passed.
-- **Ask for the P1 `ls`/`cmp` output** if it wasn't pasted.
 - **Next is the Kind probe**, which needs one sudo command from the user. After that, the perf options.
