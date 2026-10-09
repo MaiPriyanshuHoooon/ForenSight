@@ -55,6 +55,17 @@ public sealed class SpotlightOtherPropertiesTests
     }
 
     [Fact]
+    public void Alternate_names_repeating_the_file_name_are_dropped_and_genuine_ones_kept()
+    {
+        var same = MergeOne(("_kMDItemFileName", "Shot 1.png"), ("kMDItemAlternateNames", "shot 1.PNG"));
+        Assert.DoesNotContain("contact_alternate_names", same.Fields.Keys);
+        var colon = MergeOne(("_kMDItemFileName", "x_GMT+5:30.fcpbundle"), ("kMDItemAlternateNames", "x_GMT+5/30.fcpbundle"));
+        Assert.DoesNotContain("contact_alternate_names", colon.Fields.Keys);
+        var real = MergeOne(("_kMDItemFileName", "Shot 1.png"), ("kMDItemAlternateNames", "Shot 1 | Holiday"));
+        Assert.Equal("Holiday", real.Fields["contact_alternate_names"]);
+    }
+
+    [Fact]
     public void A_calendar_events_start_end_and_calendar_are_promoted_out_of_the_dump()
     {
         var f = MergeOne(

@@ -842,6 +842,15 @@ internal static class MacSpotlightCollector
                 && string.Equals(titleVal, fnVal, StringComparison.Ordinal))
                 fields.Remove("title");
 
+            // Alternate names that only repeat the file's own name (case-insensitive, with/without extension, '/' = ':' as Finder shows it) are dropped; genuine alternates stay.
+            if (fields.TryGetValue("contact_alternate_names", out var altRaw) && altRaw is not null && fields.TryGetValue("file_name", out var ownName) && ownName is not null)
+            {
+                var kept = altRaw.Split(" | ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(a => !RepeatsFileName(a, ownName)).ToList();
+                if (kept.Count == 0) fields.Remove("contact_alternate_names");
+                else fields["contact_alternate_names"] = string.Join(" | ", kept);
+            }
+
             if (canonical.Properties.TryGetValue("kMDItemUsedDates", out var usedDatesRaw) && DescribeOpenedDates(usedDatesRaw) is { } openedDates)
                 fields["opened_dates"] = openedDates;
             if (canonical.Properties.TryGetValue("_kMDItemFinderFlags", out var flagsRaw) && DecodeFinderFlags(flagsRaw) is { } finderFlags)
@@ -879,6 +888,14 @@ internal static class MacSpotlightCollector
         NonHumanOwnedSkipped = nonHumanOwned;
         OsCatalogueSkipped = osCatalogue;
         return facts;
+    }
+
+    internal static bool RepeatsFileName(string alt, string fileName)
+    {
+        static string N(string v) => v.Replace('/', ':');
+        var a = N(alt);
+        return string.Equals(a, N(fileName), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a, N(Path.GetFileNameWithoutExtension(fileName)), StringComparison.OrdinalIgnoreCase);
     }
 
     private static string FormatWhen(string iso) =>
