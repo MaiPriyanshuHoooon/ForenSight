@@ -217,7 +217,7 @@ CoreSpotlight stores: 1 truncated record per store (previously 86% / 33% dropped
 
 ### Survival gate — PASSED
 
-Replay in `survival.py` (scratchpad, python3, statistics only). The drop happens before
+Replay: `tools/spotlight-survival-replay.py` (python3, statistics only). The drop happens before
 `facts.json` is written, so baseline rows were matched by `item_id` and their paths re-derived from
 the baseline's own parent chains, anchored on 0910's reconstructed paths.
 
