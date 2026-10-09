@@ -1328,5 +1328,23 @@
       "When it happened"
     ],
     "matters": "Provides the complete event record for in-depth review in the lab."
+  },
+  "Unified Logs": {
+    "summary": "Security events picked out of the Mac's main system log: sign-ins, administrator commands and malware checks.",
+    "shows": [
+      "Administrator (sudo) commands and the account that ran them",
+      "Remote logins (SSH, Screen Sharing), screen unlocks including Touch ID, and wrong passwords",
+      "Downloaded files checked by Gatekeeper or XProtect, malware detections and manually installed configuration profiles"
+    ],
+    "matters": "Shows who used the Mac, what they ran with administrator rights and whether downloaded software was flagged, often with the exact time."
+  },
+  "Unified Logs (Lab)": {
+    "summary": "Additional user-activity events from the Mac's main system log, gathered in Lab mode.",
+    "shows": [
+      "AirDrop transfers and Bluetooth devices connected",
+      "Sleep, wake, screen lock and logout times",
+      "App crashes, system extensions, USB storage devices, network share connections, keychain prompts and firewall blocks"
+    ],
+    "matters": "Fills in when the Mac was in use and what was connected to it, which helps build the user's timeline."
   }
 }

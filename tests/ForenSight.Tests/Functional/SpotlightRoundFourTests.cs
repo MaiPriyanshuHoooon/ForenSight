@@ -127,6 +127,22 @@ public sealed class SpotlightRoundFourTests
     }
 
     [Fact]
+    public void Kind_prefers_the_english_entry_over_the_unlocalized_pasteboard_key()
+    {
+        // Real-host shape: empty-suffix and Base entries hold the key, then translations, en before en_AU.
+        var cats = B.BuildCatTable((1, "NSStringPboardType\u0016\u0002"), (2, "NSStringPboardType\u0016\u0002Base"), (3, "\u0645\u0633\u062a\u0646\u062f\u0016\u0002ar"),
+            (4, "Plain Text Document\u0016\u0002en"), (5, "Plain Text Document AU\u0016\u0002en_AU"), (6, "Plain\u0016\u0002Base"), (7, "Only Key\u0016\u0002"), (8, "Regional\u0016\u0002en_GB"));
+        var (o5, d5) = BuildIndexTable(true, new[] { 1, 2, 3, 4, 5 }, new[] { 6 }, new[] { 7 }, new[] { 1, 3, 8, 5 });
+        var ix = new SpotlightStoreParser.IndexTables(null, SpotlightStoreParser.ParseIndexTable(o5, d5, true));
+        var (ao, ad) = B.BuildAttrTable((1, "kMDItemKind", 0x0F, 0xC3));
+        byte[] R(ulong id, ulong k) => B.BuildRecord(id, 0, 2, 0, (1, Varint(k)));
+        var store = B.BuildStore(0x30, B.BuildDataBlock(Cat(R(10, 1), R(11, 2), R(12, 3), R(13, 4))));
+        var records = SpotlightStoreParser.ParseStore(store, SpotlightStoreParser.ParseAttributeTable(ao, ad),
+            SpotlightStoreParser.ParseCategoryTable(cats.Offsets, cats.Data), out _, 100, null, ix);
+        Assert.Equal(new[] { "Plain Text Document", "Plain", "Only Key", "Regional" }, records.Select(r => r.Properties["kMDItemKind"]));
+    }
+
+    [Fact]
     public void The_empty_sentinel_renders_empty_not_as_a_category_number()
     {
         var (ao, ad) = B.BuildAttrTable((1, "kMDItemContentType", 0x0F, 0x48), (2, "_kMDItemFileName", 0x0B, 0x4C));

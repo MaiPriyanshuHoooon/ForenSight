@@ -170,6 +170,8 @@ internal static class SpotlightStoreParser
 
     private const int MaxTreeNames = 64, MaxTreeChars = 16 * 1024, MaxCacheEntries = 100_000;
 
+    [ThreadStatic] internal static Action<byte[], int, uint>? CutShortProbe; // test-only hook: (block, offset, length read) at each cut-short block walk
+
     private const string LocalizationMarker = "\u0016\u0002";
 
     /// <summary>Cuts a value at the first <c>\x16\x02</c> localization marker and keeps the left side. Deliberately not a "marker plus two characters" regex: language codes here run to <c>en_GB</c>, <c>as-IN</c> and <c>kab</c>.</summary>
@@ -404,7 +406,7 @@ internal static class SpotlightStoreParser
             uint len = BinaryPrimitives.ReadUInt32LittleEndian(block.AsSpan(p, 4));
             int bodyStart = p + 4, bodyEnd = bodyStart + (int)len;
             // Bounds-checked on len itself: (int)len is unchecked, so a high-bit length made bodyEnd negative, which either walked p backwards into a crash or left the loop not advancing at all.
-            if (len == 0 || len > (uint)(block.Length - bodyStart)) { if (!ctx.FirstBlock) ctx.BlocksCutShort++; return; } // not a record boundary — stop this block's walk, counted (the store's first block is its metadata block and is not)
+            if (len == 0 || len > (uint)(block.Length - bodyStart)) { if (!ctx.FirstBlock) { ctx.BlocksCutShort++; CutShortProbe?.Invoke(block, p, len); } return; } // not a record boundary — stop this block's walk, counted (the store's first block is its metadata block and is not)
 
             if (ctx.Clock.Elapsed > ctx.Budget) { budgetHit = true; return; }
 
@@ -734,6 +736,24 @@ internal static class SpotlightStoreParser
         return true;
     }
 
+    /// <summary>Picks one Kind from a dbStr-5 list of translations: the "en" entry, else the first "en_*"/"en-*", else the first resolvable entry. The leading empty-suffix and "Base" entries hold the unlocalized key (NSStringPboardType), so first-wins alone is wrong.</summary>
+    private static string PickKind(int[] ids, IReadOnlyDictionary<long, string> catTable)
+    {
+        string? firstAny = null, enRegional = null;
+        foreach (var id in ids)
+        {
+            if (id < 0 || !catTable.TryGetValue(id, out var cat)) continue;
+            int m = cat.IndexOf(LocalizationMarker, StringComparison.Ordinal);
+            var text = m < 0 ? cat : cat[..m];
+            firstAny ??= text;
+            if (m < 0 || text.Length == 0) continue;
+            var lang = cat[(m + LocalizationMarker.Length)..];
+            if (lang == "en") return text;
+            if (enRegional is null && (lang.StartsWith("en_", StringComparison.Ordinal) || lang.StartsWith("en-", StringComparison.Ordinal))) enRegional = text;
+        }
+        return enRegional ?? firstAny ?? "";
+    }
+
     /// <summary>Type 0x0F. The attribute's flags choose the table: <c>flags &amp; 3 == 3</c> resolves through dbStr-5 to the first localized string (Kind); <c>flags &amp; 2</c> through dbStr-4 to a LIST of categories (the content-type tree); anything else is a direct category lookup. Resolving all three through the category table, as an earlier build did, returned an index id as if it were a category id, which made Kind a pure function of content type. The signed value -16777217 (0xFEFFFFFF) is Spotlight's explicit "empty".</summary>
     private static bool TryDecodeCategory(
         byte[] block, int valStart, int bodyEnd, AttributeInfo attr, IReadOnlyDictionary<long, string> catTable,
@@ -753,9 +773,7 @@ internal static class SpotlightStoreParser
             if (indexes?.KindIndex is not { } kinds) { value = null; return true; }
             if (indexes.KindCache.TryGetValue(idx, out var cachedKind)) { value = cachedKind; return true; }
             value = "";
-            if (kinds.TryGetValue(idx, out var ids))
-                foreach (var id in ids)
-                    if (id >= 0 && catTable.TryGetValue(id, out var cat)) { value = CutLocalization(cat); break; } // first is the display language, the rest are translations
+            if (kinds.TryGetValue(idx, out var ids)) value = PickKind(ids, catTable);
             if (indexes.KindCache.Count < MaxCacheEntries) indexes.KindCache[idx] = value;
             return true;
         }
