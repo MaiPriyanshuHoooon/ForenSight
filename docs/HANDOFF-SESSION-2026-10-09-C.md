@@ -24,9 +24,9 @@ Background agents from the old chat are **gone**. Relaunch them from the briefs 
 
 **Not yet verified on the real host:** the Kind fix and the alternate-names fix. Both wait for the final sweep.
 
-## 2. Built, NOT on `main`: branch `ul-round2` (`77ec0d8`, pushed)
+## 2. Unified Logs round 2: MERGED to `main` (`3c56c99`)
 
-**Unified Logs §13 P1–P8, plus every code-review and security-audit finding.** Worktree at `../ForenSight-ul2`.
+**Unified Logs §13 P1–P8, plus every code-review and security-audit finding.** It was merged without a re-review of the round-2 delta, by operator choice. Tests at merge: `UnifiedLog|ProcessRunner|OsArtifactsCliIntegrity|Spotlight|Noise` 1216/1217 (1 skipped, the probe). The branch and worktree were removed.
 
 What it contains:
 - **Concurrent passes.** Per-group `log show` passes, capped at `min(passes, cores/2)`.
@@ -43,11 +43,6 @@ What it contains:
 - **Disclosures.** Sudo ceiling (Live only), unexercised families, orphan risk, low-core ceiling.
 - **Tests:** `UnifiedLog|ProcessRunner|OsArtifactsCliIntegrity` 84/84; `check-briefs` 0 missing.
 
-**Before merging to main:**
-1. Run a quick code-reviewer pass on the round-2 delta: `git diff e786049..ul-round2`. Round 1 was reviewed and audited; the round-2 fixes have not been re-reviewed.
-2. Merge `ul-round2` into `main`, run the full filtered suite, and push.
-3. Then: `git worktree remove ../ForenSight-ul2`.
-
 **Real-host status:**
 - Round 1 Live ran unelevated: `reports/unified-logs-r2/2026-CF-0911`.
   - 69 facts.
@@ -58,18 +53,8 @@ What it contains:
 
 ## 3. Next, in order
 
-1. **Cut-short probe.** This is the only sudo step before the final sweep.
-   - Run it when nothing else is running. **It loads the whole store into RAM, and the Mac ran out of memory last time** when two copies ran beside a benchmark.
-   - The earlier result was `restAllZero=0 notAllZero=184`: the 92 cut-short blocks per store file are NOT padding, so records are probably being lost.
-   - The per-block detail lines are still needed:
-     ```bash
-     cd "/Users/priyanshu/Desktop/Forensic Tool/ForenSight" && sudo env FORENSIGHT_REALHOST_PROBE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 dotnet test tests/ForenSight.Tests -c Release --no-build --filter "FullyQualifiedName~SpotlightRealHostProbe" --logger "console;verbosity=detailed" | grep -E "^\s*(== |cut-short|\S*store\.db:|CUT-SHORT)"
-     ```
-     Build as the normal user first.
-   - Then brief collector-dev (§5) to fix the block walk in `SpotlightStoreParser`. The cut-short site is the `len == 0 || len > …` check, which has the `CutShortProbe` hook.
-2. **Review and merge `ul-round2`** (§2).
-3. **Scan-time regression: ACCEPTED by the operator, so no work is planned.** Lab mode runs at HQ, and extra time is fine. The interrupted benchmark stash was dropped.
-4. **ONE final elevated sweep.** Verify everything, then re-run the survival replay: `python3 tools/spotlight-survival-replay.py`, editing `NEW`/`OLD`.
+1. **Scan-time regression: ACCEPTED by the operator, so no work is planned.** Lab mode runs at HQ, and extra time is fine. The interrupted benchmark stash was dropped.
+2. **ONE final elevated sweep, whenever the user is ready.** This is the only required step. Verify everything, then re-run the survival replay: `python3 tools/spotlight-survival-replay.py`, editing `NEW`/`OLD`.
    ```bash
    cd "/Users/priyanshu/Desktop/Forensic Tool/ForenSight" && dotnet build ForenSight.sln -c Release && time sudo src/ForenSight.Cli/bin/Release/net8.0/forensight scan --module macos.artifacts.lab --lab --target / --output reports/final-r5 --case-number 2026-CF-0913 --license dev-license/license.forensight
    ```
@@ -83,17 +68,28 @@ What it contains:
      - Bluetooth `connect_count` > 0;
      - whether the USB pass hits its 180 s timeout.
    - **Survival gate.**
-5. **Small decision for the user:** Spotlight keeps `Library/Logs/DiagnosticReports`, but the FSEvents `crash-diagnostic-report` rule removes it (§12.8a).
-6. **Later:** the rest of the macOS pass, Phase 4, then packaging and branding.
+3. **Small decision for the user:** Spotlight keeps `Library/Logs/DiagnosticReports`, but the FSEvents `crash-diagnostic-report` rule removes it (§12.8a).
+4. **Backlog, by operator choice:** the cut-short probe and fix. It is optional; the details are below.
+5. **Later:** the rest of the macOS pass, Phase 4, then packaging and branding.
+
+**Backlog detail: the cut-short probe** (optional; the operator deferred it to save tokens)
+
+   - Run it when nothing else is running. **It loads the whole store into RAM, and the Mac ran out of memory last time** when two copies ran beside a benchmark.
+   - The earlier result was `restAllZero=0 notAllZero=184`: the 92 cut-short blocks per store file are NOT padding, so records are probably being lost.
+   - The per-block detail lines are still needed:
+     ```bash
+     cd "/Users/priyanshu/Desktop/Forensic Tool/ForenSight" && sudo env FORENSIGHT_REALHOST_PROBE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 dotnet test tests/ForenSight.Tests -c Release --no-build --filter "FullyQualifiedName~SpotlightRealHostProbe" --logger "console;verbosity=detailed" | grep -E "^\s*(== |cut-short|\S*store\.db:|CUT-SHORT)"
+     ```
+     Build as the normal user first.
+   - Then brief collector-dev (§5) to fix the block walk in `SpotlightStoreParser`. The cut-short site is the `len == 0 || len > …` check, which has the `CutShortProbe` hook.
 
 **Housekeeping:**
 - `reports/unified-logs-r2/2026-CF-0912` is a root-owned dud run. Remove it with `sudo rm -rf`.
-- The `CutShortProbe` hook in `SpotlightStoreParser` stays until item 1 is fixed. Remove it afterwards, together with the probe test if it is no longer wanted.
+- The `CutShortProbe` hook in `SpotlightStoreParser` stays until the backlog cut-short fix is done. Remove it afterwards, together with the probe test if it is no longer wanted.
 
 ## 4. Waiting on the user
 
-- The cut-short probe output (§3 item 1).
-- Later: the one final sweep.
+- The one final sweep, when convenient. Paste the summary only.
 
 ## 5. Paste-ready agent briefs
 
@@ -120,18 +116,8 @@ What it contains:
 >
 > Run the `Spotlight|Noise` filter.
 
-**code-reviewer (ul-round2 delta)**
-> In /Users/priyanshu/Desktop/Forensic Tool/ForenSight, review `git diff e786049..ul-round2`, the Unified Logs round 2. Round 1 was already reviewed. Check that every listed finding was fixed correctly, especially these:
-> - the per-pass coverage disclosure;
-> - exact-only `message` omission (CLAUDE.md §2c: 100% of raw evidence survives);
-> - Bluetooth `connected` + `ready`, and the latest `device_name`;
-> - the pid-paired, USB-only kill allowlist in `OsArtifactsCliIntegrityTests`;
-> - `record_type` splitting.
->
-> Report findings ranked by severity. Don't edit files.
-
 ## 6. What to tell the user first
 
 - **Done:** the Kind fix, the briefs, the alternate-names fix and the GUI tests are on `main`.
-- **Unified Logs round 2** is built and its tests pass, but it is on branch `ul-round2` until a quick re-review.
-- **One sudo step before the final sweep:** the cut-short probe, run with nothing else open.
+- **Unified Logs round 2 is merged.**
+- **The only remaining step is the one final sweep.** The cut-short fix is on the backlog.
