@@ -3024,3 +3024,568 @@ real Keychain database rows, the broader `Library/Preferences` rule, this operat
 directories, and `Cache (Metadata)`'s 1,658-row candidate rule — blocked by the §1a exception, the
 only rule in this section actually stopped by it rather than merely checked against it). No C#
 written; no collector touched.
+
+---
+
+## 12. macOS Spotlight Store — round four: four parser defects first, then path-keyed noise rules
+
+Planned 2026-10-09 (Fable 5). **No C# in this section; no collector touched.** No Gateway Review is
+owed: every step is a defect fix, a filter, or a schema change to Gateway #22's approved module.
+
+**Baseline:** `reports/lab-timing/2026-CF-0906/facts.json`, an elevated Lab sweep on a real Apple
+Silicon Mac, macOS 27.0.1 (26A434), 2026-10-09. It is 477 MB of ndjson. It holds **223,321
+`Spotlight Store` rows** after the existing noise drop:
+
+- **221,682** from the boot Data-volume store (`/System/Volumes/Data/.Spotlight-V100/Store-V2/<uuid>`)
+- **1,629** from two per-user CoreSpotlight domains
+- **10** from a mounted test volume
+
+Every count below is a streamed `python3` pass over that file or a read of its paired
+`footprint.json`. Unless a line says otherwise, a count is for the **221,682 Data-volume rows**.
+No value from the host is reproduced here: no file names, inodes or vendor folder names.
+
+**What this round found, in one paragraph.** The brief read this artifact as four separate symptoms:
+
+- no paths
+- wrong strings in `kind`
+- a stray `\x16\x02` on every title
+- a content mix that looks like developer churn
+
+Measured, the first three are **three distinct parser defects**, and two of them compound:
+
+- The value decoder is out of step with the two published reference implementations.
+- The records it cannot finish are **dropped whole**, and they are disproportionately the ones a
+  person used.
+- That removes the directory records that path reconstruction needs.
+- On top of that, the 400,000-record parse cap was hit on both store generations.
+
+Per the playbook (§4, "never classify a parser defect as noise"), all of that is fixed and
+re-measured **before** any noise rule ships. The rules in §12.6 are still projected here, against
+partial paths, so the operator can see the size of the prize. Each one must be re-replayed on real
+`reconstructed_path` values before it is built.
+
+### 12.1 Research: how the reference decoders read Store-V2
+
+Two independent references describe the format. Both agree with each other, and both disagree with
+`SpotlightStoreParser` at exactly the points where this baseline is broken.
+
+**Yogesh Khatri's `spotlight_parser`** (the engine inside `mac_apt`'s SPOTLIGHT plugin), read at
+source:
+
+- **Tables loaded.** It loads **four** `dbStr` maps:
+  - `dbStr-1`: attributes
+  - `dbStr-2`: categories
+  - `dbStr-4`: `indexes_1`, lists of category ids
+  - `dbStr-5`: `indexes_2`, lists of localized-string ids; each entry carries one extra padding byte
+  - ForenSight loads only dbStr-1 and dbStr-2.
+- **`0x0F` (category reference)** has three lookups, selected by the attribute's flags:
+  - `flags & 3 == 3`: `indexes_2`, then the first id, then `categories`, then the text before the
+    localization marker. This is **kMDItemKind**.
+  - `flags & 2 == 2`: `indexes_1`, then every id, then `categories`, giving a list. This is
+    **kMDItemContentTypeTree**.
+  - Otherwise a direct `categories` lookup.
+  - The signed value `-16777217` (`0xFEFFFFFF`) is an explicit empty sentinel.
+- **Numeric and date types:**
+
+  | Type | Single value | Multi-valued (flags bit `0x02`) |
+  |---|---|---|
+  | `0x00` / `0x02` | varint | — |
+  | `0x06` | varint | two varints |
+  | `0x07` | varint | a varint `n`, then `n >> 3` varints |
+  | `0x08` | varint | four varints |
+  | `0x09` | **float32** | byte-count varint `/ 4`, then that many float32s |
+  | `0x0A` | **float64** | byte-count varint `/ 8`, then that many float64s |
+  | `0x0C` | one 8-byte Cocoa date | byte-count varint `/ 8`, then that many dates |
+  | `0x0E` | blob | blob; flags `0x80` takes a varint length plus hex |
+
+  `0x0B` strings are a length-prefixed, NUL-separated run. The multi-value flag only changes whether
+  the result is presented as a list, which is why a string attribute decodes identically either way.
+- **Localization marker.** `FilterStrings` strips `\x16\x02` plus a language code, and `ReadStrings`
+  strips a bare trailing `\x16\x02`.
+- **Record header:** fs-id · flags · item-id · parent-id · last-updated (µs since 1970).
+- **Paths.** `RecursiveGetFullPath` walks parent ids through the store's **own** records:
+  - id 1 is the plist record
+  - id 2 is the root, `/`
+  - a parent of 0 is treated as 2
+  - it never consults the live filesystem
+
+**libyal `dtformats`, "Apple Spotlight store database file format"** independently documents:
+
+- the same record header
+- `0x09` = 32-bit float, `0x0A` = 64-bit float, `0x0C` = Cocoa timestamp, each multi-valued when the
+  property-type bit `0x02` is set
+- the dbStr roles: 1 = attribute types, 2 = attribute values, 4 = attribute lists, 5 = localized
+  strings
+- that values containing `\x16\x02` (SYN, STX) followed by a language identifier are localized
+  variants, and that the two low property-type bits select localized (`3`), list (`2`), or single
+  string (`0`/`1`)
+
+**macOS 15 / 26 / 27.** Neither reference publishes a format change after Catalina:
+
+- spotlight_parser's releases (latest v1.0.4) mention only logging, V1-store support and robustness.
+- Howard Oakley's 2025 deep dive confirms the Store-V2 layout and that `store.db`/`.store.db` remain
+  Khatri's proprietary format.
+
+The model is therefore **"ForenSight never implemented the full Catalina-era format"**, not "Apple
+changed it". The round-two disk-image ground truth was too small to exercise the missing types:
+71 facts, simple files, no usage history. **Treat that as a hypothesis the §12.4 probes confirm or
+kill, not as settled.**
+
+**This reconciles `SpotlightStoreParser` correction #6.** That correction "disproved" the flag-`0x02`
+multi-value reading by testing it on `kMDItemDisplayName`, which is a `0x0B` string. Per both
+references, multi-value framing is identical for strings and differs only for numeric and date
+types. The test could not have shown the flag mattering. The flag is real. It was tested on the one
+type where it is a no-op.
+
+**What tier-one tools surface as evidence:**
+
+- **mac_apt's** promoted columns include `kMDItemWhereFroms`, `kMDItemDateAdded`,
+  `kMDItemUsedDates`, `kMDItemLastUsedDate`, `kMDItemUseCount`, `kMDItemDownloadedDate`, the
+  content created/modified dates, `kMDItemKind`, `_kMDItemOwnerUserID` and the full path.
+- **Magnet AXIOM** added Spotlight Records, plus `kMDItemWhereFroms` as an arrival-provenance signal
+  (web download vs AirDrop).
+- **DFIR teaching material** (cyberengage, forge-work) singles out "Date(s) Last Opened" and "Number
+  of Times Opened/Used" as **available nowhere else on the file system**.
+
+Those are exactly the fields this baseline has **zero** of (§12.2, D-A).
+
+**Live path resolution by inode.** Since 10.13 `fsgetpath(buf, len, fsid, objid)` (XNU
+`bsd/sys/fsgetpath.h`) returns the current path for a volume id plus an inode:
+
+- It **opens nothing**, so there is no atime or data read.
+- It is a libc call, not a child process, so the Gateway #15 spawn ban is not engaged.
+- It replaces the legacy `/.vol/<fsid>/<inode>` volfs route. Apple's guidance is that volfs paths
+  "may not work forever".
+- `F_GETPATH` needs an open descriptor, so it is the wrong tool where opening is a footprint.
+
+Caveats for any use in this product:
+
+- It reports where the object is **now**, not where it was at index time.
+- It returns one name for a hard-linked file.
+- It fails for a deleted object.
+- It exists only on a live target, never on an image.
+
+### 12.2 Defects, measured. Fix all of these before any rule in §12.6.
+
+#### D-A. Property decode stops early on 62,122 records per generation, and those records are DROPPED, not kept. (Root defect.)
+
+`footprint.json`, verbatim shape, identical for `store.db` and `.store.db`:
+
+> 3,850/3,851 blocks · **400,000 records parsed** · **62,122 had their property list stop early on
+> an unrecognized property id/value type — whatever properties were already decoded for those
+> records are kept, not discarded** · TRUNCATED: hit the 400,000-record cap.
+
+**The disclosure is false.** In `SpotlightStoreParser.ParseRecordsInBlock`, a truncated record goes
+to `recordsTruncated++` and is **never added** to the list. The code comment says so: "Dropped, not
+emitted". So 62,122 of 462,122 records walked per generation (13.4%) vanish. The fact list cannot
+show them, and the footprint tells the reader they are there.
+
+**Which records vanish: the usage-bearing ones. That is the survivorship signature.** These counts
+cover the 221,682 emitted rows, in `other_properties` and the promoted columns:
+
+```python
+# kMDItemLastUsedDate 0 · kMDItemUsedDates 0 · kMDItemUseCount 1 · kMDItemDownloadedDate 0
+# kMDItemWhereFroms 33 (32 of 33 begin "http", 8 multi-valued: string decode is fine)
+```
+
+On a daily-driver Mac with 221k user-owned indexed items, **zero** last-opened dates is not a
+property of the data. `kMDItemUsedDates` is the canonical multi-valued `0x0C` attribute. ForenSight
+reads every `0x0C` as one scalar 8-byte double, so a multi-date value desyncs the loop. It has no
+`0x0A` case at all, so any float64 attribute stops the loop outright. Its `0x08` (float32) and `0x09`
+(float64) widths also disagree with both references (§12.1). The defect therefore deletes,
+selectively, **the records that carry evidence of a person opening a file.**
+
+**Likely cause:** missing `0x0A`, wrong `0x08`/`0x09` widths, and no multi-value framing for
+`0x06`/`0x07`/`0x08`/`0x09`/`0x0A`/`0x0C`.
+
+**Fix:**
+
+1. Implement the §12.1 type table exactly, multi-value framing included.
+2. Keep the "drop a desynced record" policy, which correctly prevents a garbled filename from
+   shipping. But disclose it truthfully: "N records dropped because their property list could not
+   be decoded to its declared length".
+3. Keep **header-only** entries (item id, parent id, and a name decoded *before* the first failure)
+   for the ancestor map in D-B. The header precedes every property, so it cannot be desynced by a
+   property decode.
+
+**Premise to confirm before coding:** probe P3 in §12.4.
+
+#### D-B. Path reconstruction: `path_complete` True on 2 of 221,681. Caused by D-A plus the record cap, not by the parent field.
+
+The round-two parent fix holds on macOS 27:
+
+```python
+parents_present = sum(int(r["parent_id"]) in item_ids for r in rows)  # 213,724 of 221,682 (96.4%)
+distinct_break_points = len(chain_break_ids)                           # 579
+```
+
+- **item_id is still the inode on 27.0.1.** Checked unelevated with `stat -f %i` on the home folder
+  and two of its children. All three equal their row's `item_id`, and each child's `parent_id`
+  equals the home folder's inode.
+- **Chains break at only 579 distinct ancestors, and one ancestor is the user's home folder record:
+  129,148 rows break there.**
+  - The home folder is owned by the human user, so the ownership hard-exclude cannot be what removed
+    it.
+  - It is simply **not among the parsed records**, and neither is `~/Downloads`.
+  - It was either dropped by D-A or never reached because of the cap.
+- **The cap.** Both generations stopped at exactly 400,000 kept records (`MaxRecordsPerFile`). The
+  true record count is unknown (probe P4). 400,000 kept = 178,318 system-owned (footprint) + 221,682
+  emitted, exactly.
+
+**Fix:**
+
+1. **D-A first.** Recovered directory records restore most chains on their own.
+2. **Decouple the ancestor map from the fact cap.** Record `(item, parent, name)` for **every**
+   record walked, as a lightweight header-only pass. Cap only what becomes a fact, which is already
+   `ReportBudget`'s job. The current design keeps the full property dictionary for 400k records just
+   to feed a map that needs three fields.
+3. **Optional, operator decision §12.9-1:** an `fsgetpath(fsid, inode)` fallback, used *only* for an
+   ancestor absent from the store on a **live** target. Its output gets a distinct
+   `path_fidelity`: "resolved against the live volume at scan time — current location, may differ
+   from where the item was when indexed". Never mixed silently with index-reconstructed paths.
+
+**Ground truth:** extend the round-two 300 MB APFS image.
+
+- Seed it with deeper trees: a home-like hierarchy at depth ≥ 8, more than 10k entries, so a small
+  cap would bite.
+- Index it with `mds`, then compare `reconstructed_path` with `find -inum` per inode.
+- Assertions: **0 paths that do not exist; ≥ 99% of named records complete.**
+- Then the real store: `path_complete` on the elevated re-sweep, with every break point accounted
+  for.
+
+#### D-C. `kind`, `kMDItemContentTypeTree` and `kMDItemSupportFileType` are resolved against the wrong table.
+
+Signature: a deterministic function of `content_type`, which is impossible for real values.
+
+```python
+kinds_per_ct = {ct: set_of_kinds}          # 460 content types · 0 with more than one kind
+trees_per_ct = {ct: set_of_trees}          # 460 content types · 0 with more than one tree
+# kind on public.data rows = "com.apple.keynote.key" (103,186 of them; 118,115 in all)
+# kMDItemSupportFileType = one constant value on 212,361 rows
+```
+
+`content_type` itself is correct. Its extension check matches 100% for `.pyc`, `.py`, `.png`,
+`.json`, `.h`, `.js` and `.log`. Only the flag-selected `0x0F` lookups are wrong.
+
+- `kMDItemKind` (`flags & 3 == 3`) must go through **dbStr-5**.
+- `kMDItemContentTypeTree` (`flags & 2`) must go through **dbStr-4**.
+
+Both are index ids being looked up as category ids. The `Application\x16\x02en_GB`-style values on
+the `.pyc` rows are a dbStr-5 localized string surfacing through the wrong door.
+
+**Also in this defect:** per-user rows carry `content_type = category#4278190079` on **69** rows.
+That is `0xFEFFFFFF`, the documented empty sentinel. Render it empty, never as a category number.
+
+**Fix:**
+
+- Load `dbStr-4.map.*` and `dbStr-5.map.*`. dbStr-5 has one extra padding byte per entry.
+- Branch `0x0F` on the attribute flags.
+- Map the sentinel.
+
+**Ground truth:**
+
+- **GT2, the strongest available:** `mdls -raw -name kMDItemKind -name kMDItemContentTypeTree
+  -name kMDItemLastUsedDate -name kMDItemUseCount -name kMDItemUsedDates <path>` on a stratified
+  sample of resolved paths. Compare per inode. This is Apple's own decoder over the same index.
+  Require ≥ 99% agreement, and chase every mismatch: the live index can move between the byte read
+  and the `mdls` call, so a mismatch is investigated, not averaged away.
+- `mdls` is a **verification-harness tool run by the main session only**. It is never invoked by
+  the product: Gateway #15 bars child processes, and the shipped decoder must stand alone.
+
+#### D-D. The `\x16\x02` localization marker is shipped verbatim
+
+| Field | Rows containing the marker | Of which: a bare trailing marker |
+|---|---:|---:|
+| `title` | 221,667 | 221,624 |
+| `kind` | 12,325 (11,855 with `en_GB`, then 20+ other language codes) | — |
+| `description` | 18 | — |
+| `keywords` | 18 | — |
+| `other_properties` | 31,542 (31,504 of them inside the mis-decoded `kMDItemContentTypeTree`) | — |
+
+Per-user rows: `title` 79, `kind` 10.
+
+**Fix:** one rule at the decode site, so it applies to `0x0B` strings and to category strings alike:
+**cut at the first `\x16\x02`, keep the left side.**
+
+- Khatri's `\x16\x02[^\x00]{0,2}` regex is **not** copied. It assumes a two-character language
+  code, and this host carries `en_GB`, `en_PH`, `as-IN` and `kab`. The regex would leave `_GB`
+  behind.
+- A language code is not triage-relevant. Do not keep it in its own column (§4C).
+
+**Then a measured redundancy:** after stripping, `title == file_name` on **221,597 of 221,678**
+titled rows (99.96%). Emit `title` only when it differs. That is 4.7 MB of exact duplicate text, and
+the 81 rows where it differs are exactly the ones worth reading.
+
+#### D-E. Both generations report identical parse statistics, and every merged row is `record_count` 2
+
+This is not a defect on its own. Two generations that are byte-identical, or that are both clipped
+at the same cap, would both produce it. Probe P1 settles which. If the files differ, the §10.2
+single-generation-orphan path, which is deleted-file evidence, becomes measurable for the first time
+once the cap stops hiding the tail.
+
+### 12.3 What the fixes are expected to change (direction only, on purpose)
+
+| | Today | After D-A to D-D | Why the number cannot be projected |
+|---|---:|---:|---|
+| Data-volume Spotlight rows | 221,682 | **rises** | +62,122 dropped records per generation, plus everything past the cap, minus any of those that are system-owned |
+| `path_complete` True | 2 | ≥ 96% of named rows (target) | depends on P4's true record count |
+| `kind` correct | 0 | ≈ all | dbStr-5 |
+| last-used / use-count / used-dates | 0 / 1 / 0 | first non-zero measurement | the records that carry them are the dropped ones |
+
+**The row count going UP is the expected sign of success.** Round one's FSEvents did the same. The
+noise rules in §12.6 are what bring it back down.
+
+### 12.4 Elevated real-host probes the main session must run first (the stores are root-only)
+
+All probes are read-only. Run them against
+`/System/Volumes/Data/.Spotlight-V100/Store-V2/<uuid>/` and paste the outputs into the step's
+commit or progress note.
+
+- **P1, layout.**
+  1. `ls -la` the store directory. Record the sizes of `store.db` and `.store.db`, and whether
+     `dbStr-4.map.{header,offsets,data,buckets}` and `dbStr-5.map.*` exist.
+  2. Run `cmp store.db .store.db`. That answers D-E.
+- **P2, attribute flags.** Dump the attribute table (dbStr-1) as `id → name, value_type, flags`.
+  Report the entries for:
+  - `kMDItemKind`
+  - `kMDItemContentTypeTree`
+  - `kMDItemSupportFileType`
+  - `kMDItemUsedDates`
+  - `kMDItemLastUsedDate`
+  - `kMDItemUseCount`
+  - `kMDItemDownloadedDate`
+  - `kMDItemWhereFroms`
+  - every attribute with value type `0x08`, `0x09` or `0x0A`
+
+  **Gate for D-C:**
+  - `kMDItemKind` must show `flags & 3 == 3`.
+  - `kMDItemContentTypeTree` must show `flags & 2`.
+  - If either does not, do **not** build D-C as written. Report the actual flags instead.
+- **P3, truncation census (gate for D-A).**
+  1. Run the current parser with one diagnostic: for each truncated record, the `(attribute name,
+     value_type, flags)` at which the loop stopped.
+  2. Histogram the result over all 62,122.
+  3. **Expected:** the mass sits on `0x0C` multi-valued (`kMDItemUsedDates`) and `0x0A`/`0x09`
+     attributes. If it sits somewhere else, D-A's type table is not the whole cause. Stop and
+     report.
+  4. Confirm against the after-fix decode: the truncated count should fall to near zero.
+- **P4, true size (gate for D-B).**
+  1. Walk the record headers only, with no cap.
+  2. Report the total records per generation.
+  3. Check whether the home folder's inode (`stat -f %i ~`) and the 579 chain-break inodes appear,
+     and if so, whether they appear among the D-A-dropped records or past record 400,000.
+  4. **Expected:** most break points are found. Any break point found in neither place is genuinely
+     absent from the index. That is the population §12.9-1's `fsgetpath` decision is about.
+- **P5, oracle (after the fixes).**
+  1. Run GT2 (`mdls`) on about 300 resolved paths, stratified across `public.folder`, documents,
+     images, scripts, and items whose decode carries `kMDItemLastUsedDate`.
+  2. Report the agreement for `kind`, `ContentTypeTree`, `LastUsedDate`, `UseCount` and `UsedDates`.
+
+### 12.5 Noise mechanism for this artifact: CLASSIFY, not hard-exclude, and why
+
+In other collectors, a hard-exclude at collection buys speed because the row is never parsed. **In
+Spotlight it buys nothing.** D-B requires every record to be walked to build the ancestor map, so
+skipping a record at emission saves no parse time. Every bucket below also sits in user-writable
+space.
+
+So **every rule in §12.6 is a `noise-rules.json` entry with `"os": "MacOS", "sub": "Spotlight
+Store"`**. A rule removes the row from both outputs (§2a), and the analyzer safety net keeps any row
+scored Medium or above. The only collection-time excludes stay the two that already exist:
+`_kMDItemOwnerUserID` < 500, and the OS-catalogue content types.
+
+**One prerequisite, and it is a one-line shared change:** `NoiseClassifier.PathFields` does not list
+`reconstructed_path`. Today **no `noise-rules.json` rule can match a Spotlight row at all**, including
+the global `mac-caches` and `mac-private-var-folders` rules.
+
+- Add the field.
+- Grep confirms `MacSpotlightCollector` is the only emitter of `reconstructed_path`, so no other
+  artifact changes.
+- Effect: the two global macOS rules start applying to Spotlight with no new data.
+
+### 12.6 Noise rules, projected against partial paths (re-replay on real paths before building)
+
+**How the projection was computed.** Each row's parent chain was walked through the emitted rows
+until it broke, giving a path *suffix*. Where the break point is the home folder, the suffix is a
+true home-relative path. Six break-point directories were identified by their children's names,
+without a full path:
+
+- a `site-packages` directory
+- four Chromium/Electron cache directories
+- a Chromium temp directory
+
+**Counts are first-match, in the order listed, over the 221,682 rows. They describe today's
+(truncated) population, and §12.3 says it will grow.**
+
+| Rule | What it matches | Projected rows | Basis |
+|---|---|---:|---|
+| **S7** app-bundle interiors | a path segment `*.app/`, `.framework/`, `.bundle/`, `.plugin/`, `.vst3/`, `.vst/`, `.component/`, `.aaxplugin/`, `.kext/`, `.xpc/` or `.appex/` with something after it | 1,088 | The OS bundle convention (§2b native signal). The bundle's own row survives, because the rule needs a further segment. Same shape as `FsEventsCollector.AppBundleInterior`. |
+| **S1** package-manager trees | `site-packages/`, `dist-packages/`, `node_modules/`, `.venv/`, `venv/`, `__pycache__/`, `.tox/`, `.mypy_cache/`, `.pytest_cache/` | 50,244 | §2's "package-manager build caches". Most of it is one interpreter's `site-packages`. |
+| **S2** Chromium/Electron storage internals | a path segment named `Cache_Data`, `Code Cache`, `GPUCache`, `GrShaderCache`, `ShaderCache`, `Dawn*Cache`, `Service Worker`, `CacheStorage`, `ScriptCache`, `blob_storage`, `IndexedDB`, `Local Storage`, `Session Storage`, `Partitions`, `WebStorage`, `Crashpad`, `component_crx_cache` or `Shared Dictionary` | 106,708 | One Electron note-taking app's `Partitions/` tree is 53,266 of these. A Spotlight row here records only that a hash-named file exists. The browser collectors parse the evidential files (History, Cookies, Login Data) themselves (signal 3, §11.1). |
+| **S3** browser extension and component **code** | `…/Extensions/<id>/<version>/<anything>`, and a browser-shipped component's `<name>/<version>/<anything>` | 14,079 | Seven side-by-side versions of one browser's built-in wallet *component* are 9,982 of these: vendor JavaScript, rotated by the component updater. **The extension's `<id>` and `<version>` directory rows survive**, so *which* extensions were installed is kept. Only the shipped code inside them goes. |
+| **S4** logs | `Library/Logs/**`, or `content_type == com.apple.log` | 8,013 | Same reasoning and same exception as FSEvents F7: a crash or diagnostic file can be the only trace that a binary ran. That is why this is classify, which keeps scored rows, not removal outright. |
+| **S5** vendor content | the existing 15 `mac-doc-*` globs (§10.8), with `sub` widened to `Spotlight Store` as siblings | 2,935 | Already justified and false-positive-checked in §10.8. No new judgement. |
+| **S6** SDK and runtime trees in a home folder | `Library/Java/JavaVirtualMachines`, `Library/Developer`, `.dotnet`, `.nuget`, `.cargo`, `.rustup`, `.gradle`, `.m2`, `.npm`, `.pyenv`, `.conda`, `anaconda3`, `miniconda3` | 809 | The §10.4 "Xcode toolchain" question. The ownership rule already absorbed the system-wide SDK. This is the per-user remainder. |
+| **S8** `Library/Caches` | the existing global `mac-caches` rule, live once §12.5 lands | 8 | Expected to grow once D-A recovers records. |
+| **Union** | | **183,884 of 221,682 (82.9%)** | **Residual 37,798** |
+
+**What must survive.** Every rule was replayed against all of these:
+
+| Population | Total | Survive | Eaten, and by what |
+|---|---:|---:|---|
+| Rows with `where_froms` (downloads with provenance) | 33 | **33** | 0 |
+| Children of `~/Downloads` | 676 | **675** | 1, a package tree inside Downloads (S1) |
+| `~/Documents` | 10 | **10** | 0 |
+| `~/Music`, `~/Movies`, `~/Pictures` | 183 / 14 / 18 | **all** | 0 |
+| `~/Desktop` | 1,298 | **473** | 825 S1: dependency trees *inside the user's own projects* |
+| Cloud-sync folder in home | 4,726 | **1,573** | 3,145 S1, 8 S7 |
+| Scripts (`.py`, `.sh`, `.pl`, `.rb`, `.js`) anywhere | 16,785 | **3,468** | 13,317, all inside S1/S2/S3 trees |
+
+**The one judgement in that table belongs to the operator (§12.9-2).** 3,970 rows are third-party
+dependency code that a user's own project pulled into Desktop or a cloud folder. The user's own
+source files in those same projects survive, because the rule matches only below the dependency
+directory. Recommended: classify them, since that is third-party code and a scored hit inside it
+still surfaces. The alternative is to scope S1 so it never fires under a user-content root.
+
+**Residual, 37,798.**
+
+- 16,972 rows are still unanchored. They need D-B; nothing can be judged until it lands.
+- 15,891 rows are home `Library/Application Support/*` vendor trees outside S2/S5. Leave them
+  visible this round. Per §10.8, a vendor rule is written per vendor, after measurement on real
+  paths, never as a blanket `Application Support` rule.
+- The rest is `Library/Application Scripts`, `Library/WebKit`, `Library/HTTPStorages` and user
+  folders.
+
+These are candidates for the round after D-B, measured on real paths. **Declined this round:**
+
+- **a blanket `.pyc` / `public.python-bytecode` rule.** Only 385 bytecode rows fall outside S1/S3.
+  Content type alone is the Shimcache mistake this document has named three times.
+- **any rule on `owner_uid`.** It is 501 on 221,681 of 221,682 rows, so it carries no signal here.
+- **any rule on `content_type` alone.**
+
+### 12.7 Intelligence columns (§4), built after D-A/D-C so they have data to show
+
+**Promote** from `other_properties` to named, plain-language columns. Each column is listed with its
+source attribute.
+
+| Column | Source | Why |
+|---|---|---|
+| `last_opened_utc` | `kMDItemLastUsedDate` | The single field DFIR literature calls unique to Spotlight |
+| `open_count` | `kMDItemUseCount` | |
+| `opened_dates` | `kMDItemUsedDates` (multi-valued) | Rendered as "N dates, first … last" with the full list kept, not as a raw array |
+| `added_to_folder_utc` | `kMDItemDateAdded` | When the item arrived where it sits now: a copy, move, download or unzip. Present on 221,560 rows. |
+| `downloaded_utc` | `kMDItemDownloadedDate` | |
+| `content_modified_utc` | `kMDItemContentModificationDate` | Falls back to `_kMDItemContentChangeDate`, which is equal on 221,531 of 221,560 and the only modification date on 121 rows |
+| `content_created_utc` | existing column | Add `_kMDItemCreationDate` as a fallback: 35 rows have only that |
+| `file_size` | `kMDItemLogicalSize` | |
+| `user_tags` | `kMDItemUserTags` | Deliberate human acts, the highest-intent signal in the column. 4 rows today. |
+| `finder_comment` | `kMDItemComment` | Deliberate human act. 12 rows today. |
+| `shared_via`, `shared_with` | `kMDItemUserSharedSent{Transport,Recipient,Sender,SenderHandle}` | Communication evidence. 5–8 rows. |
+| `finder_flags` | `_kMDItemFinderFlags` | **Decoded**, and only when non-zero. Documented bits: `0x4000` Invisible, `0x0400` Custom icon, `0x8000` Alias, `0x1000` Name locked, and so on. Undocumented bits are shown raw. Non-zero on 84 rows. "Invisible" is a hiding indicator worth a column, not 221k zeros. |
+
+**Derived columns.** These are decoded facts, not scores. Severity stays in the analyzer, per §4.
+
+- `activity_summary`, e.g. "Opened 7 times, last 2026-…; added to Downloads 2026-…; downloaded from
+  <domain>". Built only from the columns above.
+- `risk_indicator` with fixed decoded strings, as values that exist:
+  - "Hidden by Finder invisible flag"
+  - "Downloaded from the internet (has where-from URL)"
+  - "Indexed file no longer on disk", which is the existing `liveness` `ProvablyAbsent`
+
+**Drop**, each for a measured reason (§4C):
+
+| Key | Reason |
+|---|---|
+| `_kMDItemInterestingDate` | Equals `kMDItemContentModificationDate` on 221,558 of 221,558, and is never present without it |
+| `kMDItemDateAdded_Ranking`, `kMDItemContentModificationDate_Ranking` | Day-truncated ranking copies. Same family as the `_Ranking` keys §10.7 already dropped. |
+| `_kMDItemGroupId`, `_kMDItemFromImporter` | Indexer bookkeeping |
+| `kMDItemPhysicalSize` | Allocation size; `file_size` answers the question |
+| `kMDItemContentTypeTree` | After D-C, **if** P5 confirms it is fully determined by `content_type` (0 of 460 content types vary today, but that measurement is on mis-decoded values) |
+| `title` | When equal to `file_name` after D-D |
+| `finder_label` | When `0`/None: "None" on 221,680 rows answers nothing. A real label still shows. |
+| `where_froms_fidelity` | The same paragraph on every row that has one. Move it to one footprint line. |
+
+**Re-decide after D-C:** `kMDItemSupportFileType`. Its current value is the mis-decode, so its real
+distribution is unknown.
+
+**Projected `other_properties` size:** **146.6 MB → 4.3 MB** (−97%) once the 14 keys above are
+promoted or dropped, measured by replaying the key removal. The promoted columns add part of that
+back as named fields. Per-host-constancy keys that carry evidence in their non-default state, such as
+`kMDItemIsShared`, stay, per the Phase-3 round-three lesson 2.
+
+### 12.8 Build order
+
+| Step | What | Gate | Risk |
+|---|---|---|---|
+| 1 | D-D: strip at `\x16\x02`; `title` only when ≠ `file_name` | none; isolated string transform | Low |
+| 2 | D-A disclosure text only (state the drop truthfully) | none | Low |
+| 3 | D-C: load dbStr-4/5; flag-selected `0x0F`; `0xFEFFFFFF` sentinel | **P1 + P2** | Medium |
+| 4 | D-A: full value-type table plus multi-value framing | **P3**; GT image extended with multi-date / float64 attributes where `xattr`-seedable | **Highest**, because it touches every record |
+| 5 | D-B: header-only ancestor map for every record; fact cap moves to emission | **P4**; GT image depth/size test | Medium |
+| 6 | Elevated re-sweep; P5 oracle; record the new population | main session | — |
+| 7 | §12.5 `PathFields` + S1–S8 as `sub: "Spotlight Store"` rules, **re-replayed on real `reconstructed_path`** with the §12.6 survival table re-run by name | step 6 | Medium |
+| 8 | §12.7 columns | step 6 | Low |
+| (9) | `fsgetpath` fallback | only if §12.9-1 says yes, and only for P4's genuinely-absent ancestors | Medium |
+
+**Tests the builder owes**, on top of synthetic vectors for each value type:
+
+- A real-host **tripwire.** On macOS, elevated, when the Data-volume store resolves:
+  - at least one row has `path_complete` True
+  - at least one row has a non-empty `last_opened_utc`
+  - `kind` is not a function of `content_type` (more than one kind for `public.folder`)
+- Each check skips cleanly when unelevated or on another OS.
+- This is the FsEvents lesson again: synthetic vectors passed for this collector while 221k rows had
+  no path and a wrong kind.
+
+**Build status, 2026-10-09 (Sonnet builder). Steps 1, 3, 4, 5, 7 (rules and `PathFields`) and 8 are built; step 6 and the replay of step 7 are the main session's.**
+
+- **D-D, D-C, D-A, D-B built and verified without root**, on a purpose-built APFS image (12,081 entries, depth 12) and on the two per-user CoreSpotlight stores. Image: 55 of 9,679 records became facts before, 9,678 after; `path_complete` 55 of 55 before (on the 55), 9,678 of 9,678 after, every path existing with a matching inode; Kind, content type, content-type tree and size agree with `mdls` on 264 of 264 sampled items. Per-user stores: records dropped as undecodable 9,321 of 10,810 (86%) and 1,082 of 3,301 (33%) before, 1 each after (the store's own plist record); last-opened / use-count / used-dates 0 before, 2,667 after.
+- **The root cause was larger than the plan's table.** Beyond `0x0A`, `0x08`/`0x09` widths and multi-value framing, a `0x0E` blob with attribute flags `0x80` declares a length one byte longer than the bytes that follow (Khatri: "len is one byte less"). Per-user `_kMDItemPrimaryTextEmbedding` is one, and that single rule moved the per-user truncation from 86% to 0.01%. Not yet confirmed to be the dominant cause on the Data-volume store: probe P3 still decides that.
+- **Kind on the volume store is a `0x0B` localized list (flags `0x83`), not only a `0x0F` through dbStr-5.** Both exist side by side in one attribute table. The list is translations of one value; the English element is chosen (language `en`, else `en_*`), which matches `mdls`. First-element would be wrong: it can be an internal pasteboard type name.
+- **Rules S1-S8 are in `noise-rules.json` as 68 `mac-sp-*` entries and were NOT replayed on real `reconstructed_path` values.** S3 covers browser-extension code only; browser-shipped components (the plan's 9,982-row wallet case) have no path convention that can be written without real-path measurement, so they are left for the replay. S4 is path-only (`Library/Logs/**`); the `content_type == com.apple.log` clause is a content-type-alone rule, which section 12.6 itself declines.
+- **Decision (coordinator, 2026-10-09): unscoped rules do NOT match `reconstructed_path`.** Adding the field would have exposed Spotlight rows to all 27 unscoped rules (`dev-vendor`, `dev-git-internals`, `dev-build-obj` and others), and `dev-vendor` already classified a synthetic `Documents/Extensions/vendor/...` file. `NoiseClassifier.MatchPathRule` now skips a rule with no `sub` on that field; `mac-sp-s8-caches` is the Spotlight-scoped twin of `mac-caches`. The 27 can be widened to Spotlight only after the elevated real-path replay counts their hits under user folders.
+- Parser retention cap stays 400,000 but now counts only non-system-owned records, which are set aside as they are decoded; every record is still walked for the ancestor map. Both counts are in the footprint line.
+- Disclosed ceilings found on the image: `store.db` at an instant need not hold every indexed item (2,406 of 12,081 seeded entries were absent although `mdfind` found them), and Spotlight does not index bundle interiors or user `Library/Caches`. Paths in the index are Unicode-NFD.
+- **Not verified:** `kMDItemLastUsedDate` / `kMDItemUsedDates` on a volume store (an image file cannot be "opened" without driving a user application; the per-user stores do carry them), and everything that needs the Data-volume store: P1 to P5.
+
+### 12.9 Decisions that need the user
+
+1. **`fsgetpath` live-path fallback** for ancestors genuinely absent from the index:
+   - It is a new code path. It is a libc call, not a child process.
+   - It opens no file and changes no timestamp.
+   - It works on live targets only.
+   - It reports a *current* location, so its rows get a distinct fidelity string.
+   - Recommendation: **decide after P4.** If D-A/D-B leave fewer than 1% of rows unresolved, it is
+     not worth a new mechanism.
+2. **Dependency trees inside user-content roots** (S1 under Desktop, Downloads or a cloud folder:
+   3,970 rows today).
+   - **Recommended:** classify them like any other package tree. The user's own files around them
+     survive, and a scored hit inside them survives too.
+   - Alternative: exempt user-content roots from S1.
+3. **Parse budget.** Lifting the 400,000 cap means walking at least 462,122 records per generation
+   (P4 gives the real number). Keeping full property dictionaries only for emitted records keeps
+   memory flat. The cost is wall time on a Lab-tier module. Accept it, or set a new disclosed time
+   budget.
+4. **`mdls` as a verification oracle** in the main session's harness: read-only, never shipped,
+   never in the scan path. Needs a yes because it queries the live `mds` daemon on the operator's
+   machine.
+
+### 12.10 Sources
+
+- Khatri, `spotlight_parser` source:
+  https://github.com/ydkhatri/spotlight_parser (`spotlight_parser.py`, read 2026-10-09), and
+  release notes: https://github.com/ydkhatri/spotlight_parser/releases
+- `mac_apt` SPOTLIGHT plugin source: https://github.com/ydkhatri/mac_apt (`plugins/spotlight.py`)
+- libyal dtformats, "Apple Spotlight store database file format":
+  https://github.com/libyal/dtformats/blob/main/documentation/Apple%20Spotlight%20store%20database%20file%20format.asciidoc
+- Oakley, "A deeper dive into Spotlight indexes" (2025-07-30):
+  https://eclecticlight.co/2025/07/30/a-deeper-dive-into-spotlight-indexes/
+- XNU `bsd/sys/fsgetpath.h`: https://github.com/apple/darwin-xnu/blob/main/bsd/sys/fsgetpath.h
+- VFSForGit issue #338 (fsid + inode path resolution in user mode):
+  https://github.com/microsoft/VFSForGit/issues/338
+- Magnet Forensics, Mac artifact support (Spotlight Records, kMDItemWhereFroms):
+  https://www.magnetforensics.com/blog/2019-in-review-mac-support-updates-in-magnet-axiom/ and
+  https://www.magnetforensics.com/blog/what-upcoming-mac-artifacts-and-features-you-can-expect/
+- "macOS File System Events: The Power of Spotlight" (last-opened / use-count uniqueness):
+  https://www.cyberengage.org/post/macos-file-system-events-the-power-of-spotlight
+- forge-work DFIR knowledge base, Spotlight metadata index:
+  https://forge-work.com/dfir/knowledge/artifacts/macos-spotlight

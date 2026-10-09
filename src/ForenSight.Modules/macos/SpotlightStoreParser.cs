@@ -69,6 +69,7 @@ namespace ForenSight.Modules.MacOS;
 ///     is unresolved; <see cref="TryDecodeScalarValue"/> decodes every value as a scalar, which is
 ///     what's actually proven correct — <c>kMDItemWhereFroms</c> specifically stays UNVERIFIED rather
 ///     than "fixed" on an unconfirmed guess (disclosed by the collector, not silently assumed working).
+///  6b. SUPERSEDED (2026-10-09, docs/PLAN-SYSTEM-NOISE-FILTERING.md §12): bit 0x02 IS a real multi-value marker, but only for numeric and date types; for strings it changes nothing, so the test in #6 (run on a string) could not have shown it. See TryDecodeValue for the full per-type table, now matching Khatri's spotlight_parser and libyal's format notes.
 ///  7. The prefix holds FOUR varints, not three, and the SECOND one is NOT the parent. Corrects #4's
 ///     reading of the same bytes. Layout: varint item id + 1 flag byte + varint STORE ORDINAL +
 ///     varint PARENT ITEM ID + varint last-updated. Measured 2026-09-13 against a purpose-built real
@@ -87,6 +88,8 @@ namespace ForenSight.Modules.MacOS;
 ///     Chains terminate at the VOLUME ROOT, whose inode is 2 on both APFS and HFS+ (CNID 2 is the
 ///     reserved root-directory id); ids 0 and 1 are likewise reserved and never a real directory, so
 ///     reaching any id <= 2 is a complete chain even though no record for it exists in the store.
+///
+///  8. (2026-10-09) A 0x0E blob with flags 0x80 declares a length ONE BYTE LONGER than the bytes that follow, so every property after it was one byte out; that single rule took the per-user CoreSpotlight stores from 86% and 33% of records dropped to 1 each (the store's own plist record). Float32 is 0x09 and float64 is 0x0A (0x08 is a varint); localized strings carry a \x16\x02 marker plus a language code; Kind resolves through dbStr-5 and the content-type tree through dbStr-4.
 ///
 /// Everything else — header layout, block walk, 'bv41'/'bv4-' compression framing, the big-endian
 /// leading-one-bits varint rule, the attribute (dbStr-1.map) and category (dbStr-2.map) table
@@ -126,10 +129,32 @@ internal static class SpotlightStoreParser
         long ItemId, byte Flag, long ParentId, DateTimeOffset? LastUpdatedUtc,
         IReadOnlyDictionary<string, string> Properties);
 
+    /// <summary>One record's place in the directory tree, taken from its header and its name alone. Recorded for EVERY record walked, so the ancestor map never depends on how many records are retained.</summary>
+    internal readonly record struct AncestorEntry(long ItemId, long ParentId, string Name);
+
+    /// <param name="RecordsParsed">Records retained with a full, length-exact property list.</param>
+    /// <param name="RecordsPropertyLoopTruncated">Records DROPPED because their property list could not be decoded to its declared length (their header and any name decoded before the failure still feed the ancestor map).</param>
+    /// <param name="RecordsWalked">Every record header the walk reached, retained or not.</param>
+    /// <param name="RecordsDiscarded">Records decoded in full and then deliberately not retained by the caller's filter (system-owned).</param>
+    /// <param name="TruncationCauses">Where the dropped records stopped: "attribute (type, flags)" to count.</param>
     internal readonly record struct ParseStats(
         int BlocksTotal, int BlocksDecoded, int BlocksFailedDecompress, int BlocksUnrecognizedMagic,
         int RecordsParsed, int RecordsMalformedSkipped, int RecordsPropertyLoopTruncated,
-        long PropertiesDecoded, bool RecordCapHit, bool TimeBudgetHit, bool HeaderMagicValid);
+        long PropertiesDecoded, bool RecordCapHit, bool TimeBudgetHit, bool HeaderMagicValid,
+        int RecordsWalked = 0, int RecordsDiscarded = 0, int AncestorsRecorded = 0,
+        IReadOnlyDictionary<string, int>? TruncationCauses = null);
+
+    /// <summary>The two index tables a flag-selected category reference resolves through (dbStr-4 and dbStr-5).</summary>
+    internal sealed record IndexTables(IReadOnlyDictionary<long, int[]>? TreeIndex, IReadOnlyDictionary<long, int[]>? KindIndex);
+
+    private const string LocalizationMarker = "\u0016\u0002";
+
+    /// <summary>Cuts a value at the first <c>\x16\x02</c> localization marker and keeps the left side. Deliberately not a "marker plus two characters" regex: language codes here run to <c>en_GB</c>, <c>as-IN</c> and <c>kab</c>.</summary>
+    internal static string CutLocalization(string s)
+    {
+        int i = s.IndexOf(LocalizationMarker, StringComparison.Ordinal);
+        return i < 0 ? s : s[..i];
+    }
 
     /// <summary>Parses <c>dbStr-1.map.offsets</c> + <c>dbStr-1.map.data</c>: attribute id → (name,
     /// value type, flags). Entry shape: [uint8 entry length][uint8 value type][uint8 flags]
@@ -160,9 +185,34 @@ internal static class SpotlightStoreParser
         for (int id = 0; id < offsets.Length / 4; id++)
         {
             uint off = BinaryPrimitives.ReadUInt32LittleEndian(offsets.AsSpan(id * 4, 4));
-            if (off == 0 || off + 1 >= data.Length) continue;
-            var name = ReadNulTerminated(data, (int)off + 1);
+            if (off == 0 || off >= data.Length) continue; // 0 = unused slot
+            // The entry length is a Spotlight varint, so the name starts after however many bytes it took (a 1-byte assumption broke every name over 127 bytes).
+            if (!TryReadVarint(data, (int)off, data.Length, out _, out int lb)) continue;
+            var name = ReadNulTerminated(data, (int)off + lb);
             if (name is not null) table[id] = name;
+        }
+        return table;
+    }
+
+    /// <summary>Parses <c>dbStr-4</c> (category-id lists, the content-type tree) or <c>dbStr-5</c> (localized-string id lists, the Kind). Entry: [little-endian 7-bit entry size][Spotlight varint list byte-length][1 padding byte, dbStr-5 only][that many bytes of int32 ids]. Both references (Khatri, libyal) agree on the shape.</summary>
+    internal static IReadOnlyDictionary<long, int[]> ParseIndexTable(byte[] offsets, byte[] data, bool hasExtraByte)
+    {
+        var table = new Dictionary<long, int[]>();
+        for (int id = 1; id < offsets.Length / 4; id++) // slot 0 is the file header word, not an entry
+        {
+            uint off = BinaryPrimitives.ReadUInt32LittleEndian(offsets.AsSpan(id * 4, 4));
+            if (off == 0) break; // Khatri: a zero offset ends the table
+            if (off == 1 || off >= data.Length) continue;
+            int pos = (int)off, b = 0;
+            while (pos + b < data.Length && (data[pos + b] & 0x80) != 0 && b < 8) b++; // little-endian 7-bit size varint, value unused
+            pos += b + 1;
+            if (!TryReadVarint(data, pos, data.Length, out ulong listBytes, out int lb)) continue;
+            pos += lb + (hasExtraByte ? 1 : 0);
+            long count = (long)Math.Min(listBytes, (ulong)Math.Max(0, data.Length - pos)) / 4;
+            if (count <= 0) { table[id] = Array.Empty<int>(); continue; }
+            var ids = new int[count];
+            for (int i = 0; i < count; i++) ids[i] = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(pos + i * 4, 4));
+            table[id] = ids;
         }
         return table;
     }
@@ -182,13 +232,16 @@ internal static class SpotlightStoreParser
     internal static IReadOnlyList<SpotlightRecord> ParseStore(
         ReadOnlySpan<byte> store, IReadOnlyDictionary<long, AttributeInfo> attrTable,
         IReadOnlyDictionary<long, string> catTable, out ParseStats stats,
-        int maxRecords = DefaultMaxRecords, TimeSpan? budget = null)
+        int maxRecords = DefaultMaxRecords, TimeSpan? budget = null, IndexTables? indexes = null,
+        List<AncestorEntry>? ancestors = null, Func<IReadOnlyDictionary<string, string>, bool>? discard = null)
     {
         var records = new List<SpotlightRecord>();
         int blocksTotal = 0, blocksDecoded = 0, blocksFailed = 0, blocksUnrecognized = 0;
         int recordsMalformed = 0, recordsTruncated = 0;
         long propertiesDecoded = 0;
         bool capHit = false, budgetHit = false;
+        var ctx = new WalkContext(attrTable, catTable, indexes, records, maxRecords, ancestors, discard,
+            System.Diagnostics.Stopwatch.StartNew(), budget ?? DefaultBudget);
 
         if (store.Length < 0x30 || !store[..4].SequenceEqual(HeaderMagic))
         {
@@ -203,8 +256,8 @@ internal static class SpotlightStoreParser
             return records; // impossible declared header size — fail closed, not a guess
         }
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var effectiveBudget = budget ?? DefaultBudget;
+        var sw = ctx.Clock;
+        var effectiveBudget = ctx.Budget;
         int pos = (int)headerSize;
 
         while (pos + 8 <= store.Length)
@@ -223,8 +276,8 @@ internal static class SpotlightStoreParser
                 else
                 {
                     blocksDecoded++;
-                    ParseRecordsInBlock(decoded, attrTable, catTable, records, maxRecords, ref recordsMalformed,
-                        ref recordsTruncated, ref propertiesDecoded, ref capHit, sw, effectiveBudget, ref budgetHit);
+                    ParseRecordsInBlock(decoded, ctx, ref recordsMalformed, ref recordsTruncated,
+                        ref propertiesDecoded, ref capHit, ref budgetHit);
                 }
             }
             else
@@ -240,7 +293,8 @@ internal static class SpotlightStoreParser
         }
 
         stats = new ParseStats(blocksTotal, blocksDecoded, blocksFailed, blocksUnrecognized,
-            records.Count, recordsMalformed, recordsTruncated, propertiesDecoded, capHit, budgetHit, true);
+            records.Count, recordsMalformed, recordsTruncated, propertiesDecoded, capHit, budgetHit, true,
+            ctx.Walked, ctx.Discarded, ctx.AncestorsRecorded, ctx.Causes);
         return records;
     }
 
@@ -272,15 +326,34 @@ internal static class SpotlightStoreParser
         return null; // unrecognized compression magic
     }
 
+    private sealed class WalkContext(
+        IReadOnlyDictionary<long, AttributeInfo> attrs, IReadOnlyDictionary<long, string> cats, IndexTables? indexes,
+        List<SpotlightRecord> records, int maxRecords, List<AncestorEntry>? ancestors,
+        Func<IReadOnlyDictionary<string, string>, bool>? discard, System.Diagnostics.Stopwatch clock, TimeSpan budget)
+    {
+        public readonly IReadOnlyDictionary<long, AttributeInfo> Attrs = attrs;
+        public readonly IReadOnlyDictionary<long, string> Cats = cats;
+        public readonly IndexTables? Indexes = indexes;
+        public readonly List<SpotlightRecord> Records = records;
+        public readonly int MaxRecords = maxRecords;
+        public readonly List<AncestorEntry>? Ancestors = ancestors;
+        public readonly Func<IReadOnlyDictionary<string, string>, bool>? Discard = discard;
+        public readonly System.Diagnostics.Stopwatch Clock = clock;
+        public readonly TimeSpan Budget = budget;
+        public readonly Dictionary<string, int> Causes = new();
+        public int Walked, Discarded, AncestorsRecorded;
+    }
+
     /// <summary>Walks length-prefixed records inside one decompressed data block (uint32 length,
     /// NOT including the length field itself, then that many bytes — proven with a 24-for-24 exact
     /// walk to a real block's end). The metadata/plist block (index 0 of every store) naturally
     /// yields zero valid records here: its first 4 bytes read as a length land outside the block, so
-    /// the loop exits immediately without needing a special case.</summary>
+    /// the loop exits immediately without needing a special case.
+    ///
+    /// EVERY record is walked, whatever the retention cap says: a record past the cap, a record the caller discards and a record whose property list cannot be finished all still contribute their (item, parent, name) to the ancestor list, because the directory above a user's file is routinely one of exactly those.</summary>
     private static void ParseRecordsInBlock(
-        byte[] block, IReadOnlyDictionary<long, AttributeInfo> attrTable, IReadOnlyDictionary<long, string> catTable,
-        List<SpotlightRecord> records, int maxRecords, ref int recordsMalformed, ref int recordsTruncated,
-        ref long propertiesDecoded, ref bool capHit, System.Diagnostics.Stopwatch sw, TimeSpan budget, ref bool budgetHit)
+        byte[] block, WalkContext ctx, ref int recordsMalformed, ref int recordsTruncated,
+        ref long propertiesDecoded, ref bool capHit, ref bool budgetHit)
     {
         int p = 0;
         while (p + 4 <= block.Length)
@@ -290,17 +363,35 @@ internal static class SpotlightStoreParser
             // Bounds-checked on len itself: (int)len is unchecked, so a high-bit length made bodyEnd negative, which either walked p backwards into a crash or left the loop not advancing at all.
             if (len == 0 || len > (uint)(block.Length - bodyStart)) return; // not a record boundary — stop this block's walk
 
-            if (records.Count >= maxRecords) { capHit = true; return; }
-            if (sw.Elapsed > budget) { budgetHit = true; return; }
+            if (ctx.Clock.Elapsed > ctx.Budget) { budgetHit = true; return; }
 
-            var parsed = TryParseOneRecord(block, bodyStart, bodyEnd, attrTable, catTable, out bool truncated, out int props);
-            // A record that did not consume exactly its declared length has desynced, so every value after the drift is another property's bytes misread as this one's. Dropped, not emitted: a garbled filename in a forensic report is a false statement about a suspect.
+            // Past the retention cap the walk goes on in name-only mode: it stops decoding once the file name is known.
+            bool retain = ctx.Records.Count < ctx.MaxRecords;
+            if (!retain) capHit = true;
+
+            var parsed = TryParseOneRecord(block, bodyStart, bodyEnd, ctx, nameOnly: !retain, out bool truncated, out int props, out string? cause);
             if (parsed is null) recordsMalformed++;
-            else if (truncated) recordsTruncated++;
             else
             {
-                records.Add(parsed.Value);
-                propertiesDecoded += props;
+                ctx.Walked++;
+                var rec = parsed.Value;
+                if (ctx.Ancestors is not null && rec.Properties.TryGetValue("_kMDItemFileName", out var nm) && nm.Length > 0)
+                {
+                    ctx.Ancestors.Add(new AncestorEntry(rec.ItemId, rec.ParentId, nm));
+                    ctx.AncestorsRecorded++;
+                }
+                if (truncated)
+                {
+                    // A record that did not consume exactly its declared length has desynced, so every value after the drift is another property's bytes misread as this one's. Its facts are dropped (a garbled filename in a forensic report is a false statement about a suspect) but only its header and the name decoded before the stop are kept, for the ancestor map.
+                    recordsTruncated++;
+                    var key = ctx.Causes.Count < 64 || ctx.Causes.ContainsKey(cause ?? "?") ? cause ?? "?" : "(other)";
+                    ctx.Causes[key] = ctx.Causes.GetValueOrDefault(key) + 1;
+                }
+                else if (retain)
+                {
+                    if (ctx.Discard is not null && ctx.Discard(rec.Properties)) ctx.Discarded++;
+                    else { ctx.Records.Add(rec); propertiesDecoded += props; }
+                }
             }
 
             p = bodyEnd;
@@ -308,11 +399,12 @@ internal static class SpotlightStoreParser
     }
 
     private static SpotlightRecord? TryParseOneRecord(
-        byte[] block, int bodyStart, int bodyEnd, IReadOnlyDictionary<long, AttributeInfo> attrTable,
-        IReadOnlyDictionary<long, string> catTable, out bool truncated, out int propertyCount)
+        byte[] block, int bodyStart, int bodyEnd, WalkContext ctx, bool nameOnly,
+        out bool truncated, out int propertyCount, out string? cause)
     {
         truncated = false;
         propertyCount = 0;
+        cause = null;
         int q = bodyStart;
 
         if (!TryReadVarint(block, q, bodyEnd, out ulong itemIdRaw, out int ib)) return null;
@@ -339,49 +431,22 @@ internal static class SpotlightStoreParser
         long propId = 0;
         while (q < bodyEnd)
         {
-            if (!TryReadVarint(block, q, bodyEnd, out ulong delta, out int db)) { truncated = true; break; }
+            if (!TryReadVarint(block, q, bodyEnd, out ulong delta, out int db)) { truncated = true; cause = "(property id ran past the record end)"; break; }
             int valStart = q + db;
             propId += (long)delta;
-            if (!attrTable.TryGetValue(propId, out var attr)) { truncated = true; break; }
+            if (!ctx.Attrs.TryGetValue(propId, out var attr)) { truncated = true; cause = delta == 0 ? "(zero property-id step)" : "(undeclared property id)"; break; }
 
-            if (!TryDecodeValue(block, valStart, bodyEnd, attr, catTable, out string? value, out int consumed))
-            { truncated = true; break; }
+            if (!TryDecodeValue(block, valStart, bodyEnd, attr, ctx.Cats, ctx.Indexes, out string? value, out int consumed))
+            { truncated = true; cause = $"{attr.Name} (type 0x{attr.ValueType:X2}, flags 0x{attr.Flags:X2})"; break; }
 
             if (value is not null) props[attr.Name] = value; // null = decoded-but-not-textually-representable — property still consumed, just not surfaced
             q = valStart + consumed;
+            if (nameOnly && attr.Name == "_kMDItemFileName") break; // header and name are all the ancestor map needs
         }
 
         propertyCount = props.Count;
         return new SpotlightRecord((long)itemIdRaw, flag, (long)parentIdRaw, lastUpdated, props);
     }
-
-    /// <summary>Decodes one property value per its attribute-table-declared type (Gateway #22 §3
-    /// "Value types") and multi-value shape (correction #6, class doc). 0x0B (string) and 0x0F
-    /// (category index) are proven against real records on both stores (macOS Help Viewer topics AND
-    /// real volume-store filenames decoded end-to-end with correct text); 0x02 and 0x06/0x07 are
-    /// proven against real small-int/numeric properties (_kMDItemGroupId, _kMDItemSerialNumber,
-    /// kMDItemPhysicalSize, _kMDItemOwnerUserID). 0x08/0x09 (floats) and scalar 0x0C (date)
-    /// property-level byte widths were NOT exercised by any real record reached in this run —
-    /// implemented per the gateway's stated shape but unverified; a wrong guess here only truncates
-    /// the REST of this one record's properties (caught by the next property's id failing to
-    /// resolve), never fabricates a value under a wrong label, and never desyncs the following record
-    /// (framed independently by its own length prefix).</summary>
-    private static bool TryDecodeValue(
-        byte[] block, int valStart, int bodyEnd, AttributeInfo attr, IReadOnlyDictionary<long, string> catTable,
-        out string? value, out int consumed)
-    {
-        value = null;
-        consumed = -1;
-        try
-        {
-            return TryDecodeScalarValue(block, valStart, bodyEnd, attr.ValueType, catTable, out value, out consumed);
-        }
-        catch (Exception ex) when (ex is ArgumentOutOfRangeException or OverflowException)
-        {
-            return false;
-        }
-    }
-
 
     /// <summary>M2-5 (§4B): a 0x0E blob is opaque binary, and rendering it as a hex preview shipped
     /// undecoded <c>0x62706C697374…</c> values into the report — the same violation auditd's hex
@@ -434,66 +499,202 @@ internal static class SpotlightStoreParser
         for (int i = start; i <= end; i++)
         {
             if (i != end && block[i] != 0x00) continue;
-            if (i > segStart) parts.Add(Encoding.UTF8.GetString(block, segStart, i - segStart));
+            if (i > segStart)
+            {
+                // Localized variants carry a \x16\x02 marker plus a language code; only the text before it is the value.
+                var part = CutLocalization(Encoding.UTF8.GetString(block, segStart, i - segStart));
+                if (part.Length > 0) parts.Add(part);
+            }
             segStart = i + 1;
         }
         return string.Join(" | ", parts);
     }
 
-    /// <summary>One property value, per its declared type. NOTE: correction #6 (class doc) — the
-    /// gateway's "0x02 flags bit means multi-valued, decode as a count-prefixed array" reading was
-    /// TRIED and DISPROVEN: <c>kMDItemDisplayName</c> also carries that bit (flags 0x43) yet decodes
-    /// correctly as a plain scalar (proven repeatedly — real, coherent Help Viewer titles); adding
-    /// array decoding for bit-0x02 attributes broke that working case to zero hits without fixing
-    /// <c>kMDItemWhereFroms</c> (still garbled after the change). The bit's real meaning is unresolved
-    /// — every value here is decoded as a scalar, which is what's actually proven correct on real
-    /// data; <c>kMDItemWhereFroms</c> specifically stays UNVERIFIED (see the module's footprint
-    /// disclosure) rather than "fixed" on an unconfirmed guess.</summary>
-    private static bool TryDecodeScalarValue(
-        byte[] block, int valStart, int bodyEnd, byte valueType, IReadOnlyDictionary<long, string> catTable,
-        out string? value, out int consumed)
+    /// <summary>A localized string (flags &amp; 3 == 3, e.g. Kind and display name): one NUL-separated element per language, each ending <c>\x16\x02&lt;language&gt;</c>. The elements are translations of ONE value, not a list, so exactly one is returned: the English one (language "en", else any "en_*"), else the first element that has text. mdls shows the same choice for Kind. The leading elements can carry an empty or "Base" code and hold an internal pasteboard type name (for example NSStringPboardType), which is why "first element" alone is wrong.</summary>
+    internal static string DecodeLocalizedStringRegion(byte[] block, int start, int length)
+    {
+        var elements = new List<(string Text, string Lang)>();
+        int segStart = start, end = start + length;
+        for (int i = start; i <= end; i++)
+        {
+            if (i != end && block[i] != 0x00) continue;
+            if (i > segStart)
+            {
+                var raw = Encoding.UTF8.GetString(block, segStart, i - segStart);
+                int m = raw.IndexOf(LocalizationMarker, StringComparison.Ordinal);
+                var text = m < 0 ? raw : raw[..m];
+                if (text.Length > 0) elements.Add((text, m < 0 ? "" : raw[(m + LocalizationMarker.Length)..]));
+            }
+            segStart = i + 1;
+        }
+        if (elements.Count == 0) return "";
+        foreach (var e in elements) if (e.Lang == "en") return e.Text;
+        foreach (var e in elements) if (e.Lang.StartsWith("en_", StringComparison.Ordinal)) return e.Text;
+        return elements[0].Text;
+    }
+
+    /// <summary>Decodes one property value per its attribute-table type AND flags, following the two
+    /// published references (Khatri's spotlight_parser, libyal dtformats), which agree with each other.
+    /// The flags bit 0x02 is real: it turns a numeric or date value into a counted list, and is a
+    /// no-op for strings, which is why an earlier test that probed it on <c>kMDItemDisplayName</c> (a
+    /// string) wrongly concluded it meant nothing.
+    ///
+    /// Types: 0x00/0x02 one varint; 0x06 one varint, multi two; 0x07 one varint, multi a varint n then
+    /// n&gt;&gt;3 varints; 0x08 one varint, multi four; 0x09 float32 (multi: byte-count varint, count/4);
+    /// 0x0A float64 (multi: byte-count varint, count/8); 0x0C Cocoa date (multi: byte-count, count/8);
+    /// 0x0B length-prefixed NUL-separated strings; 0x0E blob; 0x0F category reference chosen by flags.
+    ///
+    /// Failure to decode stops this one record's property loop; it never fabricates a value.</summary>
+    private static bool TryDecodeValue(
+        byte[] block, int valStart, int bodyEnd, AttributeInfo attr, IReadOnlyDictionary<long, string> catTable,
+        IndexTables? indexes, out string? value, out int consumed)
     {
         value = null;
         consumed = -1;
-        switch (valueType)
+        try
+        {
+            return TryDecodeScalarValue(block, valStart, bodyEnd, attr, catTable, indexes, out value, out consumed);
+        }
+        catch (Exception ex) when (ex is ArgumentOutOfRangeException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private const int MaxListValues = 4096; // a hostile count must not allocate or loop unbounded
+
+    private static bool TryReadVarints(byte[] block, int start, int bodyEnd, int count, out string value, out int consumed)
+    {
+        value = ""; consumed = 0;
+        var parts = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            if (!TryReadVarint(block, start + consumed, bodyEnd, out ulong v, out int n)) return false;
+            consumed += n;
+            parts[i] = v.ToString();
+        }
+        value = string.Join(" | ", parts);
+        return true;
+    }
+
+    private static bool TryDecodeScalarValue(
+        byte[] block, int valStart, int bodyEnd, AttributeInfo attr, IReadOnlyDictionary<long, string> catTable,
+        IndexTables? indexes, out string? value, out int consumed)
+    {
+        value = null;
+        consumed = -1;
+        bool multi = (attr.Flags & 0x02) != 0;
+        switch (attr.ValueType)
         {
             // Every small/integral type is varint-encoded. Leaving 0x00/0x01/0x03/0x04/0x05 unhandled made the whole record abort the moment one appeared, which on the real volume store is most of them.
             case 0x00: case 0x01: case 0x02: case 0x03: case 0x04: case 0x05:
-            case 0x06: case 0x07: // varint number — proven for 0x07 (_kMDItemSerialNumber, sizes, _kMDItemOwnerUserID)
                 if (!TryReadVarint(block, valStart, bodyEnd, out ulong num, out consumed)) return false;
                 value = num.ToString();
                 return true;
-            case 0x08: // float32 — unverified byte width, best-effort per spec
-                if (valStart + 4 > bodyEnd) return false;
-                consumed = 4; value = BinaryPrimitives.ReadSingleLittleEndian(block.AsSpan(valStart, 4)).ToString("G9");
+            case 0x06:
+                return TryReadVarints(block, valStart, bodyEnd, multi ? 2 : 1, out value!, out consumed);
+            case 0x07:
+            {
+                if (!multi)
+                {
+                    if (!TryReadVarint(block, valStart, bodyEnd, out ulong n7, out consumed)) return false;
+                    value = ((long)n7).ToString();
+                    return true;
+                }
+                if (!TryReadVarint(block, valStart, bodyEnd, out ulong header, out int hb)) return false;
+                ulong cnt = header >> 3;
+                if (cnt > MaxListValues) return false;
+                if (!TryReadVarints(block, valStart + hb, bodyEnd, (int)cnt, out var list, out int lb)) return false;
+                value = list; consumed = hb + lb;
                 return true;
-            case 0x09: // float64 — unverified byte width, best-effort per spec
-                if (valStart + 8 > bodyEnd) return false;
-                consumed = 8; value = BinaryPrimitives.ReadDoubleLittleEndian(block.AsSpan(valStart, 8)).ToString("G17");
-                return true;
-            // An 8-byte little-endian double in Mac-absolute seconds, NOT a varint: hand-decoded off the real volume store, where 17 80 58 a3 5c 16 c8 41 is a 2026 date. Dates are the commonest property here, so reading one as a varint desynced almost every record.
+            }
+            case 0x08: // four varints when multi-valued, else one: NOT a float (an earlier build read a 4-byte float here and desynced every record carrying one)
+                return TryReadVarints(block, valStart, bodyEnd, multi ? 4 : 1, out value!, out consumed);
+            case 0x09: // float32
+                return TryDecodeFixedWidth(block, valStart, bodyEnd, 4, multi, out value, out consumed,
+                    (b, o) => BinaryPrimitives.ReadSingleLittleEndian(b.AsSpan(o, 4)).ToString("G9", System.Globalization.CultureInfo.InvariantCulture));
+            case 0x0A: // float64
+                return TryDecodeFixedWidth(block, valStart, bodyEnd, 8, multi, out value, out consumed,
+                    (b, o) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(o, 8)).ToString("G17", System.Globalization.CultureInfo.InvariantCulture));
+            // An 8-byte little-endian double in Mac-absolute seconds, NOT a varint: hand-decoded off the real volume store, where 17 80 58 a3 5c 16 c8 41 is a 2026 date. Multi-valued (kMDItemUsedDates) is a byte-count varint then that many dates.
             case 0x0C:
-                if (valStart + 8 > bodyEnd) return false;
-                consumed = 8;
-                value = Common.BrowserSqliteAcquisition.FromMacAbsoluteTime(
-                    BinaryPrimitives.ReadDoubleLittleEndian(block.AsSpan(valStart, 8)))?.ToString("O");
-                return true;
+                return TryDecodeFixedWidth(block, valStart, bodyEnd, 8, multi, out value, out consumed,
+                    (b, o) => Common.BrowserSqliteAcquisition.FromMacAbsoluteTime(BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(o, 8)))?.ToString("O") ?? "");
             case 0x0B: // string, varint length + UTF8 — proven (Help Viewer titles/keywords/descriptions AND real volume-store filenames/whereFroms)
-            case 0x0E: // blob, varint length + raw bytes — same framing as string, content kept as a hex preview
+            case 0x0E: // blob, varint length + raw bytes — same framing as string, content kept as a printable-run preview
                 if (!TryReadVarint(block, valStart, bodyEnd, out ulong slen, out int snb)) return false;
                 if (slen > 1_000_000 || valStart + snb + (int)slen > bodyEnd) return false; // guard an absurd/OOB declared length
+                // A binary-only blob (flags 0x80) declares a length ONE BYTE LONGER than the bytes that follow it (Khatri: "len is one byte less"). Consuming the declared length put every later property of the record one byte out.
+                if (attr.ValueType == 0x0E && (attr.Flags & 0x80) != 0)
+                {
+                    if (slen == 0) return false;
+                    slen--;
+                }
                 consumed = snb + (int)slen;
-                value = valueType == 0x0B
-                    ? DecodeStringRegion(block, valStart + snb, (int)slen)
+                value = attr.ValueType == 0x0B
+                    ? ((attr.Flags & 3) == 3
+                        ? DecodeLocalizedStringRegion(block, valStart + snb, (int)slen)
+                        : DecodeStringRegion(block, valStart + snb, (int)slen))
                     : DecodeBlobRegion(block, valStart + snb, (int)slen);
                 return true;
-            case 0x0F: // category index — proven (kMDItemContentType, kMDItemContentTypeTree, _kMDItemBundleID)
-                if (!TryReadVarint(block, valStart, bodyEnd, out ulong catIdx, out consumed)) return false;
-                value = catTable.TryGetValue((long)catIdx, out var catName) ? catName : $"category#{catIdx}";
-                return true;
+            case 0x0F:
+                return TryDecodeCategory(block, valStart, bodyEnd, attr, catTable, indexes, out value, out consumed);
             default:
                 return false; // unrecognized value type — stop this record's property loop, don't guess a width
         }
+    }
+
+    private static bool TryDecodeFixedWidth(
+        byte[] block, int valStart, int bodyEnd, int width, bool multi, out string? value, out int consumed,
+        Func<byte[], int, string> render)
+    {
+        value = null; consumed = -1;
+        if (!multi)
+        {
+            if (valStart + width > bodyEnd) return false;
+            consumed = width; value = render(block, valStart);
+            return true;
+        }
+        if (!TryReadVarint(block, valStart, bodyEnd, out ulong byteCount, out int hb)) return false;
+        ulong n = byteCount / (ulong)width;
+        if (n > MaxListValues || valStart + hb + (long)n * width > bodyEnd) return false;
+        var parts = new List<string>((int)n);
+        for (int i = 0; i < (int)n; i++) { var r = render(block, valStart + hb + i * width); if (r.Length > 0) parts.Add(r); }
+        consumed = hb + (int)n * width; value = string.Join(" | ", parts);
+        return true;
+    }
+
+    /// <summary>Type 0x0F. The attribute's flags choose the table: <c>flags &amp; 3 == 3</c> resolves through dbStr-5 to the first localized string (Kind); <c>flags &amp; 2</c> through dbStr-4 to a LIST of categories (the content-type tree); anything else is a direct category lookup. Resolving all three through the category table, as an earlier build did, returned an index id as if it were a category id, which made Kind a pure function of content type. The signed value -16777217 (0xFEFFFFFF) is Spotlight's explicit "empty".</summary>
+    private static bool TryDecodeCategory(
+        byte[] block, int valStart, int bodyEnd, AttributeInfo attr, IReadOnlyDictionary<long, string> catTable,
+        IndexTables? indexes, out string? value, out int consumed)
+    {
+        value = null;
+        if (!TryReadVarint(block, valStart, bodyEnd, out ulong raw, out consumed)) return false;
+        if (raw > uint.MaxValue) { value = $"category#{raw}"; return true; } // does not fit the 32-bit reference space — report, don't guess
+        int idx = unchecked((int)(uint)raw);
+        if (idx == -16777217) { value = ""; return true; }
+        if (idx < 0) { value = $"category#{raw}"; return true; }
+
+        if ((attr.Flags & 3) == 3 && indexes?.KindIndex is { } kinds)
+        {
+            value = "";
+            if (kinds.TryGetValue(idx, out var ids))
+                foreach (var id in ids)
+                    if (id >= 0 && catTable.TryGetValue(id, out var cat)) { value = CutLocalization(cat); break; } // first is the display language, the rest are translations
+            return true;
+        }
+        if ((attr.Flags & 2) != 0 && indexes?.TreeIndex is { } trees)
+        {
+            var names = new List<string>();
+            if (trees.TryGetValue(idx, out var ids))
+                foreach (var id in ids)
+                    if (id >= 0 && catTable.TryGetValue(id, out var cat)) names.Add(cat);
+            value = string.Join(" | ", names);
+            return true;
+        }
+        value = catTable.TryGetValue(idx, out var direct) ? direct : $"category#{raw}";
+        return true;
     }
 
     /// <summary>Spotlight's own big-endian variable-length integer (Gateway #22 §3): the count of

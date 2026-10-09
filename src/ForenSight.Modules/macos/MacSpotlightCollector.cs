@@ -37,19 +37,14 @@ internal static class MacSpotlightCollector
     private const int MaxStoreDirsPerVolume = 16; // real hosts have exactly one Store-V2/<uuid>; generous headroom only
     private const long MaxStoreFileBytes = 256L * 1024 * 1024; // per-file read cap; only the prefix up to this is parsed, disclosed if hit
     /// <summary>
-    /// Records PARSED per store file — deliberately not a report-size cap, because the parse feeds two
-    /// different things and only one of them is emitted.
-    ///
-    /// Path reconstruction walks a record's ancestors through the SAME run's parsed records, so an
-    /// ancestor that was never parsed breaks every descendant's chain. At the old 50,000 this cap was
-    /// being HIT on the real boot volume (footprint: ".store.db … TRUNCATED: hit the 50,000-record
-    /// cap"), and only 9,909 of 49,992 rows resolved a path as a result. Those 40,083 unresolved rows
-    /// were a TRUNCATION ARTIFACT, not genuinely unlocatable evidence — which matters because any
-    /// location-based filter built while that was true would have been filtering on where the cap
-    /// happened to fall. Raised so the ancestor map is complete; emission is capped separately by
-    /// ReportBudget, which is where a report-size limit belongs.
+    /// Records RETAINED with a full property list per store file. It is a retention cap, not a walk cap:
+    /// path reconstruction needs the (item, parent, name) of EVERY record, so the parser keeps walking
+    /// past this number in name-only mode and the ancestor map is built from all of them. At the old
+    /// 50,000 and again at 400,000 the walk itself stopped, and every directory above the stop was
+    /// missing from the map (path_complete True on 2 of 221,681 rows). System-owned records are
+    /// discarded as they are decoded and do not count against this.
     /// </summary>
-    private const int MaxRecordsPerFile = 400_000; // parse budget for a complete ancestor map, NOT a report cap
+    private const int MaxRecordsPerFile = 400_000;
     private static readonly TimeSpan ParseBudget = TimeSpan.FromMinutes(2);
 
     /// <summary>
@@ -136,6 +131,11 @@ internal static class MacSpotlightCollector
 
         // Thumbnail/preview render state — §2 names icon and thumbnail caches as system noise, and
         // kind/content_type already answer "what app owns this" better than a thumbnail provider id.
+        // §12.7, each measured: _kMDItemInterestingDate equals kMDItemContentModificationDate on every row that has it; the
+        // _Ranking keys are day-truncated copies; the others are indexer bookkeeping or an allocation size that file_size answers.
+        "_kMDItemInterestingDate", "kMDItemDateAdded_Ranking", "kMDItemContentModificationDate_Ranking",
+        "_kMDItemGroupId", "_kMDItemFromImporter", "kMDItemPhysicalSize",
+
         "_kMDItemThumbnailDataExists", "_kMDItemThumbnailSymbolName", "MDItemThumbnailBundleID",
         "MDItemCachedViewData",
     };
@@ -168,6 +168,20 @@ internal static class MacSpotlightCollector
         ("kMDItemDisplayName", "title"), ("kMDItemTitle", "title"), ("kMDItemAppEntityTitle", "title"),
         ("kMDItemDescription", "description"), ("_kMDItemSnippet", "description"),
         ("kMDItemContentCreationDate", "content_created_utc"),
+        ("_kMDItemCreationDate", "content_created_utc"), // §12.7: the only creation date on a few rows
+        ("kMDItemLastUsedDate", "last_opened_utc"),
+        ("kMDItemUseCount", "open_count"),
+        ("kMDItemDateAdded", "added_to_folder_utc"),
+        ("kMDItemDownloadedDate", "downloaded_utc"),
+        ("kMDItemContentModificationDate", "content_modified_utc"),
+        ("_kMDItemContentChangeDate", "content_modified_utc"), // equal to the line above on 221,531 of 221,560; the only modification date on 121
+        ("kMDItemLogicalSize", "file_size"),
+        ("kMDItemUserTags", "user_tags"),
+        ("kMDItemComment", "finder_comment"),
+        ("kMDItemUserSharedSentTransport", "shared_via"),
+        ("kMDItemUserSharedSentRecipient", "shared_with"),
+        ("kMDItemUserSharedSentSender", "shared_from"),
+        ("kMDItemUserSharedSentSenderHandle", "shared_from"),
         ("kMDItemKeywords", "keywords"),
         ("kMDItemPhoneNumbers", "contact_phone_numbers"),
         ("kMDItemEmailAddresses", "contact_email_addresses"),
@@ -402,6 +416,7 @@ internal static class MacSpotlightCollector
     {
         IReadOnlyDictionary<long, SpotlightStoreParser.AttributeInfo> attrTable;
         IReadOnlyDictionary<long, string> catTable;
+        SpotlightStoreParser.IndexTables? indexes;
         try
         {
             var attrOffsets = ReadCapped(Path.Combine(storeDir, "dbStr-1.map.offsets"), moduleId, context);
@@ -412,6 +427,10 @@ internal static class MacSpotlightCollector
                 return; // already disclosed by ReadCapped
             attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
             catTable = SpotlightStoreParser.ParseCategoryTable(catOffsets, catData);
+            // dbStr-4 (content-type tree) and dbStr-5 (Kind) are optional: a store without them still parses, but Kind and the type tree cannot be resolved and that is disclosed below.
+            var tree = TryReadIndexTable(storeDir, 4, false, moduleId, context);
+            var kind = TryReadIndexTable(storeDir, 5, true, moduleId, context);
+            indexes = tree is null && kind is null ? null : new SpotlightStoreParser.IndexTables(tree, kind);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -430,14 +449,24 @@ internal static class MacSpotlightCollector
         // §10.2: store.db and .store.db are two on-disk GENERATIONS of the SAME index (confirmed on
         // a real host: identical file sizes, different mtimes). Parse both fully first, THEN merge
         // on ItemId — emitting one fact per generation independently counted every real item twice.
+        if (indexes is null)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: '{storeDir}' has no readable dbStr-4/dbStr-5 index tables, so Kind and the content-type tree cannot be resolved for this store and are left out rather than guessed.");
+        SystemOwnedDiscarded = 0;
         var generations = new List<(string Generation, IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Records)>();
+        var ancestors = new List<SpotlightStoreParser.AncestorEntry>();
         foreach (var (fileName, generation) in new[] { ("store.db", "store.db"), (".store.db", ".store.db") })
         {
-            var records = ParseOneGeneration(moduleId, context, storeDir, fileName, generation, attrTable, catTable);
+            var records = ParseOneGeneration(moduleId, context, storeDir, fileName, generation, attrTable, catTable, indexes, ancestors);
             if (records is not null)
                 generations.Add((generation, records));
         }
-        facts.AddRange(MergeGenerationsIntoFacts(moduleId, spotlightRoot, storeDir, generations));
+        var before = facts.Count;
+        facts.AddRange(MergeGenerationsIntoFacts(moduleId, spotlightRoot, storeDir, generations, ancestors));
+        if (facts.Skip(before).Any(f => f.Fields.ContainsKey("where_froms")))
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: where_froms is download provenance decoded from the Spotlight metadata store. It is recorded by the OS " +
+                "at index time; it is not proof the user performed the download, and the store is a cache whose entries are evicted over time.");
         if (OsCatalogueSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {OsCatalogueSkipped:N0} record(s) were hard-excluded as OS CATALOGUE — the indexed " +
@@ -450,9 +479,9 @@ internal static class MacSpotlightCollector
                 "have removed the user's own contacts, calendar events and notes, which Apple daemons write. " +
                 "Contacts, calendar events, notes, reminders, shortcuts and window tabs are kept in full.");
 
-        if (NonHumanOwnedSkipped > 0)
+        if (NonHumanOwnedSkipped + SystemOwnedDiscarded > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {NonHumanOwnedSkipped:N0} record(s) were hard-excluded as SYSTEM-OWNED — the indexed " +
+                $"{Sub}: {NonHumanOwnedSkipped + SystemOwnedDiscarded:N0} record(s) (counted once per store generation they appear in) were hard-excluded as SYSTEM-OWNED — the indexed " +
                 "file belongs to root or to a daemon account (_kMDItemOwnerUserID below 500, or the " +
                 "unset/nobody sentinel), so the record traces the OS indexing its own files rather than " +
                 "anything a person did (CLAUDE.md §1a). They are in NEITHER facts.json NOR report.html. " +
@@ -460,6 +489,27 @@ internal static class MacSpotlightCollector
                 "are kept. These records still serve as PATH ANCESTORS for the user files beneath them, " +
                 "so excluding them costs no location evidence.");
     }
+
+    /// <summary>Reads <c>dbStr-N.map.{offsets,data}</c> as an id-list table, or null when either file is absent or unreadable (the caller discloses the loss).</summary>
+    private static IReadOnlyDictionary<long, int[]>? TryReadIndexTable(
+        string storeDir, int n, bool extraByte, string moduleId, CollectionContext context)
+    {
+        try
+        {
+            var offsets = ReadCapped(Path.Combine(storeDir, $"dbStr-{n}.map.offsets"), moduleId, context);
+            var data = ReadCapped(Path.Combine(storeDir, $"dbStr-{n}.map.data"), moduleId, context);
+            return offsets is null || data is null ? null : SpotlightStoreParser.ParseIndexTable(offsets, data, extraByte);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The OS's own ownership record: a file owned by root or a daemon account (uid below 500, or the unset/nobody sentinel). A record with no owner at all is NOT system-owned: an absent field is not evidence, and guessing against the suspect is the one direction never to guess.</summary>
+    internal static bool IsSystemOwned(IReadOnlyDictionary<string, string> props) =>
+        props.TryGetValue("_kMDItemOwnerUserID", out var ownerRaw)
+        && long.TryParse(ownerRaw, out var uid) && (uid < 500 || uid >= 4294967294L);
+
+    /// <summary>Records the parser decoded and set aside as system-owned during the current store directory's parses (per generation, so an item in both generations counts twice).</summary>
+    internal static int SystemOwnedDiscarded { get; private set; }
 
     /// <summary>Reads and parses ONE generation file, firing every disclosure this used to fire
     /// inline before the §10.2 merge existed (parse stats, size cap, malformed store, zero-property
@@ -469,7 +519,8 @@ internal static class MacSpotlightCollector
     private static IReadOnlyList<SpotlightStoreParser.SpotlightRecord>? ParseOneGeneration(
         string moduleId, CollectionContext context, string storeDir, string fileName, string generation,
         IReadOnlyDictionary<long, SpotlightStoreParser.AttributeInfo> attrTable,
-        IReadOnlyDictionary<long, string> catTable)
+        IReadOnlyDictionary<long, string> catTable, SpotlightStoreParser.IndexTables? indexes,
+        List<SpotlightStoreParser.AncestorEntry> ancestors)
     {
         var path = Path.Combine(storeDir, fileName);
         var bytes = ReadCapped(path, moduleId, context);
@@ -479,7 +530,11 @@ internal static class MacSpotlightCollector
         IReadOnlyList<SpotlightStoreParser.SpotlightRecord> records;
         try
         {
-            records = SpotlightStoreParser.ParseStore(bytes, attrTable, catTable, out stats, MaxRecordsPerFile, ParseBudget);
+            // The ancestor list is per generation (a failed parse must not leave half-appended entries), then unioned into the shared one.
+            var generationAncestors = new List<SpotlightStoreParser.AncestorEntry>();
+            records = SpotlightStoreParser.ParseStore(bytes, attrTable, catTable, out stats, MaxRecordsPerFile, ParseBudget,
+                indexes, generationAncestors, IsSystemOwned);
+            ancestors.AddRange(generationAncestors);
         }
         catch (Exception ex)
         {
@@ -490,15 +545,20 @@ internal static class MacSpotlightCollector
             return null;
         }
 
+        var causes = stats.TruncationCauses is { Count: > 0 } c
+            ? " Stopped at: " + string.Join("; ", c.OrderByDescending(k => k.Value).Take(5).Select(k => $"{k.Key} x{k.Value:N0}")) + "."
+            : "";
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: parsed '{path}' — {stats.BlocksDecoded:N0}/{stats.BlocksTotal:N0} data blocks decompressed " +
-            $"({stats.BlocksFailedDecompress:N0} failed, {stats.BlocksUnrecognizedMagic:N0} non-data blocks skipped), " +
-            $"{stats.RecordsParsed:N0} records parsed ({stats.RecordsMalformedSkipped:N0} malformed/skipped, " +
-            $"{stats.RecordsPropertyLoopTruncated:N0} had their property list stop early on an unrecognized " +
-            $"property id/value type — whatever properties were already decoded for those records are kept, " +
-            "not discarded), " + $"{stats.PropertiesDecoded:N0} total property values decoded." +
-            (stats.RecordCapHit ? $" TRUNCATED: hit the {MaxRecordsPerFile:N0}-record cap for this file." : "") +
-            (stats.TimeBudgetHit ? $" TRUNCATED: hit the {ParseBudget.TotalMinutes:N0}-minute parse budget for this file." : ""));
+            $"({stats.BlocksFailedDecompress:N0} failed, {stats.BlocksUnrecognizedMagic:N0} non-data blocks skipped). " +
+            $"{stats.RecordsWalked:N0} record headers were walked and {stats.AncestorsRecorded:N0} (item, parent, name) triples fed the path map; " +
+            $"{stats.RecordsParsed:N0} records were kept with a full property list ({stats.RecordsDiscarded:N0} more were decoded and set aside as system-owned), " +
+            $"{stats.RecordsMalformedSkipped:N0} malformed/skipped, and {stats.RecordsPropertyLoopTruncated:N0} were dropped because their property list " +
+            "could not be decoded to its declared length (those contribute only their header and file name to the path map, never a fact)." + causes +
+            $" {stats.PropertiesDecoded:N0} property values decoded." +
+            (stats.RecordCapHit ? $" TRUNCATED: more than {MaxRecordsPerFile:N0} records qualified, so only the first {MaxRecordsPerFile:N0} were kept as facts; every record was still walked for the path map." : "") +
+            (stats.TimeBudgetHit ? $" TRUNCATED: hit the {ParseBudget.TotalMinutes:N0}-minute parse budget for this file, so records after that point are in NEITHER the facts NOR the path map." : ""));
+        SystemOwnedDiscarded += stats.RecordsDiscarded;
 
         if (bytes.LongLength >= MaxStoreFileBytes)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -563,7 +623,8 @@ internal static class MacSpotlightCollector
 
     internal static IReadOnlyList<Fact> MergeGenerationsIntoFacts(
         string moduleId, string spotlightRoot, string storeDir,
-        IReadOnlyList<(string Generation, IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Records)> generations)
+        IReadOnlyList<(string Generation, IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Records)> generations,
+        IReadOnlyList<SpotlightStoreParser.AncestorEntry>? ancestors = null)
     {
         var facts = new List<Fact>();
 
@@ -574,6 +635,9 @@ internal static class MacSpotlightCollector
         // emission would sever the ancestor chain of every user file underneath them and silently undo
         // the path reconstruction this same round just fixed.
         var byItem = new Dictionary<long, (long ParentId, string Name)>();
+        // Every record header the parser walked, including the ones whose property list could not be finished and the ones past the retention cap.
+        if (ancestors is not null)
+            foreach (var a in ancestors) byItem[a.ItemId] = (a.ParentId, a.Name);
         foreach (var (_, records) in generations)
             foreach (var r in records)
                 if (r.Properties.TryGetValue("_kMDItemFileName", out var fn) && fn.Length > 0)
@@ -620,9 +684,7 @@ internal static class MacSpotlightCollector
             // 500 is the boundary DescribeOwnerUid already documents; 4294967294+ is the unset/nobody
             // sentinel. A record carrying NO owner at all is KEPT — an absent field is not evidence of
             // system ownership, and guessing against the suspect is the one direction never to guess.
-            if (canonical.Properties.TryGetValue("_kMDItemOwnerUserID", out var ownerRaw)
-                && long.TryParse(ownerRaw, out var ownerUidValue)
-                && (ownerUidValue < 500 || ownerUidValue >= 4294967294L))
+            if (IsSystemOwned(canonical.Properties))
             {
                 nonHumanOwned++;
                 continue;
@@ -660,21 +722,17 @@ internal static class MacSpotlightCollector
 
             if (canonical.Properties.TryGetValue("_kMDItemFileName", out var fileNameVal))
                 fields["file_name"] = fileNameVal;
-            if (canonical.Properties.TryGetValue("kMDItemContentType", out var contentType))
+            if (canonical.Properties.TryGetValue("kMDItemContentType", out var contentType) && contentType.Length > 0)
                 fields["content_type"] = contentType;
             if (canonical.Properties.TryGetValue("kMDItemWhereFroms", out var whereFroms))
             {
-                fields["where_froms"] = whereFroms;
-                fields["where_froms_fidelity"] = "Decoded from the Spotlight metadata store, verified against a " +
-                    "real volume store where this field yields genuine download URLs. Spotlight records where a " +
-                    "file came from at index time; it is provenance recorded by the OS, not proof the user " +
-                    "performed the download, and the store is a cache whose entries are evicted over time.";
+                fields["where_froms"] = whereFroms; // the provenance caveat is one footprint line, not a paragraph on every row
             }
 
             // §10.7: promoted out of other_properties — a plainer Finder-facing signal than the raw
             // UTI (kind), and genuine "User Context" per §4B that instantly separates the human
             // account's own files from system/container noise (owner_uid/owner_gid).
-            if (canonical.Properties.TryGetValue("kMDItemKind", out var kind))
+            if (canonical.Properties.TryGetValue("kMDItemKind", out var kind) && kind.Length > 0)
                 fields["kind"] = kind;
             if (canonical.Properties.TryGetValue("_kMDItemOwnerUserID", out var ownerUid))
             {
@@ -688,7 +746,8 @@ internal static class MacSpotlightCollector
             // on the baseline host ("222545473", not a valid Finder label index) as a real color —
             // the same undecoded-bitfield posture kMDItemWhereFroms's own class doc already
             // discloses. The raw value is always kept even when undecoded.
-            if (canonical.Properties.TryGetValue("_kMDItemFinderLabel", out var finderLabelRaw))
+            // "0" is no label at all: 221,680 rows said "None", which answers nothing (§4C). A real label still shows.
+            if (canonical.Properties.TryGetValue("_kMDItemFinderLabel", out var finderLabelRaw) && finderLabelRaw != "0")
             {
                 fields["finder_label_raw"] = finderLabelRaw;
                 fields["finder_label"] = DecodeFinderLabel(finderLabelRaw) ??
@@ -750,9 +809,31 @@ internal static class MacSpotlightCollector
                 if (!fields.ContainsKey(column)) fields[column] = promotedValue;
             }
 
+            // D-D: after the localization cut the title equals the file name on 99.96% of rows. Emit it only where it adds something.
+            if (fields.TryGetValue("title", out var titleVal) && fields.TryGetValue("file_name", out var fnVal)
+                && string.Equals(titleVal, fnVal, StringComparison.Ordinal))
+                fields.Remove("title");
+
+            if (canonical.Properties.TryGetValue("kMDItemUsedDates", out var usedDatesRaw) && DescribeOpenedDates(usedDatesRaw) is { } openedDates)
+                fields["opened_dates"] = openedDates;
+            if (canonical.Properties.TryGetValue("_kMDItemFinderFlags", out var flagsRaw) && DecodeFinderFlags(flagsRaw) is { } finderFlags)
+                fields["finder_flags"] = finderFlags;
+
+            var summary = BuildActivitySummary(fields);
+            if (summary is not null) fields["activity_summary"] = summary;
+            var risks = new List<string>();
+            if (fields.TryGetValue("finder_flags", out var ff) && ff is not null && ff.Contains("Invisible", StringComparison.Ordinal))
+                risks.Add("Hidden by Finder invisible flag");
+            if (fields.ContainsKey("where_froms"))
+                risks.Add("Downloaded from the internet (has where-from URL)");
+            if (fields.TryGetValue("liveness", out var lv) && lv is not null && lv.StartsWith("ProvablyAbsent", StringComparison.Ordinal))
+                risks.Add("Indexed file no longer on disk");
+            if (risks.Count > 0) fields["risk_indicator"] = string.Join("; ", risks);
+
             var otherProps = canonical.Properties
                 .Where(kv => kv.Key is not ("_kMDItemFileName" or "kMDItemContentType" or "kMDItemWhereFroms"
-                    or "kMDItemKind" or "_kMDItemOwnerUserID" or "_kMDItemOwnerGroupID" or "_kMDItemFinderLabel")
+                    or "kMDItemKind" or "_kMDItemOwnerUserID" or "_kMDItemOwnerGroupID" or "_kMDItemFinderLabel"
+                        or "kMDItemUsedDates" or "_kMDItemFinderFlags")
                     && !DroppedOtherPropertyKeys.Contains(kv.Key)
                     && !promotedSources.Contains(kv.Key))
                 .Select(kv => $"{kv.Key}={kv.Value}");
@@ -770,6 +851,59 @@ internal static class MacSpotlightCollector
         NonHumanOwnedSkipped = nonHumanOwned;
         OsCatalogueSkipped = osCatalogue;
         return facts;
+    }
+
+    private static string FormatWhen(string iso) =>
+        DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var d)
+            ? d.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)
+            : iso;
+
+    /// <summary>kMDItemUsedDates is a multi-valued list of every day-granular open Spotlight remembers. Rendered as a count, the first and last, then the full list: nothing is dropped.</summary>
+    internal static string? DescribeOpenedDates(string raw)
+    {
+        var dates = raw.Split(" | ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(d => (Iso: d, Ok: DateTimeOffset.TryParse(d, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var v), V: v))
+            .OrderBy(x => x.Ok ? x.V : DateTimeOffset.MaxValue).ToList();
+        if (dates.Count == 0) return null;
+        return $"{dates.Count} date(s), first {FormatWhen(dates[0].Iso)}, last {FormatWhen(dates[^1].Iso)}: " +
+               string.Join(" | ", dates.Select(d => d.Iso));
+    }
+
+    /// <summary>Finder's documented flag bits, decoded; any other set bit is shown raw. Returns null for 0 (no flags set answers nothing). The label colour bits (0x000E) are the Finder label and are reported there.</summary>
+    internal static string? DecodeFinderFlags(string raw)
+    {
+        if (!ulong.TryParse(raw, out var v) || v == 0) return null;
+        var named = new (ulong Bit, string Name)[]
+        {
+            (0x0001, "On desktop"), (0x0400, "Custom icon"), (0x0800, "Stationery"), (0x1000, "Name locked"),
+            (0x2000, "Has bundle bit"), (0x4000, "Invisible"), (0x8000, "Alias"),
+        };
+        var parts = named.Where(n => (v & n.Bit) != 0).Select(n => n.Name).ToList();
+        var known = named.Aggregate(0UL, (a, n) => a | n.Bit) | 0x000EUL;
+        if ((v & ~known) != 0) parts.Add($"other bits 0x{v & ~known:X}");
+        return parts.Count == 0 ? null : string.Join(", ", parts);
+    }
+
+    /// <summary>One plain sentence built only from the columns already on the row: a decoded summary, not a score.</summary>
+    internal static string? BuildActivitySummary(IReadOnlyDictionary<string, string?> f)
+    {
+        var parts = new List<string>();
+        if (f.TryGetValue("open_count", out var n) && n is not null)
+            parts.Add($"Opened {n} time(s)" + (f.TryGetValue("last_opened_utc", out var lo) && lo is not null ? $", last {FormatWhen(lo)}" : ""));
+        else if (f.TryGetValue("last_opened_utc", out var lo2) && lo2 is not null)
+            parts.Add($"Last opened {FormatWhen(lo2)}");
+        if (f.TryGetValue("added_to_folder_utc", out var added) && added is not null)
+            parts.Add($"added to its folder {FormatWhen(added)}");
+        if (f.TryGetValue("downloaded_utc", out var dl) && dl is not null)
+        {
+            var host = f.TryGetValue("where_froms", out var wf) && wf is not null
+                && Uri.TryCreate(wf.Split(" | ")[0], UriKind.Absolute, out var u) ? u.Host : null;
+            parts.Add($"downloaded {FormatWhen(dl)}" + (host is { Length: > 0 } ? $" from {host}" : ""));
+        }
+        // The folder-arrival date alone repeats a column that is already on nearly every row, so a summary needs a use or a download to say anything new.
+        return parts.Count == 0 || (parts.Count == 1 && parts[0].StartsWith("added", StringComparison.Ordinal)) ? null : string.Join("; ", parts);
     }
 
     /// <summary>Rebuilds a path from the parent chain built out of THIS run's own parsed records.

@@ -97,6 +97,7 @@ public static class NoiseClassifier
     {
         "path", "file_path", "full_path", "target_path", "image_path", "binary_path",
         "source_file", "directory", "parent_path", "original_path",
+        "reconstructed_path", // Spotlight Store: without this no rule, including the global mac-caches one, could match a Spotlight row
     };
 
     // Field names that carry the timestamp a recency window is measured against, most authoritative
@@ -660,6 +661,8 @@ public static class NoiseClassifier
                 if (rule.Rule.Sub is { Length: > 0 } sub
                     && !string.Equals(sub, fact.SubArtifact, StringComparison.OrdinalIgnoreCase))
                     continue;
+                if (field == "reconstructed_path" && string.IsNullOrEmpty(rule.Rule.Sub))
+                    continue; // unscoped rules stay off Spotlight paths until a real-path replay counts their hits under user folders (plan section 12 build status)
                 if (rule.Matches(normalized))
                     return rule;
             }

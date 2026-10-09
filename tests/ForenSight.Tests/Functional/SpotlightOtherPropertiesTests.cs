@@ -126,8 +126,8 @@ public sealed class SpotlightOtherPropertiesTests
     [Fact]
     public void An_empty_promoted_source_leaves_no_bare_key_in_the_dump()
     {
-        var f = MergeOne(("kMDItemTitle", ""), ("kMDItemAppEntityTitle", ""), ("_kMDItemGroupId", "2"));
-        Assert.Equal("_kMDItemGroupId=2", f.Fields["other_properties"]);
+        var f = MergeOne(("kMDItemTitle", ""), ("kMDItemAppEntityTitle", ""), ("_kMDItemSerialNumber", "2"));
+        Assert.Equal("_kMDItemSerialNumber=2", f.Fields["other_properties"]);
         Assert.DoesNotContain("title", f.Fields.Keys); // no empty column either
     }
 
@@ -161,7 +161,7 @@ public sealed class SpotlightOtherPropertiesTests
     [Fact]
     public void A_multi_valued_element_is_never_mistakable_for_a_new_key()
     {
-        var f = MergeOne(("kMDItemAccountHandles", "one | two"), ("_kMDItemGroupId", "2"));
+        var f = MergeOne(("kMDItemAccountHandles", "one | two"), ("_kMDItemSerialNumber", "2"));
         var pairs = f.Fields["other_properties"]!.Split(" · ");
         Assert.All(pairs, p => Assert.Contains("=", p));
         Assert.Equal(2, pairs.Length);
