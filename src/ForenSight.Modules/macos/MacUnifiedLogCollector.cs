@@ -22,34 +22,61 @@ internal static class MacUnifiedLogCollector
     private static readonly TimeSpan MergeWindow = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RxTimeout = TimeSpan.FromSeconds(1);
 
-    // The cheap process/subsystem conjunct always comes first (§1: run time follows rows matched).
-    internal const string Predicate =
-        "(process == 'sudo' AND eventMessage CONTAINS 'COMMAND=') OR " +
-        "((process == 'sshd' OR process == 'sshd-session') AND (eventMessage BEGINSWITH 'Accepted ' OR eventMessage BEGINSWITH 'Failed ' OR eventMessage BEGINSWITH 'Invalid user ')) OR " +
-        "(process == 'screensharingd' AND eventMessage BEGINSWITH 'Authentication') OR " +
-        "(process == 'loginwindow' AND (eventMessage CONTAINS 'com.apple.sessionagent.screenIsLocked, to value:0' OR eventMessage CONTAINS '[Login1 doLogin] | shortUsername' OR eventMessage CONTAINS 'APEventTouchID')) OR " +
-        "(process == 'opendirectoryd' AND category == 'auth' AND (eventMessage BEGINSWITH 'Authentication failed for' OR eventMessage BEGINSWITH 'Password changed for' OR eventMessage BEGINSWITH 'Failed to change password')) OR " +
-        "(process == 'CoreServicesUIAgent' AND (eventMessage CONTAINS 'malwareCheckEnded' OR eventMessage CONTAINS 'rejection record')) OR " +
-        "(subsystem == 'com.apple.XProtectFramework.PluginAPI' AND category == 'XPEvent.structured' AND NOT eventMessage CONTAINS 'NoThreatDetected' AND NOT eventMessage CONTAINS '\"Success\"') OR " +
-        "(subsystem == 'com.apple.ManagedClient' AND eventMessage CONTAINS 'Source: Manual')";
+    // The cheap process/subsystem conjunct always comes first (§1: run time follows the process population walked).
+    private const string CSudo = "(process == 'sudo' AND eventMessage CONTAINS 'COMMAND=')";
+    private const string CSsh = "((process == 'sshd' OR process == 'sshd-session') AND (eventMessage BEGINSWITH 'Accepted ' OR eventMessage BEGINSWITH 'Failed ' OR eventMessage BEGINSWITH 'Invalid user '))";
+    private const string CScreenShare = "(process == 'screensharingd' AND eventMessage BEGINSWITH 'Authentication')";
+    private const string CLogin = "(process == 'loginwindow' AND (eventMessage CONTAINS 'com.apple.sessionagent.screenIsLocked, to value:0' OR eventMessage CONTAINS '[Login1 doLogin] | shortUsername' OR eventMessage CONTAINS 'APEventTouchID'))";
+    private const string COd = "(process == 'opendirectoryd' AND category == 'auth' AND (eventMessage BEGINSWITH 'Authentication failed for' OR eventMessage BEGINSWITH 'Password changed for' OR eventMessage BEGINSWITH 'Failed to change password'))";
+    private const string CGk = "(process == 'CoreServicesUIAgent' AND (eventMessage CONTAINS 'malwareCheckEnded' OR eventMessage CONTAINS 'rejection record'))";
+    private const string CXp = "(subsystem == 'com.apple.XProtectFramework.PluginAPI' AND category == 'XPEvent.structured' AND NOT eventMessage CONTAINS 'NoThreatDetected' AND NOT eventMessage CONTAINS '\"Success\"')";
+    private const string CMdm = "(subsystem == 'com.apple.ManagedClient' AND eventMessage CONTAINS 'Source: Manual')";
 
     private const string LabSub = "Unified Logs (Lab)";
     private static readonly TimeSpan LabTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan UsbTimeout = TimeSpan.FromMinutes(3);
     private const int MaxBtRaw = 20;
     private static readonly TimeSpan TouchIdWindow = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan LockBeforeSleep = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan CrashLoopGap = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan UnlockFollowWindow = TimeSpan.FromSeconds(120);
 
     // Gateway #25 §9: ONLY the Lab-only clauses — the Live clauses already run via macos.artifacts.
-    internal const string LabPredicate =
-        "(process == 'sharingd' AND ((category == 'Metrics' AND eventMessage CONTAINS 'AirDrop.TransferResult') OR eventMessage BEGINSWITH 'Successfully issued sandbox extension for')) OR " +
-        "(process == 'bluetoothd' AND category == 'Server.TimeLine.Device' AND (eventMessage BEGINSWITH 'Device connected' OR eventMessage BEGINSWITH 'Device disconnected')) OR " +
-        "(process == 'powerd' AND category == 'sleepWake' AND (eventMessage BEGINSWITH 'Entering Sleep state due to' OR eventMessage BEGINSWITH 'Wake from') AND NOT eventMessage CONTAINS 'Maintenance' AND NOT eventMessage CONTAINS 'Sleep Service' AND NOT eventMessage CONTAINS 'Notification Wake') OR " +
-        "(process == 'loginwindow' AND (eventMessage CONTAINS 'com.apple.sessionagent.screenIsLocked, to value:1' OR eventMessage CONTAINS 'logout state: LogoutComplete')) OR " +
-        "(process == 'ReportCrash' AND eventMessage BEGINSWITH 'recordCrashEvent') OR " +
-        "(process == 'sysextd' AND eventMessage CONTAINS ' now in state ') OR " +
-        "(process == 'NetAuthSysAgent' AND eventMessage BEGINSWITH 'URL = ') OR " +
-        "(process == 'kernel' AND eventMessage CONTAINS 'USBMSC') OR " +
-        "(process == 'securityd' AND eventMessage CONTAINS[c] 'Safe Storage' AND (eventMessage BEGINSWITH 'displaying keychain prompt' OR eventMessage BEGINSWITH 'ObjectAcl REJECTS')) OR " +
-        "(process == 'socketfilterfw' AND eventMessage CONTAINS 'Deny')";
+    private const string CAirDrop = "(process == 'sharingd' AND ((category == 'Metrics' AND eventMessage CONTAINS 'AirDrop.TransferResult') OR eventMessage BEGINSWITH 'Successfully issued sandbox extension for'))";
+    private const string CBt = "(process == 'bluetoothd' AND category == 'Server.TimeLine.Device' AND (eventMessage BEGINSWITH 'Device ready' OR eventMessage BEGINSWITH 'Device connected' OR eventMessage BEGINSWITH 'Device disconnected'))";
+    private const string CPower = "(process == 'powerd' AND category == 'sleepWake' AND (eventMessage BEGINSWITH 'Entering Sleep state due to' OR eventMessage BEGINSWITH 'Wake from') AND NOT eventMessage CONTAINS 'Maintenance' AND NOT eventMessage CONTAINS 'Sleep Service' AND NOT eventMessage CONTAINS 'Notification Wake')";
+    private const string CLabLogin = "(process == 'loginwindow' AND (eventMessage CONTAINS 'com.apple.sessionagent.screenIsLocked, to value:1' OR eventMessage CONTAINS 'logout state: LogoutComplete'))";
+    private const string CCrash = "(process == 'ReportCrash' AND eventMessage BEGINSWITH 'recordCrashEvent')";
+    private const string CSysExt = "(process == 'sysextd' AND eventMessage CONTAINS ' now in state ')";
+    private const string CNetAuth = "(process == 'NetAuthSysAgent' AND eventMessage BEGINSWITH 'URL = ')";
+    private const string CKernelUsb = "(process == 'kernel' AND eventMessage CONTAINS 'USBMSC')";
+    private const string CKeychain = "(process == 'securityd' AND eventMessage CONTAINS[c] 'Safe Storage' AND (eventMessage BEGINSWITH 'displaying keychain prompt' OR eventMessage BEGINSWITH 'ObjectAcl REJECTS'))";
+    private const string CFirewall = "(process == 'socketfilterfw' AND eventMessage CONTAINS 'Deny')";
+
+    /// <summary>One concurrent <c>log show</c> child (§13 P1): disjoint process populations, so the union of pass rows equals the old single-pass rows.</summary>
+    internal sealed record Pass(string Name, string[] Clauses, TimeSpan Timeout)
+    {
+        public string Predicate => string.Join(" OR ", Clauses);
+    }
+
+    // Clauses are disjoint by process; XProtect/ManagedClient have no process condition, so overlap there could only inflate a count. loginwindow stays whole inside one pass so Touch ID folding and the 2 s merge see all of its rows.
+    internal static readonly Pass[] LivePasses =
+    {
+        new("login window", new[] { CLogin }, Timeout),
+        new("accounts, downloads, sudo, ssh, screen sharing", new[] { COd, CGk, CSudo, CSsh, CScreenShare }, Timeout),
+        new("XProtect and configuration profiles", new[] { CXp, CMdm }, Timeout),
+    };
+
+    internal static readonly Pass[] LabPasses =
+    {
+        new("kernel USB storage (unverified)", new[] { CKernelUsb }, UsbTimeout),
+        new("login window lock and logout", new[] { CLabLogin }, LabTimeout),
+        new("AirDrop, crashes, extensions, shares, firewall", new[] { CAirDrop, CCrash, CSysExt, CNetAuth, CFirewall }, LabTimeout),
+        new("power, Bluetooth, keychain", new[] { CPower, CBt, CKeychain }, LabTimeout),
+    };
+
+    internal static string Predicate => string.Join(" OR ", LivePasses.SelectMany(p => p.Clauses));
+    internal static string LabPredicate => string.Join(" OR ", LabPasses.SelectMany(p => p.Clauses));
 
     private static readonly Regex BtId = new(@"cbuuid:\s*(?<v>[0-9A-Fa-f-]+)", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex BtName = new(@"devicename:\s*(?<v>[^,}]*)", RegexOptions.Compiled, RxTimeout);
@@ -72,6 +99,10 @@ internal static class MacUnifiedLogCollector
     private static readonly Regex OdGuid = new(@"for (?:<private>|\S+)\s*\((?<g>[0-9A-Fa-f-]{36})\)", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex OdName = new(@"^(?:Password changed for|Failed to change password for)\s+(?<u>[^\s(]+)", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex GkUrl = new(@"LSDownloadDestinationURLKey = ""(?<v>[^""]*)""", RegexOptions.Compiled, RxTimeout);
+    private static readonly Regex GkType = new(@"LSDownloadContentTypeKey = ""(?<v>[^""]*)""", RegexOptions.Compiled, RxTimeout);
+    private static readonly Regex GkOp = new(@"operation = ""operation:(?<v>[^""]*)""", RegexOptions.Compiled, RxTimeout);
+    private static readonly Regex GkName = new(@"LSDownloadSuggestedFilenameKey = ""(?<v>[^""]*)""", RegexOptions.Compiled, RxTimeout);
+    private static readonly Regex GkEscape = new(@"\\U(?<h>[0-9A-Fa-f]{4})", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex GkRisk = new(@"LSDownloadRiskCategoryKey = (?<v>[^;\s]+)", RegexOptions.Compiled, RxTimeout);
 
     /// <summary>S1: SIP-protected install locations only (/usr/local is NOT trusted); with SIP disabled a root attacker can still write here.</summary>
@@ -82,17 +113,24 @@ internal static class MacUnifiedLogCollector
     internal sealed record ParseStats(
         Dictionary<string, int> PerEvent, int Rows, int Malformed, int Merged, DateTimeOffset? First, DateTimeOffset? Last,
         int RawDropped = 0, int TouchIdFolded = 0, int BtCollapsed = 0, int SysextDeduped = 0, int Untrusted = 0,
-        int Unrecognised = 0, int Exceptions = 0, int Skipped = 0);
+        int Unrecognised = 0, int Exceptions = 0, int Skipped = 0, int AwayMerged = 0, int CrashMerged = 0,
+        Dictionary<string, Dictionary<string, int>>? OmittedTemplates = null);
 
     public static Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct) =>
-        RunAsync(moduleId, context, ct, Sub, Predicate, Timeout);
+        RunAsync(moduleId, context, ct, Sub, LivePasses);
 
-    /// <summary>Gateway #25 §9 Lab tier: the Lab-only clauses, 10-minute timeout, own sub-artifact name.</summary>
+    /// <summary>Gateway #25 §9 Lab tier: the Lab-only clauses, own sub-artifact name.</summary>
     public static Task<IReadOnlyList<Fact>> CollectLabAsync(string moduleId, CollectionContext context, CancellationToken ct) =>
-        RunAsync(moduleId, context, ct, LabSub, LabPredicate, LabTimeout);
+        RunAsync(moduleId, context, ct, LabSub, LabPasses);
+
+    private sealed record PassResult(Pass Pass, Accumulator Acc, bool TimedOut)
+    {
+        // log show runs oldest to newest, so a killed pass keeps only the OLDEST rows: its own last row time is where coverage ends.
+        public string Coverage => Acc.LastTime is { } t ? $"coverage ends at {t.ToUniversalTime():O}" : "no rows read";
+    }
 
     private static async Task<IReadOnlyList<Fact>> RunAsync(
-        string moduleId, CollectionContext context, CancellationToken ct, string sub, string predicate, TimeSpan timeout)
+        string moduleId, CollectionContext context, CancellationToken ct, string sub, Pass[] passes)
     {
         if (context.HostOs != HostOs.MacOS)
             return Array.Empty<Fact>();
@@ -103,51 +141,101 @@ internal static class MacUnifiedLogCollector
         }
 
         var users = LoadUsers(UsersDir, context, moduleId, sub);
-        var acc = new Accumulator(users.ByGuid, users.ByUid);
-        var timedOut = false;
-        try
-        {
-            // S2: stdout streams line by line through the parser, so no output-size cap can discard the evidence.
-            var r = await ProcessRunner.RunAsync(LogBinary, new[] { "show", "--style", "ndjson", "--predicate", predicate },
-                moduleId, sub, context.Footprint, ct, timeout, stdoutLineSink: acc.AddLine);
-            if (r.ExitCode != 0)
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: 'log show' exited {r.ExitCode} — parsing whatever it emitted. {Truncate(EncryptionScan.Sanitize(r.StdErr))}");
-        }
-        catch (TimeoutException) { timedOut = true; }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: 'log show' failed ({ex.GetType().Name}) — keeping the rows read before the failure.");
-        }
+        // --parallel-modules bounds modules, not children, and other modules run alongside this one (§13.4).
+        var cap = PassCap(passes.Length, Environment.ProcessorCount);
+        using var gate = new SemaphoreSlim(cap);
+        var results = await Task.WhenAll(passes.Select(p => RunPassAsync(moduleId, context, ct, sub, p, users, gate)));
 
+        var acc = Accumulator.Combine(results.Select(r => r.Acc), users.ByGuid, users.ByUid);
         var facts = acc.Finish(moduleId, sub, out var stats);
-        Disclose(moduleId, context, sub, facts.Count, stats, users.Readable, timedOut, timeout);
+        Disclose(moduleId, context, sub, facts.Count, stats, users.Readable, results, cap);
         return facts;
     }
 
+    private static async Task<PassResult> RunPassAsync(
+        string moduleId, CollectionContext context, CancellationToken ct, string sub, Pass pass, Users users, SemaphoreSlim gate)
+    {
+        var acc = new Accumulator(users.ByGuid, users.ByUid);
+        var timedOut = false;
+        try { await gate.WaitAsync(ct); }
+        catch (OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': never started (scan cancelled).");
+            throw;
+        }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            // S2: stdout streams line by line through the parser, so no output-size cap can discard the evidence.
+            var r = await ProcessRunner.RunAsync(LogBinary, new[] { "show", "--style", "ndjson", "--predicate", pass.Predicate },
+                moduleId, sub, context.Footprint, ct, pass.Timeout, stdoutLineSink: acc.AddLine);
+            if (r.ExitCode != 0)
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': 'log show' exited {r.ExitCode} — parsing whatever it emitted. {Truncate(EncryptionScan.Sanitize(r.StdErr))}");
+        }
+        catch (TimeoutException) { timedOut = true; }
+        catch (OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': cancelled after {acc.RowCount:N0} row(s); {(acc.LastTime is { } lt ? $"coverage ended at {lt.ToUniversalTime():O}" : "no rows read")}.");
+            throw;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': 'log show' failed ({ex.GetType().Name}) — keeping the rows read before the failure.");
+        }
+        finally { gate.Release(); }
+        clock.Stop();
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{sub} pass '{pass.Name}': {acc.RowCount:N0} matched row(s) in {clock.Elapsed.TotalSeconds:0.0} s" +
+            (timedOut ? $", TRUNCATED BY TIMEOUT after {pass.Timeout.TotalSeconds:0} s — only the OLDEST rows were read, {(acc.LastTime is { } t ? $"coverage ends at {t.ToUniversalTime():O}" : "no rows read")}; later activity matching this pass is NOT reported" : "") +
+            ".");
+        return new PassResult(pass, acc, timedOut);
+    }
+
+    /// <summary>Concurrent child cap: min(passes, cores / 2), at least 1.</summary>
+    internal static int PassCap(int passes, int cores) => Math.Max(1, Math.Min(passes, cores / 2));
+
     private static string Truncate(string s) => s.Length > 200 ? s[..200] : s;
 
-    private static void Disclose(string moduleId, CollectionContext context, string sub, int factCount, ParseStats s, bool usersReadable, bool timedOut, TimeSpan timeout)
+    private static void Disclose(string moduleId, CollectionContext context, string sub, int factCount, ParseStats s, bool usersReadable, IReadOnlyList<PassResult> passes, int cap) =>
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            DescribeRun(sub, factCount, s, usersReadable, passes.Count, cap, passes.Where(p => p.TimedOut).Select(p => $"'{p.Pass.Name}' ({p.Coverage})").ToList(), Environment.OSVersion.VersionString));
+
+    internal static string DescribeRun(string sub, int factCount, ParseStats s, bool usersReadable, int passCount, int cap, IReadOnlyList<string> timedOut, string osVersion = "this host")
     {
         var perEvent = s.PerEvent.Count == 0 ? "none" : string.Join(", ", s.PerEvent.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value:N0}"));
         var window = s.First is null ? "no rows" : $"{s.First.Value.ToUniversalTime():O} to {s.Last!.Value.ToUniversalTime():O}";
-        context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: one curated 'log show --style ndjson' pass (no log collect, no --info/--debug) matched {s.Rows:N0} row(s) → {factCount:N0} fact(s): " +
+        var templates = s.OmittedTemplates is { Count: > 0 }
+            ? " Message text omitted from rows because it is byte-identical on every row of that event (printed once; any event whose text varies keeps it on every row): " + string.Join("; ", s.OmittedTemplates.OrderBy(e => e.Key).SelectMany(e => e.Value.Select(t => $"{e.Key} x{t.Value:N0}: \"{t.Key}\""))) + "."
+            : "";
+        return
+            $"{sub}: {passCount} concurrent curated 'log show --style ndjson' pass(es), at most {cap} at a time (no log collect, no --info/--debug), matched {s.Rows:N0} row(s) → {factCount:N0} fact(s): " +
             $"{s.Rows:N0} = {factCount:N0} emitted + {s.Merged:N0} merged within {MergeWindow.TotalSeconds:0} s per event+user+outcome+target + {s.TouchIdFolded:N0} Touch ID match(es) folded into unlocks + " +
-            $"{s.BtCollapsed:N0} Bluetooth row(s) summarised per device-UTC-day + {s.SysextDeduped:N0} system-extension row(s) deduplicated. " +
+            $"{s.BtCollapsed:N0} Bluetooth row(s) summarised per device + {s.SysextDeduped:N0} system-extension row(s) deduplicated + {s.AwayMerged:N0} lock/sleep/wake row(s) merged into away sessions + {s.CrashMerged:N0} crash row(s) merged into crash loops. " +
             $"Also: {s.Untrusted:N0} row(s) from non-system binaries reported as 'Log Entry From Non-System Binary'; {s.Unrecognised:N0} matched-but-unrecognised row(s) dropped; {s.Skipped:N0} deliberately skipped (crash record with no report path); " +
             $"{s.Malformed:N0} malformed line(s); {s.Exceptions:N0} per-row exception(s) isolated. Per event: {perEvent}. " +
             $"Retained window of the matched rows: {window} — the unified log only holds what its ring buffer still retains, so earlier activity is NOT reported. " +
-            (timedOut ? $"TRUNCATED BY TIMEOUT: 'log show' was killed after {timeout.TotalMinutes:0} min; the rows read before then are reported, window {window}. " : "") +
-            (s.RawDropped > 0 ? $"Raw messages are capped at {MaxRaw} per merged/summarised fact; {s.RawDropped:N0} raw message(s) beyond the cap were dropped (counts stay exact in record_count and the *_count fields). " : "") +
+            (timedOut.Count > 0 ? $"TRUNCATED BY TIMEOUT: pass(es) {string.Join("; ", timedOut)} were killed at their limit and kept only their oldest rows, so the window above is NOT full coverage for them. " : "") +
+            (cap < passCount ? $"Only {cap} of {passCount} passes could run at once on this host's core count (1 means the passes ran serially, so the tier is slower). " : "") +
+            $"Hard-killing ForenSight mid-scan can orphan up to {cap} 'log show' children until they finish; they only read. " +
+            (s.RawDropped > 0 ? $"Identical raw messages print once as \"text xN\"; at most {MaxRaw} distinct texts are kept per fact and {s.RawDropped:N0} raw message(s) beyond that were dropped (counts stay exact in record_count and the *_count fields). " : "") +
+            (sub == LabSub ? "" :
+            $"Sudo ceiling: a successful 'sudo' command was not observed in the unified log on {osVersion} in this audit (only failures appeared), so the absence of Sudo Command rows is NOT evidence that sudo was not used; " +
+            "see the shell-history artifact. A failed 'sudo -n /usr/bin/true' row is a non-interactive privilege probe by the examiner's own tooling or by an intruder and is deliberately not filtered. ") +
+            "Clauses not yet observed against real log data (written from documentation, so a zero count is unverified rather than proven): " +
+            (sub == LabSub
+                ? "USB mass storage, network share, browser Safe Storage keychain prompts, firewall denials. "
+                : "SSH accepted/failed/invalid user, Screen Sharing, console login, Touch ID rejected, password changed/failed, Gatekeeper blocked, XProtect detections, manual configuration profiles. ") +
             "Trust rule: a row is attributed to a system component only when its process image path starts with /System/, /usr/bin/, /usr/sbin/, /usr/libexec/ or /Library/Apple/ (or is the kernel); /usr/local/ is not trusted. " +
             "With SIP disabled a root attacker can still write to those locations, so the rule is a filter against ordinary user-compiled impostors, not proof of provenance. " +
             "Apple redacts dynamic arguments as <private> at write time and root does not unredact; opendirectoryd failed-password rows therefore carry only a GeneratedUID" +
             (usersReadable ? ", resolved to account names from the local directory plists where possible." : ", and the local directory plists were NOT readable at this privilege, so GUIDs and uids are shown unresolved.") +
-            " user_account comes from the log message ('log message') or, only for a logging process uid of 500 or more, from that uid ('logging process uid'); a uid below 500 is the writing daemon and is never reported as the user." +
-            " Reading the diagnostics store may update the atime of tracev3 files, /var/db/uuidtext and the dyld shared-cache string files, and the 'log' child is itself recorded in the unified log." +
+            " Account comes from the log message ('Named in the log message') or, only for a logging process uid of 500 or more, from that uid ('Owner of the logging process'); a uid below 500 is the writing daemon and is never reported as the user." +
+            " Lock, unlock, logout and sleep rows carry no account: loginwindow and powerd write as root and no log field names the console user at that instant." +
+            templates +
+            $" Reading the diagnostics store may update the atime of tracev3 files, /var/db/uuidtext and the dyld shared-cache string files; the {passCount} 'log' children are themselves recorded in the unified log." +
             (sub == LabSub
-                ? " Bluetooth days are UTC days. Declined categories (never queried): Wi-Fi association (every SSID is redacted), volume mounts (volume name is <private>), app launches (knowledgeC App Usage covers them), TCC prompts (TCC.db is collected)."
-                : " USB attach events are NOT collected by this Live tier."));
+                ? " Bluetooth devices are summarised across the whole retained window ('Device ready' and 'Device connected' both count as a connect; the audited macOS logs only 'ready'). Declined categories (never queried): Wi-Fi association (every SSID is redacted), volume mounts (volume name is <private>), app launches (knowledgeC App Usage covers them), TCC prompts (TCC.db is collected)."
+                : " USB attach events are NOT collected by this Live tier.");
     }
 
     // ---- account resolution (dslocal user plists; root-only on a live host, degrades to unresolved) ---------
@@ -195,9 +283,10 @@ internal static class MacUnifiedLogCollector
         public DateTimeOffset Time, Last;
         public string? Account, AccountSource, Outcome, Command, RunAs, Cwd, Remote, Method, FilePath, Risk, Process, ProcessPath, Target;
         public Dictionary<string, string> Extra = new();
-        public bool NoMerge;
+        public bool NoMerge, OmitMessage;
         public int Count = 1;
         public List<string> Messages = new();
+        public List<(string Text, int N)>? Packed;
     }
 
     internal static IReadOnlyList<Fact> Parse(
@@ -209,6 +298,19 @@ internal static class MacUnifiedLogCollector
         return acc.Finish(moduleId, sub, out stats);
     }
 
+    /// <summary>Replay of a split run: one ndjson text per pass, each through its own accumulator, then combined.</summary>
+    internal static IReadOnlyList<Fact> ParsePasses(
+        string moduleId, IReadOnlyList<string> ndjsonPerPass, IReadOnlyDictionary<string, string> byGuid, IReadOnlyDictionary<int, string> byUid, out ParseStats stats, string sub = Sub)
+    {
+        var parts = ndjsonPerPass.Select(text =>
+        {
+            var a = new Accumulator(byGuid, byUid);
+            foreach (var line in text.Split('\n')) a.AddLine(line);
+            return a;
+        }).ToList();
+        return Accumulator.Combine(parts, byGuid, byUid).Finish(moduleId, sub, out stats);
+    }
+
     private sealed class Accumulator
     {
         private readonly List<Row> _rows = new();
@@ -217,6 +319,22 @@ internal static class MacUnifiedLogCollector
         private int _malformed, _exceptions, _unrecognised, _skipped, _untrusted;
 
         public Accumulator(IReadOnlyDictionary<string, string> byGuid, IReadOnlyDictionary<int, string> byUid) { _byGuid = byGuid; _byUid = byUid; }
+
+        public int RowCount => _rows.Count;
+        public DateTimeOffset? LastTime => _rows.Count == 0 ? null : _rows.Max(x => x.Time);
+
+        /// <summary>Concatenates per-pass accumulators (rows and counters) so §2c merging still sees every row.</summary>
+        public static Accumulator Combine(IEnumerable<Accumulator> parts, IReadOnlyDictionary<string, string> byGuid, IReadOnlyDictionary<int, string> byUid)
+        {
+            var all = new Accumulator(byGuid, byUid);
+            foreach (var a in parts)
+            {
+                all._rows.AddRange(a._rows);
+                all._malformed += a._malformed; all._exceptions += a._exceptions; all._unrecognised += a._unrecognised;
+                all._skipped += a._skipped; all._untrusted += a._untrusted;
+            }
+            return all;
+        }
 
         // Never throws: one bad row must not abort the tier (it also runs on ProcessRunner's reader thread).
         public void AddLine(string line)
@@ -290,20 +408,31 @@ internal static class MacUnifiedLogCollector
                 if (open.TryGetValue(key, out var prev) && row.Time - prev.Last <= MergeWindow)
                 {
                     prev.Count++; prev.Last = row.Time; mergedAway++;
-                    foreach (var msg in row.Messages)
-                        if (prev.Messages.Count < MaxRaw) prev.Messages.Add(msg); else rawDropped++;
+                    prev.Messages.AddRange(row.Messages);
                     continue;
                 }
                 open[key] = row;
                 merged.Add(row);
             }
 
-            var bt = Collapse(all, "Bluetooth Device Activity", x => $"{x.Extra["device_id"]}\u0001{x.Time.UtcDateTime:yyyy-MM-dd}", (row, g) =>
+            // P7: a wrong password followed by an unlock within 120 s is a lock-screen typo, not a separate prompt.
+            var unlocks = merged.Where(x => x.Event == "Screen Unlocked").OrderBy(x => x.Time).ToList();
+            foreach (var pr in merged.Where(x => x.Event == "Password Rejected"))
+                if (unlocks.FirstOrDefault(u => u.Time >= pr.Last && u.Time - pr.Last <= UnlockFollowWindow) is { } next)
+                    pr.Extra["followed_by_unlock_s"] = ((int)(next.Time - pr.Last).TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+            var awayMerged = PairAway(merged, ref rawDropped);
+            var crashMerged = MergeCrashLoops(merged, ref rawDropped);
+
+            var bt = Collapse(all, "Bluetooth Device Activity", x => x.Extra["device_id"], (row, g) =>
             {
                 row.Extra.Remove("kind");
-                row.Extra["day_utc"] = row.Time.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 row.Extra["first_seen"] = row.Time.ToUniversalTime().ToString("O");
                 row.Extra["last_seen"] = row.Last.ToUniversalTime().ToString("O");
+                var names = g.Select(x => x.Extra.GetValueOrDefault("device_name")).Where(n => !string.IsNullOrEmpty(n)).ToList();
+                if (names.Count > 0) row.Extra["device_name"] = names[^1]!; // most recent non-empty name
+                if (names.Distinct().Count() > 1) row.Extra["device_names"] = string.Join(", ", names.Distinct());
+                row.Extra["days_active"] = g.Select(x => x.Time.UtcDateTime.Date).Distinct().Count().ToString(CultureInfo.InvariantCulture);
                 row.Extra["connect_count"] = g.Count(x => x.Extra["kind"] == "connect").ToString(CultureInfo.InvariantCulture);
                 row.Extra["disconnect_count"] = g.Count(x => x.Extra["kind"] == "disconnect").ToString(CultureInfo.InvariantCulture);
             }, ref rawDropped);
@@ -313,17 +442,131 @@ internal static class MacUnifiedLogCollector
                 row.Extra["last_seen"] = row.Last.ToUniversalTime().ToString("O");
             }, ref rawDropped);
             merged.AddRange(bt); merged.AddRange(sx);
+            var omitted = OmitConstantMessages(merged);
 
+            foreach (var pr2 in merged) Pack(pr2, ref rawDropped);
             var btRows = all.Count(x => x.Event == "Bluetooth Device Activity");
             var sxRows = all.Count(x => x.Event == "System Extension State");
             stats = new ParseStats(perEvent, _rows.Count, _malformed, mergedAway,
                 _rows.Count == 0 ? null : _rows.Min(x => x.Time), _rows.Count == 0 ? null : _rows.Max(x => x.Time),
-                rawDropped, folded, btRows - bt.Count, sxRows - sx.Count, _untrusted, _unrecognised, _exceptions, _skipped);
+                rawDropped, folded, btRows - bt.Count, sxRows - sx.Count, _untrusted, _unrecognised, _exceptions, _skipped,
+                awayMerged, crashMerged, omitted);
             return merged.OrderBy(x => x.Time).Select(row => ToFact(moduleId, row, sub)).ToList();
         }
     }
 
-    // One row per group: first/last, count, raw messages capped at MaxRaw (overflow counted).
+    // P3: sleep + the next wake (before the next sleep) + a lock up to 60 s before the sleep are ONE absence; unpaired rows stay.
+    private static int PairAway(List<Row> merged, ref int rawDropped)
+    {
+        var sleeps = merged.Where(x => x.Event == "System Sleep").OrderBy(x => x.Time).ToList();
+        if (sleeps.Count == 0) return 0;
+        var wakes = merged.Where(x => x.Event == "System Wake").OrderBy(x => x.Time).ToList();
+        var locks = merged.Where(x => x.Event == "Screen Locked").OrderBy(x => x.Time).ToList();
+        var usedWake = new HashSet<Row>();
+        var usedLock = new HashSet<Row>();
+        var absorbed = 0;
+        var removed = new HashSet<Row>();
+        for (var i = 0; i < sleeps.Count; i++)
+        {
+            var sl = sleeps[i];
+            var nextSleep = i + 1 < sleeps.Count ? sleeps[i + 1].Time : DateTimeOffset.MaxValue;
+            var wk = wakes.FirstOrDefault(x => !usedWake.Contains(x) && x.Time >= sl.Time && x.Time < nextSleep);
+            var lk = locks.LastOrDefault(x => !usedLock.Contains(x) && x.Time <= sl.Time && sl.Time - x.Time <= LockBeforeSleep);
+            if (wk is null && lk is null) continue; // nothing to join: the sleep stays its own row
+            var members = new List<Row>();
+            if (lk is not null) { members.Add(lk); usedLock.Add(lk); }
+            members.Add(sl);
+            if (wk is not null) { members.Add(wk); usedWake.Add(wk); }
+            var away = new Row
+            {
+                Event = "Away Session", Time = lk?.Time ?? sl.Time, Last = wk?.Time ?? sl.Time, Process = sl.Process, ProcessPath = sl.ProcessPath,
+                Count = members.Sum(m => m.Count), NoMerge = true,
+            };
+            foreach (var m in members) away.Messages.AddRange(m.Messages);
+            away.Extra["lid_closed_at"] = sl.Time.ToUniversalTime().ToString("O");
+            if (sl.Extra.GetValueOrDefault("sleep_reason") is { } sr) away.Extra["sleep_reason"] = sr;
+            if (wk is not null)
+            {
+                away.Extra["woke_at"] = wk.Time.ToUniversalTime().ToString("O");
+                away.Extra["away_duration"] = Human(wk.Time - sl.Time);
+                if (wk.Extra.GetValueOrDefault("wake_cause") is { } wc) away.Extra["wake_cause"] = wc;
+                if (wk.Extra.GetValueOrDefault("wake_cause_raw") is { } wr) away.Extra["wake_cause_raw"] = wr;
+            }
+            away.Extra["screen_locked"] = lk is null ? "No" : "Yes";
+            merged.Add(away);
+            foreach (var m in members) removed.Add(m);
+            absorbed += members.Count - 1;
+        }
+        merged.RemoveAll(removed.Contains);
+        return absorbed;
+    }
+
+    // P5: crashes of one application within 5 min of the previous one are a crash loop (group by application + gap, not by report path).
+    private static int MergeCrashLoops(List<Row> merged, ref int rawDropped)
+    {
+        var absorbed = 0;
+        foreach (var g in merged.Where(x => x.Event == "Application Crash").GroupBy(x => x.Extra.GetValueOrDefault("application") ?? "").ToList())
+        {
+            var chain = new List<Row>();
+            foreach (var c in g.OrderBy(x => x.Time).Cast<Row?>().Append(null))
+            {
+                if (c is not null && (chain.Count == 0 || c.Time - chain[^1].Last <= CrashLoopGap)) { chain.Add(c); continue; }
+                if (chain.Count > 1) absorbed += FoldCrashes(merged, chain, ref rawDropped);
+                chain = c is null ? new List<Row>() : new List<Row> { c };
+            }
+        }
+        return absorbed;
+    }
+
+    private static int FoldCrashes(List<Row> merged, List<Row> chain, ref int rawDropped)
+    {
+        var loop = new Row
+        {
+            Event = "Application Crash", Time = chain[0].Time, Last = chain[^1].Last, Process = chain[0].Process, ProcessPath = chain[0].ProcessPath,
+            FilePath = chain[0].FilePath, Target = chain[0].Target, Count = chain.Sum(m => m.Count), NoMerge = true,
+        };
+        foreach (var m in chain) loop.Messages.AddRange(m.Messages);
+        foreach (var (k, v) in chain[0].Extra) loop.Extra[k] = v;
+        var paths = chain.Select(m => m.FilePath).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList();
+        loop.Extra["crash_count"] = loop.Count.ToString(CultureInfo.InvariantCulture);
+        loop.Extra["first_crash"] = loop.Time.ToUniversalTime().ToString("O");
+        loop.Extra["last_crash"] = loop.Last.ToUniversalTime().ToString("O");
+        loop.Extra["report_paths"] = string.Join("\n", paths.Take(MaxRaw));
+        if (paths.Count > MaxRaw) loop.Extra["report_paths_omitted"] = (paths.Count - MaxRaw).ToString(CultureInfo.InvariantCulture);
+        merged.Add(loop);
+        var folded = chain.ToHashSet();
+        merged.RemoveAll(folded.Contains);
+        return chain.Count - 1;
+    }
+
+    // L2: identical texts collapse to "text xN" BEFORE the 20-distinct cap, so repeats never crowd out distinct evidence.
+    private static void Pack(Row r, ref int rawDropped)
+    {
+        var groups = r.Messages.GroupBy(m => m, StringComparer.Ordinal).Select(g => (Text: g.Key, N: g.Count())).ToList();
+        rawDropped += groups.Skip(MaxRaw).Sum(g => g.N);
+        r.Packed = groups.Take(MaxRaw).ToList();
+    }
+
+    // Message text is omitted only when every raw message of the event is byte-identical; any variation (e.g. powerd Charge:76%) keeps it on every row.
+    private static readonly HashSet<string> ConstantMessageEvents = new() { "Screen Locked", "Screen Unlocked", "User Logout", "System Sleep" };
+
+    private static Dictionary<string, Dictionary<string, int>> OmitConstantMessages(List<Row> rows)
+    {
+        var result = new Dictionary<string, Dictionary<string, int>>();
+        foreach (var g in rows.Where(x => ConstantMessageEvents.Contains(x.Event) && x.Messages.Count > 0).GroupBy(x => x.Event))
+        {
+            var texts = g.SelectMany(r => r.Messages).GroupBy(m => m, StringComparer.Ordinal).ToList();
+            if (texts.Count != 1) continue;
+            result[g.Key] = new Dictionary<string, int> { [texts[0].Key] = texts[0].Count() };
+            foreach (var r in g) r.OmitMessage = true;
+        }
+        return result;
+    }
+
+    private static string Human(TimeSpan t) =>
+        t.TotalMinutes < 1 ? $"{(int)t.TotalSeconds} s" : t.TotalHours < 1 ? $"{(int)t.TotalMinutes} min" : $"{(int)t.TotalHours} h {t.Minutes} min";
+
+    // One row per group: first/last, count and every raw message (deduplicated and capped later, in Pack).
     private static List<Row> Collapse(List<Row> all, string ev, Func<Row, string> key, Action<Row, List<Row>> fill, ref int rawDropped)
     {
         var outRows = new List<Row>();
@@ -332,9 +575,7 @@ internal static class MacUnifiedLogCollector
             var ordered = g.OrderBy(x => x.Time).ToList();
             var first = ordered[0];
             var row = new Row { Event = ev, Time = first.Time, Last = ordered[^1].Time, Process = first.Process, ProcessPath = first.ProcessPath, Count = ordered.Count };
-            var msgs = ordered.SelectMany(x => x.Messages).ToList();
-            rawDropped += Math.Max(0, msgs.Count - MaxRaw);
-            row.Messages = msgs.Take(MaxRaw).ToList();
+            row.Messages = ordered.SelectMany(x => x.Messages).ToList();
             foreach (var (k, v) in first.Extra) row.Extra[k] = v;
             fill(row, ordered);
             outRows.Add(row);
@@ -342,37 +583,116 @@ internal static class MacUnifiedLogCollector
         return outRows;
     }
 
+    // Stamps the report front-end's table split (it splits on record_type when every row carries it).
+    private static string RecordType(string ev) => ev switch
+    {
+        "Screen Unlocked" or "Touch ID Rejected" or "Console Login" => "Unlocks and Logins",
+        "Password Rejected" or "Account Password Changed" or "Account Password Change Failed" => "Passwords",
+        "Sudo Command" or "Sudo Authentication Failure" or "Sudo Denied" or "SSH Login" or "SSH Login Failed" or "SSH Invalid User" or "Screen Sharing Authentication" => "Sudo and Remote Logins",
+        "Downloaded File Opened (Gatekeeper/XProtect check)" or "Gatekeeper Blocked File" or "XProtect Remediator Detection" or "Configuration Profile Change (manual)" => "Downloads and Malware Checks",
+        "Away Session" or "System Sleep" or "System Wake" or "Screen Locked" or "User Logout" => "Away Sessions and Sleep",
+        "Bluetooth Device Activity" => "Bluetooth",
+        "AirDrop Transfer" => "AirDrop",
+        "Application Crash" or "System Extension State" => "Crashes and Extensions",
+        "USB Mass Storage Attached" or "Network Share Connection" or "Browser Safe Storage Access" or "Firewall Blocked Connection" => "Devices, Shares and Keychain",
+        _ => "Non-System Binary Entries",
+    };
+
+    private const string NonSystemEvent = "Log Entry From Non-System Binary";
+    // The event name already states the outcome, so the column would be constant (§4C).
+    private static readonly HashSet<string> OutcomeImpliedByEvent = new() { "Screen Unlocked", "Password Rejected", "Touch ID Rejected" };
+
     private static Fact ToFact(string moduleId, Row r, string sub)
     {
         // Event Time is the FIRST record's; Last only drives the merge chain.
         var f = new Dictionary<string, string?> { ["event"] = r.Event, ["event_time"] = r.Time.ToUniversalTime().ToString("O") };
         void Put(string k, string? v) { if (!string.IsNullOrEmpty(v)) f[k] = v; }
-        Put("user_account", r.Account); if (!string.IsNullOrEmpty(r.Account)) Put("user_source", r.AccountSource);
-        Put("outcome", r.Outcome); Put("command", r.Command); Put("run_as", r.RunAs);
+        Put("summary", Summarise(r));
+        Put("user_account", r.Account); if (!string.IsNullOrEmpty(r.Account)) Put("account_source", r.AccountSource);
+        if (!OutcomeImpliedByEvent.Contains(r.Event)) Put("outcome", r.Outcome);
+        Put("command", r.Command); Put("run_as", r.RunAs);
         Put("working_directory", r.Cwd); Put("remote_address", r.Remote); Put("auth_method", r.Method);
-        Put("file_path", r.FilePath); Put("risk_indicator", r.Risk); Put("process", r.Process); Put("process_path", r.ProcessPath);
+        Put("file_path", r.FilePath); Put("risk_indicator", r.Risk); Put("logging_process", r.Process);
+        if (r.Event == NonSystemEvent) Put("process_path", r.ProcessPath); // elsewhere the trust rule makes it constant per event
         foreach (var (k, v) in r.Extra) Put(k, v);
         if (r.Count > 1)
         {
             f["record_count"] = r.Count.ToString(CultureInfo.InvariantCulture);
             if (!f.ContainsKey("last_seen")) f["last_seen"] = r.Last.ToUniversalTime().ToString("O");
         }
-        f["message"] = string.Join("\n---\n", r.Messages);
+        f["record_type"] = RecordType(r.Event);
+        if (!r.OmitMessage) f["message"] = JoinMessages(r.Packed ?? r.Messages.Select(m => (m, 1)).ToList());
         return new Fact(moduleId, sub, FactClassification.SystemContextMetric, f);
+    }
+
+    // Identical copies (a 2 s merge of the same text) print once as "text ×N"; distinct texts keep their order.
+    private static string JoinMessages(List<(string Text, int N)> packed) =>
+        string.Join("\n---\n", packed.Select(m => m.N > 1 ? $"{m.Text} \u00d7{m.N}" : m.Text));
+
+    // §4B: one plain sentence per row; a decoded restatement of the fields, never a score.
+    private static string Par(string v) => v.Length == 0 ? "" : $" ({v})";
+
+    private static string Summarise(Row r)
+    {
+        string X(string k) => r.Extra.GetValueOrDefault(k) ?? "";
+        var who = string.IsNullOrEmpty(r.Account) ? "An unidentified account" : r.Account;
+        var times = r.Count > 1 ? $" (x{r.Count})" : "";
+        var cwd = string.IsNullOrEmpty(r.Cwd) ? "" : $" (in {r.Cwd})";
+        var runAs = string.IsNullOrEmpty(r.RunAs) ? "" : $" as {r.RunAs}";
+        var fileName = string.IsNullOrEmpty(r.FilePath) ? "a file" : r.FilePath[(r.FilePath.LastIndexOf('/') + 1)..];
+        var outcome = (r.Outcome ?? "").ToLowerInvariant();
+        return r.Event switch
+        {
+            "Sudo Command" => $"{who} ran sudo {r.Command}{runAs}{cwd}.",
+            "Sudo Authentication Failure" or "Sudo Denied" => $"{who} tried sudo {r.Command}{runAs} and was refused{(string.IsNullOrEmpty(X("failure_reason")) ? "" : ": " + X("failure_reason"))}{cwd}.",
+            "SSH Login" => $"{who} logged in over SSH from {r.Remote} using {r.Method}.",
+            "SSH Login Failed" => $"Failed SSH login for {who} from {r.Remote} using {r.Method}{times}.",
+            "SSH Invalid User" => $"SSH login attempt for unknown user {who} from {r.Remote}{times}.",
+            "Screen Sharing Authentication" => $"Screen Sharing authentication {outcome} for {who}{(string.IsNullOrEmpty(r.Remote) ? "" : $" from {r.Remote}")}.",
+            "Console Login" => string.IsNullOrEmpty(r.Account) ? "Login at the console." : $"{r.Account} logged in at the console.",
+            "Touch ID Rejected" => "Fingerprint not recognised at the lock screen.",
+            "Screen Unlocked" => X("unlock_method") == "Touch ID" ? "Unlocked with Touch ID." : "Unlocked with a password or other method.",
+            "Screen Locked" => "Screen locked.",
+            "User Logout" => "User logged out.",
+            "Password Rejected" => (string.IsNullOrEmpty(r.Account) ? "Wrong password entered" : $"Wrong password for {r.Account}") + times +
+                (X("followed_by_unlock_s") is { Length: > 0 } n ? $"; the screen was unlocked {n} s later." : "."),
+            "Account Password Changed" => $"Password changed for {who}.",
+            "Account Password Change Failed" => $"Attempt to change the password for {who} failed.",
+            "Gatekeeper Blocked File" => $"Gatekeeper blocked {fileName}.",
+            "Downloaded File Opened (Gatekeeper/XProtect check)" => $"Opened downloaded file {fileName} (security check ran){times}.",
+            "XProtect Remediator Detection" => $"XProtect {r.Process} reported {(string.IsNullOrEmpty(r.Risk) ? "a detection" : r.Risk)}.",
+            "Configuration Profile Change (manual)" => "A configuration profile was installed or changed manually.",
+            "System Sleep" => $"Mac went to sleep{Par(X("sleep_reason"))}.",
+            "System Wake" => $"Mac woke{Par(X("wake_cause"))}.",
+            "Away Session" => (string.IsNullOrEmpty(X("woke_at"))
+                    ? $"Mac went to sleep{Par(X("sleep_reason"))}; no wake was recorded before the next sleep"
+                    : $"Mac was away for {X("away_duration")}{Par(string.Join(", ", new[] { X("sleep_reason"), X("wake_cause") is { Length: > 0 } wc0 ? "woke: " + wc0 : "" }.Where(x => x.Length > 0)))}") +
+                (X("screen_locked") == "Yes" ? ", screen locked first." : "."),
+            "AirDrop Transfer" => string.IsNullOrEmpty(X("direction")) ? $"Prepared {fileName} for AirDrop." :
+                $"{X("direction")} an AirDrop{(string.IsNullOrEmpty(X("approx_size")) ? "" : $" of {X("approx_size")}")}{(outcome == "failure" ? ", which failed" : "")}{(string.IsNullOrEmpty(X("source_app")) ? "" : $" via {X("source_app")}")}.",
+            "Bluetooth Device Activity" => $"{(string.IsNullOrEmpty(X("device_name")) ? X("device_id") : X("device_name"))} connected {X("connect_count")} time(s) and disconnected {X("disconnect_count")} time(s) over {X("days_active")} day(s).",
+            "Application Crash" => X("crash_count") is { Length: > 0 } cc ? $"{X("application")} crashed {cc} times within {Human(r.Last - r.Time)}." : $"{X("application")} crashed.",
+            "System Extension State" => $"System extension {X("extension")} (version {X("version")}) is {X("state")}.",
+            "Network Share Connection" => $"Connected to network share {r.Remote}.",
+            "USB Mass Storage Attached" => $"USB storage device with serial {X("serial")} attached.",
+            "Browser Safe Storage Access" => r.Outcome == "Denied" ? "Access to a browser Safe Storage key was denied." : "A keychain prompt was shown for a browser Safe Storage key.",
+            "Firewall Blocked Connection" => "The firewall blocked a connection.",
+            NonSystemEvent => $"Log entry from non-system binary {r.ProcessPath} (matched as: {X("impersonated_event")}).",
+            _ => r.Event,
+        };
     }
 
     private static Row MakeRow(JsonElement r, DateTimeOffset time, string path, string msgRaw, IReadOnlyDictionary<int, string> byUid)
     {
         var proc = path.Length == 0 ? "" : path[(path.LastIndexOf('/') + 1)..];
-        var pid = r.TryGetProperty("processID", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt64(out var pv) ? pv.ToString(CultureInfo.InvariantCulture) : null;
         // M1: userID names the WRITING process; only a human-range uid (>= 500) is ever offered as the account.
         string? uidName = r.TryGetProperty("userID", out var u) && u.ValueKind == JsonValueKind.Number && u.TryGetInt32(out var uid) && uid >= 500
             ? byUid.TryGetValue(uid, out var n) ? n : $"uid {uid}" : null;
         return new Row
         {
-            Time = time, Last = time, Process = pid is null ? proc : $"{proc} ({pid})", ProcessPath = path,
+            Time = time, Last = time, Process = proc, ProcessPath = path,
             Messages = { EncryptionScan.Sanitize(msgRaw, keepLineBreaks: true) },
-            Account = uidName, AccountSource = uidName is null ? null : "logging process uid", Outcome = "Success",
+            Account = uidName, AccountSource = uidName is null ? null : "Owner of the logging process", Outcome = "Success",
         };
     }
 
@@ -384,7 +704,7 @@ internal static class MacUnifiedLogCollector
         var proc = path.Length == 0 ? "" : path[(path.LastIndexOf('/') + 1)..];
         var sub = Str("subsystem");
         var row = MakeRow(r, time, path, msgRaw, byUid);
-        void Acct(string v) { row.Account = v; row.AccountSource = "log message"; }
+        void Acct(string v) { row.Account = v; row.AccountSource = "Named in the log message"; }
         try
         {
             switch (proc)
@@ -458,13 +778,13 @@ internal static class MacUnifiedLogCollector
                     {
                         var j = jd.RootElement;
                         row.Extra["direction"] = j.TryGetProperty("sender", out var sd) && sd.ValueKind == JsonValueKind.Number && sd.TryGetInt32(out var sv) && sv == 1 ? "Sent" : "Received";
-                        if (j.TryGetProperty("totalBytesBucket", out var bb)) row.Extra["size_bucket"] = bb.ToString();
+                        if (j.TryGetProperty("totalBytesBucket", out var bb)) row.Extra["approx_size"] = ApproxSize(bb.ToString());
                         if (j.TryGetProperty("success", out var sc) && sc.ValueKind is JsonValueKind.True or JsonValueKind.False) row.Outcome = sc.GetBoolean() ? "Success" : "Failure";
                         if (j.TryGetProperty("bundleID", out var bi) && bi.ValueKind == JsonValueKind.String) row.Extra["source_app"] = bi.GetString() ?? "";
                     }
                     return row;
                 case "bluetoothd":
-                    var connected = msg.StartsWith("Device connected", StringComparison.Ordinal);
+                    var connected = msg.StartsWith("Device ready", StringComparison.Ordinal) || msg.StartsWith("Device connected", StringComparison.Ordinal); // either wording counts as a connect; macOS 27 logs "ready"
                     if (!connected && !msg.StartsWith("Device disconnected", StringComparison.Ordinal)) return null;
                     if (BtId.Match(msg) is not { Success: true } bid) return null;
                     row.Event = "Bluetooth Device Activity"; row.Outcome = null; row.NoMerge = true; row.Account = null; row.AccountSource = null;
@@ -477,15 +797,18 @@ internal static class MacUnifiedLogCollector
                     if (msg.StartsWith("Entering Sleep state due to", StringComparison.Ordinal))
                     {
                         row.Event = "System Sleep";
-                        row.Extra["reason"] = SleepQuoted.Match(msg) is { Success: true } q ? q.Groups["v"].Value : msg[(due + 7)..].Trim();
+                        row.Extra["sleep_reason"] = SleepQuoted.Match(msg) is { Success: true } q ? q.Groups["v"].Value : msg[(due + 7)..].Trim();
+                        row.Target = row.Extra["sleep_reason"];
                     }
                     else if (msg.StartsWith("Wake from", StringComparison.Ordinal))
                     {
                         row.Event = "System Wake";
-                        row.Extra["reason"] = (due >= 0 ? msg[(due + 7)..] : msg["Wake from".Length..]).Trim();
+                        var rawCause = (due >= 0 ? msg[(due + 7)..] : msg["Wake from".Length..]).Trim();
+                        row.Extra["wake_cause"] = DecodeWake(rawCause);
+                        if (row.Extra["wake_cause"] != rawCause) row.Extra["wake_cause_raw"] = rawCause;
+                        row.Target = rawCause;
                     }
                     else return null;
-                    row.Target = row.Extra["reason"];
                     return row;
                 case "ReportCrash" when msg.StartsWith("recordCrashEvent", StringComparison.Ordinal):
                     row.Outcome = null;
@@ -543,7 +866,11 @@ internal static class MacUnifiedLogCollector
                         rawUrl = um.Groups["v"].Value;
                         if (Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri) && uri.IsFile) row.FilePath = uri.LocalPath; // non-file values stay in message only
                     }
-                    if (GkRisk.Match(msg) is { Success: true } rm) row.Risk = rm.Groups["v"].Value;
+                    if (GkRisk.Match(msg) is { Success: true } rm) { row.Extra["risk_raw"] = rm.Groups["v"].Value; row.Risk = DecodeRisk(rm.Groups["v"].Value); }
+                    if (GkType.Match(msg) is { Success: true } ct) row.Extra["content_type"] = ct.Groups["v"].Value;
+                    if (GkOp.Match(msg) is { Success: true } op) row.Extra["opened_via"] = op.Groups["v"].Value == "lsopen" ? "Launch Services (double-click or open command)" : op.Groups["v"].Value;
+                    if (GkName.Match(msg) is { Success: true } gn && row.FilePath is not null && NormName(gn.Groups["v"].Value) != NormName(row.FilePath[(row.FilePath.LastIndexOf('/') + 1)..]))
+                        row.Extra["name_changed_since_download"] = $"Yes, downloaded as {gn.Groups["v"].Value}";
                     row.Target = row.FilePath ?? rawUrl; // merge key only, never a field
                     return row;
             }
@@ -567,6 +894,30 @@ internal static class MacUnifiedLogCollector
         }
         return null;
     }
+
+    // log escapes non-ASCII as \Uxxxx and the URL carries a real (often narrow-no-break) space: compare on decoded, space-folded text.
+    private static string NormName(string n)
+    {
+        try { n = GkEscape.Replace(n, m => ((char)Convert.ToInt32(m.Groups["h"].Value, 16)).ToString()); }
+        catch (RegexMatchTimeoutException) { }
+        return string.Concat(n.Select(c => char.IsWhiteSpace(c) ? ' ' : c));
+    }
+
+    private static string DecodeRisk(string raw) => raw switch
+    {
+        "LSRiskCategorySafe" => "Safe content type",
+        "LSRiskCategoryUnknown" => "Unknown risk (no safe type match)",
+        _ => raw.StartsWith("LSRiskCategory", StringComparison.Ordinal) ? "Risk category: " + raw["LSRiskCategory".Length..] : raw,
+    };
+
+    // Observed powerd wake strings; anything else stays verbatim so no cause is invented.
+    private static string DecodeWake(string raw) =>
+        raw.Contains("HID Activity", StringComparison.Ordinal) ? "Keyboard or trackpad activity" :
+        raw.Contains("USB-C_plug", StringComparison.Ordinal) ? "USB-C cable plugged in" :
+        raw.Contains("lid", StringComparison.Ordinal) && raw.Contains("UserActivity", StringComparison.Ordinal) ? "Lid opened (user activity)" : raw;
+
+    private static string ApproxSize(string bucket) =>
+        bucket.Length >= 2 && bucket[..^1].All(char.IsDigit) && bucket[^1] is 'K' or 'M' or 'G' or 'T' ? $"about {bucket[..^1]} {bucket[^1]}B" : bucket;
 
     // status_message + caused_by from the XPEvent JSON message; falls back to null (message is kept verbatim).
     private static string? XProtectRisk(string msg)

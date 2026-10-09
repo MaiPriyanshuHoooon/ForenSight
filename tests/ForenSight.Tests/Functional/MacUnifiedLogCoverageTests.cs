@@ -116,7 +116,8 @@ public sealed class MacUnifiedLogCoverageTests
         Assert.Equal("Gatekeeper Blocked File", f.Fields["event"]);
         Assert.Equal("Failure", f.Fields["outcome"]);
         Assert.Equal("/Users/zed/Downloads/a.pkg", f.Fields["file_path"]);
-        Assert.Equal("LSRiskCategoryUnsafe", f.Fields["risk_indicator"]);
+        Assert.Equal("Risk category: Unsafe", f.Fields["risk_indicator"]);
+        Assert.Equal("LSRiskCategoryUnsafe", f.Fields["risk_raw"]);
     }
 
     [Fact]
@@ -159,7 +160,7 @@ public sealed class MacUnifiedLogCoverageTests
             Row(Ts(6), Sudo, "alice : TTY=t ; PWD=/ ; USER=root ; COMMAND=/bin/ls", uid: 0),
             Row(Ts(7), Sudo, "alice : TTY=t ; PWD=/ ; USER=root ; COMMAND=/bin/ls", uid: 0)));
         Assert.Equal("3", f.Fields["record_count"]);
-        Assert.Equal(3, f.Fields["message"].Split("\n---\n").Length);
+        Assert.EndsWith("\u00d73", f.Fields["message"]); // identical copies print once as "text x3"
     }
 
     [Fact]
@@ -270,7 +271,8 @@ public sealed class MacUnifiedLogCoverageTests
         Assert.Equal("XProtect Remediator Detection", fake.Fields["impersonated_event"]);
         var trusted = One(Row(Ts(1), Sudo, SudoMsg, uid: 0));
         Assert.Equal("Sudo Command", trusted.Fields["event"]);
-        Assert.Equal(Sudo, trusted.Fields["process_path"]);
+        Assert.False(trusted.Fields.ContainsKey("process_path")); // constant per event on trusted rows (P6)
+        Assert.Equal("sudo", trusted.Fields["logging_process"]);
     }
 
     [Fact]
@@ -354,8 +356,8 @@ public sealed class MacUnifiedLogCoverageTests
         Assert.False(One(Row(Ts(1), Login, "screenIsLocked, to value:0", uid: 499)).Fields.ContainsKey("user_account"));
         var u = One(Row(Ts(1), Login, "screenIsLocked, to value:0", uid: 501));
         Assert.Equal("uid 501", u.Fields["user_account"]);
-        Assert.Equal("logging process uid", u.Fields["user_source"]);
-        Assert.Equal("log message", One(Row(Ts(1), Sudo, SudoMsg, uid: 0)).Fields["user_source"]);
+        Assert.Equal("Owner of the logging process", u.Fields["account_source"]);
+        Assert.Equal("Named in the log message", One(Row(Ts(1), Sudo, SudoMsg, uid: 0)).Fields["account_source"]);
     }
 
     [Fact]
@@ -382,8 +384,8 @@ public sealed class MacUnifiedLogCoverageTests
         var f = Assert.Single(facts);
         Assert.Equal("25", f.Fields["record_count"]);
         Assert.True(f.Fields.ContainsKey("last_seen"));
-        Assert.Equal(20, f.Fields["message"].Split("\n---\n").Length);
-        Assert.Equal(5, s.RawDropped);
+        Assert.EndsWith("\u00d725", f.Fields["message"]);
+        Assert.Equal(0, s.RawDropped); // identical texts collapse before the cap
     }
 
     [Fact]

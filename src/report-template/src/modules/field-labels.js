@@ -59,6 +59,10 @@ const FIELD_LABELS = {
   si_modified_utc: "Modified",
   si_mft_changed_utc: "Record Changed",
   si_accessed_utc: "Accessed",
+  // Unified Logs: prettify() cannot say these plainly.
+  approx_size: "Approx. Size",
+  followed_by_unlock_s: "Unlocked After (s)",
+  logging_process: "Logging Process",
   noise_class: "Noise Class",
   noise_reason: "Why Hidden",
   change_types: "Change Types",

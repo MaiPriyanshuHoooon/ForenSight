@@ -211,13 +211,17 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
         if (_f.Skipped) return;
 
         using var doc = JsonDocument.Parse(_f.FootprintJson);
-        var spawns = doc.RootElement.EnumerateArray()
+        var details = doc.RootElement.EnumerateArray()
             .Where(e => e.GetProperty("Kind").GetString() == "CliChild")
             .Where(e => AllModuleIds.Contains(e.GetProperty("ModuleId").GetString(), StringComparer.Ordinal))
-            .Select(e => e.GetProperty("Detail").GetString())
-            .Where(d => !d!.StartsWith("Unified Logs: spawned '/usr/bin/log show --style ndjson --predicate ", StringComparison.Ordinal)
-                     && !d!.StartsWith("Unified Logs (Lab): spawned '/usr/bin/log show --style ndjson --predicate ", StringComparison.Ordinal)) // Gateway #25 Live + Lab: the disclosed, argv-array spawns
+            .Select(e => e.GetProperty("Detail").GetString()!)
             .ToList();
+        var ulSpawn = new System.Text.RegularExpressions.Regex(@"^Unified Logs(?: \(Lab\))?: spawned '/usr/bin/log show --style ndjson --predicate .*' \(pid (?<pid>\d+)\)$");
+        var ulKill = new System.Text.RegularExpressions.Regex(@"^Unified Logs \(Lab\): forcibly killed pid (?<pid>\d+) \(entire process tree\) — timed out after 00:03:00\.$");
+        // Gateway #25: argv-array `log show` spawns are allowed; a kill is allowed only for the Lab USB pass (180 s limit), paired by pid to its own spawn.
+        var usbPids = details.Select(d => ulSpawn.Match(d)).Where(m => m.Success && m.Value.Contains("USBMSC", StringComparison.Ordinal) && m.Value.StartsWith("Unified Logs (Lab)", StringComparison.Ordinal))
+            .Select(m => m.Groups["pid"].Value).ToHashSet();
+        var spawns = details.Where(d => !ulSpawn.IsMatch(d) && !(ulKill.Match(d) is { Success: true } k && usbPids.Contains(k.Groups["pid"].Value))).ToList();
 
         Assert.True(spawns.Count == 0,
             "A Gateway #15 module spawned a child process: " + string.Join(" | ", spawns));

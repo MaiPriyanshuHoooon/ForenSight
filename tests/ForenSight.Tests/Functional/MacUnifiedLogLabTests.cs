@@ -33,7 +33,7 @@ public sealed class MacUnifiedLogLabTests
         Assert.Equal("Touch ID", u[0].Fields["unlock_method"]);
         Assert.Equal("Password or other", u[1].Fields["unlock_method"]);
         var rej = Assert.Single(f, x => x.Fields["event"] == "Touch ID Rejected");
-        Assert.Equal("Failure", rej.Fields["outcome"]);
+        Assert.False(rej.Fields.ContainsKey("outcome")); // implied by the event name (P6)
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class MacUnifiedLogLabTests
             Row("2026-01-02 01:05:19.000000+0000", "sharingd", "MetricEvent 'com.apple.sharing.AirDrop.TransferResult' : { \"sender\" : 0, \"totalBytesBucket\" : \"1K\", \"success\" : false, }", "Metrics", 501),
             Row("2026-01-02 02:00:00.000000+0000", "sharingd", "Successfully issued sandbox extension for /Users/x/Downloads/pic.jpg to [123]"));
         var sent = f.First(x => x.Fields.GetValueOrDefault("direction") == "Sent");
-        Assert.Equal("5M", sent.Fields["size_bucket"]);
+        Assert.Equal("about 5 MB", sent.Fields["approx_size"]);
         Assert.Equal("Success", sent.Fields["outcome"]);
         Assert.Equal("com.example.app", sent.Fields["source_app"]);
         var rcv = f.First(x => x.Fields.GetValueOrDefault("direction") == "Received");
@@ -53,21 +53,21 @@ public sealed class MacUnifiedLogLabTests
     }
 
     [Fact]
-    public void Bluetooth_is_one_row_per_device_per_utc_day_with_raw_cap()
+    public void Bluetooth_is_one_row_per_device_across_days_with_raw_cap()
     {
         var rows = new List<string>();
         for (var i = 0; i < 30; i++)
-            rows.Add(Row($"2026-01-02 10:{i:00}:00.000000+0000", "bluetoothd", $"Device {(i % 2 == 0 ? "connected" : "disconnected")} - {{cbuuid: AAAA-1111, devicename: iPhone, lmHandle: 0x55, adv-addr: <private>}}", "Server.TimeLine.Device"));
-        rows.Add(Row("2026-01-03 10:00:00.000000+0000", "bluetoothd", "Device connected - {cbuuid: AAAA-1111, devicename: iPhone}", "Server.TimeLine.Device"));
+            rows.Add(Row($"2026-01-02 10:{i:00}:00.000000+0000", "bluetoothd", $"Device {(i % 2 == 0 ? "ready" : "disconnected")} - {{cbuuid: AAAA-1111, devicename: iPhone, lmHandle: 0x{i:x}, adv-addr: <private>}}", "Server.TimeLine.Device"));
+        rows.Add(Row("2026-01-03 10:00:00.000000+0000", "bluetoothd", "Device ready - {cbuuid: AAAA-1111, devicename: iPhone}", "Server.TimeLine.Device"));
         var f = MacUnifiedLogCollector.Parse("m", string.Join('\n', rows), new Dictionary<string, string>(), new Dictionary<int, string>(), out var s);
-        Assert.Equal(2, f.Count);
-        var day1 = f[0];
-        Assert.Equal("30", day1.Fields["record_count"]);
-        Assert.Equal("15", day1.Fields["connect_count"]);
-        Assert.Equal("15", day1.Fields["disconnect_count"]);
-        Assert.Equal("iPhone", day1.Fields["device_name"]);
-        Assert.Equal(20, day1.Fields["message"].Split("\n---\n").Length);
-        Assert.Equal(10, s.RawDropped);
+        var bt = Assert.Single(f);
+        Assert.Equal("31", bt.Fields["record_count"]);
+        Assert.Equal("16", bt.Fields["connect_count"]);
+        Assert.Equal("15", bt.Fields["disconnect_count"]);
+        Assert.Equal("2", bt.Fields["days_active"]);
+        Assert.Equal("iPhone", bt.Fields["device_name"]);
+        Assert.Equal(20, bt.Fields["message"].Split("\n---\n").Length);
+        Assert.Equal(11, s.RawDropped);
     }
 
     [Fact]
@@ -80,10 +80,12 @@ public sealed class MacUnifiedLogLabTests
             Row("2026-01-02 04:44:00.000000+0000", Lw, "x | ************* logout state: LogoutComplete"),
             Row("2026-01-02 21:46:08.000000+0000", "ReportCrash", "recordCrashEvent; isBeta false, log: '/Users/x/Library/Logs/DiagnosticReports/SomeApp-2026-01-02-214608.ips'", "postReportOps", 501),
             Row("2026-01-02 21:47:08.000000+0000", "ReportCrash", "recordCrashEvent; isBeta false, log: ''", "postReportOps", 501));
-        Assert.Equal(5, f.Count);
-        Assert.Equal("Clamshell Sleep", f.First(x => x.Fields["event"] == "System Sleep").Fields["reason"]);
-        Assert.StartsWith("smc.sysState.Wake", f.First(x => x.Fields["event"] == "System Wake").Fields["reason"]);
-        Assert.Contains(f, x => x.Fields["event"] == "Screen Locked" && !x.Fields.ContainsKey("user_account"));
+        Assert.Equal(4, f.Count);
+        var away = Assert.Single(f, x => x.Fields["event"] == "Away Session");
+        Assert.Equal("Clamshell Sleep", away.Fields["sleep_reason"]);
+        Assert.Equal("Lid opened (user activity)", away.Fields["wake_cause"]);
+        Assert.Contains("Lid opened (user activity)", away.Fields["summary"]);
+        Assert.Contains(f, x => x.Fields["event"] == "Screen Locked" && !x.Fields.ContainsKey("user_account")); // lock AFTER the wake is not part of the absence
         Assert.Contains(f, x => x.Fields["event"] == "User Logout");
         var c = Assert.Single(f, x => x.Fields["event"] == "Application Crash");
         Assert.Equal("SomeApp", c.Fields["application"]);
