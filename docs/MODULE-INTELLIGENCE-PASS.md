@@ -563,6 +563,11 @@ source, including `strings.xml` and `google_maps_api.xml`, which can hold API ke
   round three and was never measured for noise, §2c aggregation, column intelligence, or its tier time
   under the parallel scheduler. Next macOS item after the Spotlight follow-ups. See CLAUDE.md "Global
   standards".
+  - **Audit and plan written 2026-10-09: `docs/PLAN-SYSTEM-NOISE-FILTERING.md` §13.** Live is already clean
+    (78 of 78 rows are a person's act); Lab 101 to about 43 by aggregation (lock/sleep/wake 83 to 32, crash loop
+    10 to 5, Bluetooth 3 to 1). Two defects: Bluetooth `Device connected` never occurs, and macOS logs no
+    successful `sudo`. UL is 97 to 100% of scan wall time; splitting into concurrent per-process passes projects
+    Live 52 to about 28 s, Lab 206-244 to about 90 s. Not built yet.
 - **Scan time +3 min.** Spotlight tier 60 → 146 s, fact read-back 87.7 → 121 s, Keyword Hits
   49.7 → 211 s. Cause: the decoder now keeps every record, and 278k of them are classified noise but
   only dropped after the analyzers have scanned them.
