@@ -553,13 +553,24 @@ source, including `strings.xml` and `google_maps_api.xml`, which can hold API ke
 #### Open, not closed by this round
 
 - **Kind is wrong on 6,446 Spotlight rows (~6%)**: JSON and plain-text files show
-  `NSStringPboardType` / `NSRTFPboardType` instead of "Plain Text Document". Needs the raw dbStr-5
-  Kind list for one such row (root).
+  `NSStringPboardType` / `NSRTFPboardType` instead of "Plain Text Document".
+  - **Probe result, 2026-10-09 (root):** the dbStr-5 list opens with the unlocalized key twice, once with an
+    empty language suffix and once with `Base`. The translations follow: `ar`, `ca`, … `en` = "Plain Text
+    Document" … `zh_TW`. The pick took the first entry.
+  - **Fix (uncommitted):** `PickKind` prefers `en`, then `en_*`, then the first entry.
+  - **Not yet verified** on the real host; the next sweep will show it.
+- **Unified Logs (`MacUnifiedLogCollector`, `74d716e`) has not been through this pass.** It shipped after
+  round three and was never measured for noise, §2c aggregation, column intelligence, or its tier time
+  under the parallel scheduler. Next macOS item after the Spotlight follow-ups. See CLAUDE.md "Global
+  standards".
 - **Scan time +3 min.** Spotlight tier 60 → 146 s, fact read-back 87.7 → 121 s, Keyword Hits
   49.7 → 211 s. Cause: the decoder now keeps every record, and 278k of them are classified noise but
   only dropped after the analyzers have scanned them.
 - **92 block walks per generation end on a zero or oversized record length** (newly disclosed;
-  previously silent). Unknown whether the remainder is padding or records.
+  previously silent).
+  - **The 2026-10-09 probe says NOT padding:** `restAllZero=0 notAllZero=184` across `store.db` and
+    `.store.db`. Real bytes follow every cut, so records are probably being lost.
+  - The per-block detail is still needed to find the cause.
 - Not re-measured: the S1–S9 counts after S9, and the store layout probe (P1).
 
 ## Phase 2 — Windows

@@ -57,6 +57,30 @@ cd src/report-template && npm run build
 cp dist/template.html ../ForenSight.Core/Resources/template.html
 ```
 
+## Global standards — every cross-cutting improvement applies to EVERY module (operator rule, 2026-10-09)
+
+A major improvement introduced for one module (parallelism, performance, noise reduction, column
+intelligence) is a **project-wide standard**, not a one-module fix. It applies to every existing
+module and to every new feature from the day it lands. A module added later that misses a standard
+is a defect, even if it passes its tests. The macOS Unified Logs collector (`74d716e`) is the
+example. It shipped after the Spotlight and FSEvents noise rounds, but it has not been through the
+Forensic Relevance pass or measured against the parallel scheduler.
+
+**Done means all of these, for every new or touched module:**
+
+| Standard | What a module must do | Reference |
+|---|---|---|
+| Parallel scan | Declare `LoadFor` (`ModuleLoad.VolumeScan` / `BulkOutput` / `VolatileFirst`) correctly. Parallelise CPU-bound inner work (record parsing, hashing, per-pid probes) where it is measured to help. | `docs/PLAN-PARALLEL-SCAN.md`, `ICollectorModule.cs` |
+| Performance | Stream, don't buffer. Read each store once. No per-row re-reads or child-process spawns in a loop. Measure the module's tier time on the real host and compare it with the last timing baseline (`reports/lab-timing*`). A regression is an open item, not a footnote. | `docs/HANDOFF-SCAN-PIPELINE-PERF.md` |
+| Noise reduction | Apply the Forensic Relevance Standard below, §1 to §4, per sub-artifact. Record it as a row in `docs/MODULE-INTELLIGENCE-PASS.md`. | `docs/NOISE-REDUCTION-PLAYBOOK.md` |
+| Real-host verification | The gate below. | — |
+
+**When a new cross-cutting improvement lands:**
+1. Add a row to the table above in the same session.
+2. Add a back-fill item to `docs/MODULE-INTELLIGENCE-PASS.md` for every existing module it has not reached yet.
+
+Don't wait to be asked.
+
 ## The Gateway Rule — read this before writing any code
 
 `Planning.md` §0.1 imposes a strict workflow that overrides normal "just implement it" behavior:
