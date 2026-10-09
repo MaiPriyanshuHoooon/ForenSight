@@ -81,7 +81,7 @@ public sealed class LiveScanRunningNowTests
         session.SetLicensePath(await DevLicense.IssueAsync(Path.Combine(licenseDir, "valid.forensight")));
 
         var vm = new LiveScanViewModel(session);
-        vm.Start();
+        Avalonia.Threading.Dispatcher.UIThread.Invoke(vm.Start); // Start touches UI-affine command subscribers
 
         Assert.True(a.Started.Wait(TimeSpan.FromSeconds(60)), "module A never started");
         Assert.True(b.Started.Wait(TimeSpan.FromSeconds(60)), "module B never started");
@@ -94,7 +94,7 @@ public sealed class LiveScanRunningNowTests
 
             // A targeted skip touches ONLY its own row.
             Assert.True(vm.SkipModuleCommand.CanExecute(a.Id));
-            vm.SkipModuleCommand.Execute(a.Id);
+            Avalonia.Threading.Dispatcher.UIThread.Invoke(() => vm.SkipModuleCommand.Execute(a.Id)); // command notify is UI-affine
             var rowA = vm.ModuleChecklist.Single(m => m.Id == a.Id);
             var rowB = vm.ModuleChecklist.Single(m => m.Id == b.Id);
             Assert.True(rowA.IsSkipping);

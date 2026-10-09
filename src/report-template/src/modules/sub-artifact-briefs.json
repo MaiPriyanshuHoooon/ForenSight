@@ -1346,5 +1346,72 @@
       "App crashes, system extensions, USB storage devices, network share connections, keychain prompts and firewall blocks"
     ],
     "matters": "Fills in when the Mac was in use and what was connected to it, which helps build the user's timeline."
+  },
+  "Collection Blocked": {
+    "summary": "Browser data that ForenSight found but was not allowed to read, usually because of a macOS privacy protection.",
+    "shows": [
+      "The browser and the user account it belongs to",
+      "The folder that could not be read and the error",
+      "What to change so it can be collected next time"
+    ],
+    "matters": "Tells the investigator that browser evidence exists but is missing from this report, so an empty browser section is not mistaken for no activity."
+  },
+  "Known-Bad Process Image": {
+    "summary": "A program on this computer whose fingerprint (hash) matches a known-malicious file in the loaded hash lists.",
+    "shows": [
+      "The file path and its MD5/SHA-256 fingerprint",
+      "Which hash list it matched",
+      "Whether it was running at the time of the scan"
+    ],
+    "matters": "A direct sign of known malware or attacker tooling on the machine; a running match is the most urgent finding in the report."
+  },
+  "Known-Bad Image (Conflict)": {
+    "summary": "A program whose fingerprint (hash) appears in both a known-good list and a known-bad list.",
+    "shows": [
+      "The file path and its MD5/SHA-256 fingerprint",
+      "A note naming the conflicting lists",
+      "Whether it was running at the time of the scan"
+    ],
+    "matters": "Treated as suspicious until checked by hand: one of the hash lists is wrong, or a trusted file has been flagged as malicious."
+  },
+  "YARA Scan Result": {
+    "summary": "The YARA malware-rule check for each file whose contents do not match its file extension, such as a program renamed to look like a picture.",
+    "shows": [
+      "The file path and its SHA-256 fingerprint",
+      "Whether the file matched a rule, was checked with no match, or could not be checked",
+      "Which rule set was used"
+    ],
+    "matters": "A file disguised by its extension is already suspicious; a rule match makes it likely to be malware or an attacker tool."
+  },
+  "External IP": {
+    "summary": "The public internet address the computer appeared to use, looked up only when the investigator chose to allow it.",
+    "shows": [
+      "The public IP address"
+    ],
+    "matters": "Can link the machine to internet-provider records or to activity seen by other services. Only collected if the investigator opted in to this network lookup."
+  },
+  "Desktop Screenshot": {
+    "summary": "A picture of the screen taken during the scan, only when the investigator chose to allow it.",
+    "shows": [
+      "What was on the screen at the time of the scan",
+      "The saved image's location in the report folder and its format"
+    ],
+    "matters": "Records open windows, messages or warnings as the investigator found them on scene."
+  },
+  "Hash Match": {
+    "summary": "Files whose fingerprint (hash) matches an entry in the investigator's known-bad hash lists.",
+    "shows": [
+      "The file path and its MD5/SHA-256 fingerprint",
+      "Which hash list it matched"
+    ],
+    "matters": "Identifies known contraband, malware or case-specific files exactly, without relying on the file name."
+  },
+  "Hash Match (Conflict)": {
+    "summary": "Files whose fingerprint (hash) appears in both a known-good list and a known-bad list.",
+    "shows": [
+      "The file path and its MD5/SHA-256 fingerprint",
+      "A note naming the conflicting lists"
+    ],
+    "matters": "Treated as suspicious until checked by hand: one of the hash lists is wrong, or a trusted file has been flagged as bad."
   }
 }

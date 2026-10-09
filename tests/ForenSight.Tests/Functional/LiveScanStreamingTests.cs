@@ -73,7 +73,7 @@ public sealed class LiveScanStreamingTests
         session.SetLicensePath(await DevLicense.IssueAsync(Path.Combine(licenseDir, "valid.forensight")));
 
         var vm = new LiveScanViewModel(session);
-        vm.Start();
+        Avalonia.Threading.Dispatcher.UIThread.Invoke(vm.Start); // Start touches UI-affine command subscribers
 
         // The collector has emitted everything it is going to and is now parked inside CollectAsync.
         Assert.True(collector.Emitted.Wait(TimeSpan.FromSeconds(60)), "the collector never ran");
