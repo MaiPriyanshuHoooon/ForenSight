@@ -568,7 +568,7 @@ source, including `strings.xml` and `google_maps_api.xml`, which can hold API ke
     10 to 5, Bluetooth 3 to 1). Two defects: Bluetooth `Device connected` never occurs, and macOS logs no
     successful `sudo`. UL is 97 to 100% of scan wall time; splitting into concurrent per-process passes projects
     Live 52 to about 28 s, Lab 206-244 to about 90 s. Not built yet.
-- **Scan time +3 min.** Spotlight tier 60 → 146 s, fact read-back 87.7 → 121 s, Keyword Hits
+- **Scan time +3 min: ACCEPTED by the operator on 2026-10-09.** Lab mode runs at HQ, so the extra time is acceptable. No speed fix is planned; this is closed as a decision, not a gap. The original numbers follow. Spotlight tier 60 → 146 s, fact read-back 87.7 → 121 s, Keyword Hits
   49.7 → 211 s. Cause: the decoder now keeps every record, and 278k of them are classified noise but
   only dropped after the analyzers have scanned them.
 - **92 block walks per generation end on a zero or oversized record length** (newly disclosed;

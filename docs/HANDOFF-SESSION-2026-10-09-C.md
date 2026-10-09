@@ -68,12 +68,8 @@ What it contains:
      Build as the normal user first.
    - Then brief collector-dev (§5) to fix the block walk in `SpotlightStoreParser`. The cut-short site is the `len == 0 || len > …` check, which has the `CutShortProbe` hook.
 2. **Review and merge `ul-round2`** (§2).
-3. **Scan-time regression** (7m00s → 10m12s).
-   - The perf-engineer was stopped mid-measurement (low RAM).
-   - Its unreviewed benchmark file is in `git stash@{0}` ("perf-agent WIP: SpotlightR4CostBenchmarkTests"). Restore it with `git stash pop stash@{0}` if useful.
-   - Relaunch with the §5 brief. It measures and proposes; the user picks the option. Classify-before-analyze weakens the scored-hit safety net, so that is the user's call.
-4. **Build the chosen speed fix.**
-5. **ONE final elevated sweep.** Verify everything, then re-run the survival replay: `python3 tools/spotlight-survival-replay.py`, editing `NEW`/`OLD`.
+3. **Scan-time regression: ACCEPTED by the operator, so no work is planned.** Lab mode runs at HQ, and extra time is fine. The interrupted benchmark stash was dropped.
+4. **ONE final elevated sweep.** Verify everything, then re-run the survival replay: `python3 tools/spotlight-survival-replay.py`, editing `NEW`/`OLD`.
    ```bash
    cd "/Users/priyanshu/Desktop/Forensic Tool/ForenSight" && dotnet build ForenSight.sln -c Release && time sudo src/ForenSight.Cli/bin/Release/net8.0/forensight scan --module macos.artifacts.lab --lab --target / --output reports/final-r5 --case-number 2026-CF-0913 --license dev-license/license.forensight
    ```
@@ -86,10 +82,9 @@ What it contains:
      - Away Sessions;
      - Bluetooth `connect_count` > 0;
      - whether the USB pass hits its 180 s timeout.
-   - **Timing** against 10m12s.
    - **Survival gate.**
-6. **Small decision for the user:** Spotlight keeps `Library/Logs/DiagnosticReports`, but the FSEvents `crash-diagnostic-report` rule removes it (§12.8a).
-7. **Later:** the rest of the macOS pass, Phase 4, then packaging and branding.
+5. **Small decision for the user:** Spotlight keeps `Library/Logs/DiagnosticReports`, but the FSEvents `crash-diagnostic-report` rule removes it (§12.8a).
+6. **Later:** the rest of the macOS pass, Phase 4, then packaging and branding.
 
 **Housekeeping:**
 - `reports/unified-logs-r2/2026-CF-0912` is a root-owned dud run. Remove it with `sudo rm -rf`.
@@ -98,7 +93,7 @@ What it contains:
 ## 4. Waiting on the user
 
 - The cut-short probe output (§3 item 1).
-- Later: the speed-fix choice, then the one final sweep.
+- Later: the one final sweep.
 
 ## 5. Paste-ready agent briefs
 
@@ -124,27 +119,6 @@ What it contains:
 > - Don't commit.
 >
 > Run the `Spotlight|Noise` filter.
-
-**perf-engineer (scan-time regression)**
-> On `main` in /Users/priyanshu/Desktop/Forensic Tool/ForenSight. The elevated `macos.artifacts.lab` scan regressed from 7m00s to 10m12s after Spotlight round 4. Timings are in the `footprint.json` of `reports/spotlight-r4/2026-CF-0910` and `reports/lab-timing-2/2026-CF-0907`:
-> - Spotlight tier: 60 → 146 s
-> - fact read-back: 87.7 → 121 s
-> - Keyword Hits: 49.7 → 211 s
->
-> 278,286 Spotlight rows are classified noise and dropped only AFTER the analyzers have run. A previous attempt left an unreviewed benchmark in `git stash@{0}`; you may reuse it.
->
-> **The machine is RAM-constrained.** Don't load the 268 MB `facts.json` whole; stream it. Don't run alongside other heavy jobs.
->
-> **Measure first:**
-> - where the Keyword Hits time goes, by Spotlight field;
-> - for the Spotlight tier, decode vs path building vs liveness.
->
-> **Then propose 2–3 options with projected savings**, including:
-> - skip analyzer scanning of fields with no evidentiary text;
-> - hard-exclude the zero-suspect-surface S2/S3/S5/S6/S7 trees at collection (CLAUDE.md §2a trade-off);
-> - cheaper liveness.
->
-> Mark one as Recommended. Don't build anything, and don't commit.
 
 **code-reviewer (ul-round2 delta)**
 > In /Users/priyanshu/Desktop/Forensic Tool/ForenSight, review `git diff e786049..ul-round2`, the Unified Logs round 2. Round 1 was already reviewed. Check that every listed finding was fixed correctly, especially these:
