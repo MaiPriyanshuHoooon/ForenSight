@@ -659,12 +659,9 @@ internal static class UsbDeviceCorrelator
 
     // ---- 9. Row construction -------------------------------------------------------------------
 
-    // setupapi.dev.log is host-local text; the live host's zone is the zone it was written in.
-    private static string LocalToUtc(DateTime local)
-    {
-        try { return Fmt(TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeZoneInfo.Local)); }
-        catch (ArgumentException) { return Fmt(DateTime.SpecifyKind(local, DateTimeKind.Utc)); }
-    }
+    // setupapi.dev.log is local text with no zone; today's zone may not be the one it was written in, so mark rather than convert.
+    private static string LocalToUtc(DateTime local) =>
+        local.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) + " (host local time, UTC offset not recorded)";
 
     private static string Fmt(DateTime? t) => t is { } v ? v.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) : "";
 

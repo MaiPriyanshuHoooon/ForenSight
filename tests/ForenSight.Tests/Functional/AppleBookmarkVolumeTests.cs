@@ -113,7 +113,7 @@ public class MacIoregUsbTests
         Assert.Equal("0x04E8", u.VendorId);
         Assert.Equal("0x4001", u.ProductId);
         Assert.Equal("S6XPNS0T722830R", u.Serial);
-        Assert.Equal("0x0100", u.Revision);
+        Assert.Equal("1.00", u.Revision); // bcdDevice as major.minor, same as the Windows rows
         Assert.Equal(new[] { "disk4" }, u.Disks);
     }
 }
