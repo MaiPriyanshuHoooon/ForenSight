@@ -67,19 +67,15 @@ internal static class SelfElevation
     /// dialog. The supported alternative, a SMJobBless privileged helper, requires a signed bundle.</summary>
     private static bool RelaunchMacOs(string exe, string home, string user)
     {
-        // Diagnostics are KEPT, not discarded. An elevated child that dies immediately is otherwise
-        // indistinguishable from one that never started, which is precisely the failure that has to
-        // be explainable rather than mysterious.
-        var log = Path.Combine(Path.GetTempPath(), "forensight-elevate.log");
-
         // NOT nohup. `do shell script` runs without a controlling terminal, and nohup's first act is
         // to detach from one -- it exits with "can't detach from console: Inappropriate ioctl for
-        // device" and the application never starts. Measured, from this very log file. Redirecting
-        // stdin from /dev/null and backgrounding is the portable equivalent, and there is no SIGHUP
-        // to survive precisely because there is no terminal to close.
+        // device" and the application never starts. Redirecting stdin from /dev/null and
+        // backgrounding is the portable equivalent, and there is no SIGHUP to survive precisely
+        // because there is no terminal to close.
+        // Output goes to /dev/null: a root-written log in the user-owned $TMPDIR is a target write and a symlink-clobber vector.
         var inner =
             $"{AttemptedVariable}=1 HOME={ShellQuote(home)} SUDO_USER={ShellQuote(user)} "
-            + $"{ShellQuote(exe)} </dev/null >{ShellQuote(log)} 2>&1 &";
+            + $"{ShellQuote(exe)} </dev/null >/dev/null 2>&1 &";
 
         var script = $"do shell script {AppleScriptQuote(inner)} with administrator privileges "
                      + $"with prompt {AppleScriptQuote(Prompt)}";
@@ -122,7 +118,8 @@ internal static class SelfElevation
     {
         var args = new List<string>
         {
-            "env",
+            // Absolute: pkexec resolves a bare name through the caller's (possibly suspect-controlled) PATH.
+            "/usr/bin/env",
             $"{AttemptedVariable}=1",
             $"HOME={home}",
             $"SUDO_USER={user}",

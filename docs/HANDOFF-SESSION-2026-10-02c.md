@@ -103,7 +103,7 @@ Unchanged; it still does a full re-hash after AVML finishes. A tail-hash was inv
   - the dual OCR screen path;
   - the per-(module, sub-artifact) facts.json byte line;
   - the RAM timing footprint line (marked `ponytail:`).
-- **`src/ForenSight.Gui/SelfElevation.cs:73`** writes `forensight-elevate.log` to `Path.GetTempPath()`. This is an existing issue outside this change; it needs its own fix and a security audit.
+- **`src/ForenSight.Gui/SelfElevation.cs:73`** writes `forensight-elevate.log` to `Path.GetTempPath()`. This is an existing issue outside this change; it needs its own fix and a security audit. **Fixed 2026-10-11:** output now goes to `/dev/null`; no log is written.
 
 ## 4. Windows verification run (next session, step 1)
 
