@@ -1,4 +1,4 @@
-# ForenSight — Design System & UI Generation Spec (v2.1 — Dark Glass)
+# ForenSight — Design System & UI Generation Spec (v2.6 — Dark Glass + Light Glass)
 
 > **Purpose:** Single source of truth for the visual design of both surfaces — the **Avalonia desktop GUI** and the **HTML report**. Paste this into any Claude editor before it builds a screen. It removes guessing: every color, blur value, and interaction is fixed here.
 >
@@ -71,6 +71,39 @@
 | `--text-muted` | `#64748b` |
 
 **Severity color rule (unchanged principle):** severity maps to the same color everywhere — badges, rings, chart segments, table flags. Never recolor per component. Four tiers now: Low (slate) → Medium (amber) → High (rose) → Critical (red).
+
+### 1a. Light variant — "Light Glass" (v2.6, 2026-10-11)
+
+Dark Glass remains the identity, and it is now one of two variants. Both surfaces follow the **OS light/dark setting** by default, until the operator picks one. Each surface has a two-way Light / Dark toggle, which highlights whichever theme is showing.
+- **Report:** the choice persists in the viewer's browser `localStorage`.
+- **GUI:** the choice is session-only and written nowhere on disk (zero footprint), so every launch starts on System.
+
+Light Glass keeps every rule in §3 and §5: the same blur values, radii, hover timing and glow geometry. Only the token *values* change. Each light value is the same hue as its dark counterpart, darkened for contrast on a light surface. Most of these values already shipped as the §7 print palette. The four severity tiers keep the same hue family in both variants, so a severity still reads as one fixed meaning everywhere.
+
+| Token | Dark | Light |
+|---|---|---|
+| `--bg-base` | `#0f172a` | `#f1f5f9` |
+| `--bg-surface` | `#1e293b` | `#ffffff` |
+| `--bg-tertiary` | `#334155` | `#e2e8f0` |
+| `--glass-bg` | `rgba(30,41,59,0.5)` | `rgba(255,255,255,0.6)` |
+| `--glass-border` | `rgba(100,116,139,0.2)` | `rgba(100,116,139,0.25)` |
+| `--border-rest` | `rgba(100,116,139,0.15)` | `rgba(100,116,139,0.2)` |
+| `--border-hover-glow` | `rgba(59,130,246,0.65)` | `rgba(29,78,216,0.5)` |
+| `--accent-cyan` | `#06b6d4` | `#0e7490` |
+| `--glow-blue` | `#3b82f6` | `#1d4ed8` |
+| `--glow-blue-light` | `#60a5fa` | `#2563eb` |
+| `--glow-blue-lighter` | `#93c5fd` | `#3b82f6` |
+| `--secondary-violet` | `#a78bfa` | `#6d28d9` |
+| `--success-emerald` | `#10b981` | `#047857` |
+| `--warning-amber` | `#f59e0b` | `#b45309` |
+| `--high-rose` | `#f43f5e` | `#be123c` |
+| `--critical-red` | `#ef4444` | `#b91c1c` |
+| `--low-slate` | `#64748b` | `#475569` |
+| `--text-primary` | `#f8fafc` | `#0f172a` |
+| `--text-secondary` | `#cbd5e1` | `#334155` |
+| `--text-muted` | `#64748b` | `#475569` |
+
+Page chrome in light: the gradient becomes `#f1f5f9 → #ffffff → #f1f5f9`, and the dotted grid becomes `rgba(15,23,42,0.04)`. Glows keep their geometry at roughly 60% of the dark-mode alpha, because a full-strength blue bloom on white reads as a smudge. Print (§7) is unchanged and always light, whichever variant is on screen.
 
 ---
 
@@ -209,7 +242,7 @@ The static HTML report may be printed or screenshotted into a case file or evide
   - **Severity mix** (dashboard; meaningful once analyzers land): stacked bar (default) ↔ doughnut.
   - **Component-strip mini-charts (sub-module views):** doughnut (default) ↔ bar ↔ treemap.
 - The switcher changes structure only — never the data, never the color assignment (each category keeps its color across structures; severity charts keep the fixed §1 mapping in every structure).
-- The user's chosen structure per chart is remembered for the session (in-memory only — no localStorage writes; the report stays side-effect-free).
+- The user's chosen structure per chart is remembered for the session (in-memory only — no localStorage writes). The one storage write the report makes is the §1a theme choice, and only when the viewer clicks the toggle.
 - **Print renders every chart in its default structure** — deterministic evidence output regardless of on-screen toggles.
 
 ---

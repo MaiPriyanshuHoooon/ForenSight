@@ -3,7 +3,7 @@ import { chartCard } from "./kebab.js";
 import { statTile } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
-import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
+import { categoricalColorMap, categoricalColorFor, themedStyle, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "./content-viewer.js";
 import { fieldLabelFor, fieldValueFor } from "./field-labels.js";
@@ -253,7 +253,9 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0, allCou
   function makeChip(entry, i) {
     const [label, count] = entry;
     const shown = entry.display ?? label;
-    const color = colorMap?.get(label) ?? categoricalColorFor(i);
+    const colorOf = () => colorMap?.get(label) ?? categoricalColorFor(i);
+    const dot = el("span", { class: "w-2 h-2 rounded-full shrink-0" });
+    themedStyle(dot, "background", colorOf);
     const btn = el(
       "button",
       {
@@ -265,7 +267,7 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0, allCou
         title: shown === label ? null : label,
         onClick: () => select(state.value === label ? null : label),
       },
-      [el("span", { class: "w-2 h-2 rounded-full shrink-0", style: `background:${color}` }), el("span", {}, shown), el("span", { class: "mono text-text-muted" }, count.toLocaleString())]
+      [dot, el("span", {}, shown), el("span", { class: "mono text-text-muted" }, count.toLocaleString())]
     );
     buttons.push({ btn, value: label });
     return btn;

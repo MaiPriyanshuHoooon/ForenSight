@@ -82,8 +82,8 @@ const endValueLabelPlugin = {
 
 function glassTooltip(colors) {
   return {
-    backgroundColor: "rgba(30, 41, 59, 0.92)",
-    borderColor: colors.accentCyan,
+    backgroundColor: colors.bgSurface,
+    borderColor: colors.glassBorder,
     borderWidth: 1,
     cornerRadius: 8,
     padding: 10,

@@ -107,7 +107,7 @@
           <Border Classes="toast">
             <StackPanel Spacing="6">
               <SelectableTextBlock Text="READ THIS BEFORE YOU SEND THE FILE" FontWeight="SemiBold" FontSize="13"
-                         Foreground="{StaticResource HighRoseBrush}" />
+                         Foreground="{DynamicResource HighRoseBrush}" />
               <SelectableTextBlock Classes="body" TextWrapping="Wrap"
                          Text="Your licence will be locked to the storage medium named above, and to nothing else — the device this program is sitting on at this moment, not the computer you are using, not the case folder, not your account." />
               <SelectableTextBlock Classes="body" TextWrapping="Wrap"

@@ -162,6 +162,18 @@ A `@media print` stylesheet flattens glassmorphism, blur and glow to a clean doc
 tables, diagrams, code blocks — scrolls inside its own container so the page body never scrolls
 horizontally, on screen or on paper.
 
+Print is always light, whichever screen theme is active.
+
+## 6.6a Light and dark themes
+
+By default, the report follows the operating system's light or dark setting. The Light and Dark icons
+left of **Export** override it. Theming changes only presentation, never the data.
+
+Choosing Light or Dark saves `forensight-theme` in the browser's `localStorage` for that viewer.
+This is the only write the report makes, and it happens
+only when someone clicks the toggle. **Open reports on a reviewer workstation, not the target.** On
+the target machine, clicking the toggle writes that value into the suspect's browser profile.
+
 ---
 
 ## 6.7 A worked example

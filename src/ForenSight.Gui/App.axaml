@@ -1,9 +1,8 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ForenSight.Gui.App"
-             RequestedThemeVariant="Dark">
-  <!-- v2 "Dark Glass" is a single locked dark theme (UI.md) — RequestedThemeVariant is
-       pinned to Dark, not left to follow the OS light/dark setting. -->
+             RequestedThemeVariant="Default">
+  <!-- UI.md §1a: Dark Glass and Light Glass; Default follows the OS, the MainWindow toggle overrides per session. -->
 
   <Application.Styles>
     <FluentTheme>
@@ -12,6 +11,7 @@
              (ToggleSwitch on-fill, CheckBox checked, focus rings) app-wide — rung 4 native
              theming instead of guessing internal control-template part names per control. -->
         <ColorPaletteResources x:Key="Dark" Accent="#06b6d4" />
+        <ColorPaletteResources x:Key="Light" Accent="#0e7490" />
       </FluentTheme.Palettes>
     </FluentTheme>
     <!-- Gateway #17 live facts grid — Avalonia.Controls.DataGrid needs its own Fluent template
@@ -21,44 +21,73 @@
   </Application.Styles>
 
   <Application.Resources>
-    <!-- Self-hosted IBM Plex Sans + IBM Plex Mono TTFs (UI.md v2.1 §2/§10 — replaces
-         Inter/JetBrains Mono; never Google Fonts, never a system fallback). Referenced by
-         family name via the avares:// asset protocol; the three IBMPlexSans-*.ttf / three
-         IBMPlexMono-*.ttf files share one typographic family per their OpenType name table
-         (verified via fc-scan: name ID 16 is "IBM Plex Sans"/"IBM Plex Mono" across all three
-         weights each), so Avalonia resolves FontWeight="Medium"/"SemiBold" to the matching
-         embedded face automatically. -->
-    <FontFamily x:Key="PlexSansFontFamily">avares://ForenSight.Gui/Assets/Fonts#IBM Plex Sans</FontFamily>
-    <FontFamily x:Key="PlexMonoFontFamily">avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono</FontFamily>
+    <ResourceDictionary>
+      <!-- Self-hosted IBM Plex Sans + IBM Plex Mono TTFs (UI.md v2.1 §2/§10 — replaces
+           Inter/JetBrains Mono; never Google Fonts, never a system fallback). Referenced by
+           family name via the avares:// asset protocol; the three IBMPlexSans-*.ttf / three
+           IBMPlexMono-*.ttf files share one typographic family per their OpenType name table
+           (verified via fc-scan: name ID 16 is "IBM Plex Sans"/"IBM Plex Mono" across all three
+           weights each), so Avalonia resolves FontWeight="Medium"/"SemiBold" to the matching
+           embedded face automatically. -->
+      <FontFamily x:Key="PlexSansFontFamily">avares://ForenSight.Gui/Assets/Fonts#IBM Plex Sans</FontFamily>
+      <FontFamily x:Key="PlexMonoFontFamily">avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono</FontFamily>
 
-    <!-- ================= Hover/press states: blue, never grey =================
-         FluentTheme's stock interaction states are neutral greys, which read as "disabled" against
-         this palette and break the blue/cyan identity the moment a pointer touches anything.
-         Overriding the theme's own brush KEYS here (Application.Resources is searched before
-         Application.Styles, so these win over FluentTheme's own values) retints every native
-         control at once — Button, TextBox, CheckBox, ComboBox, ListBox — instead of restyling each
-         control's internal template parts one at a time. Values are the existing blue tokens, not
-         new colors. -->
-    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="rgba(59,130,246,0.18)" />
-    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="rgba(59,130,246,0.30)" />
-    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="rgba(59,130,246,0.65)" />
-    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="rgba(59,130,246,0.85)" />
-    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#f8fafc" />
-    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#f8fafc" />
+      <!-- ================= Hover/press states: blue, never grey =================
+           FluentTheme's stock interaction states are neutral greys, which read as "disabled" against
+           this palette and break the blue/cyan identity the moment a pointer touches anything.
+           Overriding the theme's own brush KEYS here (Application.Resources is searched before
+           Application.Styles, so these win over FluentTheme's own values) retints every native
+           control at once — Button, TextBox, CheckBox, ComboBox, ListBox — instead of restyling each
+           control's internal template parts one at a time. Values are the existing blue tokens, not
+           new colors. -->
 
-    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="rgba(59,130,246,0.10)" />
-    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="rgba(59,130,246,0.65)" />
-    <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#f8fafc" />
-    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="rgba(6,182,212,0.10)" />
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="rgba(59,130,246,0.18)" />
+        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="rgba(59,130,246,0.30)" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="rgba(59,130,246,0.65)" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="rgba(59,130,246,0.85)" />
+        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#f8fafc" />
+        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#f8fafc" />
 
-    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="rgba(59,130,246,0.18)" />
-    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="rgba(59,130,246,0.85)" />
-    <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPointerOver" Color="#f8fafc" />
-    <SolidColorBrush x:Key="CheckBoxForegroundCheckedPointerOver" Color="#f8fafc" />
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="rgba(59,130,246,0.10)" />
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="rgba(59,130,246,0.65)" />
+        <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#f8fafc" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="rgba(6,182,212,0.10)" />
 
-    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="rgba(59,130,246,0.18)" />
-    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="rgba(59,130,246,0.65)" />
-    <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="rgba(59,130,246,0.14)" />
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="rgba(59,130,246,0.18)" />
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="rgba(59,130,246,0.85)" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPointerOver" Color="#f8fafc" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedPointerOver" Color="#f8fafc" />
+
+        <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="rgba(59,130,246,0.18)" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="rgba(59,130,246,0.65)" />
+        <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="rgba(59,130,246,0.14)" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="rgba(29,78,216,0.12)" />
+        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="rgba(29,78,216,0.20)" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="rgba(29,78,216,0.5)" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="rgba(29,78,216,0.6)" />
+        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#0f172a" />
+        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#0f172a" />
+
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="rgba(29,78,216,0.08)" />
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="rgba(29,78,216,0.5)" />
+        <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#0f172a" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="rgba(14,116,144,0.10)" />
+
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="rgba(29,78,216,0.12)" />
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="rgba(29,78,216,0.6)" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPointerOver" Color="#0f172a" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedPointerOver" Color="#0f172a" />
+
+        <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="rgba(29,78,216,0.12)" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="rgba(29,78,216,0.5)" />
+        <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="rgba(29,78,216,0.10)" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
   </Application.Resources>
 
 </Application>

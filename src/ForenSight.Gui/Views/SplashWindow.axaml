@@ -20,7 +20,7 @@
         x:Class="ForenSight.Gui.Views.SplashWindow"
         Title="ForenSight"
         Icon="/Assets/Brand/logo-512.png"
-        Width="885" Height="682"
+        Width="885" Height="682" RequestedThemeVariant="Dark"
         CanResize="False"
         ShowInTaskbar="False"
         SystemDecorations="None"
@@ -31,7 +31,7 @@
   <!-- Rounded corners on a borderless window: the window itself must be transparent and the
        content clipped to the radius. ClipToBounds on a Border with CornerRadius is what actually
        cuts the image's own square corners off. -->
-  <Border CornerRadius="18" ClipToBounds="True" Background="{StaticResource BgBaseBrush}">
+  <Border CornerRadius="18" ClipToBounds="True" Background="{DynamicResource BgBaseBrush}">
     <Grid RowDefinitions="*,Auto">
       <!-- The asset is pre-cropped to this row's aspect, so UniformToFill is an exact fit and crops
            nothing; it stays correct if either side is ever nudged off it. -->

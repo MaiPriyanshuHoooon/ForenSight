@@ -22,7 +22,7 @@
              touched is noise. It appears only once they try to move on, and disappears the moment
              the value becomes valid — which is itself the "you can proceed now" signal. -->
         <SelectableTextBlock Text="{Binding CaseNumberError}" Classes="caption"
-                   Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap" MaxWidth="520"
+                   Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap" MaxWidth="520"
                    HorizontalAlignment="Left"
                    IsVisible="{Binding ShowCaseNumberError}" />
       </StackPanel>

@@ -24,7 +24,7 @@
           <SelectableTextBlock Text="HITS" Classes="microLabel" />
           <!-- Hits read as a finding, not a warning — high-rose, the same red the High severity
                tier uses everywhere else. Critical red stays reserved for the Critical tier alone. -->
-          <SelectableTextBlock Text="{Binding DisplayedHitCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{StaticResource HighRoseBrush}" />
+          <SelectableTextBlock Text="{Binding DisplayedHitCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{DynamicResource HighRoseBrush}" />
         </StackPanel>
       </Border>
       <!-- The scan ENGINE's time: collection and analysis only, stopped the millisecond the last
@@ -51,7 +51,7 @@
           </Border>
           <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
         </StackPanel>
-        <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{StaticResource HighRoseBrush}"
+        <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{DynamicResource HighRoseBrush}"
                    IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>
     </Border>

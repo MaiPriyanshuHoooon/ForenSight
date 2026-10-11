@@ -49,11 +49,11 @@
             </Border>
 
             <!-- Refusal — never silent (Q8): a tampered/unverifiable/wrong-key index lands here. -->
-            <Border Padding="14" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}" BorderThickness="1"
+            <Border Padding="14" CornerRadius="10" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource HighRoseBrush}" BorderThickness="1"
                     IsVisible="{Binding RefusalReason, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
               <StackPanel Spacing="6">
-                <SelectableTextBlock Text="INDEX REFUSED" Classes="microLabel" Foreground="{StaticResource HighRoseBrush}" />
-                <SelectableTextBlock Text="{Binding RefusalReason}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
+                <SelectableTextBlock Text="INDEX REFUSED" Classes="microLabel" Foreground="{DynamicResource HighRoseBrush}" />
+                <SelectableTextBlock Text="{Binding RefusalReason}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource HighRoseBrush}" />
                 <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
                            Text="A tampered, unverifiable, or wrong-key index is always refused — never silently trusted." />
               </StackPanel>
@@ -164,11 +164,11 @@
         <Border Grid.Row="3" Classes="liveSurface" Padding="0" MinHeight="260">
           <Grid RowDefinitions="Auto,Auto,Auto">
 
-            <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+            <Border Grid.Row="0" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
               <Grid ColumnDefinitions="*,Auto">
                 <SelectableTextBlock Grid.Column="0" Text="RESULTS (BM25-ranked)" Classes="microLabel" />
                 <SelectableTextBlock Grid.Column="1" Text="{Binding InvalidQueryMessage}" Classes="caption" TextWrapping="Wrap"
-                           Foreground="{StaticResource HighRoseBrush}"
+                           Foreground="{DynamicResource HighRoseBrush}"
                            IsVisible="{Binding InvalidQueryMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
               </Grid>
             </Border>
@@ -187,7 +187,7 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <!-- Individual hit cards sit ON the live solid surface — no per-card blur either. -->
-                      <Border BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                      <Border BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
                         <StackPanel Spacing="6">
                           <Grid ColumnDefinitions="*,Auto">
                             <SelectableTextBlock Grid.Column="0" Text="{Binding ModuleLabel}" Classes="cardHeading" />
@@ -215,7 +215,7 @@
                           <SelectableTextBlock Text="{Binding SourcePath}" Classes="mono caption" TextWrapping="Wrap"
                                      IsVisible="{Binding SourcePath, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
 
-                          <SelectableTextBlock Text="{Binding ProvenanceBadge}" Classes="caption" Foreground="{StaticResource AccentCyanBrush}" />
+                          <SelectableTextBlock Text="{Binding ProvenanceBadge}" Classes="caption" Foreground="{DynamicResource AccentCyanBrush}" />
 
                           <!-- Bounded snippet() only — NEVER the full document body (Q5). -->
                           <ItemsControl ItemsSource="{Binding SnippetSegments}">

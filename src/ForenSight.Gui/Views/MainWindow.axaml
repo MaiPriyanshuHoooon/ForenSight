@@ -8,7 +8,7 @@
         Title="ForenSight"
         Icon="/Assets/Brand/logo-512.png"
         Width="1180" Height="760" MinWidth="960" MinHeight="640"
-        Background="{StaticResource PageGradientBrush}">
+        Background="{DynamicResource PageGradientBrush}">
 
   <Window.DataTemplates>
     <DataTemplate DataType="vm:TemplateSelectorViewModel">
@@ -30,7 +30,7 @@
 
   <Panel>
     <!-- §3 faint dotted grid overlay over the page gradient. -->
-    <Border Background="{StaticResource GridOverlayBrush}" IsHitTestVisible="False" />
+    <Border Background="{DynamicResource GridOverlayBrush}" IsHitTestVisible="False" />
 
     <Grid RowDefinitions="Auto,*">
 
@@ -40,7 +40,7 @@
       <Panel Grid.Row="0">
         <Border Classes="glassBlurLayer topBar" CornerRadius="0" />
         <Border Classes="topBar" Background="Transparent" Padding="24,0">
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
               <!-- Full-bleed square mark, corner-clipped to match the glass cards' radius. Sized to
                    very nearly fill the 60px top bar (Theme.axaml's Border.topBar) — the artwork is a
@@ -52,13 +52,23 @@
               <SelectableTextBlock Text="Digital Forensics on site triage tool" Classes="caption" VerticalAlignment="Center" Margin="0,3,0,0" />
             </StackPanel>
 
+            <!-- UI.md §1a theme toggle: session-only, never persisted (zero footprint). Reuses navItem + active. -->
+            <StackPanel x:Name="ThemeToggle" Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
+              <Border Classes="navItem" Tag="Light" Padding="10,5" Tapped="OnThemeTapped" ToolTip.Tip="Light Glass">
+                <TextBlock Text="Light" Classes="caption" />
+              </Border>
+              <Border Classes="navItem" Tag="Dark" Padding="10,5" Tapped="OnThemeTapped" ToolTip.Tip="Dark Glass">
+                <TextBlock Text="Dark" Classes="caption" />
+              </Border>
+            </StackPanel>
+
             <!-- Detected host OS — locked cyan badge (UI.md §9.2), promoted to the top bar
                  in v2.1 rather than a sidebar footer card. -->
-            <Border Grid.Column="1" Background="rgba(6,182,212,0.15)" BorderBrush="{StaticResource AccentCyanBrush}"
+            <Border Grid.Column="2" Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource AccentCyanBrush}"
                     BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <SelectableTextBlock Text="HOST OS" Classes="microLabel" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center" />
-                <SelectableTextBlock Text="{Binding ScopeStep.DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <SelectableTextBlock Text="HOST OS" Classes="microLabel" Foreground="{DynamicResource AccentCyanBrush}" VerticalAlignment="Center" />
+                <SelectableTextBlock Text="{Binding ScopeStep.DetectedOs}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
               </StackPanel>
             </Border>
           </Grid>
@@ -69,7 +79,7 @@
 
         <!-- ==================== Sidebar (STATIC chrome — blurred) ==================== -->
         <Panel Grid.Column="0" Classes="sidebar" Classes.collapsed="{Binding IsSidebarCollapsed}">
-          <Border Classes="glassBlurLayer" CornerRadius="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,1,0" />
+          <Border Classes="glassBlurLayer" CornerRadius="0" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,1,0" />
           <Grid RowDefinitions="*,Auto" Margin="16">
             <StackPanel Grid.Row="0" Spacing="4" IsVisible="{Binding !IsSidebarCollapsed}">
               <SelectableTextBlock Text="SCAN" Classes="microLabel" Margin="12,12,0,4" />
@@ -179,7 +189,7 @@
             <Border Grid.Column="1" Classes="toast" Margin="16,0" HorizontalAlignment="Center" VerticalAlignment="Center"
                     IsVisible="{Binding NavigationNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
               <SelectableTextBlock Text="{Binding NavigationNotice}" Classes="caption"
-                         Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap" />
+                         Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap" />
             </Border>
 
             <!-- Wrapped in a plain Border for the ambient rest glow — Button itself can't take a

@@ -1,5 +1,5 @@
 import { el } from "./dom.js";
-import { categoricalColorFor } from "./theme.js";
+import { categoricalColorFor, themedStyle } from "./theme.js";
 
 /** UI.md §8 v2.2 — OpenCTI-style widget grid vocabulary. Every widget card is
  * headed by a small 12px UPPERCASE muted label (kebab.js's chartCard uses the
@@ -78,12 +78,13 @@ export function rankedList(entriesDesc, colorMap) {
     "div",
     { class: "space-y-2" },
     entriesDesc.map(([label, count], i) => {
-      const color = colorMap?.get(label) ?? categoricalColorFor(i);
+      const fill = el("div", { class: "h-full rounded-full", style: `width:${Math.round((count / max) * 100)}%` });
+      themedStyle(fill, "background", () => colorMap?.get(label) ?? categoricalColorFor(i));
       return el("div", { class: "flex items-center gap-3" }, [
         el("span", { class: "mono text-[11px] text-text-muted w-4 shrink-0" }, String(i + 1)),
         el("span", { class: "text-[13px] text-text-secondary truncate flex-1 min-w-0" }, label),
         el("div", { class: "h-1.5 rounded-full bg-bg-tertiary w-16 shrink-0 overflow-hidden" }, [
-          el("div", { class: "h-full rounded-full", style: `width:${Math.round((count / max) * 100)}%; background:${color}` }),
+          fill,
         ]),
         el("span", { class: "mono text-[12px] text-text-primary w-8 text-right shrink-0" }, String(count)),
       ]);

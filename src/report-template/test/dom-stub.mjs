@@ -14,6 +14,7 @@ class FakeNode {
     this.className = "";
     this.dataset = {};
     this._listeners = {};
+    this.classList = { toggle: () => {}, add: () => {}, remove: () => {} };
   }
 
   setAttribute(name, value) {
@@ -61,10 +62,13 @@ class FakeTextNode {
 export function installDomStub() {
   globalThis.document = {
     createElement: (tag) => new FakeNode(tag),
+    createElementNS: (_ns, tag) => new FakeNode(tag),
     createTextNode: (text) => new FakeTextNode(text),
     // menu.js registers global click/keydown listeners at import time; no
     // test dispatches through them, so a no-op is enough.
     addEventListener: () => {},
+    // theme.js reads/writes the active theme on <html>.
+    documentElement: { dataset: {} },
   };
 }
 

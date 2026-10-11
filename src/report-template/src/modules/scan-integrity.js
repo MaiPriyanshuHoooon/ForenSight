@@ -3,9 +3,9 @@ import { el, fmtDateTimeUtc, fmtDuration } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { countFootprintByKind, footprintElapsedMinutes, footprintCumulative } from "./data.js";
 import { renderFootprintDoughnut, renderFootprintPolar, renderFootprintBar, renderTimelineScatter, renderTimelineStepped } from "./charts.js";
-import { categoricalSeriesColors } from "./theme.js";
 
 const KIND_ORDER = ["CliChild", "Elevation", "TargetMount", "Network", "Other"];
+const KIND_TOKEN = ["accent-cyan", "secondary-violet", "warning-amber", "success-emerald", "low-slate"];
 const KIND_LABEL = {
   CliChild: "CLI child process",
   Elevation: "Elevation used",
@@ -15,10 +15,11 @@ const KIND_LABEL = {
 };
 
 function kindBadge(kind) {
-  const color = categoricalSeriesColors()[KIND_ORDER.indexOf(kind) % 5] ?? "#64748b";
+  // CSS vars, not baked hex, so the badge follows a live theme change (same slots as categoricalSeriesColors).
+  const color = `var(--color-${KIND_TOKEN[KIND_ORDER.indexOf(kind) % 5] ?? "low-slate"})`;
   return el(
     "span",
-    { class: "text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full inline-flex items-center gap-1.5", style: `color:${color}; background:${color}22; border:1px solid ${color}55;` },
+    { class: "text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full inline-flex items-center gap-1.5", style: `color:${color}; background:color-mix(in srgb, ${color} 13%, transparent); border:1px solid color-mix(in srgb, ${color} 33%, transparent);` },
     Object.hasOwn(KIND_LABEL, kind) ? KIND_LABEL[kind] : kind
   );
 }

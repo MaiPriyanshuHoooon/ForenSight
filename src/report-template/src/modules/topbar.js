@@ -6,6 +6,7 @@ import { el, fmtDateTimeUtc } from "./dom.js";
 import logoUrl from "../assets/forensight-mark.png";
 import { toggleMenu, closeMenu } from "./menu.js";
 import { exportCsv, exportJson } from "./export.js";
+import { effectiveTheme, setThemePref, onThemeChange } from "./theme.js";
 import { print, estimateCompletePageCount } from "./print-modes.js";
 
 /** Export dropdown (UI.md §4 v2.3 — replaces the "Print/Export" button): PDF
@@ -68,6 +69,51 @@ function exportDropdown({ loadPayload, factCount, scanMetadata, flushAllViews })
   return root;
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+// Stroke icons (sun / moon), built with createElementNS so no innerHTML is ever used.
+const THEME_ICONS = {
+  light: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 2v2", "M12 20v2", "M4.9 4.9l1.4 1.4", "M17.7 17.7l1.4 1.4", "M2 12h2", "M20 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"],
+  dark: ["M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"],
+};
+
+function themeIcon(name) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "16", height: "16", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const d of THEME_ICONS[name]) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+/** UI.md §1a two-way theme control: Light / Dark, icon-only, persisted by theme.js. */
+function themeToggle() {
+  const buttons = new Map();
+  const sync = () => {
+    const pref = effectiveTheme();
+    for (const [name, b] of buttons) {
+      b.setAttribute("aria-pressed", String(name === pref));
+    }
+  };
+  for (const [name, label] of [["light", "Light"], ["dark", "Dark"]]) {
+    const b = el("button", {
+      type: "button",
+      title: `${label} theme`,
+      "aria-label": `${label} theme`,
+      class: "theme-btn hover-glow no-print flex items-center justify-center w-8 h-8 rounded-lg text-text-secondary",
+      onClick: () => {
+        setThemePref(name);
+      },
+    }, themeIcon(name));
+    buttons.set(name, b);
+  }
+  const group = el("div", { class: "no-print flex items-center gap-1.5", role: "group", "aria-label": "Colour theme" }, [...buttons.values()]);
+  sync();
+  onThemeChange(sync);
+  return group;
+}
+
 /** Top app bar (UI.md §4 v2.3): full-bleed, square corners (no border-radius,
  * no gap to the viewport edge). Left = stacked brand — "ForenSight" at
  * page-title size with the tagline directly under it, not beside it. Right =
@@ -103,6 +149,7 @@ export function renderTopbar(container, { scanMetadata, loadPayload, factCount, 
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Host"), el("span", { class: "mono text-text-primary" }, meta.HostOs ?? "—")]),
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Scan"), el("span", { class: "mono text-text-primary" }, fmtDateTimeUtc(meta.ScanStartUtc))]),
       ]),
+      themeToggle(),
       exportDropdown({ loadPayload, factCount, scanMetadata: meta, flushAllViews }),
     ]),
   ]);

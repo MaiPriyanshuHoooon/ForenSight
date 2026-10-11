@@ -8,80 +8,138 @@
   <Styles.Resources>
     <ResourceDictionary>
 
-      <!-- ==================== §1 Color tokens ==================== -->
-      <Color x:Key="BgBaseColor">#0f172a</Color>
-      <Color x:Key="BgSurfaceColor">#1e293b</Color>
-      <Color x:Key="BgTertiaryColor">#334155</Color>
-
-      <SolidColorBrush x:Key="BgBaseBrush" Color="{StaticResource BgBaseColor}" />
-      <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
-      <SolidColorBrush x:Key="BgTertiaryBrush" Color="{StaticResource BgTertiaryColor}" />
-
-      <!-- Glass surfaces -->
-      <SolidColorBrush x:Key="GlassBgBrush" Color="rgba(30,41,59,0.5)" />
-      <SolidColorBrush x:Key="GlassBorderBrush" Color="rgba(100,116,139,0.2)" />
-
-      <!-- Live-updating surfaces (§3/§10): solid-ish fill, no blur. Same tint, opaque-enough
-           to read cleanly without backdrop-filter cost. -->
-      <SolidColorBrush x:Key="LiveSurfaceBrush" Color="rgba(30,41,59,0.92)" />
-
-      <!-- Borders (non-glass) -->
-      <SolidColorBrush x:Key="BorderRestBrush" Color="rgba(100,116,139,0.15)" />
-      <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="rgba(59,130,246,0.65)" />
-
-      <!-- Brand + severity -->
-      <SolidColorBrush x:Key="AccentCyanBrush" Color="#06b6d4" />
-      <SolidColorBrush x:Key="GlowBlueBrush" Color="#3b82f6" />
-      <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#60a5fa" />
-      <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#93c5fd" />
-      <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#a78bfa" />
-      <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#10b981" />
-      <SolidColorBrush x:Key="WarningAmberBrush" Color="#f59e0b" />
-      <SolidColorBrush x:Key="HighRoseBrush" Color="#f43f5e" />
-      <SolidColorBrush x:Key="CriticalRedBrush" Color="#ef4444" />
-      <SolidColorBrush x:Key="LowSlateBrush" Color="#64748b" />
-      <SolidColorBrush x:Key="LowSlateFillBrush" Color="rgba(100,116,139,0.4)" />
-
-      <!-- Text -->
-      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#f8fafc" />
-      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#cbd5e1" />
-      <SolidColorBrush x:Key="TextMutedBrush" Color="#64748b" />
-
-      <!-- §3 page gradient (135deg dark navy -> slate -> navy) -->
-      <LinearGradientBrush x:Key="PageGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-        <GradientStop Offset="0" Color="#0f172a" />
-        <GradientStop Offset="0.5" Color="#1e293b" />
-        <GradientStop Offset="1" Color="#0f172a" />
-      </LinearGradientBrush>
-
-      <!-- §3 faint dotted grid overlay, tiled every 60px — native DrawingBrush tiling
-           (UI.md §6: "no built-in one-liner... tiled DrawingBrush", this is that brush). -->
-      <DrawingBrush x:Key="GridOverlayBrush" TileMode="Tile" Stretch="None"
-                    DestinationRect="0,0,60,60" SourceRect="0,0,60,60">
-        <DrawingBrush.Drawing>
-          <GeometryDrawing Brush="rgba(255,255,255,0.03)">
-            <GeometryDrawing.Geometry>
-              <EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1" />
-            </GeometryDrawing.Geometry>
-          </GeometryDrawing>
-        </DrawingBrush.Drawing>
-      </DrawingBrush>
+      <!-- Colour tokens live in ThemeDictionaries (Dark = UI.md §1, Light = UI.md §1a), switched at runtime via RequestedThemeVariant. -->
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <Color x:Key="BgBaseColor">#0f172a</Color>
+          <SolidColorBrush x:Key="BgBaseBrush" Color="#0f172a" />
+          <Color x:Key="BgSurfaceColor">#1e293b</Color>
+          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#1e293b" />
+          <Color x:Key="BgTertiaryColor">#334155</Color>
+          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#334155" />
+          <SolidColorBrush x:Key="GlassBgBrush" Color="rgba(30,41,59,0.5)" />
+          <SolidColorBrush x:Key="GlassBorderBrush" Color="rgba(100,116,139,0.2)" />
+          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="rgba(30,41,59,0.92)" />
+          <SolidColorBrush x:Key="BorderRestBrush" Color="rgba(100,116,139,0.15)" />
+          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="rgba(59,130,246,0.65)" />
+          <SolidColorBrush x:Key="AccentCyanBrush" Color="#06b6d4" />
+          <SolidColorBrush x:Key="GlowBlueBrush" Color="#3b82f6" />
+          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#60a5fa" />
+          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#93c5fd" />
+          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#a78bfa" />
+          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#10b981" />
+          <SolidColorBrush x:Key="WarningAmberBrush" Color="#f59e0b" />
+          <SolidColorBrush x:Key="HighRoseBrush" Color="#f43f5e" />
+          <SolidColorBrush x:Key="CriticalRedBrush" Color="#ef4444" />
+          <SolidColorBrush x:Key="LowSlateBrush" Color="#64748b" />
+          <SolidColorBrush x:Key="LowSlateFillBrush" Color="rgba(100,116,139,0.4)" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#f8fafc" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#cbd5e1" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#64748b" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#0f172a" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#22d3ee" />
+          <SolidColorBrush x:Key="AccentPressBrush" Color="#0891b2" />
+          <SolidColorBrush x:Key="PendingHoverBrush" Color="#3f4d61" />
+          <SolidColorBrush x:Key="AccentWash08Brush" Color="rgba(6,182,212,0.08)" />
+          <SolidColorBrush x:Key="AccentWash10Brush" Color="rgba(6,182,212,0.1)" />
+          <SolidColorBrush x:Key="AccentWash12Brush" Color="rgba(6,182,212,0.12)" />
+          <SolidColorBrush x:Key="AccentWash15Brush" Color="rgba(6,182,212,0.15)" />
+          <SolidColorBrush x:Key="AccentWash16Brush" Color="rgba(6,182,212,0.16)" />
+          <SolidColorBrush x:Key="AccentSelectionBrush" Color="rgba(6,182,212,0.35)" />
+          <SolidColorBrush x:Key="BlueWash10Brush" Color="rgba(59,130,246,0.1)" />
+          <SolidColorBrush x:Key="BlueWash14Brush" Color="rgba(59,130,246,0.14)" />
+          <SolidColorBrush x:Key="BlueWash18Brush" Color="rgba(59,130,246,0.18)" />
+          <SolidColorBrush x:Key="BlueWash30Brush" Color="rgba(59,130,246,0.3)" />
+          <SolidColorBrush x:Key="RoseWash10Brush" Color="rgba(244,63,94,0.1)" />
+          <SolidColorBrush x:Key="RoseWash12Brush" Color="rgba(244,63,94,0.12)" />
+          <SolidColorBrush x:Key="RoseWash18Brush" Color="rgba(244,63,94,0.18)" />
+          <SolidColorBrush x:Key="RoseBorder55Brush" Color="rgba(244,63,94,0.55)" />
+          <SolidColorBrush x:Key="AmberWash18Brush" Color="rgba(245,158,11,0.18)" />
+          <SolidColorBrush x:Key="RedWash25Brush" Color="rgba(239,68,68,0.25)" />
+          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="rgba(16,185,129,0.18)" />
+          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1A06B6D4" />
+          <BoxShadows x:Key="HoverGlowShadow">0 0 32 0 rgba(59,130,246,0.70)</BoxShadows>
+          <BoxShadows x:Key="AccentGlowShadow">0 0 18 0 rgba(6,182,212,0.20)</BoxShadows>
+          <LinearGradientBrush x:Key="PageGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Offset="0" Color="#0f172a" /><GradientStop Offset="0.5" Color="#1e293b" /><GradientStop Offset="1" Color="#0f172a" /></LinearGradientBrush>
+          <DrawingBrush x:Key="GridOverlayBrush" TileMode="Tile" Stretch="None" DestinationRect="0,0,60,60" SourceRect="0,0,60,60"><DrawingBrush.Drawing><GeometryDrawing Brush="rgba(255,255,255,0.03)"><GeometryDrawing.Geometry><EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1" /></GeometryDrawing.Geometry></GeometryDrawing></DrawingBrush.Drawing></DrawingBrush>
+          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0">
+            <GradientStop Offset="0.00" Color="#0006B6D4" />
+            <GradientStop Offset="0.06" Color="#0006B6D4" />
+            <GradientStop Offset="0.75" Color="#5906B6D4" />
+            <GradientStop Offset="1.00" Color="#FF06B6D4" />
+          </ConicGradientBrush>
+          <RadialGradientBrush x:Key="SpinnerGlowBrush">
+            <GradientStop Offset="0.0" Color="#4006B6D4" />
+            <GradientStop Offset="1.0" Color="#0006B6D4" />
+          </RadialGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <Color x:Key="BgBaseColor">#f1f5f9</Color>
+          <SolidColorBrush x:Key="BgBaseBrush" Color="#f1f5f9" />
+          <Color x:Key="BgSurfaceColor">#ffffff</Color>
+          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#ffffff" />
+          <Color x:Key="BgTertiaryColor">#e2e8f0</Color>
+          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#e2e8f0" />
+          <SolidColorBrush x:Key="GlassBgBrush" Color="rgba(255,255,255,0.6)" />
+          <SolidColorBrush x:Key="GlassBorderBrush" Color="rgba(100,116,139,0.25)" />
+          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="rgba(255,255,255,0.92)" />
+          <SolidColorBrush x:Key="BorderRestBrush" Color="rgba(100,116,139,0.2)" />
+          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="rgba(29,78,216,0.5)" />
+          <SolidColorBrush x:Key="AccentCyanBrush" Color="#0e7490" />
+          <SolidColorBrush x:Key="GlowBlueBrush" Color="#1d4ed8" />
+          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#2563eb" />
+          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#3b82f6" />
+          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#6d28d9" />
+          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#047857" />
+          <SolidColorBrush x:Key="WarningAmberBrush" Color="#b45309" />
+          <SolidColorBrush x:Key="HighRoseBrush" Color="#be123c" />
+          <SolidColorBrush x:Key="CriticalRedBrush" Color="#b91c1c" />
+          <SolidColorBrush x:Key="LowSlateBrush" Color="#475569" />
+          <SolidColorBrush x:Key="LowSlateFillBrush" Color="rgba(71,85,105,0.4)" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0f172a" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#334155" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#475569" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#ffffff" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#155e75" />
+          <SolidColorBrush x:Key="AccentPressBrush" Color="#164e63" />
+          <SolidColorBrush x:Key="PendingHoverBrush" Color="#cbd5e1" />
+          <SolidColorBrush x:Key="AccentWash08Brush" Color="rgba(6,182,212,0.08)" />
+          <SolidColorBrush x:Key="AccentWash10Brush" Color="rgba(6,182,212,0.1)" />
+          <SolidColorBrush x:Key="AccentWash12Brush" Color="rgba(6,182,212,0.12)" />
+          <SolidColorBrush x:Key="AccentWash15Brush" Color="rgba(6,182,212,0.15)" />
+          <SolidColorBrush x:Key="AccentWash16Brush" Color="rgba(6,182,212,0.16)" />
+          <SolidColorBrush x:Key="AccentSelectionBrush" Color="rgba(6,182,212,0.25)" />
+          <SolidColorBrush x:Key="BlueWash10Brush" Color="rgba(59,130,246,0.08)" />
+          <SolidColorBrush x:Key="BlueWash14Brush" Color="rgba(59,130,246,0.1)" />
+          <SolidColorBrush x:Key="BlueWash18Brush" Color="rgba(59,130,246,0.12)" />
+          <SolidColorBrush x:Key="BlueWash30Brush" Color="rgba(59,130,246,0.2)" />
+          <SolidColorBrush x:Key="RoseWash10Brush" Color="rgba(244,63,94,0.08)" />
+          <SolidColorBrush x:Key="RoseWash12Brush" Color="rgba(244,63,94,0.1)" />
+          <SolidColorBrush x:Key="RoseWash18Brush" Color="rgba(244,63,94,0.14)" />
+          <SolidColorBrush x:Key="RoseBorder55Brush" Color="rgba(244,63,94,0.55)" />
+          <SolidColorBrush x:Key="AmberWash18Brush" Color="rgba(180,83,9,0.14)" />
+          <SolidColorBrush x:Key="RedWash25Brush" Color="rgba(185,28,28,0.16)" />
+          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="rgba(4,120,87,0.14)" />
+          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1A0E7490" />
+          <BoxShadows x:Key="HoverGlowShadow">0 0 32 0 rgba(29,78,216,0.42)</BoxShadows>
+          <BoxShadows x:Key="AccentGlowShadow">0 0 18 0 rgba(14,116,144,0.12)</BoxShadows>
+          <LinearGradientBrush x:Key="PageGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Offset="0" Color="#f1f5f9" /><GradientStop Offset="0.5" Color="#ffffff" /><GradientStop Offset="1" Color="#f1f5f9" /></LinearGradientBrush>
+          <DrawingBrush x:Key="GridOverlayBrush" TileMode="Tile" Stretch="None" DestinationRect="0,0,60,60" SourceRect="0,0,60,60"><DrawingBrush.Drawing><GeometryDrawing Brush="rgba(15,23,42,0.04)"><GeometryDrawing.Geometry><EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1" /></GeometryDrawing.Geometry></GeometryDrawing></DrawingBrush.Drawing></DrawingBrush>
+          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0">
+            <GradientStop Offset="0.00" Color="#000E7490" />
+            <GradientStop Offset="0.06" Color="#000E7490" />
+            <GradientStop Offset="0.75" Color="#590E7490" />
+            <GradientStop Offset="1.00" Color="#FF0E7490" />
+          </ConicGradientBrush>
+          <RadialGradientBrush x:Key="SpinnerGlowBrush">
+            <GradientStop Offset="0.0" Color="#400E7490" />
+            <GradientStop Offset="1.0" Color="#000E7490" />
+          </RadialGradientBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
 
       <!-- §5 signature hover-glow easing: cubic-bezier(0.4,0,0.2,1), 0.35s, everywhere. -->
       <SplineEasing x:Key="HoverGlowEasing" X1="0.4" Y1="0" X2="0.2" Y2="1.0" />
-
-      <!-- Gateway #18 round 2: live-scan ring comet-tail stroke + soft pulse glow fill. Full closed
-           Ellipse, not a partial Arc — see Ellipse.spinnerRing below for why (bounding-box wobble fix). -->
-      <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0">
-        <GradientStop Offset="0.00" Color="#0006B6D4" />
-        <GradientStop Offset="0.06" Color="#0006B6D4" />
-        <GradientStop Offset="0.75" Color="#5906B6D4" />
-        <GradientStop Offset="1.00" Color="#FF06B6D4" />
-      </ConicGradientBrush>
-      <RadialGradientBrush x:Key="SpinnerGlowBrush">
-        <GradientStop Offset="0.0" Color="#4006B6D4" />
-        <GradientStop Offset="1.0" Color="#0006B6D4" />
-      </RadialGradientBrush>
 
     </ResourceDictionary>
   </Styles.Resources>
@@ -93,7 +151,7 @@
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Sans" />
     <Setter Property="FontSize" Value="14" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).mono">
@@ -108,40 +166,40 @@
   <Style Selector=":is(TextBlock).pageTitle">
     <Setter Property="FontSize" Value="24" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).sectionHeading">
     <Setter Property="FontSize" Value="18" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).cardHeading">
     <Setter Property="FontSize" Value="16" />
     <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).caption">
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
 
   <!-- Cost lines on a module's own options. Tone is meaning, not decoration: amber = this costs
        serious scan time; rose = this sends traffic off the machine. Severity colours stay reserved
        for severity, so these two reuse the same tokens rather than inventing new ones. -->
   <Style Selector=":is(TextBlock).caption.slowCost">
-    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource WarningAmberBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).caption.offHostCost">
-    <Setter Property="Foreground" Value="{StaticResource HighRoseBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HighRoseBrush}" />
   </Style>
 
   <!-- The pill on a module row that has options, and the chevron that opens them. -->
   <Style Selector="Border.optionPill">
-    <Setter Property="Background" Value="#1A06B6D4" />
+    <Setter Property="Background" Value="{DynamicResource OptionPillWashBrush}" />
     <Setter Property="CornerRadius" Value="999" />
     <Setter Property="Padding" Value="9,2" />
     <Setter Property="VerticalAlignment" Value="Center" />
@@ -151,31 +209,31 @@
     <Setter Property="Margin" Value="0,10,0,0" />
     <Setter Property="Padding" Value="0,12,0,0" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />
-    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).microLabel">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="LetterSpacing" Value="0.5" />
-    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).heroMetric">
     <Setter Property="FontSize" Value="34" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).body">
     <Setter Property="FontSize" Value="14" />
-    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
 
   <!-- ==================== §3 Glass card (STATIC chrome only) ==================== -->
   <Style Selector="Border.glassCard">
-    <Setter Property="Background" Value="{StaticResource GlassBgBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+    <Setter Property="Background" Value="{DynamicResource GlassBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="12" />
   </Style>
@@ -186,7 +244,7 @@
        page background bleeding through the semi-transparent fill, never any text. Used by
        sidebar/header/modals per §3; never on live-updating surfaces. -->
   <Style Selector="Border.glassBlurLayer">
-    <Setter Property="Background" Value="{StaticResource GlassBgBrush}" />
+    <Setter Property="Background" Value="{DynamicResource GlassBgBrush}" />
     <Setter Property="Effect">
       <BlurEffect Radius="10" />
     </Setter>
@@ -194,8 +252,8 @@
 
   <!-- Live-updating surfaces (§3/§10): solid-ish fill, explicitly NO Effect. -->
   <Style Selector="Border.liveSurface">
-    <Setter Property="Background" Value="{StaticResource LiveSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LiveSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="12" />
   </Style>
@@ -204,7 +262,7 @@
   <!-- Applies uniformly to buttons, sidebar items, and selectable stat/module/template
        cards — the ONE hover treatment in the app, never a one-off (§10). -->
   <Style Selector="Border.hoverGlow">
-    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="RenderTransform" Value="translateY(0)" />
@@ -223,18 +281,18 @@
     </Setter>
   </Style>
   <Style Selector="Border.hoverGlow:pointerover">
-    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverGlowBrush}" />
     <Setter Property="RenderTransform" Value="translateY(-2px)" />
-    <Setter Property="BoxShadow" Value="0 0 32 0 rgba(59,130,246,0.70)" />
+    <Setter Property="BoxShadow" Value="{DynamicResource HoverGlowShadow}" />
   </Style>
 
   <!-- Active/selected =/= hovering: cyan accent, not the blue hover-glow (§5), PLUS the
        v2.1 ambient rest glow so a selected card reads as "on" even when the pointer is
        elsewhere. -->
   <Style Selector="Border.hoverGlow.selected">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
-    <Setter Property="Background" Value="rgba(6,182,212,0.08)" />
-    <Setter Property="BoxShadow" Value="0 0 18 0 rgba(6,182,212,0.20)" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash08Brush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource AccentGlowShadow}" />
   </Style>
 
   <!-- Text selection. Every label in the product is a SelectableTextBlock (which derives from
@@ -246,8 +304,8 @@
        Deliberately NOT applied inside the tappable cards and nav rows: a selection gesture there
        swallows the pointer press the card needs to toggle. Those stay plain TextBlocks. -->
   <Style Selector=":is(SelectableTextBlock)">
-    <Setter Property="SelectionBrush" Value="rgba(6,182,212,0.35)" />
-    <Setter Property="SelectionForegroundBrush" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource AccentSelectionBrush}" />
+    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <!-- ==================== Nav-scale hover (list rows) ====================
@@ -258,7 +316,7 @@
        for hover, cyan reserved for selected), just a background wash, no transform, no glow, and no
        border repaint. Selected still reads as selected: it keeps the cyan border and wash below. -->
   <Style Selector="Border.navHover">
-    <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Transitions">
@@ -268,16 +326,16 @@
     </Setter>
   </Style>
   <Style Selector="Border.navHover:pointerover">
-    <Setter Property="Background" Value="rgba(59,130,246,0.14)" />
+    <Setter Property="Background" Value="{DynamicResource BlueWash14Brush}" />
   </Style>
   <Style Selector="Border.navHover.selected">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
-    <Setter Property="Background" Value="rgba(6,182,212,0.10)" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash10Brush}" />
   </Style>
   <!-- Hover on a selected row keeps the cyan identity rather than reverting to blue — same rule the
        report sidebar states as "hover never overrides the active row's cyan". -->
   <Style Selector="Border.navHover.selected:pointerover">
-    <Setter Property="Background" Value="rgba(6,182,212,0.16)" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash16Brush}" />
   </Style>
 
   <!-- v2.1 ambient rest glow (§5) — subtle always-on cyan glow on key surfaces (primary
@@ -286,13 +344,13 @@
        Border.hoverGlow.selected below via their own BoxShadow setters at the same value.
        Ordinary cards stay glow-free — never apply this class to a plain glassCard. -->
   <Style Selector="Border.ambientGlow">
-    <Setter Property="BoxShadow" Value="0 0 18 0 rgba(6,182,212,0.20)" />
+    <Setter Property="BoxShadow" Value="{DynamicResource AccentGlowShadow}" />
   </Style>
 
   <!-- ==================== Buttons ==================== -->
   <Style Selector="Button.cyanAction">
-    <Setter Property="Background" Value="{StaticResource AccentCyanBrush}" />
-    <Setter Property="Foreground" Value="#0f172a" />
+    <Setter Property="Background" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Padding" Value="18,10" />
     <Setter Property="CornerRadius" Value="8" />
@@ -321,13 +379,13 @@
        part is the only place that actually wins, for cyanAction and ghost alike. Hover goes
        LIGHTER cyan (#22d3ee), press goes darker (#0891b2) — never grey. -->
   <Style Selector="Button.cyanAction:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#22d3ee" />
-    <Setter Property="Foreground" Value="#0f172a" />
+    <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Button.cyanAction:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#0891b2" />
-    <Setter Property="Foreground" Value="#0f172a" />
+    <Setter Property="Background" Value="{DynamicResource AccentPressBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Button.cyanAction:disabled">
@@ -338,17 +396,17 @@
        validation), but visually muted so it never claims to be the live next move. The switch to
        full cyan the moment the step validates is the confirmation that the operator can proceed. -->
   <Style Selector="Button.cyanAction.pending">
-    <Setter Property="Background" Value="{StaticResource BgTertiaryBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BgTertiaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
   <Style Selector="Button.cyanAction.pending /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource BgTertiaryBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BgTertiaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
   <!-- Hover on the muted state stays muted-but-lifted: a blue wash here would read as "ready". -->
   <Style Selector="Button.cyanAction.pending:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#3f4d61" />
-    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PendingHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
 
   <!-- The ambient rest glow is an "act on me" cue; a step that isn't ready must not carry it. -->
@@ -361,8 +419,8 @@
        Deliberately NOT a modal: every refusal it reports has an obvious next action already on
        screen, so blocking the UI to say so would cost a click and teach nothing. -->
   <Style Selector="Border.toast">
-    <Setter Property="Background" Value="rgba(244,63,94,0.12)" />
-    <Setter Property="BorderBrush" Value="rgba(244,63,94,0.55)" />
+    <Setter Property="Background" Value="{DynamicResource RoseWash12Brush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RoseBorder55Brush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="14,8" />
@@ -375,28 +433,28 @@
 
   <Style Selector="Button.ghost">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Padding" Value="16,9" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.ghost:pointerover">
-    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverGlowBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <!-- Same ContentPresenter story as cyanAction above: a transparent ghost button picked up
        FluentTheme's grey hover fill through its inner part. Blue tint instead. -->
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="rgba(59,130,246,0.18)" />
-    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BlueWash18Brush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverGlowBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <Style Selector="Button.ghost:pressed /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="rgba(59,130,246,0.30)" />
-    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BlueWash30Brush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <Style Selector="Button.ghost:disabled">
     <Setter Property="Opacity" Value="0.4" />
@@ -405,8 +463,8 @@
   <!-- Any button that isn't one of the two classed variants (the icon chevron, and anything added
        later) still gets a blue rather than grey interaction state. -->
   <Style Selector="Button.iconChevron:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="rgba(59,130,246,0.18)" />
-    <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BlueWash18Brush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
   <!-- ==================== Sidebar nav item ==================== -->
@@ -423,15 +481,15 @@
     </Setter>
   </Style>
   <Style Selector="Border.navItem:pointerover">
-    <Setter Property="Background" Value="rgba(59,130,246,0.10)" />
+    <Setter Property="Background" Value="{DynamicResource BlueWash10Brush}" />
   </Style>
   <!-- Active parent/child: cyan left-border accent + tint (§4) — distinct from hover, plus
        the v2.1 ambient rest glow (§5). -->
   <Style Selector="Border.navItem.active">
-    <Setter Property="Background" Value="rgba(6,182,212,0.12)" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash12Brush}" />
     <Setter Property="BorderThickness" Value="2,0,0,0" />
-    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
-    <Setter Property="BoxShadow" Value="0 0 18 0 rgba(6,182,212,0.20)" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource AccentGlowShadow}" />
   </Style>
   <!-- A step the operator cannot jump to yet (not reached, or a scan is running). Dimmed and
        arrow-cursored rather than removed — the wizard's shape must not shift under the pointer.
@@ -448,8 +506,8 @@
   <!-- ==================== §4 Top app bar (v2.1 shell) ==================== -->
   <!-- Full-width, static chrome — blur allowed. Sidebar + content partition BELOW this. -->
   <Style Selector="Border.topBar">
-    <Setter Property="Background" Value="{StaticResource GlassBgBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="Background" Value="{DynamicResource GlassBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
     <Setter Property="BorderThickness" Value="0,0,0,1" />
     <Setter Property="Height" Value="60" />
   </Style>
@@ -458,14 +516,14 @@
   <Style Selector="Button.iconChevron">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
     <Setter Property="Padding" Value="6" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
   </Style>
   <Style Selector="Button.iconChevron:pointerover">
-    <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
   <!-- Sidebar width, collapsible to a slim icon-only rail (§4 v2.1) — animated with the same
@@ -495,7 +553,7 @@
        The glow is declared first (behind the ring) and animates opacity only — never size or
        position, so it cannot contribute any movement. -->
   <Style Selector="Ellipse.spinnerGlow">
-    <Setter Property="Fill" Value="{StaticResource SpinnerGlowBrush}" />
+    <Setter Property="Fill" Value="{DynamicResource SpinnerGlowBrush}" />
     <Setter Property="Opacity" Value="0.4" />
     <Style.Animations>
       <Animation Duration="0:0:1.2" IterationCount="INFINITE" PlaybackDirection="Alternate">
@@ -509,7 +567,7 @@
     </Style.Animations>
   </Style>
   <Style Selector="Ellipse.spinnerRing">
-    <Setter Property="Stroke" Value="{StaticResource SpinnerCometBrush}" />
+    <Setter Property="Stroke" Value="{DynamicResource SpinnerCometBrush}" />
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
     <Setter Property="RenderTransform">
       <RotateTransform Angle="0" />
@@ -536,14 +594,14 @@
        pause the infinite animation, so a completed or cancelled scan reads as unmistakably
        finished instead of still "live" days after it ran. -->
   <Style Selector="Ellipse.spinnerRingDone">
-    <Setter Property="Stroke" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Stroke" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
   <!-- ==================== Live scan MODULES checklist row states ==================== -->
   <!-- Complete/Skipped are conveyed by a statusPill (reused as-is, active/inactive — same emerald/
        rose the licensing status pill already uses); Running/Pending are text-color only, no pill. -->
   <Style Selector=":is(TextBlock).body.running">
-    <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
   <!-- ToggleSwitch "on" fill: NOT restyled here via guessed template parts (fragile across
@@ -553,16 +611,16 @@
 
   <!-- ==================== Severity badges (§1 — fixed mapping, never recolored) ========= -->
   <Style Selector="Border.severity-low">
-    <Setter Property="Background" Value="{StaticResource LowSlateFillBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LowSlateFillBrush}" />
   </Style>
   <Style Selector="Border.severity-medium">
-    <Setter Property="Background" Value="rgba(245,158,11,0.18)" />
+    <Setter Property="Background" Value="{DynamicResource AmberWash18Brush}" />
   </Style>
   <Style Selector="Border.severity-high">
-    <Setter Property="Background" Value="rgba(244,63,94,0.18)" />
+    <Setter Property="Background" Value="{DynamicResource RoseWash18Brush}" />
   </Style>
   <Style Selector="Border.severity-critical">
-    <Setter Property="Background" Value="rgba(239,68,68,0.25)" />
+    <Setter Property="Background" Value="{DynamicResource RedWash25Brush}" />
   </Style>
 
   <!-- ==================== Status pills (licensing tab, search-result staleness flag) ======== -->
@@ -571,18 +629,18 @@
     <Setter Property="Padding" Value="12,4" />
   </Style>
   <Style Selector="Border.statusPill.active">
-    <Setter Property="Background" Value="rgba(16,185,129,0.18)" />
+    <Setter Property="Background" Value="{DynamicResource EmeraldWash18Brush}" />
   </Style>
   <Style Selector="Border.statusPill.inactive">
-    <Setter Property="Background" Value="rgba(244,63,94,0.18)" />
+    <Setter Property="Background" Value="{DynamicResource RoseWash18Brush}" />
   </Style>
   <!-- Pill TEXT colour tracks the same state as the pill fill. Previously the licensing pill's
        foreground was hardcoded rose, so a valid licence still rendered as a red failure badge. -->
   <Style Selector=":is(TextBlock).pillOk">
-    <Setter Property="Foreground" Value="{StaticResource SuccessEmeraldBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SuccessEmeraldBrush}" />
   </Style>
   <Style Selector=":is(TextBlock).pillBad">
-    <Setter Property="Foreground" Value="{StaticResource HighRoseBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource HighRoseBrush}" />
   </Style>
 
   <!-- ==================== Search index screen (Gateway #10) ============================== -->
@@ -590,7 +648,7 @@
        color and not the hover-glow (§5/§1: severity tiers are reserved for severity; this is a
        plain accent-color text emphasis, the same token used for badges elsewhere). -->
   <Style Selector=":is(TextBlock).snippetHighlight">
-    <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
     <Setter Property="FontWeight" Value="Bold" />
   </Style>
 
@@ -603,9 +661,9 @@
   <Style Selector="DataGrid.liveFactsGrid">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="RowBackground" Value="Transparent" />
-    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource BorderRestBrush}" />
-    <Setter Property="VerticalGridLinesBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderRestBrush}" />
+    <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource BorderRestBrush}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
 

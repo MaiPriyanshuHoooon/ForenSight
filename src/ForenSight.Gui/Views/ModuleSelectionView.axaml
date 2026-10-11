@@ -66,7 +66,7 @@
               <TextBlock Text="{Binding Id}" Classes="mono caption" />
               <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
               <TextBlock Text="{Binding RequiredByNote}" Classes="caption" TextWrapping="Wrap"
-                         Foreground="{StaticResource AccentCyanBrush}"
+                         Foreground="{DynamicResource AccentCyanBrush}"
                          IsVisible="{Binding HasRequiredByNote}" />
             </StackPanel>
             <!-- Count and disclosure are the same control, so there is one affordance to find.
@@ -141,14 +141,14 @@
            launch often never prompts and this line is the only thing that says it took. -->
       <local:FullDiskAccessBanner />
       <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsUnprivileged}"
-              BorderBrush="{StaticResource WarningAmberBrush}">
+              BorderBrush="{DynamicResource WarningAmberBrush}">
         <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
-                   Foreground="{StaticResource WarningAmberBrush}" />
+                   Foreground="{DynamicResource WarningAmberBrush}" />
       </Border>
       <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsElevated}"
-              BorderBrush="{StaticResource AccentCyanBrush}">
+              BorderBrush="{DynamicResource AccentCyanBrush}">
         <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
-                   Foreground="{StaticResource AccentCyanBrush}" />
+                   Foreground="{DynamicResource AccentCyanBrush}" />
       </Border>
 
       <!-- Malware detection leads the screen. It is what an investigator arrives looking for, and
@@ -177,7 +177,7 @@
                ever said was a paragraph inside the collapsed drawer below. -->
           <TextBlock Text="{Binding MalwareDetectionCost}" Classes="caption" TextWrapping="Wrap"
                      IsVisible="{Binding HasMalwareDetectionCost}"
-                     Foreground="{StaticResource WarningAmberBrush}" />
+                     Foreground="{DynamicResource WarningAmberBrush}" />
 
           <Border Classes="optionDrawer" IsVisible="{Binding MalwareDetection}" Tapped="OnCheckBoxTapped">
             <ItemsControl ItemsSource="{Binding MalwareOptions}">
@@ -216,7 +216,7 @@
            modules lead. Hidden entirely in Live Triage, where they collect nothing. -->
       <StackPanel Spacing="8" IsVisible="{Binding ShowLabSection}">
         <StackPanel Spacing="2">
-          <SelectableTextBlock Text="LAB MODULES" Classes="microLabel" Foreground="{StaticResource AccentCyanBrush}" />
+          <SelectableTextBlock Text="LAB MODULES" Classes="microLabel" Foreground="{DynamicResource AccentCyanBrush}" />
           <SelectableTextBlock Text="Deep analysis — slower, and only available in Lab Mode." Classes="caption" TextWrapping="Wrap" />
         </StackPanel>
         <ItemsControl ItemsSource="{Binding LabModules}" ItemTemplate="{StaticResource ModuleCard}">
@@ -266,7 +266,7 @@
           <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
                      Text="Older activity is never deleted — it moves behind the report's &quot;show hidden&quot; toggle and stays in the data file in full." />
           <SelectableTextBlock Text="{Binding LimitsError}" Classes="caption"
-                     Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap"
                      IsVisible="{Binding HasLimitsError}" />
         </StackPanel>
       </Border>
@@ -291,7 +291,7 @@
               <TextBox Text="{Binding IndexPassphrase}" PasswordChar="•" Watermark="Passphrase"
                        Width="320" HorizontalAlignment="Left" />
               <TextBlock Text="{Binding IndexPassphraseError}" Classes="caption"
-                         Foreground="{StaticResource HighRoseBrush}"
+                         Foreground="{DynamicResource HighRoseBrush}"
                          IsVisible="{Binding HasIndexPassphraseError}" />
             </StackPanel>
           </StackPanel>

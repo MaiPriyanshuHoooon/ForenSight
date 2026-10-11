@@ -1,6 +1,6 @@
 import { el } from "./dom.js";
 import { toggleMenu, closeMenu } from "./menu.js";
-import { withPrintPalette } from "./theme.js";
+import { withPrintPalette, onThemeChange } from "./theme.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 
 /**
@@ -193,6 +193,10 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
      * must not depend on a view ever having been opened (UI.md §7). */
     mount() {
       onViewLifecycle(canvasWrap, { enter: armScreenDraw, exit: disarmScreenDraw });
+      // Canvas pixels bake in their colours, so a theme flip redraws any chart currently on screen.
+      onThemeChange(() => {
+        if (screenChart) draw(activeStructureId);
+      });
       pendingPrintDraws.add(drawPrintOnce);
     },
   };

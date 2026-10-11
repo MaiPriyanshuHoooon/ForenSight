@@ -17,8 +17,8 @@
       <!-- Detected OS: locked cyan badge, not editable (registry does the OS filtering). -->
       <Border Classes="glassCard" Padding="16" HorizontalAlignment="Left">
         <StackPanel Orientation="Horizontal" Spacing="12">
-          <Border Background="rgba(6,182,212,0.15)" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6">
-            <SelectableTextBlock Text="{Binding DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" />
+          <Border Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource AccentCyanBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6">
+            <SelectableTextBlock Text="{Binding DetectedOs}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="SemiBold" />
           </Border>
           <SelectableTextBlock Text="Detected automatically — cannot be overridden" Classes="caption" VerticalAlignment="Center" />
         </StackPanel>

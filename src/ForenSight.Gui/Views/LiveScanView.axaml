@@ -21,7 +21,7 @@
          to an explicit "Scan complete"/"Scan failed"/"Scan cancelled" the moment IsRunning goes
          false, so a finished scan can never be mistaken for a live one. -->
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
-      <SelectableTextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
+      <SelectableTextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{DynamicResource AccentCyanBrush}" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsRunning}">
         <!-- Per-module Skip now lives on each RunningNow row below (docs/PLAN-PARALLEL-SCAN.md §4) —
              several modules can be collecting at once, so there is no longer one running module for a
@@ -49,10 +49,10 @@
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Grid.Column="0" Spacing="2">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <SelectableTextBlock Text="{Binding DisplayName}" Classes="body" Foreground="{StaticResource AccentCyanBrush}" />
-                  <SelectableTextBlock Text="{Binding DisplayedCount, StringFormat='{}{0:N0} collected'}" Classes="mono caption" Foreground="{StaticResource TextMutedBrush}" />
+                  <SelectableTextBlock Text="{Binding DisplayName}" Classes="body" Foreground="{DynamicResource AccentCyanBrush}" />
+                  <SelectableTextBlock Text="{Binding DisplayedCount, StringFormat='{}{0:N0} collected'}" Classes="mono caption" Foreground="{DynamicResource TextMutedBrush}" />
                 </StackPanel>
-                <SelectableTextBlock Text="{Binding Activity}" Classes="caption" Foreground="{StaticResource TextSecondaryBrush}"
+                <SelectableTextBlock Text="{Binding Activity}" Classes="caption" Foreground="{DynamicResource TextSecondaryBrush}"
                                      TextTrimming="CharacterEllipsis" IsVisible="{Binding Activity, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
               <!-- Text swap, not a disabled button: "Skipping" is a state the row is IN, not a
@@ -63,7 +63,7 @@
               <Button Grid.Column="1" Classes="ghost" VerticalAlignment="Center"
                       Content="Skip" Click="OnSkipRowClicked" IsVisible="{Binding !IsSkipping}" />
               <SelectableTextBlock Grid.Column="1" Text="Skipping — waiting for it to stop" Classes="caption"
-                                   Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
                                    IsVisible="{Binding IsSkipping}" />
             </Grid>
           </DataTemplate>
@@ -71,11 +71,11 @@
       </ItemsControl>
     </Border>
 
-    <Border Grid.Row="3" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}"
+    <Border Grid.Row="3" CornerRadius="10" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource HighRoseBrush}"
             BorderThickness="1" Padding="16" Margin="0,0,0,16" IsVisible="{Binding LicenceRefused}">
       <StackPanel Spacing="8">
-        <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
-        <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
+        <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{DynamicResource HighRoseBrush}" />
+        <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource HighRoseBrush}" />
         <Button Classes="ghost" Content="Choose a different licence file…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
@@ -105,7 +105,7 @@
         </Panel>
         <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
           <SelectableTextBlock Text="HITS" Classes="microLabel" VerticalAlignment="Center" />
-          <SelectableTextBlock Text="{Binding DisplayedHits, StringFormat='{}{0:N0}'}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
+          <SelectableTextBlock Text="{Binding DisplayedHits, StringFormat='{}{0:N0}'}" Classes="cardHeading" Foreground="{DynamicResource HighRoseBrush}" />
         </StackPanel>
       </StackPanel>
     </Border>
@@ -139,7 +139,7 @@
            into the UI and was the largest single cause of the scan-time freeze. -->
       <Border Grid.Row="0" Classes="liveSurface" Padding="0" Margin="0,0,0,12" Height="380">
         <Grid RowDefinitions="Auto,*">
-          <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+          <Border Grid.Row="0" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
             <Grid ColumnDefinitions="*,Auto">
               <SelectableTextBlock Grid.Column="0" Text="COLLECTING" Classes="microLabel" VerticalAlignment="Center" />
               <!-- Same "copy the panel as a case-note-ready table" pattern as the LOG button below:
@@ -172,11 +172,11 @@
                 <DataTemplate>
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <SelectableTextBlock Grid.Column="0" Text="{Binding ModuleName}" Classes="body"
-                               Foreground="{StaticResource AccentCyanBrush}" />
+                               Foreground="{DynamicResource AccentCyanBrush}" />
                     <SelectableTextBlock Grid.Column="1" Text="{Binding SubArtifact}" Classes="body" Margin="10,0,0,0"
-                               Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                     <SelectableTextBlock Grid.Column="2" Text="{Binding DisplayedCount, StringFormat='{}{0:N0} collected'}"
-                               Classes="mono caption" Foreground="{StaticResource TextMutedBrush}" />
+                               Classes="mono caption" Foreground="{DynamicResource TextMutedBrush}" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -192,7 +192,7 @@
                could not get a single line out of it: the rows were plain TextBlocks, so nothing was
                selectable and there was nothing to copy. Both are fixed here — select a line by hand,
                or take the whole log in one click. -->
-          <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+          <Border Grid.Row="0" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
             <Grid ColumnDefinitions="*,Auto">
               <SelectableTextBlock Grid.Column="0" Text="LOG" Classes="microLabel" VerticalAlignment="Center" />
               <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyLogLabel}"
@@ -206,7 +206,7 @@
                edge moved onto the content Margin below — see the CollectingScroll comment above. -->
           <ScrollViewer Grid.Row="1" x:Name="LogScroll" Padding="14,0,14,0">
             <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" Margin="0,14,0,14"
-                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                                 Foreground="{DynamicResource TextSecondaryBrush}" />
           </ScrollViewer>
         </Grid>
       </Border>

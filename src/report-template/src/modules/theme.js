@@ -44,6 +44,55 @@ export function withPrintPalette(fn) {
   }
 }
 
+// UI.md §1a: with no saved choice the media-query CSS follows the OS; a click on Light/Dark saves one.
+// Same key as the inline script in index.html that applies the saved choice before first paint.
+const THEME_KEY = "forensight-theme";
+const themeListeners = new Set();
+
+/** The theme actually showing: an explicit data-theme, else whatever the OS is asking for. */
+export function effectiveTheme() {
+  const t = document.documentElement.dataset.theme;
+  if (t === "light" || t === "dark") return t;
+  return globalThis.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
+/** Sets a colour style that is re-resolved on every theme change (weakly held, so removed nodes are dropped). */
+export function themedStyle(node, prop, getColor) {
+  const ref = new WeakRef(node);
+  const apply = () => {
+    const n = ref.deref();
+    if (n) n.style[prop] = getColor();
+    return !!n;
+  };
+  apply();
+  themeStyleRefs.add(apply);
+}
+const themeStyleRefs = new Set();
+
+/** Runs `fn` after the effective theme changes (toggle or live OS flip); the screen palette cache is already cleared. */
+export function onThemeChange(fn) {
+  themeListeners.add(fn);
+}
+
+function themeChanged() {
+  cached.screen = null;
+  for (const apply of themeStyleRefs) if (!apply()) themeStyleRefs.delete(apply);
+  for (const fn of themeListeners) fn();
+}
+
+export function setThemePref(pref) {
+  try {
+    localStorage.setItem(THEME_KEY, pref);
+  } catch {
+    // storage blocked: the choice still applies for this page view
+  }
+  document.documentElement.dataset.theme = pref;
+  themeChanged();
+}
+
+// A live OS flip matters only while nothing is saved, but an explicit choice just redraws identically.
+globalThis.matchMedia?.("(prefers-color-scheme: light)").addEventListener?.("change", themeChanged);
+
 export function readThemeColors() {
   if (cached[mode]) return cached[mode];
   const style = getComputedStyle(document.documentElement);
@@ -65,6 +114,11 @@ export function readThemeColors() {
 export function categoricalSeriesColors() {
   const c = readThemeColors();
   return [c.accentCyan, c.secondaryViolet, c.warningAmber, c.successEmerald, c.lowSlate];
+}
+
+function isLightHex(hex) {
+  const n = hex.replace("#", "");
+  return (parseInt(n.slice(0, 2), 16) + parseInt(n.slice(2, 4), 16) + parseInt(n.slice(4, 6), 16)) / 3 > 128;
 }
 
 /** Mixes a hex color toward white (amount 0-1) — one step of the §8 v2.3
@@ -99,6 +153,9 @@ export function categoricalColorFor(index) {
   const color = base[index % base.length];
   if (cycle === 0) return color;
   const step = Math.min(0.18 * cycle, 0.6);
+  // On-screen light theme the base tokens are already dark, so steps darken (lightening washes them toward white); print keeps its original alternation.
+  // ponytail: cap 0.45 makes cycles 3+ (index 15+) share a colour; widen the cap or add hues if a chart ever has that many categories.
+  if (mode === "screen" && isLightHex(readThemeColors().bgBase)) return darkenHex(color, Math.min(step, 0.45));
   return cycle % 2 === 1 ? lightenHex(color, step) : darkenHex(color, step);
 }
 
@@ -123,7 +180,7 @@ let nextGlobalColorIndex = 0;
  * (e.g. the bar chart sorts by count, the treemap groups by module), only
  * the mapping matters. */
 export function categoricalColorMap(labelsInCanonicalOrder) {
-  const map = new Map();
+  const indices = new Map();
   labelsInCanonicalOrder.forEach((label) => {
     if (!globalColorAssignments.has(label)) {
       globalColorAssignments.set(label, nextGlobalColorIndex);
@@ -134,9 +191,10 @@ export function categoricalColorMap(labelsInCanonicalOrder) {
     // the active palette. Storing the color made whichever palette rendered
     // first own that label forever — and kebab.js draws the PRINT canvas first,
     // so the screen chart would have inherited print colors.
-    map.set(label, categoricalColorFor(globalColorAssignments.get(label)));
+    indices.set(label, globalColorAssignments.get(label));
   });
-  return map;
+  // Resolves on get() so a map built once still follows a theme change; exposes only has/get.
+  return { has: (label) => indices.has(label), get: (label) => (indices.has(label) ? categoricalColorFor(indices.get(label)) : undefined) };
 }
 
 /** UI.md §1 fixed severity mapping — same color everywhere, never reused for
