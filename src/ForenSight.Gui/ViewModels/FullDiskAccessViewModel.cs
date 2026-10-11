@@ -23,6 +23,8 @@ public sealed partial class FullDiskAccessViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDenied))]
+    [NotifyPropertyChangedFor(nameof(IsGranted))]
+    [NotifyPropertyChangedFor(nameof(IsKnown))]
     private FullDiskAccessStatus _status = FullDiskAccess.Check();
 
     [ObservableProperty]
@@ -30,6 +32,11 @@ public sealed partial class FullDiskAccessViewModel : ObservableObject
     private string _openError = "";
 
     public bool IsDenied => Status == FullDiskAccessStatus.Denied;
+
+    public bool IsGranted => Status == FullDiskAccessStatus.Granted;
+
+    // Unknown (non-macOS, or the probe could not decide) shows nothing.
+    public bool IsKnown => Status != FullDiskAccessStatus.Unknown;
 
     public bool HasOpenError => OpenError.Length > 0;
 

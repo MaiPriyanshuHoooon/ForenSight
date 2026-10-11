@@ -139,7 +139,6 @@
            reads as "the machine has no history" rather than "this run could not see it". And an
            absent warning is not a confirmation — sudo caches credentials per terminal, so an elevated
            launch often never prompts and this line is the only thing that says it took. -->
-      <local:FullDiskAccessBanner />
       <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsUnprivileged}"
               BorderBrush="{DynamicResource WarningAmberBrush}">
         <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
@@ -150,6 +149,8 @@
         <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
                    Foreground="{DynamicResource AccentCyanBrush}" />
       </Border>
+      <!-- Full Disk Access is a separate grant, so it sits below the admin status, never in its place. -->
+      <local:FullDiskAccessBanner />
 
       <!-- Malware detection leads the screen. It is what an investigator arrives looking for, and
            it used to be reachable only as a checkbox called "fingerprint every file" inside a module
