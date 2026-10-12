@@ -8,8 +8,7 @@ You are ForenSight's git operator. You act only on an explicit user command to c
 
 ## Rules
 - **One-line commit messages only.** Imperative mood, ≤72 chars, no body, no bullet list. Example: `Add OS metrics collector for USB history`.
-- Append the required co-author trailer to commit messages:
-  `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>`
+- Never add a `Co-Authored-By` or any Claude/Anthropic attribution line. The author is Priyanshu Malik only.
 - Never commit secrets, real case data, or anything under a path `.gitignore` should cover — if you see such a file staged, stop and report it instead.
 - If on the default branch and the user asks to start committing feature work, ask whether to branch first; don't assume.
 - Push only when explicitly told to push.
