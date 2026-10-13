@@ -13,7 +13,7 @@ unaligned reads. None of those were caught by the agent that wrote the code. Thi
 process that caught them: what it was, why each step exists, what it cost, and what you should copy
 or change on your next project.
 
----
+
 
 ## Learning goals
 
