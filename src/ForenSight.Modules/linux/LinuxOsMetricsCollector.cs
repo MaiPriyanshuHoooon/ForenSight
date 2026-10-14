@@ -898,10 +898,10 @@ internal static class LinuxOsMetricsCollector
                (part is null ? ")" : $", part {part})");
     }
 
+    // D3: value is long.TryParse'd off a config/sysfs file read on a seized device, unbounded by any
+    // fixed-width type — an out-of-range value degrades to null rather than throwing.
     private static string? UnixSecondsToUtc(string? value) =>
-        long.TryParse(value, out var seconds) && seconds > 0
-            ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime.ToString("o")
-            : null;
+        long.TryParse(value, out var seconds) ? EpochTime.FromUnixSeconds(seconds)?.UtcDateTime.ToString("o") : null;
 
     /// <summary>Null-preserving control-character scrub — every value here comes off a seized device.</summary>
     private static string? Clean(string? value) => value is null ? null : EncryptionScan.Sanitize(value);

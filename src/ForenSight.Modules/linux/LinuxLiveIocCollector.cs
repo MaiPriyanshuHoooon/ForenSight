@@ -190,7 +190,7 @@ internal static class LinuxLiveIocCollector
             foreach (var line in File.ReadLines("/proc/stat"))
                 if (line.StartsWith("btime ", StringComparison.Ordinal) &&
                     long.TryParse(line.AsSpan(6).Trim(), out var epochSeconds))
-                    return DateTimeOffset.FromUnixTimeSeconds(epochSeconds);
+                    return EpochTime.FromUnixSeconds(epochSeconds); // D3: kernel-supplied, low risk, same guard for free
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return null;

@@ -627,7 +627,10 @@ internal static class LinuxAuthCollector
             ["remote_host_or_addr"] = string.IsNullOrEmpty(r.Host) ? null : r.Host,
             ["remote_ip"] = r.Address,
             ["session_id"] = r.Session == 0 ? null : r.Session.ToString(),
-            ["timestamp_utc"] = r.TvSec == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(r.TvSec).ToString("O"),
+            // D3: on the 64-bit utmp layout TvSec is a genuine int64 read off the raw record, not
+            // bounded by any 32-bit width — a crafted/corrupt wtmp/btmp file degrades this field to
+            // null rather than throwing out of the record loop.
+            ["timestamp_utc"] = EpochTime.FromUnixSeconds(r.TvSec)?.ToString("O"),
             ["source_file"] = path,
         });
 

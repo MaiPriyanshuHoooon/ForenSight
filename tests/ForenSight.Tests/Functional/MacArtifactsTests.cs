@@ -641,6 +641,36 @@ public sealed class MacArtifactsTests
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000).ToString("O"), f.Fields["last_modified_utc"]);
     }
 
+    /// <summary>
+    /// D3 regression: TCC.db is suspect-controlled, and last_modified was converted with an unguarded
+    /// DateTimeOffset.FromUnixTimeSeconds. One out-of-range row used to throw ArgumentOutOfRangeException
+    /// out of the row loop, which SubArtifactRunner would catch at the sub-artifact level -- discarding
+    /// every OTHER grant row in the database along with it. Asserted here at the same enforcement site
+    /// as CookieTimestampFixTests: the row loop itself, not just the shared EpochTime helper in isolation.
+    /// </summary>
+    [Fact]
+    public async Task ReadAccessRowsAsync_a_row_with_unconvertible_last_modified_still_yields_every_other_row()
+    {
+        await using var conn = await OpenMemoryDbAsync(
+            "CREATE TABLE access (service TEXT, client TEXT, auth_value INTEGER, last_modified INTEGER);");
+        using (var ins = conn.CreateCommand())
+        {
+            ins.CommandText =
+                "INSERT INTO access VALUES ('kTCCServiceCamera', 'com.good1.app', 2, 1700000000);" +
+                $"INSERT INTO access VALUES ('kTCCServiceMicrophone', 'com.bad.app', 2, {long.MaxValue});" +
+                "INSERT INTO access VALUES ('kTCCServicePhotos', 'com.good2.app', 0, 1750000000);";
+            await ins.ExecuteNonQueryAsync();
+        }
+
+        var facts = await MacTccCollector.ReadAccessRowsAsync(conn, "test.mac", "user", "/x/TCC.db", CancellationToken.None);
+
+        Assert.Equal(3, facts.Count);
+        var bad = Assert.Single(facts, f => f.Fields["client"] == "com.bad.app");
+        Assert.Null(bad.Fields["last_modified_utc"]);
+        foreach (var client in new[] { "com.good1.app", "com.good2.app" })
+            Assert.NotNull(Assert.Single(facts, f => f.Fields["client"] == client).Fields["last_modified_utc"]);
+    }
+
     [Fact]
     public async Task ReadAuthorityRowsAsync_maps_Gatekeeper_authority_rows()
     {

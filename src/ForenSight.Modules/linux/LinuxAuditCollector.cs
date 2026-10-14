@@ -158,9 +158,11 @@ internal static class LinuxAuditCollector
             string eventId = m.Groups[4].Value;
             string rest = m.Groups[5].Value;
 
+            // D3: sec/msec come straight off the log line; sec*1000L can overflow a long before any
+            // range check, so this routes through EpochTime, which bounds sec first.
             string? timestamp = null;
             if (long.TryParse(epochSec, out var sec) && int.TryParse(epochMsec, out var msec))
-                timestamp = DateTimeOffset.FromUnixTimeMilliseconds(sec * 1000L + msec).ToString("O");
+                timestamp = EpochTime.FromUnixSecondsAndMilliseconds(sec, msec)?.ToString("O");
 
             var fields = new Dictionary<string, string>();
             try

@@ -118,9 +118,9 @@ internal static class MacTccCollector
                     // alarming stays with the analyzer layer.
                     ["auth_value_raw"] = reader.IsDBNull(2) ? null : reader.GetInt64(2).ToString(),
                     ["auth_value"] = reader.IsDBNull(2) ? null : DecodeAuthValue(reader.GetInt64(2)),
-                    ["last_modified_utc"] = reader.IsDBNull(3)
-                        ? null
-                        : DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(3)).ToString("O"),
+                    // D3: TCC.db is suspect-controlled; a row with an out-of-range last_modified degrades
+                    // just this field to null instead of throwing out of the row loop.
+                    ["last_modified_utc"] = reader.IsDBNull(3) ? null : EpochTime.FromUnixSeconds(reader.GetInt64(3))?.ToString("O"),
                     ["source_db"] = dbPath,
                 }));
         }
