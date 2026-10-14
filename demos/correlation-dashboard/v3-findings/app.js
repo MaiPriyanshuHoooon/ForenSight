@@ -1,0 +1,233 @@
+// Fictional case data: one finding = one chain of connected records.
+const S = (t, mod, rec, node, at, dash = false) => ({ t, mod, rec, node, at, dash });
+const FINDINGS = [
+  { name: 'Possible malware dropper', sev: 'H', obj: 'invoice_0921.exe', when: '01 Oct → live', short: 'Downloaded → Ran → Persisted → Online',
+    chain: [['cdn-invoice-portal', '◎'], ['invoice_0921.exe', '▤'], ['AppData copy', '▤'], ['Run\\InvoiceSync', '⚙'], ['203.0.113.45', '◉']],
+    verbs: ['downloaded', 'copied', 'auto-start', 'connects'], extra: [['raj', 'invoice_0921.exe', 'ran']],
+    steps: [S('Downloaded from web', 'Browser', 'Chrome Downloads', 0, [9, 1, 8, 57]),
+            S('Run by raj from Downloads', 'Windows Artifacts', 'UserAssist', 1, [9, 1, 13, 10]),
+            S('Copied itself to AppData', 'Windows Artifacts', 'Amcache', 2, [9, 1, 18, 30], true),
+            S('Set to start at logon', 'Persistence', 'Run Keys', 3, [9, 1, 23, 40]),
+            S('Connected out right now', 'Live network', 'Network Connections', 4, [9, 3, 10, 15], true)] },
+  { name: 'Anonymous browsing', sev: 'H', obj: 'Tor Browser', when: '28 Sep → live', short: 'Downloaded → Installed → Ran → Hidden proxy',
+    chain: [['torproject.org', '◎'], ['tor-browser setup', '▤'], ['tor.exe', '▶'], ['127.0.0.1:9150', '◉']],
+    verbs: ['downloaded', 'installed', 'opens proxy'], extra: [['raj', 'tor.exe', 'ran']],
+    steps: [S('Downloaded from torproject.org', 'Browser', 'Chrome Downloads', 0, [8, 28, 21, 40]),
+            S('Installer ran', 'Windows Artifacts', 'Prefetch', 1, [8, 28, 23, 45]),
+            S('tor.exe ran 14 times', 'Windows Artifacts', 'Prefetch', 2, [8, 30, 14, 0]),
+            S('Hidden proxy open right now', 'Live network', 'Network Connections', 3, [9, 3, 10, 15], true)] },
+  { name: 'Hidden encrypted data', sev: 'M', obj: 'E:\\backup.hc', when: '30 Sep 21:02', short: 'VeraCrypt → backup.hc → USB drive',
+    chain: [['VeraCrypt.exe', '▶'], ['E:\\backup.hc', '◆'], ['Kingston DT 3.0', '▣']],
+    verbs: ['mounts', 'stored on'], extra: [['raj', 'VeraCrypt.exe', 'ran']],
+    steps: [S('VeraCrypt opened by raj', 'Windows Artifacts', 'UserAssist', 0, [8, 30, 21, 2]),
+            S('backup.hc mounted', 'Encryption', 'VeraCrypt History', 1, [8, 30, 23, 5]),
+            S('Container sits on a USB stick', 'Removable media', 'USB Devices', 2, [9, 1, 3, 7], true)] },
+  { name: 'Account abuse', sev: 'M', obj: 'svc_backup', when: '02 Oct 02:14', short: 'Account made → Made admin → Remote logon',
+    chain: [['raj', '◍'], ['svc_backup', '◍'], ['Administrators', '◍']],
+    verbs: ['created', 'added to'], extra: [['10.0.0.23', 'svc_backup', 'logon']],
+    steps: [S('svc_backup created by raj', 'Event Logs', 'Security 4720', 1, [9, 2, 2, 14]),
+            S('Added to Administrators', 'Event Logs', 'Security 4732', 2, [9, 2, 5, 20]),
+            S('Remote logon from 10.0.0.23', 'Event Logs', 'Security 4624', 1, [9, 2, 9, 10])] },
+  { name: 'Covering tracks', sev: 'M', obj: 'Security log', when: '03 Oct 01:52', short: 'Security log cleared → BleachBit ran',
+    chain: [['Security log', '≡'], ['raj', '◍'], ['bleachbit.exe', '▶']],
+    verbs: ['cleared by', 'ran'], extra: [],
+    steps: [S('Security log cleared', 'Event Logs', 'Security 1102', 0, [9, 3, 1, 52]),
+            S('BleachBit ran', 'Windows Artifacts', 'Prefetch', 2, [9, 3, 4, 58])] },
+];
+const SEV = { H: '#f43f5e', M: '#f59e0b' };
+let sel = 0;
+
+const NS = 'http://www.w3.org/2000/svg';
+const add = (p, tag, a = {}, txt) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; p.appendChild(e); return e; };
+const $ = id => document.getElementById(id);
+const DEFS = `<defs>
+ <marker id="chev" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+
+// small > chevrons that travel along a path forever
+let pid = 0;
+function chevrons(svg, d, n, speed = 38, size = 1) {
+  const id = 'mp' + pid++;
+  const p = add(svg, 'path', { id, d, fill: 'none', stroke: 'none' });
+  const dur = Math.max(1.2, p.getTotalLength() / speed);
+  for (let k = 0; k < n; k++) {
+    const c = add(svg, 'path', { d: `M${-2.5 * size} ${-3.5 * size}L${1.5 * size} 0L${-2.5 * size} ${3.5 * size}`, fill: 'none', stroke: '#e0f2fe', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', filter: 'url(#glow)' });
+    const a = add(c, 'animateMotion', { dur: dur + 's', repeatCount: 'indefinite', rotate: 'auto', begin: (-k * dur / n) + 's' });
+    add(a, 'mpath', { href: '#' + id });
+  }
+}
+
+function renderList() {
+  $('list').innerHTML = FINDINGS.map((f, i) => `
+   <div class="card f ${i === sel ? 'sel' : ''}" data-i="${i}">
+    <div class="t"><span class="badge ${f.sev}">${f.sev === 'H' ? 'HIGH' : 'MED'}</span>${f.name}</div>
+    <div class="obj mono">${f.obj} · ${f.when}</div>
+    <div class="steps">${f.short}<span class="when"> · ${f.when}</span></div>
+    <div class="ev">${f.steps.map((s, k) => `<i>${k + 1}</i><span>${s.t}</span><em>${s.rec}</em>`).join('')}</div>
+   </div>`).join('');
+  $('list').querySelectorAll('.f').forEach(el => el.onclick = () => select(+el.dataset.i));
+}
+
+function renderFlow() {
+  const f = FINDINGS[sel], svg = $('flow'), W = $('stage').clientWidth, H = $('stage').clientHeight;
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  svg.innerHTML = DEFS; svg.setAttribute('font-family', 'Plex');
+  [['MODULE', 20], ['RECORD', 156], ['HOW IT CONNECTS', 360]].forEach(([t, x]) => add(svg, 'text', { x, y: 32, fill: '#64748b', 'font-size': 10, 'letter-spacing': 1 }, t));
+  const n = f.steps.length, sp = 62, Y = H / 2 - 4, recY = f.steps.map((_, i) => Y - (n - 1) * sp / 2 + i * sp);
+  const col = SEV[f.sev], r = 18;
+  // modules, merged when consecutive
+  for (let i = 0; i < n;) {
+    let j = i; while (j + 1 < n && f.steps[j + 1].mod === f.steps[i].mod) j++;
+    add(svg, 'rect', { x: 20, y: recY[i] - 17, width: 112, height: recY[j] - recY[i] + 34, rx: 7, fill: '#1e293b', stroke: '#334155' });
+    add(svg, 'text', { x: 30, y: (recY[i] + recY[j]) / 2 + 4, fill: '#f8fafc', 'font-size': 13 }, f.steps[i].mod);
+    i = j + 1;
+  }
+  const k = f.chain.length, x0 = 380, x1 = W - 64, X = f.chain.map((_, i) => k === 1 ? (x0 + x1) / 2 : x0 + i * (x1 - x0) / (k - 1));
+  const wires = [];
+  f.steps.forEach((s, i) => {
+    const y = recY[i], dash = s.dash ? '4 3' : '';
+    add(svg, 'path', { d: `M132 ${y}L156 ${y}`, stroke: '#06b6d4', 'stroke-opacity': .55, 'stroke-width': 1.5 });
+    add(svg, 'rect', { x: 156, y: y - 15, width: 160, height: 30, rx: 7, fill: '#172036', stroke: '#3b82f6', 'stroke-opacity': .6, 'stroke-dasharray': dash });
+    const t = add(svg, 'text', { x: 166, y: y + 5, fill: '#f8fafc', 'font-size': 13 });
+    add(t, 'tspan', { fill: '#60a5fa' }, (i + 1) + '  '); add(t, 'tspan', {}, s.rec);
+    const x = X[s.node], ey = Math.abs(y - Y) < 6 ? Y : (y < Y ? Y - r - 2 : Y + r + 2), ex = Math.abs(y - Y) < 6 ? x - r - 2 : x;
+    const d = `M316 ${y}C${(316 + ex) / 2} ${y},${ex} ${y},${ex} ${ey}`;
+    add(svg, 'path', { d, fill: 'none', stroke: '#3b82f6', 'stroke-opacity': .4, 'stroke-width': 1.3, 'stroke-dasharray': dash });
+    wires.push(d);
+  });
+  const segs = [];
+  for (let i = 0; i < k - 1; i++) {
+    const d = `M${X[i] + r + 5} ${Y}L${X[i + 1] - r - 5} ${Y}`;
+    segs.push(d);
+    add(svg, 'path', { d, stroke: '#3b82f6', 'stroke-width': 9, 'stroke-opacity': .18, 'stroke-linecap': 'round' });
+    add(svg, 'path', { d, stroke: '#7dd3fc', 'stroke-width': 2, 'marker-end': 'url(#chev)' });
+    add(svg, 'text', { x: (X[i] + X[i + 1]) / 2, y: Y + 4 + (i % 2 ? r + 22 : -r - 18) * 0 - 26, fill: '#93c5fd', 'font-size': 11, 'text-anchor': 'middle' }, f.verbs[i]);
+  }
+  // chevrons first, nodes on top, so nothing spills over a circle
+  segs.forEach(d => chevrons(svg, d, 2, 26));
+  wires.forEach(d => chevrons(svg, d, 1, 60, .85));
+  X.forEach((x, i) => {
+    add(svg, 'circle', { cx: x, cy: Y, r: r + 6, fill: col, opacity: .08 });
+    add(svg, 'circle', { cx: x, cy: Y, r, fill: '#0f172a', stroke: col, 'stroke-width': 2.4 });
+    add(svg, 'text', { x, y: Y + 5, fill: col, 'text-anchor': 'middle', 'font-size': 14 }, f.chain[i][1]);
+    add(svg, 'text', { x, y: i % 2 ? Y + r + 22 : Y - r - 30, fill: '#f8fafc', 'text-anchor': 'middle', 'font-size': 11.5, 'font-family': 'PlexMono' }, f.chain[i][0]);
+  });
+}
+
+// storyline: one solid lane per finding, steps placed in time
+const T0 = Date.UTC(2026, 8, 28, 12), T1 = Date.UTC(2026, 9, 3, 12), ACQ = Date.UTC(2026, 9, 3, 10, 15);
+function renderStory() {
+  const svg = $('story'), W = svg.parentNode.clientWidth - 40, L = 210, R = W - 16, LH = 50, top = 92;
+  const tx = t => L + (t - T0) / (T1 - T0) * (R - L), at = a => tx(Date.UTC(2026, a[0], a[1], a[2], a[3]));
+  const H = top + FINDINGS.length * LH + 24;
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('font-family', 'Plex');
+  svg.innerHTML = DEFS;
+  add(svg, 'text', { x: 0, y: 16, fill: '#f8fafc', 'font-size': 16, 'font-weight': 600 }, 'Storyline');
+  add(svg, 'text', { x: 0, y: 36, fill: '#64748b', 'font-size': 12 }, 'Each finding on its own line, steps in time order. Click a line to select it.');
+  add(svg, 'text', { x: 0, y: 70, fill: '#64748b', 'font-size': 11 }, 'all records, per 3 h');
+  for (let i = 0; i < 40; i++) { const h = 4 + ((i * 37) % 17); add(svg, 'rect', { x: L + i * (R - L) / 40, y: 72 - h, width: (R - L) / 40 - 3, height: h, rx: 2, fill: '#334155' }); }
+  const yB = top + FINDINGS.length * LH - 10;
+  ['29 Sep', '30 Sep', '01 Oct', '02 Oct', '03 Oct'].forEach((d, i) => {
+    const x = tx(Date.UTC(2026, 8, 29 + i));
+    add(svg, 'line', { x1: x, x2: x, y1: 78, y2: yB, stroke: '#1e293b' });
+    add(svg, 'text', { x, y: yB + 18, fill: '#64748b', 'font-size': 11, 'text-anchor': 'middle' }, d);
+  });
+  const xa = tx(ACQ);
+  add(svg, 'line', { x1: xa, x2: xa, y1: 78, y2: yB, stroke: '#60a5fa', 'stroke-opacity': .5, 'stroke-dasharray': '3 3' });
+  add(svg, 'text', { x: xa, y: yB + 18, fill: '#93c5fd', 'font-size': 10, 'text-anchor': 'end' }, 'acquired ');
+  FINDINGS.forEach((f, li) => {
+    const y = top + li * LH + LH / 2 - 12, on = li === sel, col = SEV[f.sev];
+    const g = add(svg, 'g', { class: 'lane' }); g.onclick = () => select(li);
+    add(g, 'rect', { x: 0, y: y - LH / 2 + 2, width: W, height: LH - 4, rx: 8, fill: on ? 'rgba(59,130,246,.08)' : 'transparent' });
+    add(g, 'line', { x1: L, x2: R, y1: y, y2: y, stroke: '#1e293b' });
+    add(g, 'text', { x: 12, y: y + 4, fill: on ? '#f8fafc' : '#94a3b8', 'font-size': 13, 'font-weight': on ? 600 : 400 }, f.name);
+    const xs = f.steps.map(s => at(s.at)), gg = add(g, 'g', { opacity: on ? 1 : .5 });
+    if (on) {
+      add(gg, 'line', { x1: xs[0], x2: xs.at(-1), y1: y, y2: y, stroke: '#3b82f6', 'stroke-width': 9, 'stroke-opacity': .18, 'stroke-linecap': 'round' });
+      add(gg, 'line', { x1: xs[0], x2: xs.at(-1), y1: y, y2: y, stroke: '#7dd3fc', 'stroke-width': 2 });
+      for (let i = 0; i < xs.length - 1; i++) if (xs[i + 1] - xs[i] > 30) chevrons(gg, `M${xs[i] + 12} ${y}L${xs[i + 1] - 12} ${y}`, Math.max(1, Math.round((xs[i + 1] - xs[i]) / 70)), 30, .85);
+    } else add(gg, 'line', { x1: xs[0], x2: xs.at(-1), y1: y, y2: y, stroke: col, 'stroke-width': 2 });
+    xs.forEach((x, k) => {
+      add(gg, 'circle', { cx: x, cy: y, r: on ? 10 : 6, fill: '#0f172a', stroke: col, 'stroke-width': 2 });
+      if (on) add(gg, 'text', { x, y: y + 3.5, fill: '#93c5fd', 'font-size': 10, 'text-anchor': 'middle' }, k + 1);
+    });
+  });
+}
+
+// graph tab: every finding's chain in one network; dragged nodes stay put
+let G = null;
+const inSel = n => n.fs.has(sel);
+function buildGraph() {
+  const nodes = new Map(), links = [];
+  const node = (id, glyph, fi) => { if (!nodes.has(id)) nodes.set(id, { id, glyph, fs: new Set() }); const n = nodes.get(id); n.fs.add(fi); if (glyph && !n.glyph) n.glyph = glyph; return n; };
+  FINDINGS.forEach((f, fi) => {
+    f.chain.forEach(([id, g]) => node(id, g, fi));
+    f.chain.slice(1).forEach(([id], i) => links.push({ source: f.chain[i][0], target: id, verb: f.verbs[i], f: fi }));
+    f.extra.forEach(([a, b, v]) => { node(a, a === 'raj' ? '◍' : '◉', fi); node(b, null, fi); links.push({ source: a, target: b, verb: v, f: fi }); });
+  });
+  // home layout: raj in the centre, each finding's chain runs outward on its own spoke
+  const placed = new Set(['raj']), N = nodes.get('raj'); N.hx = N.hy = 0;
+  FINDINGS.forEach((f, fi) => {
+    const ang = fi * 2 * Math.PI / FINDINGS.length, ids = [...f.chain.map(c => c[0]), ...f.extra.flat()].filter(id => nodes.has(id) && !placed.has(id) && placed.add(id));
+    ids.forEach((id, j) => { const n = nodes.get(id), d = 90 + j * 70, o = j % 2 ? 20 : -20; n.hx = Math.cos(ang) * d - Math.sin(ang) * o; n.hy = (Math.sin(ang) * d + Math.cos(ang) * o) * .7; });
+  });
+  nodes.forEach(n => { n.x = n.hx; n.y = n.hy; });
+  return { nodes: [...nodes.values()], links };
+}
+function initGraph() {
+  const el = $('graph'), st = $('stage');
+  G = ForceGraph()(el).width(st.clientWidth).height(st.clientHeight).backgroundColor('rgba(0,0,0,0)')
+    .graphData(buildGraph()).nodeRelSize(9).autoPauseRedraw(false).enableZoomInteraction(false)
+    .cooldownTicks(160)
+    .onNodeDragEnd(n => { n.fx = n.x; n.fy = n.y; })
+    .onNodeClick(n => { if (!n.fs.has(sel)) select(Math.min(...n.fs)); })
+    .nodeLabel(() => '')
+    .linkCanvasObjectMode(() => 'replace')
+    .linkCanvasObject((l, ctx, s) => {
+      const a = l.source, b = l.target, on = l.f === sel, dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, r = 11;
+      const sx = a.x + ux * r, sy = a.y + uy * r, ex = b.x - ux * r, ey = b.y - uy * r, L = len - 2 * r;
+      ctx.lineCap = 'round';
+      if (on) { ctx.strokeStyle = 'rgba(59,130,246,.22)'; ctx.lineWidth = 7 / s; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke(); }
+      ctx.strokeStyle = on ? '#7dd3fc' : 'rgba(148,163,184,.18)'; ctx.lineWidth = (on ? 1.8 : 1) / s;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+      if (!on || L <= 0) return;
+      const chev = (px, py, sz, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w / s; ctx.beginPath(); ctx.moveTo(px - ux * sz - uy * sz, py - uy * sz + ux * sz); ctx.lineTo(px, py); ctx.lineTo(px - ux * sz + uy * sz, py - uy * sz - ux * sz); ctx.stroke(); };
+      chev(ex, ey, 5 / s * 1.2, '#7dd3fc', 2);
+      const t = performance.now() / 1000;
+      for (let k = 0; k < 2; k++) { const p = ((t * 26 / L) + k / 2) % 1, d = p * (L - 8); chev(sx + ux * d, sy + uy * d, 3 / s * 1.1, '#e0f2fe', 1.5); }
+      ctx.font = `${10 / s}px Plex`; ctx.fillStyle = '#93c5fd'; ctx.textAlign = 'center'; ctx.fillText(l.verb, (a.x + b.x) / 2, (a.y + b.y) / 2 - 5 / s);
+    })
+    .nodeCanvasObject((n, ctx, s) => {
+      const on = inSel(n), col = on ? SEV[FINDINGS[sel].sev] : '#475569', r = 11;
+      ctx.globalAlpha = on ? 1 : .45;
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI); ctx.fillStyle = '#0f172a'; ctx.fill(); ctx.lineWidth = 2 / s; ctx.strokeStyle = col; ctx.stroke();
+      if (n.fx != null) { ctx.beginPath(); ctx.arc(n.x + r * .75, n.y - r * .75, 2.5 / s + 1, 0, 2 * Math.PI); ctx.fillStyle = '#60a5fa'; ctx.fill(); }
+      ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${11}px Plex`; ctx.fillText(n.glyph || '•', n.x, n.y + .5);
+      ctx.fillStyle = on ? '#f8fafc' : '#94a3b8'; ctx.font = `${11 / s}px PlexMono`; ctx.textBaseline = 'top'; ctx.fillText(n.id, n.x, n.y + r + 3);
+      ctx.globalAlpha = 1;
+    });
+  G.d3Force('charge').strength(-90); G.d3Force('link').distance(80).strength(.3);
+  // live, but each node is held near its home sector so findings never tangle
+  let ns = [];
+  const home = a => ns.forEach(n => { n.vx += (n.hx - n.x) * a * .25; n.vy += (n.hy - n.y) * a * .25; });
+  home.initialize = n => { ns = n; };
+  G.d3Force('home', home);
+  setTimeout(() => G.zoomToFit(0, 90), 60);
+  $('zin').onclick = () => G.zoom(G.zoom() * 1.25, 250);
+  $('zout').onclick = () => G.zoom(G.zoom() / 1.25, 250);
+  $('fit').onclick = () => G.zoomToFit(400, 90);
+  $('unpin').onclick = () => { G.graphData().nodes.forEach(n => { n.fx = n.fy = undefined; }); G.d3ReheatSimulation(); };  // nodes drift back to their home sector
+}
+
+function tab(graph) {
+  $('tFlow').classList.toggle('on', !graph); $('tGraph').classList.toggle('on', graph);
+  $('flow').style.display = graph ? 'none' : ''; $('legend').style.display = graph ? 'none' : '';
+  $('graph').style.display = graph ? '' : 'none'; $('gtools').style.display = graph ? 'flex' : 'none'; $('ghint').style.display = graph ? 'block' : 'none';
+  if (graph && !G) initGraph();
+}
+$('tFlow').onclick = () => tab(false);
+$('tGraph').onclick = () => tab(true);
+
+function select(i) { sel = i; renderList(); renderFlow(); renderStory(); }
+select(+(location.hash.match(/f(\d)/) || [0, 0])[1]); tab(/[?#]graph/.test(location.href));
+addEventListener('resize', () => { renderFlow(); renderStory(); if (G) G.width($('stage').clientWidth).height($('stage').clientHeight); });
