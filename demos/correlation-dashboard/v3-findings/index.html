@@ -59,6 +59,28 @@ h1{font-size:26px;font-weight:600}
 .story{margin-top:16px;padding:16px 20px 12px}
 .story svg{display:block}
 .lane{cursor:pointer}
+.views-h{margin:28px 0 12px}.views-h h2{font-size:18px;font-weight:600}.views-h p{font-size:13px;color:var(--mut);margin-top:3px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.view{padding:16px;min-height:280px;min-width:0}
+.vh{margin-bottom:12px}.vh h3{font-size:15px;font-weight:600}.vh p{font-size:12px;color:var(--mut);margin-top:2px}
+.vfoot{margin-top:10px;font-size:11px;color:var(--mut);display:flex;align-items:center;gap:6px}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;border:1.5px solid transparent}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%}
+.empty{font-size:13px;color:var(--mut);padding:40px 0;text-align:center}
+.tree,.tree ul{list-style:none;padding:0;margin:0}
+.tree ul{margin-left:18px;border-left:1px solid #334155;padding-left:14px}
+.tree li{position:relative;padding:5px 0}
+.tree ul>li::before{content:"";position:absolute;left:-14px;top:17px;width:12px;border-top:1px solid #334155}
+.pt{display:inline-flex;gap:8px;align-items:baseline;border:1px solid #334155;border-radius:7px;padding:4px 9px;background:#172036;font-size:12px}
+.pt code{font-family:PlexMono,monospace;font-size:11.5px;color:#f8fafc}
+.pt em{font-style:normal;color:var(--mut);font-size:11px}
+.pt.bad{box-shadow:0 0 10px rgba(244,63,94,.18)}.pt.bad code{color:inherit}
+.who{display:flex;gap:6px;margin-bottom:12px}
+.who button{all:unset;cursor:pointer;font-family:PlexMono;font-size:12px;padding:4px 11px;border:1px solid var(--line);border-radius:999px;color:var(--t2)}
+.who .on{border-color:rgba(6,182,212,.6);color:var(--cyan);background:rgba(6,182,212,.12)}
+.pstats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;font-size:12.5px}
+.pstats span{display:block;font-size:10.5px;color:var(--mut);letter-spacing:.5px;text-transform:uppercase;margin-bottom:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips span{font-size:11px;padding:2px 9px;border-radius:999px;border:1px solid;color:var(--t2)}
 .tip{position:fixed;display:none;z-index:20;pointer-events:none;min-width:220px;max-width:320px;background:#0b1222;border:1px solid rgba(59,130,246,.45);border-radius:10px;padding:10px 12px;font-size:12px;color:#cbd5e1;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .tip b{display:block;color:#f8fafc;font-size:13px;margin-bottom:6px}
 .tip div{display:grid;grid-template-columns:78px 1fr;gap:8px;padding:2px 0}
@@ -83,7 +105,10 @@ h1{font-size:26px;font-weight:600}
   </div>
  </div>
  <div class="card story"><svg id="story"></svg></div>
+ <div class="views-h"><h2>More views</h2><p>Trial views. Each one follows the selected finding. Keep the ones that help.</p></div>
+ <div class="views"><div class="card view" id="vTree"></div><div class="card view" id="vJourney"></div><div class="card view" id="vHeat"></div><div class="card view" id="vPerson"></div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.4/dist/force-graph.min.js"></script>
 <script src="app.js"></script>
+<script src="views.js"></script>
 </body></html>
