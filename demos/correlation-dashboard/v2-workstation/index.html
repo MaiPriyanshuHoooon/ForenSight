@@ -1,0 +1,1612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForenSight Analyst Workstation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg-base: #0f172a; --bg-surface: #1e293b; --bg-tertiary: #334155;
+  --glass-bg: rgba(30,41,59,.5); --glass-border: rgba(100,116,139,.2); --border-rest: rgba(100,116,139,.15);
+  --border-hover: rgba(59,130,246,.65);
+  --accent: #06b6d4; --blue: #3b82f6; --blue-light: #60a5fa; --violet: #a78bfa; --emerald: #10b981;
+  --amber: #f59e0b; --rose: #f43f5e; --red: #ef4444; --slate: #64748b;
+  --text-1: #f8fafc; --text-2: #cbd5e1; --text-3: #94a3b8;
+  --grid-dot: rgba(255,255,255,.03);
+  --page-gradient: linear-gradient(135deg, #0f172a, #1e293b, #0f172a);
+  --glow-1: rgba(59,130,246,.6); --glow-2: rgba(59,130,246,.35); --glow-ambient: rgba(6,182,212,.2);
+  --nav-active-bg: rgba(6,182,212,.12); --nav-hover-bg: rgba(59,130,246,.14); --well-bg: rgba(15,23,42,.4);
+  --sev-low-bg: rgba(100,116,139,.15); --sev-medium-bg: rgba(245,158,11,.15);
+  --sev-high-bg: rgba(244,63,94,.15); --sev-critical-bg: rgba(239,68,68,.18);
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg-base: #f1f5f9; --bg-surface: #ffffff; --bg-tertiary: #e2e8f0;
+    --glass-bg: rgba(255,255,255,.6); --glass-border: rgba(100,116,139,.25); --border-rest: rgba(100,116,139,.2);
+    --border-hover: rgba(29,78,216,.5);
+    --accent: #0e7490; --blue: #1d4ed8; --blue-light: #2563eb; --violet: #6d28d9; --emerald: #047857;
+    --amber: #b45309; --rose: #be123c; --red: #b91c1c; --slate: #475569;
+    --text-1: #0f172a; --text-2: #334155; --text-3: #475569;
+    --grid-dot: rgba(15,23,42,.04);
+    --page-gradient: linear-gradient(135deg, #f1f5f9, #ffffff, #f1f5f9);
+    --glow-1: rgba(29,78,216,.36); --glow-2: rgba(29,78,216,.21); --glow-ambient: rgba(14,116,144,.12);
+    --nav-active-bg: rgba(14,116,144,.12); --nav-hover-bg: rgba(29,78,216,.1); --well-bg: rgba(226,232,240,.5);
+    --sev-low-bg: rgba(71,85,105,.12); --sev-medium-bg: rgba(180,83,9,.12);
+    --sev-high-bg: rgba(190,18,60,.12); --sev-critical-bg: rgba(185,28,28,.14);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg-base: #f1f5f9; --bg-surface: #ffffff; --bg-tertiary: #e2e8f0;
+  --glass-bg: rgba(255,255,255,.6); --glass-border: rgba(100,116,139,.25); --border-rest: rgba(100,116,139,.2);
+  --border-hover: rgba(29,78,216,.5);
+  --accent: #0e7490; --blue: #1d4ed8; --blue-light: #2563eb; --violet: #6d28d9; --emerald: #047857;
+  --amber: #b45309; --rose: #be123c; --red: #b91c1c; --slate: #475569;
+  --text-1: #0f172a; --text-2: #334155; --text-3: #475569;
+  --grid-dot: rgba(15,23,42,.04);
+  --page-gradient: linear-gradient(135deg, #f1f5f9, #ffffff, #f1f5f9);
+  --glow-1: rgba(29,78,216,.36); --glow-2: rgba(29,78,216,.21); --glow-ambient: rgba(14,116,144,.12);
+  --nav-active-bg: rgba(14,116,144,.12); --nav-hover-bg: rgba(29,78,216,.1); --well-bg: rgba(226,232,240,.5);
+  --sev-low-bg: rgba(71,85,105,.12); --sev-medium-bg: rgba(180,83,9,.12);
+  --sev-high-bg: rgba(190,18,60,.12); --sev-critical-bg: rgba(185,28,28,.14);
+  color-scheme: light;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Workstation layout: verdict band → [leads | breadcrumb + live graph + storyline dock] in one viewport → evidence matrix, accounts, coverage, collection summary below. */
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg-base);color:var(--text-2);font-family:var(--font-sans);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
+h1,h2,h3{color:var(--text-1);margin:0;font-weight:600}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.mono{font-family:var(--font-mono);font-size:12px}
+.num{font-variant-numeric:tabular-nums}
+.micro{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-3);font-weight:500}
+.muted{color:var(--text-3)}
+kbd{font-family:var(--font-mono);font-size:11px;line-height:16px;border:1px solid var(--glass-border);border-bottom-width:2px;border-radius:3px;padding:0 4px;color:var(--text-2);background:var(--well-bg)}
+
+/* severity: colour + glyph + word, always together */
+.g{width:9px;height:9px;fill:currentColor;flex:none}
+.sev{display:inline-flex;align-items:center;gap:4px;padding:0 6px;height:20px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;flex:none}
+.sev.critical{color:var(--red);background:var(--sev-critical-bg)}
+.sev.high{color:var(--rose);background:var(--sev-high-bg)}
+.sev.medium{color:var(--amber);background:var(--sev-medium-bg)}
+.sev.low{color:var(--slate);background:var(--sev-low-bg)}
+.sev.zero{opacity:.5;font-weight:500}
+.sevtxt.high{color:var(--rose)} .sevtxt.medium{color:var(--amber)} .sevtxt.critical{color:var(--red)} .sevtxt.low{color:var(--slate)}
+
+.seg{display:inline-flex;border:1px solid var(--border-rest);border-radius:4px;overflow:hidden;background:var(--well-bg);flex:none}
+.seg button{padding:2px 10px;font-size:12px;color:var(--text-2);line-height:20px}
+.seg button+button{border-left:1px solid var(--border-rest)}
+.seg button:hover{background:var(--nav-hover-bg)}
+.seg button[aria-pressed="true"]{background:var(--nav-active-bg);color:var(--text-1);box-shadow:inset 0 -2px 0 var(--accent)}
+.tbtn{height:28px;padding:0 10px;border:1px solid var(--border-rest);border-radius:4px;background:var(--bg-surface);font-size:12.5px;color:var(--text-2);white-space:nowrap;flex:none}
+.tbtn:hover{border-color:var(--border-hover);color:var(--text-1)}
+.tbtn.sm{height:22px;padding:0 8px;font-size:12px}
+
+/* ── screen 1: the workstation ── */
+.app{height:100vh;height:100dvh;min-height:600px;display:grid;grid-template-rows:56px minmax(0,1fr)}
+.vband{display:flex;align-items:center;gap:22px;padding:0 16px;border-bottom:1px solid var(--glass-border);background:var(--glass-bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);position:relative;z-index:5;min-width:0}
+.brand{display:flex;align-items:center;gap:8px;color:var(--text-1);font-weight:600;font-size:15px;white-space:nowrap;flex:none}
+.brand svg{color:var(--accent)}
+.vmain{display:grid;gap:3px;min-width:0;flex:1}
+.caseline{color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.caseline b{color:var(--text-2);font-weight:500}
+.verdict{display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
+.verdict strong{color:var(--text-1);font-size:16px;font-weight:600;margin-right:6px}
+.vside{display:grid;gap:3px;justify-items:end;min-width:0;max-width:42%;font-size:12.5px}
+.posture{display:flex;align-items:center;gap:6px;white-space:nowrap;max-width:100%;overflow:hidden}
+.posture .pres{overflow:hidden;text-overflow:ellipsis}
+.covline{color:var(--text-3);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.covline:hover{color:var(--text-1);text-decoration:underline}
+
+.work{display:grid;grid-template-columns:340px minmax(0,1fr);gap:8px;padding:8px;min-height:0}
+
+/* leads column */
+.leads{display:flex;flex-direction:column;min-height:0;background:var(--bg-surface);border:1px solid var(--border-rest);border-radius:6px}
+.lhead{display:flex;align-items:baseline;gap:8px;padding:9px 12px 8px;border-bottom:1px solid var(--border-rest)}
+.lhead h2{font-size:14px}
+.lhead .micro{margin-left:auto}
+.llist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:8px}
+.lead{flex:none;border:1px solid var(--border-rest);border-radius:6px;transition:opacity .15s,border-color .15s;min-width:0}
+.lead.open{flex:1 0 280px;display:flex;flex-direction:column;min-height:280px;border-color:var(--glass-border)}
+.lead.sel{border-color:var(--border-hover);box-shadow:inset 2px 0 0 var(--accent)}
+.lead.dim{opacity:.42}
+.lhd{display:grid;gap:4px;width:100%;text-align:left;padding:8px 10px;border-radius:5px;flex:none}
+.lhd:hover{background:var(--nav-hover-bg)}
+.r1{display:flex;align-items:center;gap:8px;min-width:0}
+.rank{font-family:var(--font-mono);font-size:11px;color:var(--text-3);width:10px;flex:none}
+.lshort{color:var(--text-1);font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
+.code{font-family:var(--font-mono);font-size:11px;color:var(--text-3);white-space:nowrap;flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;margin-left:auto}
+.ltitle{font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lead.open .ltitle{white-space:normal;color:var(--text-1);font-size:13.5px;line-height:1.4}
+.r3{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-3);min-width:0}
+.r3 .score{margin-left:auto;white-space:nowrap}
+.r3 .srcs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbody{flex:1;min-height:0;overflow:auto;padding:0 10px 10px;display:grid;gap:10px;align-content:start}
+.gchips{display:flex;flex-wrap:wrap;gap:4px}
+.gchip{font-size:12px;border:1px solid var(--glass-border);border-radius:4px;padding:0 6px;color:var(--text-2);line-height:19px}
+.gchip.sec{border-style:dashed;color:var(--text-3)}
+.scorebox{display:grid;gap:3px;font-size:12px;color:var(--text-3)}
+.scorebox b{color:var(--text-1)}
+.sbar{display:flex;gap:2px;height:5px;max-width:240px;margin-bottom:2px}
+.sbar i{background:var(--text-3);opacity:.6;border-radius:1px}
+.sbar i:nth-child(even){opacity:.35}
+.evl{list-style:none;margin:0;padding:0;display:grid;gap:1px}
+.ev{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;width:100%;text-align:left;padding:6px;border-radius:4px;font-size:13px;color:var(--text-1);line-height:1.4}
+.ev:hover,.ev.lit{background:var(--nav-active-bg)}
+.no{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:600;font-family:var(--font-mono);margin-top:1px}
+.no.r{background:var(--text-2);color:var(--bg-surface)}
+.no.v{border:1.5px dashed var(--text-2);color:var(--text-2)}
+.evs{display:flex;flex-wrap:wrap;gap:3px 6px;margin-top:4px;font-size:12px}
+.src{border:1px solid var(--border-rest);border-radius:4px;padding:0 5px;color:var(--text-3);line-height:18px}
+.jv{color:var(--text-3);line-height:20px}
+.note{margin:0;font-size:12.5px;color:var(--text-2);padding:6px 8px;border-left:2px solid var(--glass-border);background:var(--well-bg);border-radius:0 4px 4px 0}
+.note b{color:var(--text-1);font-weight:600}
+.alt p{margin:3px 0 0;font-size:12.5px}
+.disc{padding-top:8px;border-top:1px solid var(--border-rest)}
+.keys{padding:7px 12px;border-top:1px solid var(--border-rest);font-size:12px;color:var(--text-3);display:flex;flex-wrap:wrap;gap:4px 10px;flex:none}
+
+/* evidence strip = this lead's row of the matrix */
+.strip{display:inline-flex;align-items:center;gap:3px;flex:none}
+.strip i{display:block;width:8px;height:8px;border-radius:50%;flex:none}
+.strip .sp{width:2px;height:8px;border-radius:0}
+.c.r,.mk2.r{background:var(--text-1)}
+.c.v,.mk2.v{box-shadow:inset 0 0 0 1.5px var(--text-1)}
+.c.n{background:var(--text-3);opacity:.35;transform:scale(.4)}
+.c.x{border-radius:1px!important;background:repeating-linear-gradient(135deg,var(--text-3) 0 1px,transparent 1px 3px)}
+
+/* centre stage */
+.stage{display:grid;grid-template-rows:32px minmax(420px,1fr) auto;gap:8px;min-height:0;min-width:0}
+.crumbs{display:flex;align-items:center;gap:8px;min-width:0}
+.chips{display:flex;gap:6px;align-items:center;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;font-size:12.5px}
+.chips::-webkit-scrollbar{display:none}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 3px 0 8px;border:1px solid var(--border-hover);border-radius:4px;background:var(--nav-active-bg);color:var(--text-1);font-size:12px;white-space:nowrap;flex:none}
+.chip b{font-weight:500;color:var(--text-3)}
+.chip button{width:18px;height:18px;border-radius:3px;display:grid;place-items:center;color:var(--text-2)}
+.chip button:hover{background:var(--nav-hover-bg);color:var(--text-1)}
+.search{display:flex;align-items:center;gap:6px;height:28px;border:1px solid var(--border-rest);border-radius:4px;padding:0 6px 0 8px;background:var(--bg-surface);width:220px;flex:none;color:var(--text-3)}
+.search input{border:0;background:none;outline:none;color:var(--text-1);font:inherit;font-size:12.5px;flex:1;min-width:0}
+.search input::placeholder{color:var(--text-3)}
+.search:focus-within{border-color:var(--accent)}
+
+.gwrap{position:relative;min-height:0;border:1px solid var(--border-rest);border-radius:6px;overflow:hidden;background-color:var(--bg-base);background-image:radial-gradient(var(--grid-dot) 1.2px,transparent 1.2px);background-size:22px 22px}
+#graph{position:absolute;inset:0}
+#gprint{display:none}
+.legend{position:absolute;left:8px;bottom:8px;padding:4px 10px;border:1px solid var(--glass-border);border-radius:6px;background:var(--glass-bg);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:12px;color:var(--text-2);display:grid;gap:3px;pointer-events:none;max-width:calc(100% - 16px)}
+.legend .row{display:flex;gap:4px 12px;align-items:center;flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.legend svg{flex:none;overflow:visible}
+.legend svg .ln{stroke:var(--text-2);stroke-width:1.4;fill:none}
+.legend svg .sh{stroke:var(--text-2);stroke-width:1.2;fill:var(--bg-surface)}
+.ghint{position:absolute;right:10px;top:8px;font-size:12px;color:var(--text-3);pointer-events:none}
+.insp{position:absolute;top:8px;right:8px;bottom:8px;width:384px;max-width:calc(100% - 16px);overflow:auto;padding:12px 14px 14px;border:1px solid var(--glass-border);border-radius:8px;background:color-mix(in srgb,var(--bg-surface) 90%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transform:translateX(calc(100% + 16px));transition:transform .18s ease;box-shadow:0 10px 30px rgba(15,23,42,.28);display:grid;gap:12px;align-content:start}
+.insp.on{transform:none}
+.ihead{display:flex;align-items:center;gap:8px}
+.ihead .micro{flex:1}
+.ix{width:24px;height:24px;border-radius:4px;display:grid;place-items:center;color:var(--text-2)}
+.ix:hover{background:var(--nav-hover-bg)}
+.insp h3{font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+.isub{font-family:var(--font-mono);font-size:12px;color:var(--text-3);overflow-wrap:anywhere;margin-top:3px}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;font-size:12.5px}
+.kv dt{color:var(--text-3)}
+.kv dd{margin:0;color:var(--text-1);font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere}
+.isec{display:grid;gap:6px}
+.ilist{display:grid;gap:2px}
+.irow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;text-align:left;padding:5px 6px;border-radius:4px;font-size:12.5px;color:var(--text-1)}
+button.irow:hover{background:var(--nav-hover-bg)}
+.irow small{display:block;color:var(--text-3);font-size:12px}
+.irow svg{margin-top:4px}
+.lchip{display:inline-flex;align-items:center;gap:6px;padding:2px 6px 2px 2px;border:1px solid var(--border-rest);border-radius:4px;font-size:12px;color:var(--text-1);text-align:left}
+.lchip:hover{border-color:var(--border-hover)}
+.lchips{display:flex;flex-wrap:wrap;gap:4px}
+.kindbox{font-size:12.5px;padding:7px 9px;border-radius:4px;background:var(--well-bg);border:1px solid var(--border-rest);display:flex;gap:8px;align-items:flex-start}
+.kindbox svg{flex:none;margin-top:5px}
+.rec{display:grid;gap:6px;padding:8px 9px;border:1px solid var(--border-rest);border-radius:4px}
+.rec .rt{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--text-1)}
+.rec .rt svg{flex:none}
+
+/* storyline dock: lanes are the 7 triage groups */
+.dock{background:var(--bg-surface);border:1px solid var(--border-rest);border-radius:6px;min-width:0;--lane-h:18px}
+@media (max-height:760px){.dock{--lane-h:12px}}
+.dhead{display:flex;align-items:center;gap:10px;height:30px;padding:0 6px 0 10px;border-bottom:1px solid var(--border-rest);white-space:nowrap;overflow:hidden}
+.dhead h2{font-size:13px}
+.dhead .dsub{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;font-size:12px}
+.dbody{display:grid;grid-template-columns:176px minmax(0,1fr)}
+.dlabels{border-right:1px solid var(--border-rest);min-width:0}
+.dlabels>*{display:flex;align-items:center;gap:6px;padding:0 10px;font-size:12px;line-height:1;width:100%;min-width:0}
+.dl-h{color:var(--text-3)}
+.lane-btn,.lane-lab{color:var(--text-2);text-align:left}
+.lane-btn span,.lane-lab span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lane-btn b,.lane-lab b{font-weight:600;color:var(--text-1);font-variant-numeric:tabular-nums}
+.lane-btn i{font-style:normal;color:var(--text-3);font-variant-numeric:tabular-nums}
+.lane-btn.zero b{color:var(--text-3);font-weight:400}
+.lane-btn:hover{background:var(--nav-hover-bg)}
+.lane-btn[aria-pressed="true"]{background:var(--nav-active-bg);box-shadow:inset 2px 0 0 var(--accent);color:var(--text-1)}
+.dplot{position:relative;min-width:0;overflow-x:auto;scrollbar-width:thin}
+#tl{display:block}
+#tl .bar{fill:var(--text-3);opacity:.32}
+#tl .bar.in{fill:var(--text-2);opacity:.75}
+#tl .base{stroke:var(--border-rest)}
+#tl .grid{stroke:var(--border-rest)}
+#tl .lanebg{fill:var(--well-bg)}
+#tl .axl{fill:var(--text-3);font-size:11px;font-family:var(--font-mono)}
+#tl .acq{stroke:var(--text-3);stroke-dasharray:3 3}
+#tl .acqbg{fill:var(--bg-surface)}
+#tl .acqt{fill:var(--text-3);font-size:11px}
+#tl .empty{fill:var(--text-3);font-size:12px}
+#tl .rng{fill:var(--accent);opacity:.07}
+#tl .mk{cursor:pointer}
+#tl .mk .hit{fill:transparent}
+#tl .mk .halo{fill:none;stroke:none}
+#tl .mk.sel .halo,#tl .mk.hot .halo{stroke:var(--accent);stroke-width:2}
+#tl .mk path{vector-effect:non-scaling-stroke}
+#tl .mk .critical{fill:var(--red)} #tl .mk .high{fill:var(--rose)} #tl .mk .medium{fill:var(--amber)} #tl .mk .low{fill:var(--slate)}
+#tl .mk.ghost path{fill:none;stroke-width:1.3}
+#tl .mk.ghost .critical{stroke:var(--red)} #tl .mk.ghost .high{stroke:var(--rose)} #tl .mk.ghost .medium{stroke:var(--amber)} #tl .mk.ghost .low{stroke:var(--slate)}
+#tl .mk.dim{opacity:.18}
+#tl .badge rect{fill:var(--bg-surface);stroke:var(--text-3);stroke-width:.8}
+#tl .badge text{fill:var(--text-1);font-size:11px;font-family:var(--font-mono)}
+#tl .selection{fill:var(--accent);fill-opacity:.16;stroke:var(--accent);stroke-width:1}
+#tl .handle{fill:var(--accent);fill-opacity:.0}
+
+.tip{position:fixed;z-index:50;pointer-events:none;max-width:380px;padding:7px 9px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--glass-border);box-shadow:0 8px 24px rgba(15,23,42,.3);font-size:12.5px;color:var(--text-1);display:grid;gap:4px}
+.tip .mono{color:var(--text-3)}
+
+/* ── screen 2 ── */
+.s2{display:grid;gap:8px;padding:0 8px 16px}
+.panel{background:var(--bg-surface);border:1px solid var(--border-rest);border-radius:6px;padding:14px 16px;min-width:0}
+.phead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:12px}
+.phead h2{font-size:16px}
+.phead p{margin:0;color:var(--text-3);font-size:12.5px}
+.mlegend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--text-2);margin-left:auto}
+.mlegend span{display:inline-flex;align-items:center;gap:6px}
+.mk2{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}
+.mk2.x{border-radius:2px;background:repeating-linear-gradient(135deg,var(--text-3) 0 1px,transparent 1px 3px)}
+.mk2.n{width:4px;height:4px;background:var(--text-3);opacity:.5}
+.mwrap{overflow-x:auto}
+.mx{border-collapse:collapse;width:100%;min-width:980px;font-size:12.5px}
+.mx th,.mx td{border-bottom:1px solid var(--border-rest);padding:6px 4px;text-align:center;vertical-align:middle}
+.mx thead th{font-weight:500}
+.mx .mod{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-3);border-left:1px solid var(--border-rest);padding-bottom:4px;white-space:nowrap}
+.mx .sub{border-left:1px solid var(--border-rest);vertical-align:bottom}
+.mx .sub button{font-size:12px;color:var(--text-2);line-height:1.25;padding:2px 4px;border-radius:3px}
+.mx .sub button:hover{color:var(--text-1);background:var(--nav-hover-bg)}
+.mx .sub button[aria-pressed="true"]{background:var(--nav-active-bg);color:var(--text-1);box-shadow:inset 0 -2px 0 var(--accent)}
+.mx .sub.x{color:var(--text-3);font-size:12px;line-height:1.25}
+.mx .rh{text-align:left;width:270px;padding-left:0}
+.mx .rh button{display:grid;gap:2px;text-align:left;width:100%;padding:3px 6px;border-radius:4px}
+.mx .rh button:hover{background:var(--nav-hover-bg)}
+.mx .rh .t{display:flex;gap:8px;align-items:center;color:var(--text-1);font-weight:600;font-size:13px;white-space:nowrap}
+.mx td.c{border-left:1px solid var(--border-rest);height:40px}
+.mx td.c button{width:100%;height:30px;display:inline-flex;align-items:center;justify-content:center;gap:3px;border-radius:4px}
+.mx td.c button:hover{background:var(--nav-hover-bg)}
+.mx td.c sup{font-size:11px;color:var(--text-3);font-family:var(--font-mono)}
+.mx td.nil::after{content:"";display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--text-3);opacity:.4}
+.mx td.x{border-left:1px solid var(--border-rest);background:repeating-linear-gradient(135deg,rgba(100,116,139,.22) 0 1px,transparent 1px 7px)}
+.mx .tot{text-align:left;white-space:nowrap;padding-left:14px;border-left:1px solid var(--glass-border)}
+.mx .tot b{font-size:18px;color:var(--text-1);margin-right:4px;font-weight:600}
+.mx .tot small{display:block;color:var(--text-3);font-size:12px}
+.mx tfoot td,.mx tfoot th{color:var(--text-3);font-size:12px;border-bottom:0}
+.mx tfoot td.c{height:auto}
+.mx .xh{background:var(--nav-hover-bg)}
+.mx .csel{background:var(--nav-active-bg)}
+.mx tr.sel .rh button{box-shadow:inset 2px 0 0 var(--accent)}
+.mx tr.dim{opacity:.4}
+.mnotes{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:6px 18px;font-size:12.5px}
+.mnotes li{display:flex;gap:8px;align-items:baseline}
+.mnotes .who{color:var(--text-1);font-weight:600;white-space:nowrap}
+.mnotes b{color:var(--text-1);font-weight:600}
+.s2row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+.twrap{overflow-x:auto}
+.acct{border-collapse:collapse;width:100%;min-width:720px;font-size:12.5px}
+.acct th{font-weight:500;text-align:left;color:var(--text-3);font-size:12px;padding:0 8px 6px 0;border-bottom:1px solid var(--glass-border)}
+.acct td{padding:8px 8px 8px 0;border-bottom:1px solid var(--border-rest);vertical-align:middle}
+.acct tr.sel td{background:var(--nav-active-bg)}
+.acct .an{color:var(--text-1);font-weight:600}
+.acct .an button{font-weight:600;color:var(--text-1);text-decoration:underline;text-decoration-color:var(--glass-border);text-underline-offset:3px}
+.acct small{display:block;color:var(--text-3);font-size:12px;font-weight:400}
+.acct .r{text-align:right}
+.acct tr.none td{color:var(--text-3)}
+.hrs{display:grid;grid-template-columns:repeat(24,13px);gap:2px}
+.hrs span{position:relative;height:18px;border-radius:2px;display:grid;place-items:center;outline:1px solid var(--border-rest);outline-offset:-1px}
+.hrs span::before{content:"";position:absolute;inset:0;border-radius:2px;background:var(--text-2);opacity:var(--v,0)}
+.hrs span .g{position:relative;width:8px;height:8px}
+.hrs .g.high{color:var(--rose)} .hrs .g.medium{color:var(--amber)}
+.hrsax{display:grid;grid-template-columns:repeat(24,13px);gap:2px;font-family:var(--font-mono);font-size:11px;color:var(--text-3)}
+.hrsax span{grid-column:span 6}
+.hscale{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);margin-top:10px;flex-wrap:wrap}
+.hscale i{display:inline-block;width:13px;height:12px;border-radius:2px;position:relative;outline:1px solid var(--border-rest);outline-offset:-1px}
+.hscale i::before{content:"";position:absolute;inset:0;border-radius:2px;background:var(--text-2);opacity:var(--v)}
+.cov{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cov li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;font-size:12.5px;align-items:start}
+.cov svg{margin-top:1px;color:var(--text-2)}
+.absent{margin:12px 0 0;padding:9px 11px;border-radius:4px;background:var(--well-bg);border:1px solid var(--border-rest);font-size:13px;color:var(--text-1)}
+details.collect>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:12px}
+details.collect>summary::-webkit-details-marker{display:none}
+details.collect>summary h2::before{content:"▾ ";color:var(--text-3)}
+details.collect:not([open])>summary h2::before{content:"▸ "}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:12px}
+.kpi{padding:10px 12px;border-radius:6px;background:var(--well-bg);border:1px solid var(--border-rest);display:grid;gap:2px}
+.kpi b{font-size:24px;font-weight:600;color:var(--text-1);font-variant-numeric:tabular-nums}
+.charts{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px 24px;margin-top:14px}
+.charts h3{font-size:13px;margin-bottom:8px}
+.hb{display:grid;grid-template-columns:130px minmax(0,1fr) 64px;gap:4px 10px;align-items:center;font-size:12.5px}
+.hb .tr{height:10px;background:var(--well-bg);border-radius:2px;overflow:hidden}
+.hb .tr i{display:block;height:100%;background:var(--text-3);opacity:.7}
+.hb .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--text-1)}
+.stack{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--well-bg);margin-bottom:10px}
+.stack i{display:block;height:100%;min-width:0}
+.stack i+i{border-left:1px solid var(--bg-surface)}
+.sevmix{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px 12px;font-size:12.5px;align-items:center}
+.sevmix .v{text-align:right;color:var(--text-1);font-variant-numeric:tabular-nums}
+footer{text-align:center;font-size:12px;color:var(--text-3);padding:8px 16px 4px}
+
+/* reflow */
+@media (max-width:1180px){.vside{max-width:36%}.caseline .opt{display:none}}
+@media (max-width:980px){
+  .app{height:auto;min-height:0;display:block}
+  .vband{flex-wrap:wrap;padding:10px 16px;gap:6px 14px;height:auto}
+  .vside{justify-items:start;max-width:100%;width:100%}
+  .verdict{flex-wrap:wrap}
+  .work{grid-template-columns:minmax(0,1fr);padding:8px 16px}
+  .llist{overflow:visible}
+  .lead.open{flex:none}
+  .lead.open .lbody{overflow:visible}
+  .stage{grid-template-rows:auto 460px auto}
+  .crumbs{flex-wrap:wrap}
+  .s2{padding:0 16px 16px}
+  .s2row,.charts{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:560px){
+  .stage{grid-template-rows:auto 400px auto}
+  .search{width:100%}
+  .dbody{grid-template-columns:128px minmax(0,1fr)}
+  .caseline{white-space:normal}
+  .legend .row:last-child{display:none}
+  .insp{width:auto;left:8px}
+  .hb{grid-template-columns:96px minmax(0,1fr) 56px}
+  .dhead .dsub{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media print{
+  body{background:var(--bg-surface)}
+  .app{height:auto;display:block}
+  .vband{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg-surface);flex-wrap:wrap;height:auto;padding:8px 0}
+  .work{display:block;padding:0}
+  .leads{border:0}
+  .llist{overflow:visible}
+  .lead,.lead.open{break-inside:avoid;display:block;margin-bottom:6px}
+  .lbody{overflow:visible}
+  .keys,.search,.tbtn,.theme,#lanemode,.dcoll,.insp,.chip button{display:none!important}
+  .stage{display:block}
+  .gwrap{height:auto;break-inside:avoid;margin:8px 0}
+  #graph{display:none}
+  #gprint{display:block;width:100%}
+  .legend{position:static;backdrop-filter:none;background:var(--bg-surface)}
+  .dock,.panel{break-inside:avoid}
+  .s2{padding:0}
+}
+</style>
+<script>
+// Fictional case data shared by every design variant. Inline this whole file into your page's first <script>.
+window.CASE = (() => {
+  const T = s => Date.parse(s);
+  const SCAN = T('2026-10-03T10:15:00Z');
+
+  const META = {
+    caseNumber: '2026-CF-0042', exhibit: 'DESKTOP-7Q2K', os: 'Windows 11 Pro 23H2', acquired: '03 Oct 2026 10:15 UTC',
+    privilege: 'Elevated', tool: 'ForenSight 0.9.7', hostClock: 'GMT Standard Time (UTC+01:00, BST in effect)',
+    posture: { verdict: 'High', score: 11, present: ['Tor', 'VeraCrypt', 'BleachBit'] },
+    rules: { loaded: 16, leads: 5, noMatch: 9, notEvaluable: 2 },
+    tiers: { critical: 0, high: 2, medium: 3, low: 0 },
+  };
+
+  // 7 triage groups, named after the artefact (never the intent). Default order is the triage order.
+  const GROUPS = [
+    { id: 'g1', name: 'Known-File & Keyword Matches', short: 'Matches' },
+    { id: 'g2', name: 'Encryption, Hiding & Data Removal', short: 'Hiding & removal' },
+    { id: 'g3', name: 'Users & Accounts', short: 'Accounts' },
+    { id: 'g4', name: 'Internet, Anonymity & Communications', short: 'Internet & anonymity' },
+    { id: 'g5', name: 'Cryptocurrency & Finance', short: 'Crypto & finance' },
+    { id: 'g6', name: 'Removable Media & File Transfer', short: 'Removable media' },
+    { id: 'g7', name: 'Software Execution & Persistence', short: 'Execution & persistence' },
+  ];
+
+  // Leads (correlated findings). groups[0] is the primary group, the rest are secondary tags. short = hull/label name.
+  // lines[].join: 'record' = the cited record itself names the lead's item (draw solid / ●);
+  //               'value'  = attached only by a shared value — same SHA-1, same folder, image path, volume label (draw dashed / ○).
+  const FINDINGS = [
+    { id: 'F3', short: 'invoice_0921.exe chain', code: 'COR-DLRUN-01 #1', sev: 'high', groups: ['g7', 'g4'],
+      title: 'invoice_0921.exe downloaded, run, set to start at logon, connected to 203.0.113.45',
+      score: [['Download', 1], ['Execution', 3], ['Persistence', 3], ['Live network', 4]], types: [4, 4], sources: 5,
+      lines: [
+        { t: 'Downloaded from cdn-invoice-portal.example (203.0.113.45), 01 Oct 08:57 UTC. Zone.Identifier ZoneId=3 (Internet).', src: 'Browser › Chrome Downloads', join: 'record', el: ['invurl', 'invdl'] },
+        { t: "Launched from Downloads by account 'raj', 01 Oct 08:58 UTC.", src: 'Windows Artifacts › UserAssist', join: 'record', el: ['invdl'] },
+        { t: 'A copy at AppData\\Roaming\\InvSync\\ has the same SHA-1 (9f2c…7e41).', src: 'Windows Artifacts › Amcache', join: 'value', el: ['invapp'] },
+        { t: 'Run key InvoiceSync points to the AppData copy. Key written 01 Oct 08:58 UTC.', src: 'Persistence › Run Keys', join: 'record', el: ['runkey'] },
+        { t: 'invoice_0921.exe (pid 6120) ESTABLISHED to 203.0.113.45:443 at acquisition.', src: 'Live IoC › Network Connections', join: 'value', el: ['invpid', 'c2'] },
+      ],
+      notes: ['<b>Not evaluated:</b> code signature. Binary Integrity runs in Lab mode.'],
+      innocent: 'Some business updaters install a Run key and call home on start. Check the publisher and the signature before drawing conclusions.' },
+    { id: 'F1', short: 'Tor Browser', code: 'COR-TOR-01 #1', sev: 'high', groups: ['g4', 'g2'],
+      title: 'Tor Browser downloaded, tor.exe executed 14×, local proxy listening at acquisition',
+      score: [['Download', 1], ['Execution', 3], ['Configuration', 1], ['Live network', 4]], types: [4, 4], sources: 4,
+      lines: [
+        { t: 'tor-browser-windows-x86_64-portable-13.5.6.exe downloaded from www.torproject.org, 28 Sep 21:40 UTC.', src: 'Browser › Chrome Downloads', join: 'record', el: ['torurl', 'torinst'] },
+        { t: 'tor.exe under C:\\Users\\raj\\Desktop\\Tor Browser\\ executed 14×. First run 28 Sep 21:44, last run 02 Oct 22:13 UTC.', src: 'Windows Artifacts › Prefetch', join: 'record', el: ['torexe'] },
+        { t: 'Tor data directory last written 02 Oct 22:14 UTC. No bridges configured.', src: 'File Categories › Dark-Web Apps', join: 'value', el: ['tordata'] },
+        { t: 'tor.exe (pid 4412) listening on 127.0.0.1:9150 at acquisition.', src: 'Live IoC › Network Connections', join: 'value', el: ['torpid', 'torport'] },
+      ],
+      notes: ['<b>Not linked:</b> no record ties the installer to tor.exe. Both are listed because rule COR-TOR-01 names a download from torproject.org as corroboration.'],
+      innocent: 'Tor is lawful privacy software in most jurisdictions. Using it is not an offence on its own.' },
+    { id: 'F2', short: 'VeraCrypt · E:\\backup.hc', code: 'COR-CONT-01 #1', sev: 'medium', groups: ['g2', 'g6'],
+      title: 'VeraCrypt used with E:\\backup.hc on removable volume KINGSTON',
+      score: [['Execution', 3], ['Container', 2], ['Removable media', 1]], types: [3, 3], sources: 4,
+      lines: [
+        { t: "VeraCrypt.exe launched by account 'raj' 6×, last 30 Sep 23:05 UTC.", src: 'Windows Artifacts › UserAssist', join: 'record', el: ['vc'] },
+        { t: 'VeraCrypt mount history lists E:\\backup.hc. The history records no time.', src: 'Encryption › VeraCrypt History', join: 'record', el: ['hc'] },
+        { t: 'Shortcut backup.hc.lnk targets E:\\backup.hc on a removable drive, volume label KINGSTON, 30 Sep 23:07 UTC.', src: 'Windows Artifacts › LNK Files', join: 'record', el: ['hc'] },
+        { t: 'USB device Kingston DataTraveler 3.0 (S/N 60A44C3FAE21), volume label KINGSTON, last connected 30 Sep 23:02 UTC.', src: 'OS Metrics › USB Devices', join: 'value', el: ['usb'] },
+      ],
+      notes: ['<b>Weak join:</b> lines 3 and 4 match on volume label only. The shortcut records no device serial.', '<b>Not found:</b> E:\\backup.hc is not in the scanned scope (C:\\ and volumes attached at acquisition).'],
+      innocent: 'Encrypted backups on removable media are common good practice.' },
+    { id: 'F4', short: 'svc_backup account', code: 'COR-ACCT-01 #1', sev: 'medium', groups: ['g3'],
+      title: 'Account svc_backup created by raj, made administrator, used for 3 remote logons',
+      score: [['Account created', 2], ['Privilege', 2], ['Remote logon', 2]], types: [3, 3], sources: 1,
+      lines: [
+        { t: "Account 'svc_backup' created by account 'raj', 02 Oct 02:14 UTC (event 4720).", src: 'Event Logs › Security', join: 'record', el: ['raj', 'svc'] },
+        { t: "'svc_backup' added to Administrators by 'raj', 02 Oct 02:15 UTC (event 4732).", src: 'Event Logs › Security', join: 'record', el: ['svc', 'admins'] },
+        { t: "Three Remote Desktop logons as 'svc_backup' from 10.0.0.23, 02:31 to 03:10 UTC (event 4624, type 10).", src: 'Event Logs › Security', join: 'record', el: ['rdp', 'svc'] },
+      ],
+      notes: ['<b>Single source:</b> all three records come from the Security log.'],
+      innocent: 'Administrators create service accounts routinely. Check the organisation’s change records.' },
+    { id: 'F5', short: 'Log cleared · BleachBit', code: 'COR-WIPE-01 #1', sev: 'medium', groups: ['g2'],
+      title: 'Security log cleared by raj; BleachBit launched by raj 6 minutes earlier',
+      score: [['Cleanup tool', 2], ['Log cleared', 3]], types: [2, 2], sources: 2,
+      lines: [
+        { t: "bleachbit.exe launched by account 'raj' 2×, last 03 Oct 01:52 UTC.", src: 'Windows Artifacts › UserAssist', join: 'record', el: ['bleach'] },
+        { t: "Security audit log cleared by account 'raj', 03 Oct 01:58 UTC (event 1102).", src: 'Event Logs › Security', join: 'record', el: ['seclog'] },
+      ],
+      notes: ['<b>Shown side by side.</b> No record links the two actions. They share the account and the night.'],
+      innocent: 'BleachBit is a common disk-cleanup tool. Logs are also cleared during troubleshooting.' },
+  ];
+
+  // Entity nodes. type drives icon + shape. rec = source-record fields for the inspector.
+  const TYPE_NAME = { account: 'Account', group: 'Group', exe: 'Program', process: 'Process', file: 'File', container: 'Encrypted container', config: 'Configuration',
+    endpoint: 'Network endpoint', url: 'Web host', host: 'Remote host', usb: 'USB device', persist: 'Persistence entry', log: 'Event log' };
+  const NODES = [
+    { id: 'raj', type: 'account', label: 'raj', sub: 'S-1-5-21-3410-…-1001 · local administrator', rec: [['Profile', 'C:\\Users\\raj'], ['Last logon', '03 Oct 08:40 UTC'], ['Logons (30 days)', '41']] },
+    { id: 'svc', type: 'account', label: 'svc_backup', sub: 'S-1-5-21-3410-…-1004', rec: [['Created', '02 Oct 02:14 UTC by raj'], ['Groups', 'Administrators, Users'], ['Remote logons', '3']] },
+    { id: 'admins', type: 'group', label: 'Administrators', sub: 'Local group S-1-5-32-544', rec: [['Members', 'Administrator, raj, svc_backup']] },
+    { id: 'rdp', type: 'host', label: '10.0.0.23', sub: 'Remote workstation (logon source)', rec: [['Logon type', '10 (Remote Desktop)'], ['Logons', '3']] },
+    { id: 'seclog', type: 'log', label: 'Security log', sub: 'C:\\Windows\\System32\\winevt\\Logs\\Security.evtx', rec: [['Oldest record after clear', '03 Oct 01:58 UTC'], ['Records', '2,114']] },
+    { id: 'bleach', type: 'exe', label: 'bleachbit.exe', sub: 'C:\\Program Files (x86)\\BleachBit\\bleachbit.exe', rec: [['Launches (UserAssist)', '2'], ['Last launch', '03 Oct 01:52 UTC']] },
+    { id: 'vc', type: 'exe', label: 'VeraCrypt.exe', sub: 'C:\\Program Files\\VeraCrypt\\VeraCrypt.exe', rec: [['Version', '1.26.7'], ['Launches (UserAssist)', '6'], ['Last launch', '30 Sep 23:05 UTC']] },
+    { id: 'hc', type: 'container', label: 'E:\\backup.hc', sub: 'Encrypted container on removable volume', rec: [['Status', 'Not found in scanned scope'], ['Volume label', 'KINGSTON'], ['Drive type', 'Removable']] },
+    { id: 'usb', type: 'usb', label: 'Kingston DT 3.0', sub: 'USB mass storage', rec: [['Serial', '60A44C3FAE21'], ['VID / PID', '0951 / 1666'], ['First connected', '14 Jul 2026 18:20 UTC'], ['Last connected', '30 Sep 23:02 UTC']] },
+    { id: 'torurl', type: 'url', label: 'www.torproject.org', sub: 'Download source host', rec: [['Downloads from host', '1']] },
+    { id: 'torinst', type: 'file', label: 'tor-browser-…-13.5.6.exe', sub: 'C:\\Users\\raj\\Downloads\\tor-browser-windows-x86_64-portable-13.5.6.exe', rec: [['Size', '105.4 MB'], ['Present on disk', 'Yes']] },
+    { id: 'torexe', type: 'exe', label: 'tor.exe', sub: 'C:\\Users\\raj\\Desktop\\Tor Browser\\Browser\\TorBrowser\\Tor\\tor.exe', rec: [['Prefetch', 'TOR.EXE-6A1F3B22.pf'], ['Run count', '14'], ['First run', '28 Sep 21:44 UTC'], ['Last run', '02 Oct 22:13 UTC']] },
+    { id: 'tordata', type: 'config', label: 'Tor data directory', sub: '…\\Tor Browser\\Browser\\TorBrowser\\Data\\Tor', rec: [['Last written', '02 Oct 22:14 UTC'], ['Bridges', 'None configured'], ['SOCKS port', '9150']] },
+    { id: 'torpid', type: 'process', label: 'tor.exe · pid 4412', sub: 'Running at acquisition', rec: [['Parent', 'firefox.exe (pid 3880)'], ['Started', '03 Oct 08:52 UTC']] },
+    { id: 'torport', type: 'endpoint', label: '127.0.0.1:9150', sub: 'Local listening port', rec: [['State', 'LISTEN'], ['Owner', 'tor.exe (pid 4412)']] },
+    { id: 'invurl', type: 'url', label: 'cdn-invoice-portal.example', sub: 'Download source host', rec: [['Address in record', '203.0.113.45']] },
+    { id: 'invdl', type: 'file', label: 'Downloads\\invoice_0921.exe', sub: 'C:\\Users\\raj\\Downloads\\invoice_0921.exe', rec: [['Zone.Identifier', 'ZoneId=3 (Internet)'], ['HostUrl', 'https://cdn-invoice-portal.example/d/0921'], ['SHA-1', '9f2c…7e41']] },
+    { id: 'invapp', type: 'file', label: 'InvSync\\invoice_0921.exe', sub: 'C:\\Users\\raj\\AppData\\Roaming\\InvSync\\invoice_0921.exe', rec: [['SHA-1', '9f2c…7e41'], ['Prefetch run count', '3'], ['Last run', '03 Oct 08:41 UTC']] },
+    { id: 'runkey', type: 'persist', label: 'Run\\InvoiceSync', sub: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', rec: [['Value data', '"C:\\Users\\raj\\AppData\\Roaming\\InvSync\\invoice_0921.exe" /silent'], ['Key last written', '01 Oct 08:58 UTC']] },
+    { id: 'invpid', type: 'process', label: 'invoice_0921.exe · pid 6120', sub: 'Running at acquisition', rec: [['Parent', 'explorer.exe (pid 2210)'], ['Started', '03 Oct 08:41 UTC']] },
+    { id: 'c2', type: 'endpoint', label: '203.0.113.45:443', sub: 'Remote endpoint', rec: [['State', 'ESTABLISHED'], ['Local', '192.168.1.40:51822'], ['Owner', 'invoice_0921.exe (pid 6120)']] },
+  ];
+
+  // Edges. kind: observed = seen in one record (solid line) · match = joined on a shared value (dashed) · flow = directional record (arrow).
+  const EDGES = [
+    { id: 'e1', s: 'torurl', t: 'torinst', kind: 'flow', verb: 'downloaded', src: 'Chrome Downloads', f: 'F1', times: [T('2026-09-28T21:40:31Z')], ref: 'History › downloads id 2187', rec: [['Source URL', 'https://www.torproject.org/dist/torbrowser/13.5.6/…'], ['Completed', '28 Sep 21:40:31 UTC']] },
+    { id: 'e2', s: 'raj', t: 'torinst', kind: 'observed', verb: 'downloaded in profile', src: 'Chrome', f: 'F1', times: [T('2026-09-28T21:40:31Z')], ref: 'Chrome profile C:\\Users\\raj\\AppData\\Local\\Google\\Chrome\\User Data\\Default', rec: [['Join key', 'Download record sits in the raj profile']] },
+    { id: 'e3', s: 'raj', t: 'torexe', kind: 'match', verb: 'path in profile', src: 'Prefetch', f: 'F1', times: [T('2026-09-28T21:44:02Z'), T('2026-10-02T22:13:47Z')], ref: 'TOR.EXE-6A1F3B22.pf', rec: [['Join key', 'Executable path is under C:\\Users\\raj'], ['Run count', '14']] },
+    { id: 'e4', s: 'torexe', t: 'tordata', kind: 'match', verb: 'same install folder', src: 'Dark-Web Apps', f: 'F1', times: [T('2026-10-02T22:14:05Z')], ref: 'Tor configuration record', rec: [['Join key', 'Both under …\\Tor Browser\\Browser\\TorBrowser']] },
+    { id: 'e5', s: 'torexe', t: 'torpid', kind: 'match', verb: 'image path', src: 'Process Snapshot', f: 'F1', times: [SCAN], ref: 'Process list at acquisition', rec: [['Join key', 'Image path equals tor.exe path']] },
+    { id: 'e6', s: 'torpid', t: 'torport', kind: 'observed', verb: 'LISTEN', src: 'Network Connections', f: 'F1', times: [SCAN], ref: 'TCP table at acquisition', rec: [['Local', '127.0.0.1:9150'], ['State', 'LISTEN']] },
+    { id: 'e7', s: 'raj', t: 'vc', kind: 'observed', verb: 'ran ×6', src: 'UserAssist', f: 'F2', times: [T('2026-09-30T23:05:41Z')], ref: 'NTUSER.DAT (raj) › UserAssist', rec: [['Run count', '6'], ['Last run', '30 Sep 23:05:41 UTC']] },
+    { id: 'e8', s: 'vc', t: 'hc', kind: 'observed', verb: 'mounted', src: 'VeraCrypt history', f: 'F2', times: [], ref: '%APPDATA%\\VeraCrypt\\History.xml (raj)', rec: [['Entry', 'E:\\backup.hc'], ['Time', 'Not recorded by VeraCrypt']] },
+    { id: 'e9', s: 'raj', t: 'hc', kind: 'observed', verb: 'opened', src: 'LNK file', f: 'F2', times: [T('2026-09-30T23:07:09Z')], ref: '…\\Recent\\backup.hc.lnk', rec: [['Target', 'E:\\backup.hc'], ['Drive type', 'Removable'], ['Volume label', 'KINGSTON'], ['Volume serial', '7A3C-11F0']] },
+    { id: 'e10', s: 'hc', t: 'usb', kind: 'match', verb: 'volume label KINGSTON', src: 'LNK ⇄ USB history', f: 'F2', times: [T('2026-09-30T23:02:18Z')], ref: 'LNK volume label vs USB volume name', rec: [['Join key', 'Volume label only'], ['Strength', 'Weak. No serial in the shortcut']] },
+    { id: 'e11', s: 'invurl', t: 'invdl', kind: 'flow', verb: 'downloaded', src: 'Chrome Downloads', f: 'F3', times: [T('2026-10-01T08:57:12Z')], ref: 'History › downloads id 2244', rec: [['Source URL', 'https://cdn-invoice-portal.example/d/0921'], ['Completed', '01 Oct 08:57:12 UTC']] },
+    { id: 'e12', s: 'raj', t: 'invdl', kind: 'observed', verb: 'ran ×1', src: 'UserAssist', f: 'F3', times: [T('2026-10-01T08:58:03Z')], ref: 'NTUSER.DAT (raj) › UserAssist', rec: [['Program', 'C:\\Users\\raj\\Downloads\\invoice_0921.exe'], ['Last run', '01 Oct 08:58:03 UTC']] },
+    { id: 'e13', s: 'invdl', t: 'invapp', kind: 'match', verb: 'same SHA-1', src: 'Amcache', f: 'F3', times: [T('2026-10-01T08:58:06Z')], ref: 'Amcache.hve › InventoryApplicationFile', rec: [['Join key', 'SHA-1 9f2c…7e41 on both paths']] },
+    { id: 'e14', s: 'runkey', t: 'invapp', kind: 'observed', verb: 'launches at logon', src: 'Run key', f: 'F3', times: [T('2026-10-01T08:58:09Z')], ref: 'NTUSER.DAT (raj) › …\\Run', rec: [['Value', 'InvoiceSync'], ['Key written', '01 Oct 08:58:09 UTC']] },
+    { id: 'e15', s: 'invapp', t: 'invpid', kind: 'match', verb: 'image path', src: 'Process Snapshot', f: 'F3', times: [SCAN], ref: 'Process list at acquisition', rec: [['Join key', 'Image path equals AppData copy']] },
+    { id: 'e16', s: 'invpid', t: 'c2', kind: 'flow', verb: 'ESTABLISHED', src: 'Network Connections', f: 'F3', times: [SCAN], ref: 'TCP table at acquisition', rec: [['Remote', '203.0.113.45:443'], ['State', 'ESTABLISHED']] },
+    { id: 'e17', s: 'raj', t: 'svc', kind: 'flow', verb: 'created', src: 'Security 4720', f: 'F4', times: [T('2026-10-02T02:14:37Z')], ref: 'Security.evtx record 88412', rec: [['Subject', 'raj'], ['Target', 'svc_backup']] },
+    { id: 'e18', s: 'svc', t: 'admins', kind: 'observed', verb: 'added by raj', src: 'Security 4732', f: 'F4', times: [T('2026-10-02T02:15:02Z')], ref: 'Security.evtx record 88419', rec: [['Subject', 'raj'], ['Member', 'svc_backup'], ['Group', 'Administrators']] },
+    { id: 'e19', s: 'rdp', t: 'svc', kind: 'flow', verb: 'RDP logon ×3', src: 'Security 4624', f: 'F4', times: [T('2026-10-02T02:31:55Z'), T('2026-10-02T02:48:20Z'), T('2026-10-02T03:10:06Z')], ref: 'Security.evtx records 88431, 88447, 88466', rec: [['Logon type', '10 (Remote Desktop)'], ['Source', '10.0.0.23']] },
+    { id: 'e20', s: 'raj', t: 'bleach', kind: 'observed', verb: 'ran ×2', src: 'UserAssist', f: 'F5', times: [T('2026-10-03T01:52:10Z')], ref: 'NTUSER.DAT (raj) › UserAssist', rec: [['Run count', '2'], ['Last run', '03 Oct 01:52:10 UTC']] },
+    { id: 'e21', s: 'raj', t: 'seclog', kind: 'observed', verb: 'cleared', src: 'Security 1102', f: 'F5', times: [T('2026-10-03T01:58:44Z')], ref: 'Security.evtx record 1', rec: [['Subject', 'raj'], ['Event', '1102 audit log cleared']] },
+  ];
+
+  // Storyline events cited by leads. lane = source family; acct = account in the record ('none' = not recorded); n = node ids.
+  const EVENTS = [
+    ['2026-09-28T21:40:31Z', 'web', 'raj', 'F1', ['torurl', 'torinst'], 'Tor Browser installer downloaded from www.torproject.org', 'Chrome Downloads'],
+    ['2026-09-28T21:44:02Z', 'exec', 'none', 'F1', ['torexe'], 'tor.exe first run', 'Prefetch'],
+    ['2026-09-30T23:02:18Z', 'files', 'none', 'F2', ['usb'], 'Kingston DataTraveler 3.0 last connected', 'USB Devices'],
+    ['2026-09-30T23:05:41Z', 'exec', 'raj', 'F2', ['vc'], 'VeraCrypt.exe launched (6th time)', 'UserAssist'],
+    ['2026-09-30T23:07:09Z', 'files', 'raj', 'F2', ['hc'], 'E:\\backup.hc opened through a shortcut', 'LNK Files'],
+    ['2026-10-01T08:57:12Z', 'web', 'raj', 'F3', ['invurl', 'invdl'], 'invoice_0921.exe downloaded from cdn-invoice-portal.example', 'Chrome Downloads'],
+    ['2026-10-01T08:58:03Z', 'exec', 'raj', 'F3', ['invdl'], 'invoice_0921.exe launched from Downloads', 'UserAssist'],
+    ['2026-10-01T08:58:09Z', 'persist', 'raj', 'F3', ['runkey'], 'Run key InvoiceSync written', 'Run Keys'],
+    ['2026-10-02T02:14:37Z', 'acct', 'raj', 'F4', ['raj', 'svc'], 'Account svc_backup created (4720)', 'Security log'],
+    ['2026-10-02T02:15:02Z', 'acct', 'raj', 'F4', ['svc', 'admins'], 'svc_backup added to Administrators (4732)', 'Security log'],
+    ['2026-10-02T02:31:55Z', 'acct', 'svc_backup', 'F4', ['rdp', 'svc'], 'Remote Desktop logon from 10.0.0.23 (4624, type 10)', 'Security log'],
+    ['2026-10-02T02:48:20Z', 'acct', 'svc_backup', 'F4', ['rdp', 'svc'], 'Remote Desktop logon from 10.0.0.23 (4624, type 10)', 'Security log'],
+    ['2026-10-02T03:10:06Z', 'acct', 'svc_backup', 'F4', ['rdp', 'svc'], 'Remote Desktop logon from 10.0.0.23 (4624, type 10)', 'Security log'],
+    ['2026-10-02T22:13:47Z', 'exec', 'none', 'F1', ['torexe'], 'tor.exe last run (14th)', 'Prefetch'],
+    ['2026-10-02T22:14:05Z', 'files', 'raj', 'F1', ['tordata'], 'Tor data directory last written', 'Dark-Web Apps'],
+    ['2026-10-03T01:52:10Z', 'exec', 'raj', 'F5', ['bleach'], 'bleachbit.exe launched', 'UserAssist'],
+    ['2026-10-03T01:58:44Z', 'logs', 'raj', 'F5', ['seclog'], 'Security log cleared (1102)', 'Security log'],
+    ['2026-10-03T08:41:20Z', 'exec', 'none', 'F3', ['invapp', 'runkey'], 'InvSync\\invoice_0921.exe last run (3rd)', 'Prefetch'],
+    ['2026-10-03T10:15:00Z', 'net', 'raj', 'F1', ['torpid', 'torport'], 'tor.exe pid 4412 listening on 127.0.0.1:9150', 'Network Connections'],
+    ['2026-10-03T10:15:00Z', 'net', 'raj', 'F3', ['invpid', 'c2'], 'invoice_0921.exe pid 6120 connected to 203.0.113.45:443', 'Network Connections'],
+  ].map(([t, lane, acct, f, n, label, src], i) => ({ i, t: T(t), lane, acct, f, n, label, src }));
+
+  const LANES = {
+    source: [['web', 'Web & downloads', 'Web'], ['exec', 'Program execution', 'Execution'], ['persist', 'Persistence', 'Persistence'],
+      ['files', 'Files & removable media', 'Files & USB'], ['acct', 'Accounts & logons', 'Accounts'], ['logs', 'Event logs', 'Logs'], ['net', 'Network at acquisition', 'Network']],
+    account: [['raj', 'raj', 'raj'], ['svc_backup', 'svc_backup', 'svc_backup'], ['none', 'No account in record', 'No account']],
+  };
+
+  // Context window for the storyline overview strip, plus background activity per 3 h (deterministic).
+  const T0 = T('2026-09-27T12:00:00Z'), T1 = T('2026-10-03T12:00:00Z'), HOUR = 3600e3;
+  const BUCKETS = (() => {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const out = [];
+    for (let t = T0; t < T1; t += 3 * HOUR) {
+      const local = (new Date(t).getUTCHours() + 1) % 24;
+      const day = local >= 8 && local < 23 ? 1 : 0.18;
+      out.push({ t, n: Math.round((180 + 900 * day) * (0.6 + 0.8 * rnd())) });
+    }
+    EVENTS.forEach(e => { const b = out[Math.floor((e.t - T0) / (3 * HOUR))]; if (b) b.n += 240; });
+    return out;
+  })();
+
+  const ACCOUNTS = [
+    { name: 'raj', type: 'Local · Administrators', first: '14 Mar 2026', last: '03 Oct 08:41 UTC', remote: 0, leads: ['F3', 'F1', 'F2', 'F4', 'F5'],
+      hours: [3, 4, 5, 2, 1, 0, 0, 1, 4, 6, 7, 6, 5, 6, 7, 6, 5, 5, 6, 7, 8, 8, 7, 5] },
+    { name: 'svc_backup', type: 'Local · Administrators · created 02 Oct', first: '02 Oct 02:14 UTC', last: '02 Oct 03:10 UTC', remote: 3, leads: ['F4'],
+      hours: [0, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { name: 'Administrator', type: 'Built-in · disabled', first: '—', last: 'never logged on', remote: 0, leads: [], hours: new Array(24).fill(0) },
+  ];
+
+  // Coverage & limits. kind: ok | warn | info.
+  const COVERAGE = [
+    ['ok', '17 of 19 modules ran. Not selected: windows.artifacts.lab, windows.eventlogs.lab.'],
+    ['ok', '16 correlation rules loaded (built-in set, SHA-256 4be1…09c2). 5 produced leads, 9 found no match.'],
+    ['warn', '2 rules not evaluable: code-signature checks need Binary Integrity (Lab mode); USB-to-file serial matching has no source on this Windows build.'],
+    ['warn', '3 sources could not be read: pagefile.sys (locked), hiberfil.sys (locked), 1 OneDrive file (cloud-only placeholder).'],
+    ['warn', 'Volume E: (label KINGSTON) was not attached at acquisition. Its contents were not examined.'],
+    ['info', 'All times are UTC. Host clock: GMT Standard Time (UTC+01:00, BST in effect).'],
+  ];
+  const ABSENCE = 'No lead in a group means nothing was found in the scanned scope above. It does not mean the activity never happened on this device.';
+
+  // Collection summary = today's dashboard content, kept as-is (KPI tiles + three charts).
+  const COLLECTION = {
+    kpis: [['Facts collected', '48,912'], ['Sub-artifacts covered', '61'], ['Elapsed', '6 min 42 s'], ['Items per second', '1,218'], ['Footprint entries logged', '214'], ['Elevation uses', '3']],
+    factsPerModule: [['Windows Artifacts', 21480], ['Event Logs', 11240], ['Browser', 6120], ['File Categories', 3870], ['OS Metrics', 2410], ['Live IoC', 1960], ['Deleted Files', 1180], ['Encryption', 412], ['Analyzers', 240]],
+    severityMix: { critical: 0, high: 38, medium: 214, low: 48660 },
+  };
+
+  return { META, GROUPS, FINDINGS, TYPE_NAME, NODES, EDGES, EVENTS, LANES, T0, T1, HOUR, SCAN, BUCKETS, ACCOUNTS, COVERAGE, ABSENCE, COLLECTION };
+})();
+</script>
+<script>try{var t=localStorage.getItem('fs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+</head>
+<body>
+<div class="app">
+  <header class="vband" aria-label="Case and verdict">
+    <div class="brand">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21M8 11h6M11 8v6"/></svg>
+      ForenSight
+    </div>
+    <div class="vmain">
+      <div class="caseline mono" id="caseline"></div>
+      <div class="verdict" id="verdict"></div>
+    </div>
+    <div class="vside">
+      <div class="posture" id="posture"></div>
+      <a class="covline" id="covline" href="#coverage"></a>
+    </div>
+    <div class="seg theme" role="group" aria-label="Colour theme">
+      <button type="button" data-theme-set="light" aria-pressed="false">Light</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <div class="work">
+    <aside class="leads" aria-label="Correlated leads">
+      <div class="lhead"><h2>Leads</h2><span class="muted" id="lcount"></span><span class="micro">Investigative</span></div>
+      <div class="llist" id="llist"></div>
+      <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>J</kbd> <kbd>K</kbd> lead</span><span><kbd>←</kbd> <kbd>→</kbd> event</span><span><kbd>/</kbd> search</span><span><kbd>Esc</kbd> clear</span></div>
+    </aside>
+
+    <section class="stage" aria-label="Correlation graph and storyline">
+      <div class="crumbs">
+        <div class="chips" id="chips" aria-live="polite"></div>
+        <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Find an item" aria-label="Find an item in the graph" autocomplete="off"><kbd>/</kbd></label>
+        <button type="button" class="tbtn" id="fit">Fit</button>
+        <button type="button" class="tbtn" id="unpin">Unpin all</button>
+      </div>
+
+      <div class="gwrap" id="gwrap">
+        <div id="graph" role="img" aria-label="Correlation graph: items named in lead records and the links between them. Details are listed in the lead cards and the inspector."></div>
+        <img id="gprint" alt="Snapshot of the correlation graph">
+        <div class="legend" aria-hidden="true">
+          <div class="row">
+            <span><svg width="12" height="12"><circle class="sh" cx="6" cy="6" r="5"/></svg>Account</span>
+            <span><svg width="12" height="12"><rect class="sh" x="1" y="1" width="10" height="10" rx="2.5"/></svg>Program, file, record</span>
+            <span><svg width="12" height="12"><path class="sh" d="M6 0.5 11.5 6 6 11.5 0.5 6z"/></svg>Network</span>
+            <span><svg width="12" height="12"><path class="sh" d="M6 .5l4.8 2.75v5.5L6 11.5 1.2 8.75v-5.5z"/></svg>USB</span>
+            <span><svg width="22" height="8"><path class="ln" d="M1 4h20"/></svg>Seen in a record</span>
+            <span><svg width="22" height="8"><path class="ln" d="M1 4h20" stroke-dasharray="4 3"/></svg>Matched on a shared value</span>
+            <span><svg width="22" height="8"><path class="ln" d="M1 4h15"/><path d="M15 1l6 3-6 3z" fill="currentColor"/></svg>Flow</span>
+            <span><svg width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--rose)" stroke-width="2"/></svg>Ring = lead severity</span>
+          </div>
+        </div>
+        <div class="ghint" aria-hidden="true">Drag to move · double-click to pin · scroll to zoom</div>
+        <aside class="insp" id="insp" aria-label="Inspector" inert></aside>
+      </div>
+
+      <div class="dock" id="dock">
+        <div class="dhead">
+          <h2>Storyline</h2>
+          <span class="dsub muted" id="dsub"></span>
+          <div class="seg" id="lanemode" role="group" aria-label="Storyline lanes">
+            <button type="button" data-mode="groups" aria-pressed="true">Triage groups</button><button type="button" data-mode="source" aria-pressed="false">Source</button><button type="button" data-mode="account" aria-pressed="false">Account</button>
+          </div>
+          <button type="button" class="tbtn sm" id="zin" hidden>Zoom to range</button>
+          <button type="button" class="tbtn sm" id="zout" hidden>Full range</button>
+          <button type="button" class="tbtn sm dcoll" id="dcoll" aria-expanded="true">Collapse</button>
+        </div>
+        <div class="dbody">
+          <div class="dlabels" id="dlabels"></div>
+          <div class="dplot" id="dplot"><svg id="tl" role="img" aria-label="Storyline: lead events over time, one lane per triage group, with an activity histogram you can brush to filter by time."></svg></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<main class="s2">
+  <section class="panel" id="matrix" aria-labelledby="mxh">
+    <div class="phead">
+      <h2 id="mxh">Evidence strength</h2>
+      <p>Each lead against the sources its evidence lines cite. The row total counts independent sources, not records.</p>
+      <div class="mlegend" aria-hidden="true">
+        <span><i class="mk2 r"></i>Record names the item</span>
+        <span><i class="mk2 v"></i>Matched on a shared value</span>
+        <span><i class="mk2 x"></i>Source not run or not available</span>
+        <span><i class="mk2 n"></i>No record from this source</span>
+      </div>
+    </div>
+    <div class="mwrap"><table class="mx" id="mx"></table></div>
+    <ul class="mnotes" id="mnotes"></ul>
+  </section>
+
+  <div class="s2row">
+    <section class="panel" id="accounts" aria-labelledby="ach">
+      <div class="phead"><h2 id="ach">Accounts</h2><p>Activity by hour of day, UTC. Marks are lead events at the hour they were recorded.</p></div>
+      <div class="twrap"><table class="acct" id="acct"></table></div>
+      <div class="hscale" aria-hidden="true">Activity <i style="--v:.08"></i><i style="--v:.3"></i><i style="--v:.55"></i><i style="--v:.85"></i> more · <svg class="g" viewBox="0 0 10 10" style="color:var(--rose)"><path d="M5 .8 9.6 9.2H.4z"/></svg> High-lead event · <svg class="g" viewBox="0 0 10 10" style="color:var(--amber)"><path d="M1.5 1.5h7v7h-7z"/></svg> Medium-lead event</div>
+    </section>
+    <section class="panel" id="coverage" aria-labelledby="cvh">
+      <div class="phead"><h2 id="cvh">Coverage &amp; limits</h2></div>
+      <ul class="cov" id="cov"></ul>
+      <p class="absent" id="absent"></p>
+    </section>
+  </div>
+
+  <details class="panel collect" open>
+    <summary><h2>Collection summary</h2><span class="muted">The previous dashboard tiles and charts, unchanged.</span></summary>
+    <div class="kpis" id="kpis"></div>
+    <div class="charts">
+      <div><h3>Facts per module</h3><div class="hb" id="fpm"></div></div>
+      <div><h3>Severity mix</h3><div class="stack" id="sstack"></div><div class="sevmix" id="smix"></div></div>
+    </div>
+  </details>
+
+  <footer>Design demo · fictional case data. Every name, address, hash and record on this page is fictional. Leads are investigative, not evaluative opinions.</footer>
+</main>
+<div class="tip" id="tip" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.4/dist/force-graph.min.js"></script>
+<script>
+(() => {
+'use strict';
+const { META, GROUPS, FINDINGS, TYPE_NAME, NODES, EDGES, EVENTS, LANES, T0, T1, HOUR, SCAN, BUCKETS, ACCOUNTS, COVERAGE, ABSENCE, COLLECTION } = window.CASE;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement;
+
+// ── physics: one block, tuned for ≤100 icon nodes ──
+const PHYS = { charge: -230, chargeMax: 420, link: 88, collidePad: 10, decay: 0.4, warmup: 60, cooldown: 200, pull: 0.09, clusterR: 190, stretch: 1.9, particleSpeed: 0.016, passMs: 1150 };
+
+// ── severity vocabulary: colour + glyph + word ──
+const SEVW = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+const SEVRANK = { critical: 3, high: 2, medium: 1, low: 0 };
+const SEVVAR = { critical: 'red', high: 'rose', medium: 'amber', low: 'slate' };
+const GLYPH = { critical: 'M5 0 10 5 5 10 0 5z', high: 'M5 .8 9.6 9.2H.4z', medium: 'M1.5 1.5h7v7h-7z', low: 'M1 3.8h8v2.4H1z' };
+const glyph = (sev, cls = '') => `<svg class="g ${cls}" viewBox="0 0 10 10" aria-hidden="true"><path d="${GLYPH[sev]}"/></svg>`;
+const sevChip = (sev, n) => `<span class="sev ${sev}${n === 0 ? ' zero' : ''}">${glyph(sev)}${SEVW[sev]}${n != null ? ` ${n}` : ''}</span>`;
+
+// ── time (all UTC) ──
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = n => String(n).padStart(2, '0');
+const dayL = t => { const d = new Date(t); return `${p2(d.getUTCDate())} ${MON[d.getUTCMonth()]}`; };
+const hm = t => { const d = new Date(t); return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`; };
+const fmt = t => `${dayL(t)} ${hm(t)}`;
+const fmtS = t => `${fmt(t)}:${p2(new Date(t).getUTCSeconds())}`;
+
+// ── lookups and derived views (all from window.CASE) ──
+const F = Object.fromEntries(FINDINGS.map(f => [f.id, f]));
+const N = Object.fromEntries(NODES.map(n => [n.id, n]));
+const G = Object.fromEntries(GROUPS.map(g => [g.id, g]));
+const E = Object.fromEntries(EDGES.map(e => [e.id, e]));
+const leadNodes = Object.fromEntries(FINDINGS.map(f => [f.id, new Set()]));
+EDGES.forEach(e => { leadNodes[e.f].add(e.s); leadNodes[e.f].add(e.t); });
+FINDINGS.forEach(f => f.lines.forEach(l => l.el.forEach(id => leadNodes[f.id].add(id))));
+const nodeLeads = Object.fromEntries(NODES.map(n => [n.id, FINDINGS.filter(f => leadNodes[f.id].has(n.id)).map(f => f.id)]));
+const nbrs = Object.fromEntries(NODES.map(n => [n.id, new Set()]));
+EDGES.forEach(e => { nbrs[e.s].add(e.t); nbrs[e.t].add(e.s); });
+const leadSum = f => f.score.reduce((a, [, v]) => a + v, 0);
+const hubLabel = id => `named in records of ${nodeLeads[id].length} of ${FINDINGS.length} leads`;
+
+// matrix columns: distinct line sources grouped by module, plus not-run sources named in COVERAGE
+const SRC = [];
+FINDINGS.forEach(f => f.lines.forEach(l => { if (!SRC.includes(l.src)) SRC.push(l.src); }));
+const modOf = s => s.split(' › ')[0];
+const subOf = s => s.split(' › ').slice(1).join(' › ') || s;
+const MODS = [...new Set(SRC.map(modOf))];
+const COLS = MODS.flatMap(m => SRC.filter(s => modOf(s) === m));
+const NOTRUN = [
+  { name: 'Binary Integrity', why: 'Lab mode, not run. Code-signature checks need it.' },
+  { name: 'USB-serial matching', why: 'No source on this Windows build.' },
+];
+const cell = (f, src) => {
+  const lines = f.lines.map((l, i) => ({ ...l, i })).filter(l => l.src === src);
+  return lines.length ? { lines, join: lines.some(l => l.join === 'record') ? 'record' : 'value' } : null;
+};
+const nSources = f => COLS.filter(s => cell(f, s)).length;
+const nValue = f => COLS.filter(s => cell(f, s)?.join === 'value').length;
+const lineEdges = (f, l) => EDGES.filter(e => e.f === f.id && (l.el.includes(e.s) || l.el.includes(e.t)));
+const matchedOn = (f, l) => (lineEdges(f, l).find(e => e.kind === 'match') || { verb: 'a shared value' }).verb;
+const srcNodes = src => new Set(FINDINGS.flatMap(f => f.lines.filter(l => l.src === src).flatMap(l => l.el)));
+
+// ── shared selection: every view reads S; ORDER is the breadcrumb order ──
+const S = { lead: null, group: null, source: null, time: null, node: null, edge: null, event: null, search: null };
+let ORDER = [];
+let OPEN = FINDINGS[0].id;          // expanded lead card (F3 at load, no dimming)
+let INSP = null;                    // what the inspector shows
+let hoverNode = null, hoverLink = null, hoverLead = null;
+let hoverLit = new Set();
+const FOCUS = ['node', 'edge', 'event'];
+const active = () => ORDER.length > 0;
+function setF(key, val) {
+  if (FOCUS.includes(key) && val != null) FOCUS.forEach(k => { if (k !== key) { S[k] = null; ORDER = ORDER.filter(o => o !== k); } });
+  S[key] = val;
+  ORDER = ORDER.filter(k => k !== key);
+  if (val != null && val !== '') ORDER.push(key);
+  if (val == null && INSP && INSP.kind === key) closeInsp(false);
+  if (key === 'search' && val == null) $('#q').value = '';
+  update();
+}
+const inT = t => !S.time || (t >= S.time[0] && t <= S.time[1]);
+const searchHit = n => !S.search || `${n.label} ${n.sub}`.toLowerCase().includes(S.search);
+const nodeInTime = id => EVENTS.some(e => e.n.includes(id) && inT(e.t)) || EDGES.some(e => (e.s === id || e.t === id) && e.times.some(inT));
+function nodeMatch(id) {
+  if (S.lead && !leadNodes[S.lead].has(id)) return false;
+  if (S.group && !nodeLeads[id].some(f => F[f].groups.includes(S.group))) return false;
+  if (S.source && !srcNodes(S.source).has(id)) return false;
+  if (S.time && !nodeInTime(id)) return false;
+  if (S.search && !searchHit(N[id])) return false;
+  if (S.node && !(id === S.node || nbrs[S.node].has(id))) return false;
+  if (S.edge && !(id === E[S.edge].s || id === E[S.edge].t)) return false;
+  if (S.event != null && !EVENTS[S.event].n.includes(id)) return false;
+  return true;
+}
+function linkMatch(l) {
+  if (!nodeMatch(l.s) || !nodeMatch(l.t)) return false;
+  if (S.lead && l.f !== S.lead) return false;
+  if (S.group && !F[l.f].groups.includes(S.group)) return false;
+  if (S.edge && l.id !== S.edge) return false;
+  if (S.time && !l.times.some(inT)) return false;
+  if (S.event != null && EVENTS[S.event].f !== l.f) return false;
+  return true;
+}
+function eventMatch(e) {
+  if (S.lead && e.f !== S.lead) return false;
+  if (S.group && !F[e.f].groups.includes(S.group)) return false;
+  if (S.source && !F[e.f].lines.some(l => l.src === S.source && l.el.some(id => e.n.includes(id)))) return false;
+  if (!inT(e.t)) return false;
+  if (S.node && !e.n.includes(S.node)) return false;
+  if (S.edge && !(e.f === E[S.edge].f && (e.n.includes(E[S.edge].s) || e.n.includes(E[S.edge].t)))) return false;
+  if (S.event != null && e.i !== S.event) return false;
+  if (S.search && !e.n.some(id => searchHit(N[id]))) return false;
+  return true;
+}
+function leadMatch(f) {
+  if (S.lead && f.id !== S.lead) return false;
+  if (S.group && !f.groups.includes(S.group)) return false;
+  if (S.source && !f.lines.some(l => l.src === S.source)) return false;
+  if (S.time && !EVENTS.some(e => e.f === f.id && inT(e.t))) return false;
+  if (S.node && !leadNodes[f.id].has(S.node)) return false;
+  if (S.edge && E[S.edge].f !== f.id) return false;
+  if (S.event != null && EVENTS[S.event].f !== f.id) return false;
+  if (S.search && ![...leadNodes[f.id]].some(id => searchHit(N[id]))) return false;
+  return true;
+}
+const focusNodes = () => S.node ? new Set([S.node]) : S.edge ? new Set([E[S.edge].s, E[S.edge].t]) : S.event != null ? new Set(EVENTS[S.event].n) : new Set();
+
+// ── colours: read from CSS custom properties, refreshed on theme change ──
+const C = {};
+const FONT = '"IBM Plex Sans", system-ui, sans-serif';
+function readColors() {
+  const cs = getComputedStyle(root);
+  ['bg-base', 'bg-surface', 'text-1', 'text-2', 'text-3', 'accent', 'rose', 'amber', 'red', 'slate'].forEach(k => { C[k] = cs.getPropertyValue('--' + k).trim(); });
+}
+const rgba = (hex, a) => {
+  let h = (hex || '#888').replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h, 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+const sevC = (P, sev) => P[SEVVAR[sev]];
+
+// ── theme ──
+function syncThemeButtons() {
+  const eff = root.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  $$('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === eff)));
+}
+$$('[data-theme-set]').forEach(b => b.addEventListener('click', () => {
+  root.setAttribute('data-theme', b.dataset.themeSet);
+  try { localStorage.setItem('fs-theme', b.dataset.themeSet); } catch (e) { /* storage blocked */ }
+  readColors(); syncThemeButtons();
+}));
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { readColors(); syncThemeButtons(); });
+
+// ── verdict band ──
+function renderVerdict() {
+  const m = META;
+  $('#caseline').innerHTML = `Case <b>${esc(m.caseNumber)}</b> · Exhibit <b>${esc(m.exhibit)}</b> · ${esc(m.os)} · Acquired <b>${esc(m.acquired)}</b> · ${esc(m.privilege)}<span class="opt"> · ${esc(m.tool)}</span>`;
+  $('#verdict').innerHTML = `<strong>${m.rules.leads} investigative leads</strong>` + ['critical', 'high', 'medium', 'low'].map(t => sevChip(t, m.tiers[t])).join('');
+  const pv = m.posture.verdict.toLowerCase();
+  $('#posture').innerHTML = `<span class="micro">Machine posture</span>${sevChip(pv)}<span class="num">score ${m.posture.score}</span><span class="pres muted">· ${m.posture.present.map(esc).join(' · ')} present</span>`;
+  const limits = COVERAGE.filter(c => c[0] === 'warn').length;
+  $('#covline').textContent = `${COVERAGE[0][1].split('.')[0]} · ${m.rules.loaded} rules: ${m.rules.leads} leads, ${m.rules.noMatch} no match, ${m.rules.notEvaluable} not evaluable · ${limits} limits ›`;
+}
+
+// ── lead cards ──
+function stripHTML(f) {
+  let h = '', prev = null;
+  COLS.forEach(s => {
+    if (prev && modOf(s) !== prev) h += '<i class="sp"></i>';
+    prev = modOf(s);
+    const c = cell(f, s);
+    h += `<i class="c ${c ? (c.join === 'record' ? 'r' : 'v') : 'n'}" title="${esc(subOf(s))}: ${c ? (c.join === 'record' ? 'record names the item' : 'matched on a shared value') : 'no record cited'}"></i>`;
+  });
+  h += '<i class="sp"></i>' + NOTRUN.map(x => `<i class="c x" title="${esc(x.name)}: ${esc(x.why)}"></i>`).join('');
+  return `<span class="strip" role="img" aria-label="${nSources(f)} independent sources, ${nValue(f)} matched on a shared value">${h}</span>`;
+}
+function evHTML(f, l, i) {
+  const v = l.join === 'value';
+  return `<li><button type="button" class="ev" data-f="${f.id}" data-i="${i}"><span class="no ${v ? 'v' : 'r'}" title="${v ? 'Matched on a shared value' : 'The record names the item'}">${i + 1}</span><span>${esc(l.t)}<span class="evs"><span class="src">${esc(l.src)}</span>${v ? `<span class="jv">○ matched on ${esc(matchedOn(f, l))}</span>` : ''}</span></span></button></li>`;
+}
+function leadHTML(f, rank, forceOpen) {
+  const open = forceOpen || OPEN === f.id, ns = nSources(f), nv = nValue(f);
+  const body = open ? `<div class="lbody">
+      <div class="gchips">${f.groups.map((g, i) => `<span class="gchip${i ? ' sec' : ''}" title="${i ? 'Secondary triage group' : 'Primary triage group'}">${esc(G[g].name)}</span>`).join('')}</div>
+      <ol class="evl">${f.lines.map((l, i) => evHTML(f, l, i)).join('')}</ol>
+      <div class="scorebox"><span class="sbar">${f.score.map(([k, v]) => `<i style="flex:${v}" title="${esc(k)} ${v}"></i>`).join('')}</span>
+        <span>${f.score.map(([k, v]) => `${esc(k)} ${v}`).join(' · ')} = <b>${leadSum(f)}</b>. Points add up; they are not a probability.</span>
+        <span>${f.types[0]} of ${f.types[1]} evidence types · <b>${f.sources}</b> independent sources${nv ? ` (${nv} matched on a shared value)` : ''}</span></div>
+      ${f.notes.map(n => `<p class="note">${n}</p>`).join('')}
+      <div class="alt"><span class="micro">Other explanations to rule out</span><p>${esc(f.innocent)}</p></div>
+      <div class="disc micro">Investigative lead · not an evaluative opinion</div>
+    </div>` : '';
+  return `<article class="lead${open ? ' open' : ''}" data-f="${f.id}">
+    <button type="button" class="lhd" data-f="${f.id}" aria-expanded="${open}" aria-pressed="${S.lead === f.id}">
+      <span class="r1"><span class="rank">${rank}</span>${sevChip(f.sev)}<span class="lshort">${esc(f.short)}</span><span class="code">${esc(f.code)}</span></span>
+      <span class="ltitle">${esc(f.title)}</span>
+      <span class="r3">${stripHTML(f)}<span class="srcs">${ns} source${ns > 1 ? 's' : ''}</span><span class="score num">score ${leadSum(f)}</span></span>
+    </button>${body}
+  </article>`;
+}
+let printAll = false;
+function renderLeads() {
+  $('#lcount').textContent = `${FINDINGS.length} · by severity`;
+  $('#llist').innerHTML = FINDINGS.map((f, i) => leadHTML(f, i + 1, printAll)).join('');
+  applyLeads();
+}
+function applyLeads() {
+  const fn = focusNodes(), on = active();
+  $$('#llist .lead').forEach(el => {
+    const f = F[el.dataset.f];
+    el.classList.toggle('sel', S.lead === f.id);
+    el.classList.toggle('dim', on && !leadMatch(f));
+    $('.lhd', el).setAttribute('aria-pressed', String(S.lead === f.id));
+  });
+  $$('#llist .ev').forEach(b => {
+    const l = F[b.dataset.f].lines[+b.dataset.i];
+    b.classList.toggle('lit', l.el.some(id => fn.has(id)));
+  });
+}
+function selectLead(id, zoom = true) {
+  OPEN = id;
+  renderLeads();
+  if (S.lead !== id) setF('lead', id); else update();
+  if (zoom) fitTo(n => leadNodes[id].has(n.id), 600, 70);
+  flowParticles(id);
+  const card = $(`#llist .lead[data-f="${id}"]`);
+  if (card) card.scrollIntoView({ block: 'nearest', behavior: RM.matches ? 'auto' : 'smooth' });
+}
+function stepLead(d) {
+  const cur = FINDINGS.findIndex(f => f.id === (S.lead || OPEN));
+  selectLead(FINDINGS[(cur + d + FINDINGS.length) % FINDINGS.length].id);
+}
+$('#llist').addEventListener('click', ev => {
+  const ln = ev.target.closest('.ev');
+  if (ln) { openLines(ln.dataset.f, [+ln.dataset.i]); return; }
+  const hd = ev.target.closest('.lhd');
+  if (!hd) return;
+  const id = hd.dataset.f;
+  if (S.lead === id) setF('lead', null); else selectLead(id);
+});
+$('#llist').addEventListener('mouseover', ev => {
+  const ln = ev.target.closest('.ev');
+  if (ln) { const l = F[ln.dataset.f].lines[+ln.dataset.i]; if (!sameSet(hoverLit, l.el)) { hoverLit = new Set(l.el); pulse(l.el); } }
+  const card = ev.target.closest('.lead');
+  if (card && hoverLead !== card.dataset.f) { hoverLead = card.dataset.f; flowParticles(hoverLead); }
+});
+$('#llist').addEventListener('mouseout', ev => {
+  if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('.ev')) hoverLit = new Set();
+  if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('#llist')) hoverLead = null;
+});
+const sameSet = (set, arr) => set.size === arr.length && arr.every(x => set.has(x));
+
+// ── breadcrumb chips ──
+const CHIP = {
+  lead: v => ['Lead', F[v].short], group: v => ['Group', G[v].short], source: v => ['Source', subOf(v)],
+  time: v => ['Time', `${fmt(v[0])} – ${fmt(v[1])} UTC`], node: v => ['Item', N[v].label],
+  edge: v => ['Link', `${N[E[v].s].label} → ${N[E[v].t].label}`], event: v => ['Event', `${fmt(EVENTS[v].t)} · ${EVENTS[v].label}`],
+  search: v => ['Find', `“${v}”`],
+};
+function renderChips() {
+  const el = $('#chips');
+  if (!ORDER.length) { el.innerHTML = `<span class="muted">No filter. All ${FINDINGS.length} leads shown. Select a lead, an item, a lane, or drag across the histogram.</span>`; return; }
+  el.innerHTML = ORDER.map(k => { const [a, b] = CHIP[k](S[k]); return `<span class="chip"><b>${a}</b>${esc(b)}<button type="button" data-k="${k}" aria-label="Remove ${a} filter">✕</button></span>`; }).join('')
+    + (ORDER.length > 1 ? '<button type="button" class="tbtn sm" data-k="*">Clear all</button>' : '');
+}
+$('#chips').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-k]'); if (!b) return;
+  if (b.dataset.k === '*') clearAll(); else setF(b.dataset.k, null);
+});
+function clearAll() { Object.keys(S).forEach(k => { S[k] = null; }); ORDER = []; $('#q').value = ''; closeInsp(false); update(); }
+
+// ── search ──
+$('#q').addEventListener('input', e => { const v = e.target.value.trim().toLowerCase(); setF('search', v || null); });
+$('#q').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { const hit = NODES.find(n => searchHit(n)); if (hit) focusNode(hit.id); }
+});
+
+// ── inspector ──
+const KIND = {
+  observed: ['Seen in a record', 'One record names both items.'],
+  match: ['Matched on a shared value', 'Two records share a value. The join is inferred, not observed.'],
+  flow: ['Flow record', 'One record names both items and the direction between them.'],
+};
+const kindSvg = k => `<svg width="22" height="8" aria-hidden="true"><path d="M1 4h${k === 'flow' ? 15 : 20}" stroke="currentColor" stroke-width="1.5" ${k === 'match' ? 'stroke-dasharray="4 3"' : ''} fill="none"/>${k === 'flow' ? '<path d="M15 1l6 3-6 3z" fill="currentColor"/>' : ''}</svg>`;
+const kv = rows => rows.length ? `<dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '';
+const leadChip = id => `<button type="button" class="lchip" data-lead="${id}">${sevChip(F[id].sev)}${esc(F[id].short)}</button>`;
+const head = (kicker) => `<div class="ihead"><span class="micro">${kicker}</span><button type="button" class="ix" data-close aria-label="Close inspector">✕</button></div>`;
+function edgeBlock(e) {
+  return `<div class="rec"><div class="rt">${kindSvg(e.kind)}<span>${esc(N[e.s].label)} → ${esc(N[e.t].label)} · <b>${esc(e.verb)}</b></span></div>
+    <div class="muted" style="font-size:12px">${esc(KIND[e.kind][0])} · ${esc(e.src)}</div>
+    ${kv([['Record', e.ref], ...e.rec, ['Time', e.times.length ? e.times.map(fmtS).join(', ') + ' UTC' : 'No time recorded']])}</div>`;
+}
+function inspNode(id) {
+  const n = N[id], links = EDGES.filter(e => e.s === id || e.t === id), evs = EVENTS.filter(e => e.n.includes(id));
+  const hub = nodeLeads[id].length > 1;
+  return `${head(esc(TYPE_NAME[n.type]))}
+    <div><h3>${n.type === 'account' ? `Account '${esc(n.label)}'` : esc(n.label)}</h3><div class="isub">${esc(n.sub)}</div>${hub ? `<div class="muted" style="margin-top:4px">${esc(hubLabel(id))}</div>` : ''}</div>
+    ${kv(n.rec)}
+    <div class="isec"><span class="micro">In leads · ${nodeLeads[id].length}</span><div class="lchips">${nodeLeads[id].map(leadChip).join('')}</div></div>
+    <div class="isec"><span class="micro">Links · ${links.length}</span><div class="ilist">${links.map(e => `<button type="button" class="irow" data-edge="${e.id}">${kindSvg(e.kind)}<span>${esc(e.s === id ? '→ ' + N[e.t].label : '← ' + N[e.s].label)} · ${esc(e.verb)}<small>${esc(KIND[e.kind][0])} · ${esc(e.src)}</small></span></button>`).join('')}</div></div>
+    <div class="isec"><span class="micro">Storyline events · ${evs.length}</span><div class="ilist">${evs.length ? evs.map(e => `<button type="button" class="irow" data-ev="${e.i}"><span class="mono">${fmt(e.t)}</span><span>${esc(e.label)}<small>${esc(e.src)} · ${e.acct === 'none' ? 'No account in record' : `account '${esc(e.acct)}'`}</small></span></button>`).join('') : '<span class="muted">No timed event cites this item.</span>'}</div></div>`;
+}
+function inspEdge(id) {
+  const e = E[id];
+  return `${head(esc(KIND[e.kind][0]))}
+    <div><h3>${esc(N[e.s].label)} → ${esc(N[e.t].label)}</h3><div class="isub">${esc(e.verb)}</div></div>
+    <div class="kindbox">${kindSvg(e.kind)}<span>${esc(KIND[e.kind][1])}</span></div>
+    ${kv([['Source', e.src], ['Record', e.ref], ...e.rec])}
+    <div class="isec"><span class="micro">Time</span><div class="mono">${e.times.length ? e.times.map(fmtS).join('<br>') + ' UTC' : 'No time recorded by this source'}</div></div>
+    <div class="isec"><span class="micro">Lead</span><div class="lchips">${leadChip(e.f)}</div></div>
+    <div class="isec"><span class="micro">Items</span><div class="ilist">${[e.s, e.t].map(n => `<button type="button" class="irow" data-node="${n}"><span class="micro">${esc(TYPE_NAME[N[n].type])}</span><span>${esc(N[n].label)}</span></button>`).join('')}</div></div>`;
+}
+function inspEvent(i) {
+  const e = EVENTS[i], recs = EDGES.filter(x => x.f === e.f && x.times.includes(e.t) && (e.n.includes(x.s) || e.n.includes(x.t)));
+  return `${head(`Storyline event · ${i + 1} of ${EVENTS.length}`)}
+    <div><h3>${esc(e.label)}</h3><div class="isub">${fmtS(e.t)} UTC</div></div>
+    ${kv([['Source', e.src], ['Account in record', e.acct === 'none' ? 'No account in record' : e.acct]])}
+    <div class="isec"><span class="micro">Lead</span><div class="lchips">${leadChip(e.f)}</div></div>
+    <div class="isec"><span class="micro">Items</span><div class="ilist">${e.n.map(n => `<button type="button" class="irow" data-node="${n}"><span class="micro">${esc(TYPE_NAME[N[n].type])}</span><span>${esc(N[n].label)}</span></button>`).join('')}</div></div>
+    ${recs.length ? `<div class="isec"><span class="micro">Records</span>${recs.map(edgeBlock).join('')}</div>` : ''}
+    <div class="muted">Use <kbd>←</kbd> <kbd>→</kbd> to step through events in time order.</div>`;
+}
+function inspLines({ f: fid, idx, src }) {
+  const f = F[fid], ls = idx.map(i => ({ ...f.lines[i], i }));
+  const recs = [...new Set(ls.flatMap(l => lineEdges(f, l)))];
+  return `${head(src ? `Evidence · ${esc(subOf(src))}` : 'Evidence line')}
+    <div><div style="display:flex;gap:8px;align-items:center">${sevChip(f.sev)}<h3>${esc(f.short)}</h3></div><div class="isub">${esc(f.code)}</div></div>
+    <div class="ilist">${ls.map(l => `<div class="irow"><span class="no ${l.join === 'value' ? 'v' : 'r'}">${l.i + 1}</span><span>${esc(l.t)}<small>${esc(l.src)}</small><small>${l.join === 'value' ? `○ Matched on ${esc(matchedOn(f, l))}. An inferred join, not a direct observation.` : '● The cited record names this item.'}</small></span></div>`).join('')}</div>
+    <div class="isec"><span class="micro">Records behind ${ls.length > 1 ? 'these lines' : 'this line'} · ${recs.length}</span>${recs.map(edgeBlock).join('') || '<span class="muted">No linked record.</span>'}</div>
+    <div class="micro">Investigative lead · not an evaluative opinion</div>`;
+}
+function openInsp(kind, id) {
+  INSP = { kind, id };
+  const el = $('#insp');
+  el.innerHTML = kind === 'node' ? inspNode(id) : kind === 'edge' ? inspEdge(id) : kind === 'event' ? inspEvent(id) : inspLines(id);
+  el.classList.add('on'); el.inert = false; el.scrollTop = 0;
+}
+function closeInsp(clearFocus = true) {
+  const k = INSP && INSP.kind;
+  INSP = null;
+  const el = $('#insp'); el.classList.remove('on'); el.inert = true;
+  if (clearFocus && FOCUS.includes(k) && S[k] != null) setF(k, null);
+}
+$('#insp').addEventListener('click', ev => {
+  const t = ev.target.closest('button'); if (!t) return;
+  if (t.hasAttribute('data-close')) closeInsp();
+  else if (t.dataset.node) focusNode(t.dataset.node);
+  else if (t.dataset.edge) focusEdge(t.dataset.edge);
+  else if (t.dataset.ev) selectEvent(+t.dataset.ev);
+  else if (t.dataset.lead) selectLead(t.dataset.lead);
+});
+function focusNode(id) { setF('node', id); openInsp('node', id); pulse([id]); }
+function focusEdge(id) { setF('edge', id); openInsp('edge', id); pulse([E[id].s, E[id].t]); }
+function openLines(fid, idx, src) {
+  if (OPEN !== fid) { OPEN = fid; renderLeads(); }
+  if (S.lead !== fid) setF('lead', fid);
+  openInsp('lines', { f: fid, idx, src });
+  pulse(idx.flatMap(i => F[fid].lines[i].el));
+}
+
+// ── live graph (force-graph on canvas + d3 forces) ──
+const ICON = {
+  account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0',
+  group: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.4M18 13.6a6.5 6.5 0 0 1 3.5 6.4',
+  exe: 'M3.5 5h17v14h-17zM3.5 9h17M6.5 7h.01M9 7h.01',
+  process: 'M7 7h10v10H7zM10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5',
+  file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  container: 'M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 15v2',
+  config: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
+  endpoint: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',
+  url: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  host: 'M3 4h18v12H3zM8 20h8M12 16v4',
+  usb: 'M9 2.5h6v4.5H9zM7 7h10v8.5a5 5 0 0 1-10 0zM10.5 4.5h.01M13.5 4.5h.01',
+  persist: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5',
+  log: 'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5',
+};
+const ICON2D = Object.fromEntries(Object.entries(ICON).map(([k, d]) => [k, new Path2D(d)]));
+const FAMILY = { account: 'circle', group: 'circle', host: 'circle', endpoint: 'diamond', url: 'diamond', usb: 'hex' };
+const SECTOR = { F3: 8, F4: -58, F5: -122, F1: 182, F2: 118 };   // degrees: one sector per lead, deterministic seed
+const deg = id => nbrs[id].size;
+const gNodes = NODES.slice().sort((a, b) => (a.id < b.id ? -1 : 1)).map(n => {
+  const leads = nodeLeads[n.id];
+  const r = Math.min(Math.max(6 + 3 * Math.sqrt(deg(n.id)), 6), 18) + (n.type === 'account' ? 4 : 0);
+  if (leads.length !== 1) return { ...n, r, cx: 0, cy: 0, x: 0, y: 0 };
+  const a = SECTOR[leads[0]] * Math.PI / 180, k = [...leadNodes[leads[0]]].filter(id => nodeLeads[id].length === 1).sort().indexOf(n.id);
+  const cx = Math.cos(a) * PHYS.clusterR * PHYS.stretch, cy = Math.sin(a) * PHYS.clusterR * 0.9;
+  return { ...n, r, cx, cy, x: cx + Math.cos(a + 1.6) * (k - 2) * 26, y: cy + Math.sin(a + 1.6) * (k - 2) * 26 };
+});
+const NODE = Object.fromEntries(gNodes.map(n => [n.id, n]));
+const gLinks = EDGES.map(e => ({ ...e, source: e.s, target: e.t }));
+const PULSE = new Map();
+function pulse(ids) { const t = performance.now(); ids.forEach(id => PULSE.set(id, t)); }
+
+function shapePath(ctx, n, r) {
+  const f = FAMILY[n.type], x = n.x, y = n.y;
+  ctx.beginPath();
+  if (f === 'circle') ctx.arc(x, y, r, 0, 2 * Math.PI);
+  else if (f === 'diamond') { const q = r * 1.18; ctx.moveTo(x, y - q); ctx.lineTo(x + q, y); ctx.lineTo(x, y + q); ctx.lineTo(x - q, y); ctx.closePath(); }
+  else if (f === 'hex') { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r * 1.08, y + Math.sin(a) * r * 1.08); } ctx.closePath(); }
+  else { const s = r * 0.9, c = r * 0.32; ctx.roundRect ? ctx.roundRect(x - s, y - s, 2 * s, 2 * s, c) : ctx.rect(x - s, y - s, 2 * s, 2 * s); }
+}
+function nodeAlpha(n) {
+  let a = active() && !nodeMatch(n.id) ? 0.2 : 1;
+  if (hoverNode && hoverNode.id !== n.id && !nbrs[hoverNode.id].has(n.id)) a = Math.min(a, 0.15);
+  return a;
+}
+function drawNode(n, ctx, k, P) {
+  if (n.x == null) return;
+  const r = n.r, now = performance.now();
+  ctx.save();
+  ctx.globalAlpha = nodeAlpha(n);
+  if (S.node === n.id || hoverLit.has(n.id) || (hoverNode && hoverNode.id === n.id)) {
+    ctx.beginPath(); ctx.arc(n.x, n.y, r + 8, 0, 2 * Math.PI); ctx.fillStyle = rgba(P.accent, S.node === n.id ? 0.28 : 0.18); ctx.fill();
+  }
+  const leads = nodeLeads[n.id], R = r + 3.6;
+  ctx.lineWidth = 2.4;
+  if (leads.length > 1) {
+    const span = 2 * Math.PI / leads.length, gap = 0.16;
+    leads.forEach((fid, i) => { ctx.beginPath(); ctx.arc(n.x, n.y, R, -Math.PI / 2 + i * span + gap / 2, -Math.PI / 2 + (i + 1) * span - gap / 2); ctx.strokeStyle = sevC(P, F[fid].sev); ctx.stroke(); });
+  } else if (leads.length === 1) {
+    ctx.beginPath(); ctx.arc(n.x, n.y, R, 0, 2 * Math.PI); ctx.strokeStyle = sevC(P, F[leads[0]].sev); ctx.stroke();
+  }
+  shapePath(ctx, n, r);
+  ctx.fillStyle = P['bg-surface']; ctx.fill();
+  ctx.lineWidth = 1.1; ctx.strokeStyle = P['text-3']; ctx.stroke();
+  const s = r * 1.12 / 24;
+  ctx.save(); ctx.translate(n.x - 12 * s, n.y - 12 * s); ctx.scale(s, s);
+  ctx.lineWidth = Math.max(1.6, 1.25 / (s * k)); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = P['text-1'];
+  ctx.stroke(ICON2D[n.type]); ctx.restore();
+  if (n.pinned) {
+    const px = n.x + r * 0.85, py = n.y - r * 0.85;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 3.5, py - 3.5); ctx.strokeStyle = P['text-1']; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(px + 4.2, py - 4.2, 2.6, 0, 2 * Math.PI); ctx.fillStyle = P['text-1']; ctx.fill();
+  }
+  const t0 = PULSE.get(n.id);
+  if (t0 != null) {
+    const p = (now - t0) / 1000;
+    if (p >= 1) PULSE.delete(n.id);
+    else if (RM.matches) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 8, 0, 2 * Math.PI); ctx.strokeStyle = P.accent; ctx.lineWidth = 2 / k; ctx.stroke(); }
+    else [0, 0.4].forEach(d => { const q = (p - d) / 0.6; if (q <= 0 || q >= 1) return; ctx.beginPath(); ctx.arc(n.x, n.y, r + 4 + q * 16, 0, 2 * Math.PI); ctx.strokeStyle = rgba(P.accent, (1 - q) * 0.9); ctx.lineWidth = 2 / k; ctx.stroke(); });
+  }
+  const fs = 12 / k, y0 = n.y + r + 5;
+  const hub = leads.length > 1;
+  const l1 = n.type === 'account' && hub ? `Account '${n.label}'` : (n.label.length > 22 ? n.label.slice(0, 21) + '…' : n.label);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+  ctx.font = `${hub || n.type === 'account' ? 600 : 500} ${fs}px ${FONT}`;
+  ctx.lineWidth = 3 / k; ctx.strokeStyle = P['bg-base']; ctx.strokeText(l1, n.x, y0);
+  ctx.fillStyle = P['text-1']; ctx.fillText(l1, n.x, y0);
+  if (hub) {
+    ctx.font = `400 ${11 / k}px ${FONT}`;
+    ctx.strokeText(hubLabel(n.id), n.x, y0 + fs * 1.3); ctx.fillStyle = P['text-3']; ctx.fillText(hubLabel(n.id), n.x, y0 + fs * 1.3);
+  }
+  ctx.restore();
+}
+function linkAlpha(l) {
+  let a = active() && !linkMatch(l) ? 0.12 : 1;
+  if (hoverNode && l.source.id !== hoverNode.id && l.target.id !== hoverNode.id) a = Math.min(a, 0.1);
+  return a;
+}
+function drawLink(l, ctx, k, P) {
+  const s = l.source, t = l.target;
+  if (s.x == null || t.x == null) return;
+  const hot = S.edge === l.id || hoverLink === l;
+  const dx = t.x - s.x, dy = t.y - s.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+  const x1 = s.x + ux * (s.r + 5), y1 = s.y + uy * (s.r + 5), x2 = t.x - ux * (t.r + 5), y2 = t.y - uy * (t.r + 5);
+  ctx.save();
+  ctx.globalAlpha = linkAlpha(l);
+  const col = hot ? P.accent : P['text-3'];
+  ctx.strokeStyle = col; ctx.fillStyle = col;
+  ctx.lineWidth = (hot ? 2.2 : S.lead === l.f ? 1.7 : 1.25) / k;
+  ctx.setLineDash(l.kind === 'match' ? [5 / k, 4 / k] : []);
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.setLineDash([]);
+  if (l.kind === 'flow') {
+    const a = 8 / k, w = 4 / k;
+    ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - ux * a - uy * w, y2 - uy * a + ux * w); ctx.lineTo(x2 - ux * a + uy * w, y2 - uy * a - ux * w); ctx.closePath(); ctx.fill();
+  }
+  const near = S.node && (s.id === S.node || t.id === S.node);
+  if (hot || near || (S.lead === l.f && k > 1.15) || k > 2.1) {
+    const txt = `${l.verb} · ${l.src}`, fs = 11 / k, mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    ctx.font = `500 ${fs}px ${FONT}`;
+    const w = ctx.measureText(txt).width + 8 / k, h = fs + 5 / k;
+    ctx.fillStyle = rgba(P['bg-surface'], 0.92); ctx.fillRect(mx - w / 2, my - h / 2, w, h);
+    ctx.fillStyle = hot ? P['text-1'] : P['text-2']; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, mx, my);
+  }
+  ctx.restore();
+}
+function hullOf(fid) {
+  const pts = [...leadNodes[fid]].filter(id => nodeLeads[id].length === 1).map(id => NODE[id]).filter(n => n.x != null);
+  if (!pts.length) return null;
+  const xy = pts.map(n => [n.x, n.y]);
+  return { pts, poly: (xy.length > 2 && d3.polygonHull(xy)) || xy };
+}
+function drawHulls(ctx, k, P) {
+  const order = FINDINGS.map(f => f.id).filter(id => id !== OPEN).concat(OPEN);
+  order.forEach(fid => {
+    const h = hullOf(fid); if (!h) return;
+    const f = F[fid], open = fid === OPEN, hov = fid === hoverLead, pad = 26;
+    const dimmed = active() && !leadMatch(f);
+    const path = () => { ctx.beginPath(); h.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); };
+    ctx.save();
+    ctx.globalAlpha = dimmed ? 0.3 : 1;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const col = sevC(P, f.sev);
+    if (open || hov) {
+      path(); ctx.lineWidth = pad * 2 + 2.4 / k; ctx.strokeStyle = rgba(col, 0.55); ctx.stroke();
+      ctx.globalCompositeOperation = 'destination-out';
+      path(); ctx.lineWidth = pad * 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.fillStyle = '#000'; ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    path(); ctx.lineWidth = pad * 2; ctx.strokeStyle = rgba(col, open ? 0.1 : hov ? 0.08 : 0.05); ctx.stroke(); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+    const minY = Math.min(...h.pts.map(n => n.y - n.r)), cx = h.pts.reduce((a, n) => a + n.x, 0) / h.pts.length;
+    const fs = 12 / k, y = minY - pad + 2 / k;
+    ctx.font = `${open ? 600 : 500} ${fs}px ${FONT}`;
+    const label = f.short + (open ? `  ·  ${SEVW[f.sev]}` : '');
+    const tw = ctx.measureText(label).width, gs = 9 / k, x0 = cx - (tw + gs + 5 / k) / 2;
+    ctx.save(); ctx.translate(x0, y - fs * 0.8); ctx.scale(gs / 10, gs / 10); ctx.fillStyle = col; ctx.fill(new Path2D(GLYPH[f.sev])); ctx.restore();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 3 / k; ctx.strokeStyle = P['bg-base']; ctx.strokeText(label, x0 + gs + 5 / k, y);
+    ctx.fillStyle = open ? P['text-1'] : P['text-2']; ctx.fillText(label, x0 + gs + 5 / k, y);
+    ctx.restore();
+  });
+}
+
+readColors();
+const gEl = $('#graph');
+let userMoved = false, lastClick = { id: null, t: 0 };
+const fg = new ForceGraph(gEl)
+  .backgroundColor('rgba(0,0,0,0)')
+  .autoPauseRedraw(false)
+  .nodeId('id')
+  .warmupTicks(PHYS.warmup).cooldownTicks(PHYS.cooldown)
+  .d3VelocityDecay(PHYS.decay)
+  .nodeCanvasObject((n, ctx, k) => drawNode(n, ctx, k, C))
+  .nodePointerAreaPaint((n, col, ctx) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 5, 0, 2 * Math.PI); ctx.fill(); })
+  .linkCanvasObjectMode(() => 'replace')
+  .linkCanvasObject((l, ctx, k) => drawLink(l, ctx, k, C))
+  .linkWidth(2).linkHoverPrecision(6)
+  .linkDirectionalParticleSpeed(PHYS.particleSpeed).linkDirectionalParticleWidth(4).linkDirectionalParticleColor(() => C.accent)
+  .onRenderFramePre((ctx, k) => drawHulls(ctx, k, C))
+  .onNodeHover(n => { hoverNode = n || null; gEl.style.cursor = n ? 'pointer' : ''; })
+  .onLinkHover(l => { hoverLink = l || null; if (!hoverNode) gEl.style.cursor = l ? 'pointer' : ''; })
+  .onNodeClick(n => {
+    const t = performance.now();
+    if (lastClick.id === n.id && t - lastClick.t < 340) { togglePin(n); lastClick = { id: null, t: 0 }; return; }
+    lastClick = { id: n.id, t };
+    focusNode(n.id);
+  })
+  .onLinkClick(l => focusEdge(l.id))
+  .onBackgroundClick(() => closeInsp())
+  .onNodeDragEnd(n => { if (n.pinned) { n.fx = n.x; n.fy = n.y; } })
+  .onEngineStop(() => { if (!userMoved) fitTo(null, RM.matches ? 0 : 500, 46); });
+fg.d3Force('charge').strength(PHYS.charge).distanceMax(PHYS.chargeMax);
+fg.d3Force('link').distance(PHYS.link);
+fg.d3Force('collide', d3.forceCollide(n => n.r + PHYS.collidePad));
+fg.d3Force('x', d3.forceX(n => n.cx).strength(n => (n.id === 'raj' ? 0.2 : PHYS.pull)));
+fg.d3Force('y', d3.forceY(n => n.cy).strength(n => (n.id === 'raj' ? 0.2 : PHYS.pull)));
+fg.graphData({ nodes: gNodes, links: gLinks });
+['pointerdown', 'wheel'].forEach(t => gEl.addEventListener(t, () => { userMoved = true; }, { passive: true }));
+function fitTo(filter, ms, pad) { fg.zoomToFit(RM.matches ? 0 : ms, pad, filter || undefined); }
+function togglePin(n) {
+  n.pinned = !n.pinned;
+  if (n.pinned) { n.fx = n.x; n.fy = n.y; } else { n.fx = undefined; n.fy = undefined; fg.d3ReheatSimulation(); }
+}
+const flowBusy = {};
+function flowParticles(fid) {
+  if (RM.matches || flowBusy[fid]) return;
+  const ls = gLinks.filter(l => l.f === fid && l.kind === 'flow');
+  if (!ls.length) return;
+  flowBusy[fid] = true;
+  [0, 1, 2].forEach(p => setTimeout(() => ls.forEach(l => fg.emitParticle(l)), p * PHYS.passMs));   // three passes, then the graph rests
+  setTimeout(() => { flowBusy[fid] = false; }, 3 * PHYS.passMs + 1500);
+}
+$('#fit').addEventListener('click', () => fitTo(S.lead ? n => leadNodes[S.lead].has(n.id) : null, 500, 50));
+$('#unpin').addEventListener('click', () => { gNodes.forEach(n => { n.pinned = false; n.fx = undefined; n.fy = undefined; }); fg.d3ReheatSimulation(); });
+new ResizeObserver(() => { const w = $('#gwrap'); fg.width(w.clientWidth).height(w.clientHeight); }).observe($('#gwrap'));
+setTimeout(() => { if (!userMoved) fitTo(null, 0, 46); }, 30);
+
+// ── storyline dock: histogram + brush, lanes = triage groups ──
+const TL = { mode: 'groups', dom: [T0, T1], collapsed: innerHeight < 690 };
+let brush = null, X = null;
+function laneDefs() {
+  if (TL.collapsed) return [];
+  if (TL.mode === 'groups') return GROUPS.map(g => ({ id: g.id, label: g.short, full: g.name, prim: FINDINGS.filter(f => f.groups[0] === g.id).length, sec: FINDINGS.filter(f => f.groups.slice(1).includes(g.id)).length }));
+  const defs = TL.mode === 'source' ? LANES.source : LANES.account;
+  return defs.map(([id, full, short]) => ({ id, label: id === 'none' ? full : short, full, n: EVENTS.filter(e => (TL.mode === 'source' ? e.lane : e.acct) === id).length }));
+}
+function eventLanes(e) {
+  if (TL.collapsed) return [{ lane: 'all', ghost: false }];
+  if (TL.mode === 'groups') return F[e.f].groups.map((g, i) => ({ lane: g, ghost: i > 0 }));
+  return [{ lane: TL.mode === 'source' ? e.lane : e.acct, ghost: false }];
+}
+function renderTimeline() {
+  const plot = $('#dplot'), svg = $('#tl');
+  const W = Math.max(plot.clientWidth, innerWidth < 600 ? 620 : 300);
+  const LH = parseFloat(getComputedStyle($('#dock')).getPropertyValue('--lane-h')) || 18;
+  const lanes = laneDefs(), col = TL.collapsed;
+  const HH = col ? 34 : 30, AX = col ? 0 : 16, top = HH + AX, H = top + lanes.length * LH;
+  const [d0, d1] = TL.dom;
+  X = t => 6 + (t - d0) / (d1 - d0) * (W - 12);
+  const Xi = x => d0 + (x - 6) / (W - 12) * (d1 - d0);
+  let s = '';
+  lanes.forEach((ln, i) => { if (i % 2 === 0) s += `<rect class="lanebg" x="0" y="${top + i * LH}" width="${W}" height="${LH}"/>`; });
+  const span = d1 - d0, step = span > 2.5 * 24 * HOUR ? 24 * HOUR : span > 12 * HOUR ? 6 * HOUR : HOUR;
+  for (let t = Math.ceil(d0 / step) * step; t <= d1; t += step) {
+    const x = X(t).toFixed(1);
+    s += `<line class="grid" x1="${x}" x2="${x}" y1="0" y2="${H}"/>`;
+    if (AX) s += `<text class="axl" x="${+x + 3}" y="${HH + 12}">${step >= 24 * HOUR ? dayL(t) : `${dayL(t)} ${hm(t)}`}</text>`;
+  }
+  if (S.time) s += `<rect class="rng" x="${X(S.time[0])}" y="${HH}" width="${Math.max(1, X(S.time[1]) - X(S.time[0]))}" height="${H - HH}"/>`;
+  const maxN = Math.max(...BUCKETS.map(b => b.n)), bw = X(d0 + 3 * HOUR) - X(d0), bt = col ? 14 : 4;
+  BUCKETS.forEach(b => {
+    if (b.t + 3 * HOUR <= d0 || b.t >= d1) return;
+    const h = b.n / maxN * (HH - bt - 2), inr = S.time && b.t + 3 * HOUR > S.time[0] && b.t < S.time[1];
+    s += `<rect class="bar${inr ? ' in' : ''}" x="${(X(b.t) + 0.5).toFixed(1)}" y="${(HH - 1 - h).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${h.toFixed(1)}"><title>${fmt(b.t)} UTC · ${b.n.toLocaleString('en-GB')} records</title></rect>`;
+  });
+  s += `<line class="base" x1="0" x2="${W}" y1="${HH - 0.5}" y2="${HH - 0.5}"/>`;
+  if (SCAN >= d0 && SCAN <= d1) {
+    const x = X(SCAN);
+    s += `<line class="acq" x1="${x}" x2="${x}" y1="${col ? 0 : 0}" y2="${H}"/>`;
+    if (!col) s += `<rect class="acqbg" x="${x - 66}" y="1" width="62" height="13" rx="2"/><text class="acqt" x="${x - 4}" y="11" text-anchor="end">Acquisition</text>`;
+  }
+  const marks = [];
+  const laneIds = col ? ['all'] : lanes.map(l => l.id);
+  laneIds.forEach((lid, li) => {
+    const items = EVENTS.flatMap(e => eventLanes(e).filter(p => p.lane === lid).map(p => ({ e, ghost: p.ghost })))
+      .filter(o => o.e.t >= d0 && o.e.t <= d1).sort((a, b) => a.e.t - b.e.t || a.e.i - b.e.i);
+    if (!items.length) {
+      const ln = lanes[li];
+      if (ln && TL.mode === 'groups' && ln.prim + ln.sec === 0) s += `<text class="empty" x="10" y="${top + li * LH + LH / 2}" dy=".35em">0 · nothing found in scanned scope</text>`;
+      return;
+    }
+    let cur = null;
+    items.forEach(o => {
+      const x = X(o.e.t);
+      if (cur && x - cur.x0 < 11) { cur.list.push(o); cur.x1 = x; } else { cur = { x0: x, x1: x, list: [o], li }; marks.push(cur); }
+    });
+  });
+  let mk = '';
+  marks.forEach(m => {
+    const x = (m.x0 + m.x1) / 2, y = col ? 7 : top + m.li * LH + LH / 2;
+    const ghost = m.list.every(o => o.ghost);
+    const sev = m.list.map(o => F[o.e.f].sev).sort((a, b) => SEVRANK[b] - SEVRANK[a])[0];
+    const ids = [...new Set(m.list.map(o => o.e.i))];
+    const g = col ? 8 : LH >= 16 ? 10 : 8;
+    const bwid = String(ids.length).length * 7 + 6;
+    mk += `<g class="mk${ghost ? ' ghost' : ''}" data-ev="${ids.join(',')}" transform="translate(${x.toFixed(1)},${y})">
+      <rect class="hit" x="-8" y="${-Math.max(LH, 14) / 2}" width="${16 + (ids.length > 1 ? bwid : 0)}" height="${Math.max(LH, 14)}"/>
+      <circle class="halo" r="${g * 0.85}"/>
+      <path class="${sev}" d="${GLYPH[sev]}" transform="translate(${-g / 2},${-g / 2}) scale(${g / 10})"/>
+      ${ids.length > 1 ? `<g class="badge" transform="translate(${g / 2 + 1},${-6})"><rect width="${bwid}" height="12" rx="3"/><text x="3" y="9.5">${ids.length}</text></g>` : ''}
+    </g>`;
+  });
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = `<g>${s}</g><g id="brushg"></g><g>${mk}</g>`;
+  brush = d3.brushX().extent([[0, 0], [W, HH]]).on('end', ev => {
+    if (!ev.sourceEvent) return;
+    setF('time', ev.selection ? [Xi(ev.selection[0]), Xi(ev.selection[1])] : null);
+  });
+  const bg = d3.select('#brushg').call(brush);
+  if (S.time) bg.call(brush.move, [Math.max(0, X(S.time[0])), Math.min(W, X(S.time[1]))]);
+  $('#dlabels').innerHTML = `<div class="dl-h" style="height:${HH}px">${col ? 'All records · cited events' : 'All records · per 3 h'}</div>` + (AX ? `<div style="height:${AX}px"></div>` : '') +
+    lanes.map(ln => TL.mode === 'groups'
+      ? `<button type="button" class="lane-btn${ln.prim + ln.sec === 0 ? ' zero' : ''}" style="height:${LH}px" data-g="${ln.id}" aria-pressed="${S.group === ln.id}" title="${esc(ln.full)}: ${ln.prim} primary, ${ln.sec} secondary. Click to filter."><span>${esc(ln.label)}</span><b>${ln.prim}</b>${ln.sec ? `<i>+${ln.sec}</i>` : ''}</button>`
+      : `<div class="lane-lab" style="height:${LH}px" title="${esc(ln.full)}"><span>${esc(ln.label)}</span><b>${ln.n}</b></div>`).join('');
+  const sub = { groups: 'lanes are the 7 triage groups · hollow = secondary group', source: 'lanes are record sources', account: "lanes are the account named in each record" }[TL.mode];
+  $('#dsub').textContent = `${dayL(d0)} ${hm(d0)} – ${dayL(d1)} ${hm(d1)} UTC · ${EVENTS.length} cited events · ${sub}`;
+  $('#zin').hidden = !S.time;
+  $('#zout').hidden = TL.dom[0] === T0 && TL.dom[1] === T1;
+  $('#dcoll').textContent = col ? 'Expand' : 'Collapse';
+  $('#dcoll').setAttribute('aria-expanded', String(!col));
+  applyTimeline();
+}
+function applyTimeline() {
+  const on = active();
+  $$('#tl .mk').forEach(g => {
+    const ids = g.dataset.ev.split(',').map(Number);
+    g.classList.toggle('dim', on && !ids.some(i => eventMatch(EVENTS[i])));
+    g.classList.toggle('sel', ids.includes(S.event));
+  });
+}
+const tip = $('#tip');
+function showTip(html, ev) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(innerWidth - r.width - 8, ev.clientX + 12) + 'px';
+  tip.style.top = Math.max(8, ev.clientY - r.height - 12) + 'px';
+}
+$('#tl').addEventListener('mouseover', ev => {
+  const g = ev.target.closest('.mk'); if (!g) return;
+  const ids = g.dataset.ev.split(',').map(Number);
+  showTip(ids.map(i => { const e = EVENTS[i]; return `<div><span class="mono">${fmtS(e.t)}</span> ${esc(e.label)}<div class="muted" style="font-size:12px">${esc(e.src)} · ${e.acct === 'none' ? 'No account in record' : `account '${esc(e.acct)}'`} · ${esc(F[e.f].short)}</div></div>`; }).join(''), ev);
+  const n = ids.flatMap(i => EVENTS[i].n);
+  if (!sameSet(hoverLit, [...new Set(n)])) { hoverLit = new Set(n); pulse([...hoverLit]); }
+  g.classList.add('hot');
+});
+$('#tl').addEventListener('mouseout', ev => {
+  const g = ev.target.closest('.mk'); if (!g || (ev.relatedTarget && g.contains(ev.relatedTarget))) return;
+  tip.hidden = true; hoverLit = new Set(); g.classList.remove('hot');
+});
+$('#tl').addEventListener('click', ev => {
+  const g = ev.target.closest('.mk'); if (!g) return;
+  const ids = g.dataset.ev.split(',').map(Number);
+  const at = ids.indexOf(S.event);
+  selectEvent(ids[(at + 1) % ids.length]);
+});
+$('#dlabels').addEventListener('click', ev => {
+  const b = ev.target.closest('.lane-btn'); if (!b) return;
+  setF('group', S.group === b.dataset.g ? null : b.dataset.g);
+});
+$('#lanemode').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-mode]'); if (!b) return;
+  TL.mode = b.dataset.mode;
+  $$('#lanemode button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  renderTimeline();
+});
+$('#dcoll').addEventListener('click', () => { TL.collapsed = !TL.collapsed; renderTimeline(); });
+$('#zin').addEventListener('click', () => { if (S.time) { TL.dom = S.time.slice(); renderTimeline(); } });
+$('#zout').addEventListener('click', () => { TL.dom = [T0, T1]; renderTimeline(); });
+function selectEvent(i) {
+  const e = EVENTS[i];
+  if (OPEN !== e.f) { OPEN = e.f; renderLeads(); }
+  setF('event', i);
+  openInsp('event', i);
+  pulse(e.n);
+}
+function stepEvent(d) {
+  const pool = EVENTS.filter(e => (!S.lead || e.f === S.lead) && inT(e.t));
+  if (!pool.length) return;
+  const at = pool.findIndex(e => e.i === S.event);
+  const next = at < 0 ? (d > 0 ? 0 : pool.length - 1) : Math.min(pool.length - 1, Math.max(0, at + d));
+  selectEvent(pool[next].i);
+}
+new ResizeObserver(() => renderTimeline()).observe($('#dplot'));
+
+// ── screen 2: evidence matrix ──
+function renderMatrix() {
+  const modSpans = MODS.map(m => [m, COLS.filter(s => modOf(s) === m).length]);
+  const maxSrc = Math.max(...FINDINGS.map(nSources));
+  let h = `<thead><tr><th rowspan="2" class="rh micro" style="vertical-align:bottom">Lead</th>${modSpans.map(([m, n]) => `<th colspan="${n}" class="mod">${esc(m)}</th>`).join('')}<th colspan="${NOTRUN.length}" class="mod">Not run</th><th rowspan="2" class="tot micro" style="vertical-align:bottom">Independent sources</th></tr>
+    <tr>${COLS.map((s, ci) => `<th class="sub" data-col="${ci}"><button type="button" data-src="${esc(s)}" aria-pressed="false" title="Filter by ${esc(s)}">${esc(subOf(s))}</button></th>`).join('')}${NOTRUN.map(x => `<th class="sub x" title="${esc(x.why)}">${esc(x.name)}</th>`).join('')}</tr></thead><tbody>`;
+  FINDINGS.forEach(f => {
+    const ns = nSources(f), nv = nValue(f);
+    h += `<tr data-f="${f.id}"><th class="rh"><button type="button" data-lead="${f.id}"><span class="t">${sevChip(f.sev)}${esc(f.short)}</span><span class="code">${esc(f.code)}</span></button></th>`;
+    COLS.forEach((s, ci) => {
+      const c = cell(f, s);
+      h += c ? `<td class="c" data-col="${ci}"><button type="button" data-f="${f.id}" data-src="${esc(s)}" aria-label="${esc(f.short)}, ${esc(subOf(s))}: ${c.lines.length} line${c.lines.length > 1 ? 's' : ''}, ${c.join === 'record' ? 'record names the item' : 'matched on a shared value'}"><i class="mk2 ${c.join === 'record' ? 'r' : 'v'}"></i>${c.lines.length > 1 ? `<sup>×${c.lines.length}</sup>` : ''}</button></td>`
+        : `<td class="c nil" data-col="${ci}"></td>`;
+    });
+    h += NOTRUN.map(x => `<td class="x" title="${esc(x.name)}: ${esc(x.why)}"></td>`).join('');
+    h += `<td class="tot"><b class="num">${ns}</b>of ${maxSrc} max<small>${f.types[0]}/${f.types[1]} evidence types${nv ? ` · ${nv} matched on value` : ' · all named in records'}</small></td></tr>`;
+  });
+  h += `</tbody><tfoot><tr><th class="rh">Leads citing the source</th>${COLS.map((s, ci) => `<td class="c num" data-col="${ci}">${FINDINGS.filter(f => cell(f, s)).length}</td>`).join('')}${NOTRUN.map(() => '<td class="x"></td>').join('')}<td class="tot"></td></tr></tfoot>`;
+  $('#mx').innerHTML = h;
+  $('#mnotes').innerHTML = FINDINGS.flatMap(f => f.notes.map(n => `<li><span class="who">${glyph(f.sev, 'sevtxt ' + f.sev)} ${esc(f.short)}</span><span>${n}</span></li>`)).join('');
+}
+function applyMatrix() {
+  const on = active();
+  $$('#mx tbody tr').forEach(tr => { const f = F[tr.dataset.f]; tr.classList.toggle('sel', S.lead === f.id); tr.classList.toggle('dim', on && !leadMatch(f)); });
+  const ci = S.source ? COLS.indexOf(S.source) : -1;
+  $$('#mx [data-col]').forEach(c => c.classList.toggle('csel', +c.dataset.col === ci));
+  $$('#mx thead button[data-src]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.src === S.source)));
+}
+$('#mx').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.lead) { selectLead(b.dataset.lead); toTop(); return; }
+  if (b.dataset.f) {
+    const f = F[b.dataset.f], c = cell(f, b.dataset.src);
+    toTop(); openLines(f.id, c.lines.map(l => l.i), b.dataset.src); return;
+  }
+  if (b.dataset.src) setF('source', S.source === b.dataset.src ? null : b.dataset.src);
+});
+$('#mx').addEventListener('mouseover', ev => {
+  const td = ev.target.closest('td.c,th.sub'); $$('#mx .xh').forEach(x => x.classList.remove('xh'));
+  if (!td || td.dataset.col == null) return;
+  $$(`#mx [data-col="${td.dataset.col}"]`).forEach(x => x.classList.add('xh'));
+  const tr = td.closest('tbody tr'); if (tr) $$('td,th', tr).forEach(x => x.classList.add('xh'));
+});
+$('#mx').addEventListener('mouseleave', () => $$('#mx .xh').forEach(x => x.classList.remove('xh')));
+const toTop = () => scrollTo({ top: 0, behavior: RM.matches ? 'auto' : 'smooth' });
+
+// ── accounts with 24 h strip ──
+function renderAccounts() {
+  const maxH = Math.max(...ACCOUNTS.flatMap(a => a.hours));
+  const evAt = acct => { const m = {}; EVENTS.filter(e => e.acct === acct).forEach(e => { const h = new Date(e.t).getUTCHours(); (m[h] = m[h] || []).push(e); }); return m; };
+  const strip = (hours, acct, noLevel) => {
+    const at = evAt(acct);
+    return `<div class="hrs">${hours.map((v, h) => {
+      const evs = at[h] || [], sev = evs.length ? evs.map(e => F[e.f].sev).sort((a, b) => SEVRANK[b] - SEVRANK[a])[0] : null;
+      const title = `${p2(h)}:00 UTC${noLevel ? '' : ` · activity level ${v}`}${evs.map(e => `\n${fmt(e.t)} · ${e.label}`).join('')}`;
+      return `<span style="--v:${(v / maxH * 0.85).toFixed(2)}" title="${esc(title)}">${sev ? glyph(sev, sev) : ''}</span>`;
+    }).join('')}</div>`;
+  };
+  const leadGlyphs = ids => ids.map(id => `<span title="${esc(F[id].short)}">${glyph(F[id].sev, 'sevtxt ' + F[id].sev)}</span>`).join(' ');
+  const nodeFor = name => (NODES.find(n => n.type === 'account' && n.label === name) || {}).id;
+  const none = EVENTS.filter(e => e.acct === 'none');
+  let h = `<thead><tr><th>Account</th><th>First seen → last activity</th><th class="r">Remote logons</th><th>Leads</th><th><div class="hrsax"><span>00</span><span>06</span><span>12</span><span>18</span></div></th></tr></thead><tbody>`;
+  ACCOUNTS.forEach(a => {
+    const nid = nodeFor(a.name);
+    h += `<tr data-node="${nid || ''}"><td class="an">${nid ? `<button type="button" data-node="${nid}">${esc(a.name)}</button>` : esc(a.name)}<small>${esc(a.type)}${nid && nodeLeads[nid].length > 1 ? ` · ${esc(hubLabel(nid))}` : ''}</small></td>
+      <td class="mono">${esc(a.first)} → ${esc(a.last)}</td><td class="r num">${a.remote}</td>
+      <td>${a.leads.length ? `${leadGlyphs(a.leads)} <span class="muted">${a.leads.length}</span>` : '<span class="muted">none</span>'}</td><td>${strip(a.hours, a.name)}</td></tr>`;
+  });
+  h += `<tr class="none"><td class="an">No account in record<small>Records that name no account · ${none.length} cited events</small></td><td class="mono">—</td><td class="r">—</td>
+    <td>${leadGlyphs([...new Set(none.map(e => e.f))])}</td><td>${strip(new Array(24).fill(0), 'none', true)}</td></tr></tbody>`;
+  $('#acct').innerHTML = h;
+}
+$('#acct').addEventListener('click', ev => { const b = ev.target.closest('button[data-node]'); if (b) { toTop(); focusNode(b.dataset.node); } });
+
+// ── coverage, collection summary ──
+const COVICON = {
+  ok: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-label="Ran"><circle cx="8" cy="8" r="7"/><path d="M5 8.2l2 2 4-4.4"/></svg>',
+  warn: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-label="Limit"><path d="M8 1.5l6.8 12.5H1.2z"/><path d="M8 6.2v3.6M8 11.8v.1"/></svg>',
+  info: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-label="Note"><circle cx="8" cy="8" r="7"/><path d="M8 7.2v4.2M8 4.8v.1"/></svg>',
+};
+function renderCoverage() {
+  $('#cov').innerHTML = COVERAGE.map(([k, t]) => `<li>${COVICON[k]}<span>${esc(t)}</span></li>`).join('');
+  $('#absent').textContent = ABSENCE;
+}
+function renderCollection() {
+  const c = COLLECTION;
+  $('#kpis').innerHTML = c.kpis.map(([k, v]) => `<div class="kpi"><span class="micro">${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  const mx = Math.max(...c.factsPerModule.map(([, v]) => v));
+  $('#fpm').innerHTML = c.factsPerModule.map(([k, v]) => `<span>${esc(k)}</span><span class="tr"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></span><span class="v">${v.toLocaleString('en-GB')}</span>`).join('');
+  const tiers = ['critical', 'high', 'medium', 'low'], tot = tiers.reduce((a, t) => a + c.severityMix[t], 0);
+  $('#sstack').innerHTML = tiers.map(t => `<i style="width:${(c.severityMix[t] / tot * 100).toFixed(3)}%;background:var(--${SEVVAR[t]})" title="${SEVW[t]} ${c.severityMix[t]}"></i>`).join('');
+  $('#smix').innerHTML = tiers.map(t => `${sevChip(t)}<span class="muted">${c.severityMix[t] ? ((c.severityMix[t] / tot) * 100).toFixed(c.severityMix[t] / tot < 0.01 ? 2 : 1) + '%' : '0%'}</span><span></span><span class="v">${c.severityMix[t].toLocaleString('en-GB')}</span>`).join('');
+}
+
+// ── keyboard: J/K leads · ←/→ events · / search · Esc ──
+addEventListener('keydown', e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  if (e.key === 'Escape') {
+    if (typing) { e.target.value = ''; setF('search', null); e.target.blur(); return; }
+    if (INSP) closeInsp(); else if (ORDER.length) setF(ORDER[ORDER.length - 1], null);
+    return;
+  }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
+  else if (e.key === 'j' || e.key === 'J') stepLead(1);
+  else if (e.key === 'k' || e.key === 'K') stepLead(-1);
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepEvent(1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); stepEvent(-1); }
+});
+
+// ── print: light palette, all leads open, canvas snapshot ──
+let themeBeforePrint = null;
+function snapshot() {
+  const W = 1600, H = 900, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), pad = 90;
+  const xs = gNodes.map(n => n.x), ys = gNodes.map(n => n.y);
+  const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  const k = Math.min(W / (x1 - x0), H / (y1 - y0));
+  ctx.fillStyle = C['bg-surface']; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(k, 0, 0, k, (W - (x1 - x0) * k) / 2 - x0 * k, (H - (y1 - y0) * k) / 2 - y0 * k);
+  drawHulls(ctx, k, C); gLinks.forEach(l => drawLink(l, ctx, k, C)); gNodes.forEach(n => drawNode(n, ctx, k, C));
+  return cv.toDataURL('image/png');
+}
+addEventListener('beforeprint', () => {
+  themeBeforePrint = root.getAttribute('data-theme');
+  root.setAttribute('data-theme', 'light'); readColors();
+  $('#gprint').src = snapshot();
+  printAll = true; renderLeads();
+});
+addEventListener('afterprint', () => {
+  if (themeBeforePrint) root.setAttribute('data-theme', themeBeforePrint); else root.removeAttribute('data-theme');
+  readColors(); printAll = false; renderLeads();
+});
+
+// ── one update path for every linked view ──
+function update() {
+  renderChips(); applyLeads(); renderTimeline(); applyMatrix();
+  $$('#acct tbody tr').forEach(tr => tr.classList.toggle('sel', !!S.node && tr.dataset.node === S.node));
+}
+
+renderVerdict(); syncThemeButtons(); renderLeads(); renderMatrix(); renderAccounts(); renderCoverage(); renderCollection(); update();
+
+// self-check: matrix row totals must equal each lead's declared source count
+FINDINGS.forEach(f => console.assert(nSources(f) === f.sources, `matrix sources ${nSources(f)} ≠ ${f.sources} for ${f.id}`));
+console.assert(EDGES.every(e => N[e.s] && N[e.t]) && EVENTS.every(e => e.n.every(id => N[id])), 'dangling node reference');
+})();
+</script>
+</body>
+</html>

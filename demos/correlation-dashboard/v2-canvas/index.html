@@ -1,0 +1,1352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForenSight Investigation Canvas</title>
+<script>
+// Fictional case data shared by every design variant. Inline this whole file into your page's first <script>.
+window.CASE = (() => {
+  const T = s => Date.parse(s);
+  const SCAN = T('2026-10-03T10:15:00Z');
+
+  const META = {
+    caseNumber: '2026-CF-0042', exhibit: 'DESKTOP-7Q2K', os: 'Windows 11 Pro 23H2', acquired: '03 Oct 2026 10:15 UTC',
+    privilege: 'Elevated', tool: 'ForenSight 0.9.7', hostClock: 'GMT Standard Time (UTC+01:00, BST in effect)',
+    posture: { verdict: 'High', score: 11, present: ['Tor', 'VeraCrypt', 'BleachBit'] },
+    rules: { loaded: 16, leads: 5, noMatch: 9, notEvaluable: 2 },
+    tiers: { critical: 0, high: 2, medium: 3, low: 0 },
+  };
+
+  // 7 triage groups, named after the artefact (never the intent). Default order is the triage order.
+  const GROUPS = [
+    { id: 'g1', name: 'Known-File & Keyword Matches', short: 'Matches' },
+    { id: 'g2', name: 'Encryption, Hiding & Data Removal', short: 'Hiding & removal' },
+    { id: 'g3', name: 'Users & Accounts', short: 'Accounts' },
+    { id: 'g4', name: 'Internet, Anonymity & Communications', short: 'Internet & anonymity' },
+    { id: 'g5', name: 'Cryptocurrency & Finance', short: 'Crypto & finance' },
+    { id: 'g6', name: 'Removable Media & File Transfer', short: 'Removable media' },
+    { id: 'g7', name: 'Software Execution & Persistence', short: 'Execution & persistence' },
+  ];
+
+  // Leads (correlated findings). groups[0] is the primary group, the rest are secondary tags. short = hull/label name.
+  // lines[].join: 'record' = the cited record itself names the lead's item (draw solid / ●);
+  //               'value'  = attached only by a shared value — same SHA-1, same folder, image path, volume label (draw dashed / ○).
+  const FINDINGS = [
+    { id: 'F3', short: 'invoice_0921.exe chain', code: 'COR-DLRUN-01 #1', sev: 'high', groups: ['g7', 'g4'],
+      title: 'invoice_0921.exe downloaded, run, set to start at logon, connected to 203.0.113.45',
+      score: [['Download', 1], ['Execution', 3], ['Persistence', 3], ['Live network', 4]], types: [4, 4], sources: 5,
+      lines: [
+        { t: 'Downloaded from cdn-invoice-portal.example (203.0.113.45), 01 Oct 08:57 UTC. Zone.Identifier ZoneId=3 (Internet).', src: 'Browser › Chrome Downloads', join: 'record', el: ['invurl', 'invdl'] },
+        { t: "Launched from Downloads by account 'raj', 01 Oct 08:58 UTC.", src: 'Windows Artifacts › UserAssist', join: 'record', el: ['invdl'] },
+        { t: 'A copy at AppData\\Roaming\\InvSync\\ has the same SHA-1 (9f2c…7e41).', src: 'Windows Artifacts › Amcache', join: 'value', el: ['invapp'] },
+        { t: 'Run key InvoiceSync points to the AppData copy. Key written 01 Oct 08:58 UTC.', src: 'Persistence › Run Keys', join: 'record', el: ['runkey'] },
+        { t: 'invoice_0921.exe (pid 6120) ESTABLISHED to 203.0.113.45:443 at acquisition.', src: 'Live IoC › Network Connections', join: 'value', el: ['invpid', 'c2'] },
+      ],
+      notes: ['<b>Not evaluated:</b> code signature. Binary Integrity runs in Lab mode.'],
+      innocent: 'Some business updaters install a Run key and call home on start. Check the publisher and the signature before drawing conclusions.' },
+    { id: 'F1', short: 'Tor Browser', code: 'COR-TOR-01 #1', sev: 'high', groups: ['g4', 'g2'],
+      title: 'Tor Browser downloaded, tor.exe executed 14×, local proxy listening at acquisition',
+      score: [['Download', 1], ['Execution', 3], ['Configuration', 1], ['Live network', 4]], types: [4, 4], sources: 4,
+      lines: [
+        { t: 'tor-browser-windows-x86_64-portable-13.5.6.exe downloaded from www.torproject.org, 28 Sep 21:40 UTC.', src: 'Browser › Chrome Downloads', join: 'record', el: ['torurl', 'torinst'] },
+        { t: 'tor.exe under C:\\Users\\raj\\Desktop\\Tor Browser\\ executed 14×. First run 28 Sep 21:44, last run 02 Oct 22:13 UTC.', src: 'Windows Artifacts › Prefetch', join: 'record', el: ['torexe'] },
+        { t: 'Tor data directory last written 02 Oct 22:14 UTC. No bridges configured.', src: 'File Categories › Dark-Web Apps', join: 'value', el: ['tordata'] },
+        { t: 'tor.exe (pid 4412) listening on 127.0.0.1:9150 at acquisition.', src: 'Live IoC › Network Connections', join: 'value', el: ['torpid', 'torport'] },
+      ],
+      notes: ['<b>Not linked:</b> no record ties the installer to tor.exe. Both are listed because rule COR-TOR-01 names a download from torproject.org as corroboration.'],
+      innocent: 'Tor is lawful privacy software in most jurisdictions. Using it is not an offence on its own.' },
+    { id: 'F2', short: 'VeraCrypt · E:\\backup.hc', code: 'COR-CONT-01 #1', sev: 'medium', groups: ['g2', 'g6'],
+      title: 'VeraCrypt used with E:\\backup.hc on removable volume KINGSTON',
+      score: [['Execution', 3], ['Container', 2], ['Removable media', 1]], types: [3, 3], sources: 4,
+      lines: [
+        { t: "VeraCrypt.exe launched by account 'raj' 6×, last 30 Sep 23:05 UTC.", src: 'Windows Artifacts › UserAssist', join: 'record', el: ['vc'] },
+        { t: 'VeraCrypt mount history lists E:\\backup.hc. The history records no time.', src: 'Encryption › VeraCrypt History', join: 'record', el: ['hc'] },
+        { t: 'Shortcut backup.hc.lnk targets E:\\backup.hc on a removable drive, volume label KINGSTON, 30 Sep 23:07 UTC.', src: 'Windows Artifacts › LNK Files', join: 'record', el: ['hc'] },
+        { t: 'USB device Kingston DataTraveler 3.0 (S/N 60A44C3FAE21), volume label KINGSTON, last connected 30 Sep 23:02 UTC.', src: 'OS Metrics › USB Devices', join: 'value', el: ['usb'] },
+      ],
+      notes: ['<b>Weak join:</b> lines 3 and 4 match on volume label only. The shortcut records no device serial.', '<b>Not found:</b> E:\\backup.hc is not in the scanned scope (C:\\ and volumes attached at acquisition).'],
+      innocent: 'Encrypted backups on removable media are common good practice.' },
+    { id: 'F4', short: 'svc_backup account', code: 'COR-ACCT-01 #1', sev: 'medium', groups: ['g3'],
+      title: 'Account svc_backup created by raj, made administrator, used for 3 remote logons',
+      score: [['Account created', 2], ['Privilege', 2], ['Remote logon', 2]], types: [3, 3], sources: 1,
+      lines: [
+        { t: "Account 'svc_backup' created by account 'raj', 02 Oct 02:14 UTC (event 4720).", src: 'Event Logs › Security', join: 'record', el: ['raj', 'svc'] },
+        { t: "'svc_backup' added to Administrators by 'raj', 02 Oct 02:15 UTC (event 4732).", src: 'Event Logs › Security', join: 'record', el: ['svc', 'admins'] },
+        { t: "Three Remote Desktop logons as 'svc_backup' from 10.0.0.23, 02:31 to 03:10 UTC (event 4624, type 10).", src: 'Event Logs › Security', join: 'record', el: ['rdp', 'svc'] },
+      ],
+      notes: ['<b>Single source:</b> all three records come from the Security log.'],
+      innocent: 'Administrators create service accounts routinely. Check the organisation’s change records.' },
+    { id: 'F5', short: 'Log cleared · BleachBit', code: 'COR-WIPE-01 #1', sev: 'medium', groups: ['g2'],
+      title: 'Security log cleared by raj; BleachBit launched by raj 6 minutes earlier',
+      score: [['Cleanup tool', 2], ['Log cleared', 3]], types: [2, 2], sources: 2,
+      lines: [
+        { t: "bleachbit.exe launched by account 'raj' 2×, last 03 Oct 01:52 UTC.", src: 'Windows Artifacts › UserAssist', join: 'record', el: ['bleach'] },
+        { t: "Security audit log cleared by account 'raj', 03 Oct 01:58 UTC (event 1102).", src: 'Event Logs › Security', join: 'record', el: ['seclog'] },
+      ],
+      notes: ['<b>Shown side by side.</b> No record links the two actions. They share the account and the night.'],
+      innocent: 'BleachBit is a common disk-cleanup tool. Logs are also cleared during troubleshooting.' },
+  ];
+
+  // Entity nodes. type drives icon + shape. rec = source-record fields for the inspector.
+  const TYPE_NAME = { account: 'Account', group: 'Group', exe: 'Program', process: 'Process', file: 'File', container: 'Encrypted container', config: 'Configuration',
+    endpoint: 'Network endpoint', url: 'Web host', host: 'Remote host', usb: 'USB device', persist: 'Persistence entry', log: 'Event log' };
+  const NODES = [
+    { id: 'raj', type: 'account', label: 'raj', sub: 'S-1-5-21-3410-…-1001 · local administrator', rec: [['Profile', 'C:\\Users\\raj'], ['Last logon', '03 Oct 08:40 UTC'], ['Logons (30 days)', '41']] },
+    { id: 'svc', type: 'account', label: 'svc_backup', sub: 'S-1-5-21-3410-…-1004', rec: [['Created', '02 Oct 02:14 UTC by raj'], ['Groups', 'Administrators, Users'], ['Remote logons', '3']] },
+    { id: 'admins', type: 'group', label: 'Administrators', sub: 'Local group S-1-5-32-544', rec: [['Members', 'Administrator, raj, svc_backup']] },
+    { id: 'rdp', type: 'host', label: '10.0.0.23', sub: 'Remote workstation (logon source)', rec: [['Logon type', '10 (Remote Desktop)'], ['Logons', '3']] },
+    { id: 'seclog', type: 'log', label: 'Security log', sub: 'C:\\Windows\\System32\\winevt\\Logs\\Security.evtx', rec: [['Oldest record after clear', '03 Oct 01:58 UTC'], ['Records', '2,114']] },
+    { id: 'bleach', type: 'exe', label: 'bleachbit.exe', sub: 'C:\\Program Files (x86)\\BleachBit\\bleachbit.exe', rec: [['Launches (UserAssist)', '2'], ['Last launch', '03 Oct 01:52 UTC']] },
+    { id: 'vc', type: 'exe', label: 'VeraCrypt.exe', sub: 'C:\\Program Files\\VeraCrypt\\VeraCrypt.exe', rec: [['Version', '1.26.7'], ['Launches (UserAssist)', '6'], ['Last launch', '30 Sep 23:05 UTC']] },
+    { id: 'hc', type: 'container', label: 'E:\\backup.hc', sub: 'Encrypted container on removable volume', rec: [['Status', 'Not found in scanned scope'], ['Volume label', 'KINGSTON'], ['Drive type', 'Removable']] },
+    { id: 'usb', type: 'usb', label: 'Kingston DT 3.0', sub: 'USB mass storage', rec: [['Serial', '60A44C3FAE21'], ['VID / PID', '0951 / 1666'], ['First connected', '14 Jul 2026 18:20 UTC'], ['Last connected', '30 Sep 23:02 UTC']] },
+    { id: 'torurl', type: 'url', label: 'www.torproject.org', sub: 'Download source host', rec: [['Downloads from host', '1']] },
+    { id: 'torinst', type: 'file', label: 'tor-browser-…-13.5.6.exe', sub: 'C:\\Users\\raj\\Downloads\\tor-browser-windows-x86_64-portable-13.5.6.exe', rec: [['Size', '105.4 MB'], ['Present on disk', 'Yes']] },
+    { id: 'torexe', type: 'exe', label: 'tor.exe', sub: 'C:\\Users\\raj\\Desktop\\Tor Browser\\Browser\\TorBrowser\\Tor\\tor.exe', rec: [['Prefetch', 'TOR.EXE-6A1F3B22.pf'], ['Run count', '14'], ['First run', '28 Sep 21:44 UTC'], ['Last run', '02 Oct 22:13 UTC']] },
+    { id: 'tordata', type: 'config', label: 'Tor data directory', sub: '…\\Tor Browser\\Browser\\TorBrowser\\Data\\Tor', rec: [['Last written', '02 Oct 22:14 UTC'], ['Bridges', 'None configured'], ['SOCKS port', '9150']] },
+    { id: 'torpid', type: 'process', label: 'tor.exe · pid 4412', sub: 'Running at acquisition', rec: [['Parent', 'firefox.exe (pid 3880)'], ['Started', '03 Oct 08:52 UTC']] },
+    { id: 'torport', type: 'endpoint', label: '127.0.0.1:9150', sub: 'Local listening port', rec: [['State', 'LISTEN'], ['Owner', 'tor.exe (pid 4412)']] },
+    { id: 'invurl', type: 'url', label: 'cdn-invoice-portal.example', sub: 'Download source host', rec: [['Address in record', '203.0.113.45']] },
+    { id: 'invdl', type: 'file', label: 'Downloads\\invoice_0921.exe', sub: 'C:\\Users\\raj\\Downloads\\invoice_0921.exe', rec: [['Zone.Identifier', 'ZoneId=3 (Internet)'], ['HostUrl', 'https://cdn-invoice-portal.example/d/0921'], ['SHA-1', '9f2c…7e41']] },
+    { id: 'invapp', type: 'file', label: 'InvSync\\invoice_0921.exe', sub: 'C:\\Users\\raj\\AppData\\Roaming\\InvSync\\invoice_0921.exe', rec: [['SHA-1', '9f2c…7e41'], ['Prefetch run count', '3'], ['Last run', '03 Oct 08:41 UTC']] },
+    { id: 'runkey', type: 'persist', label: 'Run\\InvoiceSync', sub: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', rec: [['Value data', '"C:\\Users\\raj\\AppData\\Roaming\\InvSync\\invoice_0921.exe" /silent'], ['Key last written', '01 Oct 08:58 UTC']] },
+    { id: 'invpid', type: 'process', label: 'invoice_0921.exe · pid 6120', sub: 'Running at acquisition', rec: [['Parent', 'explorer.exe (pid 2210)'], ['Started', '03 Oct 08:41 UTC']] },
+    { id: 'c2', type: 'endpoint', label: '203.0.113.45:443', sub: 'Remote endpoint', rec: [['State', 'ESTABLISHED'], ['Local', '192.168.1.40:51822'], ['Owner', 'invoice_0921.exe (pid 6120)']] },
+  ];
+
+  // Edges. kind: observed = seen in one record (solid line) · match = joined on a shared value (dashed) · flow = directional record (arrow).
+  const EDGES = [
+    { id: 'e1', s: 'torurl', t: 'torinst', kind: 'flow', verb: 'downloaded', src: 'Chrome Downloads', f: 'F1', times: [T('2026-09-28T21:40:31Z')], ref: 'History › downloads id 2187', rec: [['Source URL', 'https://www.torproject.org/dist/torbrowser/13.5.6/…'], ['Completed', '28 Sep 21:40:31 UTC']] },
+    { id: 'e2', s: 'raj', t: 'torinst', kind: 'observed', verb: 'downloaded in profile', src: 'Chrome', f: 'F1', times: [T('2026-09-28T21:40:31Z')], ref: 'Chrome profile C:\\Users\\raj\\AppData\\Local\\Google\\Chrome\\User Data\\Default', rec: [['Join key', 'Download record sits in the raj profile']] },
+    { id: 'e3', s: 'raj', t: 'torexe', kind: 'match', verb: 'path in profile', src: 'Prefetch', f: 'F1', times: [T('2026-09-28T21:44:02Z'), T('2026-10-02T22:13:47Z')], ref: 'TOR.EXE-6A1F3B22.pf', rec: [['Join key', 'Executable path is under C:\\Users\\raj'], ['Run count', '14']] },
+    { id: 'e4', s: 'torexe', t: 'tordata', kind: 'match', verb: 'same install folder', src: 'Dark-Web Apps', f: 'F1', times: [T('2026-10-02T22:14:05Z')], ref: 'Tor configuration record', rec: [['Join key', 'Both under …\\Tor Browser\\Browser\\TorBrowser']] },
+    { id: 'e5', s: 'torexe', t: 'torpid', kind: 'match', verb: 'image path', src: 'Process Snapshot', f: 'F1', times: [SCAN], ref: 'Process list at acquisition', rec: [['Join key', 'Image path equals tor.exe path']] },
+    { id: 'e6', s: 'torpid', t: 'torport', kind: 'observed', verb: 'LISTEN', src: 'Network Connections', f: 'F1', times: [SCAN], ref: 'TCP table at acquisition', rec: [['Local', '127.0.0.1:9150'], ['State', 'LISTEN']] },
+    { id: 'e7', s: 'raj', t: 'vc', kind: 'observed', verb: 'ran ×6', src: 'UserAssist', f: 'F2', times: [T('2026-09-30T23:05:41Z')], ref: 'NTUSER.DAT (raj) › UserAssist', rec: [['Run count', '6'], ['Last run', '30 Sep 23:05:41 UTC']] },
+    { id: 'e8', s: 'vc', t: 'hc', kind: 'observed', verb: 'mounted', src: 'VeraCrypt history', f: 'F2', times: [], ref: '%APPDATA%\\VeraCrypt\\History.xml (raj)', rec: [['Entry', 'E:\\backup.hc'], ['Time', 'Not recorded by VeraCrypt']] },
+    { id: 'e9', s: 'raj', t: 'hc', kind: 'observed', verb: 'opened', src: 'LNK file', f: 'F2', times: [T('2026-09-30T23:07:09Z')], ref: '…\\Recent\\backup.hc.lnk', rec: [['Target', 'E:\\backup.hc'], ['Drive type', 'Removable'], ['Volume label', 'KINGSTON'], ['Volume serial', '7A3C-11F0']] },
+    { id: 'e10', s: 'hc', t: 'usb', kind: 'match', verb: 'volume label KINGSTON', src: 'LNK ⇄ USB history', f: 'F2', times: [T('2026-09-30T23:02:18Z')], ref: 'LNK volume label vs USB volume name', rec: [['Join key', 'Volume label only'], ['Strength', 'Weak. No serial in the shortcut']] },
+    { id: 'e11', s: 'invurl', t: 'invdl', kind: 'flow', verb: 'downloaded', src: 'Chrome Downloads', f: 'F3', times: [T('2026-10-01T08:57:12Z')], ref: 'History › downloads id 2244', rec: [['Source URL', 'https://cdn-invoice-portal.example/d/0921'], ['Completed', '01 Oct 08:57:12 UTC']] },
+    { id: 'e12', s: 'raj', t: 'invdl', kind: 'observed', verb: 'ran ×1', src: 'UserAssist', f: 'F3', times: [T('2026-10-01T08:58:03Z')], ref: 'NTUSER.DAT (raj) › UserAssist', rec: [['Program', 'C:\\Users\\raj\\Downloads\\invoice_0921.exe'], ['Last run', '01 Oct 08:58:03 UTC']] },
+    { id: 'e13', s: 'invdl', t: 'invapp', kind: 'match', verb: 'same SHA-1', src: 'Amcache', f: 'F3', times: [T('2026-10-01T08:58:06Z')], ref: 'Amcache.hve › InventoryApplicationFile', rec: [['Join key', 'SHA-1 9f2c…7e41 on both paths']] },
+    { id: 'e14', s: 'runkey', t: 'invapp', kind: 'observed', verb: 'launches at logon', src: 'Run key', f: 'F3', times: [T('2026-10-01T08:58:09Z')], ref: 'NTUSER.DAT (raj) › …\\Run', rec: [['Value', 'InvoiceSync'], ['Key written', '01 Oct 08:58:09 UTC']] },
+    { id: 'e15', s: 'invapp', t: 'invpid', kind: 'match', verb: 'image path', src: 'Process Snapshot', f: 'F3', times: [SCAN], ref: 'Process list at acquisition', rec: [['Join key', 'Image path equals AppData copy']] },
+    { id: 'e16', s: 'invpid', t: 'c2', kind: 'flow', verb: 'ESTABLISHED', src: 'Network Connections', f: 'F3', times: [SCAN], ref: 'TCP table at acquisition', rec: [['Remote', '203.0.113.45:443'], ['State', 'ESTABLISHED']] },
+    { id: 'e17', s: 'raj', t: 'svc', kind: 'flow', verb: 'created', src: 'Security 4720', f: 'F4', times: [T('2026-10-02T02:14:37Z')], ref: 'Security.evtx record 88412', rec: [['Subject', 'raj'], ['Target', 'svc_backup']] },
+    { id: 'e18', s: 'svc', t: 'admins', kind: 'observed', verb: 'added by raj', src: 'Security 4732', f: 'F4', times: [T('2026-10-02T02:15:02Z')], ref: 'Security.evtx record 88419', rec: [['Subject', 'raj'], ['Member', 'svc_backup'], ['Group', 'Administrators']] },
+    { id: 'e19', s: 'rdp', t: 'svc', kind: 'flow', verb: 'RDP logon ×3', src: 'Security 4624', f: 'F4', times: [T('2026-10-02T02:31:55Z'), T('2026-10-02T02:48:20Z'), T('2026-10-02T03:10:06Z')], ref: 'Security.evtx records 88431, 88447, 88466', rec: [['Logon type', '10 (Remote Desktop)'], ['Source', '10.0.0.23']] },
+    { id: 'e20', s: 'raj', t: 'bleach', kind: 'observed', verb: 'ran ×2', src: 'UserAssist', f: 'F5', times: [T('2026-10-03T01:52:10Z')], ref: 'NTUSER.DAT (raj) › UserAssist', rec: [['Run count', '2'], ['Last run', '03 Oct 01:52:10 UTC']] },
+    { id: 'e21', s: 'raj', t: 'seclog', kind: 'observed', verb: 'cleared', src: 'Security 1102', f: 'F5', times: [T('2026-10-03T01:58:44Z')], ref: 'Security.evtx record 1', rec: [['Subject', 'raj'], ['Event', '1102 audit log cleared']] },
+  ];
+
+  // Storyline events cited by leads. lane = source family; acct = account in the record ('none' = not recorded); n = node ids.
+  const EVENTS = [
+    ['2026-09-28T21:40:31Z', 'web', 'raj', 'F1', ['torurl', 'torinst'], 'Tor Browser installer downloaded from www.torproject.org', 'Chrome Downloads'],
+    ['2026-09-28T21:44:02Z', 'exec', 'none', 'F1', ['torexe'], 'tor.exe first run', 'Prefetch'],
+    ['2026-09-30T23:02:18Z', 'files', 'none', 'F2', ['usb'], 'Kingston DataTraveler 3.0 last connected', 'USB Devices'],
+    ['2026-09-30T23:05:41Z', 'exec', 'raj', 'F2', ['vc'], 'VeraCrypt.exe launched (6th time)', 'UserAssist'],
+    ['2026-09-30T23:07:09Z', 'files', 'raj', 'F2', ['hc'], 'E:\\backup.hc opened through a shortcut', 'LNK Files'],
+    ['2026-10-01T08:57:12Z', 'web', 'raj', 'F3', ['invurl', 'invdl'], 'invoice_0921.exe downloaded from cdn-invoice-portal.example', 'Chrome Downloads'],
+    ['2026-10-01T08:58:03Z', 'exec', 'raj', 'F3', ['invdl'], 'invoice_0921.exe launched from Downloads', 'UserAssist'],
+    ['2026-10-01T08:58:09Z', 'persist', 'raj', 'F3', ['runkey'], 'Run key InvoiceSync written', 'Run Keys'],
+    ['2026-10-02T02:14:37Z', 'acct', 'raj', 'F4', ['raj', 'svc'], 'Account svc_backup created (4720)', 'Security log'],
+    ['2026-10-02T02:15:02Z', 'acct', 'raj', 'F4', ['svc', 'admins'], 'svc_backup added to Administrators (4732)', 'Security log'],
+    ['2026-10-02T02:31:55Z', 'acct', 'svc_backup', 'F4', ['rdp', 'svc'], 'Remote Desktop logon from 10.0.0.23 (4624, type 10)', 'Security log'],
+    ['2026-10-02T02:48:20Z', 'acct', 'svc_backup', 'F4', ['rdp', 'svc'], 'Remote Desktop logon from 10.0.0.23 (4624, type 10)', 'Security log'],
+    ['2026-10-02T03:10:06Z', 'acct', 'svc_backup', 'F4', ['rdp', 'svc'], 'Remote Desktop logon from 10.0.0.23 (4624, type 10)', 'Security log'],
+    ['2026-10-02T22:13:47Z', 'exec', 'none', 'F1', ['torexe'], 'tor.exe last run (14th)', 'Prefetch'],
+    ['2026-10-02T22:14:05Z', 'files', 'raj', 'F1', ['tordata'], 'Tor data directory last written', 'Dark-Web Apps'],
+    ['2026-10-03T01:52:10Z', 'exec', 'raj', 'F5', ['bleach'], 'bleachbit.exe launched', 'UserAssist'],
+    ['2026-10-03T01:58:44Z', 'logs', 'raj', 'F5', ['seclog'], 'Security log cleared (1102)', 'Security log'],
+    ['2026-10-03T08:41:20Z', 'exec', 'none', 'F3', ['invapp', 'runkey'], 'InvSync\\invoice_0921.exe last run (3rd)', 'Prefetch'],
+    ['2026-10-03T10:15:00Z', 'net', 'raj', 'F1', ['torpid', 'torport'], 'tor.exe pid 4412 listening on 127.0.0.1:9150', 'Network Connections'],
+    ['2026-10-03T10:15:00Z', 'net', 'raj', 'F3', ['invpid', 'c2'], 'invoice_0921.exe pid 6120 connected to 203.0.113.45:443', 'Network Connections'],
+  ].map(([t, lane, acct, f, n, label, src], i) => ({ i, t: T(t), lane, acct, f, n, label, src }));
+
+  const LANES = {
+    source: [['web', 'Web & downloads', 'Web'], ['exec', 'Program execution', 'Execution'], ['persist', 'Persistence', 'Persistence'],
+      ['files', 'Files & removable media', 'Files & USB'], ['acct', 'Accounts & logons', 'Accounts'], ['logs', 'Event logs', 'Logs'], ['net', 'Network at acquisition', 'Network']],
+    account: [['raj', 'raj', 'raj'], ['svc_backup', 'svc_backup', 'svc_backup'], ['none', 'No account in record', 'No account']],
+  };
+
+  // Context window for the storyline overview strip, plus background activity per 3 h (deterministic).
+  const T0 = T('2026-09-27T12:00:00Z'), T1 = T('2026-10-03T12:00:00Z'), HOUR = 3600e3;
+  const BUCKETS = (() => {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const out = [];
+    for (let t = T0; t < T1; t += 3 * HOUR) {
+      const local = (new Date(t).getUTCHours() + 1) % 24;
+      const day = local >= 8 && local < 23 ? 1 : 0.18;
+      out.push({ t, n: Math.round((180 + 900 * day) * (0.6 + 0.8 * rnd())) });
+    }
+    EVENTS.forEach(e => { const b = out[Math.floor((e.t - T0) / (3 * HOUR))]; if (b) b.n += 240; });
+    return out;
+  })();
+
+  const ACCOUNTS = [
+    { name: 'raj', type: 'Local · Administrators', first: '14 Mar 2026', last: '03 Oct 08:41 UTC', remote: 0, leads: ['F3', 'F1', 'F2', 'F4', 'F5'],
+      hours: [3, 4, 5, 2, 1, 0, 0, 1, 4, 6, 7, 6, 5, 6, 7, 6, 5, 5, 6, 7, 8, 8, 7, 5] },
+    { name: 'svc_backup', type: 'Local · Administrators · created 02 Oct', first: '02 Oct 02:14 UTC', last: '02 Oct 03:10 UTC', remote: 3, leads: ['F4'],
+      hours: [0, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { name: 'Administrator', type: 'Built-in · disabled', first: '—', last: 'never logged on', remote: 0, leads: [], hours: new Array(24).fill(0) },
+  ];
+
+  // Coverage & limits. kind: ok | warn | info.
+  const COVERAGE = [
+    ['ok', '17 of 19 modules ran. Not selected: windows.artifacts.lab, windows.eventlogs.lab.'],
+    ['ok', '16 correlation rules loaded (built-in set, SHA-256 4be1…09c2). 5 produced leads, 9 found no match.'],
+    ['warn', '2 rules not evaluable: code-signature checks need Binary Integrity (Lab mode); USB-to-file serial matching has no source on this Windows build.'],
+    ['warn', '3 sources could not be read: pagefile.sys (locked), hiberfil.sys (locked), 1 OneDrive file (cloud-only placeholder).'],
+    ['warn', 'Volume E: (label KINGSTON) was not attached at acquisition. Its contents were not examined.'],
+    ['info', 'All times are UTC. Host clock: GMT Standard Time (UTC+01:00, BST in effect).'],
+  ];
+  const ABSENCE = 'No lead in a group means nothing was found in the scanned scope above. It does not mean the activity never happened on this device.';
+
+  // Collection summary = today's dashboard content, kept as-is (KPI tiles + three charts).
+  const COLLECTION = {
+    kpis: [['Facts collected', '48,912'], ['Sub-artifacts covered', '61'], ['Elapsed', '6 min 42 s'], ['Items per second', '1,218'], ['Footprint entries logged', '214'], ['Elevation uses', '3']],
+    factsPerModule: [['Windows Artifacts', 21480], ['Event Logs', 11240], ['Browser', 6120], ['File Categories', 3870], ['OS Metrics', 2410], ['Live IoC', 1960], ['Deleted Files', 1180], ['Encryption', 412], ['Analyzers', 240]],
+    severityMix: { critical: 0, high: 38, medium: 214, low: 48660 },
+  };
+
+  return { META, GROUPS, FINDINGS, TYPE_NAME, NODES, EDGES, EVENTS, LANES, T0, T1, HOUR, SCAN, BUCKETS, ACCOUNTS, COVERAGE, ABSENCE, COLLECTION };
+})();
+</script>
+<script>try { const t = localStorage.getItem('fs-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Investigation Canvas: slim case bar → edge-to-edge live graph (floating verdict pill, leads rail, inspector) → docked storyline → quiet sections below the fold. */
+:root {
+  --bg-base: #0f172a; --bg-surface: #1e293b; --bg-tertiary: #334155;
+  --glass-bg: rgba(30,41,59,.5); --glass-border: rgba(100,116,139,.2); --border-rest: rgba(100,116,139,.15);
+  --border-hover: rgba(59,130,246,.65);
+  --accent: #06b6d4; --blue: #3b82f6; --blue-light: #60a5fa; --violet: #a78bfa; --emerald: #10b981;
+  --amber: #f59e0b; --rose: #f43f5e; --red: #ef4444; --slate: #64748b;
+  --text-1: #f8fafc; --text-2: #cbd5e1; --text-3: #94a3b8;
+  --grid-dot: rgba(255,255,255,.03);
+  --page-gradient: linear-gradient(135deg, #0f172a, #1e293b, #0f172a);
+  --glow-1: rgba(59,130,246,.6); --glow-2: rgba(59,130,246,.35); --glow-ambient: rgba(6,182,212,.2);
+  --nav-active-bg: rgba(6,182,212,.12); --nav-hover-bg: rgba(59,130,246,.14); --well-bg: rgba(15,23,42,.4);
+  --sev-low-bg: rgba(100,116,139,.15); --sev-medium-bg: rgba(245,158,11,.15);
+  --sev-high-bg: rgba(244,63,94,.15); --sev-critical-bg: rgba(239,68,68,.18);
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg-base: #f1f5f9; --bg-surface: #ffffff; --bg-tertiary: #e2e8f0;
+    --glass-bg: rgba(255,255,255,.6); --glass-border: rgba(100,116,139,.25); --border-rest: rgba(100,116,139,.2);
+    --border-hover: rgba(29,78,216,.5);
+    --accent: #0e7490; --blue: #1d4ed8; --blue-light: #2563eb; --violet: #6d28d9; --emerald: #047857;
+    --amber: #b45309; --rose: #be123c; --red: #b91c1c; --slate: #475569;
+    --text-1: #0f172a; --text-2: #334155; --text-3: #475569;
+    --grid-dot: rgba(15,23,42,.04);
+    --page-gradient: linear-gradient(135deg, #f1f5f9, #ffffff, #f1f5f9);
+    --glow-1: rgba(29,78,216,.36); --glow-2: rgba(29,78,216,.21); --glow-ambient: rgba(14,116,144,.12);
+    --nav-active-bg: rgba(14,116,144,.12); --nav-hover-bg: rgba(29,78,216,.1); --well-bg: rgba(226,232,240,.5);
+    --sev-low-bg: rgba(71,85,105,.12); --sev-medium-bg: rgba(180,83,9,.12);
+    --sev-high-bg: rgba(190,18,60,.12); --sev-critical-bg: rgba(185,28,28,.14);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg-base: #f1f5f9; --bg-surface: #ffffff; --bg-tertiary: #e2e8f0;
+  --glass-bg: rgba(255,255,255,.6); --glass-border: rgba(100,116,139,.25); --border-rest: rgba(100,116,139,.2);
+  --border-hover: rgba(29,78,216,.5);
+  --accent: #0e7490; --blue: #1d4ed8; --blue-light: #2563eb; --violet: #6d28d9; --emerald: #047857;
+  --amber: #b45309; --rose: #be123c; --red: #b91c1c; --slate: #475569;
+  --text-1: #0f172a; --text-2: #334155; --text-3: #475569;
+  --grid-dot: rgba(15,23,42,.04);
+  --page-gradient: linear-gradient(135deg, #f1f5f9, #ffffff, #f1f5f9);
+  --glow-1: rgba(29,78,216,.36); --glow-2: rgba(29,78,216,.21); --glow-ambient: rgba(14,116,144,.12);
+  --nav-active-bg: rgba(14,116,144,.12); --nav-hover-bg: rgba(29,78,216,.1); --well-bg: rgba(226,232,240,.5);
+  --sev-low-bg: rgba(71,85,105,.12); --sev-medium-bg: rgba(180,83,9,.12);
+  --sev-high-bg: rgba(190,18,60,.12); --sev-critical-bg: rgba(185,28,28,.14);
+  color-scheme: light;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg-base); color: var(--text-2); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { margin: 0; color: var(--text-1); font-weight: 600; text-wrap: balance; }
+p { margin: 0; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: var(--font-mono); }
+.num { font-variant-numeric: tabular-nums; }
+.micro { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; font-weight: 500; color: var(--text-3); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.glass { background: var(--glass-bg); border: 1px solid var(--glass-border); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.t-critical { --tc: var(--red); } .t-high { --tc: var(--rose); } .t-medium { --tc: var(--amber); } .t-low { --tc: var(--slate); }
+
+/* frame */
+.app { height: 100vh; height: 100dvh; min-height: 600px; max-height: 1100px; display: grid; grid-template-rows: 44px minmax(420px, 1fr) auto; }
+.topbar { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-width: 0 0 1px; z-index: 6; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--text-1); font-weight: 600; white-space: nowrap; }
+.brand svg { color: var(--accent); }
+.brand .ver { color: var(--text-3); font-weight: 400; font-size: 12px; }
+.case { font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.case b { color: var(--text-1); font-weight: 500; }
+.topnav { margin-left: auto; display: flex; gap: 2px; align-items: center; white-space: nowrap; }
+.topnav a { color: var(--text-3); font-size: 13px; text-decoration: none; padding: 4px 8px; border-radius: 6px; }
+.topnav a:hover { color: var(--text-1); background: var(--nav-hover-bg); }
+.demo { font-size: 12px; color: var(--text-3); border: 1px dashed var(--glass-border); border-radius: 6px; padding: 1px 8px; white-space: nowrap; }
+.seg { display: inline-flex; border: 1px solid var(--glass-border); border-radius: 7px; overflow: hidden; flex: none; }
+.seg button { padding: 3px 10px; font-size: 12.5px; color: var(--text-3); }
+.seg button:hover { color: var(--text-1); }
+.seg button[aria-pressed="true"] { background: var(--nav-active-bg); color: var(--text-1); }
+
+/* stage */
+.stagewrap { position: relative; min-height: 0; --rail-w: 320px; }
+.stage { position: absolute; inset: 0; overflow: hidden; background-color: var(--bg-base); background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px); background-size: 24px 24px; }
+#graph { position: absolute; inset: 0; }
+#graph canvas { display: block; }
+.print-shot { display: none; }
+.hud { position: absolute; top: 12px; left: 16px; right: 16px; display: flex; gap: 8px; align-items: center; pointer-events: none; z-index: 3; }
+.hud > * { pointer-events: auto; }
+.pill { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13px; white-space: nowrap; min-width: 0; }
+.pill .sep { width: 1px; height: 16px; background: var(--glass-border); flex: none; }
+.pill b { color: var(--text-1); font-weight: 600; }
+.tier { display: inline-flex; align-items: center; gap: 5px; color: var(--text-1); }
+.tier i { width: 8px; height: 8px; border-radius: 50%; background: var(--tc); }
+.tier.zero { color: var(--text-3); }
+.tier.zero i { background: none; box-shadow: inset 0 0 0 1px var(--text-3); }
+.posture b { color: var(--tc); }
+.pill a { color: var(--text-3); text-decoration: none; }
+.pill a:hover { color: var(--text-1); }
+.tools { margin-left: auto; display: flex; gap: 2px; padding: 3px; border-radius: 9px; flex: none; }
+.tools button { padding: 4px 10px; border-radius: 6px; font-size: 12.5px; color: var(--text-2); }
+.tools button:hover { background: var(--nav-hover-bg); color: var(--text-1); }
+.tools button[aria-pressed="true"] { background: var(--nav-active-bg); color: var(--text-1); }
+.crumbs { position: absolute; top: 60px; left: calc(var(--rail-w) + 40px); right: 16px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 3; pointer-events: none; transition: left .2s ease; }
+.stagewrap.insp-open .crumbs { right: 412px; }
+.crumb { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border-radius: 999px; font-size: 12.5px; background: var(--bg-surface); border: 1px solid var(--accent); color: var(--text-1); }
+.crumb span { color: var(--text-3); }
+.crumb button { width: 20px; height: 20px; border-radius: 50%; color: var(--text-3); display: grid; place-items: center; }
+.crumb button:hover { background: var(--nav-hover-bg); color: var(--text-1); }
+.crumb.all { border-color: var(--glass-border); padding-right: 10px; cursor: pointer; color: var(--text-3); }
+.key { position: absolute; right: 16px; bottom: 10px; display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--text-3); z-index: 2; background: color-mix(in srgb, var(--bg-base) 70%, transparent); padding: 3px 8px; border-radius: 6px; pointer-events: none; }
+.key span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.key svg { overflow: visible; }
+.keypop { position: absolute; right: 16px; bottom: 40px; width: 300px; border-radius: 10px; padding: 12px 14px; z-index: 4; font-size: 12.5px; }
+.keypop ul { list-style: none; margin: 8px 0 10px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.keypop li { display: flex; align-items: center; gap: 8px; }
+.keypop canvas { width: 20px; height: 20px; flex: none; }
+.keypop p { color: var(--text-3); }
+
+/* leads rail — solid: the canvas behind it animates */
+.rail { position: absolute; left: 16px; top: 56px; width: var(--rail-w); max-height: calc(100% - 72px); display: flex; flex-direction: column; background: var(--bg-surface); border: 1px solid var(--border-rest); border-radius: 10px; box-shadow: 0 10px 30px rgba(2,6,23,.22); z-index: 3; transition: width .2s ease; overflow: hidden; }
+.rail-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 6px 14px; }
+.rail-head .hint { font-size: 12px; color: var(--text-3); }
+.icon-btn { margin-left: auto; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--text-3); flex: none; }
+.icon-btn:hover { background: var(--nav-hover-bg); color: var(--text-1); }
+.groups-row { display: flex; align-items: center; gap: 6px; padding: 0 10px 10px 14px; min-width: 0; }
+.gscroll { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1; -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); padding: 1px; }
+.gscroll::-webkit-scrollbar { display: none; }
+.gchip { flex: none; font-size: 12px; padding: 1px 8px; border: 1px solid var(--border-rest); border-radius: 999px; white-space: nowrap; color: var(--text-2); }
+.gchip b { color: var(--text-1); font-weight: 600; margin-left: 3px; }
+.gchip:hover { border-color: var(--border-hover); }
+.gchip[aria-pressed="true"], .grow[aria-pressed="true"] { border-color: var(--accent); background: var(--nav-active-bg); color: var(--text-1); }
+.gmore { flex: none; font-size: 12px; color: var(--text-3); white-space: nowrap; padding: 1px 4px; border-radius: 4px; }
+.gmore:hover { color: var(--text-1); }
+.gpanel { padding: 0 10px 10px 14px; display: grid; gap: 2px; }
+.grow { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; border-radius: 6px; border: 1px solid transparent; font-size: 12.5px; text-align: left; color: var(--text-2); }
+.grow:hover { background: var(--nav-hover-bg); }
+.grow.none { color: var(--text-3); cursor: default; }
+.grow.none:hover { background: none; }
+.grow em { font-style: normal; color: var(--text-3); white-space: nowrap; }
+.absence { margin-top: 6px; font-size: 12.5px; color: var(--text-2); padding: 8px 10px; border-radius: 6px; background: var(--well-bg); }
+.lead-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
+.lead { border-top: 1px solid var(--border-rest); position: relative; }
+.lead.start::before { content: ""; position: absolute; left: 0; top: 12px; height: 34px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent); }
+.lead-head { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 1px 10px; width: 100%; text-align: left; padding: 10px 14px; align-items: center; }
+.lead-head:hover { background: var(--nav-hover-bg); }
+.lead.open .lead-head { background: var(--nav-active-bg); }
+.pip { width: 8px; height: 8px; border-radius: 50%; background: var(--tc); }
+.lead-name { color: var(--text-1); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lead-score { font-family: var(--font-mono); font-size: 13px; color: var(--text-1); text-align: right; }
+.lead-meta { grid-column: 2 / 4; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; }
+.lead-meta .tt { color: var(--tc); font-weight: 500; }
+.lead-meta .rng { color: var(--accent); }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.dots i.off { background: none; box-shadow: inset 0 0 0 1px var(--text-3); }
+.lead.dim { opacity: .38; }
+.lead-body { display: none; padding: 2px 16px 16px 34px; font-size: 13.5px; }
+.lead.open .lead-body { display: grid; gap: 10px; }
+.lead-body .disc { color: var(--text-3); }
+.ltitle { font-size: 14.5px; line-height: 1.4; }
+.gtags { display: flex; flex-wrap: wrap; gap: 4px; }
+.gtag { font-size: 12px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border-rest); color: var(--text-2); }
+.gtag.sec { border-style: dashed; color: var(--text-3); }
+.sbar { display: flex; gap: 2px; height: 6px; margin-bottom: 4px; }
+.sbar i { background: var(--text-3); border-radius: 1px; }
+.sbar i:nth-child(2) { opacity: .75; } .sbar i:nth-child(3) { opacity: .55; } .sbar i:nth-child(4) { opacity: .4; }
+.score p, .corr { font-size: 12.5px; color: var(--text-3); }
+.score b { color: var(--text-1); }
+.corr { display: flex; gap: 8px; align-items: center; }
+.lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.lines li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 6px 6px 6px 4px; margin-left: -4px; border-radius: 6px; }
+.lines li:hover { background: var(--nav-hover-bg); }
+.ln { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 600; background: var(--bg-tertiary); color: var(--text-1); margin-top: 1px; }
+.lines li.value .ln { background: none; border: 1px dashed var(--text-3); color: var(--text-2); }
+.lines p { color: var(--text-1); line-height: 1.45; }
+.lines .src { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; align-items: center; }
+.chip { font-size: 12px; color: var(--text-2); background: var(--well-bg); border: 1px solid var(--border-rest); padding: 0 6px; border-radius: 4px; }
+.join { font-size: 12px; color: var(--text-3); }
+.note { font-size: 12.5px; padding: 7px 10px; border-radius: 6px; background: var(--well-bg); border: 1px solid var(--border-rest); }
+.note b { color: var(--text-1); }
+.innocent { font-size: 12.5px; color: var(--text-2); }
+.rule { font-size: 12px; color: var(--text-3); }
+.strip { display: none; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 10px; }
+.strip button.lp { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--tc); }
+.strip button.lp:hover, .strip button.lp[aria-pressed="true"] { background: var(--nav-active-bg); }
+.strip button.lp i { width: 10px; height: 10px; border-radius: 50%; background: var(--tc); display: block; }
+.rail.collapsed .strip { display: flex; }
+.rail.collapsed .rail-body { display: none; }
+
+/* inspector drawer */
+.insp { position: absolute; top: 56px; right: 16px; bottom: 16px; width: 380px; border-radius: 10px; z-index: 4; transform: translateX(calc(100% + 24px)); transition: transform .2s ease; display: flex; flex-direction: column; overflow: hidden; visibility: hidden; }
+.insp.open { transform: none; visibility: visible; }
+.insp-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px 16px; }
+.insp-body { padding: 4px 16px 16px; overflow-y: auto; display: grid; gap: 12px; align-content: start; font-size: 13px; }
+.insp h3 { font-size: 16px; line-height: 1.35; word-break: break-word; }
+.insp .sub { font-size: 12px; color: var(--text-3); word-break: break-all; margin-top: 2px; }
+.hubline { font-size: 12.5px; color: var(--text-2); padding: 6px 10px; border-radius: 6px; background: var(--well-bg); }
+.rec { display: grid; grid-template-columns: minmax(0, 130px) 1fr; gap: 4px 12px; margin: 4px 0 0; }
+.rec dt { color: var(--text-3); font-size: 12.5px; }
+.rec dd { margin: 0; color: var(--text-1); font-family: var(--font-mono); font-size: 12px; word-break: break-word; }
+.ilist { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.ilist button { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; padding: 5px 6px; border-radius: 6px; }
+.ilist button:hover { background: var(--nav-hover-bg); }
+.ilist .t { font-family: var(--font-mono); font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.ilist .d { color: var(--text-1); font-size: 12.5px; }
+.ilist .s { grid-column: 2; font-size: 12px; color: var(--text-3); }
+.leadchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.leadchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border-rest); color: var(--text-1); }
+.leadchip:hover { border-color: var(--border-hover); }
+.kindline { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
+.infer { font-size: 12.5px; color: var(--text-2); padding: 6px 10px; border-radius: 6px; border: 1px dashed var(--text-3); }
+.foot { font-size: 12px; color: var(--text-3); }
+
+/* storyline dock */
+.dock { border-top: 1px solid var(--border-rest); background: var(--bg-surface); position: relative; z-index: 2; }
+.dock-head { display: flex; align-items: center; gap: 12px; height: 30px; padding: 0 16px; }
+.dock-head .sub { font-size: 12.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dock-head .seg { margin-left: auto; }
+.dock-head .icon-btn { margin-left: 0; width: 26px; height: 26px; }
+.dock-body { overflow-x: auto; overflow-y: hidden; }
+.dock svg { display: block; touch-action: none; user-select: none; }
+.dock .bar { fill: var(--text-3); opacity: .32; }
+.dock .bar.in { opacity: .6; }
+.dock .hit { fill: transparent; cursor: crosshair; }
+.dock .tick { stroke-width: 2; }
+.dock .tick.high, .dock .ev.high { stroke: var(--rose); fill: var(--rose); }
+.dock .tick.medium, .dock .ev.medium { stroke: var(--amber); fill: var(--amber); }
+.dock .tick.dim { opacity: .2; }
+.dock .ev { stroke: var(--bg-surface); stroke-width: 1.5; cursor: pointer; }
+.dock .ev.high, .dock .ev.medium { stroke: var(--bg-surface); }
+.dock .ev.dim { opacity: .2; }
+.dock .ev.lit { stroke: var(--accent); stroke-width: 2.5; }
+.dock .lane-bg { fill: var(--well-bg); }
+.dock .lab { fill: var(--text-3); font-size: 12px; font-family: var(--font-sans); }
+.dock .axt { fill: var(--text-3); font-size: 11.5px; font-family: var(--font-mono); }
+.dock .grid { stroke: var(--border-rest); }
+.dock .acq { stroke: var(--text-3); stroke-dasharray: 3 3; }
+.dock .brush { fill: var(--accent); fill-opacity: .12; }
+.dock .brush-edge { stroke: var(--accent); stroke-width: 1.5; }
+.dock .extent { fill: var(--text-1); fill-opacity: .06; }
+.tip { position: fixed; pointer-events: none; z-index: 30; background: var(--bg-surface); border: 1px solid var(--glass-border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; max-width: 320px; box-shadow: 0 8px 24px rgba(2,6,23,.25); color: var(--text-2); }
+.tip b { color: var(--text-1); font-weight: 500; }
+.tip .mono { font-size: 12px; }
+
+/* below the fold */
+.below { max-width: 1440px; margin: 0 auto; padding: 40px 24px 48px; display: grid; gap: 24px; }
+.row2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; }
+.sec { background: var(--bg-surface); border: 1px solid var(--border-rest); border-radius: 10px; padding: 18px 20px; min-width: 0; }
+.sec-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.sec-head h2 { font-size: 16px; }
+.sec-head span { font-size: 13px; color: var(--text-3); }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; font-weight: 500; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; padding: 0 12px 8px 0; white-space: nowrap; }
+td { padding: 10px 12px 10px 0; border-top: 1px solid var(--border-rest); vertical-align: top; }
+td .acct { color: var(--text-1); font-weight: 600; }
+td .acct-sub { font-size: 12px; color: var(--text-3); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--nav-hover-bg); }
+.hours { display: grid; grid-template-columns: repeat(24, 7px); gap: 1px; margin-top: 2px; }
+.hours i { height: 16px; border-radius: 1px; background: var(--text-2); }
+.hours-axis { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; color: var(--text-3); width: 191px; }
+.cov { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; font-size: 13px; }
+.cov li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; }
+.cov .ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border-rest); color: var(--text-3); }
+.cov .warn .ic { color: var(--text-1); border-color: var(--text-3); }
+.cov .warn span:last-child { color: var(--text-1); }
+.absent { padding: 10px 12px; border-radius: 8px; background: var(--well-bg); border: 1px solid var(--border-rest); font-size: 13px; color: var(--text-1); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.kpi { padding: 12px 14px; border-radius: 10px; background: var(--well-bg); border: 1px solid var(--border-rest); display: grid; gap: 4px; }
+.kpi b { font-size: 24px; font-weight: 600; color: var(--text-1); }
+.charts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; }
+.chart h3 { font-size: 14px; margin-bottom: 10px; }
+.bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 6px 12px; align-items: center; font-size: 13px; }
+.bars .track { height: 10px; border-radius: 2px; background: var(--well-bg); }
+.bars .fill { height: 100%; border-radius: 2px; background: var(--blue); }
+.bars .v { font-family: var(--font-mono); font-size: 12px; color: var(--text-1); text-align: right; }
+.stack { display: flex; height: 14px; border-radius: 3px; overflow: hidden; background: var(--well-bg); margin-bottom: 12px; }
+.stack i { background: var(--tc); min-width: 2px; }
+.sevrows { display: grid; grid-template-columns: max-content 1fr max-content; gap: 6px 12px; font-size: 13px; }
+.sevrows .v { font-family: var(--font-mono); font-size: 12px; color: var(--text-1); text-align: right; }
+.sevrows .p { font-family: var(--font-mono); font-size: 12px; color: var(--text-3); }
+footer { text-align: center; font-size: 12px; color: var(--text-3); padding: 0 16px 32px; }
+
+/* short viewports: the dock compacts (lanes 11 px), handled in JS too */
+@media (max-height: 720px) { .dock-head { height: 26px; } }
+@media (max-width: 1500px) { .case .opt, .demo { display: none; } }
+@media (max-width: 1180px) { .row2, .charts { grid-template-columns: 1fr; } }
+@media (max-width: 1020px) { .topnav a { display: none; } }
+@media (max-width: 1100px) { .pill .posture-x, .pill .sep.px { display: none; } }
+@media (max-width: 760px) {
+  .app { display: block; height: auto; max-height: none; min-height: 0; }
+  .topbar { flex-wrap: wrap; padding: 8px 16px; gap: 6px 12px; }
+  .case { white-space: normal; flex-basis: 100%; order: 3; }
+  .topnav a, .demo { display: none; }
+  .stagewrap { display: flex; flex-direction: column; --rail-w: 0px; }
+  .stage { position: relative; height: 440px; inset: auto; flex: none; }
+  .hud { flex-wrap: wrap; }
+  .pill { flex-wrap: wrap; height: auto; border-radius: 12px; padding: 6px 12px; gap: 4px 10px; white-space: normal; }
+  .pill .sep { display: none; }
+  .tools { margin-left: 0; }
+  .crumbs { top: auto; bottom: 8px; left: 8px; right: 8px; }
+  .key { display: none; }
+  .rail { position: static; width: auto !important; max-height: none; margin: 12px 16px 0; box-shadow: none; }
+  .rail .icon-btn.collapse { display: none; }
+  .lead-list { overflow: visible; }
+  .insp { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 68vh; border-radius: 12px 12px 0 0; transform: translateY(105%); z-index: 40; background: var(--bg-surface); }
+  .insp.open { transform: none; }
+  .dock { margin-top: 12px; }
+  .dock-head { flex-wrap: wrap; height: auto; padding: 6px 16px; }
+  .dock-head .sub { flex-basis: 100%; order: 3; white-space: normal; }
+  .below { padding: 24px 16px 40px; }
+  .sec { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; } }
+@media print {
+  .app { display: block; height: auto; max-height: none; }
+  .topbar { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .topnav, .seg, .tools, .crumbs, .key, .keypop, .insp, .icon-btn, .gmore, .strip, .dock-head .seg { display: none !important; }
+  .stagewrap { display: block; --rail-w: 0px; }
+  .stage { position: static; background: none; }
+  #graph { display: none; }
+  .print-shot { display: block; width: 100%; height: auto; border: 1px solid var(--border-rest); }
+  .hud { position: static; padding: 12px 16px; }
+  .glass { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .rail { position: static; width: auto; max-height: none; box-shadow: none; margin: 12px 0; break-inside: auto; }
+  .rail .rail-body { display: block !important; }
+  .lead-list { overflow: visible; }
+  .lead-body { display: grid !important; gap: 8px; }
+  .lead { break-inside: avoid; }
+  .sec, .dock { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar glass">
+    <div class="brand">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21M8 11h6M11 8v6"/></svg>
+      ForenSight <span class="ver" id="ver"></span>
+    </div>
+    <div class="case" id="case"></div>
+    <nav class="topnav" aria-label="Sections">
+      <a href="#accounts">Accounts</a><a href="#coverage">Coverage &amp; limits</a><a href="#collection">Collection summary</a>
+      <span class="demo">Design demo · fictional case data</span>
+    </nav>
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-btn="light" aria-pressed="false">Light</button><button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <div class="stagewrap" id="stagewrap">
+    <div class="stage" id="stage">
+      <div id="graph" role="img" aria-label="Correlation graph of the entities cited by the five leads. The leads list and the inspector give keyboard access to the same records."></div>
+      <img class="print-shot" id="printShot" alt="Correlation graph snapshot">
+      <div class="hud">
+        <div class="pill glass" id="pill" role="group" aria-label="Verdict"></div>
+        <div class="tools glass" role="toolbar" aria-label="Graph">
+          <button type="button" id="btnFit" title="Fit the whole graph (or the selected lead) in view">Fit</button>
+          <button type="button" id="btnKey" aria-pressed="false">Key</button>
+          <button type="button" id="btnClear" title="Clear every selection and filter (Esc)">Clear</button>
+        </div>
+      </div>
+      <div class="crumbs" id="crumbs" aria-live="polite"></div>
+      <div class="key" aria-hidden="true">
+        <span><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="1.5"/></svg>seen in a record</span>
+        <span><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/></svg>matched on a shared value</span>
+        <span><svg width="22" height="8"><line x1="0" y1="4" x2="16" y2="4" stroke="currentColor" stroke-width="1.5"/><path d="M15 0.5L22 4L15 7.5Z" fill="currentColor"/></svg>directional record</span>
+        <span><svg width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--rose)" stroke-width="2"/></svg>ring = tier of the lead</span>
+      </div>
+      <div class="keypop glass" id="keypop" hidden>
+        <div class="micro">Entity types</div>
+        <ul id="keyTypes"></ul>
+        <p>Drag a node: its neighbours follow. Double-click pins it. Pinch, or Ctrl/⌘ + scroll, to zoom. Click a line to see its source record.</p>
+      </div>
+    </div>
+
+    <aside class="rail" id="rail" aria-label="Correlated leads">
+      <div class="strip" id="strip"></div>
+      <div class="rail-body">
+        <div class="rail-head">
+          <span class="micro" id="leadCount"></span><span class="hint">by tier, then score · J / K</span>
+          <button type="button" class="icon-btn collapse" id="railToggle" aria-expanded="true" aria-label="Collapse the leads list"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 3L5 8l5 5"/></svg></button>
+        </div>
+        <div class="groups-row"><div class="gscroll" id="gscroll" role="group" aria-label="Triage groups with leads"></div><button type="button" class="gmore" id="gmore" aria-expanded="false"></button></div>
+        <div class="gpanel" id="gpanel" hidden></div>
+        <ol class="lead-list" id="leadList"></ol>
+      </div>
+    </aside>
+
+    <aside class="insp glass" id="insp" aria-label="Inspector" aria-hidden="true">
+      <div class="insp-head"><span class="micro" id="inspKind"></span><button type="button" class="icon-btn" id="inspClose" aria-label="Close the inspector"><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button></div>
+      <div class="insp-body" id="inspBody"></div>
+    </aside>
+  </div>
+
+  <section class="dock" id="dock" aria-label="Storyline">
+    <div class="dock-head">
+      <span class="micro">Storyline</span>
+      <span class="sub" id="dockSub"></span>
+      <div class="seg" role="group" aria-label="Storyline lanes">
+        <button type="button" data-lanes="source" aria-pressed="true">By source</button><button type="button" data-lanes="account" aria-pressed="false">By account</button>
+      </div>
+      <button type="button" class="icon-btn" id="dockToggle" aria-expanded="true" aria-label="Collapse the storyline lanes"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></button>
+    </div>
+    <div class="dock-body" id="dockBody"><svg id="dockSvg" aria-label="Histogram of all records per 3 hours, with the events the leads cite in lanes underneath. Drag across the histogram to select a time range."></svg></div>
+  </section>
+</div>
+
+<main class="below">
+  <div class="row2">
+    <section class="sec" id="accounts"><div class="sec-head"><h2>Accounts</h2><span>Accounts on this device and the leads that name them</span></div><div class="tablewrap" id="acctTable"></div></section>
+    <section class="sec" id="coverage"><div class="sec-head"><h2>Coverage &amp; limits</h2><span>What was and was not examined</span></div><ul class="cov" id="covList"></ul><p class="absent" id="absence"></p></section>
+  </div>
+  <section class="sec" id="collection"><div class="sec-head"><h2>Collection summary</h2><span>The previous dashboard tiles and charts, unchanged</span></div><div class="kpis" id="kpis"></div><div class="charts"><div class="chart"><h3>Facts per module</h3><div class="bars" id="fpm"></div></div><div class="chart"><h3>Severity mix (all facts)</h3><div id="sevmix"></div></div></div></section>
+</main>
+<footer>Design demo · not connected to ForenSight code. Every name, address, hash and record on this page is fictional.</footer>
+<div class="tip" id="tip" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.4/dist/force-graph.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+(() => {
+'use strict';
+const { META, GROUPS, FINDINGS, TYPE_NAME, NODES, EDGES, EVENTS, LANES, T0, T1, HOUR, SCAN, BUCKETS, ACCOUNTS, COVERAGE, ABSENCE, COLLECTION } = window.CASE;
+
+// ---------- helpers ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TAU = Math.PI * 2;
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const COMPACT = matchMedia('(max-height: 720px)');
+const MOBILE = matchMedia('(max-width: 760px)');
+const SEV = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+const SEVVAR = { critical: 'red', high: 'rose', medium: 'amber', low: 'slate' };
+const SEVRANK = { low: 0, medium: 1, high: 2, critical: 3 };
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = n => String(n).padStart(2, '0');
+const fmtDay = t => { const d = new Date(t); return `${p2(d.getUTCDate())} ${MON[d.getUTCMonth()]}`; };
+const fmt = t => { const d = new Date(t); return `${fmtDay(t)} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())} UTC`; };
+const fmtS = t => { const d = new Date(t); return `${fmtDay(t)} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())} UTC${t === SCAN ? ' (acquisition)' : ''}`; };
+const SANS = '"IBM Plex Sans", system-ui, sans-serif', MONO = '"IBM Plex Mono", ui-monospace, monospace';
+const MONO_TYPES = new Set(['file', 'container', 'endpoint', 'host', 'persist']);
+
+// ---------- derived views (all from window.CASE) ----------
+const F = Object.fromEntries(FINDINGS.map(f => [f.id, f]));
+const N = Object.fromEntries(NODES.map(n => [n.id, n]));
+const G = Object.fromEntries(GROUPS.map(g => [g.id, g]));
+const ORDER = FINDINGS.map(f => f.id);
+const leadNodes = {};
+FINDINGS.forEach(f => {
+  const s = new Set();
+  f.lines.forEach(l => l.el.forEach(id => s.add(id)));
+  EDGES.filter(e => e.f === f.id).forEach(e => { s.add(e.s); s.add(e.t); });
+  leadNodes[f.id] = s;
+});
+const nodeLeads = Object.fromEntries(NODES.map(n => [n.id, ORDER.filter(f => leadNodes[f].has(n.id))]));
+const hubs = new Set(NODES.filter(n => nodeLeads[n.id].length >= 3).map(n => n.id));
+const hubText = id => `${N[id].type === 'account' ? 'Account' : TYPE_NAME[N[id].type]} '${N[id].label}' · named in records of ${nodeLeads[id].length} of ${FINDINGS.length} leads`;
+const nodeSev = id => hubs.has(id) ? null : (nodeLeads[id].map(l => F[l].sev).sort((a, b) => SEVRANK[b] - SEVRANK[a])[0] || null);
+const nbr = Object.fromEntries(NODES.map(n => [n.id, new Set([n.id])]));
+EDGES.forEach(e => { nbr[e.s].add(e.t); nbr[e.t].add(e.s); });
+const nodeTimes = Object.fromEntries(NODES.map(n => [n.id, []]));
+EDGES.forEach(e => e.times.forEach(t => { nodeTimes[e.s].push(t); nodeTimes[e.t].push(t); }));
+EVENTS.forEach(ev => ev.n.forEach(id => nodeTimes[id].push(ev.t)));
+const leadEvents = Object.fromEntries(ORDER.map(f => [f, EVENTS.filter(e => e.f === f)]));
+const leadExtent = Object.fromEntries(ORDER.map(f => { const ts = leadEvents[f].map(e => e.t); return [f, ts.length ? [Math.min(...ts), Math.max(...ts)] : null]; }));
+const groupLeads = Object.fromEntries(GROUPS.map(g => [g.id, ORDER.filter(f => F[f].groups.includes(g.id))]));
+const leadTotal = f => f.score.reduce((a, [, v]) => a + v, 0);
+// the shared value a 'value' line is attached by, read from the lead's match edges
+const matchVerb = (f, l) => (EDGES.find(e => e.f === f.id && e.kind === 'match' && (l.el.includes(e.s) || l.el.includes(e.t))) || {}).verb || 'a shared value';
+
+// ---------- state: one selection drives every view ----------
+const S = { lead: null, node: null, edge: null, group: null, range: null, lanes: 'source', railCollapsed: false, groupsOpen: false, dockCollapsed: false,
+  hoverNode: null, hoverLink: null, hoverLead: null, halo: new Set(), pulse: null, key: false, userMoved: false, fitted: false };
+const inR = t => S.range && t >= S.range[0] && t <= S.range[1];
+
+// ---------- colours come from the CSS tokens ----------
+const C = {};
+const rgba = (hex, a) => { const h = hex.replace('#', ''); const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+function readColors() {
+  const cs = getComputedStyle(document.documentElement);
+  ['bg-base', 'bg-surface', 'bg-tertiary', 'text-1', 'text-2', 'text-3', 'accent', 'rose', 'amber', 'red', 'slate'].forEach(k => { C[k] = cs.getPropertyValue('--' + k).trim(); });
+}
+readColors();
+
+// ---------- static chrome ----------
+$('#ver').textContent = META.tool.replace('ForenSight ', '') + ' · report';
+$('#case').innerHTML = `Case <b>${esc(META.caseNumber)}</b> · Exhibit <b>${esc(META.exhibit)}</b><span class="opt"> · ${esc(META.os)}</span> · Acquired <b>${esc(META.acquired.replace(/ \d{4} /, ' '))}</b><span class="opt"> · ${esc(META.privilege)}</span>`;
+const tiers = ['critical', 'high', 'medium', 'low'];
+$('#pill').innerHTML = `<span><b class="num">${FINDINGS.length}</b> leads</span>`
+  + tiers.map(t => `<span class="tier t-${t}${META.tiers[t] ? '' : ' zero'}"><i></i>${SEV[t]} <span class="num">${META.tiers[t]}</span></span>`).join('')
+  + `<span class="sep"></span><span class="posture t-${META.posture.verdict.toLowerCase()}" title="${esc(META.posture.present.join(', '))} present">Posture <b>${esc(META.posture.verdict)}</b> · score ${META.posture.score}<span class="posture-x"> · ${esc(META.posture.present.join(', '))}</span></span>`
+  + `<span class="sep"></span><a href="#coverage">${esc(COVERAGE[0][1].split('.')[0])} · ${META.rules.notEvaluable} rules not evaluable ↓</a>`;
+$('#leadCount').textContent = `${FINDINGS.length} leads`;
+const nEv = EVENTS.length;
+$('#dockSub').textContent = `${fmt(T0).replace(' UTC', '')} – ${fmt(T1)} · ${nEv} cited events over all records per 3 h · drag across the histogram to select a time range`;
+
+// ---------- leads rail ----------
+const dots = ([have, of]) => `<span class="dots" aria-hidden="true">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? '' : 'off'}"></i>`).join('')}</span>`;
+function leadBody(f) {
+  return `<p class="micro disc">Investigative lead · not an evaluative opinion</p>
+  <h3 class="ltitle">${esc(f.title)}</h3>
+  <div class="gtags">${f.groups.map((g, i) => `<span class="gtag${i ? ' sec' : ''}" title="${i ? 'Secondary group' : 'Primary group'}">${esc(G[g].name)}</span>`).join('')}</div>
+  <div class="score"><div class="sbar" aria-hidden="true">${f.score.map(([k, v]) => `<i style="flex:${v}" title="${esc(k)} ${v}"></i>`).join('')}</div>
+    <p>Score <b>${leadTotal(f)}</b> = ${f.score.map(([k, v]) => `${esc(k)} ${v}`).join(' + ')}. Points add up; they are not a probability.</p></div>
+  <p class="corr">${dots(f.types)} ${f.types[0]} of ${f.types[1]} evidence types · ${f.sources} independent source${f.sources === 1 ? '' : 's'}</p>
+  <ol class="lines">${f.lines.map((l, i) => `<li class="${l.join}" data-el="${l.el.join(' ')}"><span class="ln" title="${l.join === 'value' ? 'Attached by a shared value' : 'The record names this item'}">${i + 1}</span><div><p>${esc(l.t)}</p><div class="src"><span class="chip">${esc(l.src)}</span>${l.join === 'value' ? `<span class="join">○ matched on ${esc(matchVerb(f, l))}</span>` : ''}</div></div></li>`).join('')}</ol>
+  ${f.notes.map(n => `<p class="note">${n}</p>`).join('')}
+  <div><p class="micro">Other explanations to rule out</p><p class="innocent">${esc(f.innocent)}</p></div>
+  <p class="rule mono">${esc(f.code)}</p>`;
+}
+$('#leadList').innerHTML = FINDINGS.map((f, i) => `<li class="lead t-${f.sev}${i === 0 ? ' start' : ''}" data-id="${f.id}">
+  <button type="button" class="lead-head" aria-expanded="false" ${i === 0 ? 'title="Start here: highest tier and score"' : ''}>
+    <span class="pip" aria-hidden="true"></span><span class="lead-name">${esc(f.short)}</span><span class="lead-score" title="Score">${leadTotal(f)}</span>
+    <span class="lead-meta"><span class="tt">${SEV[f.sev]}</span>${dots(f.types)}<span>${f.types[0]}/${f.types[1]} types · ${f.sources} source${f.sources === 1 ? '' : 's'}</span><span class="rng"></span>${i === 0 ? '<span class="sr">Start here.</span>' : ''}</span>
+  </button>
+  <div class="lead-body">${leadBody(f)}</div></li>`).join('');
+$('#strip').innerHTML = `<button type="button" class="icon-btn" id="railExpand" aria-label="Expand the leads list" style="margin:0"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 3l5 5-5 5"/></svg></button>`
+  + FINDINGS.map(f => `<button type="button" class="lp t-${f.sev}" data-id="${f.id}" aria-pressed="false" title="${SEV[f.sev]} · ${esc(f.short)}"><i></i>${SEV[f.sev][0]}</button>`).join('');
+const withLeads = GROUPS.filter(g => groupLeads[g.id].length), noLeads = GROUPS.filter(g => !groupLeads[g.id].length);
+$('#gscroll').innerHTML = withLeads.map(g => `<button type="button" class="gchip" data-g="${g.id}" aria-pressed="false" title="${esc(g.name)}">${esc(g.short)}<b>${groupLeads[g.id].length}</b></button>`).join('');
+$('#gmore').textContent = `+${noLeads.length} with no lead`;
+$('#gpanel').innerHTML = `<p class="micro" style="margin:2px 0 4px">All 7 triage groups</p>`
+  + GROUPS.map(g => groupLeads[g.id].length
+    ? `<button type="button" class="grow" data-g="${g.id}" aria-pressed="false"><span>${esc(g.name)}</span><em>${groupLeads[g.id].length} lead${groupLeads[g.id].length > 1 ? 's' : ''}</em></button>`
+    : `<div class="grow none"><span>${esc(g.name)}</span><em>no lead</em></div>`).join('')
+  + `<p class="absence">${esc(ABSENCE)}</p>`;
+
+// ---------- graph: deterministic seeded layout ----------
+const hubList = [...hubs].sort();
+const own = {};
+FINDINGS.forEach(f => [...leadNodes[f.id]].sort().forEach(id => { if (!hubs.has(id) && !own[id]) own[id] = f.id; }));
+const counts = ORDER.map(f => Object.values(own).filter(l => l === f).length);
+const total = counts.reduce((a, b) => a + b, 0) || 1;
+const seed = {};
+const ringOrder = [...ORDER.keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);  // alternate sectors so two large leads are not neighbours
+let ang = -Math.PI * counts[0] / total;  // first (top) lead centred on the east side
+ringOrder.map(i => FINDINGS[i]).forEach(f => {
+  const i = ORDER.indexOf(f.id), span = TAU * counts[i] / total, a0 = ang; ang += span;
+  const depth = {}, q = hubList.filter(h => leadNodes[f.id].has(h));
+  q.forEach(h => { depth[h] = 0; });
+  const le = EDGES.filter(e => e.f === f.id);
+  for (let k = 0; k < q.length; k++) {
+    const u = q[k];
+    le.forEach(e => { const v = e.s === u ? e.t : e.t === u ? e.s : null; if (v && depth[v] === undefined) { depth[v] = depth[u] + 1; q.push(v); } });
+  }
+  const byDepth = {};
+  Object.keys(own).filter(id => own[id] === f.id).sort().forEach(id => { (byDepth[depth[id] || 1] ||= []).push(id); });
+  Object.entries(byDepth).forEach(([d, ids]) => ids.forEach((id, j) => {
+    const a = a0 + span * (j + 1) / (ids.length + 1);
+    seed[id] = [Math.cos(a) * 95 * d * 1.3, Math.sin(a) * 80 * d];
+  }));
+});
+const gnodes = [...NODES].sort((a, b) => (a.id < b.id ? -1 : 1)).map(n => {
+  const deg = nbr[n.id].size - 1;
+  let r = Math.min(18, Math.max(6, 6 + 3 * Math.sqrt(deg)));
+  if (n.type === 'account') r = Math.max(r, 11) + 3;
+  const g = { id: n.id, type: n.type, label: n.label, r, sev: nodeSev(n.id), hub: hubs.has(n.id), pinned: false };
+  const hi = hubList.indexOf(n.id);
+  if (hi === 0) { g.x = g.fx = 0; g.y = g.fy = 0; }
+  else if (hi > 0) { g.x = hi * 60; g.y = 0; }
+  else [g.x, g.y] = seed[n.id] || [0, 40];
+  return g;
+});
+const GN = Object.fromEntries(gnodes.map(n => [n.id, n]));
+const glinks = EDGES.map(e => ({ source: e.s, target: e.t, e }));
+
+// ---------- canvas drawing ----------
+function iconPath(ctx, type) {
+  const person = (cx, cy, s) => {
+    ctx.moveTo(cx + 0.34 * s, cy - 0.38 * s); ctx.arc(cx, cy - 0.38 * s, 0.34 * s, 0, TAU);
+    ctx.moveTo(cx - 0.7 * s, cy + 0.78 * s); ctx.quadraticCurveTo(cx - 0.7 * s, cy + 0.08 * s, cx, cy + 0.08 * s); ctx.quadraticCurveTo(cx + 0.7 * s, cy + 0.08 * s, cx + 0.7 * s, cy + 0.78 * s);
+  };
+  switch (type) {
+    case 'account': person(0, 0, 1); break;
+    case 'group': person(-0.32, 0.05, 0.72); person(0.36, 0.05, 0.72); break;
+    case 'exe': ctx.roundRect(-0.75, -0.62, 1.5, 1.24, 0.16); ctx.moveTo(-0.75, -0.26); ctx.lineTo(0.75, -0.26); break;
+    case 'process': ctx.rect(-0.45, -0.45, 0.9, 0.9); [-0.2, 0.2].forEach(p => { ctx.moveTo(p, -0.45); ctx.lineTo(p, -0.72); ctx.moveTo(p, 0.45); ctx.lineTo(p, 0.72); ctx.moveTo(-0.45, p); ctx.lineTo(-0.72, p); ctx.moveTo(0.45, p); ctx.lineTo(0.72, p); }); break;
+    case 'file': ctx.moveTo(-0.5, -0.75); ctx.lineTo(0.18, -0.75); ctx.lineTo(0.55, -0.38); ctx.lineTo(0.55, 0.75); ctx.lineTo(-0.5, 0.75); ctx.closePath(); ctx.moveTo(0.18, -0.75); ctx.lineTo(0.18, -0.38); ctx.lineTo(0.55, -0.38); break;
+    case 'container': ctx.roundRect(-0.55, -0.08, 1.1, 0.85, 0.12); ctx.moveTo(-0.32, -0.08); ctx.lineTo(-0.32, -0.32); ctx.arc(0, -0.32, 0.32, Math.PI, 0); ctx.lineTo(0.32, -0.08); break;
+    case 'config': [[-0.45, -0.25], [0, 0.3], [0.45, -0.05]].forEach(([y, kx]) => { ctx.moveTo(-0.7, y); ctx.lineTo(kx - 0.14, y); ctx.moveTo(kx + 0.14, y); ctx.lineTo(0.7, y); ctx.moveTo(kx + 0.14, y); ctx.arc(kx, y, 0.14, 0, TAU); }); break;
+    case 'endpoint': ctx.moveTo(0.72, 0); ctx.arc(0, 0, 0.72, 0, TAU); ctx.moveTo(0.3, 0); ctx.ellipse(0, 0, 0.3, 0.72, 0, 0, TAU); ctx.moveTo(-0.72, 0); ctx.lineTo(0.72, 0); break;
+    case 'url': ctx.rotate(-Math.PI / 4); ctx.roundRect(-0.82, -0.26, 0.92, 0.52, 0.26); ctx.roundRect(-0.1, -0.26, 0.92, 0.52, 0.26); break;
+    case 'host': ctx.roundRect(-0.72, -0.6, 1.44, 0.95, 0.1); ctx.moveTo(0, 0.35); ctx.lineTo(0, 0.62); ctx.moveTo(-0.35, 0.66); ctx.lineTo(0.35, 0.66); break;
+    case 'usb': ctx.roundRect(-0.32, -0.16, 0.64, 0.9, 0.08); ctx.rect(-0.2, -0.68, 0.4, 0.52); ctx.moveTo(-0.08, -0.5); ctx.lineTo(-0.08, -0.38); ctx.moveTo(0.08, -0.5); ctx.lineTo(0.08, -0.38); break;
+    case 'persist': ctx.moveTo(-0.08, 0); ctx.arc(-0.38, 0, 0.3, 0, TAU); ctx.moveTo(-0.08, 0); ctx.lineTo(0.72, 0); ctx.moveTo(0.45, 0); ctx.lineTo(0.45, 0.26); ctx.moveTo(0.65, 0); ctx.lineTo(0.65, 0.2); break;
+    case 'log': [-0.45, 0, 0.45].forEach(y => { ctx.moveTo(-0.2, y); ctx.lineTo(0.68, y); ctx.moveTo(-0.42, y); ctx.arc(-0.5, y, 0.08, 0, TAU); }); break;
+    default: ctx.moveTo(0.4, 0); ctx.arc(0, 0, 0.4, 0, TAU);
+  }
+}
+function drawIcon(ctx, type, x, y, s, col) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.strokeStyle = col; ctx.lineWidth = 0.15; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); iconPath(ctx, type); ctx.stroke();
+  ctx.restore();
+}
+function haloText(ctx, s, x, y, font, fill, k, align = 'center', base = 'top') {
+  ctx.font = font; ctx.textAlign = align; ctx.textBaseline = base; ctx.lineJoin = 'round';
+  ctx.lineWidth = 4 / k; ctx.strokeStyle = C['bg-base']; ctx.strokeText(s, x, y);
+  ctx.fillStyle = fill; ctx.fillText(s, x, y);
+}
+const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+function nodeAlpha(n) {
+  if (S.hoverNode) return nbr[S.hoverNode].has(n.id) ? 1 : 0.15;
+  let a = 1;
+  if (S.lead) a = leadNodes[S.lead].has(n.id) ? 1 : 0.2;
+  else if (S.node) a = nbr[S.node].has(n.id) ? 1 : 0.22;
+  if (S.group && !groupLeads[S.group].some(f => leadNodes[f].has(n.id))) a = Math.min(a, 0.2);
+  if (S.range && nodeTimes[n.id].length && !nodeTimes[n.id].some(inR)) a = Math.min(a, 0.2);
+  return a;
+}
+function linkAlpha(l) {
+  const e = l.e;
+  if (S.hoverNode) return (e.s === S.hoverNode || e.t === S.hoverNode) ? 1 : 0.1;
+  let a = 1;
+  if (S.lead) a = e.f === S.lead ? 1 : 0.12;
+  else if (S.node) a = (e.s === S.node || e.t === S.node) ? 1 : 0.15;
+  if (S.group && !groupLeads[S.group].includes(e.f)) a = Math.min(a, 0.15);
+  if (S.range && e.times.length && !e.times.some(inR)) a = Math.min(a, 0.15);
+  return a;
+}
+const linkHot = l => l === S.hoverLink || l.e.id === S.edge;
+const linkColor = l => (linkHot(l) ? C['text-1'] : rgba(C['text-3'], 0.8 * linkAlpha(l)));
+
+function drawNode(n, ctx, k) {
+  const a = nodeAlpha(n), r = n.r;
+  ctx.save(); ctx.globalAlpha = a;
+  const sel = n.id === S.node, halo = S.halo.has(n.id);
+  if (sel || halo) {
+    ctx.beginPath(); ctx.arc(n.x, n.y, r + 7, 0, TAU);
+    ctx.fillStyle = rgba(C.accent, 0.16); ctx.fill();
+    ctx.lineWidth = 2 / k; ctx.strokeStyle = C.accent; ctx.stroke();
+  }
+  if (S.pulse && S.pulse.ids.has(n.id) && !RM.matches) {
+    const p = (performance.now() - S.pulse.t0) / 700;
+    if (p < 1) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 5 + 18 * p, 0, TAU); ctx.lineWidth = 2.5 / k; ctx.strokeStyle = rgba(C.accent, 1 - p); ctx.stroke(); }
+  }
+  if (n.sev) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 2.6, 0, TAU); ctx.lineWidth = Math.max(1.8, 2.2 / k); ctx.strokeStyle = C[SEVVAR[n.sev]]; ctx.stroke(); }
+  ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, TAU);
+  ctx.fillStyle = C['bg-surface']; ctx.fill();
+  ctx.lineWidth = (n.hub ? 1.6 : 1) / k; ctx.strokeStyle = n.hub ? C['text-2'] : rgba(C['text-3'], 0.7); ctx.stroke();
+  drawIcon(ctx, n.type, n.x, n.y, r * 0.56, n.id === S.hoverNode || sel ? C['text-1'] : C['text-2']);
+  if (n.pinned) {  // pin glyph
+    const px = n.x + r * 0.78, py = n.y - r * 0.78, s = 4.2 / Math.sqrt(k);
+    ctx.beginPath(); ctx.arc(px, py, s, 0, TAU); ctx.fillStyle = C['text-1']; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(px, py + s); ctx.lineTo(px, py + s * 2.4); ctx.lineWidth = 1.4 / k; ctx.strokeStyle = C['text-1']; ctx.stroke();
+  }
+  if (k > 0.55 || n.hub) {
+    const y = n.y + r + 5 / k, hot = n.id === S.hoverNode || sel;
+    if (!n.hub) {
+      haloText(ctx, trunc(n.label, 28), n.x, y, `${hot ? 500 : 400} ${12 / k}px ${MONO_TYPES.has(n.type) ? MONO : SANS}`, hot ? C['text-1'] : C['text-2'], k);
+    }
+  }
+  ctx.restore();
+}
+function drawLinkLabel(l, ctx, k) {
+  const s = l.source, t = l.target;
+  if (typeof s !== 'object') return;
+  const show = linkHot(l) || (S.lead && l.e.f === S.lead) || k > 2.4;
+  const undated = S.range && !l.e.times.length;
+  if (!show && !undated) return;
+  let txt = show ? `${l.e.verb} · ${l.e.src}` : '';
+  if (undated) txt += (txt ? ' · ' : '') + 'no time in record';
+  ctx.save(); ctx.globalAlpha = Math.max(linkAlpha(l), linkHot(l) ? 1 : 0);
+  haloText(ctx, txt, (s.x + t.x) / 2, (s.y + t.y) / 2, `${11.5 / k}px ${SANS}`, linkHot(l) ? C['text-1'] : C['text-2'], k, 'center', 'middle');
+  ctx.restore();
+}
+let hubTags = [];
+function placeHubTags(ctx, k) {  // the hub's tag goes on its least cluttered side
+  hubTags = [];
+  gnodes.filter(n => n.hub && n.x != null).forEach(n => {
+    const l1 = `Account '${n.label}'`, l2 = `named in records of ${nodeLeads[n.id].length} of ${FINDINGS.length} leads`;
+    const f1 = `600 ${13.5 / k}px ${SANS}`, f2 = `${12 / k}px ${SANS}`;
+    ctx.font = f1; const w1 = ctx.measureText(l1).width; ctx.font = f2; const w2 = ctx.measureText(l2).width;
+    const w = Math.max(w1, w2) + 16 / k, h = 40 / k, g = n.r + 6 / k;
+    const cands = [[n.x - w / 2, n.y + g], [n.x - w / 2, n.y - g - h], [n.x + g, n.y - h / 2], [n.x - g - w, n.y - h / 2]];
+    let best = null;
+    cands.forEach(([x, y], i) => { const r = [x, y, w, h]; const sc = clutter(r, n.id) + i * 0.15; if (!best || sc < best[0]) best = [sc, r]; });
+    labelRects.push(best[1]);
+    hubTags.push({ n, r: best[1], l1, l2, f1, f2 });
+  });
+}
+function drawHubLabels(ctx, k) {
+  hubTags.forEach(({ n, r: [x, y, w, h], l1, l2, f1, f2 }) => {
+    ctx.save(); ctx.globalAlpha = nodeAlpha(n);
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 6 / k);
+    ctx.fillStyle = C['bg-surface']; ctx.fill(); ctx.lineWidth = 1 / k; ctx.strokeStyle = rgba(C['text-3'], 0.45); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.font = f1; ctx.fillStyle = C['text-1']; ctx.fillText(l1, x + w / 2, y + 4 / k);
+    ctx.font = f2; ctx.fillStyle = C['text-3']; ctx.fillText(l2, x + w / 2, y + 21 / k);
+    ctx.restore();
+  });
+}
+let labelRects = [];
+const overlap = (a, b) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
+function clutter(r, skip) {  // how much of rect r is covered by nodes, node labels and labels already placed
+  const area = r[2] * r[3] || 1; let c = 0;
+  gnodes.forEach(n => { if (n.x == null || n.id === skip) return; c += overlap(r, [n.x - n.r - 4, n.y - n.r - 4, 2 * n.r + 8, 2 * n.r + 24]) / area; c += overlap(r, [n.x - 60, n.y + n.r + 4, 120, 16]) / area * 0.6; });
+  labelRects.forEach(o => { c += overlap(r, o) / area * 2; });
+  return c;
+}
+function drawHulls(ctx, k) {
+  labelRects = [];
+  placeHubTags(ctx, k);
+  [...FINDINGS].reverse().forEach(f => {
+    const pts = [];
+    leadNodes[f.id].forEach(id => {
+      if (hubs.has(id) && S.lead !== f.id) return;  // a shared hub would merge every hull
+      const n = GN[id]; if (n.x == null) return;
+      const R = n.r + 16;
+      for (let i = 0; i < 16; i++) { const a = i * TAU / 16; pts.push([n.x + R * Math.cos(a), n.y + R * Math.sin(a)]); }
+    });
+    const hull = pts.length >= 3 && d3.polygonHull(pts);
+    if (!hull) return;
+    let a = 1;
+    if (S.lead && S.lead !== f.id) a = 0.25;
+    if (S.group && !groupLeads[S.group].includes(f.id)) a = Math.min(a, 0.25);
+    if (S.range && !leadEvents[f.id].some(e => inR(e.t))) a = Math.min(a, 0.25);
+    const strong = S.lead === f.id || S.hoverLead === f.id, col = C[SEVVAR[f.sev]];
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.beginPath(); hull.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.fillStyle = rgba(col, strong ? 0.11 : 0.05); ctx.fill();
+    ctx.lineJoin = 'round'; ctx.lineWidth = (strong ? 1.6 : 1) / k; ctx.strokeStyle = rgba(col, strong ? 0.75 : 0.4); ctx.stroke();
+    // label on the hull's outer edge, away from the hub
+    const [cx, cy] = d3.polygonCentroid(hull), hx = hubList.length ? GN[hubList[0]].x : 0, hy = hubList.length ? GN[hubList[0]].y : 0;
+    const dy = (cy - hy) / (Math.hypot(cx - hx, cy - hy) || 1);  // direction away from the hub
+    // label on the side of the hull with the least clutter (outer side preferred)
+    const txt = `${SEV[f.sev]} · ${f.short}`, font = `small-caps 600 ${13.5 / k}px ${SANS}`;
+    ctx.font = font; ctx.letterSpacing = `${0.4 / k}px`;
+    const tw = ctx.measureText(txt).width, th = 16 / k;
+    const yMin = Math.min(...hull.map(p => p[1])), yMax = Math.max(...hull.map(p => p[1]));
+    const xMin = Math.min(...hull.map(p => p[0])), xMax = Math.max(...hull.map(p => p[0]));
+    const cands = [[cx - tw / 2, yMin - 6 / k - th, tw, th], [cx - tw / 2, yMax + 6 / k, tw, th], [xMax + 8 / k, cy - th / 2, tw, th], [xMin - 8 / k - tw, cy - th / 2, tw, th]];
+    if (dy > 0.35) cands.unshift(cands.splice(1, 1)[0]);
+    let best = null;
+    cands.forEach((r, ci) => { const sc = clutter(r) + ci * 0.3; if (!best || sc < best[0]) best = [sc, r]; });
+    const [bx, by] = best[1];
+    labelRects.push(best[1]);
+    haloText(ctx, txt, bx + tw / 2, by, font, col, k, 'center', 'top');
+    ctx.restore();
+  });
+}
+
+// ---------- force-graph ----------
+const host = $('#graph'), stage = $('#stage'), wrap = $('#stagewrap');
+const fg = ForceGraph()(host)
+  .width(stage.clientWidth).height(stage.clientHeight)
+  .backgroundColor('rgba(0,0,0,0)')
+  .nodeId('id').nodeRelSize(1).nodeVal(n => n.r * n.r)
+  .nodeCanvasObjectMode(() => 'replace').nodeCanvasObject(drawNode)
+  .nodePointerAreaPaint((n, col, ctx) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 4, 0, TAU); ctx.fill(); })
+  .linkColor(linkColor).linkWidth(l => (linkHot(l) ? 2.4 : 1.3))
+  .linkLineDash(l => (l.e.kind === 'match' ? [5, 4] : null))
+  .linkDirectionalArrowLength(l => (l.e.kind === 'flow' ? 7 : 0)).linkDirectionalArrowRelPos(1).linkDirectionalArrowColor(linkColor)
+  .linkDirectionalParticles(0).linkDirectionalParticleWidth(3.4).linkDirectionalParticleSpeed(0.012).linkDirectionalParticleColor(() => C.accent)
+  .linkCanvasObjectMode(() => 'after').linkCanvasObject(drawLinkLabel)
+  .linkHoverPrecision(6)
+  .onRenderFramePre(drawHulls).onRenderFramePost(drawHubLabels)
+  .enableZoomInteraction(ev => ev.ctrlKey || ev.metaKey)  // plain wheel scrolls the report; pinch / Ctrl+wheel zooms
+  .minZoom(0.3).maxZoom(6)
+  .d3VelocityDecay(0.4)
+  .warmupTicks(RM.matches ? 400 : 240).cooldownTicks(RM.matches ? 0 : 70)
+  .autoPauseRedraw(false);
+// physics constants, in one block
+fg.d3Force('center', null);
+fg.d3Force('charge').strength(-260).distanceMax(420);
+fg.d3Force('link').distance(l => (hubs.has(l.e.s) || hubs.has(l.e.t) ? 135 : 100));
+fg.d3Force('collide', d3.forceCollide(n => n.r + 18));
+fg.d3Force('y', d3.forceY(0).strength(0.045));
+fg.graphData({ nodes: gnodes, links: glinks });
+
+fg.onEngineStop(() => { if (!S.fitted) { S.fitted = true; if (!S.userMoved) fitTo(S.lead ? leadNodes[S.lead] : null, RM.matches ? 0 : 450); } });
+fg.onNodeHover(n => { S.hoverNode = n ? n.id : null; host.style.cursor = n ? 'pointer' : ''; paintDock(); });
+fg.onLinkHover(l => { S.hoverLink = l || null; if (!S.hoverNode) host.style.cursor = l ? 'pointer' : ''; });
+fg.onNodeDrag(() => { S.userMoved = true; });
+fg.onNodeDragEnd(n => { if (n.pinned) { n.fx = n.x; n.fy = n.y; } });
+let lastClick = { id: null, t: 0 };
+fg.onNodeClick(n => {
+  const now = performance.now();
+  if (lastClick.id === n.id && now - lastClick.t < 350) { togglePin(n); lastClick = { id: null, t: 0 }; return; }
+  lastClick = { id: n.id, t: now };
+  if (S.lead && !leadNodes[S.lead].has(n.id)) S.lead = null;
+  S.node = n.id; S.edge = null; render();
+});
+fg.onLinkClick(l => { S.edge = l.e.id; S.node = null; render(); });
+fg.onBackgroundClick(() => { if (S.node || S.edge) { S.node = S.edge = null; render(); } });
+function togglePin(n) {
+  n.pinned = !n.pinned;
+  if (n.pinned) { n.fx = n.x; n.fy = n.y; } else { n.fx = undefined; n.fy = undefined; fg.d3ReheatSimulation(); }
+}
+
+const railWidth = () => (MOBILE.matches ? 0 : S.railCollapsed ? 48 : S.lead ? 380 : 320);
+function fitTo(ids, ms = RM.matches ? 0 : 600) {
+  const W = stage.clientWidth, H = stage.clientHeight;
+  const ns = gnodes.filter(n => !ids || ids.has(n.id));
+  if (!W || !H || !ns.length) return;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  ns.forEach(n => { x0 = Math.min(x0, n.x - n.r); x1 = Math.max(x1, n.x + n.r); y0 = Math.min(y0, n.y - n.r); y1 = Math.max(y1, n.y + n.r); });
+  const mob = MOBILE.matches, L = (mob ? 8 : 16 + railWidth() + 24) + 90, R = W - ((S.node || S.edge) && !mob ? 412 : 20) - 90, T = (mob ? 110 : 64) + 30, B = H - (mob ? 40 : 36) - (ns.some(n => n.hub) ? 48 : 26);
+  const k = Math.max(0.3, Math.min(2.6, (R - L) / (x1 - x0 || 1), (B - T) / (y1 - y0 || 1)));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  fg.centerAt(cx - ((L + R) / 2 - W / 2) / k, cy - ((T + B) / 2 - H / 2) / k, ms);
+  fg.zoom(k, ms);
+}
+let pTimers = [];
+function flowParticles(fid) {
+  if (RM.matches) return;
+  pTimers.forEach(clearTimeout); pTimers = [];
+  const ls = glinks.filter(l => l.e.f === fid && l.e.kind === 'flow');
+  for (let i = 0; i < 3; i++) pTimers.push(setTimeout(() => ls.forEach(l => fg.emitParticle(l)), i * 650));  // three passes, then stop
+}
+
+// ---------- selection ----------
+function selectLead(id, toggle = true) {
+  S.lead = toggle && S.lead === id ? null : id;
+  S.node = S.edge = null;
+  render();
+  if (S.lead) {
+    fitTo(leadNodes[S.lead]); flowParticles(S.lead);
+    const li = $(`.lead[data-id="${S.lead}"]`); if (li && !MOBILE.matches) li.scrollIntoView({ block: 'nearest' });
+  } else fitTo(null);
+}
+function clearAll() {
+  const hadLead = S.lead;
+  Object.assign(S, { lead: null, node: null, edge: null, group: null, range: null, groupsOpen: false });
+  render(); if (hadLead) fitTo(null);
+}
+
+// ---------- render: DOM views ----------
+function render() {
+  wrap.style.setProperty('--rail-w', railWidth() + 'px');
+  // rail
+  const rail = $('#rail');
+  rail.classList.toggle('collapsed', S.railCollapsed && !MOBILE.matches);
+  $('#railToggle').setAttribute('aria-expanded', String(!S.railCollapsed));
+  $$('.lead').forEach(li => {
+    const id = li.dataset.id, open = S.lead === id;
+    li.classList.toggle('open', open);
+    li.querySelector('.lead-head').setAttribute('aria-expanded', String(open));
+    const inRange = S.range ? leadEvents[id].filter(e => inR(e.t)).length : null;
+    li.classList.toggle('dim', !open && ((S.group && !groupLeads[S.group].includes(id)) || inRange === 0));
+    li.querySelector('.rng').textContent = S.range ? `· ${inRange} in range` : '';
+  });
+  $$('#strip .lp').forEach(b => b.setAttribute('aria-pressed', String(S.lead === b.dataset.id)));
+  $$('[data-g]').forEach(b => b.setAttribute('aria-pressed', String(S.group === b.dataset.g)));
+  $('#gpanel').hidden = !S.groupsOpen;
+  $('#gmore').setAttribute('aria-expanded', String(S.groupsOpen));
+  $('#gmore').textContent = S.groupsOpen ? 'Hide groups' : `+${noLeads.length} with no lead`;
+  // breadcrumbs
+  const chips = [];
+  if (S.lead) chips.push(['lead', 'Lead', F[S.lead].short]);
+  if (S.node) chips.push(['node', TYPE_NAME[N[S.node].type], N[S.node].label]);
+  if (S.edge) { const e = EDGES.find(x => x.id === S.edge); chips.push(['node', 'Link', `${e.verb} · ${e.src}`]); }
+  if (S.group) chips.push(['group', 'Group', G[S.group].short]);
+  if (S.range) chips.push(['range', 'Time', `${fmt(S.range[0]).replace(' UTC', '')} – ${fmt(S.range[1])}`]);
+  $('#crumbs').innerHTML = chips.map(([k, l, v]) => `<span class="crumb"><span>${esc(l)}</span>${esc(trunc(v, 42))}<button type="button" data-clear="${k}" aria-label="Remove ${esc(l)} filter">×</button></span>`).join('')
+    + (chips.length > 1 ? '<button type="button" class="crumb all" data-clear="all">Clear all</button>' : '');
+  renderInspector();
+  renderDock();
+}
+
+function renderInspector() {
+  const insp = $('#insp'), body = $('#inspBody');
+  const open = !!(S.node || S.edge);
+  insp.classList.toggle('open', open); insp.setAttribute('aria-hidden', String(!open));
+  wrap.classList.toggle('insp-open', open);
+  if (!open) return;
+  const leadChip = f => `<button type="button" class="leadchip t-${F[f].sev}" data-lead="${f}"><span class="pip"></span>${esc(F[f].short)}</button>`;
+  if (S.node) {
+    const n = N[S.node];
+    const evs = EVENTS.filter(e => e.n.includes(n.id));
+    const es = EDGES.filter(e => e.s === n.id || e.t === n.id);
+    $('#inspKind').textContent = TYPE_NAME[n.type];
+    body.innerHTML = `<div><h3 class="${MONO_TYPES.has(n.type) ? 'mono' : ''}">${esc(n.label)}</h3><p class="sub mono">${esc(n.sub)}</p></div>
+      ${hubs.has(n.id) ? `<p class="hubline">${esc(hubText(n.id))}</p>` : ''}
+      <div><p class="micro">Source record</p><dl class="rec">${n.rec.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
+      <div><p class="micro">Leads (${nodeLeads[n.id].length})</p><div class="leadchips">${nodeLeads[n.id].map(leadChip).join('')}</div></div>
+      <div><p class="micro">Storyline events (${evs.length})</p><ul class="ilist">${evs.map(e => `<li><button type="button" data-ev="${e.i}"><span class="t">${fmt(e.t).replace(' UTC', '')}</span><span class="d">${esc(e.label)}</span><span class="s">${esc(e.src)} · ${e.acct === 'none' ? 'no account in record' : `account '${esc(e.acct)}'`}</span></button></li>`).join('') || '<li class="foot">No dated event cites this item.</li>'}</ul></div>
+      <div><p class="micro">Links (${es.length})</p><ul class="ilist">${es.map(e => `<li><button type="button" data-edge="${e.id}">${kindGlyph(e.kind)}<span class="d">${esc(e.verb)} · ${esc(N[e.s === n.id ? e.t : e.s].label)}</span><span class="s">${esc(e.src)} · ${kindName(e.kind)}</span></button></li>`).join('')}</ul></div>
+      <p class="foot">${GN[n.id].pinned ? 'Pinned. Double-click the node to release it.' : 'Double-click the node to pin it in place.'}</p>`;
+  } else {
+    const e = EDGES.find(x => x.id === S.edge);
+    $('#inspKind').textContent = 'Link';
+    body.innerHTML = `<div><h3>${esc(N[e.s].label)} <span style="color:var(--text-3);font-weight:400">${e.kind === 'flow' ? '→' : '—'}</span> ${esc(N[e.t].label)}</h3><p class="sub">${esc(e.verb)}</p></div>
+      <p class="kindline">${kindGlyph(e.kind)}${kindName(e.kind)}</p>
+      ${e.kind === 'match' ? '<p class="infer">Joined on a shared value. This is an inference made by the correlation rule, not a direct observation in one record.</p>' : ''}
+      <div><p class="micro">Source record</p><dl class="rec"><dt>Module</dt><dd>${esc(e.src)}</dd><dt>Record</dt><dd>${esc(e.ref)}</dd>${e.rec.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}<dt>Time</dt><dd>${e.times.length ? e.times.map(fmtS).map(esc).join('<br>') : 'No time in record'}</dd></dl></div>
+      <div><p class="micro">Lead</p><div class="leadchips">${leadChip(e.f)}</div></div>`;
+  }
+}
+const kindName = k => ({ observed: 'Seen in one record', match: 'Matched on a shared value (inference)', flow: 'Directional record' }[k]);
+const kindGlyph = k => `<svg width="22" height="10" aria-hidden="true" style="flex:none;color:var(--text-3)"><line x1="1" y1="5" x2="${k === 'flow' ? 15 : 21}" y2="5" stroke="currentColor" stroke-width="1.6" ${k === 'match' ? 'stroke-dasharray="4 3"' : ''}/>${k === 'flow' ? '<path d="M14 1.5L21 5L14 8.5Z" fill="currentColor"/>' : ''}</svg>`;
+
+// ---------- storyline dock ----------
+const svg = $('#dockSvg'), dockBody = $('#dockBody');
+let geo = null;
+function renderDock() {
+  const W = Math.max(dockBody.clientWidth, 720), compact = COMPACT.matches;
+  const LW = 156, PR = 96, histH = compact ? 30 : 42, axisH = 18, laneH = compact ? 11 : 16;
+  const lanes = LANES[S.lanes], showLanes = !S.dockCollapsed;
+  const lanesTop = histH + axisH, H = lanesTop + (showLanes ? lanes.length * laneH + 8 : 2);
+  const x = t => LW + (t - T0) / (T1 - T0) * (W - LW - PR);
+  geo = { LW, PR, W, histH, x, inv: px => T0 + (px - LW) / (W - LW - PR) * (T1 - T0) };
+  const max = Math.max(...BUCKETS.map(b => b.n));
+  let s = '';
+  // lead time extent
+  if (S.lead && leadExtent[S.lead]) { const [a, b] = leadExtent[S.lead]; s += `<rect class="extent" x="${x(a) - 6}" y="0" width="${Math.max(12, x(b) - x(a) + 12)}" height="${H}"/>`; }
+  // histogram
+  s += `<text class="lab" x="16" y="${histH / 2 + 4}">All records / 3 h</text>`;
+  BUCKETS.forEach(b => {
+    const h = Math.max(1, b.n / max * (histH - 10)), bx = x(b.t), bw = x(b.t + 3 * HOUR) - bx - 1;
+    const isIn = S.range && b.t + 3 * HOUR > S.range[0] && b.t < S.range[1];
+    s += `<rect class="bar${isIn ? ' in' : ''}" x="${bx}" y="${histH - h}" width="${bw}" height="${h}"/>`;
+  });
+  EVENTS.forEach(e => { s += `<line class="tick ${F[e.f].sev}" data-tick="${e.i}" x1="${x(e.t)}" x2="${x(e.t)}" y1="0" y2="6"/>`; });
+  // axis
+  const DAY = 24 * HOUR;
+  for (let t = Math.ceil(T0 / DAY) * DAY; t <= T1; t += DAY) {
+    s += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="0" y2="${H}"/><text class="axt" x="${x(t) + 4}" y="${histH + 13}">${fmtDay(t)}</text>`;
+  }
+  s += `<line class="acq" x1="${x(SCAN)}" x2="${x(SCAN)}" y1="0" y2="${H}"/><text class="axt" x="${x(SCAN) + 5}" y="${histH + 13}">Acquisition</text>`;
+  // lanes
+  if (showLanes) {
+    lanes.forEach(([key, name], li) => {
+      const y = lanesTop + li * laneH;
+      if (li % 2 === 0) s += `<rect class="lane-bg" x="0" y="${y}" width="${W}" height="${laneH}"/>`;
+      s += `<text class="lab" x="16" y="${y + laneH / 2 + 4}" ${compact ? 'style="font-size:11px"' : ''}>${esc(name)}</text>`;
+      const evs = EVENTS.filter(e => (S.lanes === 'source' ? e.lane : e.acct) === key).sort((a, b) => a.t - b.t || a.i - b.i);
+      let last = -Infinity;
+      evs.forEach(e => {
+        const cx = Math.max(x(e.t), last + (compact ? 8 : 10)); last = cx;  // dodge overlapping dots; the tooltip carries the exact time
+        s += `<circle class="ev ${F[e.f].sev}" data-ev="${e.i}" cx="${cx}" cy="${y + laneH / 2}" r="${compact ? 3.6 : 4.6}"/>`;
+      });
+    });
+  }
+  // brush
+  if (S.range) {
+    const a = x(S.range[0]), b = x(S.range[1]);
+    s += `<rect class="brush" x="${a}" y="0" width="${Math.max(1, b - a)}" height="${H}" pointer-events="none"/><line class="brush-edge" x1="${a}" x2="${a}" y1="0" y2="${H}"/><line class="brush-edge" x1="${b}" x2="${b}" y1="0" y2="${H}"/>`;
+  }
+  s += `<rect class="hit" x="${LW}" y="0" width="${W - LW - PR}" height="${lanesTop}"/>`;
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  paintDock();
+}
+function paintDock() {
+  $$('[data-ev]', svg).concat($$('[data-tick]', svg)).forEach(el => {
+    const e = EVENTS[+(el.dataset.ev ?? el.dataset.tick)];
+    const hov = S.hoverNode && e.n.includes(S.hoverNode);
+    const lit = hov || (S.node && e.n.includes(S.node)) || e.n.some(id => S.halo.has(id));
+    let dim = (S.lead && e.f !== S.lead) || (S.node && !e.n.includes(S.node)) || (S.group && !groupLeads[S.group].includes(e.f)) || (S.range && !inR(e.t));
+    if (S.hoverNode) dim = !hov;
+    el.classList.toggle('dim', !!dim);
+    if (el.dataset.ev) el.classList.toggle('lit', !!lit && !dim);
+  });
+}
+// brush: drag across the histogram
+let drag = null;
+svg.addEventListener('pointerdown', ev => {
+  if (ev.target.closest('.ev') || !geo) return;
+  const r = svg.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+  if (px < geo.LW || py > geo.histH + 18) return;
+  drag = { x0: px, moved: false }; svg.setPointerCapture(ev.pointerId); ev.preventDefault();
+});
+svg.addEventListener('pointermove', ev => {
+  if (!drag) return;
+  const r = svg.getBoundingClientRect(), px = Math.min(Math.max(ev.clientX - r.left, geo.LW), geo.W - geo.PR);
+  if (Math.abs(px - drag.x0) < 4 && !drag.moved) return;
+  drag.moved = true;
+  S.range = [geo.inv(Math.min(px, drag.x0)), geo.inv(Math.max(px, drag.x0))];
+  render();
+});
+svg.addEventListener('pointerup', () => { if (drag && !drag.moved && S.range) { S.range = null; render(); } drag = null; });
+// event hover / click
+const tip = $('#tip');
+function showTip(html, x, y) { tip.innerHTML = html; tip.hidden = false; const w = tip.offsetWidth, h = tip.offsetHeight; tip.style.left = Math.min(x + 14, innerWidth - w - 8) + 'px'; tip.style.top = Math.max(8, y - h - 12) + 'px'; }
+function hideTip() { tip.hidden = true; }
+svg.addEventListener('pointerover', ev => {
+  const el = ev.target.closest('.ev'); if (!el) return;
+  const e = EVENTS[+el.dataset.ev];
+  S.halo = new Set(e.n); paintDock();
+  showTip(`<b class="mono">${fmtS(e.t)}</b><br><b>${esc(e.label)}</b><br>${esc(e.src)} · ${e.acct === 'none' ? 'no account in record' : `account '${esc(e.acct)}'`}<br>Lead: ${esc(F[e.f].short)}`, ev.clientX, ev.clientY);
+});
+svg.addEventListener('pointerout', ev => { if (ev.target.closest('.ev')) { S.halo = new Set(); paintDock(); hideTip(); } });
+svg.addEventListener('click', ev => { const el = ev.target.closest('.ev'); if (el) selectLead(EVENTS[+el.dataset.ev].f, false); });
+
+// ---------- DOM wiring ----------
+$('#leadList').addEventListener('click', ev => { const h = ev.target.closest('.lead-head'); if (h) selectLead(h.parentElement.dataset.id); });
+$('#leadList').addEventListener('mouseover', ev => {
+  const h = ev.target.closest('.lead-head');
+  if (h) { const id = h.parentElement.dataset.id; if (S.hoverLead !== id) { S.hoverLead = id; if (S.lead !== id) flowParticles(id); } }
+  const li = ev.target.closest('.lines li');
+  if (li && !(S.pulse && S.pulse.li === li)) { const ids = new Set(li.dataset.el.split(' ')); S.pulse = { ids, t0: performance.now(), li }; S.halo = ids; paintDock(); }
+});
+$('#leadList').addEventListener('mouseout', ev => {
+  const h = ev.target.closest('.lead-head'); if (h && !h.contains(ev.relatedTarget)) S.hoverLead = null;
+  const li = ev.target.closest('.lines li'); if (li && !li.contains(ev.relatedTarget)) { S.pulse = null; S.halo = new Set(); paintDock(); }
+});
+$('#strip').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  S.railCollapsed = false;
+  if (b.dataset.id) selectLead(b.dataset.id, false); else { render(); fitTo(S.lead ? leadNodes[S.lead] : null); }
+});
+$('#railToggle').addEventListener('click', () => { S.railCollapsed = true; render(); fitTo(S.lead ? leadNodes[S.lead] : null); });
+$('#gmore').addEventListener('click', () => { S.groupsOpen = !S.groupsOpen; render(); });
+$('#rail').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (b) { S.group = S.group === b.dataset.g ? null : b.dataset.g; render(); } });
+$('#crumbs').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-clear]'); if (!b) return;
+  const k = b.dataset.clear;
+  if (k === 'all') return clearAll();
+  if (k === 'lead') return selectLead(S.lead);
+  if (k === 'node') { S.node = S.edge = null; } else S[k] = null;
+  render();
+});
+$('#inspClose').addEventListener('click', () => { S.node = S.edge = null; render(); });
+$('#inspBody').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.lead) selectLead(b.dataset.lead, false);
+  else if (b.dataset.edge) { S.edge = b.dataset.edge; S.node = null; render(); }
+  else if (b.dataset.ev) selectLead(EVENTS[+b.dataset.ev].f, false);
+});
+$('#inspBody').addEventListener('mouseover', ev => { const b = ev.target.closest('[data-ev]'); if (b) { S.halo = new Set(EVENTS[+b.dataset.ev].n); paintDock(); } });
+$('#inspBody').addEventListener('mouseout', ev => { if (ev.target.closest('[data-ev]')) { S.halo = new Set(); paintDock(); } });
+$('#btnFit').addEventListener('click', () => fitTo(S.lead ? leadNodes[S.lead] : null));
+$('#btnClear').addEventListener('click', clearAll);
+$('#btnKey').addEventListener('click', () => { S.key = !S.key; $('#keypop').hidden = !S.key; $('#btnKey').setAttribute('aria-pressed', String(S.key)); if (S.key) renderKey(); });
+$$('[data-lanes]').forEach(b => b.addEventListener('click', () => { S.lanes = b.dataset.lanes; $$('[data-lanes]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); renderDock(); }));
+$('#dockToggle').addEventListener('click', () => {
+  S.dockCollapsed = !S.dockCollapsed;
+  $('#dockToggle').setAttribute('aria-expanded', String(!S.dockCollapsed));
+  $('#dockToggle').setAttribute('aria-label', S.dockCollapsed ? 'Expand the storyline lanes' : 'Collapse the storyline lanes');
+  $('#dockToggle svg').style.transform = S.dockCollapsed ? 'rotate(180deg)' : '';
+  renderDock();
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest && ev.target.closest('input, textarea, select')) return;
+  if (ev.key === 'Escape') {
+    if (S.key) { S.key = false; $('#keypop').hidden = true; $('#btnKey').setAttribute('aria-pressed', 'false'); return; }
+    if (S.node || S.edge) { S.node = S.edge = null; render(); return; }
+    clearAll(); return;
+  }
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const k = ev.key.toLowerCase();
+  if (k === 'j' || k === 'k') {
+    const i = S.lead ? ORDER.indexOf(S.lead) : (k === 'j' ? -1 : ORDER.length);
+    const n = Math.min(ORDER.length - 1, Math.max(0, i + (k === 'j' ? 1 : -1)));
+    S.railCollapsed = false; selectLead(ORDER[n], false);
+    const h = $(`.lead[data-id="${ORDER[n]}"] .lead-head`); if (h) h.focus({ preventScroll: true });
+  }
+});
+
+// ---------- key popover icons ----------
+function renderKey() {
+  $('#keyTypes').innerHTML = Object.entries(TYPE_NAME).map(([t, name]) => `<li><canvas width="40" height="40" data-type="${t}"></canvas>${esc(name)}</li>`).join('');
+  $$('#keyTypes canvas').forEach(c => { const x = c.getContext('2d'); x.scale(2, 2); drawIcon(x, c.dataset.type, 10, 10, 7, C['text-2']); });
+}
+
+// ---------- theme ----------
+const themeBtns = $$('[data-theme-btn]');
+const effTheme = () => document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+function afterTheme() { readColors(); themeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === effTheme()))); if (S.key) renderKey(); }
+themeBtns.forEach(b => b.addEventListener('click', () => {
+  document.documentElement.dataset.theme = b.dataset.themeBtn;
+  try { localStorage.setItem('fs-theme', b.dataset.themeBtn); } catch (e) {}
+  afterTheme();
+}));
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', afterTheme);
+afterTheme();
+
+// ---------- print: the canvas becomes an image ----------
+let printTheme = null;
+addEventListener('beforeprint', () => {
+  const c = host.querySelector('canvas');
+  if (c) {
+    const o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
+    const x = o.getContext('2d'); x.fillStyle = C['bg-base']; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, 0, 0);
+    $('#printShot').src = o.toDataURL('image/png');
+  }
+  printTheme = document.documentElement.dataset.theme || null;
+  document.documentElement.dataset.theme = 'light';
+});
+addEventListener('afterprint', () => { if (printTheme) document.documentElement.dataset.theme = printTheme; else delete document.documentElement.dataset.theme; afterTheme(); });
+
+// ---------- below the fold ----------
+$('#acctTable').innerHTML = `<table><thead><tr><th>Account</th><th>Type</th><th>First seen</th><th>Last activity</th><th>Remote logons</th><th>Leads naming it</th><th>Activity by hour (UTC)</th></tr></thead><tbody>${ACCOUNTS.map(a => {
+  const nid = NODES.find(n => n.type === 'account' && n.label === a.name);
+  const mx = Math.max(1, ...a.hours);
+  return `<tr${nid ? ` class="clickable" data-node="${nid.id}" title="Show in the graph"` : ''}><td><div class="acct">${esc(a.name)}</div>${nid && hubs.has(nid.id) ? `<div class="acct-sub">Named in records of ${nodeLeads[nid.id].length} of ${FINDINGS.length} leads</div>` : ''}</td>
+    <td>${esc(a.type)}</td><td class="mono" style="font-size:12px">${esc(a.first)}</td><td class="mono" style="font-size:12px">${esc(a.last)}</td><td class="num">${a.remote}</td>
+    <td>${a.leads.length ? `<div class="leadchips" style="margin:0">${a.leads.map(f => `<span class="leadchip t-${F[f].sev}"><span class="pip"></span>${esc(F[f].short)}</span>`).join('')}</div>` : '<span style="color:var(--text-3)">None</span>'}</td>
+    <td><div class="hours" aria-label="Activity by hour">${a.hours.map(v => `<i style="opacity:${v ? (0.18 + 0.82 * v / mx).toFixed(2) : 0.06}"></i>`).join('')}</div><div class="hours-axis"><span>00</span><span>12</span><span>23</span></div></td></tr>`;
+}).join('')}</tbody></table>`;
+$('#acctTable').addEventListener('click', ev => {
+  const tr = ev.target.closest('tr[data-node]'); if (!tr) return;
+  S.lead = null; S.node = tr.dataset.node; S.edge = null; render();
+  scrollTo({ top: 0, behavior: RM.matches ? 'auto' : 'smooth' });
+});
+$('#covList').innerHTML = COVERAGE.map(([k, t]) => `<li class="${k}"><span class="ic" aria-label="${k === 'ok' ? 'Done' : k === 'warn' ? 'Limit' : 'Note'}">${k === 'ok' ? '✓' : k === 'warn' ? '!' : 'i'}</span><span>${esc(t)}</span></li>`).join('');
+$('#absence').textContent = ABSENCE;
+$('#kpis').innerHTML = COLLECTION.kpis.map(([k, v]) => `<div class="kpi"><span class="micro">${esc(k)}</span><b class="num">${esc(v)}</b></div>`).join('');
+const fmax = Math.max(...COLLECTION.factsPerModule.map(([, v]) => v));
+$('#fpm').innerHTML = COLLECTION.factsPerModule.map(([k, v]) => `<span>${esc(k)}</span><div class="track"><div class="fill" style="width:${(v / fmax * 100).toFixed(1)}%"></div></div><span class="v">${v.toLocaleString('en-GB')}</span>`).join('');
+const sm = COLLECTION.severityMix, stot = tiers.reduce((a, t) => a + sm[t], 0);
+$('#sevmix').innerHTML = `<div class="stack" aria-hidden="true">${tiers.filter(t => sm[t]).map(t => `<i class="t-${t}" style="flex:${sm[t]}"></i>`).join('')}</div>
+  <div class="sevrows">${tiers.map(t => `<span class="tier t-${t}${sm[t] ? '' : ' zero'}"><i></i>${SEV[t]}</span><span class="v">${sm[t].toLocaleString('en-GB')}</span><span class="p">${(sm[t] / stot * 100).toFixed(sm[t] / stot < 0.01 && sm[t] ? 2 : 1)}%</span>`).join('')}</div>`;
+
+// ---------- sizing ----------
+const ro = new ResizeObserver(() => {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (w && h && (w !== fg.width() || h !== fg.height())) fg.width(w).height(h);
+  if (geo && Math.max(dockBody.clientWidth, 720) !== geo.W) renderDock();
+});
+ro.observe(stage); ro.observe(dockBody);
+COMPACT.addEventListener('change', renderDock);
+MOBILE.addEventListener('change', () => { render(); fitTo(S.lead ? leadNodes[S.lead] : null, 0); });
+
+render();
+setTimeout(() => fitTo(null, 0), 60);  // after the synchronous warm-up
+let __t = 0, __f = 0; fg.onEngineTick(() => __t++); (function fr() { __f++; requestAnimationFrame(fr); })();
+if (location.hash === '#dbg') setTimeout(() => { document.body.dataset.dbg = JSON.stringify({ ticks: __t, frames: __f, k: fg.zoom(), c: fg.centerAt(), W: stage.clientWidth, H: stage.clientHeight, fitted: S.fitted, bb: fg.getGraphBbox() }); }, 7000);
+})();
+</script>
+</body>
+</html>
