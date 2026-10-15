@@ -250,7 +250,8 @@ public static class ScanRunner
                 : $"(no zone was chosen and ForenSight {systemZone.Detail} — this is NOT a statement that the machine is set to UTC). ") +
             "Display only: report.html renders instants in this zone with a one-click switch to UTC; every timestamp in " +
             "facts.json, the case database and any export remains the collected UTC value, unconverted. The offsets shown " +
-            "come from tz data embedded in ForenSight; no host zone file was opened.");
+            "come from tz data embedded in ForenSight; resolving the display time zone opened no host zone file (other " +
+            "collectors may still read the host's own zone setting for their own purposes, disclosed by them).");
         if (DisplayTimeZone.HostReadDisclosure is { } zoneRead)
             footprint.Record(FootprintKind.Other, "scan", zoneRead);
 
@@ -714,7 +715,11 @@ public static class ScanRunner
                 $"{HashManifestFileName} is written LAST, after footprint.json and report.html: the SHA-256 of every regular file " +
                 $"under this output folder except itself, one sha256sum-format line each, sorted by path (verify with `shasum -a 256 -c " +
                 $"{HashManifestFileName}` from inside the folder). A file that cannot be hashed is listed as an UNREADABLE line with " +
-                "the reason. Links, special files, other mounted devices and '.forensight-snapshot-mount-*' folders are not entered. " +
+                "the reason. Links, special files and '.forensight-snapshot-mount-*' folders are not entered. " +
+                (HostFileStat.Device(output) is null
+                    ? "The device check that keeps it off other mounted devices was UNAVAILABLE on this host (no usable stat(2)), so a " +
+                      "different device mounted inside this folder would be walked like any other folder. "
+                    : "Folders on another mounted device are not entered. ") +
                 "Files whose SHA-256 this run already computed while writing them (facts.json in-stream, and carved bodies, RAM images " +
                 "and page/hibernation exports whose facts carry a sha256 and a matching byte count) are listed from that digest rather " +
                 "than read a second time. Because it is written after this log, its own success or failure cannot be recorded here: if " +
@@ -746,9 +751,20 @@ public static class ScanRunner
             {
                 await WriteHashManifestAsync(output, KnownDigests(allFacts, output, factsSha, factsLength), cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 manifestError = $"{HashManifestFileName} was NOT written — {ex.GetType().Name}: {ex.Message}";
+                // A partial manifest would verify a subset as if it were the whole folder, so it is removed.
+                var partial = Path.Combine(output, HashManifestFileName);
+                try
+                {
+                    if (File.Exists(partial))
+                        File.Delete(partial);
+                }
+                catch (Exception deleteEx) when (deleteEx is IOException or UnauthorizedAccessException)
+                {
+                    manifestError += $"; the partial {HashManifestFileName} could NOT be removed ({deleteEx.GetType().Name}: {deleteEx.Message}) — do not rely on it";
+                }
             }
 
             progress.SetPhase("Complete");
@@ -1349,6 +1365,9 @@ public static class ScanRunner
 
     /// <summary>Digests this run already computed while writing its own output files, keyed by manifest path, with the
     /// byte count they cover. Only reused when the file on disk still has exactly that length.</summary>
+    // Page/hibernation export lives inside the Windows Lab module, so it is matched by its sub-artifact too.
+    private static readonly HashSet<(string, string)> DigestWriters = new() { ("windows.artifacts.lab", "Page & Hibernation Files — Export") };
+
     internal static Dictionary<string, (string Sha256, long Bytes)> KnownDigests(IEnumerable<Fact> facts, string output, string? factsSha, long factsLength)
     {
         var known = new Dictionary<string, (string, long)>(StringComparer.Ordinal);
@@ -1356,6 +1375,8 @@ public static class ScanRunner
             known["facts.json"] = (factsSha, factsLength);
         foreach (var f in facts)
         {
+            if (!DigestWriters.Contains((f.ModuleId, f.SubArtifact)) && f.ModuleId is not ("crossplatform.carving" or "crossplatform.ramacquisition"))
+                continue; // only the writers that hash the bytes they write; any other sha256 field describes something else
             var rel = f.Fields.GetValueOrDefault("relative_path") ?? f.Fields.GetValueOrDefault("exported_relative_path");
             var sha = f.Fields.GetValueOrDefault("sha256");
             var size = f.Fields.GetValueOrDefault("byte_count") ?? f.Fields.GetValueOrDefault("size_bytes");

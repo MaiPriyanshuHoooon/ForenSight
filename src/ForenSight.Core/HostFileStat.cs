@@ -12,6 +12,10 @@ internal static class HostFileStat
     [DllImport("libc", EntryPoint = "stat$INODE64", SetLastError = true)]
     private static extern int StatDarwinX64(string path, byte[] buffer);
 
+    // glibc < 2.33 exports only __xstat(ver, path, buf); _STAT_VER is 1 on x86_64 and 0 on arm64, same struct layout.
+    [DllImport("libc", EntryPoint = "__xstat", SetLastError = true)]
+    private static extern int XStat(int version, string path, byte[] buffer);
+
     // st_dev is at offset 0 everywhere; st_mode is at 4 (Darwin, u16), 24 (Linux x86_64) or 16 (Linux arm64, generic layout).
     private static byte[]? Read(string path)
     {
@@ -24,6 +28,17 @@ internal static class HostFileStat
                 ? StatDarwinX64(path, buffer)
                 : Stat(path, buffer);
             return rc == 0 ? buffer : null;
+        }
+        catch (EntryPointNotFoundException) when (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                return XStat(RuntimeInformation.ProcessArchitecture == Architecture.X64 ? 1 : 0, path, buffer) == 0 ? buffer : null;
+            }
+            catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
+            {
+                return null;
+            }
         }
         catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
         {

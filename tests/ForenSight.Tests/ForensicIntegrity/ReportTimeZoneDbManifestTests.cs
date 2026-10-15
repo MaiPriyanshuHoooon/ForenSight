@@ -46,11 +46,11 @@ public sealed class ReportTimeZoneDbManifestTests
         }
     }
 
-    private static Fact Row(string value, Dictionary<string, string?>? extra = null)
+    private static Fact Row(string value, Dictionary<string, string?>? extra = null, string module = "test.writer")
     {
         var fields = new Dictionary<string, string?> { ["value"] = value };
         foreach (var kv in extra ?? new()) fields[kv.Key] = kv.Value;
-        return new Fact("test.writer", "Rows", FactClassification.SystemContextMetric, fields);
+        return new Fact(module, "Rows", FactClassification.SystemContextMetric, fields);
     }
 
     private static Task<ScanRunResult> RunWithAsync(string target, string output, ICollectorModule collector) =>
@@ -111,15 +111,38 @@ public sealed class ReportTimeZoneDbManifestTests
                 Directory.CreateDirectory(Path.Combine(o, "carved"));
                 File.WriteAllBytes(Path.Combine(o, "carved", "known.bin"), new byte[] { 1, 2, 3 });
                 File.WriteAllBytes(Path.Combine(o, "carved", "stale.bin"), new byte[] { 4, 5 });
+                File.WriteAllBytes(Path.Combine(o, "carved", "other.bin"), new byte[] { 6 });
             },
-            Row("k", new() { ["relative_path"] = "carved/known.bin", ["sha256"] = fake, ["size_bytes"] = "3" }),
-            Row("s", new() { ["relative_path"] = "carved/stale.bin", ["sha256"] = fake, ["size_bytes"] = "99" })));
+            Row("k", new() { ["relative_path"] = "carved/known.bin", ["sha256"] = fake, ["size_bytes"] = "3" }, "crossplatform.carving"),
+            Row("s", new() { ["relative_path"] = "carved/stale.bin", ["sha256"] = fake, ["size_bytes"] = "99" }, "crossplatform.carving"),
+            // Same shape from a module that does not write output files: its sha256 describes something else, so never reused.
+            Row("o", new() { ["relative_path"] = "carved/other.bin", ["sha256"] = fake, ["size_bytes"] = "1" })));
 
         var lines = Manifest(output);
         Assert.Contains($"{fake}  carved/known.bin", lines); // not re-read: the recorded digest was used
         var real = Convert.ToHexString(SHA256.HashData(new byte[] { 4, 5 })).ToLowerInvariant();
         Assert.Contains($"{real}  carved/stale.bin", lines);
+        Assert.Contains($"{Convert.ToHexString(SHA256.HashData(new byte[] { 6 })).ToLowerInvariant()}  carved/other.bin", lines);
         Assert.Contains($"{result.Metadata.FactsFileSha256}  facts.json", lines);
+    }
+
+    [Fact]
+    public async Task A_manifest_write_failure_removes_the_partial_file()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return; // root writes through a read-only mode
+        using var scratch = new TempDirectory();
+        var (target, output) = Dirs(scratch);
+        var result = await RunWithAsync(target, output, new OutputWriter(o =>
+        {
+            var path = Path.Combine(o, ScanRunner.HashManifestFileName);
+            File.WriteAllText(path, "partial");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead);
+        }));
+
+        Assert.NotNull(result.HashManifestError);
+        Assert.False(File.Exists(Path.Combine(output, ScanRunner.HashManifestFileName)));
+        Assert.True(File.Exists(result.ReportPath));
+        Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
     }
 
     [Fact]
@@ -248,7 +271,7 @@ public sealed class ReportTimeZoneDbManifestTests
         if (!OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TZ")))
             Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("'/etc/localtime' — readlink only", StringComparison.Ordinal));
         Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Report display time zone", StringComparison.Ordinal)
-            && e.Detail.Contains("no host zone file was opened", StringComparison.Ordinal));
+            && e.Detail.Contains("resolving the display time zone opened no host zone file", StringComparison.Ordinal));
     }
 
     [Fact]
