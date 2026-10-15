@@ -52,7 +52,7 @@ function renderFilters() {
 
 function renderActivity() {
   const el = $('vAct'), W = el.clientWidth - 40;
-  el.innerHTML = `<div class="vh"><h3>Activity</h3><p>How the PC was used over the last year. Click a day, or shift-click to pick a range. It applies to the whole page.</p></div>`;
+  el.innerHTML = `<div class="vh"><h3>Activity</h3><p>How the PC was used over the last year. The dates and account here filter the whole page. You can also click a day, or drag across the storyline.</p></div><div class="filters" id="filters"></div>`;
   const maxd = Math.max(...DAYS.map(dayN)), silentIn = SILENT.filter(([a, b]) => b >= r0 && a <= r1);
   el.insertAdjacentHTML('beforeend', `<div class="flags" id="flags"></div>`);
 
@@ -101,6 +101,6 @@ function renderActivity() {
 }
 
 const _select = select;
-select = i => { _select(i); renderFilters(); renderActivity(); };
+select = i => { _select(i); renderActivity(); renderFilters(); };
 applyRange(); select(sel);
 addEventListener('resize', renderActivity);

@@ -116,7 +116,7 @@ function renderList() {
     <div class="ev">${f.steps.map((s, k) => `<i>${k + 1}</i><span class="evl" data-k="${k}">${s.t}${s.odd ? ' <b class="odd">unusual hour</b>' : ''}</span><em>${s.rec}</em>`).join('')}</div>
    </div>`).join('') + (hidden ? `<div class="hidden-note">${hidden} finding${hidden > 1 ? 's' : ''} outside the selected dates or account</div>` : '');
   const n = FINDINGS.length - hidden, d = t => `${String(new Date(t).getUTCDate()).padStart(2, '0')} ${MON[new Date(t).getUTCMonth()]} ${new Date(t).getUTCFullYear()}`;
-  $('subline').innerHTML = `${n} suspicious finding${n === 1 ? '' : 's'} · ${d(T0)} – ${d(T1 - 1)}${ACCT === 'all' ? '' : ` · account <code>${ACCT}</code>`}`;
+  $('subline').innerHTML = `${n} suspicious finding${n === 1 ? '' : 's'} · ${d(T0)} – ${d(T1 - 1)}${ACCT === 'all' ? '' : ` · account <code>${ACCT}</code>`} · <a href="#vAct">change</a>`;
   $('list').querySelectorAll('.f').forEach(el => el.onclick = () => select(+el.dataset.i));
   $('list').querySelectorAll('.f.sel .evl').forEach(el => { const f = FINDINGS[sel], s = f.steps[+el.dataset.k]; el.onclick = e => { e.stopPropagation(); openRecord(f, s); }; hover(el, e => tip(e, s.t, stepRows(f, s))); });
 }
@@ -248,7 +248,7 @@ function buildGraph() {
   const placed = new Set(['raj']), N = nodes.get('raj'); N.hx = N.hy = 0;
   FINDINGS.forEach((f, fi) => {
     const ang = fi * 2 * Math.PI / FINDINGS.length, ids = [...f.chain.map(c => c[0]), ...f.extra.flat()].filter(id => nodes.has(id) && !placed.has(id) && placed.add(id));
-    ids.forEach((id, j) => { const n = nodes.get(id), d = 90 + j * 70, o = j % 2 ? 20 : -20; n.hx = Math.cos(ang) * d - Math.sin(ang) * o; n.hy = (Math.sin(ang) * d + Math.cos(ang) * o) * .7; });
+    ids.forEach((id, j) => { const n = nodes.get(id), d = 100 + j * 95, o = j % 2 ? 34 : -34; n.hx = Math.cos(ang) * d - Math.sin(ang) * o; n.hy = (Math.sin(ang) * d + Math.cos(ang) * o) * .7; });
   });
   nodes.forEach(n => { n.x = n.hx; n.y = n.hy; });
   return { nodes: [...nodes.values()], links };
@@ -285,7 +285,7 @@ function initGraph() {
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI); ctx.fillStyle = '#0f172a'; ctx.fill(); ctx.lineWidth = 2 / s; ctx.strokeStyle = col; ctx.stroke();
       if (n.fx != null) { ctx.beginPath(); ctx.arc(n.x + r * .75, n.y - r * .75, 2.5 / s + 1, 0, 2 * Math.PI); ctx.fillStyle = '#60a5fa'; ctx.fill(); }
       ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${11}px Plex`; ctx.fillText(n.glyph || '•', n.x, n.y + .5);
-      ctx.fillStyle = on ? '#f8fafc' : '#94a3b8'; ctx.font = `${11 / s}px PlexMono`; ctx.textBaseline = 'top'; ctx.fillText(n.id, n.x, n.y + r + 3);
+      ctx.fillStyle = on ? '#f8fafc' : '#94a3b8'; ctx.font = `11px PlexMono`; ctx.textBaseline = 'top'; ctx.fillText(n.id, n.x, n.y + r + 3);
       ctx.globalAlpha = 1;
     });
   G.d3Force('charge').strength(-90); G.d3Force('link').distance(80).strength(.3);
@@ -294,6 +294,9 @@ function initGraph() {
   const home = a => ns.forEach(n => { n.vx += (n.hx - n.x) * a * .25; n.vy += (n.hy - n.y) * a * .25; });
   home.initialize = n => { ns = n; };
   G.d3Force('home', home);
+  // ponytail: O(n²) spacing pass, fine for tens of nodes; swap for d3.forceCollide if graphs grow
+  const collide = () => { for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) { const a = ns[i], b = ns[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, m = 120; if (d < m) { const k = (m - d) / d * .5, fa = a.fx == null, fb = b.fx == null; if (fa) { a.x -= dx * k; a.y -= dy * k; } if (fb) { b.x += dx * k; b.y += dy * k; } } } };
+  G.d3Force('collide', collide);
   setTimeout(() => G.zoomToFit(0, 90), 60);
   $('zin').onclick = () => G.zoom(G.zoom() * 1.25, 250);
   $('zout').onclick = () => G.zoom(G.zoom() / 1.25, 250);

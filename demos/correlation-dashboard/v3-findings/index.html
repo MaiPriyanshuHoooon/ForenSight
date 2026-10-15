@@ -59,7 +59,7 @@ h1{font-size:26px;font-weight:600}
 .story{margin-top:16px;padding:16px 20px 12px}
 .story svg{display:block}
 .lane{cursor:pointer}
-.filters{position:sticky;top:-24px;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 -32px 16px;padding:12px 32px;background:rgba(15,23,42,.94);border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 14px;font-size:12px;color:var(--mut)}
 .filters .fl{color:var(--t2);font-weight:500}
 .filters input,.filters select{margin-left:6px;background:#0f172a;border:1px solid var(--line);color:var(--t1);border-radius:7px;padding:4px 8px;font:12px Plex;color-scheme:dark}
 .filters .acc{margin-left:auto}.filters .presets{margin-left:0}
@@ -123,7 +123,6 @@ main{scroll-behavior:smooth}
 <main>
  <div class="head"><div><h1>Correlation</h1><div class="sub" id="subline"></div></div>
   <div class="seg"><button id="tFlow" class="on">Flow</button><button id="tGraph">Graph</button></div></div>
- <div class="filters" id="filters"></div>
  <div class="row">
   <div class="list" id="list"></div>
   <div class="card stage" id="stage">
