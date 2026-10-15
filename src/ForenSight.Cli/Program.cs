@@ -407,6 +407,17 @@ var caseNumberOption = new Option<string?>("--case-number")
                   "echoed into exported file names.",
     Required = true,
 };
+var timezoneOption = new Option<string?>("--timezone")
+{
+    Description = "IANA time zone the report opens in, e.g. 'Asia/Kolkata', 'Europe/London' or 'UTC'. Default: the " +
+                  "system time zone of the machine running ForenSight. Display only: the report has a one-click UTC " +
+                  "switch, and facts.json, case.sqlite and every export keep the collected UTC values. Unknown ids are refused.",
+};
+var noDbOption = new Option<bool>("--no-db")
+{
+    Description = "Do not export the case database. By default the run's final fact list is also written as " +
+                  "'case.sqlite' beside report.html (same facts as facts.json), inside --output only.",
+};
 var licenseOption = new Option<string?>("--license")
 {
     Description = "Path to the signed USB-bound licence file. REQUIRED " +
@@ -477,6 +488,8 @@ scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
 scanCommand.Options.Add(recoverMemorySwapFilesOption);
 scanCommand.Options.Add(parallelModulesOption);
 scanCommand.Options.Add(caseNumberOption);
+scanCommand.Options.Add(timezoneOption);
+scanCommand.Options.Add(noDbOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
 scanCommand.Options.Add(indexPassphraseOption);
@@ -529,6 +542,14 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             Console.Error.WriteLine($"--case-number: {caseNumberError}");
             return 1;
         }
+
+        var timezone = parseResult.GetValue(timezoneOption);
+        if (timezone is not null && DisplayTimeZone.Validate(timezone) is { } timezoneError)
+        {
+            Console.Error.WriteLine($"--timezone: {timezoneError}");
+            return 1;
+        }
+        var saveCaseDatabase = !parseResult.GetValue(noDbOption);
 
         var parallelModules = parseResult.GetValue(parallelModulesOption);
         if (parallelModules is < 1)
@@ -807,12 +828,22 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             hideUnknownLocationDeleted: hideUnknownDeleted,
             maxParallelModules: parallelModules,
             rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
-            carvePreflight: ForenSight.Modules.Crossplatform.CarvingModule.PreflightAsync);
+            carvePreflight: ForenSight.Modules.Crossplatform.CarvingModule.PreflightAsync,
+            displayTimeZone: timezone,
+            saveCaseDatabase: saveCaseDatabase);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");
         Console.WriteLine($"  {result.FootprintPath}");
         Console.WriteLine($"  {result.ReportPath}");
+        var outputDir = Path.GetDirectoryName(result.ReportPath)!;
+        if (result.Metadata.CaseDatabaseFile is { } caseDb)
+            Console.WriteLine($"  {Path.Combine(outputDir, caseDb)}");
+        if (result.HashManifestError is { } manifestError)
+            Console.Error.WriteLine($"WARNING: {manifestError}. The report and facts.json are complete; footprint.json predates the manifest and cannot record this.");
+        else
+            Console.WriteLine($"  {Path.Combine(outputDir, ScanRunner.HashManifestFileName)}  (verify: shasum -a 256 -c {ScanRunner.HashManifestFileName})");
+        Console.WriteLine($"  Report time zone: {DisplayTimeZone.Describe(result.Metadata.DisplayTimeZone ?? DisplayTimeZone.Utc)}");
         return 0;
     }
     catch (Exception ex)

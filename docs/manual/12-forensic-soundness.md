@@ -96,6 +96,40 @@ shasum -a 256 facts.json
 **`facts.json` is written before any trimming, noise classification or staleness tagging is applied.
 Nothing the exhibit trims can be missing from disk.**
 
+### The case database and the working store
+
+The store a scan works in is an in-memory SQLite database. It is never written to disk and is discarded
+when the run ends, as it always was. By default the run also exports **`case.sqlite`** beside
+`report.html`. It is a SQLite copy of the final fact list, the same facts as `facts.json` after
+system-noise removal, written **only** into the report folder the operator chose and never to the
+target. The footprint log records its path and size. `--no-db` (CLI) or the Case setup checkbox (GUI)
+declines it.
+
+### The hash manifest
+
+The last write of every run is **`SHA256SUMS.txt`** in the output folder. Anything it cannot hash, or deliberately does not enter (a link, a pipe, another mounted device), is an `UNREADABLE  <path>  (<reason>)` line rather than a silent omission. Files whose SHA-256 the run computed while writing them (`facts.json`, carved bodies, RAM images, page/hibernation exports) are listed from that digest when the byte count still matches, so large files are not read twice; `shasum -c` re-reads every file anyway. It holds the SHA-256 of
+every other file there (`report.html`, `facts.json`, `footprint.json`, `case.sqlite`, carved and
+extracted files), sorted by path. It does not list itself. Each file is hashed as a stream after it is
+final. A reviewer verifies the whole folder with one command, run from inside it:
+
+```bash
+shasum -a 256 -c SHA256SUMS.txt     # macOS
+sha256sum -c SHA256SUMS.txt         # Linux
+```
+
+The manifest covers `report.html`, so the report cannot quote the manifest's own hash. Record that
+hash in your case notes if the folder leaves your custody.
+
+### Display time zone
+
+The report opens in the zone chosen at scan time (`--timezone`, or Case setup in the GUI). The default
+is the system zone of the machine running ForenSight. It is read from `TZ` or the name of the
+`/etc/localtime` link (readlink only, which can update the link's own access time; the footprint says
+so). Zone offsets come from tz data embedded in ForenSight, so no host zone file is opened. If the
+system zone cannot be resolved the report defaults to UTC and the footprint says exactly that. The conversion happens in the browser and
+**changes nothing on disk**: `facts.json`, `case.sqlite` and every export keep the collected UTC
+values. A one-click switch shows the report in UTC.
+
 ---
 
 ## 12.4 Reproducibility

@@ -99,6 +99,15 @@ hidden silently.
 | `--since <days>` | Classify facts older than N days as *stale* so the report hides them behind the noise toggle. **Never drops anything** — stale facts stay in the report one click away, and in `facts.json` in full. Off by default: an age cutoff running on every scan would quietly hide the historic tail possession cases rely on |
 | `--report-fact-cap <n>` | Facts per sub-artifact inlined into `report.html`. Default 5000; `0` = unlimited. The cap exists because a full-system scan produced a **177 MB report no browser could open**. The cap is **ABSOLUTE, findings included**: facts scored Medium or above, and every Critical finding, get **FIRST CLAIM** on it (most severe, newest first within a tier), so they are trimmed last and least — but a table whose findings alone exceed the cap still trims, from its least severe/oldest end. `facts.json` is never capped |
 
+### Report time zone and case database
+
+| Option | Description |
+|---|---|
+| `--timezone <IANA id>` | The zone `report.html` opens in, e.g. `Asia/Kolkata`, `Europe/London`, `UTC`. Default: the system time zone of the machine running ForenSight (in live triage, the examined machine), read from `TZ` or the name of the `/etc/localtime` link (Windows: the configured zone, mapped through CLDR). If neither names a known zone the report defaults to UTC and the footprint says the system zone could not be resolved. Offsets shown come from tz data embedded in ForenSight; no host zone file is opened. Unknown ids are refused before anything is written (exit 1). **Display only** — the report has a one-click UTC switch, and `facts.json`, `case.sqlite` and every export keep the collected UTC values |
+| `--no-db` | Skip the case database. By default the run's final fact list (the same facts as `facts.json`, after system-noise removal) is also written as `case.sqlite` beside `report.html`, inside `--output` only |
+
+Every run ends by writing `SHA256SUMS.txt` in the output folder: the SHA-256 of every other file in it (`report.html`, `facts.json`, `footprint.json`, `case.sqlite`, carved and extracted files), sorted by path, not listing itself. Entries it cannot hash or does not enter (links, pipes/sockets/devices, other mounted devices) are listed as `UNREADABLE  <path>  (<reason>)` lines; `shasum -c` reports them as improperly formatted lines. A manifest that cannot be written is a warning on stderr, never a failed scan. Verify a folder with `shasum -a 256 -c SHA256SUMS.txt` (macOS) or `sha256sum -c SHA256SUMS.txt` (Linux), run from inside it.
+
 ### Content index
 
 | Option | Description |

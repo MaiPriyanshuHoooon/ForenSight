@@ -1,0 +1,598 @@
+# IANA id<TAB>Windows id<TAB>flag (* = CLDR territory-001 zone for that Windows id; =X = tzdata alias of X)<TAB>standard UTC offset min<TAB>summer UTC offset min (2026). Sources: CLDR windowsZones.xml, tzdata 2026c.
+Africa/Abidjan	Greenwich Standard Time	*	0	
+Africa/Accra			0	
+Africa/Addis_Ababa			180	
+Africa/Algiers	W. Central Africa Standard Time		60	
+Africa/Asmara			180	
+Africa/Bamako			0	
+Africa/Bangui			60	
+Africa/Banjul			0	
+Africa/Bissau	Greenwich Standard Time		0	
+Africa/Blantyre			120	
+Africa/Brazzaville			60	
+Africa/Bujumbura			120	
+Africa/Cairo	Egypt Standard Time	*	120	180
+Africa/Casablanca	Morocco Standard Time	*	0	60
+Africa/Ceuta	Romance Standard Time		60	120
+Africa/Conakry			0	
+Africa/Dakar			0	
+Africa/Dar_es_Salaam			180	
+Africa/Djibouti			180	
+Africa/Douala			60	
+Africa/El_Aaiun	Morocco Standard Time		0	60
+Africa/Freetown			0	
+Africa/Gaborone			120	
+Africa/Harare			120	
+Africa/Johannesburg	South Africa Standard Time	*	120	
+Africa/Juba	South Sudan Standard Time	*	120	
+Africa/Kampala			180	
+Africa/Khartoum	Sudan Standard Time	*	120	
+Africa/Kigali			120	
+Africa/Kinshasa			60	
+Africa/Lagos	W. Central Africa Standard Time	*	60	
+Africa/Libreville			60	
+Africa/Lome			0	
+Africa/Luanda			60	
+Africa/Lubumbashi			120	
+Africa/Lusaka			120	
+Africa/Malabo			60	
+Africa/Maputo	South Africa Standard Time		120	
+Africa/Maseru			120	
+Africa/Mbabane			120	
+Africa/Mogadishu			180	
+Africa/Monrovia	Greenwich Standard Time		0	
+Africa/Nairobi	E. Africa Standard Time	*	180	
+Africa/Ndjamena	W. Central Africa Standard Time		60	
+Africa/Niamey			60	
+Africa/Nouakchott			0	
+Africa/Ouagadougou			0	
+Africa/Porto-Novo			60	
+Africa/Sao_Tome	Sao Tome Standard Time	*	0	
+Africa/Tripoli	Libya Standard Time	*	120	
+Africa/Tunis	W. Central Africa Standard Time		60	
+Africa/Windhoek	Namibia Standard Time	*	120	
+America/Adak	Aleutian Standard Time	*	-600	-540
+America/Anchorage	Alaskan Standard Time	*	-540	-480
+America/Anguilla			-240	
+America/Antigua			-240	
+America/Araguaina	Tocantins Standard Time	*	-180	
+America/Argentina/Buenos_Aires	Argentina Standard Time	*	-180	
+America/Argentina/Catamarca	Argentina Standard Time		-180	
+America/Argentina/Cordoba	Argentina Standard Time		-180	
+America/Argentina/Jujuy	Argentina Standard Time		-180	
+America/Argentina/La_Rioja	Argentina Standard Time		-180	
+America/Argentina/Mendoza	Argentina Standard Time		-180	
+America/Argentina/Rio_Gallegos	Argentina Standard Time		-180	
+America/Argentina/Salta	Argentina Standard Time		-180	
+America/Argentina/San_Juan	Argentina Standard Time		-180	
+America/Argentina/San_Luis	Argentina Standard Time		-180	
+America/Argentina/Tucuman	Argentina Standard Time		-180	
+America/Argentina/Ushuaia	Argentina Standard Time		-180	
+America/Aruba			-240	
+America/Asuncion	Paraguay Standard Time	*	-180	
+America/Atikokan			-300	
+America/Bahia	Bahia Standard Time	*	-180	
+America/Bahia_Banderas	Central Standard Time (Mexico)		-360	
+America/Barbados	SA Western Standard Time		-240	
+America/Belem	SA Eastern Standard Time		-180	
+America/Belize	Central America Standard Time		-360	
+America/Blanc-Sablon			-240	
+America/Boa_Vista	SA Western Standard Time		-240	
+America/Bogota	SA Pacific Standard Time	*	-300	
+America/Boise	Mountain Standard Time		-420	-360
+America/Cambridge_Bay	Mountain Standard Time		-420	-360
+America/Campo_Grande	Central Brazilian Standard Time		-240	
+America/Cancun	Eastern Standard Time (Mexico)	*	-300	
+America/Caracas	Venezuela Standard Time	*	-240	
+America/Cayenne	SA Eastern Standard Time	*	-180	
+America/Cayman			-300	
+America/Chicago	Central Standard Time	*	-360	-300
+America/Chihuahua	Central Standard Time (Mexico)		-360	
+America/Ciudad_Juarez	Mountain Standard Time		-420	-360
+America/Costa_Rica	Central America Standard Time		-360	
+America/Coyhaique	Magallanes Standard Time		-180	
+America/Creston			-420	
+America/Cuiaba	Central Brazilian Standard Time	*	-240	
+America/Curacao			-240	
+America/Danmarkshavn	Greenwich Standard Time		0	
+America/Dawson	Yukon Standard Time		-420	
+America/Dawson_Creek	US Mountain Standard Time		-420	
+America/Denver	Mountain Standard Time	*	-420	-360
+America/Detroit	Eastern Standard Time		-300	-240
+America/Dominica			-240	
+America/Edmonton	Alberta Standard Time	*	-420	-360
+America/Eirunepe	SA Pacific Standard Time		-300	
+America/El_Salvador	Central America Standard Time		-360	
+America/Fort_Nelson	US Mountain Standard Time		-420	
+America/Fortaleza	SA Eastern Standard Time		-180	
+America/Glace_Bay	Atlantic Standard Time		-240	-180
+America/Goose_Bay	Atlantic Standard Time		-240	-180
+America/Grand_Turk	Turks And Caicos Standard Time	*	-300	-240
+America/Grenada			-240	
+America/Guadeloupe			-240	
+America/Guatemala	Central America Standard Time	*	-360	
+America/Guayaquil	SA Pacific Standard Time		-300	
+America/Guyana	SA Western Standard Time		-240	
+America/Halifax	Atlantic Standard Time	*	-240	-180
+America/Havana	Cuba Standard Time	*	-300	-240
+America/Hermosillo	US Mountain Standard Time		-420	
+America/Indiana/Indianapolis	US Eastern Standard Time	*	-300	-240
+America/Indiana/Knox	Central Standard Time		-360	-300
+America/Indiana/Marengo	US Eastern Standard Time		-300	-240
+America/Indiana/Petersburg	Eastern Standard Time		-300	-240
+America/Indiana/Tell_City	Central Standard Time		-360	-300
+America/Indiana/Vevay	US Eastern Standard Time		-300	-240
+America/Indiana/Vincennes	Eastern Standard Time		-300	-240
+America/Indiana/Winamac	Eastern Standard Time		-300	-240
+America/Inuvik	Alberta Standard Time		-420	-360
+America/Iqaluit	Eastern Standard Time		-300	-240
+America/Jamaica	SA Pacific Standard Time		-300	
+America/Juneau	Alaskan Standard Time		-540	-480
+America/Kentucky/Louisville	Eastern Standard Time		-300	-240
+America/Kentucky/Monticello	Eastern Standard Time		-300	-240
+America/Kralendijk			-240	
+America/La_Paz	SA Western Standard Time	*	-240	
+America/Lima	SA Pacific Standard Time		-300	
+America/Los_Angeles	Pacific Standard Time	*	-480	-420
+America/Lower_Princes			-240	
+America/Maceio	SA Eastern Standard Time		-180	
+America/Managua	Central America Standard Time		-360	
+America/Manaus	SA Western Standard Time		-240	
+America/Marigot			-240	
+America/Martinique	SA Western Standard Time		-240	
+America/Matamoros	Central Standard Time		-360	-300
+America/Mazatlan	Mountain Standard Time (Mexico)	*	-420	
+America/Menominee	Central Standard Time		-360	-300
+America/Merida	Central Standard Time (Mexico)		-360	
+America/Metlakatla	Alaskan Standard Time		-540	-480
+America/Mexico_City	Central Standard Time (Mexico)	*	-360	
+America/Miquelon	Saint Pierre Standard Time	*	-180	-120
+America/Moncton	Atlantic Standard Time		-240	-180
+America/Monterrey	Central Standard Time (Mexico)		-360	
+America/Montevideo	Montevideo Standard Time	*	-180	
+America/Montserrat			-240	
+America/Nassau			-300	-240
+America/New_York	Eastern Standard Time	*	-300	-240
+America/Nome	Alaskan Standard Time		-540	-480
+America/Noronha	UTC-02		-120	
+America/North_Dakota/Beulah	Central Standard Time		-360	-300
+America/North_Dakota/Center	Central Standard Time		-360	-300
+America/North_Dakota/New_Salem	Central Standard Time		-360	-300
+America/Nuuk	Greenland Standard Time	*	-120	-60
+America/Ojinaga	Central Standard Time		-360	-300
+America/Panama	SA Pacific Standard Time		-300	
+America/Paramaribo	SA Eastern Standard Time		-180	
+America/Phoenix	US Mountain Standard Time	*	-420	
+America/Port-au-Prince	Haiti Standard Time	*	-300	-240
+America/Port_of_Spain			-240	
+America/Porto_Velho	SA Western Standard Time		-240	
+America/Puerto_Rico	SA Western Standard Time		-240	
+America/Punta_Arenas	Magallanes Standard Time	*	-180	
+America/Rankin_Inlet	Central Standard Time		-360	-300
+America/Recife	SA Eastern Standard Time		-180	
+America/Regina	Canada Central Standard Time	*	-360	
+America/Resolute	Central Standard Time		-360	-300
+America/Rio_Branco	SA Pacific Standard Time		-300	
+America/Santarem	SA Eastern Standard Time		-180	
+America/Santiago	Pacific SA Standard Time	*	-240	-180
+America/Santo_Domingo	SA Western Standard Time		-240	
+America/Sao_Paulo	E. South America Standard Time	*	-180	
+America/Scoresbysund	Azores Standard Time		-120	-60
+America/Sitka	Alaskan Standard Time		-540	-480
+America/St_Barthelemy			-240	
+America/St_Johns	Newfoundland Standard Time	*	-210	-150
+America/St_Kitts			-240	
+America/St_Lucia			-240	
+America/St_Thomas			-240	
+America/St_Vincent			-240	
+America/Swift_Current	Canada Central Standard Time		-360	
+America/Tegucigalpa	Central America Standard Time		-360	
+America/Thule	Atlantic Standard Time		-240	-180
+America/Tijuana	Pacific Standard Time (Mexico)	*	-480	-420
+America/Toronto	Eastern Standard Time		-300	-240
+America/Tortola			-240	
+America/Vancouver	British Columbia Standard Time	*	-480	-420
+America/Whitehorse	Yukon Standard Time	*	-420	
+America/Winnipeg	Manitoba Standard Time	*	-360	-300
+America/Yakutat	Alaskan Standard Time		-540	-480
+Antarctica/Casey	Central Pacific Standard Time		480	
+Antarctica/Davis	SE Asia Standard Time		420	
+Antarctica/DumontDUrville			600	
+Antarctica/Macquarie	Tasmania Standard Time		600	660
+Antarctica/Mawson	West Asia Standard Time		300	
+Antarctica/McMurdo			720	780
+Antarctica/Palmer	SA Eastern Standard Time		-180	
+Antarctica/Rothera	SA Eastern Standard Time		-180	
+Antarctica/Syowa			180	
+Antarctica/Troll			0	120
+Antarctica/Vostok	Central Asia Standard Time		300	
+Arctic/Longyearbyen			60	120
+Asia/Aden			180	
+Asia/Almaty	West Asia Standard Time		300	
+Asia/Amman	Jordan Standard Time	*	180	
+Asia/Anadyr	Russia Time Zone 11		720	
+Asia/Aqtau	West Asia Standard Time		300	
+Asia/Aqtobe	West Asia Standard Time		300	
+Asia/Ashgabat	West Asia Standard Time		300	
+Asia/Atyrau	West Asia Standard Time		300	
+Asia/Baghdad	Arabic Standard Time	*	180	
+Asia/Bahrain			180	
+Asia/Baku	Azerbaijan Standard Time	*	240	
+Asia/Bangkok	SE Asia Standard Time	*	420	
+Asia/Barnaul	Altai Standard Time	*	420	
+Asia/Beirut	Middle East Standard Time	*	120	180
+Asia/Bishkek	Central Asia Standard Time	*	360	
+Asia/Brunei			480	
+Asia/Chita	Transbaikal Standard Time	*	540	
+Asia/Colombo	Sri Lanka Standard Time	*	330	
+Asia/Damascus	Syria Standard Time	*	180	
+Asia/Dhaka	Bangladesh Standard Time	*	360	
+Asia/Dili	Tokyo Standard Time		540	
+Asia/Dubai	Arabian Standard Time	*	240	
+Asia/Dushanbe	West Asia Standard Time		300	
+Asia/Famagusta	GTB Standard Time		120	180
+Asia/Gaza	West Bank Standard Time		120	180
+Asia/Hebron	West Bank Standard Time	*	120	180
+Asia/Ho_Chi_Minh	SE Asia Standard Time		420	
+Asia/Hong_Kong	China Standard Time		480	
+Asia/Hovd	W. Mongolia Standard Time	*	420	
+Asia/Irkutsk	North Asia East Standard Time	*	480	
+Asia/Jakarta	SE Asia Standard Time		420	
+Asia/Jayapura	Tokyo Standard Time		540	
+Asia/Jerusalem	Israel Standard Time	*	120	180
+Asia/Kabul	Afghanistan Standard Time	*	270	
+Asia/Kamchatka	Russia Time Zone 11	*	720	
+Asia/Karachi	Pakistan Standard Time	*	300	
+Asia/Kathmandu	Nepal Standard Time	*	345	
+Asia/Khandyga	Yakutsk Standard Time		540	
+Asia/Kolkata	India Standard Time	*	330	
+Asia/Krasnoyarsk	North Asia Standard Time	*	420	
+Asia/Kuala_Lumpur			480	
+Asia/Kuching	Singapore Standard Time		480	
+Asia/Kuwait			180	
+Asia/Macau	China Standard Time		480	
+Asia/Magadan	Magadan Standard Time	*	660	
+Asia/Makassar	Singapore Standard Time		480	
+Asia/Manila	Singapore Standard Time		480	
+Asia/Muscat			240	
+Asia/Nicosia	GTB Standard Time		120	180
+Asia/Novokuznetsk	North Asia Standard Time		420	
+Asia/Novosibirsk	N. Central Asia Standard Time	*	420	
+Asia/Omsk	Omsk Standard Time	*	360	
+Asia/Oral	West Asia Standard Time		300	
+Asia/Phnom_Penh			420	
+Asia/Pontianak	SE Asia Standard Time		420	
+Asia/Pyongyang	North Korea Standard Time	*	540	
+Asia/Qatar	Arab Standard Time		180	
+Asia/Qostanay	West Asia Standard Time		300	
+Asia/Qyzylorda	Qyzylorda Standard Time	*	300	
+Asia/Riyadh	Arab Standard Time	*	180	
+Asia/Sakhalin	Sakhalin Standard Time	*	660	
+Asia/Samarkand	West Asia Standard Time		300	
+Asia/Seoul	Korea Standard Time	*	540	
+Asia/Shanghai	China Standard Time	*	480	
+Asia/Singapore	Singapore Standard Time	*	480	
+Asia/Srednekolymsk	Russia Time Zone 10	*	660	
+Asia/Taipei	Taipei Standard Time	*	480	
+Asia/Tashkent	West Asia Standard Time	*	300	
+Asia/Tbilisi	Georgian Standard Time	*	240	
+Asia/Tehran	Iran Standard Time	*	210	
+Asia/Thimphu	Bangladesh Standard Time		360	
+Asia/Tokyo	Tokyo Standard Time	*	540	
+Asia/Tomsk	Tomsk Standard Time	*	420	
+Asia/Ulaanbaatar	Ulaanbaatar Standard Time	*	480	
+Asia/Urumqi	Central Asia Standard Time		360	
+Asia/Ust-Nera	Vladivostok Standard Time		600	
+Asia/Vientiane			420	
+Asia/Vladivostok	Vladivostok Standard Time	*	600	
+Asia/Yakutsk	Yakutsk Standard Time	*	540	
+Asia/Yangon	Myanmar Standard Time	*	390	
+Asia/Yekaterinburg	Ekaterinburg Standard Time	*	300	
+Asia/Yerevan	Caucasus Standard Time	*	240	
+Atlantic/Azores	Azores Standard Time	*	-60	0
+Atlantic/Bermuda	Atlantic Standard Time		-240	-180
+Atlantic/Canary	GMT Standard Time		0	60
+Atlantic/Cape_Verde	Cape Verde Standard Time	*	-60	
+Atlantic/Faroe	GMT Standard Time		0	60
+Atlantic/Madeira	GMT Standard Time		0	60
+Atlantic/Reykjavik			0	
+Atlantic/South_Georgia	UTC-02		-120	
+Atlantic/St_Helena			0	
+Atlantic/Stanley	SA Eastern Standard Time		-180	
+Australia/Adelaide	Cen. Australia Standard Time	*	570	630
+Australia/Brisbane	E. Australia Standard Time	*	600	
+Australia/Broken_Hill	Cen. Australia Standard Time		570	630
+Australia/Darwin	AUS Central Standard Time	*	570	
+Australia/Eucla	Aus Central W. Standard Time	*	525	
+Australia/Hobart	Tasmania Standard Time	*	600	660
+Australia/Lindeman	E. Australia Standard Time		600	
+Australia/Lord_Howe	Lord Howe Standard Time	*	630	660
+Australia/Melbourne	AUS Eastern Standard Time		600	660
+Australia/Perth	W. Australia Standard Time	*	480	
+Australia/Sydney	AUS Eastern Standard Time	*	600	660
+Etc/GMT	UTC		0	
+Etc/GMT+1	Cape Verde Standard Time		-60	
+Etc/GMT+10	Hawaiian Standard Time		-600	
+Etc/GMT+11	UTC-11	*	-660	
+Etc/GMT+12	Dateline Standard Time	*	-720	
+Etc/GMT+2	UTC-02	*	-120	
+Etc/GMT+3	SA Eastern Standard Time		-180	
+Etc/GMT+4	SA Western Standard Time		-240	
+Etc/GMT+5	SA Pacific Standard Time		-300	
+Etc/GMT+6	Central America Standard Time		-360	
+Etc/GMT+7	US Mountain Standard Time		-420	
+Etc/GMT+8	UTC-08	*	-480	
+Etc/GMT+9	UTC-09	*	-540	
+Etc/GMT-1	W. Central Africa Standard Time		60	
+Etc/GMT-10	West Pacific Standard Time		600	
+Etc/GMT-11	Central Pacific Standard Time		660	
+Etc/GMT-12	UTC+12	*	720	
+Etc/GMT-13	UTC+13	*	780	
+Etc/GMT-14	Line Islands Standard Time		840	
+Etc/GMT-2	South Africa Standard Time		120	
+Etc/GMT-3	E. Africa Standard Time		180	
+Etc/GMT-4	Arabian Standard Time		240	
+Etc/GMT-5	West Asia Standard Time		300	
+Etc/GMT-6	Central Asia Standard Time		360	
+Etc/GMT-7	SE Asia Standard Time		420	
+Etc/GMT-8	Singapore Standard Time		480	
+Etc/GMT-9	Tokyo Standard Time		540	
+Europe/Amsterdam			60	120
+Europe/Andorra	W. Europe Standard Time		60	120
+Europe/Astrakhan	Astrakhan Standard Time	*	240	
+Europe/Athens	GTB Standard Time		120	180
+Europe/Belgrade	Central Europe Standard Time		60	120
+Europe/Berlin	W. Europe Standard Time	*	60	120
+Europe/Bratislava			60	120
+Europe/Brussels	W. Europe Standard Time		60	120
+Europe/Bucharest	GTB Standard Time	*	120	180
+Europe/Budapest	Central Europe Standard Time	*	60	120
+Europe/Busingen			60	120
+Europe/Chisinau	E. Europe Standard Time	*	120	180
+Europe/Copenhagen			60	120
+Europe/Dublin	GMT Standard Time		0	60
+Europe/Gibraltar	W. Europe Standard Time		60	120
+Europe/Guernsey			0	60
+Europe/Helsinki	FLE Standard Time		120	180
+Europe/Isle_of_Man			0	60
+Europe/Istanbul	Turkey Standard Time	*	180	
+Europe/Jersey			0	60
+Europe/Kaliningrad	Kaliningrad Standard Time	*	120	
+Europe/Kirov	Russian Standard Time		180	
+Europe/Kyiv	FLE Standard Time	*	120	180
+Europe/Lisbon	GMT Standard Time		0	60
+Europe/Ljubljana			60	120
+Europe/London	GMT Standard Time	*	0	60
+Europe/Luxembourg			60	120
+Europe/Madrid	Romance Standard Time		60	120
+Europe/Malta	W. Europe Standard Time		60	120
+Europe/Mariehamn			120	180
+Europe/Minsk	Belarus Standard Time	*	180	
+Europe/Monaco			60	120
+Europe/Moscow	Russian Standard Time	*	180	
+Europe/Oslo			60	120
+Europe/Paris	W. Europe Standard Time	*	60	120
+Europe/Podgorica			60	120
+Europe/Prague	Central Europe Standard Time		60	120
+Europe/Riga	FLE Standard Time		120	180
+Europe/Rome	W. Europe Standard Time		60	120
+Europe/Samara	Russia Time Zone 3	*	240	
+Europe/San_Marino			60	120
+Europe/Sarajevo			60	120
+Europe/Saratov	Saratov Standard Time	*	240	
+Europe/Simferopol	Russian Standard Time		180	
+Europe/Skopje			60	120
+Europe/Sofia	FLE Standard Time		120	180
+Europe/Stockholm			60	120
+Europe/Tallinn	FLE Standard Time		120	180
+Europe/Tirane	Central Europe Standard Time		60	120
+Europe/Ulyanovsk	Astrakhan Standard Time		240	
+Europe/Vaduz			60	120
+Europe/Vatican			60	120
+Europe/Vienna	W. Europe Standard Time		60	120
+Europe/Vilnius	FLE Standard Time		120	180
+Europe/Volgograd	Volgograd Standard Time	*	180	
+Europe/Warsaw	Central European Standard Time	*	60	120
+Europe/Zagreb			60	120
+Europe/Zurich	W. Europe Standard Time		60	120
+Indian/Antananarivo			180	
+Indian/Chagos	Central Asia Standard Time		360	
+Indian/Christmas			420	
+Indian/Cocos			390	
+Indian/Comoro			180	
+Indian/Kerguelen			300	
+Indian/Mahe			240	
+Indian/Maldives	West Asia Standard Time		300	
+Indian/Mauritius	Mauritius Standard Time	*	240	
+Indian/Mayotte			180	
+Indian/Reunion			240	
+Pacific/Apia	Samoa Standard Time	*	780	
+Pacific/Auckland	New Zealand Standard Time	*	720	780
+Pacific/Bougainville	Bougainville Standard Time	*	660	
+Pacific/Chatham	Chatham Islands Standard Time	*	765	825
+Pacific/Chuuk			600	
+Pacific/Easter	Easter Island Standard Time	*	-360	-300
+Pacific/Efate	Central Pacific Standard Time		660	
+Pacific/Fakaofo	UTC+13		780	
+Pacific/Fiji	Fiji Standard Time	*	720	
+Pacific/Funafuti			720	
+Pacific/Galapagos	Central America Standard Time		-360	
+Pacific/Gambier	UTC-09		-540	
+Pacific/Guadalcanal	Central Pacific Standard Time	*	660	
+Pacific/Guam	West Pacific Standard Time		600	
+Pacific/Honolulu	Hawaiian Standard Time	*	-600	
+Pacific/Kanton	UTC+13		780	
+Pacific/Kiritimati	Line Islands Standard Time	*	840	
+Pacific/Kosrae	Central Pacific Standard Time		660	
+Pacific/Kwajalein	UTC+12		720	
+Pacific/Majuro			720	
+Pacific/Marquesas	Marquesas Standard Time	*	-570	
+Pacific/Midway			-660	
+Pacific/Nauru	UTC+12		720	
+Pacific/Niue	UTC-11		-660	
+Pacific/Norfolk	Norfolk Standard Time	*	660	720
+Pacific/Noumea	Central Pacific Standard Time		660	
+Pacific/Pago_Pago	UTC-11		-660	
+Pacific/Palau	Tokyo Standard Time		540	
+Pacific/Pitcairn	UTC-08		-480	
+Pacific/Pohnpei			660	
+Pacific/Port_Moresby	West Pacific Standard Time	*	600	
+Pacific/Rarotonga	Hawaiian Standard Time		-600	
+Pacific/Saipan			600	
+Pacific/Tahiti	Hawaiian Standard Time		-600	
+Pacific/Tarawa	UTC+12		720	
+Pacific/Tongatapu	Tonga Standard Time	*	780	
+Pacific/Wake			720	
+Pacific/Wallis			720	
+UTC	UTC	*	0	
+Africa/Asmera		=Africa/Nairobi
+Africa/Timbuktu		=Africa/Abidjan
+America/Argentina/ComodRivadavia		=America/Argentina/Catamarca
+America/Atka		=America/Adak
+America/Buenos_Aires		=America/Argentina/Buenos_Aires
+America/Catamarca		=America/Argentina/Catamarca
+America/Coral_Harbour		=America/Panama
+America/Cordoba		=America/Argentina/Cordoba
+America/Ensenada		=America/Tijuana
+America/Fort_Wayne		=America/Indiana/Indianapolis
+America/Godthab		=America/Nuuk
+America/Indianapolis		=America/Indiana/Indianapolis
+America/Jujuy		=America/Argentina/Jujuy
+America/Knox_IN		=America/Indiana/Knox
+America/Louisville		=America/Kentucky/Louisville
+America/Mendoza		=America/Argentina/Mendoza
+America/Montreal		=America/Toronto
+America/Nipigon		=America/Toronto
+America/Pangnirtung		=America/Iqaluit
+America/Porto_Acre		=America/Rio_Branco
+America/Rainy_River		=America/Winnipeg
+America/Rosario		=America/Argentina/Cordoba
+America/Santa_Isabel		=America/Tijuana
+America/Shiprock		=America/Denver
+America/Thunder_Bay		=America/Toronto
+America/Virgin		=America/Puerto_Rico
+America/Yellowknife		=America/Edmonton
+Antarctica/South_Pole		=Pacific/Auckland
+Asia/Ashkhabad		=Asia/Ashgabat
+Asia/Calcutta		=Asia/Kolkata
+Asia/Choibalsan		=Asia/Ulaanbaatar
+Asia/Chongqing		=Asia/Shanghai
+Asia/Chungking		=Asia/Shanghai
+Asia/Dacca		=Asia/Dhaka
+Asia/Harbin		=Asia/Shanghai
+Asia/Istanbul		=Europe/Istanbul
+Asia/Kashgar		=Asia/Urumqi
+Asia/Katmandu		=Asia/Kathmandu
+Asia/Macao		=Asia/Macau
+Asia/Rangoon		=Asia/Yangon
+Asia/Saigon		=Asia/Ho_Chi_Minh
+Asia/Tel_Aviv		=Asia/Jerusalem
+Asia/Thimbu		=Asia/Thimphu
+Asia/Ujung_Pandang		=Asia/Makassar
+Asia/Ulan_Bator		=Asia/Ulaanbaatar
+Atlantic/Faeroe		=Atlantic/Faroe
+Atlantic/Jan_Mayen		=Europe/Berlin
+Australia/ACT		=Australia/Sydney
+Australia/Canberra		=Australia/Sydney
+Australia/Currie		=Australia/Hobart
+Australia/LHI		=Australia/Lord_Howe
+Australia/NSW		=Australia/Sydney
+Australia/North		=Australia/Darwin
+Australia/Queensland		=Australia/Brisbane
+Australia/South		=Australia/Adelaide
+Australia/Tasmania		=Australia/Hobart
+Australia/Victoria		=Australia/Melbourne
+Australia/West		=Australia/Perth
+Australia/Yancowinna		=Australia/Broken_Hill
+Brazil/Acre		=America/Rio_Branco
+Brazil/DeNoronha		=America/Noronha
+Brazil/East		=America/Sao_Paulo
+Brazil/West		=America/Manaus
+CET		=Europe/Brussels
+CST6CDT		=America/Chicago
+Canada/Atlantic		=America/Halifax
+Canada/Central		=America/Winnipeg
+Canada/Eastern		=America/Toronto
+Canada/Mountain		=America/Edmonton
+Canada/Newfoundland		=America/St_Johns
+Canada/Pacific		=America/Vancouver
+Canada/Saskatchewan		=America/Regina
+Canada/Yukon		=America/Whitehorse
+Chile/Continental		=America/Santiago
+Chile/EasterIsland		=Pacific/Easter
+Cuba		=America/Havana
+EET		=Europe/Athens
+EST		=America/Panama
+EST5EDT		=America/New_York
+Egypt		=Africa/Cairo
+Eire		=Europe/Dublin
+Etc/GMT+0		=Etc/GMT
+Etc/GMT-0		=Etc/GMT
+Etc/GMT0		=Etc/GMT
+Etc/Greenwich		=Etc/GMT
+Etc/UCT		=UTC
+Etc/UTC		=UTC
+Etc/Universal		=UTC
+Etc/Zulu		=UTC
+Europe/Belfast		=Europe/London
+Europe/Kiev		=Europe/Kyiv
+Europe/Nicosia		=Asia/Nicosia
+Europe/Tiraspol		=Europe/Chisinau
+Europe/Uzhgorod		=Europe/Kyiv
+Europe/Zaporozhye		=Europe/Kyiv
+GB		=Europe/London
+GB-Eire		=Europe/London
+GMT		=Etc/GMT
+GMT+0		=Etc/GMT
+GMT-0		=Etc/GMT
+GMT0		=Etc/GMT
+Greenwich		=Etc/GMT
+HST		=Pacific/Honolulu
+Hongkong		=Asia/Hong_Kong
+Iceland		=Africa/Abidjan
+Iran		=Asia/Tehran
+Israel		=Asia/Jerusalem
+Jamaica		=America/Jamaica
+Japan		=Asia/Tokyo
+Kwajalein		=Pacific/Kwajalein
+Libya		=Africa/Tripoli
+MET		=Europe/Brussels
+MST		=America/Phoenix
+MST7MDT		=America/Denver
+Mexico/BajaNorte		=America/Tijuana
+Mexico/BajaSur		=America/Mazatlan
+Mexico/General		=America/Mexico_City
+NZ		=Pacific/Auckland
+NZ-CHAT		=Pacific/Chatham
+Navajo		=America/Denver
+PRC		=Asia/Shanghai
+PST8PDT		=America/Los_Angeles
+Pacific/Enderbury		=Pacific/Kanton
+Pacific/Johnston		=Pacific/Honolulu
+Pacific/Ponape		=Pacific/Guadalcanal
+Pacific/Samoa		=Pacific/Pago_Pago
+Pacific/Truk		=Pacific/Port_Moresby
+Pacific/Yap		=Pacific/Port_Moresby
+Poland		=Europe/Warsaw
+Portugal		=Europe/Lisbon
+ROC		=Asia/Taipei
+ROK		=Asia/Seoul
+Singapore		=Asia/Singapore
+Turkey		=Europe/Istanbul
+UCT		=UTC
+US/Alaska		=America/Anchorage
+US/Aleutian		=America/Adak
+US/Arizona		=America/Phoenix
+US/Central		=America/Chicago
+US/East-Indiana		=America/Indiana/Indianapolis
+US/Eastern		=America/New_York
+US/Hawaii		=Pacific/Honolulu
+US/Indiana-Starke		=America/Indiana/Knox
+US/Michigan		=America/Detroit
+US/Mountain		=America/Denver
+US/Pacific		=America/Los_Angeles
+US/Samoa		=Pacific/Pago_Pago
+Universal		=UTC
+W-SU		=Europe/Moscow
+WET		=Europe/Lisbon
+Zulu		=UTC

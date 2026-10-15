@@ -157,5 +157,57 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
             Select(FilteredTemplates.First());
     }
 
-    public bool IsValid => Selected is not null && !HasCaseNumberError && !string.IsNullOrWhiteSpace(OutputDirectory);
+    public bool IsValid => Selected is not null && !HasCaseNumberError && !HasTimeZoneError && !string.IsNullOrWhiteSpace(OutputDirectory);
+
+    /// <summary>Every zone the report can open in: three pinned shortcuts, then every IANA id. Offsets come from embedded tz data only.</summary>
+    public IReadOnlyList<TimeZoneOption> TimeZoneOptions => TimeZoneOptionList.Value;
+
+    private static readonly Lazy<List<TimeZoneOption>> TimeZoneOptionList = new(() =>
+    {
+        var system = DisplayTimeZone.SystemZone();
+        var list = new List<TimeZoneOption>
+        {
+            // Id null = "system default", so ScanRunner discloses it exactly as the CLI's no --timezone run does.
+            new(null, system.Resolved ? "System: " + DisplayTimeZone.Describe(system.Id) : "System: could not be resolved — UTC"),
+            new(DisplayTimeZone.Utc, "UTC"),
+            new(DisplayTimeZone.India, "India — " + DisplayTimeZone.Describe(DisplayTimeZone.India)),
+        };
+        list.AddRange(DisplayTimeZone.AllIds.Select(id => new TimeZoneOption(id, DisplayTimeZone.Describe(id))));
+        return list;
+    });
+
+    /// <summary>The zone picked from the list. Defaults to the machine's own zone (the examined machine in live triage).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimeZoneId), nameof(TimeZoneError), nameof(HasTimeZoneError), nameof(IsValid))]
+    private TimeZoneOption? _selectedTimeZone = TimeZoneOptionList.Value[0];
+
+    /// <summary>The box's text; typed text that was not picked from the list is resolved through the same rule as the CLI.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimeZoneId), nameof(TimeZoneError), nameof(HasTimeZoneError), nameof(IsValid))]
+    private string? _timeZoneText;
+
+    /// <summary>IANA id handed to the scan; null = system default (the System pin, or an empty box).</summary>
+    public string? TimeZoneId => SelectedTimeZone is { } picked ? picked.Id : ResolveTyped(TimeZoneText);
+
+    public string? TimeZoneError =>
+        SelectedTimeZone is null && !string.IsNullOrWhiteSpace(TimeZoneText) && ResolveTyped(TimeZoneText) is null
+            ? DisplayTimeZone.Validate(TimeZoneText)
+            : null;
+
+    public bool HasTimeZoneError => TimeZoneError is not null;
+
+    // Accepts a bare id ("Europe/London") or a label's id part ("Europe/London (UTC+00:00 …)").
+    private static string? ResolveTyped(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null
+            : DisplayTimeZone.Normalize(text) ?? DisplayTimeZone.Normalize(text.Split(" (", 2)[0]);
+
+    /// <summary>Write case.sqlite beside the report. Ticked by default, matching the CLI (--no-db opts out).</summary>
+    [ObservableProperty]
+    private bool _saveCaseDatabase = true;
+}
+
+/// <summary>One time-zone choice; <see cref="ToString"/> is what the type-to-search box shows and filters on.</summary>
+public sealed record TimeZoneOption(string? Id, string Label)
+{
+    public override string ToString() => Label;
 }

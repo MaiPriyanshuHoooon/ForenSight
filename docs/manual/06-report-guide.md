@@ -120,6 +120,28 @@ certutil -hashfile facts.json SHA256   # Windows
 
 If a hash cannot be computed it degrades to null and is disclosed — never a failed scan.
 
+**Verify the whole folder.** Scan Integrity → *Output files and verification* names
+`SHA256SUMS.txt`. The run writes it last, after every other file in the output folder is final. It
+holds the SHA-256 of each file there, `case.sqlite` and carved files included, and does not list
+itself. An `UNREADABLE` line names a path it could not hash or deliberately skipped, with the reason;
+`shasum -c` prints it as an improperly formatted line. The report is written before the manifest, so
+it cannot confirm the manifest exists. From inside the folder:
+
+```bash
+shasum -a 256 -c SHA256SUMS.txt   # macOS
+sha256sum -c SHA256SUMS.txt       # Linux
+```
+
+On Windows, compare `Get-FileHash -Algorithm SHA256 <file>` with that file's line.
+
+### Time zone
+
+The report opens in the zone chosen at scan time, for example `Asia/Kolkata (UTC+05:30)`. Every
+instant shows as wall-clock time with its offset. The switch in any table header flips the whole
+report to UTC and back. Search finds a timestamp typed in either spelling. Only the display changes:
+the expanded value still shows the collected UTC string, and CSV/JSON export, `facts.json` and
+`case.sqlite` stay UTC.
+
 ---
 
 ## 6.5 Noise, staleness and the report budget

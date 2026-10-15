@@ -584,9 +584,13 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     activeNetworkSweep: _session.ActiveNetworkSweep,
                     reverseDns: _session.ReverseDns,
                     externalIp: _session.ExternalIp,
-                    templateId: _session.TemplateId),
+                    templateId: _session.TemplateId,
+                    displayTimeZone: _session.DisplayTimeZone,
+                    saveCaseDatabase: _session.SaveCaseDatabase),
                 token);
             _session.Result = result;
+            if (result.HashManifestError is { } manifestError)
+                Dispatcher.UIThread.Post(() => LogLines.Add($"WARNING: {manifestError}. The report and facts.json are complete."));
             // progress.Snapshot.Hits, not the observable Hits property — Hits only updates on the
             // ~400ms PumpUi tick, so it can still be one tick stale here even though every
             // ReportHits() call is already done (RunAsync has returned). The broadcaster's own

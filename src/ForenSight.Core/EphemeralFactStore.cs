@@ -43,13 +43,18 @@ public sealed class EphemeralFactStore : IDisposable
     private long _seq;
     private readonly SqliteConnection _connection;
 
-    public EphemeralFactStore()
+    public EphemeralFactStore() : this("Data Source=:memory:", "")
     {
-        _connection = new SqliteConnection("Data Source=:memory:");
+    }
+
+    // leadingPragmas run before CREATE TABLE, so a file-backed export never creates a -journal sidecar.
+    private EphemeralFactStore(string connectionString, string leadingPragmas)
+    {
+        _connection = new SqliteConnection(connectionString);
         _connection.Open();
 
         using var create = _connection.CreateCommand();
-        create.CommandText =
+        create.CommandText = leadingPragmas +
             """
             PRAGMA temp_store = MEMORY;
             CREATE TABLE facts (
@@ -251,6 +256,17 @@ public sealed class EphemeralFactStore : IDisposable
             _groupCounts[key] = (existing.Count + 1, existing.FirstSeq);
         else
             _groupCounts[key] = (1, _seq);
+    }
+
+    /// <summary>Writes facts to a NEW SQLite file with this schema and returns its size; not a page copy, since the working store still holds dropped noise rows.</summary>
+    public static long ExportCaseDatabase(string path, IEnumerable<Fact> facts)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        // Pooling off so the handle closes on Dispose (the file is hashed next); in-memory journal leaves no sidecar file.
+        var builder = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false };
+        using (var store = new EphemeralFactStore(builder.ToString(), "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF;\n"))
+            store.AddRange(facts);
+        return new FileInfo(path).Length;
     }
 
     public void Dispose()

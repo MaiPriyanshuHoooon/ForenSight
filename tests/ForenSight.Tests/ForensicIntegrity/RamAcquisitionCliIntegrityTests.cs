@@ -106,7 +106,7 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
     {
         // §4/§6.1: any memory image + any extracted acquirer binary must land ONLY under --output and be purged after the run.
         // The three core report files are always present; the only tolerated extras are the Windows §8.3 minidump fallback's own dumps and hash sidecars, which are a by-design deliverable, never a leftover acquirer binary or orphaned ".forensight-acquirer-*" scratch dir.
-        var core = new HashSet<string?> { "facts.json", "footprint.json", "report.html" };
+        var core = new HashSet<string?> { "facts.json", "footprint.json", "report.html", "case.sqlite", "SHA256SUMS.txt" };
         foreach (var dir in new[] { _f.OutputDirOff, _f.OutputDirOn })
         {
             var entries = Directory.GetFileSystemEntries(dir).Select(Path.GetFileName).ToList();

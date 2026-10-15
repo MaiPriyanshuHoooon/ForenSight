@@ -175,7 +175,7 @@ public sealed class EncryptionFileTriageCliIntegrityTests : IClassFixture<Encryp
         Assert.True(newTempEntries.Count == 0,
             $"Unexpected new entries in {_f.CliTempDir}: {string.Join(", ", newTempEntries)}");
 
-        var expected = new HashSet<string?> { "facts.json", "footprint.json", "report.html" };
+        var expected = new HashSet<string?> { "facts.json", "footprint.json", "report.html", "case.sqlite", "SHA256SUMS.txt" };
         Assert.Equal(expected, Directory.GetFiles(_f.OutputDirOff).Select(Path.GetFileName).ToHashSet());
         Assert.Equal(expected, Directory.GetFiles(_f.OutputDirOn).Select(Path.GetFileName).ToHashSet());
 

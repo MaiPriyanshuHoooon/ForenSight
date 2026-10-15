@@ -37,7 +37,11 @@ public sealed record ScanRunResult(
     ScanMetadata Metadata,
     string FactsPath,
     string FootprintPath,
-    string ReportPath);
+    string ReportPath)
+{
+    /// <summary>Why SHA256SUMS.txt could not be written, or null when it was; footprint.json predates it, so callers surface this.</summary>
+    public string? HashManifestError { get; init; }
+}
 
 /// <summary>
 /// The single scan execution path shared by the CLI and the GUI (Planning.md §19 —
@@ -104,15 +108,23 @@ public static class ScanRunner
         DateTimeOffset? scanStartedAt = null,
         int? maxParallelModules = null,
         RotationalMediaProbe? rotationalMediaProbe = null,
-        CarvePreflight? carvePreflight = null)
+        CarvePreflight? carvePreflight = null,
+        string? displayTimeZone = null,
+        bool saveCaseDatabase = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase);
     }
+
+    /// <summary>File name of the exported case database inside the run's output folder.</summary>
+    public const string CaseDatabaseFileName = "case.sqlite";
+
+    /// <summary>File name of the sha256sum-compatible manifest of every other output file.</summary>
+    public const string HashManifestFileName = "SHA256SUMS.txt";
 
     public static async Task<ScanRunResult> RunAsync(
         IReadOnlyList<ICollectorModule> modules,
@@ -180,10 +192,18 @@ public static class ScanRunner
         // Media-type probe (lives in Modules; Core must not reference it). Null = media type unknown.
         RotationalMediaProbe? rotationalMediaProbe = null,
         // B3: refuses the WHOLE run before --output exists when carving would write onto its own surface. Null = no pre-flight.
-        CarvePreflight? carvePreflight = null)
+        CarvePreflight? carvePreflight = null,
+        // IANA zone the report opens in. Null = this machine's own zone; an unknown id is refused before anything is written.
+        string? displayTimeZone = null,
+        // Export the final fact list as <output>/case.sqlite. Off here so in-process callers opt in; CLI and GUI default it on.
+        bool saveCaseDatabase = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
+
+        var systemZone = displayTimeZone is null ? DisplayTimeZone.SystemZone() : null;
+        var zone = systemZone?.Id ?? DisplayTimeZone.Normalize(displayTimeZone)
+            ?? throw new ArgumentException($"--timezone: {DisplayTimeZone.Validate(displayTimeZone)}", nameof(displayTimeZone));
 
         // A bare drive letter is DRIVE-RELATIVE on Windows, not the volume root, and every document
         // in this repo tells the operator to type exactly that ("-t C:").
@@ -223,6 +243,17 @@ public static class ScanRunner
         footprint.Record(FootprintKind.Other, "scan",
             $"Report output root = '{output}'. This directory — plus the tool medium's own state files — is the " +
             "ONLY location this run writes to; the target system is read-only throughout.");
+        footprint.Record(FootprintKind.Other, "scan",
+            $"Report display time zone = '{DisplayTimeZone.Describe(zone)}' " +
+            (systemZone is null ? "(chosen by the operator). "
+                : systemZone.Resolved ? $"(the system time zone of the machine running ForenSight, taken as the default; resolved from {systemZone.Detail}). "
+                : $"(no zone was chosen and ForenSight {systemZone.Detail} — this is NOT a statement that the machine is set to UTC). ") +
+            "Display only: report.html renders instants in this zone with a one-click switch to UTC; every timestamp in " +
+            "facts.json, the case database and any export remains the collected UTC value, unconverted. The offsets shown " +
+            "come from tz data embedded in ForenSight; resolving the display time zone opened no host zone file (other " +
+            "collectors may still read the host's own zone setting for their own purposes, disclosed by them).");
+        if (DisplayTimeZone.HostReadDisclosure is { } zoneRead)
+            footprint.Record(FootprintKind.Other, "scan", zoneRead);
 
         // Forced rollbacks below the signed min_rollback_version floor are recorded on the medium, not in
         // this run, so surface them here: the build that produced this report may have been forced back.
@@ -514,7 +545,9 @@ public static class ScanRunner
                 Hits: telemetry.Hits,
                 Settings: ScanSettings.Describe(context),
                 InstalledVersion: installedVersion,
-                VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion));
+                VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion),
+                DisplayTimeZone: zone,
+                HashManifestFile: HashManifestFileName);
 
             // Same list a second store.All() would return (collector rows, then each analyzer's findings in AddRange
             // order), without deserialising every row again; OrderByModule is a stable sort, so facts.json is byte-identical.
@@ -655,6 +688,21 @@ public static class ScanRunner
             RecordStageTime(footprint, "facts.json hash verification", allFacts.Count, stageClock);
             metadata = metadata with { FactsFileFactCount = allFacts.Count, FactsFileSha256 = factsSha };
 
+            // Case database: the same final fact list as facts.json, written only into --output, never the target.
+            if (saveCaseDatabase)
+            {
+                stageClock.Restart();
+                var dbBytes = TryExportCaseDatabase(Path.Combine(output, CaseDatabaseFileName), allFacts, footprint);
+                RecordStageTime(footprint, $"Case database export ({CaseDatabaseFileName}, {(dbBytes?.ToString("N0", CultureInfo.InvariantCulture) ?? "not written")} bytes)", allFacts.Count, stageClock);
+                if (dbBytes is { } written)
+                    metadata = metadata with { CaseDatabaseFile = CaseDatabaseFileName, CaseDatabaseBytes = written };
+            }
+            else
+            {
+                footprint.Record(FootprintKind.Other, "report",
+                    "Case database NOT exported for this run (declined by the operator): no case.sqlite was written. facts.json remains the complete record.");
+            }
+
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
             stageClock.Restart();
             var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
@@ -663,6 +711,19 @@ public static class ScanRunner
                 ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
 
             PurgeScratch(scratchRoot, footprint);
+            footprint.Record(FootprintKind.Other, "report",
+                $"{HashManifestFileName} is written LAST, after footprint.json and report.html: the SHA-256 of every regular file " +
+                $"under this output folder except itself, one sha256sum-format line each, sorted by path (verify with `shasum -a 256 -c " +
+                $"{HashManifestFileName}` from inside the folder). A file that cannot be hashed is listed as an UNREADABLE line with " +
+                "the reason. Links, special files and '.forensight-snapshot-mount-*' folders are not entered. " +
+                (HostFileStat.Device(output) is null
+                    ? "The device check that keeps it off other mounted devices was UNAVAILABLE on this host (no usable stat(2)), so a " +
+                      "different device mounted inside this folder would be walked like any other folder. "
+                    : "Folders on another mounted device are not entered. ") +
+                "Files whose SHA-256 this run already computed while writing them (facts.json in-stream, and carved bodies, RAM images " +
+                "and page/hibernation exports whose facts carry a sha256 and a matching byte count) are listed from that digest rather " +
+                "than read a second time. Because it is written after this log, its own success or failure cannot be recorded here: if " +
+                "it is absent, the run could not write it.");
             await WriteFootprintAsync(output, footprint, cancellationToken);
 
             // The exhibit's footprint budget — same layer-3 job ReportBudget does for facts, and
@@ -684,9 +745,31 @@ public static class ScanRunner
             var reportPath = Path.Combine(output, "report.html");
             await ReportGenerator.WriteAsync(output, payload, cancellationToken);
 
+            // Last write of the run. A failure here never fails the scan or rewrites footprint.json: the report is already complete.
+            string? manifestError = null;
+            try
+            {
+                await WriteHashManifestAsync(output, KnownDigests(allFacts, output, factsSha, factsLength), cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                manifestError = $"{HashManifestFileName} was NOT written — {ex.GetType().Name}: {ex.Message}";
+                // A partial manifest would verify a subset as if it were the whole folder, so it is removed.
+                var partial = Path.Combine(output, HashManifestFileName);
+                try
+                {
+                    if (File.Exists(partial))
+                        File.Delete(partial);
+                }
+                catch (Exception deleteEx) when (deleteEx is IOException or UnauthorizedAccessException)
+                {
+                    manifestError += $"; the partial {HashManifestFileName} could NOT be removed ({deleteEx.GetType().Name}: {deleteEx.Message}) — do not rely on it";
+                }
+            }
+
             progress.SetPhase("Complete");
 
-            return new ScanRunResult(allFacts, footprint.Snapshot(), metadata, factsPath, footprintPath, reportPath);
+            return new ScanRunResult(allFacts, footprint.Snapshot(), metadata, factsPath, footprintPath, reportPath) { HashManifestError = manifestError };
         }
         catch (Exception ex)
         {
@@ -1242,6 +1325,152 @@ public static class ScanRunner
             return null;
         }
     }
+
+    /// <summary>Exports case.sqlite and discloses the outcome; returns its size, or null when not written. Never throws (cancellation aside).</summary>
+    internal static long? TryExportCaseDatabase(string dbPath, IReadOnlyList<Fact> facts, FootprintLog footprint)
+    {
+        if (File.Exists(dbPath))
+        {
+            footprint.Record(FootprintKind.Other, "report",
+                $"Case database NOT exported: '{dbPath}' already exists and was left untouched (never overwritten or deleted). " +
+                "facts.json remains the complete record.");
+            return null;
+        }
+        try
+        {
+            var bytes = EphemeralFactStore.ExportCaseDatabase(dbPath, facts);
+            footprint.Record(FootprintKind.Other, "report",
+                $"Case database written: '{dbPath}' ({bytes:N0} bytes, {facts.Count:N0} fact row(s) in table 'facts' — " +
+                "the same facts as facts.json, after system-noise removal). It is a SQLite copy of this run's final fact " +
+                "list, written ONLY into the report output folder chosen by the operator, never to the target. The working " +
+                "store the scan ran in is still in-memory and was discarded at the end of the run as before. Its SHA-256 is " +
+                $"listed in {HashManifestFileName}.");
+            return bytes;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // This run created the file, so a partial one is removed; a failed removal is disclosed too.
+            var cleanup = "the partial file was removed";
+            try { File.Delete(dbPath); }
+            catch (Exception deleteEx) when (deleteEx is IOException or UnauthorizedAccessException)
+            {
+                cleanup = $"the partial file could NOT be removed ({deleteEx.GetType().Name}: {deleteEx.Message}) — treat '{dbPath}' as incomplete";
+            }
+            footprint.Record(FootprintKind.Other, "report",
+                $"Case database export FAILED — {ex.GetType().Name}: {ex.Message}; {cleanup}. The scan continued; facts.json " +
+                "and report.html are unaffected and facts.json remains the complete record.");
+            return null;
+        }
+    }
+
+    /// <summary>Digests this run already computed while writing its own output files, keyed by manifest path, with the
+    /// byte count they cover. Only reused when the file on disk still has exactly that length.</summary>
+    // Page/hibernation export lives inside the Windows Lab module, so it is matched by its sub-artifact too.
+    private static readonly HashSet<(string, string)> DigestWriters = new() { ("windows.artifacts.lab", "Page & Hibernation Files — Export") };
+
+    internal static Dictionary<string, (string Sha256, long Bytes)> KnownDigests(IEnumerable<Fact> facts, string output, string? factsSha, long factsLength)
+    {
+        var known = new Dictionary<string, (string, long)>(StringComparer.Ordinal);
+        if (factsSha is not null)
+            known["facts.json"] = (factsSha, factsLength);
+        foreach (var f in facts)
+        {
+            if (!DigestWriters.Contains((f.ModuleId, f.SubArtifact)) && f.ModuleId is not ("crossplatform.carving" or "crossplatform.ramacquisition"))
+                continue; // only the writers that hash the bytes they write; any other sha256 field describes something else
+            var rel = f.Fields.GetValueOrDefault("relative_path") ?? f.Fields.GetValueOrDefault("exported_relative_path");
+            var sha = f.Fields.GetValueOrDefault("sha256");
+            var size = f.Fields.GetValueOrDefault("byte_count") ?? f.Fields.GetValueOrDefault("size_bytes");
+            if (string.IsNullOrEmpty(rel) || Path.IsPathRooted(rel) || sha is not { Length: 64 }
+                || !long.TryParse(size, NumberStyles.None, CultureInfo.InvariantCulture, out var bytes))
+                continue;
+            var full = Path.GetFullPath(Path.Combine(output, rel));
+            if (!full.StartsWith(Path.GetFullPath(output) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                continue;
+            known.TryAdd(Path.GetRelativePath(output, full).Replace('\\', '/'), (sha.ToLowerInvariant(), bytes));
+        }
+        return known;
+    }
+
+    /// <summary>Writes sha256sum-format SHA256SUMS.txt for every regular file under <paramref name="output"/> except itself, sorted by
+    /// path. Links, special files, other devices and snapshot mounts are not entered; an unhashable entry becomes an UNREADABLE line.</summary>
+    internal static async Task WriteHashManifestAsync(string output, IReadOnlyDictionary<string, (string Sha256, long Bytes)>? known, CancellationToken cancellationToken)
+    {
+        var lines = new List<(string Rel, string Line)>();
+        var rootDevice = HostFileStat.Device(output);
+        var pending = new Stack<string>();
+        pending.Push(output);
+        var options = new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false };
+
+        while (pending.Count > 0)
+        {
+            var dir = pending.Pop();
+            List<FileSystemInfo> entries;
+            try
+            {
+                entries = new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Unreadable(Rel(dir) + "/", $"directory could not be listed: {ex.GetType().Name}");
+                continue;
+            }
+            foreach (var entry in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var rel = Rel(entry.FullName);
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    Unreadable(rel, "symbolic link or reparse point — not followed");
+                    continue;
+                }
+                if (entry is DirectoryInfo)
+                {
+                    if (entry.Name.StartsWith(".forensight-snapshot-mount-", StringComparison.Ordinal))
+                        Unreadable(rel + "/", "snapshot mount point — not entered");
+                    else if (rootDevice is not null && HostFileStat.Device(entry.FullName) is { } dev && dev != rootDevice)
+                        Unreadable(rel + "/", "another mounted device — not entered");
+                    else
+                        pending.Push(entry.FullName);
+                    continue;
+                }
+                if (rel == HashManifestFileName)
+                    continue;
+                if (HostFileStat.IsRegularFile(entry.FullName) is false || entry.Attributes.HasFlag(FileAttributes.Device))
+                {
+                    Unreadable(rel, "not a regular file (pipe, socket or device) — not hashed");
+                    continue;
+                }
+                try
+                {
+                    var length = ((FileInfo)entry).Length;
+                    string sha;
+                    if (known is not null && known.TryGetValue(rel, out var k) && k.Bytes == length)
+                        sha = k.Sha256; // computed in-stream when this run wrote the file: read each store once
+                    else if (length == 0)
+                        sha = EmptySha256; // nothing to read, and never opens a zero-length special file
+                    else
+                    {
+                        await using var stream = new FileStream(entry.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+                        sha = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken)).ToLowerInvariant();
+                    }
+                    lines.Add((rel, $"{sha}  {rel}"));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Unreadable(rel, $"{ex.GetType().Name}: {ex.Message}");
+                }
+            }
+        }
+
+        // ponytail: names holding a newline or backslash would need sha256sum's '\' escaping; output names are tool-generated.
+        var text = string.Concat(lines.OrderBy(l => l.Rel, StringComparer.Ordinal).Select(l => l.Line + "\n"));
+        await File.WriteAllTextAsync(Path.Combine(output, HashManifestFileName), text, new System.Text.UTF8Encoding(false), cancellationToken);
+
+        string Rel(string full) => Path.GetRelativePath(output, full).Replace('\\', '/');
+        void Unreadable(string rel, string reason) => lines.Add((rel, $"UNREADABLE  {rel}  ({reason})"));
+    }
+
+    private const string EmptySha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
     private static Task WriteFootprintAsync(string output, FootprintLog footprint, CancellationToken cancellationToken) =>
         File.WriteAllTextAsync(

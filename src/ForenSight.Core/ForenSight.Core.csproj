@@ -47,6 +47,8 @@
        Regeneration steps: Resources/README.md. Embedded as ForenSight.Core.Resources.template.html. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\template.html" />
+    <!-- IANA zone list + CLDR Windows->IANA map, so time-zone resolution needs no ICU (InvariantGlobalization). -->
+    <EmbeddedResource Include="Resources\timezones.tsv" />
     <!-- Gateway #13 smart-match thesaurus: canonical file lives in the report front-end
          (the JS imports it directly) and is LINKED here so C# embeds the SAME bytes —
          one source of truth, no CLI-vs-report drift. Embedded as ...Resources.thesaurus.json. -->

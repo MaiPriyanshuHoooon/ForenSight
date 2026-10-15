@@ -73,7 +73,7 @@ public sealed class LiveIocCliIntegrityTests : IClassFixture<LiveIocCliIntegrity
     [Fact]
     public void Screenshot_off_run_output_directory_contains_exactly_the_core_report_files()
     {
-        var expected = new HashSet<string?> { "facts.json", "footprint.json", "report.html" };
+        var expected = new HashSet<string?> { "facts.json", "footprint.json", "report.html", "case.sqlite", "SHA256SUMS.txt" };
         Assert.Equal(expected, Directory.GetFiles(_f.OutputDirOff).Select(Path.GetFileName).ToHashSet());
     }
 
@@ -88,8 +88,8 @@ public sealed class LiveIocCliIntegrityTests : IClassFixture<LiveIocCliIntegrity
         var pngsInOutput = outputFiles.Where(n => n!.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(pngsInOutput.Count <= 1, $"Expected at most one screenshot PNG in --output, found: {string.Join(", ", pngsInOutput)}");
 
-        var coreFiles = outputFiles.Where(n => n is "facts.json" or "footprint.json" or "report.html").ToHashSet();
-        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html" }, coreFiles);
+        var coreFiles = outputFiles.Where(n => n is "facts.json" or "footprint.json" or "report.html" or "case.sqlite" or "SHA256SUMS.txt").ToHashSet();
+        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html", "case.sqlite", "SHA256SUMS.txt" }, coreFiles);
 
         // No PNG anywhere it shouldn't be: target tree, outer temp (outside this run's own
         // scratch subtree, already asserted empty above), or the CLI working directory.

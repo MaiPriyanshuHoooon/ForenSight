@@ -49,6 +49,15 @@ and "the GUI accepted this but the CLI rejected it" is exactly the inconsistency
 would later have to explain in court. There is one implementation, and a test pins that the GUI
 reports exactly what the shared rule says.
 
+**Time zone** sets the zone the report opens in. It defaults to this machine's own zone, which in
+live triage is the examined machine. Type to search any IANA zone, for example "Kolkata" or "London".
+Each zone shows its UTC offset, and its summer offset where it has one. The offsets come from tz data built into ForenSight, so listing them reads nothing on the machine. You can also type an id such as `Europe/London` without picking it from the list. Text that names no known zone shows an error and blocks the next step; it never falls back silently. Three entries are pinned at the top: the system zone, UTC, and
+India (Asia/Kolkata). This is display only: the report can switch to UTC at any time, and the
+collected timestamps stay UTC on disk. It is the GUI mirror of the CLI's `--timezone`.
+
+**Save case database (.sqlite) with the report** is ticked by default. It writes `case.sqlite` beside
+the report, holding the same facts as `facts.json`. Untick it to skip the file (CLI `--no-db`).
+
 ### 2 — OS and scope selection
 
 Confirm the detected host OS and pick the target volume or path.

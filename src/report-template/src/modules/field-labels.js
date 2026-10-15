@@ -131,9 +131,10 @@ function prettify(key) {
 }
 
 /** The column header for a field key. */
-export function fieldLabelFor(key) {
+export function fieldLabelFor(key, convertedInstant = false) {
   if (!key) return "";
-  return FIELD_LABELS[key] ?? prettify(key);
+  // Only a column the report re-renders in the display zone drops "UTC"; the header toggle then states the zone.
+  return FIELD_LABELS[key] ?? prettify((convertedInstant && key.replace(/_utc$/i, "")) || key);
 }
 
 /** The displayed value for a field, decoded where the raw form is not human-readable.

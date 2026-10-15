@@ -87,7 +87,7 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         Assert.True(newWorkingDirEntries.Count == 0, $"Unexpected new entries in {_f.WorkingDir}: {string.Join(", ", newWorkingDirEntries)}");
 
         var outputEntries = Directory.GetFiles(_f.OutputDirAll).Select(Path.GetFileName).ToHashSet();
-        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html" }, outputEntries);
+        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html", "case.sqlite", "SHA256SUMS.txt" }, outputEntries);
     }
 
     // ---- comma-list with one unknown id fails the SAME way a single unknown id always did --------

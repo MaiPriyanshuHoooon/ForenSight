@@ -92,7 +92,14 @@ public sealed record ScanMetadata(
     /// all. CFTT validation is per-version and Daubert turns on which build produced the report, so a
     /// build launched directly out of a version folder while the pointer named another is a fact an
     /// examiner must be able to see rather than reconstruct.
-    string? VersionPointerState = null);
+    string? VersionPointerState = null,
+    /// IANA zone the report opens in (e.g. "Asia/Kolkata"); the report converts instants with Intl. Display only — facts stay UTC.
+    string? DisplayTimeZone = null,
+    /// File name of the case database exported beside the report ("case.sqlite"), and its size; null/0 when not exported.
+    string? CaseDatabaseFile = null,
+    long CaseDatabaseBytes = 0,
+    /// File name of the SHA-256 manifest written beside the report after every other output file; null when none.
+    string? HashManifestFile = null);
 
 /// <summary>
 /// The boot island: everything the report shell needs before a single fact is decoded — the

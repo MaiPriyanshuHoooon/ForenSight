@@ -103,6 +103,12 @@ public sealed class ScanSession
     /// <c>caseNumber</c> param as null when blank.</summary>
     public string CaseNumber { get; set; } = "";
 
+    /// <summary>IANA zone the report opens in; null = the machine's own zone (ScanRunner's default).</summary>
+    public string? DisplayTimeZone { get; set; }
+
+    /// <summary>Export case.sqlite beside the report — the GUI mirror of the CLI's default-on (--no-db to skip).</summary>
+    public bool SaveCaseDatabase { get; set; } = true;
+
     public string? TemplateId { get; set; }
 
     /// <summary>Test-only override of <see cref="ScanRunner.RunAsync"/>'s <c>maxParallelModules</c> —
@@ -206,6 +212,8 @@ public sealed class ScanSession
         OutputDirectory = "";
         SelectedModules = Array.Empty<ICollectorModule>();
         CaseNumber = "";
+        DisplayTimeZone = null;
+        SaveCaseDatabase = true;
         TemplateId = null;
         MaxParallelModules = null;
         CaptureRam = false;

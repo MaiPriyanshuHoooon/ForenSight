@@ -40,6 +40,23 @@
         </Grid>
       </StackPanel>
 
+      <!-- Display only: the report opens in this zone with a UTC switch; facts and exports stay UTC. -->
+      <StackPanel Spacing="6">
+        <SelectableTextBlock Text="TIME ZONE" Classes="microLabel" />
+        <SelectableTextBlock Text="The zone the report shows times in. Defaults to this machine's own zone; the report can switch to UTC at any time." Classes="caption" />
+        <AutoCompleteBox ItemsSource="{Binding TimeZoneOptions}" SelectedItem="{Binding SelectedTimeZone}" Text="{Binding TimeZoneText}"
+                         FilterMode="Contains" MinimumPrefixLength="0" MaxDropDownHeight="320"
+                         Watermark="Type to search, e.g. Kolkata or London" Width="420" HorizontalAlignment="Left" />
+        <SelectableTextBlock Text="{Binding TimeZoneError}" Classes="caption"
+                   Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap" MaxWidth="520"
+                   HorizontalAlignment="Left" IsVisible="{Binding HasTimeZoneError}" />
+      </StackPanel>
+
+      <StackPanel Spacing="6">
+        <SelectableTextBlock Text="CASE DATABASE" Classes="microLabel" />
+        <CheckBox IsChecked="{Binding SaveCaseDatabase}" Content="Save case database (.sqlite) with the report" />
+      </StackPanel>
+
       <!-- Mode-first flow: Live Triage vs Lab Mode is the FIRST scanning decision — the template
            list and ModuleSelectionView's Lab-only opt-in flags both derive FROM this choice, never
            the other way around. -->

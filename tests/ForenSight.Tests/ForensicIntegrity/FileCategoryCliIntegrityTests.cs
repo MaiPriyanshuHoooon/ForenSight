@@ -189,7 +189,7 @@ public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCl
             $"Unexpected new entries in {_fixture.CliTempDir}: {string.Join(", ", newTempEntries)}");
 
         var outputEntries = Directory.GetFiles(_fixture.OutputDir).Select(Path.GetFileName).ToHashSet();
-        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html" }, outputEntries);
+        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html", "case.sqlite", "SHA256SUMS.txt" }, outputEntries);
     }
 
     // ---- helpers ----------------------------------------------------------------------------
