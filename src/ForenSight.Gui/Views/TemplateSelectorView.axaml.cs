@@ -6,7 +6,31 @@ namespace ForenSight.Gui.Views;
 
 public partial class TemplateSelectorView : UserControl
 {
-    public TemplateSelectorView() => InitializeComponent();
+    private bool _tzShowAll;
+
+    // ponytail: Avalonia exposes no public "re-run the filter"; private tick handler, upgrade when a public refresh exists.
+    private static readonly System.Reflection.MethodInfo? PopulateDropDown =
+        typeof(AutoCompleteBox).GetMethod("PopulateDropDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    public TemplateSelectorView()
+    {
+        InitializeComponent();
+        // One-line: while _tzShowAll the filter passes every option, so a pre-filled label cannot narrow the list.
+        TimeZoneBox.ItemFilter = (search, item) => _tzShowAll || (item?.ToString() ?? "").Contains(search ?? "", StringComparison.OrdinalIgnoreCase);
+        TimeZoneBox.GotFocus += (_, _) => ShowAllZones();
+        TimeZoneBox.AddHandler(PointerPressedEvent, (_, _) => { if (!TimeZoneBox.IsDropDownOpen) ShowAllZones(); }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // Any edit hands filtering back to the typed text.
+        TimeZoneBox.AddHandler(TextInputEvent, (_, _) => _tzShowAll = false, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        TimeZoneBox.AddHandler(KeyDownEvent, (_, e) => { if (e.Key is Key.Back or Key.Delete) _tzShowAll = false; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        TimeZoneBox.SelectionChanged += (_, _) => _tzShowAll = false;
+    }
+
+    private void ShowAllZones()
+    {
+        _tzShowAll = true;
+        PopulateDropDown?.Invoke(TimeZoneBox, [null, EventArgs.Empty]);
+        TimeZoneBox.IsDropDownOpen = true;
+    }
 
     private void OnTemplateTapped(object? sender, TappedEventArgs e)
     {

@@ -36,9 +36,9 @@ public partial class MainWindow : Window
     }
 
     // UI.md §1a: session-only theme choice, applied to the live Application and written nowhere.
-    private void OnThemeTapped(object? sender, TappedEventArgs e)
+    private void OnThemeTapped(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is not Border { Tag: string tag } || Application.Current is null) return;
+        if (sender is not Button { Tag: string tag } || Application.Current is null) return;
         Application.Current.RequestedThemeVariant = tag == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;
         SyncThemeToggle();
     }
@@ -47,7 +47,7 @@ public partial class MainWindow : Window
     private void SyncThemeToggle()
     {
         foreach (var b in ThemeToggle.Children)
-            b.Classes.Set("active", b is Border { Tag: string t } && t == ActualThemeVariant.Key.ToString());
+            b.Classes.Set("active", b is Button { Tag: string t } && t == ActualThemeVariant.Key.ToString());
     }
 
     // Sidebar step jump. The Tag carries the WizardStep name; the VM owns every rule about whether
