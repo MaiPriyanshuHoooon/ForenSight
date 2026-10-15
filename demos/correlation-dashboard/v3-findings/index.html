@@ -60,7 +60,13 @@ h1{font-size:26px;font-weight:600}
 .story svg{display:block}
 .lane{cursor:pointer}
 .views-h{margin:28px 0 12px}.views-h h2{font-size:18px;font-weight:600}.views-h p{font-size:13px;color:var(--mut);margin-top:3px}
-.views{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.act{margin-top:16px;padding:20px}
+.range{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px;font-size:12px;color:var(--mut)}
+.range input{margin-left:6px;background:#0f172a;border:1px solid var(--line);color:var(--t1);border-radius:7px;padding:4px 8px;font:12px Plex;color-scheme:dark}
+.presets{display:flex;gap:6px;margin-left:auto}
+.presets button{all:unset;cursor:pointer;font-size:12px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;color:var(--t2)}
+.presets .on{border-color:rgba(6,182,212,.6);color:var(--cyan);background:rgba(6,182,212,.12)}
+.hh{margin:22px 0 10px;font-size:13px;color:var(--mut)}.hh b{color:var(--t1);font-weight:600}
 .view{padding:16px;min-height:280px;min-width:0}
 .vh{margin-bottom:12px}.vh h3{font-size:15px;font-weight:600}.vh p{font-size:12px;color:var(--mut);margin-top:2px}
 .vfoot{margin-top:10px;font-size:11px;color:var(--mut);display:flex;align-items:center;gap:6px}
@@ -105,8 +111,7 @@ h1{font-size:26px;font-weight:600}
   </div>
  </div>
  <div class="card story"><svg id="story"></svg></div>
- <div class="views-h"><h2>More views</h2><p>Trial views. Each one follows the selected finding. Keep the ones that help.</p></div>
- <div class="views"><div class="card view" id="vTree"></div><div class="card view" id="vJourney"></div><div class="card view" id="vHeat"></div><div class="card view" id="vPerson"></div></div>
+ <div class="card view act" id="vAct"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.4/dist/force-graph.min.js"></script>
 <script src="app.js"></script>
