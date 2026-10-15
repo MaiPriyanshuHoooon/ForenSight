@@ -1,6 +1,6 @@
 # Handoff: correlation page demo (updated 2026-10-15)
 
-**Read this first in a new chat.** It records where the Correlation page demo stands, every decision Priyanshu made, and what is left. The 2026-10-14 five-variant round (`v2-*` folders) is superseded. Keep those folders for reference only.
+**Read this first in a new chat.** It records where the Correlation page demo stands and every decision Priyanshu made. The next rounds are about visualizations. The 2026-10-14 five-variant round (`v2-*` folders) is superseded. Keep those folders for reference only.
 
 ## Where it is
 
@@ -90,41 +90,6 @@
   - Ask Priyanshu MCQs (AskUserQuestion) for direction.
   - Show the HTML in the browser (`open <file>`), not PNGs.
   - Commit and push every round to this branch.
-
-## Open items: Priyanshu has not answered these yet
-
-From the 31-row comparison against the five old versions, these are **missing** and were offered:
-- the "Investigative lead · not an evaluative opinion" label;
-- Coverage & limits plus the absence statement;
-- "Other explanations to rule out";
-- evidence strength (score / sources);
-- "Not evaluated" notes;
-- 7 triage-group filter;
-- evidence matrix;
-- search box;
-- keyboard J/K;
-- storyline by source/account;
-- replay;
-- narrative headline;
-- account-centred graph mode.
-
-Already added since the table:
-- **From the table:** record IDs, hover-pulse, light theme.
-- **From the polish list:** SVG icons, date hygiene.
-- **Still offered from that list:**
-  - case integrity footer (exhibit, examiner, tool version, report hash);
-  - one-page printable "finding sheet";
-  - examiner review marks (Reviewed / Relevant / Dismissed + note);
-  - print/PDF and reduced-motion support for the real build.
-
-Also open:
-- Whether to keep the "Machine summary" heading over the three remaining cards.
-- The real **correlation engine**, which turns real scans into these findings. Priyanshu chose to start its **Gateway Review only after the demo design is final**. The proposed shape:
-  - item extraction plus normalisation per artifact;
-  - an in-memory join index on items (named-in-record vs shared-value links, never time alone);
-  - declarative chain rules in a JSON rule pack (dropper, anti-forensics, exfil/staging, encrypted container, account abuse);
-  - a "normal app vs malware" score using `FrequencyStacker`, signature and path;
-  - it replaces Machine Posture.
 
 ## Related work on `main` (done, 2026-10-15)
 
