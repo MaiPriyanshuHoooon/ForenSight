@@ -33,21 +33,28 @@ const dname = t => { const d = new Date(t); return `${String(d.getUTCDate()).pad
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 let r0 = 359, r1 = 364, anchor = null;
 const applyRange = () => { T0 = START + r0 * DAY; T1 = START + (r1 + 1) * DAY; };
+// one filter for the whole page: any view can set it, every view reads it
+function setRange(a, b) { r0 = Math.max(0, Math.min(a, b)); r1 = Math.min(364, Math.max(a, b)); applyRange(); select(sel); }
+window.setRangeT = (ta, tb) => setRange(Math.floor((Math.min(ta, tb) - START) / DAY), Math.floor((Math.max(ta, tb) - START) / DAY));
+const PRESETS = [['Incident week', 359, 364], ['Last 30 days', 335, 364], ['Last 90 days', 275, 364], ['Whole year', 0, 364]];
+function renderFilters() {
+  const el = $('filters');
+  el.innerHTML = `<span class="fl">Showing</span>
+   <label>From <input type="date" id="d0" min="${iso(START)}" max="${iso(END)}" value="${iso(START + r0 * DAY)}"></label>
+   <label>To <input type="date" id="d1" min="${iso(START)}" max="${iso(END)}" value="${iso(START + r1 * DAY)}"></label>
+   <span class="presets">${PRESETS.map(([l, a, b]) => `<button data-a="${a}" data-b="${b}" class="${a === r0 && b === r1 ? 'on' : ''}">${l}</button>`).join('')}</span>
+   <label class="acc">Account <select id="acct">${['all', 'raj', 'svc_backup'].map(a => `<option ${a === ACCT ? 'selected' : ''} value="${a}">${a === 'all' ? 'All accounts' : a}</option>`).join('')}</select></label>`;
+  $('d0').onchange = e => setRange(dayIdx(e.target.value), r1);
+  $('d1').onchange = e => setRange(r0, dayIdx(e.target.value));
+  $('acct').onchange = e => { ACCT = e.target.value; select(sel); };
+  el.querySelectorAll('.presets button').forEach(b => b.onclick = () => setRange(+b.dataset.a, +b.dataset.b));
+}
 
 function renderActivity() {
   const el = $('vAct'), W = el.clientWidth - 40;
-  el.innerHTML = `<div class="vh"><h3>Activity</h3><p>How the PC was used over the last year. Pick a range to see it hour by hour.</p></div>
-   <div class="range"><label>From <input type="date" id="d0" min="${iso(START)}" max="${iso(END)}" value="${iso(START + r0 * DAY)}"></label>
-    <label>To <input type="date" id="d1" min="${iso(START)}" max="${iso(END)}" value="${iso(START + r1 * DAY)}"></label>
-    <label>Account <select id="acct">${['all', 'raj', 'svc_backup'].map(a => `<option ${a === ACCT ? 'selected' : ''} value="${a}">${a === 'all' ? 'All accounts' : a}</option>`).join('')}</select></label>
-    <span class="presets">${[['Incident week', 359, 364], ['Last 30 days', 335, 364], ['Last 90 days', 275, 364], ['Whole year', 0, 364]].map(([l, a, b]) => `<button data-a="${a}" data-b="${b}" class="${a === r0 && b === r1 ? 'on' : ''}">${l}</button>`).join('')}</span></div>`;
-  const setR = (a, b) => { r0 = Math.min(a, b); r1 = Math.max(a, b); applyRange(); select(sel); };
-  $('acct').onchange = e => { ACCT = e.target.value; select(sel); };
+  el.innerHTML = `<div class="vh"><h3>Activity</h3><p>How the PC was used over the last year. Click a day, or shift-click to pick a range. It applies to the whole page.</p></div>`;
   const maxd = Math.max(...DAYS.map(dayN)), silentIn = SILENT.filter(([a, b]) => b >= r0 && a <= r1);
   el.insertAdjacentHTML('beforeend', `<div class="flags" id="flags"></div>`);
-  $('d0').onchange = e => setR(dayIdx(e.target.value), r1);
-  $('d1').onchange = e => setR(r0, dayIdx(e.target.value));
-  el.querySelectorAll('.presets button').forEach(b => b.onclick = () => setR(+b.dataset.a, +b.dataset.b));
 
   // year calendar: one square per day, click a day, shift-click to extend
   const off = DAYS[0].dow, cols = Math.ceil((365 + off) / 7), cs = Math.min(16, (W - 34) / cols - 3), step = cs + 3;
@@ -59,7 +66,7 @@ function renderActivity() {
     const st = daySteps(d), n = dayN(d), sil = silentAt(i), sev = st.length ? SEV[st.some(s => s.f.sev === 'H') ? 'H' : 'M'] : null;
     const sq = add(cal, 'rect', { x, y, width: cs, height: cs, rx: 3, fill: n ? `rgba(59,130,246,${.1 + .8 * n / maxd})` : '#151d2e', stroke: sev || (sil ? SEV.M : 'none'), 'stroke-width': 1.6, 'stroke-dasharray': sev ? '' : '3 2', opacity: inR ? 1 : .28 });
     sq.style.cursor = 'pointer';
-    sq.addEventListener('click', e => { if (e.shiftKey && anchor != null) setR(anchor, i); else { anchor = i; setR(i, i); } });
+    sq.addEventListener('click', e => { if (e.shiftKey && anchor != null) setRange(anchor, i); else { anchor = i; setRange(i, i); } });
     hover(sq, e => tip(e, `${WD[d.dow]} ${dname(d.t)} ${new Date(d.t).getUTCFullYear()}`,
       [['Activity', n ? `${n} records` : 'no records at all'], ...(sil ? [['Flag', `<i style="color:#f59e0b">silent ${sil[1] - sil[0] + 1} days between active days</i>`], ['Meaning', 'the PC was off, or records were removed. This view alone cannot tell which.']] : []), ...st.map(({ f, s }) => [f.name.split(' ')[0], s.t])], sev || (sil ? SEV.M : null)));
   });
@@ -94,6 +101,6 @@ function renderActivity() {
 }
 
 const _select = select;
-select = i => { _select(i); renderActivity(); };
+select = i => { _select(i); renderFilters(); renderActivity(); };
 applyRange(); select(sel);
 addEventListener('resize', renderActivity);

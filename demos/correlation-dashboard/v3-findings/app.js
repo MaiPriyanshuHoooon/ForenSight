@@ -116,7 +116,7 @@ function renderList() {
     <div class="ev">${f.steps.map((s, k) => `<i>${k + 1}</i><span class="evl" data-k="${k}">${s.t}${s.odd ? ' <b class="odd">unusual hour</b>' : ''}</span><em>${s.rec}</em>`).join('')}</div>
    </div>`).join('') + (hidden ? `<div class="hidden-note">${hidden} finding${hidden > 1 ? 's' : ''} outside the selected dates or account</div>` : '');
   const n = FINDINGS.length - hidden, d = t => `${String(new Date(t).getUTCDate()).padStart(2, '0')} ${MON[new Date(t).getUTCMonth()]} ${new Date(t).getUTCFullYear()}`;
-  $('subline').innerHTML = `${n} suspicious finding${n === 1 ? '' : 's'} · ${d(T0)} – ${d(T1 - 1)}${ACCT === 'all' ? '' : ` · account <code>${ACCT}</code>`} · <a href="#vAct">change</a>`;
+  $('subline').innerHTML = `${n} suspicious finding${n === 1 ? '' : 's'} · ${d(T0)} – ${d(T1 - 1)}${ACCT === 'all' ? '' : ` · account <code>${ACCT}</code>`}`;
   $('list').querySelectorAll('.f').forEach(el => el.onclick = () => select(+el.dataset.i));
   $('list').querySelectorAll('.f.sel .evl').forEach(el => { const f = FINDINGS[sel], s = f.steps[+el.dataset.k]; el.onclick = e => { e.stopPropagation(); openRecord(f, s); }; hover(el, e => tip(e, s.t, stepRows(f, s))); });
 }
@@ -138,18 +138,19 @@ function renderFlow() {
   const k = f.chain.length, x0 = 380, x1 = W - 64, X = f.chain.map((_, i) => k === 1 ? (x0 + x1) / 2 : x0 + i * (x1 - x0) / (k - 1));
   const wires = [];
   f.steps.forEach((s, i) => {
-    const y = recY[i], dash = s.dash ? '4 3' : '';
-    add(svg, 'path', { d: `M132 ${y}L156 ${y}`, stroke: '#06b6d4', 'stroke-opacity': .55, 'stroke-width': 1.5 });
-    add(svg, 'rect', { x: 156, y: y - 15, width: 160, height: 30, rx: 7, fill: '#172036', stroke: '#3b82f6', 'stroke-opacity': .6, 'stroke-dasharray': dash });
-    const t = add(svg, 'text', { x: 166, y: y + 5, fill: '#f8fafc', 'font-size': 13 });
+    const y = recY[i], dash = s.dash ? '4 3' : '', on = stepOn(s), fg = add(svg, 'g', { opacity: on ? 1 : .22 });
+    add(fg, 'path', { d: `M132 ${y}L156 ${y}`, stroke: '#06b6d4', 'stroke-opacity': .55, 'stroke-width': 1.5 });
+    add(fg, 'rect', { x: 156, y: y - 15, width: 160, height: 30, rx: 7, fill: '#172036', stroke: '#3b82f6', 'stroke-opacity': .6, 'stroke-dasharray': dash });
+    if (!on) add(svg, 'text', { x: 156, y: y + 27, fill: '#64748b', 'font-size': 10 }, 'outside the filter');
+    const t = add(fg, 'text', { x: 166, y: y + 5, fill: '#f8fafc', 'font-size': 13 });
     add(t, 'tspan', { fill: '#60a5fa' }, (i + 1) + '  '); add(t, 'tspan', {}, s.rec);
     const hit = add(svg, 'rect', { x: 156, y: y - 15, width: 160, height: 30, fill: 'transparent' });
     hover(hit, e => tip(e, `${i + 1}. ${s.t}`, stepRows(f, s)));
     hit.addEventListener('click', () => openRecord(f, s));
     const x = X[s.node], ey = Math.abs(y - Y) < 6 ? Y : (y < Y ? Y - r - 2 : Y + r + 2), ex = Math.abs(y - Y) < 6 ? x - r - 2 : x;
     const d = `M316 ${y}C${(316 + ex) / 2} ${y},${ex} ${y},${ex} ${ey}`;
-    add(svg, 'path', { d, fill: 'none', stroke: '#3b82f6', 'stroke-opacity': .4, 'stroke-width': 1.3, 'stroke-dasharray': dash });
-    wires.push(d);
+    add(fg, 'path', { d, fill: 'none', stroke: '#3b82f6', 'stroke-opacity': .4, 'stroke-width': 1.3, 'stroke-dasharray': dash });
+    if (on) wires.push(d);
   });
   const segs = [];
   for (let i = 0; i < k - 1; i++) {
@@ -196,6 +197,13 @@ function renderStory() {
     add(svg, 'text', { x, y: yB + 18, fill: '#64748b', 'font-size': 11, 'text-anchor': 'middle' }, `${String(dt.getUTCDate()).padStart(2, '0')} ${MON[dt.getUTCMonth()]}`);
   }
   if (!LANES.length) add(svg, 'text', { x: L, y: top + 20, fill: '#64748b', 'font-size': 13 }, 'No finding steps in the selected dates.');
+  const brush = add(svg, 'rect', { x: 0, y: 44, width: 0, height: yB - 44, fill: 'rgba(6,182,212,.12)', stroke: '#06b6d4', 'stroke-opacity': .5, 'pointer-events': 'none' });
+  const xt = e => Math.max(L, Math.min(R, e.clientX - svg.getBoundingClientRect().left)), ttx = x => T0 + (x - L) / (R - L) * (T1 - T0);
+  let bx = null;
+  svg.onmousedown = e => { if (e.clientY - svg.getBoundingClientRect().top < 44 || e.clientX - svg.getBoundingClientRect().left < L) return; bx = xt(e); };
+  svg.onmousemove = e => { if (bx == null) return; const x = xt(e); brush.setAttribute('x', Math.min(bx, x)); brush.setAttribute('width', Math.abs(x - bx)); };
+  svg.onmouseup = e => { if (bx == null) return; const x = xt(e), a = bx; bx = null; if (Math.abs(x - a) > 8) window.setRangeT(ttx(a), ttx(x)); else brush.setAttribute('width', 0); };
+  add(svg, 'text', { x: R, y: 36, fill: '#64748b', 'font-size': 11, 'text-anchor': 'end' }, 'drag across the timeline to zoom the whole page to those dates');
   const xa = tx(ACQ);
   if (ACQ < T1) add(svg, 'line', { x1: xa, x2: xa, y1: 78, y2: yB, stroke: '#60a5fa', 'stroke-opacity': .5, 'stroke-dasharray': '3 3' });
   if (ACQ < T1) add(svg, 'text', { x: xa, y: yB + 18, fill: '#93c5fd', 'font-size': 10, 'text-anchor': 'end' }, 'acquired ');
@@ -226,6 +234,8 @@ function renderStory() {
 // graph tab: every finding's chain in one network; dragged nodes stay put
 let G = null, hov = null, lastMouse = { clientX: 0, clientY: 0 };
 const inSel = n => n.fs.has(sel);
+// an item is in the filter when a step that names it is, or its finding is and no step names it
+const nodeOn = n => !n.fs || [...n.fs].some(fi => { const f = FINDINGS[fi], st = f.steps.filter(s => f.chain[s.node][0] === n.id); return st.length ? st.some(stepOn) : findingOn(f); });
 function buildGraph() {
   const nodes = new Map(), links = [];
   const node = (id, glyph, fi) => { if (!nodes.has(id)) nodes.set(id, { id, glyph, fs: new Set() }); const n = nodes.get(id); n.fs.add(fi); if (glyph && !n.glyph) n.glyph = glyph; return n; };
@@ -255,7 +265,8 @@ function initGraph() {
     .onNodeHover(n => { hov = n; el.style.cursor = n ? 'pointer' : ''; if (!n) untip(); else tip(lastMouse, n.id, itemRows(n.id), inSel(n) ? SEV[FINDINGS[sel].sev] : null); })
     .linkCanvasObjectMode(() => 'replace')
     .linkCanvasObject((l, ctx, s) => {
-      const a = l.source, b = l.target, on = l.f === sel, dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, r = 11;
+      const vis = findingOn(FINDINGS[l.f]) && nodeOn(l.source) && nodeOn(l.target); ctx.globalAlpha = vis ? 1 : .06;
+      const a = l.source, b = l.target, on = vis && l.f === sel, dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, r = 11;
       const sx = a.x + ux * r, sy = a.y + uy * r, ex = b.x - ux * r, ey = b.y - uy * r, L = len - 2 * r;
       ctx.lineCap = 'round';
       if (on) { ctx.strokeStyle = 'rgba(59,130,246,.22)'; ctx.lineWidth = 7 / s; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke(); }
@@ -269,8 +280,8 @@ function initGraph() {
       ctx.font = `${10 / s}px Plex`; ctx.fillStyle = '#93c5fd'; ctx.textAlign = 'center'; ctx.fillText(l.verb, (a.x + b.x) / 2, (a.y + b.y) / 2 - 5 / s);
     })
     .nodeCanvasObject((n, ctx, s) => {
-      const on = inSel(n), col = on ? SEV[FINDINGS[sel].sev] : '#475569', r = 11;
-      ctx.globalAlpha = on ? 1 : .45;
+      const vis = nodeOn(n), on = vis && inSel(n), col = on ? SEV[FINDINGS[sel].sev] : '#475569', r = 11;
+      ctx.globalAlpha = !vis ? .07 : on ? 1 : .45;
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI); ctx.fillStyle = '#0f172a'; ctx.fill(); ctx.lineWidth = 2 / s; ctx.strokeStyle = col; ctx.stroke();
       if (n.fx != null) { ctx.beginPath(); ctx.arc(n.x + r * .75, n.y - r * .75, 2.5 / s + 1, 0, 2 * Math.PI); ctx.fillStyle = '#60a5fa'; ctx.fill(); }
       ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${11}px Plex`; ctx.fillText(n.glyph || '•', n.x, n.y + .5);
