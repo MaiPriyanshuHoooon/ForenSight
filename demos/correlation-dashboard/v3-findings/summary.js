@@ -6,42 +6,7 @@ const sevOf = fi => fi == null ? null : SEV[FINDINGS[fi].sev];
 const fname = fi => fi == null ? null : FINDINGS[fi].name;
 const svgIn = (el, h) => add(el, 'svg', { width: el.clientWidth - 40, height: h, 'font-family': 'Plex' });
 
-// 1. Data horizon: how far back each source reaches. A source that starts late was cleared or rolled over.
-const HORIZON = [
-  ['Browser history', 'Chrome', '2025-10-03'], ['Downloads', 'Chrome', '2026-02-11'],
-  ['Program runs', 'Prefetch', '2026-08-22', 'keeps the last 1,024 programs, so this is normal'],
-  ['Program inventory', 'Amcache', '2025-10-03'], ['User launches', 'UserAssist', '2025-11-19'],
-  ['Autoruns', 'Run keys', '2026-01-08'], ['USB history', 'setupapi + registry', '2025-12-02'],
-  ['PowerShell history', 'ConsoleHost_history', '2026-06-12'],
-  ['Network usage', 'SRUM', '2026-09-03', 'keeps about 30 days, so this is normal'],
-  ['System log', 'Event log', '2026-09-18', 'rolled over by size'],
-  ['Security log', 'Event log', '2026-10-03T01:52', null, 4, 'starts at 03 Oct 01:52, the minute it was cleared'],
-  ['Temp folder', 'raj\\AppData\\Local\\Temp', '2026-10-03T04:58', null, 4, 'empty before 03 Oct 04:58, when BleachBit ran'],
-];
-function renderHorizon() {
-  const el = card('sHorizon', 'Data horizon', 'How far back each source goes. A source that starts suspiciously late was probably cleared.');
-  const L = 230, rh = 26, svg = svgIn(el, HORIZON.length * rh + 30), W = +svg.getAttribute('width'), R = W - 10;
-  const tx = t => L + (t - START) / (ACQ - START) * (R - L);
-  add(svg, 'rect', { x: tx(Math.max(T0, START)), y: 0, width: Math.max(2, tx(Math.min(T1, ACQ)) - tx(Math.max(T0, START))), height: HORIZON.length * rh, fill: 'var(--cyan)', opacity: .07 });
-  HORIZON.forEach(([name, src, from, note, fi, flag], i) => {
-    const y = i * rh, x = tx(D(from)), col = flag ? sevOf(fi) : null, g = add(svg, 'g', {});
-    add(g, 'text', { x: 0, y: y + 16, fill: 'var(--t1)', 'font-size': 12.5 }, name);
-    add(g, 'text', { x: 128, y: y + 16, fill: 'var(--mut)', 'font-size': 11 }, src.length > 18 ? src.slice(0, 17) + '…' : src);
-    add(g, 'rect', { x: L, y: y + 8, width: R - L, height: 10, rx: 5, fill: 'var(--line2)' });
-    add(g, 'rect', { x, y: y + 8, width: Math.max(5, R - x), height: 10, rx: 5, fill: col || 'rgb(var(--heat) / .7)' });
-    if (flag) add(g, 'text', { x: x - 8, y: y + 17, fill: col, 'font-size': 11, 'text-anchor': 'end', 'font-weight': 600 }, '⚑ ' + flag);
-    add(g, 'rect', { x: 0, y, width: W, height: rh, fill: 'transparent' });
-    hover(g, e => tip(e, `${name} · ${src}`, [['Earliest record', fmtT(D(from))], ['Reaches back', `${Math.round((ACQ - D(from)) / DAY)} days`], ...(note ? [['Note', note]] : []), ...(flag ? [['Flag', `<i style="color:${col}">${flag}</i>`], ['Finding', fname(fi)]] : [])], col));
-    if (fi != null) g.addEventListener('click', () => select(fi));
-  });
-  axis(svg, tx, HORIZON.length * rh + 18, START, ACQ);
-}
 const fmtT = t => { const d = new Date(t); return `${p2(d.getUTCDate())} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())} UTC`; };
-function axis(svg, tx, y, a, b) {
-  const span = (b - a) / DAY, stepM = span > 200 ? 2 : span > 60 ? 1 : 0;
-  if (stepM) { for (let d = new Date(a); d < b; d.setUTCMonth(d.getUTCMonth() + 1)) { if (d.getUTCMonth() % stepM) continue; const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); if (t < a) continue; add(svg, 'text', { x: tx(t), y, fill: 'var(--mut)', 'font-size': 10.5, 'text-anchor': 'middle' }, MON[d.getUTCMonth()]); } }
-  else { const every = Math.max(1, Math.ceil(span / 8)); for (let t = Math.ceil(a / DAY) * DAY; t < b; t += every * DAY) add(svg, 'text', { x: tx(t), y, fill: 'var(--mut)', 'font-size': 10.5, 'text-anchor': 'middle' }, dshort(t).slice(0, 6)); }
-}
 
 // 2. What changed recently: new things in the last N days, against a typical week.
 const CHANGES = [
@@ -123,7 +88,7 @@ function renderEndpoints() {
   });
 }
 
-function renderSummary() { renderHorizon(); renderChanged(); renderRare(); renderEndpoints(); }
+function renderSummary() { renderChanged(); renderRare(); renderEndpoints(); }
 const _select2 = select;
 select = i => { _select2(i); renderSummary(); };
 renderSummary();
