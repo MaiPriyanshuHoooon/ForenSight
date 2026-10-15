@@ -59,6 +59,17 @@ h1{font-size:26px;font-weight:600}
 .story{margin-top:16px;padding:16px 20px 12px}
 .story svg{display:block}
 .lane{cursor:pointer}
+.evl:hover{color:var(--cyan)}
+.drawer{position:fixed;top:100px;right:0;bottom:0;width:440px;z-index:15;transform:translateX(105%);transition:transform .2s ease;background:rgba(15,23,42,.92);backdrop-filter:blur(14px);border-left:1px solid rgba(59,130,246,.4);padding:20px 22px;overflow:auto;box-shadow:-12px 0 30px rgba(0,0,0,.4)}
+.drawer.on{transform:none}
+.dh{display:flex;justify-content:space-between;align-items:center}.dh code{font-family:PlexMono;color:var(--t2);font-size:13px;margin-left:6px}
+.dh button{all:unset;cursor:pointer;color:var(--t2);font-size:15px;padding:2px 6px;border-radius:6px}.dh button:hover{color:var(--cyan)}
+.drawer h3{font-size:17px;font-weight:600;margin:14px 0 4px}.dsub{font-size:12px;color:var(--mut)}
+.dgrid{display:grid;grid-template-columns:96px 1fr;gap:7px 10px;margin:16px 0;font-size:13px}.dgrid span{color:var(--mut)}.dgrid code{font-family:PlexMono;font-size:12px}
+.dlab{font-size:10.5px;letter-spacing:1px;color:var(--mut);text-transform:uppercase;margin-bottom:6px}
+.drawer pre{font-family:PlexMono;font-size:11.5px;color:#cbd5e1;background:#0b1222;border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-all}
+.dopen{all:unset;cursor:pointer;margin-top:14px;display:inline-block;color:var(--cyan);border:1px solid rgba(6,182,212,.45);border-radius:8px;padding:7px 14px;font-size:13px;font-weight:500}
+.dnote{font-size:12px;color:var(--mut);margin-top:8px}
 .sub code{font-family:PlexMono;font-size:12.5px}.sub a{color:var(--cyan);text-decoration:none}
 .odd{font-weight:500;font-size:10px;color:#f59e0b;border:1px dashed rgba(245,158,11,.6);border-radius:4px;padding:0 4px;margin-left:4px;white-space:nowrap}
 .hidden-note{font-size:12px;color:var(--mut);padding:6px 4px}

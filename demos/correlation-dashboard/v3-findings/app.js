@@ -38,6 +38,9 @@ const FINDINGS = [
 const PARENT = [['explorer.exe', 'explorer.exe', 'invoice_0921.exe', 'invoice_0921.exe', 'invoice_0921.exe'], ['explorer.exe', 'explorer.exe', 'firefox.exe (Tor Browser)', 'tor.exe'], ['explorer.exe', 'explorer.exe', 'System'], ['explorer.exe', 'cmd.exe', 'services.exe'], ['cmd.exe', 'explorer.exe']];
 FINDINGS.forEach((f, fi) => f.steps.forEach((s, k) => { s.who = 'raj'; s.parent = PARENT[fi][k]; }));
 FINDINGS[3].steps[2].who = 'svc_backup';
+// every step resolves to one collected record; ids are fictional
+const MODID = { Browser: 'crossplatform.browser', 'Windows Artifacts': 'windows.artifacts', Persistence: 'windows.persistence', 'Live network': 'windows.liveioc', Encryption: 'windows.encryption', 'Removable media': 'windows.usb', 'Event Logs': 'windows.eventlogs' };
+FINDINGS.forEach((f, fi) => f.steps.forEach((s, k) => { s.rid = 4810 + fi * 137 + k * 29; }));
 // page-wide filters, set by the Activity card
 let T0 = Date.UTC(2026, 8, 28), T1 = Date.UTC(2026, 9, 4), ACCT = 'all';
 const tOf = a => Date.UTC(2026, a[0], a[1], a[2], a[3]);
@@ -56,8 +59,23 @@ function tip(e, title, rows, col) {
 }
 const untip = () => { TIP.style.display = 'none'; };
 const hover = (el, fn) => { el.style.cursor = 'pointer'; el.addEventListener('mousemove', fn); el.addEventListener('mouseleave', untip); };
+// record drawer: the raw evidence behind any step
+const DRAWER = document.createElement('div'); DRAWER.className = 'drawer'; document.body.appendChild(DRAWER);
+function openRecord(f, s) {
+  untip();
+  const raw = { record_id: s.rid, module: MODID[s.mod], sub_artifact: s.rec, timestamp_utc: new Date(tOf(s.at)).toISOString(), item: f.chain[s.node][0], process: s.proc, parent_process: s.parent, account: s.who, link: s.dash ? 'shared value' : 'named in record' };
+  DRAWER.innerHTML = `<div class="dh"><div><span class="badge ${f.sev}">${SEVNAME[f.sev].toUpperCase()}</span> <code>#${s.rid}</code></div><button id="dx" aria-label="Close">✕</button></div>
+   <h3>${s.t}</h3><p class="dsub">${s.mod} › ${s.rec} · ${fmt(s.at)}</p>
+   <div class="dgrid">${[['Item', `<code>${raw.item}</code>`], ['Process', `<code>${s.proc}</code>`], ['Launched by', `<code>${s.parent}</code>`], ['Account', `<code>${s.who}</code>`], ['Link', s.dash ? 'matched on a shared value' : 'named in the record'], ['Finding', f.name]].map(([k, v]) => `<span>${k}</span><div>${v}</div>`).join('')}</div>
+   <div class="dlab">Raw record</div><pre>${JSON.stringify(raw, null, 2)}</pre>
+   <button class="dopen" id="dopen">Open in Filter Search ›</button><p class="dnote" id="dnote"></p>`;
+  DRAWER.classList.add('on');
+  $('dx').onclick = () => DRAWER.classList.remove('on');
+  $('dopen').onclick = () => { $('dnote').textContent = `In the report this opens Filter Search filtered to record #${s.rid}, with the rows around it.`; };
+}
+addEventListener('keydown', e => { if (e.key === 'Escape') DRAWER.classList.remove('on'); });
 // detail rows for one step of a finding
-const stepRows = (f, s) => [['When', fmt(s.at)], ['Severity', `<i style="color:${SEV[f.sev]}">${SEVNAME[f.sev]}</i>`], ['Item', `<code>${f.chain[s.node][0]}</code>`], ['Process', `<code>${s.proc}</code>`], ['Launched by', `<code>${s.parent}</code>`], ['Account', `<code>${s.who}</code>`], ...(s.odd ? [['Hour', '<i style="color:#f59e0b">unusual for this machine</i>']] : []), ['Source', `${s.mod} › ${s.rec}`], ['Link', s.dash ? 'matched on a shared value' : 'named in the record'], ['Finding', f.name]];
+const stepRows = (f, s) => [['When', fmt(s.at)], ['Severity', `<i style="color:${SEV[f.sev]}">${SEVNAME[f.sev]}</i>`], ['Item', `<code>${f.chain[s.node][0]}</code>`], ['Record', `<code>#${s.rid}</code> · click to open`], ['Process', `<code>${s.proc}</code>`], ['Launched by', `<code>${s.parent}</code>`], ['Account', `<code>${s.who}</code>`], ...(s.odd ? [['Hour', '<i style="color:#f59e0b">unusual for this machine</i>']] : []), ['Source', `${s.mod} › ${s.rec}`], ['Link', s.dash ? 'matched on a shared value' : 'named in the record'], ['Finding', f.name]];
 // everything the case knows about one item
 function itemRows(id) {
   const hits = []; let kind;
@@ -95,11 +113,12 @@ function renderList() {
     <div class="t"><span class="badge ${f.sev}">${f.sev === 'H' ? 'HIGH' : 'MED'}</span>${f.name}</div>
     <div class="obj mono">${f.obj} · ${f.when}</div>
     <div class="steps">${f.short}<span class="when"> · ${f.when}</span></div>
-    <div class="ev">${f.steps.map((s, k) => `<i>${k + 1}</i><span>${s.t}${s.odd ? ' <b class="odd">unusual hour</b>' : ''}</span><em>${s.rec}</em>`).join('')}</div>
+    <div class="ev">${f.steps.map((s, k) => `<i>${k + 1}</i><span class="evl" data-k="${k}">${s.t}${s.odd ? ' <b class="odd">unusual hour</b>' : ''}</span><em>${s.rec}</em>`).join('')}</div>
    </div>`).join('') + (hidden ? `<div class="hidden-note">${hidden} finding${hidden > 1 ? 's' : ''} outside the selected dates or account</div>` : '');
   const n = FINDINGS.length - hidden, d = t => `${String(new Date(t).getUTCDate()).padStart(2, '0')} ${MON[new Date(t).getUTCMonth()]} ${new Date(t).getUTCFullYear()}`;
   $('subline').innerHTML = `${n} suspicious finding${n === 1 ? '' : 's'} · ${d(T0)} – ${d(T1 - 1)}${ACCT === 'all' ? '' : ` · account <code>${ACCT}</code>`} · <a href="#vAct">change</a>`;
   $('list').querySelectorAll('.f').forEach(el => el.onclick = () => select(+el.dataset.i));
+  $('list').querySelectorAll('.f.sel .evl').forEach(el => { const f = FINDINGS[sel], s = f.steps[+el.dataset.k]; el.onclick = e => { e.stopPropagation(); openRecord(f, s); }; hover(el, e => tip(e, s.t, stepRows(f, s))); });
 }
 
 function renderFlow() {
@@ -126,6 +145,7 @@ function renderFlow() {
     add(t, 'tspan', { fill: '#60a5fa' }, (i + 1) + '  '); add(t, 'tspan', {}, s.rec);
     const hit = add(svg, 'rect', { x: 156, y: y - 15, width: 160, height: 30, fill: 'transparent' });
     hover(hit, e => tip(e, `${i + 1}. ${s.t}`, stepRows(f, s)));
+    hit.addEventListener('click', () => openRecord(f, s));
     const x = X[s.node], ey = Math.abs(y - Y) < 6 ? Y : (y < Y ? Y - r - 2 : Y + r + 2), ex = Math.abs(y - Y) < 6 ? x - r - 2 : x;
     const d = `M316 ${y}C${(316 + ex) / 2} ${y},${ex} ${y},${ex} ${ey}`;
     add(svg, 'path', { d, fill: 'none', stroke: '#3b82f6', 'stroke-opacity': .4, 'stroke-width': 1.3, 'stroke-dasharray': dash });
@@ -196,7 +216,9 @@ function renderStory() {
       add(gg, 'circle', { cx: x, cy: y, r: on ? 10 : 6, fill: '#0f172a', stroke: col, 'stroke-width': 2 });
       if (s.odd) add(gg, 'circle', { cx: x, cy: y, r: on ? 14 : 9, fill: 'none', stroke: '#f59e0b', 'stroke-width': 1.2, 'stroke-dasharray': '2 2' });
       if (on) add(gg, 'text', { x, y: y + 3.5, fill: '#93c5fd', 'font-size': 10, 'text-anchor': 'middle', 'pointer-events': 'none' }, k + 1);
-      hover(add(gg, 'circle', { cx: x, cy: y, r: 11, fill: 'transparent' }), e => tip(e, `${k + 1}. ${s.t}`, stepRows(f, s)));
+      const dot = add(gg, 'circle', { cx: x, cy: y, r: 11, fill: 'transparent' });
+      hover(dot, e => tip(e, `${k + 1}. ${s.t}`, stepRows(f, s)));
+      dot.addEventListener('click', e => { e.stopPropagation(); select(li); openRecord(f, s); });
     });
   });
 }
