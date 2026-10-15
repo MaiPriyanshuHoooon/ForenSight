@@ -61,6 +61,15 @@ h1{font-size:26px;font-weight:600}
 .story{margin-top:16px;padding:16px 20px 12px}
 .story svg{display:block}
 .lane{cursor:pointer}
+.tbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px}.tabs button{all:unset;cursor:pointer;font-size:12px;padding:4px 10px;border-radius:7px;color:var(--t2);border:1px solid transparent}
+.tabs button b{font-weight:600;color:var(--t1);margin-left:3px}.tabs button.on{border-color:rgba(6,182,212,.5);background:rgba(6,182,212,.1);color:var(--cyan)}.tabs button.up b{color:var(--amber)}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}.tbl th{text-align:left;font-weight:500;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);padding:6px 8px;border-bottom:1px solid var(--line)}
+.tbl td{padding:7px 8px;border-bottom:1px solid var(--line);color:var(--t2);white-space:nowrap}.tbl tr:last-child td{border-bottom:0}.tbl code{font-family:PlexMono;font-size:12px;color:var(--t1)}
+.tbl tr.link{cursor:pointer}.tbl tr.link:hover td{background:rgba(6,182,212,.06)}.tbl .num{font-variant-numeric:tabular-nums}
+.fdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}.muted,.tbl code.muted{color:var(--mut)}.warn,.tbl code.warn{color:var(--amber);font-weight:500}
+.rbar{display:inline-block;width:70px;height:7px;border-radius:4px;background:var(--line2);margin-right:8px;vertical-align:1px;overflow:hidden}.rbar i{display:block;height:100%;background:rgb(var(--heat) / .7)}
+.chk{font-size:12px;color:var(--t2);display:inline-flex;gap:6px;align-items:center;cursor:pointer}.chk b{color:var(--amber)}
 .sum{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sum .full{grid-column:1/-1}.sum .view{padding:20px}
 .views-h{margin:28px 0 12px}.views-h h2{font-size:18px;font-weight:600}.views-h p{font-size:13px;color:var(--mut);margin-top:3px}
 .chg{display:flex;flex-direction:column;gap:12px}
@@ -158,11 +167,9 @@ main{scroll-behavior:smooth}
  <div class="views-h"><h2>Machine summary</h2><p>Trial views of the whole PC, not just the findings. Keep the ones that help.</p></div>
  <div class="sum">
   <div class="card view full" id="sHorizon"></div>
-  <div class="card view" id="sChanged"></div><div class="card view" id="sRare"></div>
-  <div class="card view full" id="sSankey"></div>
-  <div class="card view full" id="sDevices"></div>
+  <div class="card view full" id="sChanged"></div>
+  <div class="card view full" id="sRare"></div>
   <div class="card view full" id="sEndpoints"></div>
-  <div class="card view full" id="sTree"></div>
  </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.4/dist/force-graph.min.js"></script>
