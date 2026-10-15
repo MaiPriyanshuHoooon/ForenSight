@@ -123,7 +123,9 @@ If a hash cannot be computed it degrades to null and is disclosed — never a fa
 **Verify the whole folder.** Scan Integrity → *Output files and verification* names
 `SHA256SUMS.txt`. The run writes it last, after every other file in the output folder is final. It
 holds the SHA-256 of each file there, `case.sqlite` and carved files included, and does not list
-itself. From inside the folder:
+itself. An `UNREADABLE` line names a path it could not hash or deliberately skipped, with the reason;
+`shasum -c` prints it as an improperly formatted line. The report is written before the manifest, so
+it cannot confirm the manifest exists. From inside the folder:
 
 ```bash
 shasum -a 256 -c SHA256SUMS.txt   # macOS

@@ -107,7 +107,7 @@ declines it.
 
 ### The hash manifest
 
-The last write of every run is **`SHA256SUMS.txt`** in the output folder. It holds the SHA-256 of
+The last write of every run is **`SHA256SUMS.txt`** in the output folder. Anything it cannot hash, or deliberately does not enter (a link, a pipe, another mounted device), is an `UNREADABLE  <path>  (<reason>)` line rather than a silent omission. Files whose SHA-256 the run computed while writing them (`facts.json`, carved bodies, RAM images, page/hibernation exports) are listed from that digest when the byte count still matches, so large files are not read twice; `shasum -c` re-reads every file anyway. It holds the SHA-256 of
 every other file there (`report.html`, `facts.json`, `footprint.json`, `case.sqlite`, carved and
 extracted files), sorted by path. It does not list itself. Each file is hashed as a stream after it is
 final. A reviewer verifies the whole folder with one command, run from inside it:
@@ -123,7 +123,10 @@ hash in your case notes if the folder leaves your custody.
 ### Display time zone
 
 The report opens in the zone chosen at scan time (`--timezone`, or Case setup in the GUI). The default
-is the system zone of the machine running ForenSight. The conversion happens in the browser and
+is the system zone of the machine running ForenSight. It is read from `TZ` or the name of the
+`/etc/localtime` link (readlink only, which can update the link's own access time; the footprint says
+so). Zone offsets come from tz data embedded in ForenSight, so no host zone file is opened. If the
+system zone cannot be resolved the report defaults to UTC and the footprint says exactly that. The conversion happens in the browser and
 **changes nothing on disk**: `facts.json`, `case.sqlite` and every export keep the collected UTC
 values. A one-click switch shows the report in UTC.
 

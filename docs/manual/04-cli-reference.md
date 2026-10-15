@@ -103,10 +103,10 @@ hidden silently.
 
 | Option | Description |
 |---|---|
-| `--timezone <IANA id>` | The zone `report.html` opens in, e.g. `Asia/Kolkata`, `Europe/London`, `UTC`. Default: the system time zone of the machine running ForenSight (in live triage, the examined machine). Unknown ids are refused before anything is written (exit 1). **Display only** — the report has a one-click UTC switch, and `facts.json`, `case.sqlite` and every export keep the collected UTC values |
+| `--timezone <IANA id>` | The zone `report.html` opens in, e.g. `Asia/Kolkata`, `Europe/London`, `UTC`. Default: the system time zone of the machine running ForenSight (in live triage, the examined machine), read from `TZ` or the name of the `/etc/localtime` link (Windows: the configured zone, mapped through CLDR). If neither names a known zone the report defaults to UTC and the footprint says the system zone could not be resolved. Offsets shown come from tz data embedded in ForenSight; no host zone file is opened. Unknown ids are refused before anything is written (exit 1). **Display only** — the report has a one-click UTC switch, and `facts.json`, `case.sqlite` and every export keep the collected UTC values |
 | `--no-db` | Skip the case database. By default the run's final fact list (the same facts as `facts.json`, after system-noise removal) is also written as `case.sqlite` beside `report.html`, inside `--output` only |
 
-Every run ends by writing `SHA256SUMS.txt` in the output folder: the SHA-256 of every other file in it (`report.html`, `facts.json`, `footprint.json`, `case.sqlite`, carved and extracted files), sorted by path, not listing itself. Verify a folder with `shasum -a 256 -c SHA256SUMS.txt` (macOS) or `sha256sum -c SHA256SUMS.txt` (Linux), run from inside it.
+Every run ends by writing `SHA256SUMS.txt` in the output folder: the SHA-256 of every other file in it (`report.html`, `facts.json`, `footprint.json`, `case.sqlite`, carved and extracted files), sorted by path, not listing itself. Entries it cannot hash or does not enter (links, pipes/sockets/devices, other mounted devices) are listed as `UNREADABLE  <path>  (<reason>)` lines; `shasum -c` reports them as improperly formatted lines. A manifest that cannot be written is a warning on stderr, never a failed scan. Verify a folder with `shasum -a 256 -c SHA256SUMS.txt` (macOS) or `sha256sum -c SHA256SUMS.txt` (Linux), run from inside it.
 
 ### Content index
 
