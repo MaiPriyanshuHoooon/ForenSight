@@ -1,4 +1,4 @@
-import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, highlight, LOCAL_TZ_NAME } from "./dom.js";
+import { el, fmtInstant, fmtInstantZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, onDisplayTimezoneChange, highlight, displayZoneName } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
@@ -340,19 +340,19 @@ function labeledFilterRow(control, opts) {
   ]);
 }
 
-/** UTC ↔ machine-local switch, in every sub-module header. Display only — see dom.js: the
+/** Chosen zone ↔ UTC switch, in every sub-module header. Display only — see dom.js: the
  * collected UTC string stays in `fact.Fields`, in every export, and in facts.json. All toggles
  * drive one shared preference, so the whole report follows the switch flipped in any one view. */
 function timezoneToggle() {
-  const buttons = [
-    { label: "UTC", local: false },
-    { label: `Local (${LOCAL_TZ_NAME})`, local: true },
-  ].map(({ label, local }) => {
-    const btn = el("button", { type: "button", class: "filter-chip text-[11px]", onClick: () => setLocalTimeDisplay(local) }, label);
-    btn.setAttribute("aria-pressed", String(isLocalTimeDisplay() === local));
-    return { btn, local };
+  const buttons = [true, false].map((zone) => {
+    const btn = el("button", { type: "button", class: "filter-chip text-[11px]", onClick: () => setZoneTimeDisplay(zone) }, "");
+    return { btn, zone };
   });
-  const sync = () => buttons.forEach(({ btn, local }) => btn.setAttribute("aria-pressed", String(isLocalTimeDisplay() === local)));
+  const sync = () => buttons.forEach(({ btn, zone }) => {
+    btn.textContent = zone ? displayZoneName() : "UTC";
+    btn.setAttribute("aria-pressed", String(isZoneTimeDisplay() === zone));
+  });
+  sync();
   onDisplayTimezoneChange(sync);
   return el("div", { class: "no-print flex items-center gap-1", role: "group", "aria-label": "Timestamp display timezone" }, buttons.map((b) => b.btn));
 }
@@ -780,7 +780,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       }
       // Instants are indexed in BOTH spellings so a date typed in local time still finds a row
       // currently displayed in UTC, and vice versa — the display toggle never hides a row from search.
-      return isInstant(v) ? [v, fmtInstant(v), fmtInstantLocal(v)] : [v];
+      return isInstant(v) ? [v, fmtInstant(v), fmtInstantZone(v)] : [v];
     })].join(" ").toLowerCase();
     return { fact, ts: recencyOf(fact), tsField: recencyFieldOf(fact), searchText, longFields };
   });
@@ -1023,7 +1023,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     anyDated ? "newest first" : (anySequence ? "most recent entry first (file order, no timestamps recorded)" : null),
   ].filter(Boolean).join(", ");
   function syncTimezoneNote() {
-    const zone = isLocalTimeDisplay() ? `Times shown in machine-local time (${LOCAL_TZ_NAME})` : "Times shown in UTC";
+    const zone = isZoneTimeDisplay() ? `Times shown in ${displayZoneName()}` : "Times shown in UTC";
     timezoneNote.textContent = orderNote ? `${zone} · sorted ${orderNote}` : zone;
   }
   onDisplayTimezoneChange(() => {

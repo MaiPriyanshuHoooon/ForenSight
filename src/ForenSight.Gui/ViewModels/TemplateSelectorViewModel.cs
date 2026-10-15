@@ -158,4 +158,37 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
     }
 
     public bool IsValid => Selected is not null && !HasCaseNumberError && !string.IsNullOrWhiteSpace(OutputDirectory);
+
+    /// <summary>Every zone the report can open in: three pinned shortcuts, then every IANA id with its current offset.</summary>
+    public IReadOnlyList<TimeZoneOption> TimeZoneOptions => TimeZoneOptionList.Value;
+
+    private static readonly Lazy<List<TimeZoneOption>> TimeZoneOptionList = new(() =>
+    {
+        var system = DisplayTimeZone.SystemId();
+        var list = new List<TimeZoneOption>
+        {
+            new(system, "System: " + DisplayTimeZone.Describe(system)),
+            new(DisplayTimeZone.Utc, "UTC"),
+            new(DisplayTimeZone.India, "India — " + DisplayTimeZone.Describe(DisplayTimeZone.India)),
+        };
+        list.AddRange(DisplayTimeZone.AllIds.Select(id => new TimeZoneOption(id, DisplayTimeZone.Describe(id))));
+        return list;
+    });
+
+    /// <summary>The zone the report opens in. Defaults to the machine's own zone (the examined machine in live triage).</summary>
+    [ObservableProperty]
+    private TimeZoneOption? _selectedTimeZone = TimeZoneOptionList.Value[0];
+
+    /// <summary>IANA id handed to the scan; a cleared box falls back to the system zone.</summary>
+    public string TimeZoneId => SelectedTimeZone?.Id ?? DisplayTimeZone.SystemId();
+
+    /// <summary>Write case.sqlite beside the report. Ticked by default, matching the CLI (--no-db opts out).</summary>
+    [ObservableProperty]
+    private bool _saveCaseDatabase = true;
+}
+
+/// <summary>One time-zone choice; <see cref="ToString"/> is what the type-to-search box shows and filters on.</summary>
+public sealed record TimeZoneOption(string Id, string Label)
+{
+    public override string ToString() => Label;
 }

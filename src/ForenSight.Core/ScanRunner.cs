@@ -104,15 +104,23 @@ public static class ScanRunner
         DateTimeOffset? scanStartedAt = null,
         int? maxParallelModules = null,
         RotationalMediaProbe? rotationalMediaProbe = null,
-        CarvePreflight? carvePreflight = null)
+        CarvePreflight? carvePreflight = null,
+        string? displayTimeZone = null,
+        bool saveCaseDatabase = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase);
     }
+
+    /// <summary>File name of the exported case database inside the run's output folder.</summary>
+    public const string CaseDatabaseFileName = "case.sqlite";
+
+    /// <summary>File name of the sha256sum-compatible manifest of every other output file.</summary>
+    public const string HashManifestFileName = "SHA256SUMS.txt";
 
     public static async Task<ScanRunResult> RunAsync(
         IReadOnlyList<ICollectorModule> modules,
@@ -180,10 +188,17 @@ public static class ScanRunner
         // Media-type probe (lives in Modules; Core must not reference it). Null = media type unknown.
         RotationalMediaProbe? rotationalMediaProbe = null,
         // B3: refuses the WHOLE run before --output exists when carving would write onto its own surface. Null = no pre-flight.
-        CarvePreflight? carvePreflight = null)
+        CarvePreflight? carvePreflight = null,
+        // IANA zone the report opens in. Null = this machine's own zone; an unknown id is refused before anything is written.
+        string? displayTimeZone = null,
+        // Export the final fact list as <output>/case.sqlite. Off here so in-process callers opt in; CLI and GUI default it on.
+        bool saveCaseDatabase = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
+
+        var zone = displayTimeZone is null ? DisplayTimeZone.SystemId() : DisplayTimeZone.Normalize(displayTimeZone)
+            ?? throw new ArgumentException($"--timezone: {DisplayTimeZone.Validate(displayTimeZone)}", nameof(displayTimeZone));
 
         // A bare drive letter is DRIVE-RELATIVE on Windows, not the volume root, and every document
         // in this repo tells the operator to type exactly that ("-t C:").
@@ -223,6 +238,11 @@ public static class ScanRunner
         footprint.Record(FootprintKind.Other, "scan",
             $"Report output root = '{output}'. This directory — plus the tool medium's own state files — is the " +
             "ONLY location this run writes to; the target system is read-only throughout.");
+        footprint.Record(FootprintKind.Other, "scan",
+            $"Report display time zone = '{DisplayTimeZone.Describe(zone)}' " +
+            (displayTimeZone is null ? "(the system time zone of the machine running ForenSight, taken as the default). " : "(chosen by the operator). ") +
+            "Display only: report.html renders instants in this zone with a one-click switch to UTC; every timestamp in " +
+            "facts.json, the case database and any export remains the collected UTC value, unconverted.");
 
         // Forced rollbacks below the signed min_rollback_version floor are recorded on the medium, not in
         // this run, so surface them here: the build that produced this report may have been forced back.
@@ -514,7 +534,9 @@ public static class ScanRunner
                 Hits: telemetry.Hits,
                 Settings: ScanSettings.Describe(context),
                 InstalledVersion: installedVersion,
-                VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion));
+                VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion),
+                DisplayTimeZone: zone,
+                HashManifestFile: HashManifestFileName);
 
             // Same list a second store.All() would return (collector rows, then each analyzer's findings in AddRange
             // order), without deserialising every row again; OrderByModule is a stable sort, so facts.json is byte-identical.
@@ -655,6 +677,28 @@ public static class ScanRunner
             RecordStageTime(footprint, "facts.json hash verification", allFacts.Count, stageClock);
             metadata = metadata with { FactsFileFactCount = allFacts.Count, FactsFileSha256 = factsSha };
 
+            // Case database: the same final fact list as facts.json, written only into --output, never the target.
+            if (saveCaseDatabase)
+            {
+                stageClock.Restart();
+                var dbPath = Path.Combine(output, CaseDatabaseFileName);
+                File.Delete(dbPath); // a stale copy from a crashed run in this same folder would collide with CREATE TABLE
+                var dbBytes = EphemeralFactStore.ExportCaseDatabase(dbPath, allFacts);
+                RecordStageTime(footprint, $"Case database export ({CaseDatabaseFileName}, {dbBytes:N0} bytes)", allFacts.Count, stageClock);
+                footprint.Record(FootprintKind.Other, "report",
+                    $"Case database written: '{dbPath}' ({dbBytes:N0} bytes, {allFacts.Count:N0} fact row(s) in table 'facts' — " +
+                    "the same facts as facts.json, after system-noise removal). It is a SQLite copy of this run's final fact " +
+                    "list, written ONLY into the report output folder chosen by the operator, never to the target. The working " +
+                    "store the scan ran in is still in-memory and was discarded at the end of the run as before. Its SHA-256 is " +
+                    $"listed in {HashManifestFileName}.");
+                metadata = metadata with { CaseDatabaseFile = CaseDatabaseFileName, CaseDatabaseBytes = dbBytes };
+            }
+            else
+            {
+                footprint.Record(FootprintKind.Other, "report",
+                    "Case database NOT exported for this run (declined by the operator): no case.sqlite was written. facts.json remains the complete record.");
+            }
+
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
             stageClock.Restart();
             var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
@@ -683,6 +727,9 @@ public static class ScanRunner
             var payload = new ReportPayload(metadata, reportFacts, reportFootprint, truncations);
             var reportPath = Path.Combine(output, "report.html");
             await ReportGenerator.WriteAsync(output, payload, cancellationToken);
+
+            // Last write of the run: every output file is final now, so the manifest attests exactly what ships.
+            await WriteHashManifestAsync(output, cancellationToken);
 
             progress.SetPhase("Complete");
 
@@ -1241,6 +1288,27 @@ public static class ScanRunner
                 "unaffected; only the exhibit's provenance line is weaker.");
             return null;
         }
+    }
+
+    /// <summary>Writes sha256sum-format SHA256SUMS.txt for every file under <paramref name="output"/> (streamed, sorted, links not followed, never itself).</summary>
+    internal static async Task WriteHashManifestAsync(string output, CancellationToken cancellationToken)
+    {
+        var manifestPath = Path.Combine(output, HashManifestFileName);
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        var files = Directory.EnumerateFiles(output, "*", options)
+            .Select(f => (Full: f, Rel: Path.GetRelativePath(output, f).Replace('\\', '/')))
+            .Where(f => f.Rel != HashManifestFileName)
+            .OrderBy(f => f.Rel, StringComparer.Ordinal)
+            .ToList();
+        var lines = new System.Text.StringBuilder();
+        foreach (var (full, rel) in files)
+        {
+            await using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+            var hash = await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken);
+            lines.Append(Convert.ToHexString(hash).ToLowerInvariant()).Append("  ").Append(rel).Append('\n');
+        }
+        // ponytail: names holding a newline or backslash would need sha256sum's '\' escaping; output names are tool-generated.
+        await File.WriteAllTextAsync(manifestPath, lines.ToString(), new System.Text.UTF8Encoding(false), cancellationToken);
     }
 
     private static Task WriteFootprintAsync(string output, FootprintLog footprint, CancellationToken cancellationToken) =>

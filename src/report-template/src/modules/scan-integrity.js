@@ -1,5 +1,5 @@
 import { makeColumnsResizable } from "./resizable-table.js";
-import { el, fmtDateTimeUtc, fmtDuration } from "./dom.js";
+import { el, fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { countFootprintByKind, footprintElapsedMinutes, footprintCumulative } from "./data.js";
 import { renderFootprintDoughnut, renderFootprintPolar, renderFootprintBar, renderTimelineScatter, renderTimelineStepped } from "./charts.js";
@@ -53,7 +53,9 @@ function metadataCard(meta) {
       metaRow("Installed version", meta.InstalledVersion),
       metaRow("Version pointer", meta.VersionPointerState),
       metaRow("Case number", meta.CaseNumber),
+      meta.DisplayTimeZone ? metaRow("Report time zone", displayZoneName()) : null,
       metaRow("Scan start (UTC)", fmtDateTimeUtc(meta.ScanStartUtc)),
+      meta.DisplayTimeZone ? metaRow(`Scan start (${meta.DisplayTimeZone})`, fmtInstantZone(meta.ScanStartUtc)) : null,
       metaRow("Scan end (UTC)", fmtDateTimeUtc(meta.ScanEndUtc)),
       metaRow("Duration", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)),
       metaRow("Host OS", meta.HostOs),
@@ -149,6 +151,26 @@ function integrityStatementCard() {
           "elevation use, network egress) are enumerated verbatim below, not omitted."
       ),
     ]),
+  ]);
+}
+
+/** What sits beside this report and how a reviewer re-checks every byte of it. */
+function outputFilesCard(meta) {
+  const manifest = meta.HashManifestFile;
+  const para = (text) => el("p", { class: "text-[13px] text-text-secondary leading-relaxed" }, text);
+  return el("div", { class: "glass-card p-5 space-y-2" }, [
+    el("h2", { class: "text-[18px] font-semibold text-text-primary mb-1" }, "Output files and verification"),
+    para(meta.CaseDatabaseFile
+      ? `${meta.CaseDatabaseFile} (${Number(meta.CaseDatabaseBytes ?? 0).toLocaleString()} bytes) is a SQLite copy of this run's final fact list, ` +
+        "the same facts as facts.json, written only into this report folder. The scan's working store stayed in memory and was discarded."
+      : "No case database was exported for this run; facts.json is the complete record."),
+    manifest
+      ? para(`${manifest} lists the SHA-256 of every other file in this report folder (report.html, facts.json, footprint.json` +
+          `${meta.CaseDatabaseFile ? `, ${meta.CaseDatabaseFile}` : ""}, and anything carved or extracted), written after all of them were final. ` +
+          "It does not list itself. To verify the folder has not changed, run from inside it:")
+      : para("No hash manifest was written for this run."),
+    manifest ? el("p", { class: "mono text-[13px] text-text-primary" }, `shasum -a 256 -c ${manifest}`) : null,
+    manifest ? para("Linux: sha256sum -c " + manifest + ". Windows PowerShell: compare Get-FileHash -Algorithm SHA256 <file> with the line for that file.") : null,
   ]);
 }
 
@@ -323,6 +345,7 @@ export function renderScanIntegrity(container, { scanMetadata, footprintEntries 
   stack.appendChild(metadataCard(meta));
   stack.appendChild(settingsCard(meta));
   stack.appendChild(integrityStatementCard());
+  stack.appendChild(outputFilesCard(meta));
   stack.appendChild(elevationNotesCard(footprintEntries.filter((e) => e.Kind === "Elevation")));
 
   const countsInOrder = countFootprintByKind(footprintEntries);

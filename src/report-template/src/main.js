@@ -1,5 +1,5 @@
 import "./style.css";
-import { el, clear, slug } from "./modules/dom.js";
+import { el, clear, slug, setDisplayTimeZone } from "./modules/dom.js";
 import { readInjectedData, readModuleFacts, moduleFactsNow, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "./modules/data.js";
 import { renderTopbar } from "./modules/topbar.js";
 import { renderSidebar } from "./modules/sidebar.js";
@@ -306,6 +306,8 @@ async function renderReport(root, shell) {
   clear(root);
   const footprintEntries = Array.isArray(shell.FootprintEntries) ? shell.FootprintEntries : [];
   const scanMetadata = shell.ScanMetadata ?? {};
+  // Opens in the investigator-chosen zone before any view renders; an id the browser does not know leaves it in UTC.
+  if (scanMetadata.DisplayTimeZone) setDisplayTimeZone(scanMetadata.DisplayTimeZone, scanMetadata.ScanStartUtc);
   // Gateway #19: one entry per sub-artifact the report's volume budget trimmed. Absent on any scan
   // small enough not to hit the cap, which is the common case.
   const truncations = Array.isArray(shell.Truncations) ? shell.Truncations : [];

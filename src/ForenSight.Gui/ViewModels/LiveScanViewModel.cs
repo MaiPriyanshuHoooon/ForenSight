@@ -584,7 +584,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     activeNetworkSweep: _session.ActiveNetworkSweep,
                     reverseDns: _session.ReverseDns,
                     externalIp: _session.ExternalIp,
-                    templateId: _session.TemplateId),
+                    templateId: _session.TemplateId,
+                    displayTimeZone: _session.DisplayTimeZone,
+                    saveCaseDatabase: _session.SaveCaseDatabase),
                 token);
             _session.Result = result;
             // progress.Snapshot.Hits, not the observable Hits property — Hits only updates on the

@@ -2,24 +2,42 @@
 // and it only ever touches values that carry their own UTC offset. Pure functions, no DOM.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay } from "../src/modules/dom.js";
+import { fmtInstant, fmtInstantZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, setDisplayTimeZone, displayZoneName } from "../src/modules/dom.js";
 
 const UTC_STAMP = "2026-08-23T09:50:00.0000000Z";
 
-test("UTC is the default, and renders the collected instant without moving it", () => {
-  assert.equal(isLocalTimeDisplay(), false);
+test("UTC is the default before a zone is chosen, and renders the collected instant without moving it", () => {
+  assert.equal(isZoneTimeDisplay(), false);
   assert.equal(fmtInstant(UTC_STAMP), "2026-08-23 09:50:00 UTC");
 });
 
-test("local display shifts by the host offset and names it", () => {
-  setLocalTimeDisplay(true);
+test("an unknown zone id is refused and changes nothing", () => {
+  assert.equal(setDisplayTimeZone("Not/AZone", UTC_STAMP), false);
+  assert.equal(isZoneTimeDisplay(), false);
+});
+
+test("the chosen zone opens the report in that zone, named with its offset", () => {
+  assert.equal(setDisplayTimeZone("Asia/Kolkata", UTC_STAMP), true);
   try {
-    const shown = fmtInstant(UTC_STAMP);
-    assert.match(shown, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}$/);
+    assert.equal(isZoneTimeDisplay(), true);
+    assert.equal(displayZoneName(), "Asia/Kolkata (UTC+05:30)");
+    assert.equal(fmtInstant(UTC_STAMP), "2026-08-23 15:20:00 +05:30");
     // Same instant, re-spelled: parsing the rendering back must land on the original epoch.
+    const shown = fmtInstant(UTC_STAMP);
     assert.equal(new Date(shown.replace(" ", "T").replace(" ", "")).getTime(), new Date(UTC_STAMP).getTime());
   } finally {
-    setLocalTimeDisplay(false);
+    setZoneTimeDisplay(false);
+  }
+});
+
+test("a DST zone takes the offset in force at that instant, not today's", () => {
+  setDisplayTimeZone("Europe/London", "2026-01-15T12:00:00Z");
+  try {
+    assert.equal(displayZoneName(), "Europe/London (UTC+00:00)");
+    assert.equal(fmtInstant("2026-01-15T12:00:00Z"), "2026-01-15 12:00:00 +00:00");
+    assert.equal(fmtInstant("2026-07-15T12:00:00Z"), "2026-07-15 13:00:00 +01:00");
+  } finally {
+    setZoneTimeDisplay(false);
   }
 });
 
@@ -32,11 +50,13 @@ test("a value without its own offset is never re-rendered — it is not an unamb
   assert.equal(fmtInstant(undefined), undefined);
 });
 
-test("search indexes the local spelling regardless of the active toggle", () => {
-  assert.equal(isLocalTimeDisplay(), false);
-  assert.notEqual(fmtInstantLocal(UTC_STAMP), fmtInstant(UTC_STAMP).replace(" UTC", ""));
+test("search indexes the chosen-zone spelling regardless of the active toggle", () => {
+  setDisplayTimeZone("Asia/Kolkata", UTC_STAMP);
+  setZoneTimeDisplay(false);
+  assert.equal(fmtInstantZone(UTC_STAMP), "2026-08-23 15:20:00 +05:30");
   // ...and reading it did not leave the shared preference flipped.
-  assert.equal(isLocalTimeDisplay(), false);
+  assert.equal(isZoneTimeDisplay(), false);
+  assert.equal(fmtInstant(UTC_STAMP), "2026-08-23 09:50:00 UTC");
 });
 
 test("an offset-bearing (non-Z) instant is accepted too — collectors emit both spellings", () => {

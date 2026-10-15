@@ -169,7 +169,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
             "The sidecar directory was written to.");
 
         var outputEntries = Directory.GetFiles(_f.OutputDir).Select(Path.GetFileName).ToHashSet();
-        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html" }, outputEntries);
+        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html", "case.sqlite", "SHA256SUMS.txt" }, outputEntries);
     }
 
     // ---- §4.4: runtime OS gating — the wrong-OS modules return empty, and still write nothing ----

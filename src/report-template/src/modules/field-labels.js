@@ -133,7 +133,8 @@ function prettify(key) {
 /** The column header for a field key. */
 export function fieldLabelFor(key) {
   if (!key) return "";
-  return FIELD_LABELS[key] ?? prettify(key);
+  // A trailing "_utc" names the collected form, not the display: the header toggle states the zone shown.
+  return FIELD_LABELS[key] ?? prettify(key.replace(/_utc$/i, "") || key);
 }
 
 /** The displayed value for a field, decoded where the raw form is not human-readable.

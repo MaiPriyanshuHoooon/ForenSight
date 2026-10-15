@@ -62,10 +62,11 @@ export function slug(str) {
 }
 
 // ---- Display timezone ---------------------------------------------------------------
-// Facts carry instants as ISO-8601 UTC. Investigators read a scene in the machine's own
-// wall-clock time, so every sub-module table offers a UTC ↔ local switch. This is a DISPLAY
-// preference and nothing else: `fact.Fields` is never rewritten, so CSV/JSON export, the raw
-// string shown beside each expanded value, and facts.json all stay the collected UTC value.
+// Facts carry instants as ISO-8601 UTC. The investigator picks the zone the report reads in
+// (ScanMetadata.DisplayTimeZone, an IANA id chosen at scan time, defaulting to the scanned
+// machine's own zone), and every sub-module table offers a chosen-zone ↔ UTC switch. This is a
+// DISPLAY preference and nothing else: `fact.Fields` is never rewritten, so CSV/JSON export, the
+// raw string shown beside each expanded value, and facts.json all stay the collected UTC value.
 // One shared state behind every toggle — flipping it in one view keeps the whole report
 // consistent rather than leaving each table on its own setting.
 
@@ -73,24 +74,73 @@ export function slug(str) {
  * to re-render in another zone. Anything else is passed through untouched. */
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 
-export const LOCAL_TZ_NAME = (() => {
+const VIEWER_TZ = (() => {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   } catch {
-    return "local time";
+    return "UTC";
   }
 })();
 
-let showLocalTime = false;
+let displayZone = VIEWER_TZ; // a payload without DisplayTimeZone (older report) falls back to the viewer's zone
+let displayZoneLabel = VIEWER_TZ;
+let zoneFormatter = null;
+let showZoneTime = false;
 const tzSubscribers = new Set();
 
-export function isLocalTimeDisplay() {
-  return showLocalTime;
+const pad = (n) => String(n).padStart(2, "0");
+
+function formatterFor(zone) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
 }
 
-export function setLocalTimeDisplay(next) {
-  if (showLocalTime === next) return;
-  showLocalTime = next;
+/** Wall-clock fields of `d` in the display zone plus that zone's offset from UTC, in whole minutes. */
+function zoneParts(d) {
+  zoneFormatter ??= formatterFor(displayZone);
+  const p = Object.fromEntries(zoneFormatter.formatToParts(d).map(({ type, value }) => [type, value]));
+  const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  const offsetMinutes = Math.round((wall - Math.floor(d.getTime() / 1000) * 1000) / 60000);
+  return { p, offsetMinutes };
+}
+
+function fmtOffset(offsetMinutes) {
+  const abs = Math.abs(offsetMinutes);
+  return `${offsetMinutes < 0 ? "-" : "+"}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+/** Sets the zone the report reads in and switches the report to it. Returns false (and changes
+ * nothing) for an id this browser's tz database does not know. `atIso` picks which offset the label
+ * names, since a DST zone has two. */
+export function setDisplayTimeZone(zone, atIso) {
+  try {
+    formatterFor(zone);
+  } catch {
+    return false;
+  }
+  displayZone = zone;
+  zoneFormatter = null;
+  const at = new Date(atIso ?? Date.now());
+  displayZoneLabel = `${zone} (UTC${fmtOffset(zoneParts(Number.isNaN(at.getTime()) ? new Date() : at).offsetMinutes)})`;
+  showZoneTime = true;
+  for (const fn of tzSubscribers) fn();
+  return true;
+}
+
+/** "Asia/Kolkata (UTC+05:30)" — the chosen zone and its offset, for toggle and notes. */
+export function displayZoneName() {
+  return displayZoneLabel;
+}
+
+export function isZoneTimeDisplay() {
+  return showZoneTime;
+}
+
+export function setZoneTimeDisplay(next) {
+  if (showZoneTime === next) return;
+  showZoneTime = next;
   for (const fn of tzSubscribers) fn();
 }
 
@@ -99,22 +149,16 @@ export function onDisplayTimezoneChange(fn) {
   tzSubscribers.add(fn);
 }
 
-const pad = (n) => String(n).padStart(2, "0");
-
 /** Renders an ISO instant in the active display zone. Non-instants are returned unchanged. */
 export function fmtInstant(value) {
   if (typeof value !== "string" || !ISO_INSTANT.test(value)) return value;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
-  if (!showLocalTime)
+  if (!showZoneTime)
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
       `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
-  const offsetMinutes = -d.getTimezoneOffset();
-  const sign = offsetMinutes < 0 ? "-" : "+";
-  const abs = Math.abs(offsetMinutes);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
-    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ` +
-    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+  const { p, offsetMinutes } = zoneParts(d);
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} ${fmtOffset(offsetMinutes)}`;
 }
 
 /** True when `value` is an instant this module would re-render — lets callers index both
@@ -123,13 +167,13 @@ export function isInstant(value) {
   return typeof value === "string" && ISO_INSTANT.test(value);
 }
 
-/** The local-zone spelling of an instant regardless of the active toggle — search indexes both
- * so a query typed in local time finds a row displayed in UTC and vice versa. */
-export function fmtInstantLocal(value) {
-  const was = showLocalTime;
-  showLocalTime = true;
+/** The chosen-zone spelling of an instant regardless of the active toggle — search indexes both
+ * so a query typed in the chosen zone finds a row displayed in UTC and vice versa. */
+export function fmtInstantZone(value) {
+  const was = showZoneTime;
+  showZoneTime = true;
   const out = fmtInstant(value);
-  showLocalTime = was;
+  showZoneTime = was;
   return out;
 }
 
