@@ -839,7 +839,10 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var outputDir = Path.GetDirectoryName(result.ReportPath)!;
         if (result.Metadata.CaseDatabaseFile is { } caseDb)
             Console.WriteLine($"  {Path.Combine(outputDir, caseDb)}");
-        Console.WriteLine($"  {Path.Combine(outputDir, ScanRunner.HashManifestFileName)}  (verify: shasum -a 256 -c {ScanRunner.HashManifestFileName})");
+        if (result.HashManifestError is { } manifestError)
+            Console.Error.WriteLine($"WARNING: {manifestError}. The report and facts.json are complete; footprint.json predates the manifest and cannot record this.");
+        else
+            Console.WriteLine($"  {Path.Combine(outputDir, ScanRunner.HashManifestFileName)}  (verify: shasum -a 256 -c {ScanRunner.HashManifestFileName})");
         Console.WriteLine($"  Report time zone: {DisplayTimeZone.Describe(result.Metadata.DisplayTimeZone ?? DisplayTimeZone.Utc)}");
         return 0;
     }

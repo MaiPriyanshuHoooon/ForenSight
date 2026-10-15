@@ -32,8 +32,118 @@ public sealed class ReportTimeZoneDbManifestTests
         }
     }
 
+    // Runs an arbitrary action against --output during collection, then returns the given facts.
+    private sealed class OutputWriter(Action<string> write, params Fact[] facts) : ICollectorModule
+    {
+        public string Id => "test.writer";
+        public string DisplayName => "Writer";
+        public IReadOnlySet<HostOs> SupportedOs => AllOs;
+
+        public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+        {
+            write(context.OutputDirectory);
+            return Task.FromResult<IReadOnlyList<Fact>>(facts.Length > 0 ? facts : new[] { Row("x") });
+        }
+    }
+
+    private static Fact Row(string value, Dictionary<string, string?>? extra = null)
+    {
+        var fields = new Dictionary<string, string?> { ["value"] = value };
+        foreach (var kv in extra ?? new()) fields[kv.Key] = kv.Value;
+        return new Fact("test.writer", "Rows", FactClassification.SystemContextMetric, fields);
+    }
+
+    private static Task<ScanRunResult> RunWithAsync(string target, string output, ICollectorModule collector) =>
+        ScanRunner.RunAsync(collector, Array.Empty<IAnalyzerModule>(), target, output, labMode: false,
+            new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None,
+            licenseGate: UnenforcedLicenseGate.Instance, displayTimeZone: "UTC", saveCaseDatabase: true);
+
+    private static string[] Manifest(string output) => File.ReadAllLines(Path.Combine(output, ScanRunner.HashManifestFileName));
+
+    [Fact]
+    public async Task An_existing_case_database_is_never_overwritten_or_deleted()
+    {
+        using var scratch = new TempDirectory();
+        var (target, output) = Dirs(scratch);
+        var result = await RunWithAsync(target, output, new OutputWriter(o => File.WriteAllText(Path.Combine(o, "case.sqlite"), "earlier")));
+
+        Assert.Equal("earlier", File.ReadAllText(Path.Combine(output, "case.sqlite")));
+        Assert.Null(result.Metadata.CaseDatabaseFile);
+        Assert.True(File.Exists(result.ReportPath));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("already exists and was left untouched", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_failed_case_database_export_is_disclosed_and_the_run_still_writes_its_report()
+    {
+        using var scratch = new TempDirectory();
+        var (target, output) = Dirs(scratch);
+        // A directory named case.sqlite is not a file, so the export itself fails mid-run.
+        var result = await RunWithAsync(target, output, new OutputWriter(o => Directory.CreateDirectory(Path.Combine(o, "case.sqlite"))));
+
+        Assert.True(File.Exists(result.ReportPath));
+        Assert.Null(result.Metadata.CaseDatabaseFile);
+        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database export FAILED", StringComparison.Ordinal));
+        Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
+    }
+
+    [Fact]
+    public async Task A_manifest_failure_never_fails_the_run_or_rewrites_footprint_as_terminated()
+    {
+        using var scratch = new TempDirectory();
+        var (target, output) = Dirs(scratch);
+        var result = await RunWithAsync(target, output, new OutputWriter(o => Directory.CreateDirectory(Path.Combine(o, ScanRunner.HashManifestFileName))));
+
+        Assert.NotNull(result.HashManifestError);
+        Assert.True(File.Exists(result.ReportPath));
+        Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
+        Assert.Contains("is written LAST", File.ReadAllText(result.FootprintPath));
+    }
+
+    [Fact]
+    public async Task Manifest_reuses_digests_this_run_already_computed_and_rehashes_on_a_length_mismatch()
+    {
+        using var scratch = new TempDirectory();
+        var (target, output) = Dirs(scratch);
+        var fake = new string('a', 64);
+        var result = await RunWithAsync(target, output, new OutputWriter(o =>
+            {
+                Directory.CreateDirectory(Path.Combine(o, "carved"));
+                File.WriteAllBytes(Path.Combine(o, "carved", "known.bin"), new byte[] { 1, 2, 3 });
+                File.WriteAllBytes(Path.Combine(o, "carved", "stale.bin"), new byte[] { 4, 5 });
+            },
+            Row("k", new() { ["relative_path"] = "carved/known.bin", ["sha256"] = fake, ["size_bytes"] = "3" }),
+            Row("s", new() { ["relative_path"] = "carved/stale.bin", ["sha256"] = fake, ["size_bytes"] = "99" })));
+
+        var lines = Manifest(output);
+        Assert.Contains($"{fake}  carved/known.bin", lines); // not re-read: the recorded digest was used
+        var real = Convert.ToHexString(SHA256.HashData(new byte[] { 4, 5 })).ToLowerInvariant();
+        Assert.Contains($"{real}  carved/stale.bin", lines);
+        Assert.Contains($"{result.Metadata.FactsFileSha256}  facts.json", lines);
+    }
+
+    [Fact]
+    public async Task Manifest_lists_links_and_pipes_as_unreadable_without_following_or_opening_them()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var scratch = new TempDirectory();
+        var (target, output) = Dirs(scratch);
+        var outside = Path.Combine(scratch.Path, "outside.txt");
+        File.WriteAllText(outside, "not part of the output");
+        await RunWithAsync(target, output, new OutputWriter(o =>
+        {
+            File.CreateSymbolicLink(Path.Combine(o, "link.txt"), outside);
+            var mkfifo = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mkfifo") { ArgumentList = { Path.Combine(o, "pipe") } })!;
+            mkfifo.WaitForExit();
+        }));
+
+        var lines = Manifest(output);
+        Assert.Contains(lines, l => l.StartsWith("UNREADABLE  link.txt  (symbolic link", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("UNREADABLE  pipe  (not a regular file", StringComparison.Ordinal));
+    }
+
     private static Task<ScanRunResult> RunAsync(string target, string output, string? zone = null, bool db = true) =>
-        ScanRunner.RunAsync(new StubCollector(), Array.Empty<IAnalyzerModule>(), target, output, labMode: false,
+        ScanRunner.RunAsync(new StubCollector(),Array.Empty<IAnalyzerModule>(), target, output, labMode: false,
             new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None,
             licenseGate: UnenforcedLicenseGate.Instance, displayTimeZone: zone, saveCaseDatabase: db);
 
@@ -68,6 +178,7 @@ public sealed class ReportTimeZoneDbManifestTests
     public void The_system_default_is_a_valid_iana_id_and_windows_ids_map_through_cldr()
     {
         Assert.Null(DisplayTimeZone.Validate(DisplayTimeZone.SystemId()));
+        Assert.Equal("America/New_York", DisplayTimeZone.FromHostId("Eastern Standard Time", windows: true));
         Assert.Equal("Asia/Kolkata", DisplayTimeZone.FromHostId("India Standard Time", windows: true));
         Assert.Equal("Europe/London", DisplayTimeZone.FromHostId("GMT Standard Time", windows: true));
         Assert.Equal("UTC", DisplayTimeZone.FromHostId("UTC", windows: true));
@@ -78,10 +189,66 @@ public sealed class ReportTimeZoneDbManifestTests
     }
 
     [Fact]
-    public void Describe_names_the_offset()
+    public void Describe_names_standard_and_summer_offsets_from_embedded_data()
     {
         Assert.Equal("Asia/Kolkata (UTC+05:30)", DisplayTimeZone.Describe("Asia/Kolkata"));
-        Assert.Equal("UTC (UTC+00:00)", DisplayTimeZone.Describe("UTC"));
+        Assert.Equal("Asia/Kolkata (UTC+05:30)", DisplayTimeZone.Describe("Asia/Calcutta"));
+        Assert.Equal("Europe/London (UTC+00:00 / +01:00 summer)", DisplayTimeZone.Describe("Europe/London"));
+        Assert.Equal("America/New_York (UTC-05:00 / -04:00 summer)", DisplayTimeZone.Describe("America/New_York"));
+        Assert.Equal("Asia/Kathmandu (UTC+05:45)", DisplayTimeZone.Describe("Asia/Kathmandu"));
+        Assert.Equal("UTC", DisplayTimeZone.Describe("UTC"));
+    }
+
+    [Theory]
+    [InlineData(":Asia/Kolkata", "Asia/Kolkata")]
+    [InlineData("Asia/Kolkata", "Asia/Kolkata")]
+    [InlineData("/usr/share/zoneinfo/Asia/Kolkata", "Asia/Kolkata")]
+    [InlineData(":/usr/share/zoneinfo/posix/Europe/London", "Europe/London")]
+    [InlineData("right/UTC", "UTC")]
+    [InlineData("IST-5:30", null)] // a POSIX rule string names no zone: fall through to /etc/localtime
+    [InlineData("", null)]
+    [InlineData("/etc/not-zoneinfo", null)]
+    public void Tz_variable_forms_parse(string tz, string? expected) =>
+        Assert.Equal(expected, DisplayTimeZone.FromTzVariable(tz));
+
+    [Fact]
+    public void Zoneinfo_link_targets_name_the_zone_including_the_macos_tree() =>
+        Assert.Equal("Asia/Kolkata", DisplayTimeZone.FromZoneinfoPath("/var/db/timezone/zoneinfo/Asia/Kolkata"));
+
+    [Fact]
+    public void Unresolved_system_zone_is_reported_as_unresolved_never_as_the_system_zone()
+    {
+        var zone = DisplayTimeZone.SystemZone();
+        Assert.Null(DisplayTimeZone.Validate(zone.Id));
+        if (!zone.Resolved)
+            Assert.StartsWith("could not resolve the system time zone; defaulted to UTC", zone.Detail);
+    }
+
+    // Offsets and the option list must come from embedded data: a TimeZoneInfo zone lookup opens a host zone file (atime).
+    [Theory]
+    [InlineData("src/ForenSight.Core/DisplayTimeZone.cs")]
+    [InlineData("src/ForenSight.Gui/ViewModels/TemplateSelectorViewModel.cs")]
+    [InlineData("src/ForenSight.Cli/Program.cs")]
+    [InlineData("src/ForenSight.Core/ScanRunner.cs")]
+    public void No_host_zone_file_lookup_in_the_time_zone_path(string relativePath)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ForenSight.sln"))) dir = dir.Parent;
+        var source = File.ReadAllText(Path.Combine(dir!.FullName, relativePath));
+        foreach (var banned in new[] { "FindSystemTimeZoneById", "GetSystemTimeZones", "GetUtcOffset", "ConvertTimeBySystemTimeZoneId" })
+            Assert.DoesNotContain(banned, source);
+    }
+
+    [Fact]
+    public async Task Default_zone_footprint_names_the_host_path_read()
+    {
+        using var scratch = new TempDirectory();
+        var (target, output) = Dirs(scratch);
+        var result = await RunAsync(target, output);
+        if (!OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TZ")))
+            Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("'/etc/localtime' — readlink only", StringComparison.Ordinal));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Report display time zone", StringComparison.Ordinal)
+            && e.Detail.Contains("no host zone file was opened", StringComparison.Ordinal));
     }
 
     [Fact]

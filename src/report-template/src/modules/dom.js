@@ -86,6 +86,8 @@ let displayZone = VIEWER_TZ; // a payload without DisplayTimeZone (older report)
 let displayZoneLabel = VIEWER_TZ;
 let zoneFormatter = null;
 let showZoneTime = false;
+let zoneApplied = false; // true only once a payload's DisplayTimeZone was accepted by this browser
+let zoneIsUtc = false;
 const tzSubscribers = new Set();
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -122,9 +124,12 @@ export function setDisplayTimeZone(zone, atIso) {
   }
   displayZone = zone;
   zoneFormatter = null;
+  zoneApplied = true;
+  // A UTC choice is rendered as plain UTC ("… UTC", never "+00:00") with no second toggle state.
+  zoneIsUtc = /^(Etc\/)?(UTC|UCT|Universal|Zulu)$/i.test(zone);
   const at = new Date(atIso ?? Date.now());
-  displayZoneLabel = `${zone} (UTC${fmtOffset(zoneParts(Number.isNaN(at.getTime()) ? new Date() : at).offsetMinutes)})`;
-  showZoneTime = true;
+  displayZoneLabel = zoneIsUtc ? "UTC" : `${zone} (UTC${fmtOffset(zoneParts(Number.isNaN(at.getTime()) ? new Date() : at).offsetMinutes)})`;
+  showZoneTime = !zoneIsUtc;
   for (const fn of tzSubscribers) fn();
   return true;
 }
@@ -132,6 +137,16 @@ export function setDisplayTimeZone(zone, atIso) {
 /** "Asia/Kolkata (UTC+05:30)" — the chosen zone and its offset, for toggle and notes. */
 export function displayZoneName() {
   return displayZoneLabel;
+}
+
+/** True once the payload's chosen zone was accepted; false means the report is in UTC/viewer time. */
+export function hasDisplayZone() {
+  return zoneApplied;
+}
+
+/** True when the chosen zone is UTC itself, so there is nothing to toggle between. */
+export function isUtcDisplayZone() {
+  return zoneIsUtc;
 }
 
 export function isZoneTimeDisplay() {
@@ -170,11 +185,25 @@ export function isInstant(value) {
 /** The chosen-zone spelling of an instant regardless of the active toggle — search indexes both
  * so a query typed in the chosen zone finds a row displayed in UTC and vice versa. */
 export function fmtInstantZone(value) {
+  return fmtWith(!zoneIsUtc, value);
+}
+
+/** The UTC spelling regardless of the active toggle. */
+export function fmtInstantUtc(value) {
+  return fmtWith(false, value);
+}
+
+function fmtWith(zoneTime, value) {
   const was = showZoneTime;
-  showZoneTime = true;
+  showZoneTime = zoneTime;
   const out = fmtInstant(value);
   showZoneTime = was;
   return out;
+}
+
+/** Every spelling table search indexes for a value: raw, UTC and chosen-zone, independent of the toggle. */
+export function instantSearchSpellings(value) {
+  return isInstant(value) ? [value, fmtInstantUtc(value), fmtInstantZone(value)] : [value];
 }
 
 /** Highlight `value`, marking literal-term hits and expanded-term hits in different colours. Per-char

@@ -1,5 +1,5 @@
 import { makeColumnsResizable } from "./resizable-table.js";
-import { el, fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName } from "./dom.js";
+import { el, fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName, hasDisplayZone, isUtcDisplayZone } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { countFootprintByKind, footprintElapsedMinutes, footprintCumulative } from "./data.js";
 import { renderFootprintDoughnut, renderFootprintPolar, renderFootprintBar, renderTimelineScatter, renderTimelineStepped } from "./charts.js";
@@ -53,9 +53,10 @@ function metadataCard(meta) {
       metaRow("Installed version", meta.InstalledVersion),
       metaRow("Version pointer", meta.VersionPointerState),
       metaRow("Case number", meta.CaseNumber),
-      meta.DisplayTimeZone ? metaRow("Report time zone", displayZoneName()) : null,
+      meta.DisplayTimeZone ? metaRow("Report time zone", hasDisplayZone() ? displayZoneName()
+        : `${meta.DisplayTimeZone} was chosen, but this browser does not know it — times are shown in UTC`) : null,
       metaRow("Scan start (UTC)", fmtDateTimeUtc(meta.ScanStartUtc)),
-      meta.DisplayTimeZone ? metaRow(`Scan start (${meta.DisplayTimeZone})`, fmtInstantZone(meta.ScanStartUtc)) : null,
+      hasDisplayZone() && !isUtcDisplayZone() ? metaRow(`Scan start (${meta.DisplayTimeZone})`, fmtInstantZone(meta.ScanStartUtc)) : null,
       metaRow("Scan end (UTC)", fmtDateTimeUtc(meta.ScanEndUtc)),
       metaRow("Duration", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)),
       metaRow("Host OS", meta.HostOs),
@@ -165,9 +166,10 @@ function outputFilesCard(meta) {
         "the same facts as facts.json, written only into this report folder. The scan's working store stayed in memory and was discarded."
       : "No case database was exported for this run; facts.json is the complete record."),
     manifest
-      ? para(`${manifest} lists the SHA-256 of every other file in this report folder (report.html, facts.json, footprint.json` +
-          `${meta.CaseDatabaseFile ? `, ${meta.CaseDatabaseFile}` : ""}, and anything carved or extracted), written after all of them were final. ` +
-          "It does not list itself. To verify the folder has not changed, run from inside it:")
+      ? para(`The run writes ${manifest} last, after this report: the SHA-256 of every other file in this report folder (report.html, facts.json, footprint.json` +
+          `${meta.CaseDatabaseFile ? `, ${meta.CaseDatabaseFile}` : ""}, and anything carved or extracted). It does not list itself, and a file it ` +
+          "could not hash appears as an UNREADABLE line with the reason. This report cannot confirm the manifest was written; if it is absent, " +
+          "the run could not write it. To verify the folder has not changed, run from inside it:")
       : para("No hash manifest was written for this run."),
     manifest ? el("p", { class: "mono text-[13px] text-text-primary" }, `shasum -a 256 -c ${manifest}`) : null,
     manifest ? para("Linux: sha256sum -c " + manifest + ". Windows PowerShell: compare Get-FileHash -Algorithm SHA256 <file> with the line for that file.") : null,

@@ -2,7 +2,7 @@
 // and it only ever touches values that carry their own UTC offset. Pure functions, no DOM.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fmtInstant, fmtInstantZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, setDisplayTimeZone, displayZoneName } from "../src/modules/dom.js";
+import { fmtInstant, fmtInstantZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, setDisplayTimeZone, displayZoneName, instantSearchSpellings, isUtcDisplayZone } from "../src/modules/dom.js";
 
 const UTC_STAMP = "2026-08-23T09:50:00.0000000Z";
 
@@ -57,6 +57,27 @@ test("search indexes the chosen-zone spelling regardless of the active toggle", 
   // ...and reading it did not leave the shared preference flipped.
   assert.equal(isZoneTimeDisplay(), false);
   assert.equal(fmtInstant(UTC_STAMP), "2026-08-23 09:50:00 UTC");
+});
+
+test("search indexes the UTC spelling even though the report opened in the chosen zone", () => {
+  setDisplayTimeZone("Asia/Kolkata", UTC_STAMP); // boot order: the zone is applied before any table builds its index
+  assert.equal(isZoneTimeDisplay(), true);
+  const index = instantSearchSpellings(UTC_STAMP).join(" ").toLowerCase();
+  assert.ok(index.includes("2026-08-23 09:50:00 utc"), index);
+  assert.ok(index.includes("2026-08-23 15:20:00 +05:30"), index);
+  assert.deepEqual(instantSearchSpellings("ttys004"), ["ttys004"]);
+  setZoneTimeDisplay(false);
+});
+
+test("a UTC choice renders as UTC, never +00:00, with nothing to toggle", () => {
+  assert.equal(setDisplayTimeZone("UTC", UTC_STAMP), true);
+  assert.equal(isUtcDisplayZone(), true);
+  assert.equal(displayZoneName(), "UTC");
+  assert.equal(fmtInstant(UTC_STAMP), "2026-08-23 09:50:00 UTC");
+  assert.equal(fmtInstantZone(UTC_STAMP), "2026-08-23 09:50:00 UTC");
+  setDisplayTimeZone("Asia/Kolkata", UTC_STAMP);
+  assert.equal(isUtcDisplayZone(), false);
+  setZoneTimeDisplay(false);
 });
 
 test("an offset-bearing (non-Z) instant is accepted too — collectors emit both spellings", () => {

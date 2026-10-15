@@ -1,4 +1,4 @@
-import { el, fmtInstant, fmtInstantZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, onDisplayTimezoneChange, highlight, displayZoneName } from "./dom.js";
+import { el, fmtInstant, instantSearchSpellings, isUtcDisplayZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, onDisplayTimezoneChange, highlight, displayZoneName } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
@@ -33,7 +33,7 @@ function clusterBreakRow(gapMs, colSpan, timeField) {
   const gap = hours >= 48 ? `${Math.round(hours / 24)} days`
     : hours >= 1.5 ? `${Math.round(hours)} hours`
     : `${Math.round(gapMs / 60000)} minutes`;
-  const what = timeField ? fieldLabelFor(timeField).toLowerCase() : "timestamp";
+  const what = timeField ? fieldLabelFor(timeField, true).toLowerCase() : "timestamp";
   const cell = el("td", { class: "px-3 py-1 text-[11px] uppercase tracking-[0.5px] text-text-muted", colspan: String(colSpan) },
     [el("span", { class: "inline-flex items-center gap-2" }, [
       el("span", { class: "inline-block h-px w-6 bg-border-rest" }),
@@ -215,7 +215,7 @@ function detailRow(fact, columns, colspan, terms = []) {
     // that is actually in facts.json.
     const rawNode = isInstant(value) ? el("span", { class: "mono text-[11px] text-text-muted ml-2" }, `(collected: ${value})`) : null;
     return el("div", { class: "grid grid-cols-[160px_1fr] gap-3 py-1.5 border-b border-border-rest/40 last:border-0" }, [
-      el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5 truncate" }, fieldLabelFor(col)),
+      el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5 truncate" }, fieldLabelFor(col, isInstant(value))),
       el("div", { class: "text-[13px]" }, rawNode ? [valueNode, rawNode] : [valueNode]),
     ]);
   });
@@ -344,7 +344,7 @@ function labeledFilterRow(control, opts) {
  * collected UTC string stays in `fact.Fields`, in every export, and in facts.json. All toggles
  * drive one shared preference, so the whole report follows the switch flipped in any one view. */
 function timezoneToggle() {
-  const buttons = [true, false].map((zone) => {
+  const buttons = (isUtcDisplayZone() ? [false] : [true, false]).map((zone) => {
     const btn = el("button", { type: "button", class: "filter-chip text-[11px]", onClick: () => setZoneTimeDisplay(zone) }, "");
     return { btn, zone };
   });
@@ -753,7 +753,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   const theadRow = el(
     "tr",
     { class: "text-left border-b border-border-rest" },
-    columns.map((c) => el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, [truncatedCell(fieldLabelFor(c))]))
+    columns.map((c) => el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, [truncatedCell(fieldLabelFor(c, facts.some((f) => isInstant(f.Fields?.[c]))))]))
   );
   const thead = el("thead", {}, [theadRow]);
 
@@ -780,7 +780,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       }
       // Instants are indexed in BOTH spellings so a date typed in local time still finds a row
       // currently displayed in UTC, and vice versa — the display toggle never hides a row from search.
-      return isInstant(v) ? [v, fmtInstant(v), fmtInstantZone(v)] : [v];
+      return instantSearchSpellings(v);
     })].join(" ").toLowerCase();
     return { fact, ts: recencyOf(fact), tsField: recencyFieldOf(fact), searchText, longFields };
   });

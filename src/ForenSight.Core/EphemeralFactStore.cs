@@ -43,17 +43,18 @@ public sealed class EphemeralFactStore : IDisposable
     private long _seq;
     private readonly SqliteConnection _connection;
 
-    public EphemeralFactStore() : this("Data Source=:memory:")
+    public EphemeralFactStore() : this("Data Source=:memory:", "")
     {
     }
 
-    private EphemeralFactStore(string connectionString)
+    // leadingPragmas run before CREATE TABLE, so a file-backed export never creates a -journal sidecar.
+    private EphemeralFactStore(string connectionString, string leadingPragmas)
     {
         _connection = new SqliteConnection(connectionString);
         _connection.Open();
 
         using var create = _connection.CreateCommand();
-        create.CommandText =
+        create.CommandText = leadingPragmas +
             """
             PRAGMA temp_store = MEMORY;
             CREATE TABLE facts (
@@ -263,13 +264,8 @@ public sealed class EphemeralFactStore : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(path);
         // Pooling off so the handle closes on Dispose (the file is hashed next); in-memory journal leaves no sidecar file.
         var builder = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false };
-        using (var store = new EphemeralFactStore(builder.ToString()))
-        {
-            using var pragma = store._connection.CreateCommand();
-            pragma.CommandText = "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF;";
-            pragma.ExecuteNonQuery();
+        using (var store = new EphemeralFactStore(builder.ToString(), "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF;\n"))
             store.AddRange(facts);
-        }
         return new FileInfo(path).Length;
     }
 
