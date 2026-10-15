@@ -61,6 +61,15 @@ h1{font-size:26px;font-weight:600}
 .story{margin-top:16px;padding:16px 20px 12px}
 .story svg{display:block}
 .lane{cursor:pointer}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sum .full{grid-column:1/-1}.sum .view{padding:20px}
+.views-h{margin:28px 0 12px}.views-h h2{font-size:18px;font-weight:600}.views-h p{font-size:13px;color:var(--mut);margin-top:3px}
+.chg{display:flex;flex-direction:column;gap:12px}
+.chrow{display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:start}
+.chn{font-size:24px;font-weight:600;line-height:1;color:var(--t3);text-align:right}.chn.up{color:var(--amber)}
+.chrow b{font-size:13px;font-weight:600}.typ{font-size:11px;color:var(--mut);margin-left:8px}.typ i{color:var(--amber);font-style:normal}
+.chrow .chips{margin-top:5px}.chips span{display:inline-flex;align-items:center;gap:5px;border-color:var(--line)}
+.chips code{font-family:PlexMono;font-size:11px}.chips em{font-style:normal;color:var(--mut);font-size:10.5px}
+.sd{display:inline-block;width:6px;height:6px;border-radius:50%}.none{color:var(--mut);border-style:dashed!important}
 .theme button{padding:5px 12px}
 #flow [data-k],#flow [data-n],#flow .segs{transition:opacity .15s}
 #flow.focus [data-k]:not(.hot),#flow.focus [data-n]:not(.hot){opacity:.15}
@@ -146,8 +155,18 @@ main{scroll-behavior:smooth}
  </div>
  <div class="card story"><svg id="story"></svg></div>
  <div class="card view act" id="vAct"></div>
+ <div class="views-h"><h2>Machine summary</h2><p>Trial views of the whole PC, not just the findings. Keep the ones that help.</p></div>
+ <div class="sum">
+  <div class="card view full" id="sHorizon"></div>
+  <div class="card view" id="sChanged"></div><div class="card view" id="sRare"></div>
+  <div class="card view full" id="sSankey"></div>
+  <div class="card view full" id="sDevices"></div>
+  <div class="card view full" id="sEndpoints"></div>
+  <div class="card view full" id="sTree"></div>
+ </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.4/dist/force-graph.min.js"></script>
 <script src="app.js"></script>
 <script src="views.js"></script>
+<script src="summary.js"></script>
 </body></html>
