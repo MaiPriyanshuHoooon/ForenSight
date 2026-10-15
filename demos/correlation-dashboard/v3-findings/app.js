@@ -34,6 +34,15 @@ const FINDINGS = [
     steps: [S('Security log cleared', 'Event Logs', 'Security 1102', 0, [9, 3, 1, 52], 'wevtutil.exe (run by raj)'),
             S('BleachBit ran', 'Windows Artifacts', 'Prefetch', 2, [9, 3, 4, 58], 'bleachbit.exe')] },
 ];
+// who did each step, and what launched the process (folds the process tree into the hover details)
+const PARENT = [['explorer.exe', 'explorer.exe', 'invoice_0921.exe', 'invoice_0921.exe', 'invoice_0921.exe'], ['explorer.exe', 'explorer.exe', 'firefox.exe (Tor Browser)', 'tor.exe'], ['explorer.exe', 'explorer.exe', 'System'], ['explorer.exe', 'cmd.exe', 'services.exe'], ['cmd.exe', 'explorer.exe']];
+FINDINGS.forEach((f, fi) => f.steps.forEach((s, k) => { s.who = 'raj'; s.parent = PARENT[fi][k]; }));
+FINDINGS[3].steps[2].who = 'svc_backup';
+// page-wide filters, set by the Activity card
+let T0 = Date.UTC(2026, 8, 28), T1 = Date.UTC(2026, 9, 4), ACCT = 'all';
+const tOf = a => Date.UTC(2026, a[0], a[1], a[2], a[3]);
+const stepOn = s => tOf(s.at) >= T0 && tOf(s.at) < T1 && (ACCT === 'all' || s.who === ACCT);
+const findingOn = f => f.steps.some(stepOn);
 const SEV = { H: '#f43f5e', M: '#f59e0b' }, SEVNAME = { H: 'High', M: 'Medium' };
 const KIND = { '◎': 'Website', '▤': 'File', '▶': 'Program', '⚙': 'Registry key', '◉': 'Network address', '◍': 'Account', '◆': 'Encrypted container', '▣': 'USB device', '≡': 'Event log' };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -48,7 +57,7 @@ function tip(e, title, rows, col) {
 const untip = () => { TIP.style.display = 'none'; };
 const hover = (el, fn) => { el.style.cursor = 'pointer'; el.addEventListener('mousemove', fn); el.addEventListener('mouseleave', untip); };
 // detail rows for one step of a finding
-const stepRows = (f, s) => [['When', fmt(s.at)], ['Severity', `<i style="color:${SEV[f.sev]}">${SEVNAME[f.sev]}</i>`], ['Item', `<code>${f.chain[s.node][0]}</code>`], ['Process', `<code>${s.proc}</code>`], ['Source', `${s.mod} › ${s.rec}`], ['Link', s.dash ? 'matched on a shared value' : 'named in the record'], ['Finding', f.name]];
+const stepRows = (f, s) => [['When', fmt(s.at)], ['Severity', `<i style="color:${SEV[f.sev]}">${SEVNAME[f.sev]}</i>`], ['Item', `<code>${f.chain[s.node][0]}</code>`], ['Process', `<code>${s.proc}</code>`], ['Launched by', `<code>${s.parent}</code>`], ['Account', `<code>${s.who}</code>`], ...(s.odd ? [['Hour', '<i style="color:#f59e0b">unusual for this machine</i>']] : []), ['Source', `${s.mod} › ${s.rec}`], ['Link', s.dash ? 'matched on a shared value' : 'named in the record'], ['Finding', f.name]];
 // everything the case knows about one item
 function itemRows(id) {
   const hits = []; let kind;
@@ -80,13 +89,16 @@ function chevrons(svg, d, n, speed = 38, size = 1) {
 }
 
 function renderList() {
-  $('list').innerHTML = FINDINGS.map((f, i) => `
+  const hidden = FINDINGS.filter(f => !findingOn(f)).length;
+  $('list').innerHTML = FINDINGS.map((f, i) => !findingOn(f) ? '' : `
    <div class="card f ${i === sel ? 'sel' : ''}" data-i="${i}">
     <div class="t"><span class="badge ${f.sev}">${f.sev === 'H' ? 'HIGH' : 'MED'}</span>${f.name}</div>
     <div class="obj mono">${f.obj} · ${f.when}</div>
     <div class="steps">${f.short}<span class="when"> · ${f.when}</span></div>
-    <div class="ev">${f.steps.map((s, k) => `<i>${k + 1}</i><span>${s.t}</span><em>${s.rec}</em>`).join('')}</div>
-   </div>`).join('');
+    <div class="ev">${f.steps.map((s, k) => `<i>${k + 1}</i><span>${s.t}${s.odd ? ' <b class="odd">unusual hour</b>' : ''}</span><em>${s.rec}</em>`).join('')}</div>
+   </div>`).join('') + (hidden ? `<div class="hidden-note">${hidden} finding${hidden > 1 ? 's' : ''} outside the selected dates or account</div>` : '');
+  const n = FINDINGS.length - hidden, d = t => `${String(new Date(t).getUTCDate()).padStart(2, '0')} ${MON[new Date(t).getUTCMonth()]} ${new Date(t).getUTCFullYear()}`;
+  $('subline').innerHTML = `${n} suspicious finding${n === 1 ? '' : 's'} · ${d(T0)} – ${d(T1 - 1)}${ACCT === 'all' ? '' : ` · account <code>${ACCT}</code>`} · <a href="#vAct">change</a>`;
   $('list').querySelectorAll('.f').forEach(el => el.onclick = () => select(+el.dataset.i));
 }
 
@@ -140,47 +152,51 @@ function renderFlow() {
 }
 
 // storyline: one solid lane per finding, steps placed in time
-const T0 = Date.UTC(2026, 8, 28, 12), T1 = Date.UTC(2026, 9, 3, 12), ACQ = Date.UTC(2026, 9, 3, 10, 15);
+const ACQ = Date.UTC(2026, 9, 3, 10, 15);
 function renderStory() {
   const svg = $('story'), W = svg.parentNode.clientWidth - 40, L = 210, R = W - 16, LH = 50, top = 92;
   const tx = t => L + (t - T0) / (T1 - T0) * (R - L), at = a => tx(Date.UTC(2026, a[0], a[1], a[2], a[3]));
-  const H = top + FINDINGS.length * LH + 24;
+  const LANES = FINDINGS.map((f, i) => [f, i]).filter(([f]) => findingOn(f)), bh = (T1 - T0) / 40 / 3600e3;
+  const H = top + Math.max(1, LANES.length) * LH + 24;
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('font-family', 'Plex');
   svg.innerHTML = DEFS;
   add(svg, 'text', { x: 0, y: 16, fill: '#f8fafc', 'font-size': 16, 'font-weight': 600 }, 'Storyline');
   add(svg, 'text', { x: 0, y: 36, fill: '#64748b', 'font-size': 12 }, 'Each finding on its own line, steps in time order. Click a line to select it.');
   add(svg, 'text', { x: 0, y: 62, fill: '#94a3b8', 'font-size': 12 }, 'Machine activity');
-  add(svg, 'text', { x: 0, y: 76, fill: '#64748b', 'font-size': 10.5 }, 'how busy the PC was, every 3 h');
+  add(svg, 'text', { x: 0, y: 76, fill: '#64748b', 'font-size': 10.5 }, `how busy the PC was, every ${bh < 24 ? Math.round(bh) + ' h' : Math.round(bh / 24) + ' days'}`);
   for (let i = 0; i < 40; i++) {
-    const h = 4 + ((i * 37) % 17), n = h * 23, t0 = new Date(T0 + i * 3 * 3600e3);
+    const h = 4 + ((i * 37) % 17), n = h * 23, t0 = new Date(T0 + i * bh * 3600e3);
     const b = add(svg, 'rect', { x: L + i * (R - L) / 40, y: 72 - h, width: (R - L) / 40 - 3, height: h, rx: 2, fill: '#334155' });
-    hover(b, e => tip(e, `${n} records`, [['From', `${t0.getUTCDate()} ${MON[t0.getUTCMonth()]} ${String(t0.getUTCHours()).padStart(2, '0')}:00 UTC`], ['To', `+3 hours`], ['What', 'every record the scan found in this window, not only the findings']]));
+    hover(b, e => tip(e, `${n} records`, [['From', `${t0.getUTCDate()} ${MON[t0.getUTCMonth()]} ${String(t0.getUTCHours()).padStart(2, '0')}:00 UTC`], ['Window', `${bh < 24 ? Math.round(bh) + ' hours' : Math.round(bh / 24) + ' days'}`], ['What', 'every record the scan found in this window, not only the findings']]));
   }
-  const yB = top + FINDINGS.length * LH - 10;
-  ['29 Sep', '30 Sep', '01 Oct', '02 Oct', '03 Oct'].forEach((d, i) => {
-    const x = tx(Date.UTC(2026, 8, 29 + i));
+  const yB = top + Math.max(1, LANES.length) * LH - 10, nd = (T1 - T0) / 864e5, every = Math.ceil(nd / 8);
+  for (let t = T0 + (nd <= 8 ? 864e5 : 0); t < T1; t += every * 864e5) {
+    const x = tx(t), dt = new Date(t);
     add(svg, 'line', { x1: x, x2: x, y1: 78, y2: yB, stroke: '#1e293b' });
-    add(svg, 'text', { x, y: yB + 18, fill: '#64748b', 'font-size': 11, 'text-anchor': 'middle' }, d);
-  });
+    add(svg, 'text', { x, y: yB + 18, fill: '#64748b', 'font-size': 11, 'text-anchor': 'middle' }, `${String(dt.getUTCDate()).padStart(2, '0')} ${MON[dt.getUTCMonth()]}`);
+  }
+  if (!LANES.length) add(svg, 'text', { x: L, y: top + 20, fill: '#64748b', 'font-size': 13 }, 'No finding steps in the selected dates.');
   const xa = tx(ACQ);
-  add(svg, 'line', { x1: xa, x2: xa, y1: 78, y2: yB, stroke: '#60a5fa', 'stroke-opacity': .5, 'stroke-dasharray': '3 3' });
-  add(svg, 'text', { x: xa, y: yB + 18, fill: '#93c5fd', 'font-size': 10, 'text-anchor': 'end' }, 'acquired ');
-  FINDINGS.forEach((f, li) => {
-    const y = top + li * LH + LH / 2 - 12, on = li === sel, col = SEV[f.sev];
+  if (ACQ < T1) add(svg, 'line', { x1: xa, x2: xa, y1: 78, y2: yB, stroke: '#60a5fa', 'stroke-opacity': .5, 'stroke-dasharray': '3 3' });
+  if (ACQ < T1) add(svg, 'text', { x: xa, y: yB + 18, fill: '#93c5fd', 'font-size': 10, 'text-anchor': 'end' }, 'acquired ');
+  LANES.forEach(([f, li], row) => {
+    const y = top + row * LH + LH / 2 - 12, on = li === sel, col = SEV[f.sev], vis = f.steps.map((s, k) => [s, k]).filter(([s]) => stepOn(s));
     const g = add(svg, 'g', { class: 'lane' }); g.onclick = () => select(li);
     add(g, 'rect', { x: 0, y: y - LH / 2 + 2, width: W, height: LH - 4, rx: 8, fill: on ? 'rgba(59,130,246,.08)' : 'transparent' });
     add(g, 'line', { x1: L, x2: R, y1: y, y2: y, stroke: '#1e293b' });
     add(g, 'text', { x: 12, y: y + 4, fill: on ? '#f8fafc' : '#94a3b8', 'font-size': 13, 'font-weight': on ? 600 : 400 }, f.name);
-    const xs = f.steps.map(s => at(s.at)), gg = add(g, 'g', { opacity: on ? 1 : .5 });
+    const xs = vis.map(([s]) => at(s.at)), gg = add(g, 'g', { opacity: on ? 1 : .5 });
     if (on) {
       add(gg, 'line', { x1: xs[0], x2: xs.at(-1), y1: y, y2: y, stroke: '#3b82f6', 'stroke-width': 9, 'stroke-opacity': .18, 'stroke-linecap': 'round' });
       add(gg, 'line', { x1: xs[0], x2: xs.at(-1), y1: y, y2: y, stroke: '#7dd3fc', 'stroke-width': 2 });
       for (let i = 0; i < xs.length - 1; i++) if (xs[i + 1] - xs[i] > 30) chevrons(gg, `M${xs[i] + 12} ${y}L${xs[i + 1] - 12} ${y}`, Math.max(1, Math.round((xs[i + 1] - xs[i]) / 70)), 30, .85);
     } else add(gg, 'line', { x1: xs[0], x2: xs.at(-1), y1: y, y2: y, stroke: col, 'stroke-width': 2 });
-    xs.forEach((x, k) => {
+    xs.forEach((x, j) => {
+      const [s, k] = vis[j];
       add(gg, 'circle', { cx: x, cy: y, r: on ? 10 : 6, fill: '#0f172a', stroke: col, 'stroke-width': 2 });
+      if (s.odd) add(gg, 'circle', { cx: x, cy: y, r: on ? 14 : 9, fill: 'none', stroke: '#f59e0b', 'stroke-width': 1.2, 'stroke-dasharray': '2 2' });
       if (on) add(gg, 'text', { x, y: y + 3.5, fill: '#93c5fd', 'font-size': 10, 'text-anchor': 'middle', 'pointer-events': 'none' }, k + 1);
-      hover(add(gg, 'circle', { cx: x, cy: y, r: 11, fill: 'transparent' }), e => tip(e, `${k + 1}. ${f.steps[k].t}`, stepRows(f, f.steps[k])));
+      hover(add(gg, 'circle', { cx: x, cy: y, r: 11, fill: 'transparent' }), e => tip(e, `${k + 1}. ${s.t}`, stepRows(f, s)));
     });
   });
 }
@@ -261,6 +277,6 @@ function tab(graph) {
 $('tFlow').onclick = () => tab(false);
 $('tGraph').onclick = () => tab(true);
 
-function select(i) { sel = i; renderList(); renderFlow(); renderStory(); }
+function select(i) { if (!findingOn(FINDINGS[i])) { const v = FINDINGS.findIndex(findingOn); if (v >= 0) i = v; } sel = i; renderList(); renderFlow(); renderStory(); }
 select(+(location.hash.match(/f(\d)/) || [0, 0])[1]); tab(/[?#]graph/.test(location.href));
 addEventListener('resize', () => { renderFlow(); renderStory(); if (G) G.width($('stage').clientWidth).height($('stage').clientHeight); });
