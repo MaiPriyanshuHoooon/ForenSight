@@ -59,18 +59,18 @@ function renderActivity() {
   // year calendar: one square per day, click a day, shift-click to extend
   const off = DAYS[0].dow, cols = Math.ceil((365 + off) / 7), cs = Math.min(16, (W - 34) / cols - 3), step = cs + 3;
   const cal = add(el, 'svg', { width: W, height: 7 * step + 24, 'font-family': 'Plex', class: 'cal' });
-  [1, 3, 5].forEach(r => add(cal, 'text', { x: 0, y: 20 + r * step + cs - 3, fill: '#64748b', 'font-size': 10 }, WD[r]));
+  [1, 3, 5].forEach(r => add(cal, 'text', { x: 0, y: 20 + r * step + cs - 3, fill: 'var(--mut)', 'font-size': 10 }, WD[r]));
   DAYS.forEach((d, i) => {
     const c = Math.floor((i + off) / 7), r = (i + off) % 7, x = 34 + c * step, y = 18 + r * step, inR = i >= r0 && i <= r1;
-    if (new Date(d.t).getUTCDate() === 1) add(cal, 'text', { x, y: 11, fill: '#64748b', 'font-size': 10 }, MON[new Date(d.t).getUTCMonth()]);
+    if (new Date(d.t).getUTCDate() === 1) add(cal, 'text', { x, y: 11, fill: 'var(--mut)', 'font-size': 10 }, MON[new Date(d.t).getUTCMonth()]);
     const st = daySteps(d), n = dayN(d), sil = silentAt(i), sev = st.length ? SEV[st.some(s => s.f.sev === 'H') ? 'H' : 'M'] : null;
-    const sq = add(cal, 'rect', { x, y, width: cs, height: cs, rx: 3, fill: n ? `rgba(59,130,246,${.1 + .8 * n / maxd})` : '#151d2e', stroke: sev || (sil ? SEV.M : 'none'), 'stroke-width': 1.6, 'stroke-dasharray': sev ? '' : '3 2', opacity: inR ? 1 : .28 });
+    const sq = add(cal, 'rect', { x, y, width: cs, height: cs, rx: 3, fill: n ? `rgb(var(--heat) / ${.1 + .8 * n / maxd})` : 'var(--empty)', stroke: sev || (sil ? SEV.M : 'none'), 'stroke-width': 1.6, 'stroke-dasharray': sev ? '' : '3 2', opacity: inR ? 1 : .28 });
     sq.style.cursor = 'pointer';
     sq.addEventListener('click', e => { if (e.shiftKey && anchor != null) setRange(anchor, i); else { anchor = i; setRange(i, i); } });
     hover(sq, e => tip(e, `${WD[d.dow]} ${dname(d.t)} ${new Date(d.t).getUTCFullYear()}`,
-      [['Activity', n ? `${n} records` : 'no records at all'], ...(sil ? [['Flag', `<i style="color:#f59e0b">silent ${sil[1] - sil[0] + 1} days between active days</i>`], ['Meaning', 'the PC was off, or records were removed. This view alone cannot tell which.']] : []), ...st.map(({ f, s }) => [f.name.split(' ')[0], s.t])], sev || (sil ? SEV.M : null)));
+      [['Activity', n ? `${n} records` : 'no records at all'], ...(sil ? [['Flag', `<i style="color:var(--amber)">silent ${sil[1] - sil[0] + 1} days between active days</i>`], ['Meaning', 'the PC was off, or records were removed. This view alone cannot tell which.']] : []), ...st.map(({ f, s }) => [f.name.split(' ')[0], s.t])], sev || (sil ? SEV.M : null)));
   });
-  el.insertAdjacentHTML('beforeend', `<div class="vfoot"><span class="key" style="background:rgba(59,130,246,.6)"></span> busier day &nbsp; <span class="key" style="background:#151d2e;border:1.5px dashed ${SEV.M}"></span> silent stretch &nbsp; <span class="key" style="border-color:${SEV.H}"></span> day with a finding step &nbsp; faded = outside the range &nbsp;·&nbsp; click a day, shift-click to extend</div>`);
+  el.insertAdjacentHTML('beforeend', `<div class="vfoot"><span class="key" style="background:rgba(59,130,246,.6)"></span> busier day &nbsp; <span class="key" style="background:var(--empty);border:1.5px dashed ${SEV.M}"></span> silent stretch &nbsp; <span class="key" style="border-color:${SEV.H}"></span> day with a finding step &nbsp; faded = outside the range &nbsp;·&nbsp; click a day, shift-click to extend</div>`);
 
   // hour-of-day heatmap: one row per day for short ranges, one row per weekday for long ones
   const span = r1 - r0 + 1, byDay = span <= 14, rows = [];
@@ -81,23 +81,23 @@ function renderActivity() {
   const L = 74, cw = (W - L) / 24, ch = byDay ? 26 : 24, hm = add(el, 'svg', { width: W, height: rows.length * ch + 26, 'font-family': 'Plex' });
   rows.forEach((row, r) => {
     const y = r * ch;
-    add(hm, 'text', { x: 0, y: y + ch / 2 + 4, fill: '#94a3b8', 'font-size': 11 }, row.label);
+    add(hm, 'text', { x: 0, y: y + ch / 2 + 4, fill: 'var(--t3)', 'font-size': 11 }, row.label);
     for (let h = 0; h < 24; h++) {
       const v = row.days.reduce((s, d) => s + HRS(d)[h], 0) / Math.max(1, row.days.length), x = L + h * cw;
       const here = row.days.flatMap(daySteps).filter(({ s }) => s.at[2] === h)  // dots survive averaging so one night still shows
      , mine = here.some(t => t.fi === sel);
       const oddDays = row.days.filter(d => oddAt(HRS(d)[h], h)), odd = oddDays.length > 0;  // judged per day, so averaging never hides one odd night
       oddCount += oddDays.length;
-      const c = add(hm, 'rect', { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 3, fill: `rgba(59,130,246,${.05 + Math.min(.9, v / 70)})`, stroke: mine ? '#7dd3fc' : odd ? SEV.M : 'none', 'stroke-width': 1.6, 'stroke-dasharray': mine ? '' : '3 2' });
+      const c = add(hm, 'rect', { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 3, fill: `rgb(var(--heat) / ${.05 + Math.min(.9, v / 70)})`, stroke: mine ? 'var(--flow)' : odd ? SEV.M : 'none', 'stroke-width': 1.6, 'stroke-dasharray': mine ? '' : '3 2' });
       here.forEach(({ f }, i) => add(hm, 'circle', { cx: x + cw / 2 + (i - (here.length - 1) / 2) * 7, cy: y + ch / 2, r: 3.2, fill: SEV[f.sev], opacity: mine || !here.length ? 1 : .5, 'pointer-events': 'none' }));
       hover(c, e => tip(e, `${row.label} · ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`,
-        [['Activity', `${Math.round(v)} records${byDay ? '' : ' (average)'}`], ['Usual', `about ${Math.round(BASE[h])} at this hour`], ...(odd ? [['Flag', `<i style="color:#f59e0b">unusual for this machine${byDay ? '' : ` on ${oddDays.map(d => dname(d.t)).join(', ')}`}</i>`]] : []), ...here.map(({ f, s }) => [f.name.split(' ')[0], s.t])], here[0] ? SEV[here[0].f.sev] : odd ? SEV.M : null));
+        [['Activity', `${Math.round(v)} records${byDay ? '' : ' (average)'}`], ['Usual', `about ${Math.round(BASE[h])} at this hour`], ...(odd ? [['Flag', `<i style="color:var(--amber)">unusual for this machine${byDay ? '' : ` on ${oddDays.map(d => dname(d.t)).join(', ')}`}</i>`]] : []), ...here.map(({ f, s }) => [f.name.split(' ')[0], s.t])], here[0] ? SEV[here[0].f.sev] : odd ? SEV.M : null));
       if (here.length) c.addEventListener('click', () => select(here[0].fi));
     }
   });
-  $('flags').innerHTML = `<span><span class="key" style="border:1.5px dashed ${SEV.M}"></span><b>${oddCount}</b> unusual hour${oddCount === 1 ? '' : 's'} in range</span><span><span class="key" style="background:#151d2e;border:1.5px dashed ${SEV.M}"></span>${silentIn.length ? silentIn.map(([a, b]) => `silent ${dname(START + a * DAY)} – ${dname(START + b * DAY)} (${b - a + 1} days)`).join(', ') : 'no silent stretches in range'}</span>`;
-  [0, 3, 6, 9, 12, 15, 18, 21].forEach(h => add(hm, 'text', { x: L + h * cw + 2, y: rows.length * ch + 16, fill: '#64748b', 'font-size': 10 }, String(h).padStart(2, '0') + ':00'));
-  el.insertAdjacentHTML('beforeend', `<div class="vfoot"><span class="key" style="background:rgba(59,130,246,.5)"></span> busier &nbsp; <span class="dot" style="background:${SEV.H}"></span><span class="dot" style="background:${SEV.M}"></span> finding step &nbsp; <span class="key" style="border-color:#7dd3fc"></span> selected finding &nbsp; <span class="key" style="border:1.5px dashed ${SEV.M}"></span> unusual hour for this machine</div>`);
+  $('flags').innerHTML = `<span><span class="key" style="border:1.5px dashed ${SEV.M}"></span><b>${oddCount}</b> unusual hour${oddCount === 1 ? '' : 's'} in range</span><span><span class="key" style="background:var(--empty);border:1.5px dashed ${SEV.M}"></span>${silentIn.length ? silentIn.map(([a, b]) => `silent ${dname(START + a * DAY)} – ${dname(START + b * DAY)} (${b - a + 1} days)`).join(', ') : 'no silent stretches in range'}</span>`;
+  [0, 3, 6, 9, 12, 15, 18, 21].forEach(h => add(hm, 'text', { x: L + h * cw + 2, y: rows.length * ch + 16, fill: 'var(--mut)', 'font-size': 10 }, String(h).padStart(2, '0') + ':00'));
+  el.insertAdjacentHTML('beforeend', `<div class="vfoot"><span class="key" style="background:rgba(59,130,246,.5)"></span> busier &nbsp; <span class="dot" style="background:${SEV.H}"></span><span class="dot" style="background:${SEV.M}"></span> finding step &nbsp; <span class="key" style="border-color:var(--flow)"></span> selected finding &nbsp; <span class="key" style="border:1.5px dashed ${SEV.M}"></span> unusual hour for this machine</div>`);
 }
 
 const _select = select;
