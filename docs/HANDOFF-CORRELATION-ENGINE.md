@@ -257,3 +257,9 @@ Every brief carries the standing rules: ONE-LINE code comments; no commits (the 
 ### Operator decision for P2 (2026-10-17): file-system sources join correlation
 
 `$MFT (Deleted)`, `$UsnJrnl`, `File Activity Timeline` and `macOS FSEvents` move out of `CorrelationTable.NotAnAct` and become **corroborating-only** projections (gateway §3.1a). They may fill a step or join a chain on the path key or the MFT reference; they never anchor, never signal, and never count toward Activity Day. Build it in P2 alongside g2, and extend the tripwire and determinism tests to cover them.
+
+## Status at end of session 4 (2026-10-17)
+
+Both tracks are merged to `main` and pushed: Track A as `2f3fc75`, Track B as `109b335`. The full suite on merged `main` passes 4,846, with 0 failures and 1 skipped (Spotlight real-host probe). The `facts.json` byte-identity proof is CI-enforced in `EphemeralFactStoreReadBackTests`. B5 also matched hashes against `main` on the real capture `baseline-20260905T215708Z`, at x1 and x8. 6c (the analysis tail) is now unblocked.
+
+**Next:** P2 (the rest of W1, the file-system corroborating sources from §3.1a, VM seeding), then ONE elevated Windows VM sweep. Still unverified: a real CLI end-to-end timing (`reports/lab-timing-3`), a full-size real capture, and Windows and Linux runs of the speed work.
