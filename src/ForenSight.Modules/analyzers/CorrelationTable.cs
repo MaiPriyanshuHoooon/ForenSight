@@ -239,7 +239,7 @@ internal static class CorrelationTable
                 Sig: Sig.Always, AlwaysReason: "Account added to a privileged group", SignalWhen: IsAdminGroup));
         Add(WinEvt, "Log Tampering", new Projection(ActKind.LogCleared, TimeKind.Exact, F("time_created_utc"),
             Account: F("sid:data_SubjectUserSid", "name:data_SubjectUserName"), EventIds: F("1102", "104"),
-            Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")), Item: F("channel"), Group: Triage.Hiding,
+            Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")), Item: F("data_Channel", "channel"), Group: Triage.Hiding,
             Sig: Sig.Always, AlwaysReason: "Event log cleared"));
         Add(WinEvt, "Process Execution",
             new Projection(ActKind.Executed, TimeKind.Exact, F("first_event_utc", "time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4688"),
@@ -374,6 +374,7 @@ internal static class CorrelationTable
         ["Extensions"] = Inventory, ["Browser Wallet Extensions"] = Inventory, ["Recoverability Disclosure"] = Diag, ["Collection Blocked"] = Diag, ["RAM Capture Manifest"] = Diag,
         ["External IP"] = "operator-initiated lookup by the tool itself", ["Desktop Screenshot"] = "captured by the tool itself",
         ["Log Integrity"] = Diag,
+        [FindingSub] = "the correlation engine's own output; never read back", [ActivitySub] = "the correlation engine's own output; never read back", [CoverageSub] = "the correlation engine's own output; never read back",
         ["User Accounts"] = "identity directory used to resolve SIDs; records no act", ["Hardware Footprint"] = State, ["OS Install Info"] = State,
         ["Saved Wi-Fi Networks"] = Auto, ["Wi-Fi Networks (Visible)"] = State, ["Connected Devices (ARP)"] = State, ["Firewall"] = Inventory,
         ["Mapped Network Drives"] = Inventory, ["Mounted Devices"] = Inventory, ["Device Events"] = Auto,

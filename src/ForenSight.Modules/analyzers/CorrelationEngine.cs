@@ -74,6 +74,7 @@ internal sealed class CorrelationEngine
     {
         ["S-1-5-18"] = "SYSTEM", ["S-1-5-19"] = "LOCAL SERVICE", ["S-1-5-20"] = "NETWORK SERVICE",
     };
+    private static readonly HashSet<string> BuiltInSids = new(StringComparer.OrdinalIgnoreCase) { "S-1-5-18", "S-1-5-19", "S-1-5-20" };
     private readonly Dictionary<string, int> _moduleRows = new(StringComparer.Ordinal);
     private readonly Dictionary<(string, string), int> _subRows = new();
     private readonly SortedSet<string> _unknown = new(StringComparer.Ordinal);
@@ -168,7 +169,7 @@ internal sealed class CorrelationEngine
                 {
                     foreach (var part in tv.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
-                        if (!TryTicks(part, out var t)) continue;
+                        if (!TryTicks(part.Contains(" (") ? part[..part.IndexOf(" (", StringComparison.Ordinal)] : part, out var t)) continue;   // USB connect_times ends "... (latest N of M)"
                         if (ticks == 0 || t < ticks) ticks = t;
                         if (t > last) last = t;
                         if (!noisy) Count(proj.Kind, TimeKind.List, AccountOf(f, proj), t);
@@ -244,7 +245,11 @@ internal sealed class CorrelationEngine
     {
         var sid = JoinKeys.Sid(f.GetValueOrDefault("sid"));
         var name = f.GetValueOrDefault("username") ?? f.GetValueOrDefault("user");
-        if (sid is not null && !string.IsNullOrWhiteSpace(name) && !_sidNames.ContainsKey(sid)) _sidNames[sid] = name.Trim();
+        if (sid is null || string.IsNullOrWhiteSpace(name)) return;
+        name = name.Trim();
+        name = name[(name.LastIndexOf('\\') + 1)..];   // ".\\raj" and "raj" are one name
+        if (name.Length == 0 || BuiltInSids.Contains(sid)) return;
+        if (!_sidNames.TryGetValue(sid, out var have) || string.CompareOrdinal(name, have) < 0) _sidNames[sid] = name;   // smallest name wins: order-free
     }
 
     private static int ParseOffsetMinutes(string? s)
@@ -429,6 +434,7 @@ internal sealed class CorrelationEngine
     /// <summary>Runs the whole stage over a fact list: observe each fact, finish, stamp finding_refs on cited facts, append the new facts.</summary>
     public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint)
     {
+        if (facts.Count == 0) return facts;   // nothing was collected, so there is nothing to correlate or cover
         var engine = new CorrelationEngine(EncryptorProcessScan.LoadMergedDictionary(sidecarBaseDirectory).Names);
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
@@ -474,12 +480,13 @@ internal sealed class CorrelationEngine
         {
             var found = RunPlaybook(p, pbs[p]);
             found.Sort(CompareFindings);
+            var totalFound = found.Count;
             if (found.Count > CorrelationTable.FindingCapPerRule)
             {
                 capNotes.Add($"{pbs[p].Id}: {found.Count} found, first {CorrelationTable.FindingCapPerRule} (by first act time) kept");
                 found.RemoveRange(CorrelationTable.FindingCapPerRule, found.Count - CorrelationTable.FindingCapPerRule);
             }
-            ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], found.Count), found.Count));
+            ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], totalFound) + CapText(totalFound), totalFound));
             all.AddRange(found);
         }
         foreach (var f in all) foreach (var s in f.Steps) cited.Add(s.E.Fact);
@@ -487,6 +494,7 @@ internal sealed class CorrelationEngine
         // L2 / L3
         var chains = BuildChains(cited, facts);
         chains.Sort(CompareFindings);
+        var chainsTotal = chains.Count;
         if (chains.Count > CorrelationTable.FindingCapPerRule)
         {
             capNotes.Add($"COR-CHAIN-01: {chains.Count} found, first {CorrelationTable.FindingCapPerRule} kept");
@@ -495,14 +503,15 @@ internal sealed class CorrelationEngine
         foreach (var f in chains) foreach (var s in f.Steps) cited.Add(s.E.Fact);
         var multi = BuildSignalGroups(cited, facts);
         multi.Sort(CompareFindings);
+        var multiTotal = multi.Count;
         if (multi.Count > CorrelationTable.FindingCapPerRule)
         {
             capNotes.Add($"COR-SIGNALS-01: {multi.Count} found, first {CorrelationTable.FindingCapPerRule} kept");
             multi.RemoveRange(CorrelationTable.FindingCapPerRule, multi.Count - CorrelationTable.FindingCapPerRule);
         }
         foreach (var f in multi) foreach (var s in f.Steps) cited.Add(s.E.Fact);
-        ruleStatus.Add(("COR-CHAIN-01", "Linked activity", "evaluated, " + chains.Count + " found", chains.Count));
-        ruleStatus.Add(("COR-SIGNALS-01", "Several signals on one item", "evaluated, " + multi.Count + " found", multi.Count));
+        ruleStatus.Add(("COR-CHAIN-01", "Linked activity", "evaluated, " + chainsTotal + " found" + CapText(chainsTotal), chainsTotal));
+        ruleStatus.Add(("COR-SIGNALS-01", "Several signals on one item", "evaluated, " + multiTotal + " found" + CapText(multiTotal), multiTotal));
         all.AddRange(chains);
         all.AddRange(multi);
 
@@ -546,6 +555,8 @@ internal sealed class CorrelationEngine
         res.Footprint.Add("Correlation reference time: " + (_maxTicks > 0 ? Iso(_maxTicks) : "none") + " (the latest dated record, not the acquisition clock); " + quietNote);
         return res;
     }
+
+    private static string CapText(int total) => total > CorrelationTable.FindingCapPerRule ? $" (first {CorrelationTable.FindingCapPerRule} kept)" : "";
 
     private static int CompareFindings(Finding a, Finding b)
     {
@@ -890,7 +901,7 @@ internal sealed class CorrelationEngine
         if (raw.Length == 0) return "Unattributed";
         var v = raw[(raw.IndexOf(':') + 1)..];
         if (raw.StartsWith("sid:", StringComparison.Ordinal)) return _sidNames.TryGetValue(v, out var n) ? n : v;
-        return _sidNames.Values.FirstOrDefault(n => string.Equals(n, v, StringComparison.OrdinalIgnoreCase)) ?? v;
+        return _sidNames.Values.Where(n => string.Equals(n, v, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).FirstOrDefault() ?? v;
     }
 
     private IEnumerable<Fact> ActivityFacts()
