@@ -67,7 +67,7 @@ public sealed class TimeZoneDropdownTests
     }
 
     [Fact]
-    public void Theme_toggle_is_two_icon_buttons_and_marks_the_active_one()
+    public void Theme_toggle_is_a_two_segment_pill_and_marks_the_active_one()
     {
         Run(() =>
         {
@@ -76,7 +76,7 @@ public sealed class TimeZoneDropdownTests
             Pump();
             var buttons = window.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("themeBtn")).ToList();
             Assert.Equal(new[] { "Light theme", "Dark theme" }, buttons.Select(b => Avalonia.Automation.AutomationProperties.GetName(b)));
-            Assert.All(buttons, b => Assert.Equal(32, b.Bounds.Width));
+            Assert.All(buttons, b => Assert.Equal(32, b.Bounds.Height));
             foreach (var (variant, name) in new[] { (Avalonia.Styling.ThemeVariant.Light, "light"), (Avalonia.Styling.ThemeVariant.Dark, "dark") })
             {
                 Avalonia.Application.Current!.RequestedThemeVariant = variant;

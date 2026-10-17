@@ -57,19 +57,9 @@
             <Border Grid.Column="1" Classes="themePill" Margin="0,0,16,0" VerticalAlignment="Center">
             <StackPanel x:Name="ThemeToggle" Orientation="Horizontal" Spacing="0"
                         AutomationProperties.Name="Colour theme">
-              <Button Classes="themeBtn" Tag="Light" Click="OnThemeTapped" ToolTip.Tip="Light theme" AutomationProperties.Name="Light theme">
-                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24">
-                  <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
-                        Data="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4" />
-                </Canvas></Viewbox>
-              </Button>
+              <Button Classes="themeBtn" Tag="Light" Click="OnThemeTapped" ToolTip.Tip="Light theme" AutomationProperties.Name="Light theme"><TextBlock Text="Light" /></Button>
               <Rectangle Classes="themeDivider" />
-              <Button Classes="themeBtn" Tag="Dark" Click="OnThemeTapped" ToolTip.Tip="Dark theme" AutomationProperties.Name="Dark theme">
-                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24">
-                  <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
-                        Data="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-                </Canvas></Viewbox>
-              </Button>
+              <Button Classes="themeBtn" Tag="Dark" Click="OnThemeTapped" ToolTip.Tip="Dark theme" AutomationProperties.Name="Dark theme"><TextBlock Text="Dark" /></Button>
             </StackPanel>
             </Border>
 
