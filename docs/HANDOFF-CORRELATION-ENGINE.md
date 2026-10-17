@@ -276,3 +276,7 @@ On the laptop, against merged `main`:
 3. **Clean up `D:\fs-ci`** and every scratch file on the laptop. Log the results in `docs/WINDOWS-VM-PROGRESS.md`, in a laptop section.
 
 Then continue P2 on the Mac. The ONE elevated VM sweep for the seeded scenarios still happens at the end of P2.
+
+## Status at end of session 5 (2026-10-18)
+
+Laptop work done; see the 2026-10-18 section of `docs/WINDOWS-VM-PROGRESS.md` and `reports/lab-timing-3/TIMING.md`. No Windows-only test failures. Correlation on real data gave 0 Critical and 0 High, but both linked chains were false positives from a PII bug (Amcache `file_version` read as an IPv4). That bug and the `record_number_range` phone hits are P2 batch 0. USB `volume_serial` is empty on real Windows 11, so the removable-media playbooks need a fallback join. Correlation measured at ~14 µs/fact. The P2 plan is `docs/PLAN-CORRELATION-P2.md`.
