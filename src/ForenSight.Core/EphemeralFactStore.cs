@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -167,12 +168,20 @@ public sealed class EphemeralFactStore : IDisposable
     /// </summary>
     public IReadOnlyList<Fact> All()
     {
-        var results = new List<Fact>();
-        var rows = new (string Module, string Sub, string Class, string Json, string? Severity)[AllChunkRows];
+        var rows = new (string Module, string Sub, FactClassification Class, byte[] Json, Severity? Severity)[AllChunkRows];
         var chunk = new Fact[AllChunkRows];
+        // Read-back is allocation-bound at 800k facts, so module ids, sub-artifacts and field keys are shared, not per row.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var classes = new Dictionary<string, FactClassification>(StringComparer.Ordinal);
+        var severities = new Dictionary<string, Severity>(StringComparer.Ordinal);
+        var shapes = new ConcurrentDictionary<string, string[]>(StringComparer.Ordinal);
+        var keys = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        string Intern(string s) => names.TryGetValue(s, out var shared) ? shared : names[s] = s;
 
+        List<Fact> results;
         lock (_gate)
         {
+            results = new List<Fact>((int)Math.Min(_seq, int.MaxValue));
             using var cmd = _connection.CreateCommand();
             cmd.CommandText = "SELECT module_id, sub_artifact, classification, fields_json, severity FROM facts ORDER BY seq;";
             using var reader = cmd.ExecuteReader();
@@ -182,32 +191,79 @@ public sealed class EphemeralFactStore : IDisposable
                 // Rows are read serially (one connection), then the chunk's JSON is deserialised in parallel; index order is kept.
                 var n = 0;
                 while (n < AllChunkRows && (more = reader.Read()))
-                    rows[n++] = (reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                                 reader.IsDBNull(4) ? null : reader.GetString(4));
+                {
+                    var cls = reader.GetString(2);
+                    if (!classes.TryGetValue(cls, out var classification)) classes[cls] = classification = Enum.Parse<FactClassification>(cls);
+                    Severity? severity = null;
+                    if (!reader.IsDBNull(4))
+                    {
+                        var sev = reader.GetString(4);
+                        if (!severities.TryGetValue(sev, out var parsed)) severities[sev] = parsed = Enum.Parse<Severity>(sev);
+                        severity = parsed;
+                    }
+                    // The TEXT column's raw UTF-8 bytes: half a UTF-16 string, and no transcode before parsing.
+                    rows[n++] = (Intern(reader.GetString(0)), Intern(reader.GetString(1)), classification,
+                                 reader.GetFieldValue<byte[]>(3), severity);
+                }
                 if (n == 0) break;
                 if (n < ParallelThresholdRows)
-                    for (var i = 0; i < n; i++) chunk[i] = ToFact(rows[i]);
+                    for (var i = 0; i < n; i++) chunk[i] = ToFact(rows[i], shapes, keys);
                 else
-                    Parallel.For(0, n, i => chunk[i] = ToFact(rows[i]));
+                    Parallel.For(0, n, i => chunk[i] = ToFact(rows[i], shapes, keys));
                 for (var i = 0; i < n; i++) results.Add(chunk[i]);
+                Array.Clear(rows, 0, n);
             }
         }
 
         return results;
     }
 
-    // Bounded so the raw JSON strings of a 800k-fact store are never all alive at once beside the facts built from them.
+    // Bounded so the raw JSON bytes of a 800k-fact store are never all alive at once beside the facts built from them.
     private const int AllChunkRows = 16_384;
     private const int ParallelThresholdRows = 512;
 
-    private static Fact ToFact((string Module, string Sub, string Class, string Json, string? Severity) row)
+    /// <summary>Decodes fields_json exactly as STJ did (keys, values, order); <paramref name="shapes"/> (last key list per sub-artifact) is only a presize/intern hint.</summary>
+    internal static Fact ToFact((string Module, string Sub, FactClassification Class, byte[] Json, Severity? Severity) row,
+        ConcurrentDictionary<string, string[]> shapes, ConcurrentDictionary<string, string> keys)
     {
-        var raw = JsonSerializer.Deserialize(row.Json, ForenSightJsonContext.Default.DictionaryStringString)
-                  ?? new Dictionary<string, string>();
-        // Same NativeAOT source-gen nullability bridge as Add() (see comment there).
-        var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
-        return new Fact(row.Module, row.Sub, Enum.Parse<FactClassification>(row.Class), fields,
-            row.Severity is null ? null : Enum.Parse<Severity>(row.Severity));
+        var reader = new Utf8JsonReader(row.Json);
+        reader.Read();
+        Dictionary<string, string?> fields;
+        if (reader.TokenType == JsonTokenType.Null)
+            fields = new Dictionary<string, string?>();
+        else
+        {
+            if (reader.TokenType != JsonTokenType.StartObject)
+                throw new JsonException($"fields_json is a {reader.TokenType}, not an object.");
+            shapes.TryGetValue(row.Sub, out var shape);
+            fields = new Dictionary<string, string?>(shape?.Length ?? 0);
+            var same = shape is not null;
+            var i = 0;
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                string key;
+                if (same && i < shape!.Length && reader.ValueTextEquals(shape[i]))
+                    key = shape[i];
+                else
+                {
+                    same = false;
+                    var read = reader.GetString()!;
+                    key = keys.GetOrAdd(read, read);
+                }
+                i++;
+                reader.Read();
+                // Indexer, not Add: a duplicate key keeps last-wins at its first position, exactly as STJ's dictionary converter.
+                fields[key] = reader.TokenType switch
+                {
+                    JsonTokenType.Null => null,
+                    JsonTokenType.String => reader.GetString(),
+                    var t => throw new JsonException($"fields_json value for '{key}' is a {t}, not a string."),
+                };
+            }
+            if (!same || i != shape!.Length)
+                shapes[row.Sub] = fields.Keys.ToArray();
+        }
+        return new Fact(row.Module, row.Sub, row.Class, fields, row.Severity);
     }
 
     /// <summary>
