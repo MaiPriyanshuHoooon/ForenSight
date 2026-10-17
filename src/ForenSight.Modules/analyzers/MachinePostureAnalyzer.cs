@@ -41,90 +41,37 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var indicators = new List<Indicator>();
         var facts = context.Facts;
-
-        // ---- anti-forensic / concealment posture -------------------------------------------
-        Add(indicators, facts, "tor", "Tor with bridges configured", 3,
-            f => f.Fields.GetValueOrDefault("record_type") == "tor configuration" && f.Fields.GetValueOrDefault("uses_bridges") == "True",
-            f => $"bridge transports: {f.Fields.GetValueOrDefault("bridge_transports")}, Tor last wrote its state at {f.Fields.GetValueOrDefault("tor_last_written_utc") ?? f.Fields.GetValueOrDefault("tor_last_written_raw")}");
-
-        Add(indicators, facts, "tor-present", "Tor installed", 2,
-            f => f.Fields.GetValueOrDefault("record_type") == "tor configuration",
-            f => $"data directory {f.Fields.GetValueOrDefault("data_directory")}");
-
-        Add(indicators, facts, "wiper-freespace", "Wiper configured to overwrite free space", 3,
-            f => f.Fields.GetValueOrDefault("record_type") == "anti-forensic tool config" && f.Fields.GetValueOrDefault("free_space_overwrite_enabled") == "True",
-            f => $"{f.Fields.GetValueOrDefault("tool")}, config last written {f.Fields.GetValueOrDefault("config_last_written_utc")}");
-
-        Add(indicators, facts, "wiper", "Anti-forensic wiper present", 2,
-            f => f.Fields.GetValueOrDefault("record_type") == "anti-forensic tool config",
-            f => f.Fields.GetValueOrDefault("tool") ?? "unknown tool");
-
-        Add(indicators, facts, "container-offhost", "Encrypted container on media not attached to this host", 3,
-            // A path on a network share is deliberately never probed, so currently_present is
-            // null rather than "False" — the most seizure-relevant case must still count.
-            f => f.Fields.GetValueOrDefault("record_type") == "container history" &&
-                 (f.Fields.GetValueOrDefault("currently_present") == "False" || f.Fields.GetValueOrDefault("remote_path") == "True"),
-            f => $"{f.Fields.GetValueOrDefault("tool")} recorded {f.Fields.GetValueOrDefault("volume_path")}");
-
-        Add(indicators, facts, "container", "Encrypted container history present", 2,
-            f => f.Fields.GetValueOrDefault("record_type") == "container history",
-            f => f.Fields.GetValueOrDefault("volume_path") ?? "recorded volume");
-
-        // ---- distribution / network posture --------------------------------------------------
-        Add(indicators, facts, "torrent-seeding", "Torrent content uploaded in excess of what was downloaded", 3,
-            // Ratio is null when nothing was downloaded — content seeded from local files. That is
-            // distribution with no possession-by-download at all, the strongest form of the signal,
-            // and testing Ratio() > 1.0 alone discarded it.
-            f => f.Fields.GetValueOrDefault("record_type") == "torrent activity" &&
-                 (Ratio(f) > 1.0 || f.Fields.GetValueOrDefault("share_ratio") == UploadedWithNoDownload),
-            f => $"'{f.Fields.GetValueOrDefault("torrent_name")}' share ratio {f.Fields.GetValueOrDefault("share_ratio")}");
-
-        Add(indicators, facts, "torrent", "Torrent client with recorded activity", 2,
-            f => f.Fields.GetValueOrDefault("record_type") == "torrent activity",
-            f => $"{f.Fields.GetValueOrDefault("client")}, '{f.Fields.GetValueOrDefault("torrent_name")}'");
-
-        Add(indicators, facts, "vpn-multi", "Multiple VPN profiles configured", 2,
-            f => f.Fields.GetValueOrDefault("record_type") == "vpn profile",
-            f => $"{f.Fields.GetValueOrDefault("vpn_type")} → {f.Fields.GetValueOrDefault("provider_hint") ?? f.Fields.GetValueOrDefault("endpoints")}",
-            minimumCount: 2);
-
-        Add(indicators, facts, "vpn", "VPN configured", 1,
-            f => f.Fields.GetValueOrDefault("record_type") == "vpn profile",
-            f => f.Fields.GetValueOrDefault("provider_hint") ?? "configured endpoint");
-
-        // ---- value / off-host storage --------------------------------------------------------
-        Add(indicators, facts, "wallet", "Cryptocurrency wallet present", 2,
-            f => f.Fields.GetValueOrDefault("category") is "Crypto Wallet Files" or "Crypto Wallet Apps",
-            f => f.Fields.GetValueOrDefault("app") ?? "wallet");
 
         // Recomputed here rather than read from KeywordHashAnalyzer's findings: ScanRunner gives
         // every analyzer the same snapshot of COLLECTOR facts and never each other's output, so
         // matching on that analyzer's "Crypto Address Watchlist Hit" scored zero on every run.
         var watchlist = CryptoWatchlist.Load(context, Id);
-        if (watchlist.HasAnyList)
+        var specs = Specs(watchlist);
+
+        // One pass over the facts, record_type/category read once per fact; each indicator keeps its matches in fact order.
+        var matches = new List<Fact>?[specs.Length];
+        foreach (var f in facts)
         {
-            Add(indicators, facts, "watchlist", "Wallet address on a loaded watchlist", 3,
-                f => WatchlistedAddresses(f, watchlist).Any(),
-                f => string.Join(", ", WatchlistedAddresses(f, watchlist).Take(3)));
+            var recordType = f.Fields.GetValueOrDefault("record_type");
+            var category = f.Fields.GetValueOrDefault("category");
+            for (var i = 0; i < specs.Length; i++)
+                if (specs[i].Match(f, recordType, category))
+                    (matches[i] ??= new List<Fact>()).Add(f);
         }
 
-        Add(indicators, facts, "vm-offhost", "Virtual machine whose files are not on this host", 3,
-            f => f.Fields.GetValueOrDefault("record_type") == "vm inventory" &&
-                 (f.Fields.GetValueOrDefault("config_present") == "False" || f.Fields.GetValueOrDefault("remote_path") == "True"),
-            f => $"'{f.Fields.GetValueOrDefault("vm_name")}' at {f.Fields.GetValueOrDefault("config_path")}",
-            Kind.OffHostEvidence);
-
-        Add(indicators, facts, "vm-disk", "Virtual disk present but not examined", 2,
-            f => f.Fields.GetValueOrDefault("record_type") == "virtual disk header",
-            f => $"{f.Fields.GetValueOrDefault("disk_format")} at {f.Fields.GetValueOrDefault("path")}",
-            Kind.OffHostEvidence);
-
-        Add(indicators, facts, "cloud-offhost", "Substantial cloud-only content not present on this disk", 2,
-            f => f.Fields.GetValueOrDefault("record_type") == "cloud-only file census" && long.TryParse(f.Fields.GetValueOrDefault("cloud_only_files"), out var n) && n > 0,
-            f => $"{f.Fields.GetValueOrDefault("cloud_only_files")} of {f.Fields.GetValueOrDefault("files_sampled")} sampled under {f.Fields.GetValueOrDefault("cloud_root")}",
-            Kind.OffHostEvidence);
+        var indicators = new List<Indicator>();
+        for (var i = 0; i < specs.Length; i++)
+        {
+            var (key, label, weight, _, evidence, kind, minimumCount) = specs[i];
+            var hits = matches[i];
+            if (hits is null || hits.Count < minimumCount)
+                continue;
+            var sample = string.Join("; ", hits.Take(3).Select(evidence));
+            if (hits.Count > 3)
+                sample += $" (+{hits.Count - 3} more)";
+            indicators.Add(new Indicator(key, label, weight, sample, kind));
+        }
 
         if (indicators.Count == 0)
         {
@@ -200,19 +147,83 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
         return Task.FromResult<IReadOnlyList<Fact>>(new[] { finding });
     }
 
-    private static void Add(
-        List<Indicator> indicators, IReadOnlyList<Fact> facts, string key, string label, int weight,
-        Func<Fact, bool> predicate, Func<Fact, string> evidence, Kind kind = Kind.Concealment, int minimumCount = 1)
+    private sealed record Spec(
+        string Key, string Label, int Weight, Func<Fact, string?, string?, bool> Match, Func<Fact, string> Evidence,
+        Kind Kind = Kind.Concealment, int MinimumCount = 1);
+
+    /// <summary>Every indicator, in reporting order; Match gets the fact plus its record_type and category.</summary>
+    private static Spec[] Specs(CryptoWatchlist watchlist)
     {
-        var matches = facts.Where(predicate).ToList();
+        var specs = new List<Spec>
+        {
+            // ---- anti-forensic / concealment posture ---------------------------------------------
+            new("tor", "Tor with bridges configured", 3,
+                (f, rt, _) => rt == "tor configuration" && f.Fields.GetValueOrDefault("uses_bridges") == "True",
+                f => $"bridge transports: {f.Fields.GetValueOrDefault("bridge_transports")}, Tor last wrote its state at {f.Fields.GetValueOrDefault("tor_last_written_utc") ?? f.Fields.GetValueOrDefault("tor_last_written_raw")}"),
+            new("tor-present", "Tor installed", 2,
+                (_, rt, _) => rt == "tor configuration",
+                f => $"data directory {f.Fields.GetValueOrDefault("data_directory")}"),
+            new("wiper-freespace", "Wiper configured to overwrite free space", 3,
+                (f, rt, _) => rt == "anti-forensic tool config" && f.Fields.GetValueOrDefault("free_space_overwrite_enabled") == "True",
+                f => $"{f.Fields.GetValueOrDefault("tool")}, config last written {f.Fields.GetValueOrDefault("config_last_written_utc")}"),
+            new("wiper", "Anti-forensic wiper present", 2,
+                (_, rt, _) => rt == "anti-forensic tool config",
+                f => f.Fields.GetValueOrDefault("tool") ?? "unknown tool"),
+            // A path on a network share is deliberately never probed, so currently_present is
+            // null rather than "False" — the most seizure-relevant case must still count.
+            new("container-offhost", "Encrypted container on media not attached to this host", 3,
+                (f, rt, _) => rt == "container history" &&
+                              (f.Fields.GetValueOrDefault("currently_present") == "False" || f.Fields.GetValueOrDefault("remote_path") == "True"),
+                f => $"{f.Fields.GetValueOrDefault("tool")} recorded {f.Fields.GetValueOrDefault("volume_path")}"),
+            new("container", "Encrypted container history present", 2,
+                (_, rt, _) => rt == "container history",
+                f => f.Fields.GetValueOrDefault("volume_path") ?? "recorded volume"),
 
-        if (matches.Count < minimumCount)
-            return;
+            // ---- distribution / network posture --------------------------------------------------
+            // Ratio is null when nothing was downloaded — content seeded from local files. That is
+            // distribution with no possession-by-download at all, the strongest form of the signal,
+            // and testing Ratio() > 1.0 alone discarded it.
+            new("torrent-seeding", "Torrent content uploaded in excess of what was downloaded", 3,
+                (f, rt, _) => rt == "torrent activity" &&
+                              (Ratio(f) > 1.0 || f.Fields.GetValueOrDefault("share_ratio") == UploadedWithNoDownload),
+                f => $"'{f.Fields.GetValueOrDefault("torrent_name")}' share ratio {f.Fields.GetValueOrDefault("share_ratio")}"),
+            new("torrent", "Torrent client with recorded activity", 2,
+                (_, rt, _) => rt == "torrent activity",
+                f => $"{f.Fields.GetValueOrDefault("client")}, '{f.Fields.GetValueOrDefault("torrent_name")}'"),
+            new("vpn-multi", "Multiple VPN profiles configured", 2,
+                (_, rt, _) => rt == "vpn profile",
+                f => $"{f.Fields.GetValueOrDefault("vpn_type")} → {f.Fields.GetValueOrDefault("provider_hint") ?? f.Fields.GetValueOrDefault("endpoints")}",
+                MinimumCount: 2),
+            new("vpn", "VPN configured", 1,
+                (_, rt, _) => rt == "vpn profile",
+                f => f.Fields.GetValueOrDefault("provider_hint") ?? "configured endpoint"),
 
-        var sample = string.Join("; ", matches.Take(3).Select(evidence));
-        if (matches.Count > 3)
-            sample += $" (+{matches.Count - 3} more)";
-        indicators.Add(new Indicator(key, label, weight, sample, kind));
+            // ---- value / off-host storage --------------------------------------------------------
+            new("wallet", "Cryptocurrency wallet present", 2,
+                (_, _, category) => category is "Crypto Wallet Files" or "Crypto Wallet Apps",
+                f => f.Fields.GetValueOrDefault("app") ?? "wallet"),
+        };
+
+        if (watchlist.HasAnyList)
+            specs.Add(new("watchlist", "Wallet address on a loaded watchlist", 3,
+                (f, _, _) => WatchlistedAddresses(f, watchlist).Any(),
+                f => string.Join(", ", WatchlistedAddresses(f, watchlist).Take(3))));
+
+        specs.Add(new("vm-offhost", "Virtual machine whose files are not on this host", 3,
+            (f, rt, _) => rt == "vm inventory" &&
+                          (f.Fields.GetValueOrDefault("config_present") == "False" || f.Fields.GetValueOrDefault("remote_path") == "True"),
+            f => $"'{f.Fields.GetValueOrDefault("vm_name")}' at {f.Fields.GetValueOrDefault("config_path")}",
+            Kind.OffHostEvidence));
+        specs.Add(new("vm-disk", "Virtual disk present but not examined", 2,
+            (_, rt, _) => rt == "virtual disk header",
+            f => $"{f.Fields.GetValueOrDefault("disk_format")} at {f.Fields.GetValueOrDefault("path")}",
+            Kind.OffHostEvidence));
+        specs.Add(new("cloud-offhost", "Substantial cloud-only content not present on this disk", 2,
+            (f, rt, _) => rt == "cloud-only file census" && long.TryParse(f.Fields.GetValueOrDefault("cloud_only_files"), out var n) && n > 0,
+            f => $"{f.Fields.GetValueOrDefault("cloud_only_files")} of {f.Fields.GetValueOrDefault("files_sampled")} sampled under {f.Fields.GetValueOrDefault("cloud_root")}",
+            Kind.OffHostEvidence));
+
+        return specs.ToArray();
     }
 
     /// <summary>Drops the weaker of any pair describing the same underlying artifact.</summary>
@@ -236,10 +247,12 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
     /// <summary>Sentinel the torrent collector emits when bytes went out but none came in.</summary>
     internal const string UploadedWithNoDownload = "uploaded with no recorded download";
 
+    private static readonly string[] AddressFields = ["address", "eth_addresses", "sol_addresses"];
+
     /// <summary>Addresses on this fact that appear on the loaded watchlist.</summary>
     private static IEnumerable<string> WatchlistedAddresses(Fact fact, CryptoWatchlist watchlist)
     {
-        foreach (var field in new[] { "address", "eth_addresses", "sol_addresses" })
+        foreach (var field in AddressFields)
         {
             if (!fact.Fields.TryGetValue(field, out var value) || string.IsNullOrEmpty(value))
                 continue;
