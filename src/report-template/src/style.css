@@ -238,9 +238,22 @@ dialog.lightbox::backdrop {
 }
 
 /* Theme toggle active state: unlayered, because .hover-glow's unlayered border would beat a layered utility. */
+/* Light | Dark segmented pill: one outline, a divider, the active half washed cyan (same control as the GUI). */
+.theme-pill {
+  border: 1px solid var(--color-glass-border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.theme-pill .theme-btn + .theme-btn {
+  border-left: 1px solid var(--color-glass-border);
+}
+.theme-btn:hover {
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-glow-blue) 12%, transparent);
+}
 .theme-btn[aria-pressed="true"] {
   color: var(--color-accent-cyan);
-  border-color: color-mix(in srgb, var(--color-accent-cyan) 40%, transparent);
+  background: color-mix(in srgb, var(--color-accent-cyan) 12%, transparent);
 }
 
 /* §5 signature hover-glow — identity interaction, applied consistently to

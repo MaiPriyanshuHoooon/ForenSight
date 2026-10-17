@@ -87,7 +87,7 @@ function themeIcon(name) {
   return svg;
 }
 
-/** UI.md §1a two-way theme control: Light / Dark, icon-only, persisted by theme.js. */
+/** UI.md §1a two-way theme control: a Light | Dark segmented pill of sun / moon icons, persisted by theme.js. */
 function themeToggle() {
   const buttons = new Map();
   const sync = () => {
@@ -101,14 +101,14 @@ function themeToggle() {
       type: "button",
       title: `${label} theme`,
       "aria-label": `${label} theme`,
-      class: "theme-btn hover-glow no-print flex items-center justify-center w-8 h-8 rounded-lg text-text-secondary",
+      class: "theme-btn no-print flex items-center justify-center w-8 h-8 text-text-secondary",
       onClick: () => {
         setThemePref(name);
       },
     }, themeIcon(name));
     buttons.set(name, b);
   }
-  const group = el("div", { class: "no-print flex items-center gap-1.5", role: "group", "aria-label": "Colour theme" }, [...buttons.values()]);
+  const group = el("div", { class: "theme-pill no-print flex items-center", role: "group", "aria-label": "Colour theme" }, [...buttons.values()]);
   sync();
   onThemeChange(sync);
   return group;
