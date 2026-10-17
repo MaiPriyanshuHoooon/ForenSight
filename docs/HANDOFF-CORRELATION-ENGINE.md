@@ -322,3 +322,54 @@ The summary tables (What changed / Programs / Endpoints) are blanked because the
 > Write docs/PLAN-CORRELATION-P2.md only. Plain English, short sentences, tables for per-playbook specs. Return a short summary, the gaps, and only the questions that are genuinely the operator's to decide.
 
 **After the plan:** relay it to Priyanshu for approval, then run batch 0 → batches with `analyzer-dev` → `test-engineer` → `code-reviewer` → `security-auditor` (start `tools/agent-watchdog.sh 20` first). Finish with ONE elevated Windows VM sweep (Priyanshu switches the VM on).
+
+## Status at end of session 6 (2026-10-18)
+
+- **Plan:** `docs/PLAN-CORRELATION-P2.md` is complete.
+  - Part 1 (A–E: batch 0, file-system corroboration, engine gaps, cost, batching): approved.
+  - Part 2 (F–I: the 16 W1 playbooks, engine changes N1–N9, batches B3–B5): approved.
+  - Part 3 (J–L: evidence targets per playbook, jq checks, sweep logistics): drafted.
+- **Safety-classifier note:** the Plan agent was stopped twice, and the main session once, by a safety classifier. That happened on the playbook material and on the VM seeding steps. Don't ask an agent, or yourself, to write seed or reproduction steps. **The seed steps are the operator's.** Part 3 gives only the evidence targets.
+- **Batch 0 is done:** `9edd0e4` on `feature/correlation-p2`, pushed, not merged.
+  - Full suite: 4,885 passed, 0 failed, 1 skipped.
+  - It went through test-engineer, code-reviewer and security-auditor; all fixes are applied.
+  - Operator decisions taken (in the plan):
+    - PII on program metadata is list-only, except the object/command fields `path`, `executable`, `raw_entry` and `uninstall_string`.
+    - Exempt fields are `pf_file` and `record_number_range` only (`non_system_files_sample` is scanned again).
+    - B2c (Prefetch path and volume serial) is approved.
+    - FSEvents gets its real-host proof in P5.
+    - The test C2 address in the VM sidecar is approved.
+- **Owed:** B5 adds the "list-only PII is never a playbook candidate" test (see plan §H).
+- **Flaky test seen once under load:** `LinuxUsbHistoryTests.Gzip_bomb_without_newlines_is_bounded_by_the_decompressed_budget_and_line_cap`. It passed alone.
+- **B1 was started and stopped by the operator** before it changed anything. The tree is clean.
+- **Sweep plan (operator decision):**
+  - The **real laptop** is never seeded. It is used for the clean-machine baseline, the real field proofs and the timing.
+  - The **VM** is used only for the seeded scenarios. It has no snapshot yet; take one immediately before seeding.
+  - Laptop-to-VM reachability for G.8/G.9 gets checked when both hosts are on.
+
+## Session 7 opener (read this first)
+
+**State:** branch `feature/correlation-p2` at `9edd0e4` (B0), clean and pushed. Nothing is running. Next is **B1**, then B2 (+B2c), B3, B4 and B5, then the two-host sweep (plan §L).
+
+**Per batch:** start `tools/agent-watchdog.sh 20` (background), then analyzer-dev → test-engineer → code-reviewer → security-auditor. Fixes go back to the same dev agent. Commit and push on the feature branch when the batch is green. Reviewer and auditor items that change detection scope go to Priyanshu before they are applied.
+
+### Paste-ready brief: B1 (`analyzer-dev`, background)
+
+> Implement P2 batch 1 (B1) of ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2` (B0 committed as 9edd0e4; stay on this branch).
+>
+> Spec: docs/PLAN-CORRELATION-P2.md section B in full (B.1–B.6), section D.2 (lazy design and the allocation guard), and from section C the row "Bound / Undated records filling a non-anchor step". Section E's B1 row lists the files. Read CLAUDE.md and docs/gateways/correlation-engine.md §3.1a first.
+>
+> In short:
+> - `Projection.Corroborating`, enforced once per rule (B.1): never an anchor, never a signal, no Count/heatmap/quiet-hour/burst, no `_minTicks`/`_maxTicks`, no L2 edges or stage/module thresholds; attached only as a listed step to a chain that already surfaces.
+> - `Norm.VolPath` (B.2), used only on the FS projections.
+> - Projections for NTFS $UsnJrnl, File Activity Timeline, NTFS $MFT (Deleted) and macOS FSEvents, with the B.3 table's fields. Verify every field name against the emitting collector and report any mismatch. Skip the summary/bulk rows.
+> - Lazy path (D.2): Observe stores only fact indices; Finish builds the wanted-leaf-name hash set from non-FS events with paths, scans the deferred list once, and projects only the matches. Then MFT-reference path resolution for null-path journal rows, with the file-name guard (B.4).
+> - Remove the four from NotAnAct; add the footprint line (B.5).
+> - Bound/Undated admission (C): admit Bound/Undated candidates through Record or Identity links only, skip their order check, and keep the order reference at the last orderable chosen step (split `prev` into join source and order reference). The existing Hayabusa order tests must stay green.
+> - Tests (B.6) plus the D allocation guard.
+>
+> Rules: one-line code comments only. No commits. Before any test run, check nothing else runs dotnet test. Run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` in the foreground with a timeout. No broad pkill. Synthetic test data only.
+>
+> Report: a per-file diff summary, field-name mismatches found, test counts with the exact command, deviations from the plan, and anything left unverified (FSEvents real-host proof is deferred to P5 by operator decision 4).
+
+Briefs for B2 and later: write them from plan §E (B2, B2c) and §H (B3–B5) in the same shape.
