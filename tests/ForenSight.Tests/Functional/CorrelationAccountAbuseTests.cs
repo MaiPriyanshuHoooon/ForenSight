@@ -37,7 +37,8 @@ public sealed class CorrelationAccountAbuseTests
         for (var i = 0; i < 6; i++)
             facts.Add(Evt("Logon Events", "4625", T0.AddMinutes(1).AddSeconds(i * 10).ToString("yyyy-MM-ddTHH:mm:ssZ"), ("data_TargetUserName", "svc_backup")));
         var f = Assert.Single(Abuse(facts));
-        Assert.Equal("4 of 4 steps", f.Fields["completeness"]);
+        Assert.Equal("4 of 4 steps (1 optional)", f.Fields["completeness"]);
+        Assert.Equal(4, System.Text.Json.JsonDocument.Parse(f.Fields["steps"]).RootElement.GetArrayLength());
         Assert.NotEqual(Severity.CriticalFde, f.Severity);
         Assert.NotEqual(Severity.CriticalIoc, f.Severity);
     }
