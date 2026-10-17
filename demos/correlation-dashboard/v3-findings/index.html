@@ -79,7 +79,7 @@ h1{font-size:26px;font-weight:600}
 .chrow .chips{margin-top:5px}.chips span{display:inline-flex;align-items:center;gap:5px;border-color:var(--line)}
 .chips code{font-family:PlexMono;font-size:11px}.chips em{font-style:normal;color:var(--mut);font-size:10.5px}
 .sd{display:inline-block;width:6px;height:6px;border-radius:50%}.none{color:var(--mut);border-style:dashed!important}
-.theme button{padding:5px 12px}
+.theme button{padding:7px 9px;display:flex}.theme button+button{border-left:1px solid var(--line)}
 #flow [data-k],#flow [data-n],#flow .segs{transition:opacity .15s}
 #flow.focus [data-k]:not(.hot),#flow.focus [data-n]:not(.hot){opacity:.15}
 #flow.focus .segs{opacity:.25}
@@ -147,7 +147,7 @@ main{scroll-behavior:smooth}
 .tip code{font-family:PlexMono,monospace;font-size:11.5px;color:var(--t1)}
 </style></head><body>
 <header><div class="brand"><img src="../../../src/report-template/src/assets/forensight-mark.png"><div><b>ForenSight</b><small>Digital Forensics on site triage tool</small></div></div>
-<div class="meta"><span>Case <b>2026-CF-0042</b></span><span>Host <b>DESKTOP-7Q2K</b></span><span>Scan <b>2026-10-03 10:15 UTC</b></span><span class="seg theme"><button id="thL">Light</button><button id="thD">Dark</button></span><span class="export">Export ▾</span></div></header>
+<div class="meta"><span>Case <b>2026-CF-0042</b></span><span>Host <b>DESKTOP-7Q2K</b></span><span>Scan <b>2026-10-03 10:15 UTC</b></span><span class="seg theme"><button id="thL" title="Light theme" aria-label="Light theme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4"/></svg></button><button id="thD" title="Dark theme" aria-label="Dark theme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></span><span class="export">Export ▾</span></div></header>
 <aside><div>Dashboard</div><div class="on">Correlation</div><hr><div>Modules</div><hr><div>Critical Hits</div><div>Malware Detection</div><div>Filter Search</div><div>Scan Integrity</div></aside>
 <main>
  <div class="head"><div><h1>Correlation</h1><div class="sub" id="subline"></div></div>
