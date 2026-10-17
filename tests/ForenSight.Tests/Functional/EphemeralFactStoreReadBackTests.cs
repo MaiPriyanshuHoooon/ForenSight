@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using ForenSight.Core;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -21,7 +22,7 @@ public sealed class EphemeralFactStoreReadBackTests
     private static List<Fact> Varied()
     {
         var facts = new List<Fact>();
-        for (var i = 0; i < 2_500; i++) // above the parallel threshold, and spans the shape cache warming up
+        for (var i = 0; i < 9_000; i++) // ~19k rows: more than one 16,384-row chunk, alternating key sets in one sub-artifact
         {
             facts.Add(new Fact("macos.artifacts.lab", "macOS FSEvents", FactClassification.SystemContextMetric,
                 D(("path", $"/Users/a/{i}.txt"), ("flags", "Created, Modified"), ("risk_indicator", null))));
@@ -38,7 +39,8 @@ public sealed class EphemeralFactStoreReadBackTests
                       ("empty", ""),
                       ("null", null),
                       ("ключ", "значение"),
-                      ("lone surrogate-free \u2028 key", "\u2029"))));
+                      ("lone surrogate-free \u2028 key", "\u2029"),
+                      ("nul\u0000in key", "lone \uD800 high, lone \uDC00 low, \uFFFF and \uFFFE"))));
             if (i % 250 == 0)
                 facts.Add(new Fact("analyzers.keywordhash", "Keyword Hit", FactClassification.ThreatAnomaly,
                     D(("matchKind", "pii:Email"), ("value", $"a{i}@b.example")), (Severity)(i / 250 % 5)));
@@ -53,14 +55,35 @@ public sealed class EphemeralFactStoreReadBackTests
         return facts;
     }
 
-    // The pre-change read-back, kept verbatim as the oracle: serialise as Bind() does, then STJ-deserialise.
-    private static Fact Oracle(Fact f)
+    // The pre-change read-back as the oracle: serialise as Bind() does, round-trip through a real SQLite TEXT column, then STJ-deserialise.
+    private static List<Fact> Oracle(List<Fact> input)
     {
-        var json = JsonSerializer.Serialize((Dictionary<string, string>)(object)new Dictionary<string, string?>(f.Fields),
-            ForenSightJsonContext.Default.DictionaryStringString);
-        var raw = JsonSerializer.Deserialize(json, ForenSightJsonContext.Default.DictionaryStringString)!;
-        return new Fact(f.ModuleId, f.SubArtifact, Enum.Parse<FactClassification>(f.Classification.ToString()),
-            (IReadOnlyDictionary<string, string?>)(object)raw, f.Severity is null ? null : Enum.Parse<Severity>(f.Severity.ToString()!));
+        using var db = new SqliteConnection("Data Source=:memory:");
+        db.Open();
+        using (var create = db.CreateCommand()) { create.CommandText = "CREATE TABLE t (seq INTEGER PRIMARY KEY, j TEXT NOT NULL);"; create.ExecuteNonQuery(); }
+        using (var insert = db.CreateCommand())
+        {
+            insert.CommandText = "INSERT INTO t (j) VALUES ($j);";
+            var p = insert.Parameters.Add("$j", SqliteType.Text);
+            foreach (var f in input)
+            {
+                p.Value = JsonSerializer.Serialize((Dictionary<string, string>)(object)new Dictionary<string, string?>(f.Fields),
+                    ForenSightJsonContext.Default.DictionaryStringString);
+                insert.ExecuteNonQuery();
+            }
+        }
+        var output = new List<Fact>(input.Count);
+        using var select = db.CreateCommand();
+        select.CommandText = "SELECT j FROM t ORDER BY seq;";
+        using var reader = select.ExecuteReader();
+        for (var i = 0; reader.Read(); i++)
+        {
+            var f = input[i];
+            var raw = JsonSerializer.Deserialize(reader.GetString(0), ForenSightJsonContext.Default.DictionaryStringString) ?? new Dictionary<string, string>();
+            output.Add(new Fact(f.ModuleId, f.SubArtifact, Enum.Parse<FactClassification>(f.Classification.ToString()),
+                (IReadOnlyDictionary<string, string?>)(object)raw, f.Severity is null ? null : Enum.Parse<Severity>(f.Severity.ToString()!)));
+        }
+        return output;
     }
 
     [Fact]
@@ -70,7 +93,7 @@ public sealed class EphemeralFactStoreReadBackTests
         using var store = new EphemeralFactStore();
         store.AddRange(input);
         var actual = store.All();
-        var expected = input.Select(Oracle).ToList();
+        var expected = Oracle(input);
 
         Assert.Equal(expected.Count, actual.Count);
         for (var i = 0; i < expected.Count; i++)
@@ -102,11 +125,49 @@ public sealed class EphemeralFactStoreReadBackTests
         Assert.Same(fs[0].ModuleId, fs[^1].ModuleId);
     }
 
+    // Each malformed or unusual row must decode exactly as STJ did, or be rejected where STJ rejected it.
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("\"text\"")]
+    [InlineData("1")]
+    [InlineData("{\"a\":1}")]
+    [InlineData("{\"a\":true}")]
+    [InlineData("{\"a\":{\"b\":\"c\"}}")]
+    [InlineData("{\"a\":\"1\",\"b\":\"2\",\"a\":\"3\"}")]
+    [InlineData("{\"a\":\"b\"} x")]
+    [InlineData("{\"a\":\"b\"}{}")]
+    [InlineData("null null")]
+    [InlineData("{\"a\":\"b\"")]
+    [InlineData("{\"a\":\"b\"}   ")]
+    [InlineData("{\"\\u0000k\":\"\\uD800\\uFFFF\"}")]
+    public void ToFact_matches_stj_on_edge_rows(string json)
+    {
+        Dictionary<string, string>? stj = null;
+        Exception? stjError = null;
+        try { stj = JsonSerializer.Deserialize(json, ForenSightJsonContext.Default.DictionaryStringString) ?? new Dictionary<string, string>(); }
+        catch (Exception e) { stjError = e; }
+
+        Fact? fact = null;
+        Exception? error = null;
+        try { fact = EphemeralFactStore.ToFact(("m", "s", FactClassification.ThreatAnomaly, System.Text.Encoding.UTF8.GetBytes(json), null), new ConcurrentDictionary<string, string>()); }
+        catch (Exception e) { error = e; }
+
+        if (stjError is not null)
+        {
+            Assert.True(error is JsonException, $"STJ threw {stjError.GetType()}, ToFact threw {error?.GetType()}");
+            return;
+        }
+        Assert.Null(error);
+        Assert.Equal(stj!.Select(kv => KeyValuePair.Create(kv.Key, (string?)kv.Value)).ToList(), fact!.Fields.ToList());
+    }
+
     [Fact]
     public void A_json_null_row_reads_back_as_an_empty_dictionary_like_the_old_fallback()
     {
         var fact = EphemeralFactStore.ToFact(("m", "s", FactClassification.ThreatAnomaly, "null"u8.ToArray(), null),
-            new ConcurrentDictionary<string, string[]>(), new ConcurrentDictionary<string, string>());
+            new ConcurrentDictionary<string, string>());
         Assert.Empty(fact.Fields);
     }
 }

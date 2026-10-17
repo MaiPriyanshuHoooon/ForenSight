@@ -73,6 +73,44 @@ public sealed class SnapshotAndPostureBenchmarkTests
         _out.WriteLine($"All() result live heap {held / 1048576.0:F0} MB ({held / (double)count:F0} B/fact)");
     }
 
+    /// <summary>All() over a real capture (FORENSIGHT_REAL_FACTS = a facts.json array), tiled FORENSIGHT_REAL_TILE times; read-only on the capture.</summary>
+    [Fact]
+    public async Task Real_capture_read_back_timing_and_hash()
+    {
+        var path = Environment.GetEnvironmentVariable("FORENSIGHT_REAL_FACTS");
+        if (string.IsNullOrEmpty(path)) return;
+        var tile = int.TryParse(Environment.GetEnvironmentVariable("FORENSIGHT_REAL_TILE"), out var t) ? t : 1;
+        await using (var input = File.OpenRead(path))
+        {
+            var facts = await System.Text.Json.JsonSerializer.DeserializeAsync(input, ForenSightJsonContext.Default.ListFact) ?? [];
+            using var store = new EphemeralFactStore();
+            for (var i = 0; i < tile; i++) store.AddRange(facts);
+            facts = null;
+            var times = new List<double>();
+            IReadOnlyList<Fact> all = [];
+            for (var run = 0; run < 5; run++)
+            {
+                all = [];
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                var sw = Stopwatch.StartNew();
+                all = store.All();
+                times.Add(sw.Elapsed.TotalSeconds);
+            }
+            var alloc = GC.GetTotalAllocatedBytes(precise: true);
+            all = store.All();
+            alloc = GC.GetTotalAllocatedBytes(precise: true) - alloc;
+            _out.WriteLine($"REAL {all.Count:N0} facts (x{tile}): All() {string.Join(", ", times.Select(x => x.ToString("F2")))} s; allocated {alloc / 1048576.0:F0} MB; " +
+                $"result live heap {ResultBytes(store) / (double)all.Count:F0} B/fact");
+            var dir = Directory.CreateTempSubdirectory("fs-real-");
+            try
+            {
+                var written = await ScanRunner.WriteFactsJsonAsync(Path.Combine(dir.FullName, "facts.json"), all, CancellationToken.None);
+                _out.WriteLine($"REAL facts.json SHA-256 {written.Sha256} ({written.Bytes:N0} bytes)");
+            }
+            finally { dir.Delete(recursive: true); }
+        }
+    }
+
     // A second All() in its own sync frame: async Tier0 frames keep dead locals reachable, which hid the real size.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static long ResultBytes(EphemeralFactStore store)

@@ -172,10 +172,8 @@ public sealed class EphemeralFactStore : IDisposable
         var chunk = new Fact[AllChunkRows];
         // Read-back is allocation-bound at 800k facts, so module ids, sub-artifacts and field keys are shared, not per row.
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        var classes = new Dictionary<string, FactClassification>(StringComparer.Ordinal);
-        var severities = new Dictionary<string, Severity>(StringComparer.Ordinal);
-        var shapes = new ConcurrentDictionary<string, string[]>(StringComparer.Ordinal);
         var keys = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        var sizes = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
         string Intern(string s) => names.TryGetValue(s, out var shared) ? shared : names[s] = s;
 
         List<Fact> results;
@@ -192,24 +190,15 @@ public sealed class EphemeralFactStore : IDisposable
                 var n = 0;
                 while (n < AllChunkRows && (more = reader.Read()))
                 {
-                    var cls = reader.GetString(2);
-                    if (!classes.TryGetValue(cls, out var classification)) classes[cls] = classification = Enum.Parse<FactClassification>(cls);
-                    Severity? severity = null;
-                    if (!reader.IsDBNull(4))
-                    {
-                        var sev = reader.GetString(4);
-                        if (!severities.TryGetValue(sev, out var parsed)) severities[sev] = parsed = Enum.Parse<Severity>(sev);
-                        severity = parsed;
-                    }
-                    // The TEXT column's raw UTF-8 bytes: half a UTF-16 string, and no transcode before parsing.
-                    rows[n++] = (Intern(reader.GetString(0)), Intern(reader.GetString(1)), classification,
-                                 reader.GetFieldValue<byte[]>(3), severity);
+                    // The TEXT column's raw bytes, which are UTF-8 because this store never sets PRAGMA encoding (SQLite's default).
+                    rows[n++] = (Intern(reader.GetString(0)), Intern(reader.GetString(1)), Enum.Parse<FactClassification>(reader.GetString(2)),
+                                 reader.GetFieldValue<byte[]>(3), reader.IsDBNull(4) ? null : Enum.Parse<Severity>(reader.GetString(4)));
                 }
                 if (n == 0) break;
                 if (n < ParallelThresholdRows)
-                    for (var i = 0; i < n; i++) chunk[i] = ToFact(rows[i], shapes, keys);
+                    for (var i = 0; i < n; i++) chunk[i] = ToFact(rows[i], keys, sizes);
                 else
-                    Parallel.For(0, n, i => chunk[i] = ToFact(rows[i], shapes, keys));
+                    Parallel.For(0, n, i => chunk[i] = ToFact(rows[i], keys, sizes));
                 for (var i = 0; i < n; i++) results.Add(chunk[i]);
                 Array.Clear(rows, 0, n);
             }
@@ -222,35 +211,31 @@ public sealed class EphemeralFactStore : IDisposable
     private const int AllChunkRows = 16_384;
     private const int ParallelThresholdRows = 512;
 
-    /// <summary>Decodes fields_json exactly as STJ did (keys, values, order); <paramref name="shapes"/> (last key list per sub-artifact) is only a presize/intern hint.</summary>
+    /// <summary>Decodes fields_json exactly as STJ's Dictionary&lt;string, string&gt; did: keys, values, order, last-wins duplicates, and the same rejections.</summary>
     internal static Fact ToFact((string Module, string Sub, FactClassification Class, byte[] Json, Severity? Severity) row,
-        ConcurrentDictionary<string, string[]> shapes, ConcurrentDictionary<string, string> keys)
+        ConcurrentDictionary<string, string> keys, ConcurrentDictionary<string, int>? sizes = null)
+    {
+        try { return Decode(row, keys, sizes); }
+        // GetString throws InvalidOperationException on an invalid escape (a lone surrogate); STJ surfaces that as JsonException.
+        catch (InvalidOperationException e) { throw new JsonException(e.Message, e); }
+    }
+
+    private static Fact Decode((string Module, string Sub, FactClassification Class, byte[] Json, Severity? Severity) row,
+        ConcurrentDictionary<string, string> keys, ConcurrentDictionary<string, int>? sizes)
     {
         var reader = new Utf8JsonReader(row.Json);
         reader.Read();
-        Dictionary<string, string?> fields;
-        if (reader.TokenType == JsonTokenType.Null)
-            fields = new Dictionary<string, string?>();
-        else
+        // Presized from the sub-artifact's last field count: a capacity hint only, it never affects keys, values or order.
+        var size = sizes is not null && sizes.TryGetValue(row.Sub, out var last) ? last : 0;
+        var fields = new Dictionary<string, string?>(size);
+        if (reader.TokenType != JsonTokenType.Null)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
                 throw new JsonException($"fields_json is a {reader.TokenType}, not an object.");
-            shapes.TryGetValue(row.Sub, out var shape);
-            fields = new Dictionary<string, string?>(shape?.Length ?? 0);
-            var same = shape is not null;
-            var i = 0;
             while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
             {
-                string key;
-                if (same && i < shape!.Length && reader.ValueTextEquals(shape[i]))
-                    key = shape[i];
-                else
-                {
-                    same = false;
-                    var read = reader.GetString()!;
-                    key = keys.GetOrAdd(read, read);
-                }
-                i++;
+                var read = reader.GetString()!;
+                var key = keys.GetOrAdd(read, read);
                 reader.Read();
                 // Indexer, not Add: a duplicate key keeps last-wins at its first position, exactly as STJ's dictionary converter.
                 fields[key] = reader.TokenType switch
@@ -260,9 +245,13 @@ public sealed class EphemeralFactStore : IDisposable
                     var t => throw new JsonException($"fields_json value for '{key}' is a {t}, not a string."),
                 };
             }
-            if (!same || i != shape!.Length)
-                shapes[row.Sub] = fields.Keys.ToArray();
+            if (reader.TokenType != JsonTokenType.EndObject)
+                throw new JsonException($"fields_json object is not closed (found {reader.TokenType}).");
         }
+        if (sizes is not null && size != fields.Count) sizes[row.Sub] = fields.Count;
+        // Trailing content after the value is rejected, as STJ does, never silently dropped.
+        if (reader.Read())
+            throw new JsonException($"fields_json has trailing content ({reader.TokenType}) after its value.");
         return new Fact(row.Module, row.Sub, row.Class, fields, row.Severity);
     }
 

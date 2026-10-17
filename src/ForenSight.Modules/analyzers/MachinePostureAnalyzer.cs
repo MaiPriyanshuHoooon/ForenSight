@@ -206,7 +206,7 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
 
         if (watchlist.HasAnyList)
             specs.Add(new("watchlist", "Wallet address on a loaded watchlist", 3,
-                (f, _, _) => HasWatchlistedAddress(f, watchlist),
+                (f, _, _) => WatchlistedAddresses(f, watchlist).Any(),
                 f => string.Join(", ", WatchlistedAddresses(f, watchlist).Take(3))));
 
         specs.Add(new("vm-offhost", "Virtual machine whose files are not on this host", 3,
@@ -248,20 +248,6 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
     internal const string UploadedWithNoDownload = "uploaded with no recorded download";
 
     private static readonly string[] AddressFields = ["address", "eth_addresses", "sol_addresses"];
-
-    /// <summary>Allocation-light form of WatchlistedAddresses(...).Any() for the per-fact pass.</summary>
-    private static bool HasWatchlistedAddress(Fact fact, CryptoWatchlist watchlist)
-    {
-        foreach (var field in AddressFields)
-        {
-            if (!fact.Fields.TryGetValue(field, out var value) || string.IsNullOrEmpty(value))
-                continue;
-            foreach (var address in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                if (watchlist.Match(address) is not null)
-                    return true;
-        }
-        return false;
-    }
 
     /// <summary>Addresses on this fact that appear on the loaded watchlist.</summary>
     private static IEnumerable<string> WatchlistedAddresses(Fact fact, CryptoWatchlist watchlist)
