@@ -263,3 +263,16 @@ Every brief carries the standing rules: ONE-LINE code comments; no commits (the 
 Both tracks are merged to `main` and pushed: Track A as `2f3fc75`, Track B as `109b335`. The full suite on merged `main` passes 4,846, with 0 failures and 1 skipped (Spotlight real-host probe). The `facts.json` byte-identity proof is CI-enforced in `EphemeralFactStoreReadBackTests`. B5 also matched hashes against `main` on the real capture `baseline-20260905T215708Z`, at x1 and x8. 6c (the analysis tail) is now unblocked.
 
 **Next:** P2 (the rest of W1, the file-system corroborating sources from §3.1a, VM seeding), then ONE elevated Windows VM sweep. Still unverified: a real CLI end-to-end timing (`reports/lab-timing-3`), a full-size real capture, and Windows and Linux runs of the speed work.
+
+## Session 5 opener: the real Windows laptop (not the VM)
+
+The operator is switching on the **real Windows laptop**. Reach it over SSH using the recipe in `docs/HANDOFF-SESSION-2026-10-01f.md` "Hosts" (host 172.20.10.2 on the phone hotspot; ask for `ipconfig` if the IP has changed). This is main-session work, not delegated. **Never run `seed-windows.ps1` or any seed script on the laptop.** It is a real machine; seeding stays on the VM.
+
+On the laptop, against merged `main`:
+1. **Cross-OS suite.** Run CI's filter (`RequiresBoundMedia!=true&RequiresRealHost!=true`) with a portable SDK under `D:\fs-ci`, from `git archive` source. Recipe: memory `pre-tag-cross-os-suite`. Report any Windows-only failures.
+2. **Elevated real-host CLI scan** with a Release `win-x64` publish, output on D:. Then:
+   - **Correlation on real data:** expect 0 Critical, and any High explained by decision 1. Check the code-only field names on real rows: USB Device History, Recycle Bin, Browser Downloads, Log Tampering (`data_Channel`), Task Events, and RDP `user_account` / `data_Address`. Check that the correlation footprint lines (caps, hub rule, sidecar disclosure, truncation and timeouts) are present.
+   - **Speed work on real data:** a real end-to-end timing. Write `reports/lab-timing-3` and compare it with the last `reports/lab-timing*` baseline.
+3. **Clean up `D:\fs-ci`** and every scratch file on the laptop. Log the results in `docs/WINDOWS-VM-PROGRESS.md`, in a laptop section.
+
+Then continue P2 on the Mac. The ONE elevated VM sweep for the seeded scenarios still happens at the end of P2.
