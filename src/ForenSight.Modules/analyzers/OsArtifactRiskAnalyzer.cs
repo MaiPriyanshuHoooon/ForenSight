@@ -237,11 +237,11 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
 
     /// <summary>Below this many sessions there is no baseline to be unusual against, and the rule
     /// stays silent rather than calling a quiet machine anomalous.</summary>
-    private const int MinimumSessionsForBaseline = 200;
+    internal const int MinimumSessionsForBaseline = 200;
 
     /// <summary>An hour holding less than this share of the busiest hour's activity is quiet for
     /// this machine.</summary>
-    private const double QuietHourShare = 0.05;
+    internal const double QuietHourShare = 0.05;
 
     /// <summary>A session must last at least this long to count as a person using the machine —
     /// without it, one-second background focus blips dominate every quiet hour.</summary>

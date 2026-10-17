@@ -1,0 +1,1166 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Analyzers;
+
+/// <summary>
+/// One act, projected out of one fact. A readonly struct: only candidates, signals and facts that name an item are kept
+/// (everything else only feeds the activity counts). All identifiers are already normalised by <see cref="JoinKeys"/>.
+/// </summary>
+internal readonly struct ActEvent
+{
+    public int Fact { get; init; }
+    public long Ticks { get; init; }
+    public long Last { get; init; }
+    public long Tie { get; init; }
+    public Projection Proj { get; init; }
+    public string? Account { get; init; }
+    public string? Path { get; init; }
+    public string? Sha1 { get; init; }
+    public string? Vol { get; init; }
+    public string? Endpoint { get; init; }
+    public string? Pid { get; init; }
+    public string? Sid { get; init; }
+    public string? Name { get; init; }
+    public string? Group { get; init; }
+    public string? Actor { get; init; }
+    public string? Parent { get; init; }
+    public string? Signal { get; init; }
+    public bool Noisy { get; init; }
+    public bool HighPlus { get; init; }
+
+    public ActKind Kind => Proj.Kind;
+    public bool Orderable => Proj.Time is TimeKind.Exact or TimeKind.List or TimeKind.Range && Ticks > 0;
+    public string? Key(JoinKind k) => k switch
+    {
+        JoinKind.Path => Path, JoinKind.Sha1 => Sha1, JoinKind.Vol => Vol, JoinKind.Endpoint => Endpoint, JoinKind.Pid => Pid,
+        JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, _ => Parent,
+    };
+    public bool HasItem => Path is not null || Sha1 is not null || Vol is not null || Endpoint is not null || Pid is not null;
+}
+
+/// <summary>
+/// The correlation stage (docs/gateways/correlation-engine.md). <see cref="Observe"/> is order-free and touches each fact once;
+/// <see cref="Finish"/> runs once and sorts deterministically, so a shuffled input gives byte-identical findings.
+/// Layers: L1 named playbooks, L2 generic chains, L3 several signals on one item, L4 machine-relative context, L5 nothing dropped.
+/// Reads only facts already in memory: no target access, no network, no files.
+/// </summary>
+internal sealed class CorrelationEngine
+{
+    private sealed record Res(Projection[]? P, int Special);   // Special: 1 SID directory, 2 time zone
+    private sealed class StepRec
+    {
+        public ActEvent E; public string Name = ""; public LinkType? Link; public string? JoinKey; public string? JoinValue;
+        public int Count = 1; public long Last; public bool Required = true;
+    }
+    private sealed class Finding
+    {
+        public string RuleId = "", Name = "", Kind = "", Title = "", AnchorKey = "", Completeness = "";
+        public Triage Group; public Severity Severity = Severity.Medium;
+        public string[] Others = Array.Empty<string>();
+        public List<StepRec> Steps = new();
+        public List<string> Extra = new();
+        public long First, Tie; public int Ordinal, LeadFact;
+        public List<Stage> Stages = new();
+    }
+
+    private readonly Dictionary<(string, string), Res> _resolved = new();
+    private readonly List<ActEvent> _events = new();
+    private readonly Dictionary<(string Acct, int Day), int[]> _heat = new();
+    private readonly Dictionary<string, string> _sidNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["S-1-5-18"] = "SYSTEM", ["S-1-5-19"] = "LOCAL SERVICE", ["S-1-5-20"] = "NETWORK SERVICE",
+    };
+    private readonly Dictionary<string, int> _moduleRows = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string, string), int> _subRows = new();
+    private readonly SortedSet<string> _unknown = new(StringComparer.Ordinal);
+    private readonly Dictionary<(ActKind, long), int> _bursts = new();
+    private readonly List<int>[][] _cand;
+    private readonly Dictionary<ActKind, List<(int Pb, int Step)>> _kindIndex = new();
+    private readonly HashSet<string> _catalogue;
+    private int _tzMinutes;
+    private long _minTicks = long.MaxValue, _maxTicks;
+    private int _actsCounted, _noiseSkipped, _excluded, _observed;
+
+    public CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null)
+    {
+        _catalogue = CorrelationTable.CatalogueNames(extraCatalogueNames);
+        var pbs = CorrelationTable.Playbooks;
+        _cand = new List<int>[pbs.Length][];
+        for (var p = 0; p < pbs.Length; p++)
+        {
+            _cand[p] = new List<int>[pbs[p].Steps.Length];
+            for (var s = 0; s < pbs[p].Steps.Length; s++)
+            {
+                _cand[p][s] = new List<int>();
+                foreach (var k in pbs[p].Steps[s].Kinds)
+                {
+                    if (!_kindIndex.TryGetValue(k, out var l)) _kindIndex[k] = l = new();
+                    l.Add((p, s));
+                }
+            }
+        }
+    }
+
+    // ===== Observe =====================================================================================
+
+    public void Observe(Fact fact, int index)
+    {
+        if (fact.ModuleId == CorrelationTable.ModuleId) return;
+        _observed++;
+        _moduleRows[fact.ModuleId] = _moduleRows.GetValueOrDefault(fact.ModuleId) + 1;
+        var rk = (fact.ModuleId, fact.SubArtifact);
+        _subRows[rk] = _subRows.GetValueOrDefault(rk) + 1;
+        if (!_resolved.TryGetValue(rk, out var res))
+        {
+            CorrelationTable.Projections.TryGetValue(rk, out var p);
+            p ??= FallbackBySub(fact.SubArtifact);
+            var special = fact.SubArtifact switch { "User Accounts" or "Recently Logged-On Users" => 1, "OS Install Info" => 2, _ => 0 };
+            _resolved[rk] = res = new Res(p, special);
+            if (p is null && CorrelationTable.StatusOf(fact.SubArtifact) == CorrelationTable.Coverage.Unknown && !fact.ModuleId.StartsWith("analyzers.", StringComparison.Ordinal))
+                _unknown.Add(fact.SubArtifact);
+        }
+        var f = fact.Fields;
+        if (res.Special == 1) RegisterSid(f);
+        else if (res.Special == 2 && f.TryGetValue("time_zone_utc_offset", out var tz)) _tzMinutes = ParseOffsetMinutes(tz);
+        if (res.P is null) return;
+
+        var noisy = false;
+        if (f.TryGetValue("noise_class", out var nc) && !string.IsNullOrEmpty(nc))
+        {
+            if (nc is "stale" or "merged-into-carve" || (f.TryGetValue("noise_reason", out var nr) && nr is not null && nr.Contains("vendor-pay", StringComparison.OrdinalIgnoreCase)))
+            {
+                _excluded++;
+                return;
+            }
+            noisy = true;
+        }
+
+        foreach (var proj in res.P)
+        {
+            if (proj.EventIds is { } ids && !(f.TryGetValue("event_id", out var eid) && eid is not null && Array.IndexOf(ids, eid) >= 0)) continue;
+            if (proj.When is { } when && !when(fact)) continue;
+            ObserveProjection(fact, index, proj, noisy);
+        }
+    }
+
+    private static Projection[]? FallbackBySub(string sub)
+    {
+        foreach (var kv in CorrelationTable.Projections) if (kv.Key.Sub == sub) return kv.Value;
+        return null;
+    }
+
+    private void ObserveProjection(Fact fact, int index, Projection proj, bool noisy)
+    {
+        var f = fact.Fields;
+        // time
+        long ticks = 0, last = 0;
+        var timeKind = proj.Time;
+        if (timeKind != TimeKind.Undated && proj.TimeFields is { } tfs)
+        {
+            foreach (var tf in tfs)
+            {
+                if (!f.TryGetValue(tf, out var tv) || string.IsNullOrWhiteSpace(tv)) continue;
+                if (timeKind == TimeKind.List)
+                {
+                    foreach (var part in tv.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        if (!TryTicks(part, out var t)) continue;
+                        if (ticks == 0 || t < ticks) ticks = t;
+                        if (t > last) last = t;
+                        if (!noisy) Count(proj.Kind, TimeKind.List, AccountOf(f, proj), t);
+                    }
+                }
+                else if (TryTicks(tv, out var t))
+                {
+                    ticks = last = t;
+                    if (!noisy && timeKind != TimeKind.Bound) Count(proj.Kind, timeKind, AccountOf(f, proj), t);
+                }
+                if (ticks > 0) break;
+            }
+            if (ticks == 0) timeKind = TimeKind.Undated;
+        }
+        if (timeKind is TimeKind.Exact or TimeKind.List or TimeKind.Range && ticks > 0 && !noisy)
+        {
+            if (ticks < _minTicks) _minTicks = ticks;
+            if (last > _maxTicks) _maxTicks = last;
+        }
+
+        // keys (cheap, normalised once)
+        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null;
+        if (proj.Keys is { } keys)
+        {
+            foreach (var k in keys)
+            {
+                var v = ReadKey(f, k);
+                if (v is null) continue;
+                switch (k.Kind)
+                {
+                    case JoinKind.Path: path = v; break;
+                    case JoinKind.Sha1: sha1 = v; break;
+                    case JoinKind.Vol: vol = v; break;
+                    case JoinKind.Endpoint: endpoint = v; break;
+                    case JoinKind.Pid: pid = v; break;
+                    case JoinKind.Sid: sid = v; break;
+                    case JoinKind.Name: name = v; break;
+                    case JoinKind.Group: group = v; break;
+                    case JoinKind.Actor: actor = v; break;
+                    default: parent = v; break;
+                }
+            }
+        }
+        // a path-like parent is a path key; a pid reference stays "pid:N" until Finish resolves it
+        var acct = AccountOf(f, proj);
+        var highPlus = fact.Severity is { } sv && sv >= Severity.High;
+        var ev = new ActEvent
+        {
+            Fact = index, Ticks = ticks, Last = last, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
+            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Noisy = noisy, HighPlus = highPlus,
+        };
+        if (!noisy) ev = ev with { Signal = SignalFor(proj, fact, ev) };
+        if (noisy) _noiseSkipped++;
+
+        List<(int Pb, int St)>? hits = null;
+        if (_kindIndex.TryGetValue(proj.Kind, out var targets))
+        {
+            foreach (var (pb, st) in targets)
+            {
+                var step = CorrelationTable.Playbooks[pb].Steps[st];
+                if (step.Where is { } w && !w(ev)) continue;
+                if (noisy && (st == 0 || step.Link is LinkType.Value or LinkType.SideBySide)) continue;
+                (hits ??= new()).Add((pb, st));
+            }
+        }
+        if (hits is null && ev.Signal is null && !ev.HasItem && ev.Parent is null) return;
+        ev = ev with { Tie = StableTie(fact, ticks) };
+        _events.Add(ev);
+        if (hits is not null) foreach (var (pb, st) in hits) _cand[pb][st].Add(_events.Count - 1);
+    }
+
+    private void RegisterSid(IReadOnlyDictionary<string, string?> f)
+    {
+        var sid = JoinKeys.Sid(f.GetValueOrDefault("sid"));
+        var name = f.GetValueOrDefault("username") ?? f.GetValueOrDefault("user");
+        if (sid is not null && !string.IsNullOrWhiteSpace(name) && !_sidNames.ContainsKey(sid)) _sidNames[sid] = name.Trim();
+    }
+
+    private static int ParseOffsetMinutes(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return 0;
+        var t = s.Replace("UTC", "", StringComparison.OrdinalIgnoreCase).Trim();
+        var neg = t.StartsWith('-');
+        t = t.TrimStart('+', '-');
+        return TimeSpan.TryParse(t, CultureInfo.InvariantCulture, out var ts) ? (int)(neg ? -ts.TotalMinutes : ts.TotalMinutes) : 0;
+    }
+
+    private static bool TryTicks(string s, out long ticks)
+    {
+        ticks = 0;
+        if (!DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d)) return false;
+        var t = d.UtcTicks;
+        if (t < MinPlausible || t > MaxPlausible) return false;
+        ticks = t;
+        return true;
+    }
+
+    private static readonly long MinPlausible = new DateTime(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
+    private static readonly long MaxPlausible = new DateTime(2100, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
+
+    private static string? ReadKey(IReadOnlyDictionary<string, string?> f, Key k)
+    {
+        foreach (var field in k.Fields)
+        {
+            if (!f.TryGetValue(field, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
+            var v = k.Norm switch
+            {
+                Norm.Path => JoinKeys.PathKey(raw),
+                Norm.CommandPath => JoinKeys.CommandPathKey(raw),
+                Norm.Sha1 => NormSha1(raw),
+                Norm.Vol => JoinKeys.VolSerial(raw),
+                Norm.Sid => JoinKeys.Sid(raw),
+                Norm.Name => JoinKeys.AccountName(raw),
+                Norm.Endpoint => NormEndpoint(raw),
+                Norm.FileName => JoinKeys.FileName(raw),
+                Norm.PidRef => long.TryParse(raw, out var n) && n > 0 ? "pid:" + raw.Trim() : null,
+                _ => raw.Trim(),
+            };
+            if (v is not null) return v;
+        }
+        return null;
+    }
+
+    private static string? NormSha1(string raw)
+    {
+        var s = raw.Trim().ToLowerInvariant();
+        if (s.Length != 40) return null;
+        var allZero = true;
+        foreach (var c in s) { if (!Uri.IsHexDigit(c)) return null; if (c != '0') allZero = false; }
+        return allZero ? null : s;
+    }
+
+    /// <summary>The address without its port; null for unspecified, loopback and link-local addresses, which name nobody.</summary>
+    private static string? NormEndpoint(string raw)
+    {
+        var s = raw.Trim();
+        if (s.StartsWith('['))
+        {
+            var close = s.IndexOf(']');
+            s = close > 0 ? s[1..close] : s;
+        }
+        else if (s.Count(c => c == ':') == 1) s = s[..s.IndexOf(':')];
+        else if (s.Contains('.') && s.LastIndexOf(':') > 0 && !s.Contains("::")) s = s[..s.LastIndexOf(':')];
+        if (s.Length == 0 || s is "-" or "*" or "0.0.0.0" or "::" or "::1" || s.StartsWith("127.", StringComparison.Ordinal) || s.StartsWith("fe80:", StringComparison.OrdinalIgnoreCase)) return null;
+        return s.ToLowerInvariant();
+    }
+
+    private static string? AccountOf(IReadOnlyDictionary<string, string?> f, Projection proj)
+    {
+        if (proj.Account is null) return null;
+        foreach (var a in proj.Account)
+        {
+            var colon = a.IndexOf(':');
+            var form = a[..colon];
+            if (!f.TryGetValue(a[(colon + 1)..], out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
+            var v = form switch
+            {
+                "sid" => JoinKeys.Sid(raw) is { } s ? "sid:" + s : null,
+                "profile" => JoinKeys.ProfileOf(raw) is { } p ? "name:" + p : null,
+                _ => JoinKeys.AccountName(raw) is { } n ? "name:" + n : null,
+            };
+            if (v is not null) return v;
+        }
+        return null;
+    }
+
+    private static long StableTie(Fact fact, long ticks)
+    {
+        unchecked
+        {
+            ulong h = 14695981039346656037UL;
+            void Mix(string? s) { if (s is null) return; foreach (var c in s) { h ^= c; h *= 1099511628211UL; } h ^= 0xFF; h *= 1099511628211UL; }
+            Mix(fact.ModuleId); Mix(fact.SubArtifact); h ^= (ulong)ticks; h *= 1099511628211UL;
+            foreach (var kv in fact.Fields.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                if (kv.Key is "raw_xml" or "text_content" or "finding_refs") continue;
+                Mix(kv.Key); Mix(kv.Value is { Length: > 512 } big ? big[..512] : kv.Value);
+            }
+            return (long)h;
+        }
+    }
+
+    private void Count(ActKind kind, TimeKind tk, string? acct, long ticks)
+    {
+        var day = (int)(ticks / TimeSpan.TicksPerDay);
+        var key = (acct ?? "", day);
+        if (!_heat.TryGetValue(key, out var arr)) _heat[key] = arr = new int[96];
+        arr[(int)(ticks % TimeSpan.TicksPerDay / (TimeSpan.TicksPerMinute * 15))]++;
+        _actsCounted++;
+        if (kind is ActKind.LogonFailed or ActKind.Deleted or ActKind.Downloaded or ActKind.AccountChanged)
+        {
+            var slot = ticks / TimeSpan.TicksPerHour;
+            var bk = (kind, slot);
+            _bursts[bk] = _bursts.GetValueOrDefault(bk) + 1;
+        }
+    }
+
+    // One compiled trigger scan decides whether the (interpreted) behaviour rules can possibly match; bounded and case-insensitive.
+    private static readonly System.Text.RegularExpressions.Regex CommandTrigger = new(
+        @"base64|\beval\b|powershell[^\r\n]{0,400}\s-{1,2}e|\bhidden\b|\b(python|perl|ruby|php)[\d.]*\b|\b(curl|wget|fetch)\b|certutil|bitsadmin|webclient|downloadstring|downloadfile|invoke-webrequest|\biwr\b|invoke-restmethod|/dev/(tcp|udp)|\bn(et)?c(at)?(\.exe)?\s|\bsocat\b|mkfifo|\bsh\s+-i\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(100));
+    private readonly Dictionary<string, string?> _commandMemo = new(StringComparer.Ordinal);
+
+    private string? CommandReason(string text)
+    {
+        if (_commandMemo.TryGetValue(text, out var hit)) return hit;
+        string? reason = null;
+        try
+        {
+            if (CommandTrigger.IsMatch(text) && BehaviourRules.Match(text) is { Count: > 0 } hits) reason = $"Command pattern: {hits[0].Category}";
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { }
+        if (_commandMemo.Count < 20000) _commandMemo[text] = reason;
+        return reason;
+    }
+
+    // ---- signals -------------------------------------------------------------------------------------
+
+    private string? SignalFor(Projection p, Fact fact, ActEvent e)
+    {
+        var s = p.Sig;
+        if (s == Sig.None) return null;
+        var f = fact.Fields;
+        if ((s & Sig.Analyzer) != 0 && fact.Severity is { } sev && sev >= Severity.Medium) return $"{fact.SubArtifact} ({sev})";
+        if ((s & Sig.Always) != 0 && p.AlwaysReason is { } why && (p.SignalWhen is null || p.SignalWhen(e))) return why;
+        if ((s & Sig.Catalogue) != 0)
+        {
+            var nm = e.Path is not null ? JoinKeys.FileName(e.Path) : e.Name;
+            if (nm is not null)
+            {
+                var bare = nm.EndsWith(".exe", StringComparison.Ordinal) ? nm[..^4] : nm;
+                if (_catalogue.Contains(bare) || _catalogue.Any(t => t.Length >= 5 && bare.StartsWith(t, StringComparison.Ordinal)))
+                    return $"Program from an anonymity, encryption or anti-forensic family: {bare}";
+            }
+        }
+        if ((s & Sig.Command) != 0 && p.CommandFields is { } cf)
+        {
+            var sb = new StringBuilder();
+            foreach (var c in cf) if (f.TryGetValue(c, out var v) && !string.IsNullOrEmpty(v)) sb.Append(v.Length > 2048 ? v[..2048] : v).Append(' ');
+            // cheap trigger scan first: the behaviour regexes are interpreted and must only run on text that can match
+            if (sb.Length > 0)
+            {
+                if (CommandReason(sb.ToString()) is { } cr) return cr;
+            }
+        }
+        if ((s & Sig.Unsigned) != 0 && f.TryGetValue("risk_indicator", out var risk) && !string.IsNullOrWhiteSpace(risk)
+            && !(f.TryGetValue("signature_status", out var sgn) && sgn == "Trusted"))
+            return "Binary check: " + (risk.Length > 120 ? risk[..120] : risk);
+        if ((s & Sig.UserWritable) != 0 && CorrelationTable.IsStagingPath(e.Path)
+            && !(f.TryGetValue("signature_status", out var sg) && sg == "Trusted"))
+            return "Runs from a user-writable folder";
+        return null;
+    }
+
+    // ===== Finish ======================================================================================
+
+    /// <summary>Runs the whole stage over a fact list: observe each fact, finish, stamp finding_refs on cited facts, append the new facts.</summary>
+    public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint)
+    {
+        var engine = new CorrelationEngine(EncryptorProcessScan.LoadMergedDictionary(sidecarBaseDirectory).Names);
+        for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
+        var r = engine.Finish(facts);
+        var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
+        for (var i = 0; i < facts.Count; i++)
+        {
+            var fact = facts[i];
+            if (fact.ModuleId == CorrelationTable.ModuleId) continue;
+            if (r.Refs.TryGetValue(i, out var refs))
+                fact = fact with { Fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal) { [ReportBudget.FindingRefsField] = refs } };
+            output.Add(fact);
+        }
+        output.AddRange(r.Findings);
+        output.AddRange(r.Activity);
+        output.Add(r.Coverage);
+        foreach (var line in r.Footprint) footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, line);
+        return output;
+    }
+
+    public sealed class Result
+    {
+        public List<Fact> Findings { get; } = new();
+        public List<Fact> Activity { get; } = new();
+        public Fact Coverage { get; set; } = null!;
+        public Dictionary<int, string> Refs { get; } = new();
+        public List<string> Footprint { get; } = new();
+        public int ProjectedActs { get; set; }
+    }
+
+    public Result Finish(IReadOnlyList<Fact> facts)
+    {
+        var res = new Result { ProjectedActs = _actsCounted };
+        ResolvePids();
+        var quiet = QuietHours(out var quietNote);
+        var pbs = CorrelationTable.Playbooks;
+        var all = new List<Finding>();
+        var cited = new HashSet<int>();
+        var capNotes = new List<string>();
+        var ruleStatus = new List<(string Id, string Name, string Status, int Found)>();
+
+        // L1: playbooks
+        for (var p = 0; p < pbs.Length; p++)
+        {
+            var found = RunPlaybook(p, pbs[p]);
+            found.Sort(CompareFindings);
+            if (found.Count > CorrelationTable.FindingCapPerRule)
+            {
+                capNotes.Add($"{pbs[p].Id}: {found.Count} found, first {CorrelationTable.FindingCapPerRule} (by first act time) kept");
+                found.RemoveRange(CorrelationTable.FindingCapPerRule, found.Count - CorrelationTable.FindingCapPerRule);
+            }
+            ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], found.Count), found.Count));
+            all.AddRange(found);
+        }
+        foreach (var f in all) foreach (var s in f.Steps) cited.Add(s.E.Fact);
+
+        // L2 / L3
+        var chains = BuildChains(cited, facts);
+        chains.Sort(CompareFindings);
+        if (chains.Count > CorrelationTable.FindingCapPerRule)
+        {
+            capNotes.Add($"COR-CHAIN-01: {chains.Count} found, first {CorrelationTable.FindingCapPerRule} kept");
+            chains.RemoveRange(CorrelationTable.FindingCapPerRule, chains.Count - CorrelationTable.FindingCapPerRule);
+        }
+        foreach (var f in chains) foreach (var s in f.Steps) cited.Add(s.E.Fact);
+        var multi = BuildSignalGroups(cited, facts);
+        multi.Sort(CompareFindings);
+        if (multi.Count > CorrelationTable.FindingCapPerRule)
+        {
+            capNotes.Add($"COR-SIGNALS-01: {multi.Count} found, first {CorrelationTable.FindingCapPerRule} kept");
+            multi.RemoveRange(CorrelationTable.FindingCapPerRule, multi.Count - CorrelationTable.FindingCapPerRule);
+        }
+        foreach (var f in multi) foreach (var s in f.Steps) cited.Add(s.E.Fact);
+        ruleStatus.Add(("COR-CHAIN-01", "Linked activity", "evaluated, " + chains.Count + " found", chains.Count));
+        ruleStatus.Add(("COR-SIGNALS-01", "Several signals on one item", "evaluated, " + multi.Count + " found", multi.Count));
+        all.AddRange(chains);
+        all.AddRange(multi);
+
+        // ordinals and references
+        foreach (var g in all.GroupBy(x => x.RuleId))
+        {
+            var n = 0;
+            foreach (var f in g.OrderBy(x => x, Comparer<Finding>.Create(CompareFindings))) f.Ordinal = ++n;
+        }
+        var refs = new SortedDictionary<int, SortedSet<string>>();
+        foreach (var f in all)
+            foreach (var s in f.Steps)
+            {
+                if (!refs.TryGetValue(s.E.Fact, out var set)) refs[s.E.Fact] = set = new SortedSet<string>(StringComparer.Ordinal);
+                set.Add($"{f.RuleId}#{f.Ordinal}");
+            }
+        foreach (var (idx, set) in refs) res.Refs[idx] = string.Join(",", set);
+
+        foreach (var f in all.OrderBy(x => x, Comparer<Finding>.Create(CompareFindings))) res.Findings.Add(ToFact(f, facts, quiet));
+
+        // L4 + L5
+        var unlinked = new List<StepRec>();
+        foreach (var e in _events)
+            if (!e.Noisy && e.Signal is not null && !cited.Contains(e.Fact)) unlinked.Add(new StepRec { E = e, Name = e.Signal, Last = e.Last });
+        unlinked.Sort((a, b) => a.E.HighPlus != b.E.HighPlus ? (a.E.HighPlus ? -1 : 1) : CompareEvents(a.E, b.E));
+        var bursts = FindBursts();
+        if (unlinked.Count > 0 || bursts.Count > 0) res.Findings.Add(UnlinkedFact(unlinked, bursts, facts, quiet));
+
+        res.Activity.AddRange(ActivityFacts());
+        res.Coverage = CoverageFact(ruleStatus, all.Count, unlinked.Count, bursts.Count, quietNote);
+        res.Footprint.Add($"Correlation: {_observed:N0} fact(s) observed; {_actsCounted:N0} dated act(s) counted into {res.Activity.Count:N0} Activity Day row(s); " +
+            $"{res.Findings.Count:N0} Correlated Finding row(s) written ({all.Count:N0} linked findings, {unlinked.Count:N0} unlinked signal(s), {bursts.Count:N0} burst(s)). " +
+            "Every link is an identifier both records name; time only orders records that are already linked. This is a lead, not an evaluative opinion.");
+        res.Footprint.Add($"Correlation noise handling: {_excluded:N0} stale, vendor-payload or merged-into-carve fact(s) were left out entirely; {_noiseSkipped:N0} noise-stamped projected row(s) are never an anchor, a signal or an activity count, and join a finding only through a record or identifier link.");
+        res.Footprint.Add($"Correlation projection coverage: {CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count()} sub-artifact(s) projected, " +
+            $"{CorrelationTable.NotAnAct.Count} listed as not an act, {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (macOS and Linux act sources: " +
+            "their facts are counted in the coverage fact but produce no act events yet).");
+        if (_unknown.Count > 0)
+            res.Footprint.Add("Correlation: sub-artifact(s) the projection table does not know (neither projected, not-an-act nor deferred): " + string.Join("; ", _unknown) + ".");
+        foreach (var c in capNotes) res.Footprint.Add("Correlation cap reached - " + c + ".");
+        res.Footprint.Add("Correlation reference time: " + (_maxTicks > 0 ? Iso(_maxTicks) : "none") + " (the latest dated record, not the acquisition clock); " + quietNote);
+        return res;
+    }
+
+    private static int CompareFindings(Finding a, Finding b)
+    {
+        var c = string.CompareOrdinal(a.RuleId, b.RuleId);
+        if (c != 0) return c;
+        c = a.First.CompareTo(b.First);
+        if (c != 0) return c;
+        c = string.CompareOrdinal(a.AnchorKey, b.AnchorKey);
+        return c != 0 ? c : a.Tie.CompareTo(b.Tie);
+    }
+
+    private static int CompareEvents(ActEvent a, ActEvent b)
+    {
+        var c = (a.Orderable ? 0 : 1).CompareTo(b.Orderable ? 0 : 1);
+        if (c != 0) return c;
+        c = a.Ticks.CompareTo(b.Ticks);
+        return c != 0 ? c : a.Tie.CompareTo(b.Tie);
+    }
+
+    // ---- pid resolution -------------------------------------------------------------------------------
+
+    private void ResolvePids()
+    {
+        var byPid = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var e in _events)
+            if (e.Pid is not null && e.Path is not null && e.Proj.Kind == ActKind.Executed) byPid.TryAdd(e.Pid, e.Path);
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            var path = e.Path;
+            var parent = e.Parent;
+            if (path is null && e.Pid is not null && byPid.TryGetValue(e.Pid, out var img)) path = img;
+            if (parent is not null && parent.StartsWith("pid:", StringComparison.Ordinal)) parent = byPid.GetValueOrDefault(parent[4..]);
+            if (!ReferenceEquals(path, e.Path) || !ReferenceEquals(parent, e.Parent)) _events[i] = e with { Path = path, Parent = parent };
+        }
+    }
+
+    // ---- L1: playbooks ---------------------------------------------------------------------------------
+
+    private List<Finding> RunPlaybook(int p, Playbook pb)
+    {
+        var steps = pb.Steps;
+        var index = new Dictionary<string, List<int>>?[steps.Length];
+        for (var s = 1; s < steps.Length; s++)
+        {
+            var d = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var ei in _cand[p][s])
+            {
+                var e = _events[ei];
+                var key = steps[s].On is { } on ? e.Key(on) : e.Account;
+                if (key is null) continue;
+                if (!d.TryGetValue(key, out var l)) d[key] = l = new();
+                l.Add(ei);
+            }
+            foreach (var l in d.Values) l.Sort((x, y) => CompareEvents(_events[x], _events[y]));
+            index[s] = d;
+        }
+
+        var found = new List<Finding>();
+        var anchors = _cand[p][0].Select(i => _events[i]).Where(e => !e.Noisy).ToList();
+        anchors.Sort(CompareEvents);
+        foreach (var anchor in anchors)
+        {
+            var chosen = new StepRec?[steps.Length];
+            chosen[0] = new StepRec { E = anchor, Name = steps[0].Name, Last = anchor.Last };
+            var prev = anchor;
+            var ok = true;
+            for (var s = 1; s < steps.Length && ok; s++)
+            {
+                var st = steps[s];
+                if (st.BurstRef >= 0) { chosen[s] = Burst(st, chosen[st.BurstRef], index[s]); if (chosen[s] is null && !st.Optional) ok = false; continue; }
+                var key = st.On is { } on ? prev.Key(on) : prev.Account;
+                StepRec? pick = null;
+                if (key is not null && index[s]!.TryGetValue(key, out var list))
+                {
+                    foreach (var ci in list)
+                    {
+                        var e = _events[ci];
+                        if (!Admissible(pb, st, anchor, prev, e)) continue;
+                        pick = new StepRec { E = e, Name = st.Name, Link = st.Link, JoinKey = st.On?.ToString() ?? "Account", JoinValue = key, Last = e.Last, Required = !st.Optional };
+                        break;
+                    }
+                }
+                if (pick is null) { if (!st.Optional) ok = false; continue; }
+                chosen[s] = pick;
+                prev = pick.E;
+            }
+            if (!ok) continue;
+            var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations };
+            f.Steps.AddRange(chosen.Where(c => c is not null)!);
+            var required = steps.Count(x => !x.Optional);
+            var done = f.Steps.Count;
+            f.Completeness = $"{done} of {steps.Length} steps" + (steps.Length > required ? $" ({steps.Length - required} optional)" : "");
+            var links = f.Steps.Where(x => x.Link is not null && x.Required).ToList();
+            var side = links.Any(x => x.Link == LinkType.SideBySide);
+            f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (links.Count > 0 && links.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
+            f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
+            f.AnchorKey = anchor.Sid ?? anchor.Path ?? anchor.Name ?? "";
+            f.Tie = anchor.Tie;
+            found.Add(f);
+        }
+        return found;
+    }
+
+    private static bool Admissible(Playbook pb, Step st, ActEvent anchor, ActEvent prev, ActEvent e)
+    {
+        if (e.Noisy && st.Link is LinkType.Value or LinkType.SideBySide) return false;
+        if (!e.Orderable && !st.BoundOk) return false;
+        if (e.Orderable && prev.Orderable && e.Last < prev.Ticks) return false;
+        if (st.MustDiffer is { } md && string.Equals(e.Key(md), prev.Key(md), StringComparison.OrdinalIgnoreCase)) return false;
+        if (pb.SharedKey is { } sk && !string.Equals(e.Key(sk), anchor.Key(sk), StringComparison.OrdinalIgnoreCase)) return false;
+        if (st.WindowMinutes > 0 && e.Orderable && prev.Orderable && Math.Abs(e.Ticks - prev.Ticks) > st.WindowMinutes * TimeSpan.TicksPerMinute) return false;
+        return true;
+    }
+
+    private StepRec? Burst(Step st, StepRec? refStep, Dictionary<string, List<int>>? index)
+    {
+        if (refStep is null || !refStep.E.Orderable || st.On is not { } on || refStep.E.Key(on) is not { } key || index is null || !index.TryGetValue(key, out var list)) return null;
+        var from = refStep.E.Ticks - st.BurstWindowMinutes * TimeSpan.TicksPerMinute;
+        var hits = list.Select(i => _events[i]).Where(e => e.Orderable && e.Ticks >= from && e.Ticks <= refStep.E.Ticks).ToList();
+        if (hits.Count < st.BurstMin) return null;
+        return new StepRec { E = hits[0], Name = st.Name, Link = st.Link, JoinKey = on.ToString(), JoinValue = key, Count = hits.Count, Last = hits[^1].Ticks, Required = false };
+    }
+
+    private string PlaybookStatus(Playbook pb, int found)
+    {
+        var missing = new SortedSet<string>(StringComparer.Ordinal);
+        var empty = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var st in pb.Steps.Where(x => !x.Optional))
+        {
+            var sources = CorrelationTable.Projections.Where(kv => kv.Value.Any(pr => st.Kinds.Contains(pr.Kind))).Select(kv => kv.Key).ToList();
+            if (sources.Count == 0) { missing.Add(string.Join("/", st.Kinds)); continue; }
+            if (!sources.Any(s => _moduleRows.ContainsKey(s.Module))) { missing.Add(sources[0].Module); continue; }
+            if (!sources.Any(s => _subRows.ContainsKey(s))) empty.Add(sources[0].Sub);
+        }
+        if (missing.Count > 0) return $"not evaluable: {string.Join(", ", missing)} did not run";
+        if (empty.Count > 0 && found == 0) return $"source present, 0 rows ({string.Join(", ", empty)}: none occurred, or auditing off)";
+        return found > 0 ? $"evaluated, {found} found" : "evaluated, no match";
+    }
+
+    // ---- L2: generic chains ------------------------------------------------------------------------------
+
+    private List<Finding> BuildChains(HashSet<int> citedByNamed, IReadOnlyList<Fact> facts)
+    {
+        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
+        var parent = new List<int>();
+        var degree = new List<int>();
+        int Id(string k)
+        {
+            if (!ids.TryGetValue(k, out var i)) { ids[k] = i = parent.Count; parent.Add(i); degree.Add(0); }
+            return i;
+        }
+        int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+
+        var edges = new List<(int A, int B)>();
+        var seen = new HashSet<long>();
+        void Edge(int a, int b)
+        {
+            if (a == b) return;
+            var lo = Math.Min(a, b); var hi = Math.Max(a, b);
+            if (!seen.Add(((long)lo << 32) | (uint)hi)) return;
+            degree[a]++; degree[b]++;
+            edges.Add((lo, hi));
+        }
+        var evItems = new int[_events.Count][];
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            if (e.Noisy) { evItems[i] = Array.Empty<int>(); continue; }
+            var list = new List<int>(4);
+            if (e.Path is not null) list.Add(Id("p:" + e.Path));
+            if (e.Sha1 is not null) list.Add(Id("h:" + e.Sha1));
+            if (e.Vol is not null) list.Add(Id("v:" + e.Vol));
+            if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) list.Add(Id("e:" + e.Endpoint));
+            evItems[i] = list.ToArray();
+            for (var a = 0; a < list.Count; a++)
+                for (var b = a + 1; b < list.Count; b++) Edge(list[a], list[b]);
+            if (e.Parent is not null && e.Parent.Contains('/') && e.Path is not null) Edge(Id("p:" + e.Parent), Id("p:" + e.Path));
+        }
+        var hub = new bool[parent.Count];
+        foreach (var (key, i) in ids) hub[i] = degree[i] > CorrelationTable.HubDegree || (key[0] == 'p' && CorrelationTable.IsSystemTree(key[2..]));
+        foreach (var (a, b) in edges)
+        {
+            if (hub[a] || hub[b]) continue;
+            var ra = Find(a); var rb = Find(b);
+            if (ra != rb) parent[ra] = rb;
+        }
+        var comps = new Dictionary<int, List<int>>();
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var anchor = -1;
+            foreach (var x in evItems[i]) if (!hub[x]) { anchor = x; break; }
+            if (anchor < 0) continue;
+            var r = Find(anchor);
+            if (!comps.TryGetValue(r, out var l)) comps[r] = l = new();
+            l.Add(i);
+        }
+
+        var result = new List<Finding>();
+        foreach (var (_, members) in comps)
+        {
+            var evs = members.Select(i => _events[i]).ToList();
+            var flags = evs.Where(e => e.Signal is not null).ToList();
+            if (flags.Count == 0) continue;
+            var stages = evs.Select(e => CorrelationTable.StageOf(e.Kind)).Where(s => s is not null).Select(s => s!.Value).Distinct().ToList();
+            if (stages.Count < 2) continue;
+            var modules = evs.Select(e => facts[e.Fact].ModuleId).Distinct().Count();
+            if (modules < 2) continue;
+            if (flags.All(e => citedByNamed.Contains(e.Fact))) continue;
+            evs.Sort(CompareEvents);
+            var lead = flags.OrderByDescending(e => e.HighPlus).ThenBy(e => e.Orderable ? 0 : 1).ThenBy(e => e.Ticks).ThenBy(e => e.Tie).First();
+            var f = new Finding
+            {
+                RuleId = "COR-CHAIN-01", Name = "Linked activity", Kind = "chain", Group = lead.Proj.Group, LeadFact = lead.Fact,
+                First = evs.Where(e => e.Orderable).Select(e => e.Ticks).DefaultIfEmpty(0).Min(),
+                AnchorKey = lead.Path ?? lead.Sha1 ?? lead.Vol ?? lead.Endpoint ?? "", Tie = lead.Tie,
+                Completeness = $"{stages.Count} stages, {modules} sources",
+                Others = new[]
+                {
+                    "Software installers and updaters produce the same arrive, run and auto-start sequence.",
+                    "Unrelated programs that share one file or hash (a bundled library, a copy of the same installer) are joined by that file alone.",
+                },
+                Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,   // a generic chain carries no per-link identity claim, so only a High+ constituent raises it
+            };
+            f.Steps.AddRange(PickChainSteps(evs));
+            // stage order = order of each stage's earliest orderable event, then enum order
+            f.Stages.AddRange(evs.Select(e => CorrelationTable.StageOf(e.Kind)).Where(s => s is not null).Select(s => s!.Value).Distinct());
+            result.Add(f);
+        }
+        return result;
+    }
+
+    private static IEnumerable<StepRec> PickChainSteps(List<ActEvent> sorted)
+    {
+        var picked = new List<ActEvent>();
+        var seenStage = new HashSet<(Stage?, ActKind)>();
+        foreach (var e in sorted)
+        {
+            if (e.Signal is not null || seenStage.Add((CorrelationTable.StageOf(e.Kind), e.Kind))) picked.Add(e);
+            if (picked.Count >= 12) break;
+        }
+        return picked.Select(e => new StepRec { E = e, Name = StepName(e), Last = e.Last, Link = LinkType.Record });
+    }
+
+    private static string StepName(ActEvent e)
+    {
+        if (CorrelationTable.StageOf(e.Kind) is not { } s) return "Flagged";
+        var p = CorrelationTable.StagePhrase(s);
+        return char.ToUpperInvariant(p[0]) + p[1..];
+    }
+
+    // ---- L3: several signals on one item -------------------------------------------------------------------
+
+    private List<Finding> BuildSignalGroups(HashSet<int> cited, IReadOnlyList<Fact> facts)
+    {
+        var groups = new SortedDictionary<string, List<ActEvent>>(StringComparer.Ordinal);
+        foreach (var e in _events)
+        {
+            if (e.Noisy || e.Signal is null || cited.Contains(e.Fact)) continue;
+            var key = e.Path is not null ? "p:" + e.Path : e.Sha1 is not null ? "h:" + e.Sha1 : null;
+            if (key is null) continue;
+            if (!groups.TryGetValue(key, out var l)) groups[key] = l = new();
+            l.Add(e);
+        }
+        var result = new List<Finding>();
+        foreach (var (key, evs) in groups)
+        {
+            var triage = evs.Select(e => e.Proj.Group).Distinct().Count();
+            var modules = evs.Select(e => facts[e.Fact].ModuleId).Distinct().Count();
+            if ((triage < 2 && modules < 2) || evs.Select(e => e.Signal).Distinct().Count() < 2) continue;
+            evs.Sort(CompareEvents);
+            var f = new Finding
+            {
+                RuleId = "COR-SIGNALS-01", Name = "Several signals on one item", Kind = "signals", Group = evs[0].Proj.Group, AnchorKey = key,
+                Tie = evs[0].Tie, LeadFact = evs[0].Fact, First = evs.Where(e => e.Orderable).Select(e => e.Ticks).DefaultIfEmpty(0).Min(),
+                Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,
+                Completeness = $"{evs.Count} signals, {triage} triage group(s), {modules} source module(s)",
+                Others = new[] { "Each signal can have its own ordinary explanation; they are listed together only when they name the same file or hash." },
+            };
+            f.Steps.AddRange(evs.Take(12).Select(e => new StepRec { E = e, Name = e.Signal!, Last = e.Last }));
+            result.Add(f);
+        }
+        return result;
+    }
+
+    // ---- L4 ---------------------------------------------------------------------------------------------------
+
+    private bool[] QuietHours(out string note)
+    {
+        var perHour = new long[24];
+        foreach (var ((_, _), arr) in _heat)
+            for (var q = 0; q < 96; q++)
+            {
+                var localMin = (q * 15 + _tzMinutes) % 1440;
+                if (localMin < 0) localMin += 1440;
+                perHour[localMin / 60] += arr[q];
+            }
+        var total = perHour.Sum();
+        var quiet = new bool[24];
+        if (total < OsArtifactRiskAnalyzer.MinimumSessionsForBaseline)
+        {
+            note = $"quiet hours: not assessed ({total} dated act(s); at least {OsArtifactRiskAnalyzer.MinimumSessionsForBaseline} are needed).";
+            return quiet;
+        }
+        var busiest = perHour.Max();
+        var any = false;
+        for (var h = 0; h < 24; h++) if (perHour[h] < busiest * OsArtifactRiskAnalyzer.QuietHourShare) { quiet[h] = true; any = true; }
+        note = any
+            ? $"quiet hours (local, UTC{(_tzMinutes >= 0 ? "+" : "-")}{Math.Abs(_tzMinutes) / 60:00}:{Math.Abs(_tzMinutes) % 60:00}): {string.Join(",", Enumerable.Range(0, 24).Where(h => quiet[h]))}; under {OsArtifactRiskAnalyzer.QuietHourShare:P0} of the busiest hour, same rule as App Usage."
+            : "quiet hours: none (every hour holds at least 5% of the busiest hour).";
+        return quiet;
+    }
+
+    private bool InQuietHour(ActEvent e, bool[] quiet)
+    {
+        if (!e.Orderable) return false;
+        var min = (int)(e.Ticks % TimeSpan.TicksPerDay / TimeSpan.TicksPerMinute);
+        var local = (min + _tzMinutes) % 1440;
+        if (local < 0) local += 1440;
+        return quiet[local / 60];
+    }
+
+    private List<(ActKind Kind, long Slot, int Count, double Threshold)> FindBursts()
+    {
+        var res = new List<(ActKind, long, int, double)>();
+        foreach (var g in _bursts.GroupBy(b => b.Key.Item1))
+        {
+            var counts = g.Select(x => x.Value).OrderBy(x => x).ToList();
+            var median = counts[counts.Count / 2];
+            var mad = counts.Select(c => Math.Abs(c - median)).OrderBy(x => x).ElementAt(counts.Count / 2);
+            var floor = g.Key switch { ActKind.LogonFailed => 10, ActKind.Deleted => 50, ActKind.Downloaded => 15, _ => 10 };
+            var thr = Math.Max(floor, median + 5 * Math.Max(mad, 1));
+            foreach (var kv in g.OrderBy(x => x.Key.Item2)) if (kv.Value > thr) res.Add((g.Key, kv.Key.Item2, kv.Value, thr));
+        }
+        return res.OrderBy(x => x.Item1).ThenBy(x => x.Item2).Take(20).ToList();
+    }
+
+    // ---- Activity ----------------------------------------------------------------------------------------------
+
+    private string Display(string raw)
+    {
+        if (raw.Length == 0) return "Unattributed";
+        var v = raw[(raw.IndexOf(':') + 1)..];
+        if (raw.StartsWith("sid:", StringComparison.Ordinal)) return _sidNames.TryGetValue(v, out var n) ? n : v;
+        return _sidNames.Values.FirstOrDefault(n => string.Equals(n, v, StringComparison.OrdinalIgnoreCase)) ?? v;
+    }
+
+    private IEnumerable<Fact> ActivityFacts()
+    {
+        var merged = new SortedDictionary<(string, int), int[]>(Comparer<(string, int)>.Create((a, b) =>
+        {
+            var c = string.CompareOrdinal(a.Item1.ToLowerInvariant(), b.Item1.ToLowerInvariant());
+            return c != 0 ? c : a.Item2.CompareTo(b.Item2);
+        }));
+        foreach (var (key, arr) in _heat.OrderBy(k => k.Key.Acct, StringComparer.Ordinal).ThenBy(k => k.Key.Day))
+        {
+            var mk = (Display(key.Acct), key.Day);
+            if (!merged.TryGetValue(mk, out var dst)) merged[mk] = dst = new int[96];
+            for (var q = 0; q < 96; q++) dst[q] += arr[q];
+        }
+        foreach (var ((acct, day), arr) in merged)
+            yield return new Fact(CorrelationTable.ModuleId, CorrelationTable.ActivitySub, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["account"] = acct,
+                    ["day_utc"] = new DateTime(day * TimeSpan.TicksPerDay, DateTimeKind.Utc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    ["total_acts"] = arr.Sum().ToString(CultureInfo.InvariantCulture),
+                    ["quarter_hour_counts"] = string.Join(",", arr),
+                });
+    }
+
+    // ---- Output -----------------------------------------------------------------------------------------------
+
+    private static string Iso(long ticks) => new DateTime(ticks, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture);
+    private static string Human(long ticks) => new DateTime(ticks, DateTimeKind.Utc).ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
+
+    private static string? First(IReadOnlyDictionary<string, string?> f, string[]? fields)
+    {
+        if (fields is null) return null;
+        foreach (var x in fields) if (f.TryGetValue(x, out var v) && !string.IsNullOrWhiteSpace(v)) return v.Length > 240 ? v[..240] : v.Trim();
+        return null;
+    }
+
+    private string AccountName(string? raw) => raw is null ? "account not recorded" : Display(raw);
+
+    private string SidName(string? sid) => sid is null ? "" : _sidNames.TryGetValue(sid, out var n) ? n : sid;
+
+    private string TimeText(ActEvent e)
+    {
+        if (e.Proj.Time == TimeKind.Undated || e.Ticks == 0) return "no time recorded";
+        return e.Proj.Time switch
+        {
+            TimeKind.Exact => "at " + Human(e.Ticks),
+            TimeKind.List => e.Last > e.Ticks ? $"runs from {Human(e.Ticks)} to {Human(e.Last)}" : "at " + Human(e.Ticks),
+            TimeKind.Range => e.Last > e.Ticks ? "session from " + Human(e.Ticks) : "from " + Human(e.Ticks),
+            _ => "no later than " + Human(e.Ticks),
+        };
+    }
+
+    private string TimeKindName(ActEvent e) => e.Ticks == 0 ? "undated" : e.Proj.Time.ToString().ToLowerInvariant();
+
+    private string ItemText(ActEvent e, IReadOnlyList<Fact> facts)
+    {
+        var f = facts[e.Fact].Fields;
+        return First(f, e.Proj.Item) ?? e.Path ?? e.Sha1 ?? e.Endpoint ?? e.Name ?? e.Sid ?? "(item not recorded)";
+    }
+
+    private string Detail(ActEvent e, IReadOnlyList<Fact> facts)
+    {
+        if (e.Proj.Detail is null) return "";
+        var f = facts[e.Fact].Fields;
+        var parts = new List<string>();
+        foreach (var d in e.Proj.Detail)
+        {
+            var bar = d.IndexOf('|');
+            if (bar < 0) continue;
+            if (f.TryGetValue(d[(bar + 1)..], out var v) && !string.IsNullOrWhiteSpace(v) && v != "-") parts.Add($"{d[..bar]}: {(v.Length > 120 ? v[..120] : v.Trim())}");
+        }
+        return parts.Count == 0 ? "" : " (" + string.Join("; ", parts) + ")";
+    }
+
+    private string Evidence(StepRec s, IReadOnlyList<Fact> facts, bool[] quiet)
+    {
+        var fact = facts[s.E.Fact];
+        var eid = fact.Fields.TryGetValue("event_id", out var ev) && !string.IsNullOrEmpty(ev) ? $", event {ev}" : "";
+        var count = s.Count > 1 ? $" x{s.Count}" : "";
+        var q = InQuietHour(s.E, quiet) ? "; in an hour this machine is normally quiet" : "";
+        var by = s.E.Actor is not null && s.E.Proj.Kind is ActKind.AccountCreated or ActKind.GroupChanged or ActKind.AccountChanged ? $" by {SidName(s.E.Actor)}" : "";
+        var flag = s.E.Signal is not null && s.Name != s.E.Signal ? $"; flag: {s.E.Signal}" : "";
+        return $"{s.Name}: {ItemText(s.E, facts)}{Detail(s.E, facts)}{by}{count} — {fact.SubArtifact}{eid}, {TimeText(s.E)}{flag}{q}";
+    }
+
+    private Fact ToFact(Finding f, IReadOnlyList<Fact> facts, bool[] quiet)
+    {
+        var steps = f.Steps;
+        var anchor = steps[0].E;
+        string title;
+        if (f.Kind == "playbook")
+            title = $"{f.Name}: {ItemText(anchor, facts)} ({AccountName(anchor.Account)})";
+        else if (f.Kind == "chain")
+        {
+            var item = Leaf(ItemText(TitleEvent(f), facts));
+            var shortName = CorrelationTable.ShortNames.FirstOrDefault(sn => sn.Set.Length == f.Stages.Count && sn.Set.All(f.Stages.Contains)).Name;
+            title = shortName is not null ? $"{shortName}: {item}" : $"Linked activity: {item} \u2014 {string.Join(" \u2192 ", f.Stages.Select(CorrelationTable.StagePhrase))}";
+        }
+        else title = $"Several signals on {Leaf(ItemText(TitleEvent(f), facts))}";
+
+        var accounts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in steps)
+        {
+            if (s.E.Account is not null) accounts.Add(AccountName(s.E.Account));
+            if (s.E.Sid is not null && _sidNames.TryGetValue(s.E.Sid, out var n)) accounts.Add(n);
+        }
+        var firstAct = steps.Where(s => s.E.Orderable).Select(s => s.E.Ticks).DefaultIfEmpty(0).Min();
+        var lastAct = steps.Where(s => s.E.Orderable).Select(s => Math.Max(s.E.Last, s.Last)).DefaultIfEmpty(0).Max();
+        var fields = new Dictionary<string, string?>
+        {
+            ["title"] = title,
+            ["rule_id"] = f.RuleId,
+            ["finding_id"] = $"{f.RuleId}#{f.Ordinal}",
+            ["triage_group"] = CorrelationTable.GroupName(f.Group),
+            ["first_act_utc"] = firstAct > 0 ? Iso(firstAct) : null,
+            ["last_act_utc"] = lastAct > 0 ? Iso(lastAct) : null,
+            ["accounts"] = string.Join("; ", accounts),
+            ["completeness"] = f.Completeness,
+            ["sources"] = steps.Select(s => facts[s.E.Fact].SubArtifact).Distinct().Count().ToString(CultureInfo.InvariantCulture),
+            ["steps"] = StepsJson(steps, facts),
+            ["evidence"] = string.Join("\n", steps.Select(s => Evidence(s, facts, quiet))),
+            ["other_explanations"] = string.Join("\n", f.Others),
+            ["label"] = CorrelationTable.Label,
+        };
+        return new Fact(CorrelationTable.ModuleId, CorrelationTable.FindingSub, FactClassification.ThreatAnomaly, fields, f.Severity);
+    }
+
+    private ActEvent TitleEvent(Finding f)
+    {
+        ActEvent? lead = null;
+        foreach (var e in f.Steps.Select(x => x.E).Prepend(_events.First(e => e.Fact == f.LeadFact)))
+        {
+            lead ??= e;
+            if (e.Path is not null && e.Proj.Item is { Length: > 0 } fl && (fl[0] is "path" or "image" or "executable" or "target" or "image_path" or "target_path" or "data_NewProcessName" or "original_path"))
+                return e;
+        }
+        return lead!.Value;
+    }
+
+    private static string Leaf(string item)
+    {
+        var t = item.TrimStart();
+        if (t.StartsWith('"')) { var end = t.IndexOf('"', 1); t = end > 1 ? t[1..end] : t[1..]; }
+        else
+        {
+            foreach (var ext in new[] { ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".dll", ".com", ".js" })
+            {
+                var at = t.IndexOf(ext, StringComparison.OrdinalIgnoreCase);
+                if (at > 0) { t = t[..(at + ext.Length)]; break; }
+            }
+        }
+        item = t;
+        var s = item.Replace('\\', '/').TrimEnd('/');
+        var cut = s.LastIndexOf('/');
+        return cut >= 0 && cut < s.Length - 1 && !s.Contains("://") ? s[(cut + 1)..] : item;
+    }
+
+    private string StepsJson(IEnumerable<StepRec> steps, IReadOnlyList<Fact> facts)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartArray();
+            foreach (var s in steps)
+            {
+                var fact = facts[s.E.Fact];
+                var fl = fact.Fields;
+                w.WriteStartObject();
+                w.WriteString("step", s.Name);
+                w.WriteString("module", fact.ModuleId);
+                w.WriteString("sub_artifact", fact.SubArtifact);
+                w.WriteString("act_utc", s.E.Ticks > 0 && s.E.Proj.Time != TimeKind.Undated ? Iso(s.E.Ticks) : null);
+                if (s.Last > s.E.Ticks && s.E.Ticks > 0) w.WriteString("last_act_utc", Iso(s.Last));
+                w.WriteString("time_kind", TimeKindName(s.E));
+                w.WriteString("item", ItemText(s.E, facts));
+                w.WriteString("process", First(fl, s.E.Proj.Process));
+                w.WriteString("parent", First(fl, s.E.Proj.Parent));
+                w.WriteString("account", s.E.Account is null ? null : AccountName(s.E.Account));
+                w.WriteString("link_type", s.Link?.ToString().ToLowerInvariant());
+                w.WriteString("join_key", s.JoinKey);
+                w.WriteString("join_value", s.JoinValue);
+                w.WriteNumber("record_count", s.Count);
+                w.WriteString("signal", s.E.Signal);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private Fact UnlinkedFact(List<StepRec> unlinked, List<(ActKind Kind, long Slot, int Count, double Threshold)> bursts, IReadOnlyList<Fact> facts, bool[] quiet)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartArray();
+            foreach (var s in unlinked.Take(200))
+            {
+                var fact = facts[s.E.Fact];
+                w.WriteStartObject();
+                w.WriteString("step", s.Name);
+                w.WriteString("module", fact.ModuleId);
+                w.WriteString("sub_artifact", fact.SubArtifact);
+                w.WriteString("act_utc", s.E.Ticks > 0 && s.E.Proj.Time != TimeKind.Undated ? Iso(s.E.Ticks) : null);
+                w.WriteString("time_kind", TimeKindName(s.E));
+                w.WriteString("item", ItemText(s.E, facts));
+                w.WriteString("account", s.E.Account is null ? null : AccountName(s.E.Account));
+                w.WriteEndObject();
+            }
+            foreach (var b in bursts)
+            {
+                w.WriteStartObject();
+                w.WriteString("step", $"Burst: {b.Count} {b.Kind} act(s) in one hour (this machine's usual ceiling for that hour is {b.Threshold:0})");
+                w.WriteString("module", "derived");
+                w.WriteString("sub_artifact", b.Kind.ToString());
+                w.WriteString("act_utc", Iso(b.Slot * TimeSpan.TicksPerHour));
+                w.WriteString("time_kind", "exact");
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        var n = unlinked.Count + bursts.Count;
+        return new Fact(CorrelationTable.ModuleId, CorrelationTable.FindingSub, FactClassification.ThreatAnomaly,
+            new Dictionary<string, string?>
+            {
+                ["title"] = $"Unlinked signals ({n})",
+                ["rule_id"] = "COR-UNLINKED-01",
+                ["finding_id"] = "COR-UNLINKED-01#1",
+                ["triage_group"] = "Unlinked",
+                ["completeness"] = $"{unlinked.Count} flagged record(s) linked to nothing, {bursts.Count} burst(s); the first 200 are listed",
+                ["steps"] = Encoding.UTF8.GetString(ms.ToArray()),
+                ["other_explanations"] = "A signal that links to nothing is listed here so that it is not lost; it may be fully explained on its own.",
+                ["label"] = CorrelationTable.Label,
+            }, Severity.Low);
+    }
+
+    private Fact CoverageFact(List<(string Id, string Name, string Status, int Found)> rules, int findings, int unlinked, int bursts, string quietNote)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartArray();
+            foreach (var r in rules)
+            {
+                w.WriteStartObject();
+                w.WriteString("rule_id", r.Id); w.WriteString("name", r.Name); w.WriteString("status", r.Status); w.WriteNumber("found", r.Found);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        var projSubs = CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count();
+        var deferredSeen = _subRows.Where(kv => CorrelationTable.Deferred.Contains(kv.Key.Item2)).Sum(kv => kv.Value);
+        return new Fact(CorrelationTable.ModuleId, CorrelationTable.CoverageSub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["rules"] = Encoding.UTF8.GetString(ms.ToArray()),
+                ["facts_observed"] = _observed.ToString(CultureInfo.InvariantCulture),
+                ["dated_acts_counted"] = _actsCounted.ToString(CultureInfo.InvariantCulture),
+                ["linked_findings"] = findings.ToString(CultureInfo.InvariantCulture),
+                ["unlinked_signals"] = unlinked.ToString(CultureInfo.InvariantCulture),
+                ["bursts"] = bursts.ToString(CultureInfo.InvariantCulture),
+                ["subartifacts_projected"] = projSubs.ToString(CultureInfo.InvariantCulture),
+                ["subartifacts_not_an_act"] = CorrelationTable.NotAnAct.Count.ToString(CultureInfo.InvariantCulture),
+                ["subartifacts_deferred_w2"] = CorrelationTable.Deferred.Count.ToString(CultureInfo.InvariantCulture),
+                ["deferred_w2_facts_seen"] = deferredSeen.ToString(CultureInfo.InvariantCulture),
+                ["unknown_subartifacts"] = string.Join("; ", _unknown),
+                ["reference_time_utc"] = _maxTicks > 0 ? Iso(_maxTicks) : null,
+                ["quiet_hours_note"] = quietNote,
+            });
+    }
+}

@@ -13,15 +13,18 @@ namespace ForenSight.Modules.Analyzers;
 /// callers now pass this, so adding a step here reaches both by construction.
 ///
 /// Order is deliberate. Classification decides what the report hides; carve-name merging needs those stamps; stacking only ever ADDS
-/// columns, so it runs second and annotates every row including the hidden ones.
+/// columns, so it runs second and annotates every row including the hidden ones. Correlation runs LAST: it joins facts across modules, so it must see
+/// the classified, merged and stacked final set, and it only ADDS finding/activity facts and a finding_refs field.
 /// </summary>
 public static class AnalysisPostPass
 {
     public static IReadOnlyList<Fact> Apply(
         IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
         string sidecarBaseDirectory, FootprintLog footprint) =>
-        FrequencyStacker.Apply(
-            CarvedNameAnalyzer.MergeIntoCarves(
-                NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint), footprint),
-            footprint);
+        CorrelationEngine.Apply(
+            FrequencyStacker.Apply(
+                CarvedNameAnalyzer.MergeIntoCarves(
+                    NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint), footprint),
+                footprint),
+            sidecarBaseDirectory, footprint);
 }

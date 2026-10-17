@@ -962,6 +962,35 @@ Branch `carving-precision`. Full numbers are in `docs/HANDOFF-SESSION-2026-10-01
   - deleted-file paths were fed to YARA as live files (security);
   - the USN walker could crash on a hostile $J.
 
+## Back-fill — Correlation projection (standard added 2026-10-17)
+
+Every module's sub-artifacts must be projected in `CorrelationTable.cs` or listed as not-an-act with a reason
+(gateway `docs/gateways/correlation-engine.md`). P1 builds the table; W1 (P2) completes Windows, W2 (P5)
+completes macOS and Linux. A module is ☑ when every sub-artifact it emits is projected or not-an-act and the
+tripwire test passes for it.
+
+| | Module | Wave | Notes |
+|---|---|---|---|
+| ☐ | `crossplatform.browser` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.carving` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.contentextraction` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.deletedfiles` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.encryption` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.filecategory` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.liveioc` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.osmetrics` | W1 Windows rows, W2 the rest | |
+| ☐ | `crossplatform.ramacquisition` | W1 Windows rows, W2 the rest | |
+| ☐ | `linux.artifacts` | W2 (P5) | |
+| ☐ | `linux.artifacts.lab` | W2 (P5) | |
+| ☐ | `linux.containers` | W2 (P5) | |
+| ☐ | `linux.containers.lab` | W2 (P5) | |
+| ☐ | `macos.artifacts` | W2 (P5) | |
+| ☐ | `macos.artifacts.lab` | W2 (P5) | |
+| ☐ | `windows.artifacts` | W1 (P1/P2) | |
+| ☐ | `windows.artifacts.lab` | W1 (P1/P2) | |
+| ☐ | `windows.eventlogs` | W1 (P1/P2) | |
+| ☐ | `windows.eventlogs.lab` | W1 (P1/P2) | |
+
 ## Real-host verification
 
 `tools/vm-seed/verify-linux-module.sh <module-id>` pushes, rebuilds on the Ubuntu 26.04 arm64 VM,

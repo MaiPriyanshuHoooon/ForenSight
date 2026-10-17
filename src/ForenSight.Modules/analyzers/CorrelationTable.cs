@@ -1,0 +1,448 @@
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Analyzers;
+
+// docs/gateways/correlation-engine.md §3.2-3.5: the engine is generic, everything it knows about a
+// source or a story is DATA in this file. A new sub-artifact is one Projection row; a new playbook is
+// one Playbook row. Nothing here reads a fact -- the engine does.
+
+/// <summary>What a person (or an attacker) DID, in about twenty words.</summary>
+internal enum ActKind
+{
+    Downloaded, Executed, FileSeen, Persisted, Installed, Connected, Listening, LoggedOn, LogonFailed,
+    ExplicitLogon, Session, AccountCreated, AccountChanged, GroupChanged, LogCleared, ContainerMounted,
+    Opened, DeviceConnected, Deleted, Command, Browsed, Flagged,
+}
+
+/// <summary>The seven stages a generic chain is read in (gateway §3.5).</summary>
+internal enum Stage { Arrived, Ran, Persisted, Connected, Account, Hid, Opened }
+
+/// <summary>What a timestamp means. Only Exact, List and Range-start may order steps or count in the heatmap.</summary>
+internal enum TimeKind { Undated, Exact, List, Range, Bound }
+
+/// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
+internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent }
+
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw }
+
+/// <summary>How a link between two steps is made. SideBySide is account plus a window, no identifier, and is capped at Medium.</summary>
+internal enum LinkType { Identity, Record, Value, SideBySide }
+
+[Flags]
+internal enum Sig { None = 0, Analyzer = 1, Always = 2, Catalogue = 4, Command = 8, Unsigned = 16, UserWritable = 32 }
+
+/// <summary>The seven triage groups (gateway §3.4b), in display order.</summary>
+internal enum Triage { Matches = 1, Hiding, Accounts, Internet, Crypto, Removable, Execution }
+
+/// <summary>Which fields of a fact feed one join slot, and how they are normalised. The first non-empty field wins.</summary>
+internal sealed record Key(JoinKind Kind, Norm Norm, string[] Fields);
+
+/// <summary>How one (module, sub-artifact) becomes act events. Account entries read "sid:field", "name:field" or "profile:field".</summary>
+internal sealed record Projection(
+    ActKind Kind,
+    TimeKind Time = TimeKind.Undated,
+    string[]? TimeFields = null,
+    string[]? Account = null,
+    Key[]? Keys = null,
+    string[]? EventIds = null,
+    Func<Fact, bool>? When = null,
+    string[]? Item = null,
+    string[]? Process = null,
+    string[]? Parent = null,
+    string[]? Detail = null,
+    Triage Group = Triage.Execution,
+    Sig Sig = Sig.None,
+    string? AlwaysReason = null,
+    string[]? CommandFields = null,
+    Func<ActEvent, bool>? SignalWhen = null);
+
+/// <summary>One step of a playbook. Step 0 is the anchor. Each later step links to the previous chosen step through
+/// <see cref="On"/> (same slot, equal value); order is enforced on EVERY step, and the shared value on every link.</summary>
+internal sealed record Step(
+    string Name,
+    ActKind[] Kinds,
+    Func<ActEvent, bool>? Where = null,
+    JoinKind? On = null,
+    LinkType Link = LinkType.Identity,
+    bool Optional = false,
+    bool BoundOk = false,
+    JoinKind? MustDiffer = null,
+    int BurstMin = 0,
+    int BurstWindowMinutes = 0,
+    int BurstRef = -1,
+    int WindowMinutes = 0);
+
+/// <summary>A named story. <see cref="SharedKey"/> forces every step to carry the anchor's value (Hayabusa trap #2).</summary>
+internal sealed record Playbook(
+    string Id,
+    string Name,
+    Triage Group,
+    Step[] Steps,
+    string[] OtherExplanations,
+    JoinKind? SharedKey = null,
+    string Platform = "windows");
+
+internal static class CorrelationTable
+{
+    public const string ModuleId = "analyzers.correlation";
+    public const string FindingSub = "Correlated Finding";
+    public const string ActivitySub = "Activity Day";
+    public const string CoverageSub = "Correlation Coverage";
+    public const string Label = "Investigative lead · not an evaluative opinion";
+    public const string DeferredW2 = "deferred to W2 (P5)";
+    public const int FindingCapPerRule = 50;
+    public const int HubDegree = 6;
+
+    private static string[] F(params string[] f) => f;
+    private static Key K(JoinKind kind, Norm norm, params string[] fields) => new(kind, norm, fields);
+    private static Key[] Ks(params Key[] keys) => keys;
+
+    // ---- Stage map (gateway §3.5) ---------------------------------------------------------------
+
+    public static Stage? StageOf(ActKind kind) => kind switch
+    {
+        ActKind.Downloaded or ActKind.DeviceConnected or ActKind.Installed => Stage.Arrived,
+        ActKind.Executed or ActKind.Command or ActKind.Session => Stage.Ran,
+        ActKind.Persisted => Stage.Persisted,
+        ActKind.Connected or ActKind.Listening => Stage.Connected,
+        ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged or ActKind.LoggedOn
+            or ActKind.LogonFailed or ActKind.ExplicitLogon => Stage.Account,
+        ActKind.LogCleared or ActKind.Deleted or ActKind.ContainerMounted => Stage.Hid,
+        ActKind.Opened => Stage.Opened,
+        _ => null,
+    };
+
+    public static string StagePhrase(Stage s) => s switch
+    {
+        Stage.Arrived => "arrived",
+        Stage.Ran => "ran",
+        Stage.Persisted => "set to start automatically",
+        Stage.Connected => "connected out",
+        Stage.Account => "account activity",
+        Stage.Hid => "removed or hid data",
+        _ => "was opened",
+    };
+
+    /// <summary>Short names for common stage sets; every other combination keeps its composed title.</summary>
+    public static readonly (Stage[] Set, string Name)[] ShortNames =
+    {
+        (new[] { Stage.Arrived, Stage.Ran, Stage.Persisted }, "Program set to auto-start after arriving"),
+        (new[] { Stage.Ran, Stage.Hid }, "Removal tool activity"),
+    };
+
+    public static string GroupName(Triage g) => g.ToString();
+
+    // ---- Playbooks (P1: Account abuse; P2 adds rows here) ---------------------------------------
+
+    private static bool IsAdminGroup(ActEvent e) =>
+        e.Group is { } g && (g == "S-1-5-32-544" || g.EndsWith("-512", StringComparison.Ordinal) || g.EndsWith("-519", StringComparison.Ordinal));
+
+    private static bool HumanCreator(ActEvent e) =>
+        JoinKeys.IsHumanSid(e.Actor) && !string.Equals(e.Actor, e.Sid, StringComparison.OrdinalIgnoreCase);
+
+    public static readonly Playbook[] Playbooks =
+    {
+        new("COR-ACCTABUSE-01", "Account abuse", Triage.Accounts,
+            new[]
+            {
+                new Step("Account created", new[] { ActKind.AccountCreated }, HumanCreator),
+                new Step("Added to Administrators", new[] { ActKind.GroupChanged }, IsAdminGroup, JoinKind.Sid, LinkType.Identity),
+                new Step("Signed in", new[] { ActKind.LoggedOn }, null, JoinKind.Sid, LinkType.Identity),
+                new Step("Failed sign-ins before", new[] { ActKind.LogonFailed }, null, JoinKind.Name, LinkType.Value,
+                    Optional: true, BurstMin: 5, BurstWindowMinutes: 10, BurstRef: 2),
+            },
+            new[]
+            {
+                "Planned onboarding: IT staff or a provisioning script creating a service account, adding it to Administrators and testing it with a sign-in.",
+                "The creating account may be a help-desk, installer or management-tool account acting on someone else's behalf.",
+                "Failed sign-ins before the first success are also what a mistyped password on a new account looks like.",
+            },
+            SharedKey: JoinKind.Sid),
+    };
+
+    // ---- Projections -----------------------------------------------------------------------------
+
+    private static readonly string[] WinArt = { "windows.artifacts", "windows.artifacts.lab" };
+    private static readonly string[] WinEvt = { "windows.eventlogs", "windows.eventlogs.lab" };
+    private static readonly string[] Analyzers =
+        { "analyzers.keywordhash", "analyzers.liveioc", "analyzers.osartifacts", "analyzers.encryption", "analyzers.posture", "analyzers.carvedname" };
+
+    private static readonly Dictionary<(string Module, string Sub), Projection[]> _projections = BuildProjections();
+
+    /// <summary>Per-sub-artifact projection lookup, O(1) per fact.</summary>
+    public static IReadOnlyDictionary<(string Module, string Sub), Projection[]> Projections => _projections;
+
+    private static Dictionary<(string, string), Projection[]> BuildProjections()
+    {
+        var d = new Dictionary<(string, string), Projection[]>();
+        void Add(string[] modules, string sub, params Projection[] p) { foreach (var m in modules) d[(m, sub)] = p; }
+        string[] Os = { "crossplatform.osmetrics" }, Live = { "crossplatform.liveioc" }, Cat = { "crossplatform.filecategory" },
+                 Br = { "crossplatform.browser" }, Del = { "crossplatform.deletedfiles" }, Enc = { "crossplatform.encryption" };
+
+        // -- Windows execution and file-use evidence
+        Add(WinArt, "Amcache", new Projection(ActKind.FileSeen, TimeKind.Bound, F("key_last_write_utc"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Sha1, Norm.Sha1, "sha1")),
+            Item: F("path", "key"), Detail: F("Publisher|publisher", "Product|product_name"), Sig: Sig.Catalogue));
+        Add(WinArt, "BAM/DAM", new Projection(ActKind.Executed, TimeKind.Exact, F("last_execution_utc"),
+            Account: F("sid:user_sid"), Keys: Ks(K(JoinKind.Path, Norm.Path, "image_path"), K(JoinKind.Sid, Norm.Sid, "user_sid")),
+            Item: F("image_path"), Process: F("image_path"), Sig: Sig.UserWritable | Sig.Catalogue));
+        Add(WinArt, "Prefetch", new Projection(ActKind.Executed, TimeKind.List, F("last_run_times_utc"),
+            Keys: Ks(K(JoinKind.Name, Norm.FileName, "executable")),
+            Item: F("executable"), Process: F("executable"), Detail: F("Run count|run_count"), Sig: Sig.Catalogue));
+        Add(WinArt, "UserAssist", new Projection(ActKind.Executed, TimeKind.Exact, F("last_executed_utc"),
+            Account: F("name:user"), Keys: Ks(K(JoinKind.Path, Norm.Path, "name_rot13_decoded")),
+            Item: F("name_rot13_decoded"), Process: F("name_rot13_decoded"), Detail: F("Run count|run_count"),
+            Sig: Sig.UserWritable | Sig.Catalogue));
+        Add(WinArt, "Shimcache", new Projection(ActKind.FileSeen, TimeKind.Bound, F("last_modified_utc"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "path")), Item: F("path"), Sig: Sig.Catalogue));
+        Add(WinArt, "Run Keys", new Projection(ActKind.Persisted, TimeKind.Bound, F("key_last_write_utc"),
+            Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "executable", "command")), Item: F("executable", "command"),
+            Process: F("executable", "command"), Detail: F("Entry name|name", "Registry hive|hive"),
+            Sig: Sig.UserWritable | Sig.Unsigned | Sig.Command | Sig.Catalogue, CommandFields: F("command")));
+        Add(WinArt, "Scheduled Tasks", new Projection(ActKind.Persisted, TimeKind.Bound, F("registration_date"),
+            Account: F("name:author"), Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "executable", "exec_command")),
+            Item: F("executable", "exec_command"), Process: F("executable", "exec_command"), Detail: F("Task|task_name", "Trigger|trigger_summary"),
+            Sig: Sig.UserWritable | Sig.Unsigned | Sig.Command | Sig.Catalogue, CommandFields: F("exec_command", "exec_arguments")));
+        Add(WinArt, "ShellBags", new Projection(ActKind.Opened, TimeKind.Bound, F("key_last_write_utc"),
+            Account: F("name:user"), Keys: Ks(K(JoinKind.Path, Norm.Path, "resolved_path")), Item: F("resolved_path", "bag_path")));
+        var lnk = new Projection(ActKind.Opened, TimeKind.Bound, F("accessed_utc", "modified_utc"),
+            Account: F("profile:source_file"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "target_path"), K(JoinKind.Vol, Norm.Vol, "volume_serial_number")),
+            Item: F("target_path"), Detail: F("Drive type|drive_type"));
+        Add(WinArt, "LNK Files", lnk);
+        Add(WinArt, "JumpList (AutomaticDestinations)", lnk);
+        Add(WinArt, "JumpList (CustomDestinations)", lnk);
+
+        // -- Windows event logs (act time = the person's act; user_sid is the WRITER and is never read, CLAUDE.md 1b)
+        Add(WinEvt, "Logon Events",
+            new Projection(ActKind.LoggedOn, TimeKind.Range, F("first_event_utc", "time_created_utc"), Account: F("sid:data_TargetUserSid", "name:data_TargetUserName"),
+                EventIds: F("4624"), Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName"),
+                    K(JoinKind.Endpoint, Norm.Endpoint, "data_IpAddress")),
+                Item: F("data_TargetUserName"), Detail: F("Logon type|logon_type", "From address|data_IpAddress"), Group: Triage.Accounts),
+            new Projection(ActKind.LogonFailed, TimeKind.Exact, F("time_created_utc"), Account: F("name:data_TargetUserName"),
+                EventIds: F("4625"), Keys: Ks(K(JoinKind.Name, Norm.Name, "data_TargetUserName"), K(JoinKind.Endpoint, Norm.Endpoint, "data_IpAddress")),
+                Item: F("data_TargetUserName"), Detail: F("From address|data_IpAddress"), Group: Triage.Accounts),
+            new Projection(ActKind.ExplicitLogon, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"),
+                EventIds: F("4648"), Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName")),
+                Item: F("data_TargetUserName"), Group: Triage.Accounts));
+        Add(WinEvt, "Account Changes",
+            new Projection(ActKind.AccountCreated, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4720"),
+                Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetSid"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName")),
+                Item: F("data_TargetUserName"), Group: Triage.Accounts, Sig: Sig.Always, AlwaysReason: "Account created", SignalWhen: HumanCreator),
+            new Projection(ActKind.AccountChanged, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4722", "4726"),
+                Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetSid"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName")),
+                Item: F("data_TargetUserName"), Group: Triage.Accounts),
+            new Projection(ActKind.GroupChanged, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4728", "4732", "4756"),
+                Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_MemberSid"), K(JoinKind.Group, Norm.Sid, "data_TargetSid"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")),
+                Item: F("data_MemberName", "data_MemberSid"), Detail: F("Group|data_TargetUserName"), Group: Triage.Accounts,
+                Sig: Sig.Always, AlwaysReason: "Account added to a privileged group", SignalWhen: IsAdminGroup));
+        Add(WinEvt, "Log Tampering", new Projection(ActKind.LogCleared, TimeKind.Exact, F("time_created_utc"),
+            Account: F("sid:data_SubjectUserSid", "name:data_SubjectUserName"), EventIds: F("1102", "104"),
+            Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")), Item: F("channel"), Group: Triage.Hiding,
+            Sig: Sig.Always, AlwaysReason: "Event log cleared"));
+        Add(WinEvt, "Process Execution",
+            new Projection(ActKind.Executed, TimeKind.Exact, F("first_event_utc", "time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4688"),
+                Keys: Ks(K(JoinKind.Path, Norm.Path, "data_NewProcessName"), K(JoinKind.Parent, Norm.Path, "data_ParentProcessName"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")),
+                Item: F("data_NewProcessName"), Process: F("data_NewProcessName"), Parent: F("data_ParentProcessName"),
+                Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("data_CommandLine")),
+            new Projection(ActKind.Command, TimeKind.Exact, F("first_event_utc", "time_created_utc"), EventIds: F("4104", "4103"),
+                Item: F("channel"), Sig: Sig.Command, CommandFields: F("data_ScriptBlockText", "script_text")));
+        Add(WinEvt, "Service Installs", new Projection(ActKind.Persisted, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"),
+            EventIds: F("7045", "4697"), Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "data_ImagePath", "data_ServiceFileName")),
+            Item: F("data_ServiceName"), Process: F("data_ImagePath", "data_ServiceFileName"), Sig: Sig.UserWritable | Sig.Catalogue));
+        var session = new Projection(ActKind.Session, TimeKind.Range, F("first_event_utc", "time_created_utc"), Account: F("name:user_account"),
+            Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "data_Address")), Item: F("user_account"), Detail: F("From address|data_Address"), Group: Triage.Accounts);
+        Add(WinEvt, "RDP Sessions", session);
+        Add(WinEvt, "Interactive Sessions", session with { Keys = null, Detail = null });
+        Add(WinEvt, "Task Events",
+            new Projection(ActKind.Persisted, TimeKind.Exact, F("time_created_utc"), Account: F("name:data_UserContext"), EventIds: F("106", "140"),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "data_TaskName")), Item: F("data_TaskName")),
+            new Projection(ActKind.Executed, TimeKind.Exact, F("time_created_utc"), EventIds: F("200"),
+                Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "data_ActionName")), Item: F("data_ActionName"), Process: F("data_ActionName"),
+                Sig: Sig.UserWritable | Sig.Catalogue));
+
+        // -- Cross-platform collectors
+        Add(Os, "USB Device History", new Projection(ActKind.DeviceConnected, TimeKind.List, F("connect_times", "last_connected", "first_connected"),
+            Keys: Ks(K(JoinKind.Vol, Norm.Vol, "volume_serial")), Item: F("physical_device", "product", "device_name"),
+            Detail: F("Serial|serial_number", "Volume serial|volume_serial"), Group: Triage.Removable));
+        Add(Os, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Bound, F("key_last_write_utc"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "install_location")), Item: F("name")));
+        Add(Os, "Recently Logged-On Users", new Projection(ActKind.LoggedOn, TimeKind.Bound, F("key_last_write_utc"),
+            Account: F("sid:sid"), Keys: Ks(K(JoinKind.Sid, Norm.Sid, "sid")), Item: F("user"), Group: Triage.Accounts));
+        Add(Del, "Recycle Bin", new Projection(ActKind.Deleted, TimeKind.Exact, F("deletion_time_utc"), Account: F("sid:user_sid", "profile:user_home"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "original_path")), Item: F("original_path", "deleted_name"), Group: Triage.Hiding));
+        Add(Del, "Trash", new Projection(ActKind.Deleted, TimeKind.Exact, F("deletion_time_utc"), Account: F("profile:user_home"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "original_path")), Item: F("original_path", "deleted_name"), Group: Triage.Hiding));
+        Add(Live, "Network Connections",
+            new Projection(ActKind.Listening, Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "local_address"), K(JoinKind.Pid, Norm.Raw, "pid")),
+                When: f => IsListen(f), Item: F("local_address"), Process: F("owner_command"), Group: Triage.Internet),
+            new Projection(ActKind.Connected, Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Pid, Norm.Raw, "pid")),
+                When: f => !IsListen(f), Item: F("remote_address"), Process: F("owner_command"), Detail: F("State|state"), Group: Triage.Internet));
+        Add(Live, "Process Snapshot", new Projection(ActKind.Executed,
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "image"), K(JoinKind.Pid, Norm.Raw, "pid"), K(JoinKind.Parent, Norm.PidRef, "ppid")),
+            Item: F("image"), Process: F("image"), Parent: F("parent_process"), Sig: Sig.UserWritable | Sig.Catalogue));
+        Add(Live, "Persistence (Live Snapshot)", new Projection(ActKind.Persisted, Account: F("name:run_as_account"),
+            Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "target")), Item: F("target", "name"), Process: F("target"),
+            Detail: F("Type|type", "Entry|name"), Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("target")));
+        Add(Live, "Binary Integrity", new Projection(ActKind.FileSeen, Keys: Ks(K(JoinKind.Path, Norm.Path, "path")), Item: F("path")));
+
+        // -- File categories (catalogue hits are FileSeen with Bound times)
+        Projection Cp(Triage g, Sig sig = Sig.None, string? why = null) =>
+            new(ActKind.FileSeen, TimeKind.Bound, F("modified_utc", "created_utc"), Keys: Ks(K(JoinKind.Path, Norm.Path, "path")),
+                Item: F("matched_name", "path", "app"), Detail: F("Program|app"), Group: g, Sig: sig, AlwaysReason: why);
+        Add(Cat, "Dark-Web Apps", Cp(Triage.Internet, Sig.Always, "Anonymity-network program present"));
+        Add(Cat, "Encryption & Anti-Forensics", Cp(Triage.Hiding, Sig.Always, "Encryption or anti-forensic program present"));
+        Add(Cat, "VPN Apps", Cp(Triage.Internet));
+        Add(Cat, "Messaging Apps", Cp(Triage.Internet));
+        Add(Cat, "Gaming Apps", Cp(Triage.Execution));
+        Add(Cat, "P2P Apps", Cp(Triage.Removable));
+        Add(Cat, "Cloud-Sync", Cp(Triage.Removable));
+        Add(Cat, "Crypto Wallet Apps", Cp(Triage.Crypto));
+        Add(Cat, "Crypto Wallet Files", Cp(Triage.Crypto));
+        Add(Cat, "Wallet Contents", Cp(Triage.Crypto));
+        Add(Cat, "Virtual Machine Apps", Cp(Triage.Hiding));
+        Add(Cat, "Virtual Machine Disk Files", Cp(Triage.Hiding));
+        Add(Cat, "Potential Encrypted Container", Cp(Triage.Hiding));
+        Add(Cat, "Archive Contents", Cp(Triage.Removable));
+        Add(Cat, "Archive Encryption", Cp(Triage.Hiding));
+        Add(Cat, "EFS Encrypted File", Cp(Triage.Hiding));
+        Add(Cat, "File Hash", Cp(Triage.Matches));
+        Add(Enc, "Running Encryptor Process", new Projection(ActKind.Executed, Keys: Ks(K(JoinKind.Pid, Norm.Raw, "pid")),
+            Item: F("process_name"), Process: F("process_name"), Group: Triage.Hiding, Sig: Sig.Analyzer));
+
+        // -- Browser
+        Add(Br, "Downloads", new Projection(ActKind.Downloaded, TimeKind.Exact, F("start_utc", "visit_time_utc", "quarantined_utc"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "target_path")), Item: F("target_path", "source_url"), Detail: F("Source|source_url"), Group: Triage.Internet));
+        Add(Br, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Item: F("url"), Group: Triage.Internet));
+        Add(Br, "Search Terms", new Projection(ActKind.Browsed, TimeKind.Exact, F("searched_at_utc"), Item: F("term"), Group: Triage.Internet));
+        Add(Br, "Bookmarks", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_added_utc"), Item: F("url"), Group: Triage.Internet));
+        Add(Br, "Autofill (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_last_used_utc"), Item: F("field_name"), Group: Triage.Internet));
+        Add(Br, "Saved Logins (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_created_utc"), Item: F("origin_url"), Group: Triage.Internet));
+        Add(Br, "Open Tabs / Sessions", new Projection(ActKind.Browsed, TimeKind.Exact, F("last_accessed_utc"), Item: F("url"), Group: Triage.Internet));
+        Add(Br, "Deleted History (Recovered)", new Projection(ActKind.Browsed, TimeKind.Bound, F("visit_time_utc", "last_visit_utc"), Item: F("url"), Group: Triage.Hiding));
+        Add(Br, "Sites Missing From History", new Projection(ActKind.Browsed, Item: F("host", "url"), Group: Triage.Hiding));
+
+        // -- Analyzer findings: each is a flagged item, a signal when Medium or above
+        Projection Fl(Triage g, bool hasPath = true, params string[] item) =>
+            new(ActKind.Flagged, Keys: hasPath ? Ks(K(JoinKind.Path, Norm.CommandPath, "path", "subject")) : null,
+                Item: item.Length > 0 ? item : F("path", "subject"), Group: g, Sig: Sig.Analyzer);
+        foreach (var sub in new[] { "Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "YARA Scan Result", "Hash Match", "Hash Match (Conflict)",
+                     "Known-Bad Process Image", "Known-Bad Image (Conflict)" })
+            Add(Analyzers, sub, Fl(Triage.Matches, true, "path", "matchedValue", "ruleName"));
+        Add(Analyzers, "Crypto Address Watchlist Hit", Fl(Triage.Crypto, true, "path", "matchedValue"));
+        foreach (var sub in new[] { "Persistence Path Evasion", "Suspicious Command Behaviour", "Binary Integrity Heuristic", "Executable Download" })
+            Add(Analyzers, sub, Fl(Triage.Execution));
+        Add(Analyzers, "C2 Endpoint Match", new Projection(ActKind.Flagged,
+            Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Pid, Norm.Raw, "pid")),
+            Item: F("remote_address"), Group: Triage.Internet, Sig: Sig.Analyzer));
+        Add(Analyzers, "Duplicate MAC Address", Fl(Triage.Internet, false, "mac"));
+        foreach (var sub in new[] { "Active Full-Disk Encryption", "Running Encryptor Process", "Encrypted Container (corroborated by the container tool's own history)",
+                     "Potential Encrypted Container (heuristic — not confirmable)", "Machine Posture" })
+            Add(Analyzers, sub, Fl(Triage.Hiding, true, "path", "process_name", "volume"));
+        foreach (var sub in new[] { "EFS Encrypted File", "Archive Encryption", "Potential Encrypted Container" })
+            Add(Analyzers, sub, Fl(Triage.Hiding));
+        foreach (var sub in new[] { "Unusual-Hours Activity", "Privacy Grant Risk" })
+            Add(Analyzers, sub, Fl(Triage.Execution, false, "app", "client", "path"));
+        return d;
+    }
+
+    private static bool IsListen(Fact f) =>
+        f.Fields.TryGetValue("state", out var s) && s is not null && s.StartsWith("LISTEN", StringComparison.OrdinalIgnoreCase);
+
+    // ---- Not-an-act and deferred ------------------------------------------------------------------
+
+    private const string Bulk = "bulk machinery output (one row per file-system record, not per act); never projected";
+    private const string Inventory = "inventory or configuration listing; records no act by a person";
+    private const string State = "point-in-time system state; records no act by a person";
+    private const string Carved = "carved fragment with no act time";
+    private const string Auto = "written automatically by the OS or a service whether or not anyone is present";
+    private const string Diag = "the tool's own diagnostic or disclosure row";
+
+    /// <summary>Sub-artifacts that are not acts, each with the reason (tripwire-tested against the About-this-artifact registry).</summary>
+    public static readonly IReadOnlyDictionary<string, string> NotAnAct = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["NTFS $MFT (Deleted)"] = Bulk, ["NTFS $UsnJrnl"] = Bulk, ["File Activity Timeline"] = Bulk, ["macOS FSEvents"] = Bulk,
+        ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk, ["Event Record"] = "uncurated Lab catch-all bucket; curated event ids are projected under their own sub-artifacts",
+        ["APFS Snapshot (Deleted)"] = Bulk, ["ext4 Journal (Deleted)"] = Bulk, ["XFS Log (Deleted)"] = Bulk,
+        ["Btrfs Backup Roots / Orphaned Leaves (Deleted)"] = Bulk, ["Podman Deleted File (Whiteout)"] = Bulk,
+        ["Podman Upper Layer"] = Bulk, ["Podman Volume Content"] = Bulk, ["Podman Image Baseline"] = Bulk, ["Podman Container Changes"] = Bulk,
+        ["Recovered Archives"] = Carved, ["Recovered Databases"] = Carved, ["Recovered Documents"] = Carved, ["Recovered Media"] = Carved,
+        ["Recovered Pictures"] = Carved, ["Carving Summary"] = Diag, ["Carved File Naming"] = "derived naming of a carved object; carries no act time",
+        ["QuickLook Thumbnail Cache"] = "system thumbnail cache", ["Cache (Metadata)"] = "browser cache bookkeeping written by the browser itself",
+        ["Cookies (Metadata)"] = "set by sites automatically as pages load", ["Top Sites"] = "ranking computed by the browser",
+        ["Extensions"] = Inventory, ["Browser Wallet Extensions"] = Inventory, ["Recoverability Disclosure"] = Diag, ["Collection Blocked"] = Diag, ["RAM Capture Manifest"] = Diag,
+        ["External IP"] = "operator-initiated lookup by the tool itself", ["Desktop Screenshot"] = "captured by the tool itself",
+        ["Log Integrity"] = Diag,
+        ["User Accounts"] = "identity directory used to resolve SIDs; records no act", ["Hardware Footprint"] = State, ["OS Install Info"] = State,
+        ["Saved Wi-Fi Networks"] = Auto, ["Wi-Fi Networks (Visible)"] = State, ["Connected Devices (ARP)"] = State, ["Firewall"] = Inventory,
+        ["Mapped Network Drives"] = Inventory, ["Mounted Devices"] = Inventory, ["Device Events"] = Auto,
+        ["Volume Shadow Copies"] = State, ["FDE Volume State"] = State, ["Volume Header Signature"] = State, ["BitLocker Recovery Key"] = Inventory,
+        ["Page & Hibernation Files"] = State, ["Page & Hibernation Files — Export"] = State, ["Hardware Memory"] = State, ["Memory Pressure"] = State,
+        ["Memory Statistics"] = State, ["Process Memory Footprint"] = State, ["Process Memory Map"] = State, ["Swap Usage"] = State,
+        ["APFS Recovery Volume"] = State, ["Gatekeeper Configuration"] = Inventory, ["OS Install Log"] = Auto,
+        ["Mount Config (fstab)"] = Inventory, ["Accounts (passwd/group)"] = "identity directory; records no act",
+        ["Docker Daemon Socket"] = Inventory, ["Docker Volume"] = Inventory, ["Podman Volume"] = Inventory,
+        ["Docker Container Log"] = "log output of software running inside a container", ["Podman Container Log"] = "log output of software running inside a container",
+        ["Container Log Summary"] = "log output of software running inside a container",
+    };
+
+    /// <summary>Real act sources on macOS and Linux whose projections ship in P5. Counted by the tripwire and disclosed in the footprint.</summary>
+    public static readonly IReadOnlySet<string> Deferred = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "App Usage", "Audit Log (auditd)", "Auth / Logons (wtmpdb/lastlog2)", "Auth / Logons (journald)", "Auth / Logons (wtmp/btmp/utmp)",
+        "Auth/Sudo Log", "Last Login (lastlog)", "Package History (dnf/yum)", "Package History (dpkg/apt)", "Package History RPMDB",
+        "Persistence (rc.local)", "Persistence (XDG autostart)", "Persistence (cron)", "Persistence (systemd units)", "Persistence (On-Disk Catalog)",
+        "Privacy Grants (TCC)", "Recent Items (MRU)", "Recent Files (XBEL)", "SSH Keys/Trust", "Shell Command History",
+        "Download Provenance (Quarantine)", "Downloads Without Source URL", "Unified Logs", "Unified Logs (Lab)", "System Journal (journald)", "System Log (syslog/messages)",
+        "Docker Container", "Podman Container", "Docker Registry Credentials",
+    };
+
+    public enum Coverage { Projected, NotAnAct, Deferred, Unknown }
+
+    private static readonly HashSet<string> _projectedSubs = new(_projections.Keys.Select(k => k.Sub), StringComparer.Ordinal);
+
+    /// <summary>Where a sub-artifact stands: projected under some module, listed as not-an-act, deferred, or unknown.</summary>
+    public static Coverage StatusOf(string sub) =>
+        _projectedSubs.Contains(sub) ? Coverage.Projected
+        : NotAnAct.ContainsKey(sub) ? Coverage.NotAnAct
+        : Deferred.Contains(sub) ? Coverage.Deferred
+        : Coverage.Unknown;
+
+    // ---- Catalogue and path signals ---------------------------------------------------------------
+
+    /// <summary>Program base names of the anonymity, encryption and anti-forensic families (catalogue plus a short built-in list).</summary>
+    public static HashSet<string> CatalogueNames(IEnumerable<string>? extra)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "tor", "bleachbit", "sdelete", "sdelete64", "eraser", "ccleaner", "ccleaner64", "veracrypt", "truecrypt", "cryptomator",
+        };
+        foreach (var rule in FileCategoryCatalog.BuiltIn())
+        {
+            if (rule.Category is not ("Dark-Web Apps" or "Encryption & Anti-Forensics")) continue;
+            var token = new string(rule.App.Split(' ', '(')[0].Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            if (token.Length >= 3) names.Add(token);
+        }
+        if (extra is not null) foreach (var n in extra) names.Add(n);
+        return names;
+    }
+
+    /// <summary>Folders an unprivileged person (or a dropped program) can write to and programs seldom live in legitimately.
+    /// AppData\Local is left out on purpose: per-user installers (Teams, OneDrive, Code) live there.</summary>
+    private static readonly string[] Staging =
+    {
+        "/downloads/", "/desktop/", "/appdata/local/temp/", "/appdata/roaming/", "/users/public/", "/windows/temp/", "/programdata/", "/$recycle.bin/", "/tmp/", "/dev/shm/",
+    };
+
+    /// <summary>The stock Windows and program-install trees: any file there is shared by far too many records to bridge two chains.</summary>
+    public static bool IsSystemTree(string? pathKey) =>
+        pathKey is not null && (pathKey.StartsWith("/windows/", StringComparison.Ordinal) || pathKey.StartsWith("/program files", StringComparison.Ordinal));
+
+    public static bool IsStagingPath(string? pathKey)
+    {
+        if (pathKey is null || pathKey.Contains("/programdata/microsoft/", StringComparison.Ordinal)) return false;
+        foreach (var s in Staging) if (pathKey.Contains(s, StringComparison.Ordinal)) return true;
+        return false;
+    }
+}

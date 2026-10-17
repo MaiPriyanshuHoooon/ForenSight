@@ -1413,5 +1413,66 @@
       "A note naming the conflicting lists"
     ],
     "matters": "Treated as suspicious until checked by hand: one of the hash lists is wrong, or a trusted file has been flagged as bad."
+  },
+  "Account Changes": {
+    "summary": "Windows records of user accounts being created, switched on, deleted or added to groups.",
+    "shows": [
+      "The account that was changed and the account that made the change",
+      "Which group a member was added to, such as Administrators",
+      "When it happened"
+    ],
+    "matters": "New accounts and new administrators are a common way to keep access to a machine; the table shows who did it and when."
+  },
+  "Log Tampering": {
+    "summary": "Windows records showing that an event log was cleared.",
+    "shows": [
+      "Which log was cleared",
+      "The account that cleared it",
+      "When it happened"
+    ],
+    "matters": "Clearing a log removes the history other tables depend on, so the time and the account are worth checking against the rest of the timeline."
+  },
+  "RDP Sessions": {
+    "summary": "Windows records of remote desktop sessions, combined into one row per session.",
+    "shows": [
+      "The account that signed in remotely",
+      "The address the connection came from",
+      "Sign-in, disconnect and sign-out times"
+    ],
+    "matters": "Shows when someone used the machine from elsewhere, and from which address."
+  },
+  "Task Events": {
+    "summary": "Windows records of scheduled tasks being registered, changed or started.",
+    "shows": [
+      "The task name",
+      "The program the task runs",
+      "When it was registered or started"
+    ],
+    "matters": "Scheduled tasks are a common way to run a program again and again without anyone signing in."
+  },
+  "Correlated Finding": {
+    "summary": "A group of records from different parts of the scan that name the same file, account, device or address, put together as one lead.",
+    "shows": [
+      "A plain-language title and the records that make up the lead, in time order",
+      "How each record is linked to the next, and whether that link is an exact identifier",
+      "Other explanations to rule out before relying on the lead"
+    ],
+    "matters": "Saves the investigator from joining records by hand. Every link is an identifier both records name; time only orders records that are already linked. It is a lead for follow-up, not an opinion."
+  },
+  "Activity Day": {
+    "summary": "How many dated actions were recorded for one account on one day, in 15-minute blocks.",
+    "shows": [
+      "The account and the day (UTC)",
+      "96 counts, one for each 15-minute block of the day"
+    ],
+    "matters": "Gives a picture of when the machine was in use, so unusual hours and quiet stretches can be seen at a glance."
+  },
+  "Correlation Coverage": {
+    "summary": "A record of which correlation rules ran, which could not, and which parts of the scan were counted.",
+    "shows": [
+      "Each rule with its status: found, no match, or not possible and why",
+      "How many kinds of records were counted, left out as not an action, or not yet covered"
+    ],
+    "matters": "Tells the investigator whether an empty result means nothing was found or the needed records were never collected."
   }
 }
