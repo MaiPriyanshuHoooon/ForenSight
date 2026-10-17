@@ -280,3 +280,45 @@ Then continue P2 on the Mac. The ONE elevated VM sweep for the seeded scenarios 
 ## Status at end of session 5 (2026-10-18)
 
 Laptop work done; see the 2026-10-18 section of `docs/WINDOWS-VM-PROGRESS.md` and `reports/lab-timing-3/TIMING.md`. No Windows-only test failures. Correlation on real data gave 0 Critical and 0 High, but both linked chains were false positives from a PII bug (Amcache `file_version` read as an IPv4). That bug and the `record_number_range` phone hits are P2 batch 0. USB `volume_serial` is empty on real Windows 11, so the removable-media playbooks need a fallback join. Correlation measured at ~14 µs/fact. The P2 plan is `docs/PLAN-CORRELATION-P2.md`.
+
+## Session 6 opener (read this first)
+
+**State:** `main` is clean and pushed. Nothing is running. The laptop is cleaned up (`D:\fs-ci` deleted, test temp dirs removed). P2 has **not** started, and `docs/PLAN-CORRELATION-P2.md` does **not** exist yet. The planner was stopped while still reading code. Fable is out of credits, so the planner runs on `model: opus` (memory `delegation-workflow`).
+
+**What session 5 established (details in `docs/WINDOWS-VM-PROGRESS.md` 2026-10-18, timing in `reports/lab-timing-3/TIMING.md`, gitignored, Mac only):**
+- No Windows-only test failures (4,746 / 3 load-flaky / 2 expected skips).
+- Real laptop scan: 300.6 s wall, read-back 1.9 s (speed work holds), Keyword Hits 57.8 s is the tail (PII pass ~27 s, YARA ~27 s of which ~16 s is fixed compile overhead), correlation ~1.7 s per 119k facts (~14 µs/fact → ~14 s per 1M, over target).
+- Correlation: 0 Critical / 0 High. Both linked chains are false positives caused by a **PII bug**: Amcache `file_version` quads (`155.0.1.231`) pass `PiiPatterns`' "octet ≥ 100 = address" test. Also `record_number_range` produces `pii:Phone` hits. These are **P2 batch 0** (keyword analyzer, `analyzer-dev`).
+- USB Device History `volume_serial` is empty on real Windows 11 (12/12), so the removable-media playbooks need a fallback join (LNK `volume_serial_number`, USB `volume_guid` / `volume_name`).
+- There is no correlation sidecar disclosure line when `sidecar/encryption/` is absent. Add a "built-in names only" line.
+- Release publish is refused by the Gateway #8 guard (by design). For timing builds use `-c Debug -p:Optimize=true`.
+
+**Seeing correlation visually before P4:** the real page is P4, and only the demo exists (`demo/correlation-findings`, `demos/correlation-dashboard/v3-findings`). `tools/correlation-demo-from-facts.py` rewrites a scratch copy of the demo to show a real scan's chains and Activity Day rows:
+```bash
+D=<scratch>/demo-real/demos/correlation-dashboard/v3-findings; mkdir -p $D; ln -sfn "$PWD/src" <scratch>/demo-real/src
+for f in index.html app.js views.js summary.js; do git show demo/correlation-findings:demos/correlation-dashboard/v3-findings/$f > $D/$f; done
+python3 -I tools/correlation-demo-from-facts.py reports/lab-timing-3/LAPTOP-T3/facts.json $D && open $D/index.html
+```
+The summary tables (What changed / Programs / Endpoints) are blanked because they are fictional (P4b). Undated steps are drawn at the acquisition time.
+
+**Laptop access, if needed again:** `172.20.10.3` (the Mac took `.2` this time; check `arp -a`). Run from D: with a licence minted from `license request` on D:. `-ExecutionPolicy Bypass` is refused by the auto-mode classifier; install the SDK from `https://aka.ms/dotnet/8.0/dotnet-sdk-win-x64.zip` + `Expand-Archive` instead. The T7 already holds a matching sidecar at `E:\ForenSight\sidecar`; `robocopy` it to D:, because the hotspot ran at ~130 KB/s.
+
+### Paste-ready brief: P2 planner (`Plan`, `model: opus`, background)
+
+> You are the PLANNER for phase P2 of ForenSight's correlation engine. Planning only: no implementation code, no source edits. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch main.
+>
+> Read in full first: CLAUDE.md (Global standards, Forensic Relevance Standard, Real-Host Verification Gate); docs/gateways/correlation-engine.md §3.1a, §3.2–3.8, §3.4, §3.4b, §4, §6; docs/HANDOFF-CORRELATION-ENGINE.md (Decisions, Open points from A1, Operator decision for P2, Status at end of sessions 4 and 5, Session 6 opener); the 2026-10-18 section of docs/WINDOWS-VM-PROGRESS.md; src/ForenSight.Modules/analyzers/CorrelationTable.cs, CorrelationEngine.cs, common/JoinKeys.cs, analyzers/PiiPatterns.cs; the correlation tests; tools/vm-seed/seed-windows.ps1 and verify-windows-module.sh. Real laptop output for field checks: reports/lab-timing-3/LAPTOP-T3/facts.json and footprint.json (JSON Lines; key `SubArtifact`, fields under `Fields`).
+>
+> Fixed scope (do not re-litigate):
+> - (0) Batch 0, the real-data fixes: a `*version*` field never yields IpAddress; `record_number_range` joins the software-provenance skip list; a "no encryptor-process dictionary in sidecar; built-in names only" correlation disclosure line. Recommend whether a PII hit on program-binary metadata should ever be a correlation signal.
+> - (1) The other 16 W1 playbooks in §3.4b (4 remaining demo findings + 12 bold W1 rows), Windows only.
+> - (2) §3.1a: $MFT (Deleted), $UsnJrnl, File Activity Timeline and FSEvents become corroborating-only projections (fill a step or join L2 on the path key or MFT ref; never anchor, never signal, never count toward Activity Day or quiet hours). Extend the tripwire and determinism tests.
+> - (3) VM seeding in seed-windows.ps1 for every W1 scenario, proved by ONE elevated VM sweep that also proves Log Tampering `data_Channel`, Task Events and RDP Sessions (0 rows on the real laptop). Create everything before deleting anything.
+>
+> Per playbook: steps (sub-artifact names from sub-artifact-briefs.json; exact field names verified in the emitting collector and, where present, in the laptop facts.json); join slot and LinkType per link; required vs optional; false-positive guard; "Other explanations" line; severity under decision 1; engine changes needed. Flag every gap with its smallest fix. USB `volume_serial` is empty on real Windows 11, so design the removable-media joins around LNK `volume_serial_number` / USB `volume_guid`. Verify interval containment (Remote session) and bursts (Password guessing) exist in the engine before assuming them.
+>
+> Also: agent batching and order (batch 0 first, then FS sources and missing keys); tests per batch (positives + §6 negatives; determinism and playbooks-off stay green); a seed-script plan with jq checks per lead; risks; and a cost estimate against the measured ~14 µs/fact (the laptop alone had 78k $MFT + 27k $UsnJrnl facts, so the corroborating projections must not inflate per-fact cost).
+>
+> Write docs/PLAN-CORRELATION-P2.md only. Plain English, short sentences, tables for per-playbook specs. Return a short summary, the gaps, and only the questions that are genuinely the operator's to decide.
+
+**After the plan:** relay it to Priyanshu for approval, then run batch 0 → batches with `analyzer-dev` → `test-engineer` → `code-reviewer` → `security-auditor` (start `tools/agent-watchdog.sh 20` first). Finish with ONE elevated Windows VM sweep (Priyanshu switches the VM on).
