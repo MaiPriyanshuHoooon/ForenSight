@@ -373,3 +373,78 @@ The summary tables (What changed / Programs / Endpoints) are blanked because the
 > Report: a per-file diff summary, field-name mismatches found, test counts with the exact command, deviations from the plan, and anything left unverified (FSEvents real-host proof is deferred to P5 by operator decision 4).
 
 Briefs for B2 and later: write them from plan §E (B2, B2c) and §H (B3–B5) in the same shape.
+
+## Status at end of session 7 (2026-10-18)
+
+- **B1 is built but uncommitted** on `feature/correlation-p2`. The changes are in `common/JoinKeys.cs`, `analyzers/CorrelationTable.cs`, `analyzers/CorrelationEngine.cs` and the new `tests/.../Functional/CorrelationP2B1Tests.cs`.
+- **Done in session 7:**
+  - analyzer-dev built B1.
+  - test-engineer added 13 tests and found the B.4 bug: the conflict map was built only from prefiltered rows. That bug is fixed.
+  - code-reviewer found no blockers.
+  - The last verified full suite was 4,925 passed, with 2 `ThumbnailStageTests` failures that pass alone.
+  - The main session fixed two test paths where `\r` had become a real newline (`@"Users\raj\Documents\..."`, around lines 415 and 424 of the B1 tests).
+- **Operator decisions taken in session 7** (in addition to the plan):
+  1. `Step.AllowUndated` defaults to false and is opt-in per step. No shipped step sets it. A sign-in row dated before the account was created must not complete Account abuse.
+  2. At most 6 FS steps are listed per chain, but every matching FS row is cited (`Finding.ExtraCited`), so none is dropped by DropSystemNoise.
+  3. Same-name, different-path MFT claimants of one record are a **conflict**: neither resolves, and the conflict is counted in the footprint.
+  4. Playbook `Burst()` never counts corroborating rows.
+  5. Account joins take the key from the last **non-corroborating** chosen step. `$MFT (Deleted)` `user_account` is display-only.
+  6. `e.Parent` leaves that are paths join the wanted-name set, so FS rows naming a chain's parent image attach.
+  - Accepted deviations:
+    - FSEvents uses `VolPath`, and its Deleted check matches the whole `Removed` token.
+    - The orphan placeholder `Path unknown (` counts as no path.
+    - `$MFT (Deleted)` stays Undated.
+    - The prefilter also checks the `original_path`/`path` leaves.
+    - FS rows are excluded from chain accounts, time span and title.
+- **INTERRUPTED:** the operator stopped the session while analyzer-dev was applying decisions 3–6 and the review fixes in the brief below. **The tree may be half-applied.** Read `git diff` first and finish whatever is missing. Don't assume any of it is done.
+- **Open:** `ThumbnailStageTests` failed in two full runs in a row (missing `ThumbnailBase64`) and passed alone. Recheck on the final full run.
+
+## Session 8 opener (read this first)
+
+1. Start `tools/agent-watchdog.sh 20` in the background.
+2. Relaunch analyzer-dev with the B1 finish brief below.
+3. Then security-auditor (brief below).
+4. Then a final full suite. If ThumbnailStageTests fail again, rerun that class alone.
+5. Commit and push B1 on `feature/correlation-p2`.
+6. Then B2 and B2c, from plan §E.
+
+Auditor or reviewer items that change detection scope go to Priyanshu before they are applied.
+
+### Paste-ready brief: B1 finish (`analyzer-dev`, background)
+
+> Finish P2 batch 1 (B1) of ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2`. B1 is uncommitted in the working tree, and a previous agent was stopped part-way through this exact list, so read `git diff` first and complete only what is missing. Spec: docs/PLAN-CORRELATION-P2.md §B, §C (Bound/Undated row), §D.2, plus "Status at end of session 7" in docs/HANDOFF-CORRELATION-ENGINE.md (operator decisions 1–6 are spec).
+>
+> 1. Prefilter hash: `string.GetHashCode(span, OrdinalIgnoreCase)` is seeded per process. Keep a `HashSet<string>(OrdinalIgnoreCase)` of leaves beside the int set and confirm hits with `leaves.Contains(leaf.ToString())`, which allocates only on hits.
+> 2. Same-name, different-path claimants of one MFT record count as a conflict (`bad.Add`) in the same footprint clause. Same name and same path still resolves. Change `Two_claimants_with_the_same_name_pick_the_smallest_path_regardless_of_input_order` to assert that neither resolves.
+> 3. `Burst()` excludes corroborating rows. Test: a test-playbook burst step on Deleted with a Path/Record `On` is not satisfied by journal deletes alone.
+> 4. An account join (`On == null`) takes its key from the last non-corroborating chosen step. Test.
+> 5. Add `e.Parent` leaves to `wanted` only when the value contains a path separator. Test: an FS row naming a chain's parent image attaches.
+> 6. Delete `_corrCut` and compute the not-listed count after Dedup and the cap, as `chains.Sum(c => c.ExtraCited.Count)`. `_corrProjected` counts picked rows, or reword the line.
+> 7. Hygiene:
+>    - Remove the stale "PRODUCTION BUG CANDIDATE" test comment.
+>    - Make the `IsFsSummary` array `static readonly`.
+>    - Use one local `var counts = !noisy && !corr;`.
+>    - Fold `bool playbooksOff` into the `Playbook[]? playbooks` ctor param (`Apply` passes `playbooksOff ? [] : null`).
+> - Don't revert the two `@"Users\raj\Documents\..."` test-path fixes.
+>
+> Rules:
+> - One-line code comments only. No commits.
+> - Check that nothing else is running dotnet test, then run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` in the foreground with a timeout.
+> - No broad pkill. Synthetic data only.
+> - Known to be flaky under load: `LinuxUsbHistoryTests.Gzip_bomb_*`, `LiveScanStatusHeadlineTests.While_running_*`, `ThumbnailStageTests.*`. Rerun a failure alone and report both results.
+> - Anything that changes detection scope beyond this list: stop and report it.
+>
+> Report: what was already applied and what you added, the diff summary, and the test counts with the exact command.
+
+### Paste-ready brief: B1 audit (`security-auditor`, background)
+
+> Security and forensic-footprint audit of P2 batch 1 (B1) of ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2`, uncommitted tree (`git diff` plus tests/ForenSight.Tests/Functional/CorrelationP2B1Tests.cs). Spec: docs/PLAN-CORRELATION-P2.md §B/§D.2/§E (B1 auditor focus) and the session 7 status in docs/HANDOFF-CORRELATION-ENGINE.md.
+>
+> Focus:
+> - Hostile file names and paths from target FS rows (control chars, very long, traversal-looking) cannot forge or split evidence/footprint lines (`Esc`).
+> - The deferred list and the prefilter stay memory-bounded on a 1M-row collection.
+> - B.4 cannot lend a path across a reused MFT entry.
+> - No I/O, network, logging or process spawn was added.
+> - The footprint line discloses every count honestly.
+>
+> Read-only: no edits, no commits. Rank findings by severity with file:line, and mark separately any fix that would change detection scope (the operator decides those). If you run tests: check that nothing else runs dotnet test, then `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~Correlation" < /dev/null` in the foreground with a timeout. No broad pkill.
