@@ -159,7 +159,7 @@ Sources:
 ```
 all facts (collectors + analyzer findings, after noise stamping), inside AnalysisPostPass
   │  OBSERVE   one pass, dispatched by (module, sub-artifact) → compact "act events"
-  ▼            (bulk machinery sources are never projected: $MFT, $UsnJrnl, FSEvents, Spotlight, Document Content)
+  ▼            (Spotlight and Document Content are never projected; $MFT, $UsnJrnl, File Activity Timeline and FSEvents are corroborating-only, see §3.1a)
 candidate lists per (rule, step) + signal list + activity buckets   ← small by construction
   │  FINISH
   ├─ L1 playbooks: hash-join neighbouring steps on normalised keys → named findings (31, §3.4b)
@@ -177,6 +177,14 @@ finding facts (steps copied in) + `finding_refs` stamped on cited facts + Activi
 - `Finish()` runs once and sorts deterministically.
 
 Phase 6 can later move `Observe` behind the collectors (the analysis tail) with no redesign.
+
+### 3.1a Amendment (operator, 2026-10-17): file-system sources are corroborating-only
+
+`NTFS $MFT (Deleted)`, `NTFS $UsnJrnl`, `File Activity Timeline` and `macOS FSEvents` were listed as bulk not-an-act. That is overruled: they record the create, rename and delete of the very file a chain is about, and g2 ("Downloaded, then deleted") already names an optional `$MFT (Deleted)` step. They are projected as **corroborating-only** events:
+- they may fill a playbook step or join an L2 chain, on the path key or the MFT reference;
+- they never anchor a playbook, never carry a signal, and never count toward Activity Day or the quiet-hour baseline, because one file save writes several journal records.
+
+Spotlight Store and Document Content stay excluded: they describe a file's contents, not an act. Built in P2.
 
 ### 3.2 Data structures, and why each is enough
 
@@ -274,7 +282,7 @@ The 14 runs become **one** step with `record_count`, per §2c.
 | 3 | Signed in | 4624 `data_TargetUserSid` = target; LogonType, `data_IpAddress` | SID | strong (identity) |
 | 4 | Failed-logon burst before (optional) | ≥N 4625 for that name in 10 min | name + window | medium |
 
-- **Guard:** `data_SubjectUserSid` must be a human account (S-1-5-21-…, RID ≥1000) and differ from the target. This removes Windows setup (OOBE) creating the first user.
+- **Guard:** `data_SubjectUserSid` must be a human account (S-1-5-21-…, RID 500 or ≥1000; RID 500 added 2026-10-17: the built-in Administrator is a person) and differ from the target. This removes Windows setup (OOBE) creating the first user.
 - All three required links are SID identities, so the finding is **High** under decision 1.
 
 **5. Hidden encrypted data**

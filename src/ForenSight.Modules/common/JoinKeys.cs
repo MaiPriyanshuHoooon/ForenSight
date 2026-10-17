@@ -65,12 +65,12 @@ internal static class JoinKeys
         return s.StartsWith("S-1-", StringComparison.Ordinal) && s != "S-1-0-0" ? s : null;
     }
 
-    /// <summary>True for S-1-5-21-..-RID with RID of 1000 or more: a person-created local or domain account.</summary>
+    /// <summary>True for S-1-5-21-..-RID with RID 500 (the built-in Administrator, a person at the keyboard) or 1000 or more: a person-created local or domain account.</summary>
     public static bool IsHumanSid(string? sid)
     {
         if (Sid(sid) is not { } s || !s.StartsWith("S-1-5-21-", StringComparison.Ordinal)) return false;
         var dash = s.LastIndexOf('-');
-        return int.TryParse(s.AsSpan(dash + 1), out var rid) && rid >= 1000;
+        return int.TryParse(s.AsSpan(dash + 1), out var rid) && (rid == 500 || rid >= 1000);
     }
 
     /// <summary>Bare lower-case file name of a path or command (for name-only sources such as Prefetch).</summary>

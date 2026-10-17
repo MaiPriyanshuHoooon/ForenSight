@@ -26,7 +26,7 @@ internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor
 
 internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw }
 
-/// <summary>How a link between two steps is made. SideBySide is account plus a window, no identifier, and is capped at Medium.</summary>
+/// <summary>How a link between two steps is made, derived from the join slot by <see cref="CorrelationTable.LinkOf"/>. SideBySide is account plus a window, no identifier, and is capped at Medium.</summary>
 internal enum LinkType { Identity, Record, Value, SideBySide }
 
 [Flags]
@@ -64,14 +64,10 @@ internal sealed record Step(
     ActKind[] Kinds,
     Func<ActEvent, bool>? Where = null,
     JoinKind? On = null,
-    LinkType Link = LinkType.Identity,
     bool Optional = false,
-    bool BoundOk = false,
-    JoinKind? MustDiffer = null,
     int BurstMin = 0,
     int BurstWindowMinutes = 0,
-    int BurstRef = -1,
-    int WindowMinutes = 0);
+    int BurstRef = -1);
 
 /// <summary>A named story. <see cref="SharedKey"/> forces every step to carry the anchor's value (Hayabusa trap #2).</summary>
 internal sealed record Playbook(
@@ -80,8 +76,7 @@ internal sealed record Playbook(
     Triage Group,
     Step[] Steps,
     string[] OtherExplanations,
-    JoinKind? SharedKey = null,
-    string Platform = "windows");
+    JoinKind? SharedKey = null);
 
 internal static class CorrelationTable
 {
@@ -131,7 +126,19 @@ internal static class CorrelationTable
         (new[] { Stage.Ran, Stage.Hid }, "Removal tool activity"),
     };
 
-    public static string GroupName(Triage g) => g.ToString();
+    /// <summary>The link strength a join slot gives: a SHA-1 or SID is an identity, a name is a value, no slot is side by side (account plus time), anything else is a record both rows name.</summary>
+    public static LinkType LinkOf(JoinKind? on) => on switch
+    {
+        null => LinkType.SideBySide,
+        JoinKind.Sha1 or JoinKind.Sid => LinkType.Identity,
+        JoinKind.Name => LinkType.Value,
+        _ => LinkType.Record,
+    };
+
+    /// <summary>Gateway §3.4: an account-only link may join only the rare kinds (log cleared, account created or changed, group changed, failed-logon burst).</summary>
+    public static bool AccountLinkAllowed(ActKind a, ActKind b) => IsRare(a) && IsRare(b);
+
+    private static bool IsRare(ActKind k) => k is ActKind.LogCleared or ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged or ActKind.LogonFailed;
 
     // ---- Playbooks (P1: Account abuse; P2 adds rows here) ---------------------------------------
 
@@ -147,9 +154,9 @@ internal static class CorrelationTable
             new[]
             {
                 new Step("Account created", new[] { ActKind.AccountCreated }, HumanCreator),
-                new Step("Added to Administrators", new[] { ActKind.GroupChanged }, IsAdminGroup, JoinKind.Sid, LinkType.Identity),
-                new Step("Signed in", new[] { ActKind.LoggedOn }, null, JoinKind.Sid, LinkType.Identity),
-                new Step("Failed sign-ins before", new[] { ActKind.LogonFailed }, null, JoinKind.Name, LinkType.Value,
+                new Step("Added to Administrators", new[] { ActKind.GroupChanged }, IsAdminGroup, JoinKind.Sid),
+                new Step("Signed in", new[] { ActKind.LoggedOn }, null, JoinKind.Sid),
+                new Step("Failed sign-ins before", new[] { ActKind.LogonFailed }, null, JoinKind.Name,
                     Optional: true, BurstMin: 5, BurstWindowMinutes: 10, BurstRef: 2),
             },
             new[]
@@ -436,9 +443,10 @@ internal static class CorrelationTable
         "/downloads/", "/desktop/", "/appdata/local/temp/", "/appdata/roaming/", "/users/public/", "/windows/temp/", "/programdata/", "/$recycle.bin/", "/tmp/", "/dev/shm/",
     };
 
-    /// <summary>The stock Windows and program-install trees: any file there is shared by far too many records to bridge two chains.</summary>
+    /// <summary>The stock Windows and program-install trees: any file there is shared by far too many records to bridge two chains. A staging folder inside them (/windows/temp/) is not stock.</summary>
     public static bool IsSystemTree(string? pathKey) =>
-        pathKey is not null && (pathKey.StartsWith("/windows/", StringComparison.Ordinal) || pathKey.StartsWith("/program files", StringComparison.Ordinal));
+        pathKey is not null && !IsStagingPath(pathKey)
+        && (pathKey.StartsWith("/windows/", StringComparison.Ordinal) || pathKey.StartsWith("/program files/", StringComparison.Ordinal) || pathKey.StartsWith("/program files (x86)/", StringComparison.Ordinal));
 
     public static bool IsStagingPath(string? pathKey)
     {

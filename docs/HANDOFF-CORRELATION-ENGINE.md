@@ -97,7 +97,7 @@ dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /
 ### Open points from A1 (pass these to the reviewer)
 
 - **Verified from collector code only, not from real data:** USB Device History, Recycle Bin, Browser Downloads, Log Tampering, Task Events, and RDP `user_account` / `data_Address`. The captures predate those fields. The P2 VM sweep must prove them.
-- **Finding ids are ordinal** (`COR-X#n` in sorted order), not derived from (rule, first act, anchor) as gateway §3.8 says. They are stable for a given input but shift if an earlier finding appears. Reviewer to decide.
+- ~~Finding ids are ordinal~~ Fixed in A5: ids are a hash of (rule, first act, anchor).
 - **The Unlinked finding fact lacks** `first_act_utc`, `accounts`, `sources` and `evidence`. The gateway doesn't require them there.
 - **Hot spot:** Process Execution costs about 38 µs and 15 KB per fact (4104 script blocks through the command-pattern scan). The 1M-fact target (under 5 s, under 200 MB) is unmeasured; P3 settles it.
 - **`crossplatform.carving` has no table row.** Its `Carved File` is a stale name with no emitter.
@@ -112,13 +112,30 @@ The §6 suite is not finished. On disk, untracked:
 
 Neither has been confirmed to compile or pass. The relaunched A2 must read them first and build on them.
 
+### A5 fixes done (analyzer-dev, 2026-10-17, after the A3 review and the A4 audit)
+
+Operator decisions applied:
+- **RID 500 is a human creator.** `JoinKeys.IsHumanSid` accepts RID 500 and RID 1000 or more; the gateway §3 guard line is amended; the old negative test is now a positive one.
+- **Finding ids come from (rule, first act, anchor).** `COR-X#<8 hex>` is a SHA-256 prefix of that tuple; a true collision gets `.2`, `.3`. Findings are deduplicated per (rule, anchor, first act) first (C7). An earlier finding no longer renumbers a later one; shuffled input is still byte-identical.
+
+Review and audit items fixed (B1, B2, C1, C2, C5, C6, C7, M1, M2, L1 to L6, the ponytail cleanups and the test fixes): the per-finding status is in the A5 report. Notable behaviour changes:
+- Link strength is derived from the join slot (`CorrelationTable.LinkOf`); `Step.Link` is gone. An account-only (no slot) step may join only the rare kinds (`AccountLinkAllowed`); no shipped playbook has one yet.
+- `BehaviourRules` uses `RegexOptions.NonBacktracking`, except the utility-shadowing rule, whose automaton exceeds the engine's 1000-node limit and keeps the timeout-bounded backtracking engine.
+- `LogonFailed` no longer feeds the heatmap or the quiet-hour baseline, and its name never folds into a SID-resolved account (`claimed:` key).
+- An item that carries a signal is never a hub; the number of such items is in the footprint.
+- **Scope extension, reversible:** Layer 3 now also groups account-created, account-changed and group-changed signals on the account's own SID (two different signals on one SID make a "Several signals" finding). Without it Account abuse could not surface with the playbooks off, which the gateway §6 completeness test requires.
+- `CorrelationEngine` has an internal `playbooksOff` constructor parameter (and `Apply(..., playbooksOff)`); the §6 completeness test uses it.
+- `AnalysisPostPass.Correlate` wraps the engine: a failure leaves a footprint line and every fact, never a lost scan. Incoming `finding_refs` is stripped from every input fact.
+
+Open after A5:
+- A regex timeout cannot be provoked on the NonBacktracking rules, so the "timeout counts as a hit" path and its count have no test; the shadowing rule can still time out in theory.
+- `StepsJson`, `UnlinkedFact` and `CoverageFact` keep their `Utf8JsonWriter` loops: the project serializes through the source-generated `ForenSightJsonContext` (NativeAOT), so reflection `JsonSerializer` over dictionaries would add context types for no net saving.
+- The A1 open points that need a real VM sweep (USB, Recycle Bin, Downloads, Log Tampering, Task Events, RDP fields) and the 1M-fact benchmark (P3) are unchanged.
+
 ### Left in Track A, in order
 
-1. **A2**: finish the §6 suite (brief below).
-2. **A3**: code-reviewer.
-3. **A4**: security-auditor.
-4. Fixes go back to analyzer-dev (core-backend for Core).
-5. The main session commits and merges to main.
+1. ~~A2, A3, A4, A5~~ done (A2 suite finished, review and audit fixes applied, see above).
+2. The main session commits and merges to main.
 
 ## Track B: speed (`feature/parallel-analyzers`, worktree)
 
@@ -236,3 +253,7 @@ Every brief carries the standing rules: ONE-LINE code comments; no commits (the 
 > 6. Write `reports/lab-timing-3` only if you produce a real end-to-end timing. Don't claim analyzers are parallel anywhere.
 >
 > Report: a per-file diff summary, before/after numbers with ranges, the SHA-256 comparison (or exactly what substituted for it), the GUI result plus your recommendation, test results, and anything left unverified.
+
+### Operator decision for P2 (2026-10-17): file-system sources join correlation
+
+`$MFT (Deleted)`, `$UsnJrnl`, `File Activity Timeline` and `macOS FSEvents` move out of `CorrelationTable.NotAnAct` and become **corroborating-only** projections (gateway §3.1a). They may fill a step or join a chain on the path key or the MFT reference; they never anchor, never signal, and never count toward Activity Day. Build it in P2 alongside g2, and extend the tripwire and determinism tests to cover them.

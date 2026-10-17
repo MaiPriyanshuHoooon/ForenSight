@@ -74,6 +74,12 @@ internal static class CorrelationKit
     public static IReadOnlyList<Fact> Run(IEnumerable<Fact> facts, FootprintLog fp) =>
         CorrelationEngine.Apply(facts.ToList(), "/nonexistent-sidecar", fp);
 
+    public static IReadOnlyList<Fact> Run(IEnumerable<Fact> facts, FootprintLog fp, string sidecar, bool playbooksOff = false) =>
+        CorrelationEngine.Apply(facts.ToList(), sidecar, fp, playbooksOff);
+
+    public static List<System.Text.Json.JsonElement> Steps(Fact finding) =>
+        System.Text.Json.JsonDocument.Parse(finding.Fields["steps"]).RootElement.EnumerateArray().Select(e => e.Clone()).ToList();
+
     public static List<Fact> Findings(IEnumerable<Fact> output) =>
         output.Where(f => f.ModuleId == Corr && f.SubArtifact == CorrelationTable.FindingSub).ToList();
 

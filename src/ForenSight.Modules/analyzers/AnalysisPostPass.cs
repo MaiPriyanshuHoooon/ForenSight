@@ -21,10 +21,24 @@ public static class AnalysisPostPass
     public static IReadOnlyList<Fact> Apply(
         IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
         string sidecarBaseDirectory, FootprintLog footprint) =>
-        CorrelationEngine.Apply(
+        Correlate(
             FrequencyStacker.Apply(
                 CarvedNameAnalyzer.MergeIntoCarves(
                     NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint), footprint),
                 footprint),
             sidecarBaseDirectory, footprint);
+
+    /// <summary>Correlation is additive: if it fails, the scan keeps every fact (minus any forged finding_refs) and loses only the lead layer, disclosed.</summary>
+    internal static IReadOnlyList<Fact> Correlate(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint)
+    {
+        try { return CorrelationEngine.Apply(facts, sidecarBaseDirectory, footprint); }
+        catch (Exception ex)
+        {
+            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId,
+                $"Correlation stage failed ({ex.GetType().Name}); no correlation output was produced and every collected fact is unchanged.");
+            var kept = facts.Where(f => f.ModuleId != CorrelationTable.ModuleId).ToList();
+            try { return CorrelationEngine.StripRefs(kept); }
+            catch (Exception) { return kept; }
+        }
+    }
 }

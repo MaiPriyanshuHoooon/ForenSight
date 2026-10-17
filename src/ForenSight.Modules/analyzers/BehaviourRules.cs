@@ -32,13 +32,17 @@ internal readonly record struct BehaviourRule(string Category, string Descriptio
 internal static class BehaviourRules
 {
     // Multiline so the anchored shadowing rule matches per LINE of a multi-line profile snippet
-    // rather than only at the start of the whole blob. A match timeout because every input here is
-    // untrusted target-derived text (§4.3) and a pathological string must degrade, never hang.
+    // rather than only at the start of the whole blob. NonBacktracking (linear time) where the automaton fits, plus a match timeout because every
+    // input here is untrusted target-derived text (§4.3) and a pathological string must degrade, never hang.
     private const RegexOptions Opts =
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Multiline;
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(250);
 
-    private static Regex R(string pattern) => new(pattern, Opts, MatchTimeout);
+    private static Regex R(string pattern)
+    {
+        try { return new(pattern, Opts | RegexOptions.NonBacktracking, MatchTimeout); }
+        catch (NotSupportedException) { return new(pattern, Opts, MatchTimeout); }   // automaton over the engine's size limit: keep the timeout-bounded engine
+    }
 
     // Utilities whose redefinition hides activity from whoever is looking at the machine.
     private const string ShadowableUtilities =
@@ -91,8 +95,12 @@ internal static class BehaviourRules
     /// <summary>Every rule matching <paramref name="text"/>, deduped by category+description so one
     /// long snippet that repeats a pattern reports one signal, not twenty. Never throws — a regex
     /// that exceeds its match timeout on hostile input is treated as "did not match".</summary>
-    public static IReadOnlyList<BehaviourRule> Match(string? text)
+    public static IReadOnlyList<BehaviourRule> Match(string? text) => Match(text, out _);
+
+    /// <summary>As <see cref="Match(string?)"/>, also counting the rules that timed out so a caller can disclose them.</summary>
+    public static IReadOnlyList<BehaviourRule> Match(string? text, out int timeouts)
     {
+        timeouts = 0;
         if (string.IsNullOrWhiteSpace(text))
             return Array.Empty<BehaviourRule>();
 
@@ -106,6 +114,7 @@ internal static class BehaviourRules
             }
             catch (RegexMatchTimeoutException)
             {
+                timeouts++;
                 // Pathological target-derived text — this one rule declines to answer for this one
                 // value. Every other rule and every other fact is unaffected (§4.3 isolation).
             }

@@ -39,18 +39,31 @@ public sealed class CorrelationAccountAbuseTests
         var f = Assert.Single(Abuse(facts));
         Assert.Equal("4 of 4 steps (1 optional)", f.Fields["completeness"]);
         Assert.Equal(4, System.Text.Json.JsonDocument.Parse(f.Fields["steps"]).RootElement.GetArrayLength());
+        Assert.Equal(Severity.High, f.Severity);   // the optional name-and-window burst never lowers an all-identity finding
+        Assert.Equal("value", Steps(f)[3].GetProperty("link_type").GetString());
         Assert.NotEqual(Severity.CriticalFde, f.Severity);
         Assert.NotEqual(Severity.CriticalIoc, f.Severity);
     }
 
     [Theory]
     [InlineData("S-1-5-18")]                        // SYSTEM (setup / OOBE)
-    [InlineData("S-1-5-21-111-222-333-500")]        // built-in Administrator, RID < 1000
+    [InlineData("S-1-5-21-111-222-333-499")]        // a well-known RID below 500
+    [InlineData("S-1-5-21-111-222-333-501")]        // Guest
     [InlineData("S-1-5-90-0-1")]                    // not a 21- account SID
     [InlineData("-")]                               // no subject recorded
     public void Creator_that_is_not_a_human_account_is_not_account_abuse(string creator)
     {
         Assert.Empty(Abuse(AcctChain("svc_backup", 1002, T0, creatorSid: creator)));
+    }
+
+    [Fact]
+    public void A_built_in_administrator_creator_counts_as_a_person_and_fires_account_abuse()
+    {
+        var f = Assert.Single(Abuse(AcctChain("svc_backup", 1002, T0, creatorRid: 500)));
+        Assert.Equal(Severity.High, f.Severity);
+        Assert.True(ForenSight.Modules.Common.JoinKeys.IsHumanSid($"{Dom}-500"));
+        Assert.False(ForenSight.Modules.Common.JoinKeys.IsHumanSid("S-1-5-18"));
+        Assert.False(ForenSight.Modules.Common.JoinKeys.IsHumanSid($"{Dom}-501"));
     }
 
     [Fact]
@@ -168,5 +181,53 @@ public sealed class CorrelationAccountAbuseTests
     {
         var f = Assert.Single(Findings(Run(DropChain("updater_x.exe")), "COR-CHAIN-01"));
         Assert.Equal(Severity.Medium, f.Severity);
+    }
+
+    // ---- ids, duplicates, link strength, claimed names -------------------------------------------
+
+    [Fact]
+    public void Finding_ids_come_from_the_tuple_so_an_earlier_finding_never_renumbers_a_later_one()
+    {
+        var late = AcctChain("alpha_svc", 1002, T0.AddHours(5));
+        var alone = Assert.Single(Abuse(late)).Fields["finding_id"];
+        Assert.Matches(@"^COR-ACCTABUSE-01#[0-9a-f]{8}$", alone);
+        var withEarlier = Abuse(AcctChain("beta_svc", 1003, T0).Concat(late));
+        Assert.Equal(2, withEarlier.Count);
+        Assert.Contains(alone, withEarlier.Select(f => f.Fields["finding_id"]));
+        Assert.Equal(2, withEarlier.Select(f => f.Fields["finding_id"]).Distinct().Count());
+    }
+
+    [Fact]
+    public void A_duplicated_anchor_row_is_one_finding_not_two()
+    {
+        var c = AcctChain("svc_backup", 1002, T0);
+        c.Insert(0, c[0]);
+        Assert.Single(Abuse(c));
+    }
+
+    [Fact]
+    public void Link_strength_comes_from_the_join_slot_and_account_only_links_join_rare_kinds_only()
+    {
+        Assert.Equal(LinkType.Identity, CorrelationTable.LinkOf(JoinKind.Sid));
+        Assert.Equal(LinkType.Identity, CorrelationTable.LinkOf(JoinKind.Sha1));
+        Assert.Equal(LinkType.Record, CorrelationTable.LinkOf(JoinKind.Path));
+        Assert.Equal(LinkType.Record, CorrelationTable.LinkOf(JoinKind.Endpoint));
+        Assert.Equal(LinkType.Value, CorrelationTable.LinkOf(JoinKind.Name));
+        Assert.Equal(LinkType.SideBySide, CorrelationTable.LinkOf(null));
+        Assert.True(CorrelationTable.AccountLinkAllowed(ActKind.LogCleared, ActKind.AccountCreated));
+        Assert.False(CorrelationTable.AccountLinkAllowed(ActKind.Executed, ActKind.LoggedOn));
+        Assert.False(CorrelationTable.AccountLinkAllowed(ActKind.LogCleared, ActKind.Executed));
+    }
+
+    [Fact]
+    public void A_failed_logon_name_never_folds_into_a_sid_resolved_account()
+    {
+        var facts = AcctChain("svc_backup", 1002, T0);
+        facts.Add(UserAccount($"{Dom}-1002", "Svc_Backup"));
+        for (var i = 0; i < 6; i++)
+            facts.Add(Evt("Logon Events", "4625", T0.AddMinutes(1).AddSeconds(i * 10).ToString("yyyy-MM-ddTHH:mm:ssZ"), ("data_TargetUserName", "svc_backup")));
+        var steps = Steps(Assert.Single(Abuse(facts)));
+        Assert.Equal("Svc_Backup", steps[2].GetProperty("account").GetString());   // the SID-resolved sign-in
+        Assert.Equal("svc_backup", steps[3].GetProperty("account").GetString());    // the remote party's claim stays as typed
     }
 }

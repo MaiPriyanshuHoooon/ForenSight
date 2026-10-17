@@ -113,20 +113,37 @@ public sealed class CorrelationLayersTests
         Assert.DoesNotContain(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("does not know"));
     }
 
-    // ---- playbooks off (no switch exists; see report) ---------------------------------------------
+    // ---- playbooks off: gateway §6 completeness ----------------------------------------------------
 
     [Fact]
-    public void Planted_chains_no_playbook_names_still_surface_through_layer_two_or_three()
+    public void With_every_playbook_off_each_planted_chain_still_surfaces_through_layer_two_or_three()
     {
         var facts = new List<Fact>();
         facts.AddRange(DropChain("alpha_one.exe", Z(T0)));
         facts.AddRange(DropChain("beta_two.exe", Z(T0.AddDays(1))));
         facts.Add(Art("Run Keys", ("name", "Helper"), ("hive", "HKCU"), ("executable", @"C:\Users\raj\Desktop\gamma_three.exe"), ("command", @"C:\Users\raj\Desktop\gamma_three.exe")));
         facts.Add(Finding("analyzers.osartifacts", "Persistence Path Evasion", Severity.Medium, ("path", @"C:\Users\raj\Desktop\gamma_three.exe")));
-        var found = Findings(Run(facts));
-        Assert.DoesNotContain(found, f => f.Fields["rule_id"] == "COR-ACCTABUSE-01");
-        foreach (var name in new[] { "alpha_one.exe", "beta_two.exe", "gamma_three.exe" })
-            Assert.Contains(found, f => f.Fields["rule_id"] is "COR-CHAIN-01" or "COR-SIGNALS-01" && f.Fields["evidence"].Contains(name));
+        // account abuse: no path, hash or serial, only the account's own SID
+        facts.AddRange(AcctChain("svc_backup", 1002, T0.AddDays(2)));
+        // joined only by SHA-1: the download and its auto-start name one path, the flagged copy names another, both with one hash
+        const string hash = "aabbccddeeff00112233445566778899aabbccdd";
+        facts.Add(Mod("crossplatform.browser", "Downloads", ("target_path", @"C:\Tools\sha_a.exe"), ("start_utc", Z(T0.AddDays(3))), ("source_url", "https://example.test/f")));
+        facts.Add(Art("Run Keys", ("name", "Sha"), ("hive", "HKCU"), ("executable", @"C:\Tools\sha_a.exe"), ("command", @"C:\Tools\sha_a.exe")));
+        facts.Add(Art("Amcache", ("path", @"C:\Tools\sha_a.exe"), ("sha1", hash), ("key_last_write_utc", Z(T0.AddDays(3)))));
+        facts.Add(Art("Amcache", ("path", @"C:\Users\raj\Desktop\sdelete64.exe"), ("sha1", hash), ("key_last_write_utc", Z(T0.AddDays(3)))));
+        // joined only by a volume serial: a USB device, a shortcut on that volume, and a flagged file at the shortcut's target
+        facts.Add(Mod("crossplatform.osmetrics", "USB Device History", ("physical_device", "Neutral Stick"), ("volume_serial", "1A2B-3C4D"), ("connect_times", Z(T0.AddDays(4)))));
+        facts.Add(Art("LNK Files", ("target_path", @"E:\vol_target.docx"), ("volume_serial_number", "1A2B3C4D"), ("accessed_utc", Z(T0.AddDays(4).AddMinutes(5)))));
+        facts.Add(Mod("crossplatform.filecategory", "Encryption & Anti-Forensics", ("path", @"E:\vol_target.docx"), ("modified_utc", Z(T0.AddDays(4))), ("app", "Neutral")));
+
+        var on = Findings(Run(facts));
+        Assert.Contains(on, f => f.Fields["rule_id"] == "COR-ACCTABUSE-01");
+        var off = Findings(Run(facts, new FootprintLog(), "/nonexistent-sidecar", playbooksOff: true));
+        Assert.DoesNotContain(off, f => f.Fields["rule_id"] == "COR-ACCTABUSE-01");
+        foreach (var name in new[] { "alpha_one.exe", "beta_two.exe", "gamma_three.exe", "svc_backup", "sha_a.exe", "vol_target.docx" })
+            Assert.Contains(off, f => f.Fields["rule_id"] is "COR-CHAIN-01" or "COR-SIGNALS-01" && f.Fields["evidence"].Contains(name));
+        // the SHA-1 chain really spans two paths, so the hash is what joins them
+        Assert.Contains(off, f => f.Fields["rule_id"] == "COR-CHAIN-01" && f.Fields["evidence"].Contains("sha_a.exe") && f.Fields["evidence"].Contains("sdelete64"));
     }
 
     // ---- L2 guards --------------------------------------------------------------------------------
@@ -157,9 +174,11 @@ public sealed class CorrelationLayersTests
     {
         var facts = new List<Fact>
         {
+            UserAccount($"{Dom}-1001", "raj"),
             Bam($"{Dom}-1001", Z(T0), @"C:\Users\raj\Downloads\lone_a.exe"),
-            Art("Run Keys", ("name", "B"), ("hive", "HKCU"), ("executable", @"C:\Users\raj\Downloads\lone_b.exe"), ("command", @"C:\Users\raj\Downloads\lone_b.exe")),
+            Mod("crossplatform.liveioc", "Persistence (Live Snapshot)", ("name", "B"), ("type", "run"), ("run_as_account", "raj"), ("target", @"C:\Users\raj\Downloads\lone_b.exe")),
         };
+        Assert.Equal(2, facts.Skip(1).Select(f => f.ModuleId).Distinct().Count());   // two modules, two stages, one account: only the account could join them
         var found = Findings(Run(facts)).Where(f => f.Fields["rule_id"] != "COR-UNLINKED-01");
         Assert.DoesNotContain(found, f => f.Fields["evidence"].Contains("lone_a.exe") && f.Fields["evidence"].Contains("lone_b.exe"));
     }
@@ -215,15 +234,14 @@ public sealed class CorrelationLayersTests
         Assert.All(rows, r => Assert.Equal(int.Parse(r.Fields["total_acts"]), r.Fields["quarter_hour_counts"].Split(',').Sum(int.Parse)));
         Assert.All(rows, r => Assert.Equal(96, r.Fields["quarter_hour_counts"].Split(',').Length));
 
-        // the UTC bucket of each BAM act maps onto an exact local quarter-hour with no remainder
-        int Local(DateTime utc) => (((int)utc.TimeOfDay.TotalMinutes / 15 * 15 + offsetMin) % 1440) / 15;
-        Assert.Equal(95, Local(localMidnight.AddSeconds(-1)));
-        Assert.Equal(0, Local(localMidnight));
-        Assert.Equal(0, Local(localMidnight.AddMinutes(14).AddSeconds(59)));
-        Assert.Equal(1, Local(localMidnight.AddMinutes(15)));
+        // the engine's UTC quarters: a (1s before local midnight) is the quarter before, b and c share the local-midnight quarter, d is the next
         var utcBucket = (int)localMidnight.TimeOfDay.TotalMinutes / 15;
-        var onDay = rows.Where(r => r.Fields["account"] == "raj").Select(r => r.Fields["quarter_hour_counts"].Split(',').Select(int.Parse).ToArray()).ToList();
-        Assert.Equal(2, onDay.Sum(a => a[utcBucket]));   // b.exe and c.exe share the quarter starting at local midnight
+        var perBucket = new int[96];
+        foreach (var r in rows.Where(r => r.Fields["account"] == "raj"))
+            for (var q = 0; q < 96; q++) perBucket[q] += r.Fields["quarter_hour_counts"].Split(',').Select(int.Parse).ElementAt(q);
+        Assert.Equal(1, perBucket[(utcBucket + 95) % 96]);
+        Assert.Equal(2, perBucket[utcBucket]);
+        Assert.Equal(1, perBucket[(utcBucket + 1) % 96]);
     }
 
     // ---- quiet hours: fixture shared with the JS version ------------------------------------------
@@ -285,5 +303,201 @@ public sealed class CorrelationLayersTests
         var neg = tz.Contains('-');
         var ts = TimeSpan.Parse(tz.Replace("UTC", "").TrimStart('+', '-'), CultureInfo.InvariantCulture);
         return (int)(neg ? -ts.TotalMinutes : ts.TotalMinutes);
+    }
+
+    // ---- stable ids, command rules, caps, ordering, spray, hubs, escapes -----------------------------
+
+    private static List<string> UnlinkedSteps(IEnumerable<Fact> all) =>
+        Steps(Findings(all, "COR-UNLINKED-01").Single()).Select(e => e.GetProperty("step").GetString()!).ToList();
+
+    [Fact]
+    public void A_chain_id_survives_an_extra_earlier_chain_and_shuffling()
+    {
+        var late = DropChain("late_one.exe", Z(T0.AddDays(5)));
+        var alone = Assert.Single(Findings(Run(late), "COR-CHAIN-01")).Fields["finding_id"];
+        var both = Run(DropChain("early_one.exe", Z(T0)).Concat(late));
+        Assert.Contains(alone, Findings(both, "COR-CHAIN-01").Select(f => f.Fields["finding_id"]));
+        Assert.Matches(@"^COR-CHAIN-01#[0-9a-f]{8}$", alone);
+        var shuffled = Run(Shuffled(DropChain("early_one.exe", Z(T0)).Concat(late), 7));
+        Assert.Equal(Dump(both), Dump(shuffled));
+    }
+
+    [Fact]
+    public void A_pty_script_block_and_an_alias_shadowing_line_both_fire_a_command_signal()
+    {
+        var all = Run(new List<Fact>
+        {
+            Evt("Process Execution", "4104", "2026-10-02T09:00:00Z", ("channel", "PowerShell"), ("data_ScriptBlockText", "import pty; pty.spawn('/bin/sh')")),
+            Mod("crossplatform.liveioc", "Persistence (Live Snapshot)", ("type", "profile"), ("name", "rc"), ("target", "alias sudo='/tmp/neutral'")),
+        });
+        var steps = UnlinkedSteps(all);
+        Assert.Contains("Command pattern: reverse shell", steps);
+        Assert.Contains("Command pattern: utility shadowing", steps);
+    }
+
+    [Fact]
+    public void A_payload_placed_after_long_padding_is_still_scanned_and_the_head_and_tail_scan_is_disclosed()
+    {
+        var fp = new FootprintLog();
+        var all = Run(new List<Fact> { Art("Run Keys", ("name", "Pad"), ("hive", "HKCU"), ("executable", @"C:\Tools\padded.exe"),
+            ("command", @"C:\Tools\padded.exe " + new string('a', 6000) + " powershell -enc AAAA")) }, fp);
+        Assert.Contains("Command pattern: hidden execution", UnlinkedSteps(all));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("command scan") && e.Detail.Contains("1 over"));
+    }
+
+    [Fact]
+    public void More_than_twenty_bursts_keep_the_full_count_and_every_surface_says_first_twenty()
+    {
+        var facts = new List<Fact>();
+        for (var h = 0; h < 60; h++) facts.Add(Evt("Logon Events", "4625", Z(T0.AddDays(-3).AddHours(h)), ("data_TargetUserName", "u" + h)));
+        for (var b = 0; b < 25; b++)
+            for (var i = 0; i < 12; i++) facts.Add(Evt("Logon Events", "4625", Z(T0.AddDays(2).AddHours(b * 2).AddMinutes(i)), ("data_TargetUserName", "v" + i)));
+        var fp = new FootprintLog();
+        var all = Run(facts, fp);
+        var f = Findings(all, "COR-UNLINKED-01").Single();
+        Assert.Contains("first 20 of 25 burst(s)", f.Fields["title"]);
+        Assert.Contains("first 20 of 25 burst(s)", f.Fields["completeness"]);
+        Assert.Equal(20, Steps(f).Count(e => e.GetProperty("module").GetString() == "derived"));
+        Assert.Equal("25", Coverage(all).Fields["bursts"]);
+        Assert.Contains("first 20 of 25 burst(s)", Coverage(all).Fields["listing_note"]);
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("listing caps") && e.Detail.Contains("first 20 of 25 burst(s)"));
+    }
+
+    [Fact]
+    public void A_chain_over_the_step_cap_always_cites_its_high_step_and_says_how_many_were_cut()
+    {
+        const string p = @"C:\Users\raj\Downloads\wide_one.exe";
+        var facts = new List<Fact> { Mod("crossplatform.browser", "Downloads", ("target_path", p), ("start_utc", Z(T0)), ("source_url", "https://example.test/f")) };
+        for (var i = 0; i < 15; i++) facts.Add(Bam($"{Dom}-1001", Z(T0.AddMinutes(i + 1)), p));
+        facts.Add(Finding("analyzers.osartifacts", "Persistence Path Evasion", Severity.High, ("path", p)));
+        var chain = Assert.Single(Findings(Run(facts), "COR-CHAIN-01"));
+        Assert.Equal(Severity.High, chain.Severity);
+        var steps = Steps(chain);
+        Assert.Equal(12, steps.Count);
+        Assert.Contains(steps, e => e.GetProperty("sub_artifact").GetString() == "Persistence Path Evasion");
+        Assert.Contains("12 of 17 records shown", chain.Fields["completeness"]);
+    }
+
+    [Fact]
+    public void Conflicting_zones_pids_and_exact_duplicates_resolve_the_same_way_in_any_order()
+    {
+        var facts = Scenario();
+        facts.Add(TimeZone("UTC-08:00"));
+        facts.Add(Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "77"), ("image", @"C:\Users\raj\Downloads\pid_b.exe")));
+        facts.Add(Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "77"), ("image", @"C:\Users\raj\Downloads\pid_a.exe")));
+        facts.Add(Mod("crossplatform.liveioc", "Network Connections", ("pid", "77"), ("remote_address", "203.0.113.7:443"), ("state", "ESTABLISHED")));
+        facts.AddRange(DropChain("dup_x.exe"));
+        facts.AddRange(DropChain("dup_x.exe"));
+        var baseline = Run(facts);
+        foreach (var seed in new[] { 1, 2, 3, 4, 5, 6, 7, 8 })
+        {
+            var shuffled = Run(Shuffled(facts, seed));
+            Assert.Equal(Dump(baseline), Dump(shuffled));
+            Assert.Equal(RefsDump(baseline), RefsDump(shuffled));
+        }
+        Assert.Contains("UTC-08:00", Coverage(baseline).Fields["quiet_hours_note"]);   // the smallest offset wins, whatever the arrival order
+    }
+
+    [Fact]
+    public void A_ten_thousand_name_failed_logon_spray_at_night_adds_no_activity_and_leaves_quiet_hours_alone()
+    {
+        var baseline = Run(Scenario());
+        var facts = Scenario();
+        for (var i = 0; i < 10000; i++)
+            facts.Add(Evt("Logon Events", "4625", Z(new DateTime(2026, 10, 4, 21, 30, 0, DateTimeKind.Utc).AddSeconds(i % 600)), ("data_TargetUserName", "spray" + i), ("data_IpAddress", "198.51.100.9")));
+        var sprayed = Run(facts);
+        Assert.Equal(Activity(baseline).Count, Activity(sprayed).Count);
+        Assert.Equal(Activity(baseline).Sum(r => int.Parse(r.Fields["total_acts"])), Activity(sprayed).Sum(r => int.Parse(r.Fields["total_acts"])));
+        Assert.Equal(Coverage(baseline).Fields["quiet_hours_note"], Coverage(sprayed).Fields["quiet_hours_note"]);
+        Assert.Equal(Coverage(baseline).Fields["dated_acts_counted"], Coverage(sprayed).Fields["dated_acts_counted"]);
+    }
+
+    [Fact]
+    public void A_flagged_payload_with_many_endpoints_is_not_cut_as_a_hub_and_still_forms_a_chain()
+    {
+        const string p = @"C:\Users\raj\Desktop\payload_z.exe";
+        var facts = new List<Fact>
+        {
+            Art("Run Keys", ("name", "Z"), ("hive", "HKCU"), ("executable", p), ("command", p)),
+            Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "4242"), ("image", p)),
+        };
+        for (var i = 0; i < 8; i++)
+            facts.Add(Mod("crossplatform.liveioc", "Network Connections", ("pid", "4242"), ("remote_address", $"203.0.113.{10 + i}:443"), ("state", "ESTABLISHED")));
+        var fp = new FootprintLog();
+        var all = Run(facts, fp);
+        Assert.Contains(Findings(all, "COR-CHAIN-01"), f => f.Fields["evidence"].Contains("payload_z.exe"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("hub rule") && !e.Detail.Contains(" 0 item(s)"));
+    }
+
+    [Fact]
+    public void The_system_tree_is_the_stock_folders_only_and_a_staging_folder_inside_it_is_not_stock()
+    {
+        Assert.True(CorrelationTable.IsSystemTree("/windows/system32/cmd.exe"));
+        Assert.True(CorrelationTable.IsSystemTree("/program files/vendor/a.exe"));
+        Assert.True(CorrelationTable.IsSystemTree("/program files (x86)/vendor/a.exe"));
+        Assert.False(CorrelationTable.IsSystemTree("/windows/temp/dropped.exe"));
+        Assert.False(CorrelationTable.IsSystemTree("/program files-evil/a.exe"));
+        Assert.False(CorrelationTable.IsSystemTree("/users/raj/downloads/a.exe"));
+    }
+
+    [Fact]
+    public void A_sidecar_entry_flags_a_name_with_a_word_boundary_not_a_longer_word_and_the_file_is_disclosed()
+    {
+        var sidecar = Directory.CreateTempSubdirectory("fs-corr-sc").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(sidecar, "encryption"));
+            File.WriteAllText(Path.Combine(sidecar, "encryption", "encryptor-processes.txt"), "crypt\n");
+            var fp = new FootprintLog();
+            var all = Run(new List<Fact>
+            {
+                Art("Run Keys", ("name", "A"), ("hive", "HKCU"), ("executable", @"C:\Tools\cryptsvc.exe"), ("command", @"C:\Tools\cryptsvc.exe")),
+                Art("Run Keys", ("name", "B"), ("hive", "HKCU"), ("executable", @"C:\Tools\crypt_x.exe"), ("command", @"C:\Tools\crypt_x.exe")),
+            }, fp, sidecar);
+            var steps = UnlinkedSteps(all);
+            Assert.Contains(steps, x => x.EndsWith("crypt_x"));
+            Assert.DoesNotContain(steps, x => x.Contains("cryptsvc"));
+            Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("encryptor-processes.txt") && e.Detail.Contains("sha256="));
+        }
+        finally { Directory.Delete(sidecar, true); }
+    }
+
+    [Fact]
+    public void Control_characters_in_record_values_become_visible_escapes_and_cannot_forge_evidence_lines()
+    {
+        var f = Assert.Single(Findings(Run(DropChain("a\r\nFORGED LINE.exe", Z(T0))), "COR-CHAIN-01"));
+        Assert.Equal(Steps(f).Count, f.Fields["evidence"].Split('\n').Length);
+        Assert.DoesNotContain(f.Fields["title"], char.IsControl);
+        Assert.DoesNotContain(f.Fields["evidence"].Replace("\n", ""), char.IsControl);
+        Assert.Contains("^M^J", f.Fields["evidence"]);
+    }
+
+    [Fact]
+    public void Listing_caps_and_unknown_analyzer_sub_artifacts_are_disclosed_and_a_cut_item_is_marked()
+    {
+        var fp = new FootprintLog();
+        var longName = new string('n', 300) + ".exe";
+        var facts = DropChain(longName, Z(T0));
+        facts.Add(Finding("analyzers.keywordhash", "Zzz Invented Hit", Severity.Medium, ("path", "/home/raj/x")));
+        var all = Run(facts, fp);
+        Assert.Contains(Steps(Assert.Single(Findings(all, "COR-CHAIN-01"))), e => e.GetProperty("item").GetString()!.EndsWith("\u2026"));
+        Assert.Contains("Zzz Invented Hit", Coverage(all).Fields["unknown_subartifacts"]);
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("Zzz Invented Hit"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("listing caps") && e.Detail.Contains("200"));
+    }
+
+    [Fact]
+    public void Collector_derived_signals_land_in_a_finding_or_in_unlinked()
+    {
+        var all = Run(new List<Fact>
+        {
+            Evt("Log Tampering", "1102", "2026-10-03T03:00:00Z", ("data_SubjectUserSid", $"{Dom}-1001"), ("data_Channel", "Security")),
+            Art("Run Keys", ("name", "Rk"), ("hive", "HKCU"), ("executable", @"C:\Users\raj\Desktop\only_rk.exe"), ("command", @"C:\Users\raj\Desktop\only_rk.exe")),
+            Art("Run Keys", ("name", "Cmd"), ("hive", "HKCU"), ("executable", @"C:\Tools\only_cmd.exe"), ("command", @"C:\Tools\only_cmd.exe powershell -enc AAAA")),
+        });
+        var items = Steps(Findings(all, "COR-UNLINKED-01").Single()).Select(e => e.GetProperty("item").GetString()).ToList();
+        Assert.Contains("Security", items);
+        Assert.Contains(@"C:\Users\raj\Desktop\only_rk.exe", items);
+        Assert.Contains(@"C:\Tools\only_cmd.exe", items);
     }
 }

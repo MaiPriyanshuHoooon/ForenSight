@@ -468,7 +468,10 @@ internal static class EncryptionSidecar
         return new EncryptionThresholds(minEntropy, minSize);
     }
 
-    public static void DiscloseFile(string moduleId, CollectionContext context, string kind, string path, int entryCount)
+    public static void DiscloseFile(string moduleId, CollectionContext context, string kind, string path, int entryCount) =>
+        DiscloseFile(moduleId, context.Footprint, kind, path, entryCount);
+
+    public static void DiscloseFile(string moduleId, FootprintLog footprint, string kind, string path, int entryCount)
     {
         string hash;
         try
@@ -482,7 +485,7 @@ internal static class EncryptionSidecar
         }
 
         var count = entryCount > 0 ? $", {entryCount} custom entr{(entryCount == 1 ? "y" : "ies")}" : "";
-        context.Footprint.Record(FootprintKind.Other, moduleId,
+        footprint.Record(FootprintKind.Other, moduleId,
             $"Encryption/FDE: loaded {kind} '{System.IO.Path.GetFileName(path)}' — sha256={hash}{count} (tool media, never target/network).");
     }
 }
