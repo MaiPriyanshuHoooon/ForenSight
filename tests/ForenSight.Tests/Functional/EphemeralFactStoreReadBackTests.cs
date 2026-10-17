@@ -44,6 +44,11 @@ public sealed class EphemeralFactStoreReadBackTests
                     D(("matchKind", "pii:Email"), ("value", $"a{i}@b.example")), (Severity)(i / 250 % 5)));
             if (i % 500 == 0)
                 facts.Add(new Fact("crossplatform.osmetrics", "Empty", FactClassification.SystemContextMetric, D()));
+            if (i % 700 == 1) // empty object and a one-key prefix under a warm shape hint
+            {
+                facts.Add(new Fact("macos.artifacts.lab", "macOS FSEvents", FactClassification.SystemContextMetric, D()));
+                facts.Add(new Fact("macos.artifacts.lab", "macOS FSEvents", FactClassification.SystemContextMetric, D(("path", null))));
+            }
         }
         return facts;
     }

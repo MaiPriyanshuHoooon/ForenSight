@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Analyzers;
@@ -7,9 +6,9 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Pins Machine Posture's output byte-for-byte across the single-pass rewrite. The golden hashes were taken from the
-/// original 15-pass implementation on these fixtures; every indicator fires, several exceed the 3-sample cap, and
-/// matches are interleaved with noise so per-indicator fact order is exercised.
+/// Pins Machine Posture's output (verdict, evidence text and order, footprint) to the original multi-pass analyzer,
+/// kept verbatim as <see cref="LegacyMachinePostureAnalyzer"/>; every indicator fires, several exceed the 3-sample
+/// cap, and matches are interleaved with noise so per-indicator fact order is exercised.
 /// </summary>
 public sealed class MachinePostureSinglePassTests
 {
@@ -59,7 +58,7 @@ public sealed class MachinePostureSinglePassTests
         F("VPN", ("record_type", "vpn profile"), ("endpoints", "1.2.3.4")),
     ];
 
-    private static string Canonical(IEnumerable<Fact> facts, string? sidecar)
+    private static string Canonical(IEnumerable<Fact> facts, string? sidecar, IAnalyzerModule? analyzer = null)
     {
         var footprint = new FootprintLog();
         var context = new AnalysisContext
@@ -67,7 +66,7 @@ public sealed class MachinePostureSinglePassTests
             Facts = facts.ToList(), Footprint = footprint, Progress = new ProgressBroadcaster(),
             SidecarBaseDirectory = sidecar ?? Path.Combine(Path.GetTempPath(), "no-such-sidecar-" + Guid.NewGuid()),
         };
-        var findings = new MachinePostureAnalyzer().AnalyzeAsync(context, CancellationToken.None).GetAwaiter().GetResult();
+        var findings = (analyzer ?? new MachinePostureAnalyzer()).AnalyzeAsync(context, CancellationToken.None).GetAwaiter().GetResult();
         var sb = new StringBuilder();
         foreach (var f in findings)
         {
@@ -79,10 +78,15 @@ public sealed class MachinePostureSinglePassTests
         return sb.ToString();
     }
 
-    private static string Sha(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
+    // New single pass and old multi-pass must render identically; the output must also be non-trivial.
+    private static void AssertSameAsLegacy(List<Fact> facts, string? sidecar, string mustContain)
+    {
+        var actual = Canonical(facts, sidecar);
+        Assert.Equal(Canonical(facts, sidecar, new LegacyMachinePostureAnalyzer()), actual);
+        Assert.Contains(mustContain, actual);
+    }
 
-    [Fact]
-    public void Every_indicator_with_a_watchlist_matches_the_multi_pass_output()
+    private static string WithWatchlist(Func<string, string> run)
     {
         var dir = Directory.CreateTempSubdirectory("posture-");
         try
@@ -90,25 +94,35 @@ public sealed class MachinePostureSinglePassTests
             Directory.CreateDirectory(Path.Combine(dir.FullName, "crypto-addresses"));
             File.WriteAllLines(Path.Combine(dir.FullName, "crypto-addresses", "seized.high.txt"),
                 ["bc1qwatched", "0xABCDEF0000000000000000000000000000000001,exchange", "SoLWatched111"]);
-            var canonical = Canonical(EveryIndicator(), dir.FullName);
-            Assert.True(Sha(canonical) == "0E96E74EE7A78A92436EBA64FD19D42D7B4562A6B733DED143512D4B86975A67", canonical);
+            return run(dir.FullName);
         }
         finally { dir.Delete(recursive: true); }
     }
 
     [Fact]
-    public void Every_indicator_without_a_watchlist_matches_the_multi_pass_output()
-    {
-        var canonical = Canonical(EveryIndicator(), null);
-        Assert.True(Sha(canonical) == "FFED37359219AE3054845310BA37E76454510532007E6A3958513C041FCFADC1", canonical);
-    }
+    public void Every_indicator_with_a_watchlist_matches_the_multi_pass_output() =>
+        WithWatchlist(dir => { AssertSameAsLegacy(EveryIndicator(), dir, "Wallet address on a loaded watchlist — "); return ""; });
+
+    [Fact]
+    public void Every_indicator_without_a_watchlist_matches_the_multi_pass_output() =>
+        AssertSameAsLegacy(EveryIndicator(), null, "DELIBERATE ANTI-FORENSIC");
 
     [Fact]
     public void Weak_only_and_empty_inputs_match_the_multi_pass_output()
     {
-        var weak = Canonical(WeakOnly(), null);
-        Assert.True(Sha(weak) == "9B23D9B75F1D32D2D5034EEEC2CCBF1CC179A5FFAC67B33AC99FC69C318EFDA7", weak);
-        var empty = Canonical([Noise(0), Noise(1)], null);
-        Assert.True(Sha(empty) == "F20AA147E180BF00C48CCAB23F64B32075420E4D8A95195F85BDD0DD60987D3B", empty);
+        AssertSameAsLegacy(WeakOnly(), null, "verdict=");
+        AssertSameAsLegacy([Noise(0), Noise(1)], null, "no posture indicator was present");
+        AssertSameAsLegacy([], null, "no posture indicator was present");
     }
+
+    [Theory]
+    [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    public void Shuffled_subsets_match_the_multi_pass_output(int seed) =>
+        WithWatchlist(dir =>
+        {
+            var rnd = new Random(seed);
+            var subset = EveryIndicator().Where(_ => rnd.Next(3) > 0).OrderBy(_ => rnd.Next()).ToList();
+            AssertSameAsLegacy(subset, dir, "|analyzers.posture|");
+            return "";
+        });
 }
