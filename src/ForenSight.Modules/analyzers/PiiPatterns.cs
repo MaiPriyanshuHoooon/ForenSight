@@ -397,7 +397,7 @@ internal static class PiiPatterns
 
         new(PiiKind.IpAddress,
             Rx(@"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])"),
-            HumanTextOnly: true, AcceptInContext: (v, c, _) => IsCredibleIpv4(v, c), MinLength: 7, MinDigits: 4, RequiresAny: "."),
+            HumanTextOnly: true, AcceptInContext: AcceptIpv4, MinLength: 7, MinDigits: 4, RequiresAny: "."),
 
         // IPv6 in full form, and the '::'-compressed forms. Restricted to human-text fields for the
         // same reason as IPv4 — a network collector's own address fields are the machine's data,
@@ -536,6 +536,16 @@ internal static class PiiPatterns
 
     private static readonly Regex UrlContext =
         Rx(@"https?://|%2[46F]|%3[ADF]|[?&][A-Za-z_][A-Za-z0-9_]{0,11}=");
+
+    /// <summary>Per-thread count of credible IPv4 values a *version* field rejected, read by PiiEngine.FindMatches right after Append.</summary>
+    [ThreadStatic] internal static int VersionIpv4Rejected;
+
+    private static bool AcceptIpv4(string v, string c, string field)
+    {
+        if (!field.Contains("version", StringComparison.OrdinalIgnoreCase)) return IsCredibleIpv4(v, c);
+        if (IsCredibleIpv4(v, c)) VersionIpv4Rejected++;
+        return false;
+    }
 
     public static void Append(string fieldName, string text, bool humanTextField, List<PiiHit> hits, int digitCount = -1)
     {

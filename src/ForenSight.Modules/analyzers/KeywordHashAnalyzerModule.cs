@@ -125,6 +125,10 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         // 13 of them promoted to HIGH, every one an inode. Exactly the `usn`/`record_number` failure
         // below, in a field a macOS collector builds rather than one NTFS builds.
         "item_id",
+        // File Activity Timeline bulk rows carry NTFS record-number ranges; a 10-digit end reads as a phone number.
+        "record_number_range",
+        // Prefetch bookkeeping: the .pf file name carries a hash segment, not the person.
+        "pf_file",
         "usn", "first_usn", "last_usn", "record_number", "parent_record", "parent_record_number",
         "sequence_number", "parent_sequence_number",
         "mft_entry_number", "mft_sequence_number",
@@ -210,7 +214,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         // Mismatch files that never became a candidate at all (size cap, no hash algorithm) —
         // still disclosed, with the specific reason, rather than silently dropped.
         var mismatchNeverCandidate = new Dictionary<string, (string? Sha256, string Reason)>();
-        var piiExemptFieldsSkipped = 0;
+        var versionIpv4Skipped = 0;
         var declaredKindSkipped = 0;
         var guidFragmentsSkipped = 0;
         var vendorAddressesSkipped = 0;
@@ -226,12 +230,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var facts = context.Facts;
         var fieldMatches = new FieldMatch[facts.Count][];
         var matchMemo = new System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), FieldMatch>();
-        long exemptPlain = 0; // exempt fields with nothing else to report: counted, not retained
+        var exemptByField = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal); // exempt fields with nothing else to report: counted per field, not retained
         Parallel.For(0, facts.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
         {
             var fact = facts[i];
             List<FieldMatch>? row = null;
-            var exemptHere = 0;
             foreach (var (fieldName, value) in fact.Fields)
             {
                 if (string.IsNullOrEmpty(value))
@@ -244,16 +247,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     continue;
                 if (match.IsExemptOnly)
                 {
-                    exemptHere++;
+                    exemptByField.AddOrUpdate(fieldName, 1, (_, n) => n + 1);
                     continue;
                 }
                 (row ??= new List<FieldMatch>(4)).Add(match);
             }
-            if (exemptHere > 0)
-                Interlocked.Add(ref exemptPlain, exemptHere);
             fieldMatches[i] = row is null ? Array.Empty<FieldMatch>() : row.ToArray();
         });
-        piiExemptFieldsSkipped += (int)exemptPlain;
 
         for (var factIndex = 0; factIndex < facts.Count; factIndex++)
         {
@@ -264,7 +264,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             // ---- keyword/regex/PII text matching over every string field this fact carries ----
             foreach (var fm in fieldMatches[factIndex])
             {
-                var (fieldName, value, keywordHits, regexHits, piiMatches, skippedHere, vendorSkippedHere) = fm;
+                var (fieldName, value, keywordHits, regexHits, piiMatches, skippedHere, vendorSkippedHere, versionIpHere) = fm;
                 for (var l = 0; l < keywordLists.Count; l++)
                 {
                     var list = keywordLists[l];
@@ -281,13 +281,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
                 if (piiMatches is null)
                 {
-                    piiExemptFieldsSkipped++; // counted and disclosed below, never silent
+                    exemptByField.AddOrUpdate(fieldName, 1, (_, n) => n + 1); // counted and disclosed below, never silent
                 }
                 else
                 {
                     var piiHits = piiMatches;
                     guidFragmentsSkipped += skippedHere;
                     vendorAddressesSkipped += vendorSkippedHere;
+                    versionIpv4Skipped += versionIpHere;
                     foreach (var hit in piiHits)
                     {
                         // The column doing its job, not a finding — see FieldDeclaredKind.
@@ -473,14 +474,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 "and the same identifier stays a finding wherever it was not expected — an IP typed into a shell " +
                 "command is a person's act and is reported in full.");
 
-        if (piiExemptFieldsSkipped > 0)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: the built-in PII engine skipped {piiExemptFieldsSkipped} software-provenance " +
-                $"field(s) ({string.Join(", ", PiiExemptFields.OrderBy(f => f, StringComparer.Ordinal))}) — these name " +
-                "the software author/vendor, not the suspect, and matching them emits one finding per installed " +
-                "package. Operator-supplied keyword and regex lists still scanned these fields in full.");
-        }
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"Keyword/Hash: the built-in PII engine skipped {exemptByField.Values.Sum()} software-provenance or bookkeeping " +
+            $"field value(s): {(exemptByField.IsEmpty ? "none" : string.Join(", ", exemptByField.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))} — these name " +
+            "the software author/vendor or hold file-system bookkeeping numbers, not the suspect, and matching them emits one finding per installed " +
+            "package or a false phone/card hit per record range. Operator-supplied keyword and regex lists still scanned these fields in full.");
+
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"Keyword/Hash: {versionIpv4Skipped:N0} IPv4-shaped value(s) in *version* fields not reported as IP addresses.");
 
         if (vendorAddressesSkipped > 0)
         {
@@ -1027,24 +1028,24 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         for (var l = 0; l < regexHits.Length; l++)
             any |= (regexHits[l] = regexLists[l].FindMatches(text)).Count > 0;
         IReadOnlyList<PiiHit>? piiHits = null;
-        int skipped = 0, vendorSkipped = 0;
+        int skipped = 0, vendorSkipped = 0, versionIp = 0;
         if (!PiiExemptFields.Contains(name))
         {
-            piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped);
-            if (piiHits.Count == 0 && skipped == 0 && vendorSkipped == 0 && !any)
+            piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped, out versionIp);
+            if (piiHits.Count == 0 && skipped == 0 && vendorSkipped == 0 && versionIp == 0 && !any)
                 return FieldMatch.Empty;
         }
         else if (!any)
         {
             return FieldMatch.ExemptOnly;
         }
-        return new FieldMatch(name, text, keywordHits, regexHits, piiHits, skipped, vendorSkipped);
+        return new FieldMatch(name, text, keywordHits, regexHits, piiHits, skipped, vendorSkipped, versionIp);
     }
 
     // A class (not a struct): memo entries share two singletons for the ~99% of values that have nothing to report.
     private sealed record FieldMatch(
         string FieldName, string Value, IReadOnlyList<KeywordHit>[] KeywordHits, IReadOnlyList<KeywordHit>[] RegexHits,
-        IReadOnlyList<PiiHit>? PiiHits, int GuidFragmentsSkipped, int VendorAddressesSkipped)
+        IReadOnlyList<PiiHit>? PiiHits, int GuidFragmentsSkipped, int VendorAddressesSkipped, int VersionIpv4Skipped = 0)
     {
         public static readonly FieldMatch Empty = new("", "", Array.Empty<IReadOnlyList<KeywordHit>>(), Array.Empty<IReadOnlyList<KeywordHit>>(), Array.Empty<PiiHit>(), 0, 0);
         public static readonly FieldMatch ExemptOnly = new("", "", Array.Empty<IReadOnlyList<KeywordHit>>(), Array.Empty<IReadOnlyList<KeywordHit>>(), null, 0, 0);

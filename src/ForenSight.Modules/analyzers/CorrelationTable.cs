@@ -354,6 +354,13 @@ internal static class CorrelationTable
         return d;
     }
 
+    /// <summary>Sub-artifacts that describe a program binary, never the person; a built-in PII hit sourced from one is listed, never linked.</summary>
+    internal static readonly HashSet<string> ProgramMetadataSources = new(StringComparer.Ordinal)
+        { "Amcache", "Shimcache", "Prefetch", "Installed Applications", "Binary Integrity" };
+
+    /// <summary>Metadata-source fields that name the object itself or hold a command line; a PII hit there is a full signal whatever its source.</summary>
+    internal static readonly HashSet<string> ObjectOrCommandFields = new(StringComparer.Ordinal) { "uninstall_string", "path", "executable", "raw_entry" };
+
     private static bool IsListen(Fact f) =>
         f.Fields.TryGetValue("state", out var s) && s is not null && s.StartsWith("LISTEN", StringComparison.OrdinalIgnoreCase);
 

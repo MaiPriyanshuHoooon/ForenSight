@@ -31,6 +31,7 @@ internal readonly struct ActEvent
     public string? Parent { get; init; }
     public string? Signal { get; init; }
     public bool Noisy { get; init; }
+    public bool ListOnly { get; init; }
     public bool HighPlus { get; init; }
 
     public ActKind Kind => Proj.Kind;
@@ -88,7 +89,7 @@ internal sealed class CorrelationEngine
     private bool _tzSeen;
     private int _cmdScanned, _cmdHeadTail, _cmdTimeouts, _hubSignalItems, _chainTrunc, _signalTrunc;
     private long _minTicks = long.MaxValue, _maxTicks;
-    private int _actsCounted, _noiseSkipped, _excluded, _observed;
+    private int _actsCounted, _noiseSkipped, _excluded, _observed, _listOnly;
 
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, bool playbooksOff = false)
     {
@@ -222,16 +223,19 @@ internal sealed class CorrelationEngine
         // a path-like parent is a path key; a pid reference stays "pid:N" until Finish resolves it
         var acct = AccountOf(f, proj);
         var highPlus = fact.Severity is { } sv && sv >= Severity.High;
+        var listOnly = !noisy && fact.SubArtifact == "PII Hit" && f.TryGetValue("sourceSubArtifact", out var pss) && CorrelationTable.ProgramMetadataSources.Contains(pss ?? "")
+            && !(f.TryGetValue("fieldName", out var pfn) && CorrelationTable.ObjectOrCommandFields.Contains(pfn ?? ""));   // the object itself or a command line inside metadata stays a full signal
         var ev = new ActEvent
         {
-            Fact = index, Ticks = ticks, Last = last, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
+            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
             Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Noisy = noisy, HighPlus = highPlus,
         };
         if (!noisy) ev = ev with { Signal = SignalFor(proj, fact, ev) };
+        if (listOnly && ev.Signal is not null) _listOnly++;
         if (noisy) _noiseSkipped++;
 
         List<(int Pb, int St)>? hits = null;
-        if (_kindIndex.TryGetValue(proj.Kind, out var targets))
+        if (!listOnly && _kindIndex.TryGetValue(proj.Kind, out var targets))
         {
             foreach (var (pb, st) in targets)
             {
@@ -454,6 +458,8 @@ internal sealed class CorrelationEngine
         else if (load.FilePath is not null)
             EncryptionSidecar.DiscloseFile(CorrelationTable.ModuleId, footprint,
                 load.Truncated ? "encryptor-process dictionary (partial/truncated at cap)" : "encryptor-process dictionary", load.FilePath, load.AddedFromFile);
+        else
+            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary in sidecar; built-in names only.");
         var engine = new CorrelationEngine(load.Names, playbooksOff);
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
@@ -590,6 +596,7 @@ internal sealed class CorrelationEngine
         res.Footprint.Add($"Correlation projection coverage: {CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count()} sub-artifact(s) projected, " +
             $"{CorrelationTable.NotAnAct.Count} listed as not an act, {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (macOS and Linux act sources: " +
             "their facts are counted in the coverage fact but produce no act events yet).");
+        res.Footprint.Add($"Correlation: {_listOnly:N0} PII hit(s) on program metadata listed only, never linked.");
         if (_unknown.Count > 0)
             res.Footprint.Add("Correlation: sub-artifact(s) the projection table does not know (neither projected, not-an-act nor deferred): " + string.Join("; ", _unknown) + ".");
         foreach (var c in capNotes) res.Footprint.Add("Correlation cap reached - " + c + ".");
@@ -790,7 +797,7 @@ internal sealed class CorrelationEngine
         for (var i = 0; i < _events.Count; i++)
         {
             var e = _events[i];
-            if (e.Noisy) { evItems[i] = Array.Empty<int>(); continue; }
+            if (e.Noisy || e.ListOnly) { evItems[i] = Array.Empty<int>(); continue; }
             var list = new List<int>(4);
             if (e.Path is not null) list.Add(Id("p:" + e.Path));
             if (e.Sha1 is not null) list.Add(Id("h:" + e.Sha1));
@@ -896,7 +903,7 @@ internal sealed class CorrelationEngine
         var groups = new SortedDictionary<string, List<ActEvent>>(StringComparer.Ordinal);
         foreach (var e in _events)
         {
-            if (e.Noisy || e.Signal is null || cited.Contains(e.Fact)) continue;
+            if (e.Noisy || e.ListOnly || e.Signal is null || cited.Contains(e.Fact)) continue;
             var key = e.Path is not null ? "p:" + e.Path : e.Sha1 is not null ? "h:" + e.Sha1
                 : e.Sid is not null && e.Kind is ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged ? "s:" + e.Sid : null;   // an account's own privilege signals
             if (key is null) continue;
