@@ -44,7 +44,7 @@
       <StackPanel Spacing="6">
         <SelectableTextBlock Text="TIME ZONE" Classes="microLabel" />
         <SelectableTextBlock Text="The zone the report shows times in. Defaults to this machine's own zone; the report can switch to UTC at any time." Classes="caption" />
-        <AutoCompleteBox ItemsSource="{Binding TimeZoneOptions}" SelectedItem="{Binding SelectedTimeZone}" Text="{Binding TimeZoneText}"
+        <AutoCompleteBox x:Name="TimeZoneBox" ItemsSource="{Binding TimeZoneOptions}" SelectedItem="{Binding SelectedTimeZone}" Text="{Binding TimeZoneText}"
                          FilterMode="Contains" MinimumPrefixLength="0" MaxDropDownHeight="320"
                          Watermark="Type to search, e.g. Kolkata or London" Width="420" HorizontalAlignment="Left" />
         <SelectableTextBlock Text="{Binding TimeZoneError}" Classes="caption"
