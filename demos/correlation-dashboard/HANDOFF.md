@@ -21,7 +21,7 @@
 
 ## What the page shows now (top to bottom)
 
-1. **App chrome:** the real navbar (100 px) and sidebar (264 px), 32 px content padding, and a Light / Dark switch in the header.
+1. **App chrome:** the real navbar (100 px) and sidebar (264 px), 32 px content padding, and the sun/moon theme pill in the header.
 2. **Title line:** "N suspicious findings · dates · account · change". The **change** link jumps to the filter in the Activity card.
 3. **Findings list (left):**
    - **Findings are the leads**, named by intent ("Possible malware dropper", "Anonymous browsing", "Hidden encrypted data", "Account abuse", "Covering tracks").
@@ -97,9 +97,9 @@
   - GUI Case setup box, or `--timezone <IANA>` on the CLI.
   - Offsets come from embedded data, never from the target. The report has a chosen-zone ↔ UTC switch; `facts.json` stays UTC.
   - Plus `case.sqlite` beside the report (default on, `--no-db` to skip) and a `SHA256SUMS.txt` output manifest.
-- **`b20e4d0`, `d0d2742`: GUI polish.**
+- **`b20e4d0`, `c77ebdd`: GUI and report polish.**
   - Clicking or tabbing into the time zone box opens the full list.
-  - The top-bar theme control is the report's `Light | Dark` text pill: one outline, a divider, the active half in cyan.
+  - The theme control is ONE component in the GUI, the report and this demo: a segmented pill with a sun icon (Light) and a moon icon (Dark), one outline, a thin divider, the active half washed cyan with a cyan icon. The icons look the same in both themes. Do not switch it back to text or to separate buttons.
 - **Running the GUI from source:** the repo sits under `~/Desktop`, which macOS privacy protection (TCC) blocks for the elevated relaunch. The admin copy cannot read its own `runtimeconfig.json` and dies silently.
   - Run it from a copy outside the Desktop: `cp -R src/ForenSight.Gui/bin/Release/net8.0 /tmp/fs-gui && /tmp/fs-gui/ForenSight.Gui`.
   - Add `FORENSIGHT_NO_ELEVATE=1` to skip the password prompt for a visual check.
