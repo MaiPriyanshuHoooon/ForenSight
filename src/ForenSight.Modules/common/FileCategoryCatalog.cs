@@ -80,6 +80,9 @@ internal static class FileCategoryCatalog
         return reader.ReadToEnd();
     }
 
+    /// <summary>The embedded catalog alone, for analyzers that need program names (no context, no override).</summary>
+    internal static IReadOnlyList<FileCategoryRule> BuiltIn() => ParseCatalog(ReadEmbedded());
+
     internal static List<FileCategoryRule> ParseCatalog(string json)
     {
         var rules = new List<FileCategoryRule>();

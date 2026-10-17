@@ -361,4 +361,19 @@ public sealed class NoiseAndBudgetTests
         var paths = carried.Where(f => f.ModuleId == ReportBudget.ContentExtractionModuleId).Select(f => f.Fields["path"]).ToList();
         Assert.Equal(new[] { "c", "d" }, paths);
     }
+
+    /// <summary>Correlation engine §3.8: a cited fact is floor, so it wins a slot over uncited rows under the cap.</summary>
+    [Fact]
+    public void Budget_counts_a_cited_fact_as_floor()
+    {
+        var facts = new List<Fact>();
+        for (var i = 0; i < 10; i++)
+            facts.Add(Fact("NTFS $MFT (Deleted)", $@"C:\x\{i}.txt"));
+        var cited = Fact("NTFS $MFT (Deleted)", @"C:\cited.txt");
+        facts.Add(cited with { Fields = new Dictionary<string, string?>(cited.Fields) { [ReportBudget.FindingRefsField] = "corr-0001" } });
+
+        var (carried, _) = ReportBudget.Apply(facts, perSubArtifactCap: 1);
+
+        Assert.Equal(@"C:\cited.txt", Assert.Single(carried).Fields["path"]);
+    }
 }

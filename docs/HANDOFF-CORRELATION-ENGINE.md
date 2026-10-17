@@ -1,29 +1,259 @@
-# Handoff: correlation engine + activity heatmap (2026-10-17)
+# Handoff: correlation engine + speed work (updated 2026-10-17, end of session 3)
 
-**Read this first in a new chat.** Then read the approved gateway in full: `docs/gateways/correlation-engine.md`.
+**Read this first in a new chat.** Then read the approved gateway in full, `docs/gateways/correlation-engine.md`, and then CLAUDE.md.
+- Readable web version of the gateway (private to Priyanshu): https://claude.ai/artifact/7A1K1iqv4Ljo4tyqska6tF
+- The markdown file is the source of truth.
 
-## Where things stand
+**Every agent was stopped on purpose at the end of session 3.** Nothing is running and nothing from this session is committed. All work is on disk in two places:
 
-- **Gateway approved (2026-10-17).** It covers the research, the design, 31 named playbooks plus 4 generic layers, the activity heatmap, the build phases, verification, and a plain-English summary (§7).
-- **No code written yet.** Next step: **P1**.
-- **The demo visuals** live on branch `demo/correlation-findings` (`demos/correlation-dashboard/v3-findings`). Read them with `git show`. Never merge that branch. The real page gets built in `src/report-template` in P4.
+| Track | Where | Branch |
+|---|---|---|
+| A, correlation | main checkout `/Users/priyanshu/Desktop/Forensic Tool/ForenSight` | `feature/correlation-engine-p1` (last commit `90f3134 wip`) |
+| B, speed | worktree `/Users/priyanshu/Desktop/Forensic Tool/ForenSight/.claude/worktrees/agent-aa2a4dad0111ff3f9` | `feature/parallel-analyzers`, cut from `main` |
 
-## Decisions made (do not re-ask)
+## Start-of-session checklist
 
-1. **Severity** is rule-based, with no numeric score.
+1. Run `git status` in both places and confirm the files listed below are present.
+2. Start the watchdog (next section) **before** launching any agent.
+3. Relaunch the agents from the briefs at the end of this file. Run Track A and Track B in parallel; they touch different code.
+
+## Watchdog: required while agents run
+
+Priyanshu's rule: *"keep checking if anything is stuck… don't waste my time."*
+- In session 3, one agent sat idle for **53 minutes** on a hung `dotnet test`, and the main session only relayed "still waiting" notices. Don't repeat that.
+- `tools/agent-watchdog.sh` exits, which wakes the main session, when any `dotnet test` / `dotnet build` / `vstest` / `testhost` process runs longer than N minutes (default 20). It prints the PID, elapsed time and working directory.
+
+**How to use it:**
+- Start it with the Bash tool and `run_in_background: true`: `bash tools/agent-watchdog.sh 20`.
+- When it fires:
+  1. Check the process. Which worktree is it in, and is it actually stuck rather than slow?
+  2. Kill **only those PIDs**. Use `kill`, then `kill -9` if the process is in state `U`.
+  3. Send the owning agent the correct command (below) with SendMessage.
+  4. Restart the watchdog.
+- **Also check agents that stop "waiting on background work".** That message means the agent is idle. Look at `ps` immediately; don't wait.
+- Stop the watchdog (TaskStop) when no agents are running.
+
+**Why test runs hang:**
+- The test suite blocks on inherited stdin.
+- Without a filter it also runs the long `Category=Benchmark` tests.
+
+Every brief therefore carries this run command:
+
+```bash
+dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null
+```
+
+**Standing agent rules, also in every brief:**
+- Wait on long runs in the foreground with a timeout. Never start a run in the background and then idle.
+- **Never use a broad `pkill` / `killall`.** Kill only your own PIDs. In session 3, analyzer-dev killed another agent's test run this way.
+- These tests are known to be flaky under parallel load and pass when run alone: `LinuxUsbHistoryTests.Gzip_bomb_*`, `LiveScanStatusHeadlineTests.While_running_*`. Rerun any failure on its own before calling it a regression.
+
+## Decisions (do not re-ask)
+
+1. **Severity is rule-based, with no numeric score.**
    - Medium by default.
    - High only when a step is already High, or when every link is a SHA-1 or SID identity.
    - Correlation never emits Critical.
-2. **Unusual hour** reuses the App Usage quiet-hour rule (`OsArtifactRiskAnalyzer.cs:240-244`).
-3. **Correlation is built first.** The speed work (parallel analyzers, the 88 s read-back, the analysis tail) is P6.
+2. **Unusual hour reuses the App Usage quiet-hour rule** (`OsArtifactRiskAnalyzer.cs:240-244`).
+3. **Correlation is built first.** The speed work runs in parallel on its own branch.
+   - **6c (the analysis tail) waits** until correlation is merged.
+   - **6b (parallel analyzers) was DROPPED by Priyanshu on 2026-10-17.** It is worth only about 4 s, because Keyword Hits (49.7 s) dominates. Revisit it only if a later profile shows that 4 s matters.
 4. **The first wave is Windows**: the 5 demo findings plus 12 more playbooks plus every generic layer. macOS and Linux follow in W2.
-5. **Correlate anything suspicious**, not just the 5 demo findings: the full 31-playbook catalogue, and generic layers for patterns no playbook names.
+5. **Correlate anything suspicious**: the full 31-playbook catalogue, plus generic layers for patterns no playbook names.
 
-## Paste-ready brief for the new chat
+## Track A: correlation (`feature/correlation-engine-p1`, main checkout)
 
-> Read `docs/HANDOFF-CORRELATION-ENGINE.md` and `docs/gateways/correlation-engine.md` (approved 2026-10-17) in full, then CLAUDE.md. Build P1 from the gateway's §4 phase table:
-> - **Pipeline:** analyzer-dev (core-backend for the two Core predicates: `ScanRunner.cs:1599` and `ReportBudget.cs:359`), then test-engineer, then code-reviewer, then security-auditor.
-> - **Branch:** work on a feature branch and merge to main when green.
-> - **Decisions:** respect every decision listed in this handoff. Do not re-ask them.
-> - **Global standards:** add the "Correlation projection" row to CLAUDE.md, and the four missing sub-artifact briefs, in the same session.
-> - **Real host:** P2 ends with ONE elevated Windows VM sweep that verifies every seeded scenario.
+### Done
+
+**P1 core (committed in `90f3134`):**
+- `JoinKeys.cs`, `CorrelationTable.cs` and `CorrelationEngine.cs`.
+- `AnalysisPostPass` wiring.
+- The keep-cited Core predicates (`ReportBudget.FindingRefsField`, `IsCited`, `DropSystemNoise`).
+- The CLAUDE.md "Correlation projection" row.
+- +7 sub-artifact briefs, with `template.html` rebuilt.
+
+**A1 (analyzer-dev) finished P1 in session 3. Uncommitted:**
+- `CorrelationEngine.cs` / `CorrelationTable.cs` fixes:
+  1. **Determinism.** The SID-to-name map no longer depends on arrival order. It strips the domain prefix, skips built-in SIDs and keeps the ordinal-smallest name. Shuffled input now gives byte-identical output on all captures.
+  2. The USB `connect_times` " (latest N of M)" suffix is stripped, so the newest connect time is no longer dropped.
+  3. The Log Tampering item reads `data_Channel` first, which is the log that was cleared.
+  4. The 3 engine sub-artifacts (Correlated Finding, Activity Day, Correlation Coverage) were added to `NotAnAct`.
+  5. Coverage when the cap is hit now reads "evaluated, 60 found (first 50 kept)".
+  6. `Apply` returns early on zero input facts. This fixed the `RamAcquisitionCliIntegrityTests` regression.
+- `docs/MODULE-INTELLIGENCE-PASS.md`: back-fill notes filled from the projection tally. Every row stays ☐ until the tripwire test passes.
+
+**A1's measurements:**
+
+| Check | Result |
+|---|---|
+| Build | 0 errors |
+| Full suite (Benchmark excluded) | 4,748 of 4,751 passed, 1 skipped, 2 flaky failures (both pass alone) |
+| Field names | Checked against `vm-results/windows/*` (the 6 Sep baselines plus the lab captures): **no mismatch** |
+| Replay, 7 captures plus 1 combined | Activity Day totals equal an independent recount on every run. **0 High** on the unseeded captures. The seeded baselines give 2 High (`svchost-helper.exe` / `svchost-update.exe`), raised by an already-High Persistence Path Evasion step, which is correct under decision 1 |
+| Timing, 29k-fact capture | `AnalysisPostPass` 485 ms / 53 MB. Correlation `Observe` 124–167 ms / 26 MB; `Finish` 16–24 ms / 2 MB |
+| Banned words | 0 hits |
+| Registry keys | 175 total: 76 projected, 70 not-an-act, 29 deferred (all macOS/Linux), 0 unknown |
+
+### Open points from A1 (pass these to the reviewer)
+
+- **Verified from collector code only, not from real data:** USB Device History, Recycle Bin, Browser Downloads, Log Tampering, Task Events, and RDP `user_account` / `data_Address`. The captures predate those fields. The P2 VM sweep must prove them.
+- ~~Finding ids are ordinal~~ Fixed in A5: ids are a hash of (rule, first act, anchor).
+- **The Unlinked finding fact lacks** `first_act_utc`, `accounts`, `sources` and `evidence`. The gateway doesn't require them there.
+- **Hot spot:** Process Execution costs about 38 µs and 15 KB per fact (4104 script blocks through the command-pattern scan). The 1M-fact target (under 5 s, under 200 MB) is unmeasured; P3 settles it.
+- **`crossplatform.carving` has no table row.** Its `Carved File` is a stale name with no emitter.
+- **`linux.containers.lab :: File Hash` needs its own row.** It is projected only under `crossplatform.filecategory`. Fix in W2.
+- **Banned words in data:** titles embed record values, so a file literally named "support.exe" can contain a banned word. That is data, not engine wording.
+
+### A2 (test-engineer): STOPPED part-way. Resume it
+
+The §6 suite is not finished. On disk, untracked:
+- `tests/ForenSight.Tests/Functional/CorrelationKit.cs` (165 lines, a shared synthetic-fact builder)
+- `tests/ForenSight.Tests/Functional/CorrelationAccountAbuseTests.cs` (13 tests)
+
+Neither has been confirmed to compile or pass. The relaunched A2 must read them first and build on them.
+
+### A5 fixes done (analyzer-dev, 2026-10-17, after the A3 review and the A4 audit)
+
+Operator decisions applied:
+- **RID 500 is a human creator.** `JoinKeys.IsHumanSid` accepts RID 500 and RID 1000 or more; the gateway §3 guard line is amended; the old negative test is now a positive one.
+- **Finding ids come from (rule, first act, anchor).** `COR-X#<8 hex>` is a SHA-256 prefix of that tuple; a true collision gets `.2`, `.3`. Findings are deduplicated per (rule, anchor, first act) first (C7). An earlier finding no longer renumbers a later one; shuffled input is still byte-identical.
+
+Review and audit items fixed (B1, B2, C1, C2, C5, C6, C7, M1, M2, L1 to L6, the ponytail cleanups and the test fixes): the per-finding status is in the A5 report. Notable behaviour changes:
+- Link strength is derived from the join slot (`CorrelationTable.LinkOf`); `Step.Link` is gone. An account-only (no slot) step may join only the rare kinds (`AccountLinkAllowed`); no shipped playbook has one yet.
+- `BehaviourRules` uses `RegexOptions.NonBacktracking`, except the utility-shadowing rule, whose automaton exceeds the engine's 1000-node limit and keeps the timeout-bounded backtracking engine.
+- `LogonFailed` no longer feeds the heatmap or the quiet-hour baseline, and its name never folds into a SID-resolved account (`claimed:` key).
+- An item that carries a signal is never a hub; the number of such items is in the footprint.
+- **Scope extension, reversible:** Layer 3 now also groups account-created, account-changed and group-changed signals on the account's own SID (two different signals on one SID make a "Several signals" finding). Without it Account abuse could not surface with the playbooks off, which the gateway §6 completeness test requires.
+- `CorrelationEngine` has an internal `playbooksOff` constructor parameter (and `Apply(..., playbooksOff)`); the §6 completeness test uses it.
+- `AnalysisPostPass.Correlate` wraps the engine: a failure leaves a footprint line and every fact, never a lost scan. Incoming `finding_refs` is stripped from every input fact.
+
+Open after A5:
+- A regex timeout cannot be provoked on the NonBacktracking rules, so the "timeout counts as a hit" path and its count have no test; the shadowing rule can still time out in theory.
+- `StepsJson`, `UnlinkedFact` and `CoverageFact` keep their `Utf8JsonWriter` loops: the project serializes through the source-generated `ForenSightJsonContext` (NativeAOT), so reflection `JsonSerializer` over dictionaries would add context types for no net saving.
+- The A1 open points that need a real VM sweep (USB, Recycle Bin, Downloads, Log Tampering, Task Events, RDP fields) and the 1M-fact benchmark (P3) are unchanged.
+
+### Left in Track A, in order
+
+1. ~~A2, A3, A4, A5~~ done (A2 suite finished, review and audit fixes applied, see above).
+2. The main session commits and merges to main.
+
+## Track B: speed (`feature/parallel-analyzers`, worktree)
+
+### B1 (perf-engineer) profile, 6a: done
+
+- **Read-back.** The 87.7 s baseline predates Server GC (`fae18ad`, landed one minute after the baseline run). It was GC pauses, 62–89% of the time, not parsing. Under Server GC, `All()` takes about 8–13 s on 826k facts.
+- **Machine Posture.** It makes 15 full passes (`Where().ToList()` per indicator) plus a watchlist pass that allocates per fact. The fix is one fused pass, about 1–1.5 s.
+- **Memory.**
+  - The store plus the snapshot already reach about 4.0–4.1 GB peak footprint at 826k facts, against the ~4 GB ceiling.
+  - Interning field keys cut the full-scale peak from 4.01 to 3.31 GB.
+  - A 4 GB Windows machine is at risk without this fix.
+- **GUI risk.** The GUI's Server GC with DATAS (`GarbageCollectionAdaptationMode=1`) had one unconfirmed 51 s `All()` on a starved host. It needs a re-time on a quiet machine.
+- The benchmark `tests/ForenSight.Tests/Functional/SnapshotAndPostureBenchmarkTests.cs` is `Category=Benchmark`:
+  ```bash
+  FORENSIGHT_BENCH_FACTS=830000 DOTNET_gcServer=1 dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~SnapshotAndPostureBenchmarkTests" < /dev/null
+  ```
+
+### B2 (core-backend): STOPPED before reporting. Code written, unverified
+
+Uncommitted in the worktree:
+
+| File | Change |
+|---|---|
+| `src/ForenSight.Core/EphemeralFactStore.cs` | `All()` reads `fields_json` as UTF-8 bytes into `Utf8JsonReader`. It also interns module / sub-artifact / field keys, presizes each dictionary from the last row shape per sub-artifact, and caches the enum lookups. `ToFact` is now `internal` |
+| `src/ForenSight.Modules/analyzers/MachinePostureAnalyzer.cs` | Single-pass rewrite |
+| `tests/.../EphemeralFactStoreReadBackTests.cs` (3 tests) | Pins the new read-back behaviour |
+| `tests/.../MachinePostureSinglePassTests.cs` (3 tests) | Pins the Posture rewrite |
+
+`native/winram/build.cmd` shows as modified, but it is **line endings only** and not ours. Never commit it. Restore it with `git checkout -- native/winram/build.cmd` in the worktree.
+
+**Not done:**
+- The full suite run.
+- Before/after benchmark numbers.
+- **The `facts.json` SHA-256 byte-identity proof.**
+- The GUI DATAS re-time.
+- A new `reports/lab-timing-3` baseline.
+
+### Left in Track B, in order
+
+1. **B2 resumed**: verify and finish (brief below).
+2. test-engineer.
+3. code-reviewer.
+4. security-auditor.
+5. Merge to main **after** Track A. Re-check `facts.json` byte-identity on the merged result.
+
+## After both tracks
+
+- **P2**, the rest of W1 (§3.4b):
+  - the other 4 demo findings;
+  - 12 more Windows playbooks;
+  - VM seeding in `tools/vm-seed/seed-windows.ps1`.
+- **P2 ends with ONE elevated Windows VM sweep** that verifies every seeded scenario plus the code-only field names above. Log it in `docs/WINDOWS-VM-PROGRESS.md`. This needs Priyanshu to switch on the Windows VM.
+- Then 6c (the analysis tail), P3 (the 1M-fact benchmark) and P4 (the report page).
+
+---
+
+## Paste-ready agent briefs
+
+Every brief carries the standing rules: ONE-LINE code comments; no commits (the main session commits); no Claude co-author line; collectors untouched; no network; no files written outside the repo and the session scratchpad. **Start the watchdog first.**
+
+### A2. test-engineer: finish the §6 suite (resume)
+
+> You are in `/Users/priyanshu/Desktop/Forensic Tool/ForenSight` on branch `feature/correlation-engine-p1`. Do not commit or switch branches. ONE-LINE code comments only. No Claude co-author lines. Collectors untouched. No network. Write files only in the repo test tree and the session scratchpad. Never touch `.claude/worktrees/`. NEVER use a broad `pkill`/`killall`; kill only PIDs you started. Run the full suite as `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null`, in the foreground with a timeout. Known flaky under load (they pass alone): `LinuxUsbHistoryTests.Gzip_bomb_*`, `LiveScanStatusHeadlineTests.While_running_*`.
+>
+> Read `docs/gateways/correlation-engine.md` §3 and §6, `docs/HANDOFF-CORRELATION-ENGINE.md` (Track A), the engine (`common/JoinKeys.cs`, `analyzers/CorrelationTable.cs`, `analyzers/CorrelationEngine.cs`, `analyzers/AnalysisPostPass.cs`), plus `Core/ReportBudget.cs` (`FindingRefsField`, `IsFloor`, `IsCited`) and `ScanRunner.DropSystemNoise`. A previous test-engineer was stopped part-way. It left `tests/ForenSight.Tests/Functional/CorrelationKit.cs` and `CorrelationAccountAbuseTests.cs`, neither confirmed to compile. Read them first and build on them; don't duplicate `CorrelationEngineSmokeTests`, `NoiseDropScoredFloorTests` or `NoiseAndBudgetTests`. Use SYNTHETIC facts only, except the replay test.
+>
+> Write and run xUnit tests for:
+> - **Account abuse:** the positive case, plus negatives for OOBE creation (subject not a human S-1-5-21 RID≥1000 account, or equal to the target), a noise-marked anchor, out-of-order steps, and different join values (the Hayabusa traps). It is High only via all-SID links and never Critical.
+> - **Account-only links:** an account-only link between common kinds never forms.
+> - **Determinism:** shuffle the input with several seeds and expect byte-identical serialised output.
+> - **Keep-cited, end to end:** a cited fact survives `DropSystemNoise` and `ReportBudget`, and an uncited noise row is still dropped.
+> - **Tripwire:** every `src/report-template/src/modules/sub-artifact-briefs.json` key is projected, not-an-act or deferred. It fails on an unknown key and reports the deferred count (expect 29).
+> - **Banned words:** use the list at `git show demo/correlation-findings:demos/correlation-dashboard/DESIGN-BRIEF.md` (~line 144; never check that branch out). Check it over every engine-authored string, using neutral planted values.
+> - **Quiet hours:** a fixture shared with the future JS version under `tests/fixtures/quiet-hours/`, with the thresholds read from the `internal` `OsArtifactRiskAnalyzer` constants.
+> - **Quarter-hour bucketing** in +05:30 and +05:45. Activity Day totals must equal the projected dated-act count.
+> - **Cap:** 60 chains → 50 kept, with coverage and the footprint disclosing 60.
+> - **Unknown sub-artifact:** produces the footprint line and a Coverage entry.
+> - **Playbooks off:** every planted chain still surfaces via L2 or L3. If there is no switch, report the gap; add an `internal` test hook only if it is trivially safe.
+> - **L2 guards:** a hub (explorer.exe) never merges two chains, and an account never bridges them.
+> - **L5:** every Medium+ input signal lands in a finding or in Unlinked.
+> - **Replay** over `vm-results/windows/*/facts.json`, skipped when absent. Expect no Critical, and zero High on the unseeded captures (`windows.eventlogs.lab-*`, `windows.artifacts.lab-*`, `verify/final`). On the seeded baselines, High is allowed only from an already-High step.
+> - **Integrity:** correlation writes no files and opens no sockets. Add an assertion if the forensic-integrity suite doesn't already cover `AnalysisPostPass`.
+>
+> Don't fix production code. Describe any engine bug with a failing test and the exact scenario. Report the tests per file, the pass/fail output, and any gaps.
+
+### A3 / A4. code-reviewer, then security-auditor
+
+> Review (or audit) the diff of `feature/correlation-engine-p1` against `main`, in `/Users/priyanshu/Desktop/Forensic Tool/ForenSight`, measured against `docs/gateways/correlation-engine.md`. Read the "Open points from A1" in `docs/HANDOFF-CORRELATION-ENGINE.md` first. Don't edit code. Never use a broad `pkill`. Test runs use `--filter "Category!=Benchmark" < /dev/null`.
+> - **Reviewer:** check the correctness of joins and ordering, determinism, and severity (never Critical; High only by decision 1). Check the declined-#23 boundary: time never creates a link. Decide whether ordinal finding ids are acceptable against gateway §3.8. Look for over-engineering inside the ~1,170-line engine.
+> - **Auditor:** check zero footprint, no network and no writes. Check that untrusted field values (paths, command lines, SIDs) are handled safely in titles and in the `steps` JSON. Check that footprint disclosure is complete, and that the keep-cited predicate cannot become a way to smuggle noise into the report.
+>
+> Report findings ranked by severity.
+
+### B2. core-backend: verify and finish the speed fixes (resume)
+
+> Work ONLY in the git worktree `/Users/priyanshu/Desktop/Forensic Tool/ForenSight/.claude/worktrees/agent-aa2a4dad0111ff3f9`, on branch `feature/parallel-analyzers` (already checked out). Never touch the main checkout. Do not commit or switch branches. ONE-LINE code comments only. No Claude co-author lines. Collectors untouched. No network. Don't touch `AnalysisPostPass` or any correlation file. `native/winram/build.cmd` is a line-ending-only change that isn't ours: run `git checkout -- native/winram/build.cmd` and never commit it. NEVER use a broad `pkill`; kill only PIDs you started. Wait on long runs in the foreground with a timeout. Never start a run in the background and then idle. Full suite: `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null`. Known flaky under load (they pass alone): `LinuxUsbHistoryTests.Gzip_bomb_*`, `LiveScanStatusHeadlineTests.While_running_*`.
+>
+> **Context.** Read `docs/HANDOFF-CORRELATION-ENGINE.md` (Track B), gateway §5, and `docs/HANDOFF-SCAN-PIPELINE-PERF.md`. A previous core-backend was stopped before reporting. It already wrote:
+> - the `EphemeralFactStore.All()`/`ToFact` rewrite (UTF-8 bytes into `Utf8JsonReader`, interned keys and names, presized dictionaries, cached enum lookups);
+> - a single-pass `MachinePostureAnalyzer`;
+> - `EphemeralFactStoreReadBackTests.cs` and `MachinePostureSinglePassTests.cs`.
+>
+> Read the diff (`git diff`) and build on it; don't rewrite it. Operator-approved scope: the Posture single pass, the cheaper `All()`, and a GUI GC re-time. **6b (parallel analyzers) is dropped; don't implement it.**
+>
+> **Finish and prove:**
+> 1. Build `dotnet build ForenSight.sln -c Release`. Make the new tests pass. Make sure they pin:
+>    - Posture verdict, evidence text and order identical to the old multi-pass, using the old logic as an in-test oracle and a fixture with hits in every indicator;
+>    - `All()` facts identical to the old STJ deserialiser (keys, key order, values, enums), including nested, escaped and unicode values, JSON `null` and an empty object.
+> 2. Run the full suite as above.
+> 3. Benchmark before (`main`) and after, at 826k facts:
+>    `FORENSIGHT_BENCH_FACTS=830000 DOTNET_gcServer=1 dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~SnapshotAndPostureBenchmarkTests" < /dev/null`.
+>    Report `All()` time, GC pause, live bytes per fact and peak footprint, and Posture time, as ranges over several runs (the host is a loaded 8 GB Mac).
+> 4. **Prove `facts.json` SHA-256 is identical before and after on the same input.** Use the real CLI if feasible (see how `reports/lab-timing*` were produced in `docs/HANDOFF-SCAN-PIPELINE-PERF.md`). Otherwise serialise the `All()` output through the real report writer on the 826k fixture before and after, and hash it. Say plainly which one you did.
+> 5. **GUI GC:** measure `All()` under the GUI's config (Server GC + DATAS, `DOTNET_GCDynamicAdaptationMode=1`) against the CLI's. Recommend whether the GUI should drop DATAS, but don't change the GUI config.
+> 6. Write `reports/lab-timing-3` only if you produce a real end-to-end timing. Don't claim analyzers are parallel anywhere.
+>
+> Report: a per-file diff summary, before/after numbers with ranges, the SHA-256 comparison (or exactly what substituted for it), the GUI result plus your recommendation, test results, and anything left unverified.
+
+### Operator decision for P2 (2026-10-17): file-system sources join correlation
+
+`$MFT (Deleted)`, `$UsnJrnl`, `File Activity Timeline` and `macOS FSEvents` move out of `CorrelationTable.NotAnAct` and become **corroborating-only** projections (gateway §3.1a). They may fill a step or join a chain on the path key or the MFT reference; they never anchor, never signal, and never count toward Activity Day. Build it in P2 alongside g2, and extend the tripwire and determinism tests to cover them.

@@ -63,6 +63,9 @@ public static class ReportBudget
     /// Core must not depend on Modules.</summary>
     private const string NoiseClassField = "noise_class";
 
+    /// <summary>Field the correlation engine sets on a fact a correlated finding cites; mirrored here for the same reason as <see cref="NoiseClassField"/>.</summary>
+    public const string FindingRefsField = "finding_refs";
+
     /// <summary>Id of `crossplatform.contentextraction`, mirrored here — same reason as
     /// <see cref="NoiseClassField"/> — and mirrored again in main.js's own <c>CONTENT_MODULE_ID</c>,
     /// which the front-end's document-hit reshape keys on. Public so tests and the reshape's C#-side
@@ -357,7 +360,11 @@ public static class ReportBudget
     /// <summary>The evidentiary floor: anything an analyzer actually flagged. Severity is null on every
     /// collector fact and Low on the least interesting scored ones, so this is exactly "a finding".</summary>
     private static bool IsFloor(Fact fact) =>
-        fact.Severity is not null and not Severity.Low || fact.Classification == FactClassification.ThreatAnomaly;
+        fact.Severity is not null and not Severity.Low || fact.Classification == FactClassification.ThreatAnomaly || IsCited(fact);
+
+    /// <summary>A fact a correlated finding cites (non-empty <see cref="FindingRefsField"/>); internal so ScanRunner keeps the same rule.</summary>
+    internal static bool IsCited(Fact fact) =>
+        fact.Fields.TryGetValue(FindingRefsField, out var v) && !string.IsNullOrWhiteSpace(v);
 
     /// <summary>Orders the floor band when it alone exceeds the cap: higher wins a slot first. Both
     /// Critical tiers rank together (UI.md keeps them one tier, distinguishable but not ranked against

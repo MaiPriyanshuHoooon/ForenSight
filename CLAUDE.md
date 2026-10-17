@@ -74,6 +74,7 @@ Forensic Relevance pass or measured against the parallel scheduler.
 | Performance | Stream, don't buffer. Read each store once. No per-row re-reads or child-process spawns in a loop. Measure the module's tier time on the real host and compare it with the last timing baseline (`reports/lab-timing*`). A regression is an open item, not a footnote. | `docs/HANDOFF-SCAN-PIPELINE-PERF.md` |
 | Noise reduction | Apply the Forensic Relevance Standard below, §1 to §4, per sub-artifact. Record it as a row in `docs/MODULE-INTELLIGENCE-PASS.md`. | `docs/NOISE-REDUCTION-PLAYBOOK.md` |
 | "About this artifact" brief | Every sub-artifact name the module emits needs an entry (`summary` / `shows` / `matters`, in plain language). Then rebuild `template.html`. | `src/report-template/src/modules/sub-artifact-briefs.json` |
+| Correlation projection | Every sub-artifact the module emits is either projected in `CorrelationTable.cs` (event kind, the person's act time, its time kind `exact`/`list`/`range`/`bound`, join keys with their `JoinKeys` normaliser) or listed there as not-an-act with a reason. The tripwire test fails on any `sub-artifact-briefs.json` key that is neither. | `docs/gateways/correlation-engine.md` §3.2, §3.8 |
 | Real-host verification | The gate below. | — |
 
 **When a new cross-cutting improvement lands:**

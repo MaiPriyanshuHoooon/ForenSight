@@ -962,6 +962,39 @@ Branch `carving-precision`. Full numbers are in `docs/HANDOFF-SESSION-2026-10-01
   - deleted-file paths were fed to YARA as live files (security);
   - the USN walker could crash on a hostile $J.
 
+## Back-fill — Correlation projection (standard added 2026-10-17)
+
+Every module's sub-artifacts must be projected in `CorrelationTable.cs` or listed as not-an-act with a reason
+(gateway `docs/gateways/correlation-engine.md`). P1 builds the table; W1 (P2) completes Windows, W2 (P5)
+completes macOS and Linux. A module is ☑ when every sub-artifact it emits is projected or not-an-act and the
+tripwire test passes for it.
+
+Tally as of 2026-10-17, from the P1 replay over the real captures. It counts only the sub-artifacts seen in those
+captures. Across the registry, 76 of 175 keys are projected, 70 are not-an-act, 29 are deferred (all macOS and
+Linux) and 0 are unknown. Every row stays ☐ until the tripwire test (P1 test suite) exists and passes.
+
+| | Module | Wave | Notes |
+|---|---|---|---|
+| ☐ | `crossplatform.browser` | W1 Windows rows, W2 the rest | P1 tally: 9 projected, 5 not-an-act, 0 deferred. |
+| ☐ | `crossplatform.carving` | W1 Windows rows, W2 the rest | No table row. Its one observed pair, `Carved File`, is a stale name with no emitter. Add it or mark it not-an-act. |
+| ☐ | `crossplatform.contentextraction` | W1 Windows rows, W2 the rest | P1 tally: 0 projected, 1 not-an-act. |
+| ☐ | `crossplatform.deletedfiles` | W1 Windows rows, W2 the rest | P1 tally: 1 projected, 3 not-an-act. |
+| ☐ | `crossplatform.encryption` | W1 Windows rows, W2 the rest | P1 tally: 0 projected, 2 not-an-act. |
+| ☐ | `crossplatform.filecategory` | W1 Windows rows, W2 the rest | P1 tally: 11 projected, 0 not-an-act. |
+| ☐ | `crossplatform.liveioc` | W1 Windows rows, W2 the rest | P1 tally: 4 projected, 2 not-an-act. |
+| ☐ | `crossplatform.osmetrics` | W1 Windows rows, W2 the rest | P1 tally: 3 projected, 4 not-an-act. USB Device History field names are verified from code only, pending the P2 sweep. |
+| ☐ | `crossplatform.ramacquisition` | W1 Windows rows, W2 the rest | P1 tally: 0 projected, 1 not-an-act. |
+| ☐ | `linux.artifacts` | W2 (P5) | P1 tally: 2 not-an-act, 9 deferred to W2. |
+| ☐ | `linux.artifacts.lab` | W2 (P5) | P1 tally: 3 deferred to W2. |
+| ☐ | `linux.containers` | W2 (P5) | P1 tally: 5 not-an-act, 2 deferred to W2. |
+| ☐ | `linux.containers.lab` | W2 (P5) | P1 tally: 4 not-an-act. `File Hash` is projected only under `crossplatform.filecategory`. W2 must add it or mark it not-an-act. |
+| ☐ | `macos.artifacts` | W2 (P5) | P1 tally: 2 not-an-act, 8 deferred to W2. |
+| ☐ | `macos.artifacts.lab` | W2 (P5) | P1 tally: 2 not-an-act, 1 deferred to W2. |
+| ☐ | `windows.artifacts` | W1 (P1/P2) | P1 tally: 11 projected, 2 not-an-act, 0 deferred. Field names were checked against the `vm-results/windows` captures. |
+| ☐ | `windows.artifacts.lab` | W1 (P1/P2) | P1 tally: 0 projected, 3 not-an-act. |
+| ☐ | `windows.eventlogs` | W1 (P1/P2) | P1 tally: 4 projected, 2 not-an-act. Log Tampering, Task Events and RDP `user_account`/`data_Address` field names are verified from code only, pending the P2 sweep. |
+| ☐ | `windows.eventlogs.lab` | W1 (P1/P2) | P1 tally: 5 projected, 3 not-an-act. |
+
 ## Real-host verification
 
 `tools/vm-seed/verify-linux-module.sh <module-id>` pushes, rebuilds on the Ubuntu 26.04 arm64 VM,

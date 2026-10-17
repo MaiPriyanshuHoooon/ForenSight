@@ -296,4 +296,31 @@ public sealed class NoiseDropScoredFloorTests
         Assert.DoesNotContain(facts, f =>
             f.SubArtifact == "NTFS $MFT (Deleted)" && f.Fields.GetValueOrDefault("file_name") == "low.bin");
     }
+
+    /// <summary>Correlation engine §3.8 keep-cited: a stamped row a correlated finding cites survives, and the keep is disclosed.</summary>
+    [Fact]
+    public void A_cited_noise_row_is_kept_and_an_uncited_one_still_drops()
+    {
+        var cited = Cite(StampedRow("Files", "/var/log/cited.log"), "corr-0001");
+        var uncited = StampedRow("Files", "/var/log/uncited.log");
+        var fp = new FootprintLog();
+
+        var kept = ScanRunner.DropSystemNoise(new[] { cited, uncited }, fp);
+
+        Assert.Single(kept);
+        Assert.Equal("/var/log/cited.log", kept[0].Fields["path"]);
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 classified fact(s) were KEPT because a correlated finding cites"));
+    }
+
+    private static Fact Cite(Fact f, string refs) =>
+        f with { Fields = new Dictionary<string, string?>(f.Fields) { [ReportBudget.FindingRefsField] = refs } };
+
+    /// <summary>A whitespace finding_refs is not a citation; the row still drops.</summary>
+    [Fact]
+    public void A_blank_finding_refs_does_not_keep_a_noise_row()
+    {
+        var row = Cite(StampedRow("Files", "/var/log/blank.log"), " ");
+
+        Assert.Empty(ScanRunner.DropSystemNoise(new[] { row }, new FootprintLog()));
+    }
 }

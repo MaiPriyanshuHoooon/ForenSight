@@ -1594,10 +1594,17 @@ public static class ScanRunner
         var droppedCarves = new List<Fact>();
         var dropped = new Dictionary<(string Module, string Sub), int>();
         var rescued = 0;
+        var cited = 0;
         foreach (var fact in facts)
         {
             if (Noise(fact) && !Scored(fact))
             {
+                if (ReportBudget.IsCited(fact))   // a correlated finding cites this row (gateway correlation-engine §3.8)
+                {
+                    cited++;
+                    kept.Add(fact);
+                    continue;
+                }
                 if (ScoredElsewhere(fact))
                 {
                     rescued++;
@@ -1638,6 +1645,14 @@ public static class ScanRunner
                 "AppData, temp staging, third-party sandboxes — are unaffected and still rescue normally, " +
                 "which is the case §2a classifies rather than hard-excludes precisely so a planted artifact " +
                 "surfaces.");
+
+        if (cited > 0)
+            footprint.Record(FootprintKind.Other, "report",
+                $"System-noise drop: {cited:N0} classified fact(s) were KEPT because a correlated finding cites " +
+                "them (their finding_refs field names that finding). A finding that points at a row the output no " +
+                "longer holds could not be checked, so a cited row is always kept, whatever its noise stamp. Rows " +
+                "excluded from correlation outright (outside --since, vendor payload, merged into a carve) are " +
+                "never cited, so this keeps nothing those rules remove.");
 
         if (dropped.Count == 0)
             return kept;
