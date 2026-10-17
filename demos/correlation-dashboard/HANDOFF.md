@@ -1,4 +1,4 @@
-# Handoff: correlation page demo (updated 2026-10-15)
+# Handoff: correlation page demo (updated 2026-10-17)
 
 **Read this first in a new chat.** It records where the Correlation page demo stands and every decision Priyanshu made. The next rounds are about visualizations. The 2026-10-14 five-variant round (`v2-*` folders) is superseded. Keep those folders for reference only.
 
@@ -91,14 +91,21 @@
   - Show the HTML in the browser (`open <file>`), not PNGs.
   - Commit and push every round to this branch.
 
-## Related work on `main` (done, 2026-10-15)
+## Related work on `main` (done, 2026-10-15 to 2026-10-17)
 
-`e37a04b` merged three things:
-- **Investigator-chosen display time zone:** GUI Case setup and `--timezone`. Offsets come from embedded data; the report has a chosen-zone ↔ UTC switch.
-- **`case.sqlite`:** saved beside the report (default on, `--no-db`).
-- **`SHA256SUMS.txt`:** an output manifest.
-
-Unverified: Windows/Linux real-host runs, and the GUI was not reviewed visually before this handoff.
+- **`e37a04b`: investigator-chosen display time zone.**
+  - GUI Case setup box, or `--timezone <IANA>` on the CLI.
+  - Offsets come from embedded data, never from the target. The report has a chosen-zone ↔ UTC switch; `facts.json` stays UTC.
+  - Plus `case.sqlite` beside the report (default on, `--no-db` to skip) and a `SHA256SUMS.txt` output manifest.
+- **`b20e4d0`, `d0d2742`: GUI polish.**
+  - Clicking or tabbing into the time zone box opens the full list.
+  - The top-bar theme control is the report's `Light | Dark` text pill: one outline, a divider, the active half in cyan.
+- **Running the GUI from source:** the repo sits under `~/Desktop`, which macOS privacy protection (TCC) blocks for the elevated relaunch. The admin copy cannot read its own `runtimeconfig.json` and dies silently.
+  - Run it from a copy outside the Desktop: `cp -R src/ForenSight.Gui/bin/Release/net8.0 /tmp/fs-gui && /tmp/fs-gui/ForenSight.Gui`.
+  - Add `FORENSIGHT_NO_ELEVATE=1` to skip the password prompt for a visual check.
+  - Packaged builds on USB or in Applications are unaffected.
+- **Open bug, offered, not yet approved:** when the elevated relaunch fails for any reason, the app exits silently. Proposed fix: check the elevated copy actually started; if not, stay open unelevated with a "Couldn't restart with administrator rights" notice.
+- **Unverified:** Windows/Linux real-host runs of the time zone and manifest code.
 
 ## Relaunch brief for a design agent (paste-ready)
 
