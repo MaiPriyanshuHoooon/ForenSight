@@ -24,14 +24,14 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName }
 
 /// <summary>How a link between two steps is made, derived from the join slot by <see cref="CorrelationTable.LinkOf"/>. SideBySide is account plus a window, no identifier, and is capped at Medium.</summary>
 internal enum LinkType { Identity, Record, Value, SideBySide }
 
 /// <summary>Facts about the object of an act, read once from its record (so a step filter never sees raw fields).</summary>
 [Flags]
-internal enum Traits : byte { None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16 }
+internal enum Traits : byte { None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64 }
 
 /// <summary>Which catalogue family a program belongs to.</summary>
 internal enum Family : byte { None, Anonymity, AntiForensic, Encryption, RemoteAccess }
@@ -84,7 +84,8 @@ internal sealed record Step(
     int WindowMinutes = 0,
     bool Distinct = false,
     bool FromTarget = false,
-    bool Unordered = false)
+    bool Unordered = false,
+    string? SkipNote = null)
 {
     /// <summary>Same account and the act inside the previous account step's record-defined [start, end].</summary>
     public bool Contain => Within && On is null;
@@ -99,7 +100,10 @@ internal sealed record Playbook(
     Triage Group,
     Step[] Steps,
     string[] OtherExplanations,
-    JoinKind? SharedKey = null);
+    JoinKind? SharedKey = null,
+    bool Episodic = false,
+    bool RequireSignal = false,
+    string? Note = null);
 
 internal static class CorrelationTable
 {
@@ -265,10 +269,93 @@ internal static class CorrelationTable
             {
                 "A per-user updater (Zoom, Discord, Teams) registered by its own installer.",
             }),
+
+        new("COR-COVER-01", "Covering tracks", Triage.Hiding,
+            new[]
+            {
+                new Step("Event log cleared", new[] { ActKind.LogCleared }, HumanClearer),
+                new Step("Anti-forensic program ran", new[] { ActKind.Executed }, e => e.Family == Family.AntiForensic, WindowMinutes: 120),
+                new Step("Wiper configured", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "wiper", JoinKind.Name, Optional: true, AllowUndated: true),
+            },
+            new[]
+            {
+                "Routine maintenance: an administrator clearing a log and running a cleaner on the same day.",
+                "A cleaner run by the user for disk space, unrelated to the log being cleared.",
+            },
+            Episodic: true,
+            Note: "a clear by SYSTEM, LOCAL SERVICE, NETWORK SERVICE or a machine account does not anchor; a program run known only from Prefetch carries no account and cannot pair; pairing is by program name within 120 minutes; cipher /w is not evaluated"),
+
+        new("COR-ENCHIDE-01", "Hidden encrypted data", Triage.Hiding,
+            new[]
+            {
+                new Step("Container tool ran", new[] { ActKind.Executed }, e => e.Family == Family.Encryption),
+                new Step("Container in the tool's own history", new[] { ActKind.ContainerMounted }, null, JoinKind.Name, AllowUndated: true),
+                new Step("Container corroborated as encrypted", new[] { ActKind.Flagged }, e => e.Proj.Tag == "corroborated", JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
+                new Step("Opened on a volume", new[] { ActKind.Opened }, null, JoinKind.Path, Optional: true, AllowUndated: true, SkipNote: "volume not identified"),
+                new Step("USB device", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
+                    SkipNote: "device not identified; {removable}volume serial {vol}"),
+            },
+            new[]
+            {
+                "Lawful use of encryption to protect personal or business data.",
+            }),
+
+        new("COR-DLDEL-01", "Downloaded, then deleted", Triage.Hiding,
+            new[]
+            {
+                new Step("Downloaded", new[] { ActKind.Downloaded }),
+                new Step("Flagged", new[] { ActKind.Flagged }, null, JoinKind.Path, Optional: true, AllowUndated: true),
+                new Step("Ran after it was downloaded", new[] { ActKind.Executed }, null, JoinKind.Path, Optional: true),
+                new Step("Deleted", new[] { ActKind.Deleted }, e => !e.Proj.Corroborating, JoinKind.Path),
+                new Step("Deletion corroborated", new[] { ActKind.Deleted }, e => e.Proj.Corroborating, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
+            },
+            new[]
+            {
+                "Normal tidying of the Downloads folder.",
+                "An installer deleted after installation.",
+            },
+            RequireSignal: true,
+            Note: "a deletion that bypassed the Recycle Bin, and a download that never ran and carries no flag, are not evaluated"),
+
+        new("COR-PWGUESS-01", "Repeated failed sign-ins, then success", Triage.Accounts,
+            new[]
+            {
+                new Step("Signed in from a remote address", new[] { ActKind.LoggedOn }, e => e.Endpoint is not null && (e.Traits & Traits.NetLogon) != 0),
+                new Step("Failed sign-ins before", new[] { ActKind.LogonFailed }, null, JoinKind.Name, BurstMin: 5, BurstWindowMinutes: 10, BurstRef: 0, Also: JoinKind.Endpoint),
+            },
+            new[]
+            {
+                "A user who forgot a recently changed password.",
+                "A saved, stale credential in a mapped drive or service retrying.",
+                "An address shared by many people (NAT, VPN gateway, jump host).",
+            },
+            SharedKey: JoinKind.Name),
+
+        new("COR-REMOTERUN-01", "Remote session ran new programs", Triage.Accounts,
+            new[]
+            {
+                new Step("Remote session", new[] { ActKind.Session }, e => e.Endpoint is not null),
+                new Step("Program ran during the session", new[] { ActKind.Executed }, e => IsStagingPath(e.Path) || e.Signal is not null, Within: true),
+                new Step("Set to start", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true),
+            },
+            new[]
+            {
+                "A legitimate remote-support or admin session.",
+                "The same account may have had another session open (console, or a disconnected session); the time window does not prove the program ran in this session.",
+            },
+            Episodic: true,
+            Note: "the session record carries no logon id, so a program is tied to the session by account and time only"),
     };
 
     /// <summary>The signal text for a program in a user-writable folder.</summary>
     public const string UserWritableSignal = "Runs from a user-writable folder";
+
+    /// <summary>A log clear by a person's account: the built-in service accounts (SYSTEM, LOCAL SERVICE, NETWORK SERVICE) never anchor.</summary>
+    private static bool HumanClearer(ActEvent e) => !IsServiceAccount(e.Actor) && !IsServiceAccount(e.Account);
+
+    private static bool IsServiceAccount(string? a) =>
+        a is not null && (a.EndsWith("S-1-5-18", StringComparison.OrdinalIgnoreCase) || a.EndsWith("S-1-5-19", StringComparison.OrdinalIgnoreCase)
+            || a.EndsWith("S-1-5-20", StringComparison.OrdinalIgnoreCase) || a is "name:system" or "name:local service" or "name:network service" || a.EndsWith("$", StringComparison.Ordinal));   // a machine account ends in $
 
     /// <summary>Only the Amcache projection carries a SHA-1 on a file-seen row.</summary>
     private static bool HasHash(ActEvent e) => e.Sha1 is not null;
@@ -305,13 +392,13 @@ internal static class CorrelationTable
             Keys: Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Sha1, Norm.Sha1, "sha1")),
             Item: F("path", "key"), Detail: F("Publisher|publisher", "Product|product_name"), Sig: Sig.Catalogue));
         Add(WinArt, "BAM/DAM", new Projection(ActKind.Executed, TimeKind.Exact, F("last_execution_utc"),
-            Account: F("sid:user_sid"), Keys: Ks(K(JoinKind.Path, Norm.Path, "image_path"), K(JoinKind.Sid, Norm.Sid, "user_sid")),
+            Account: F("sid:user_sid"), Keys: Ks(K(JoinKind.Path, Norm.Path, "image_path"), K(JoinKind.Sid, Norm.Sid, "user_sid"), K(JoinKind.Name, Norm.ToolName, "image_path")),
             Item: F("image_path"), Process: F("image_path"), Sig: Sig.UserWritable | Sig.Catalogue));
         Add(WinArt, "Prefetch", new Projection(ActKind.Executed, TimeKind.List, F("last_run_times_utc"),
-            Keys: Ks(K(JoinKind.Name, Norm.FileName, "executable"), K(JoinKind.Path, Norm.Path, "executable_path")),
+            Keys: Ks(K(JoinKind.Name, Norm.ToolName, "executable"), K(JoinKind.Path, Norm.Path, "executable_path")),
             Item: F("executable"), Process: F("executable"), Detail: F("Run count|run_count"), Sig: Sig.Catalogue));
         Add(WinArt, "UserAssist", new Projection(ActKind.Executed, TimeKind.Exact, F("last_executed_utc"),
-            Account: F("name:user"), Keys: Ks(K(JoinKind.Path, Norm.Path, "name_rot13_decoded")),
+            Account: F("name:user"), Keys: Ks(K(JoinKind.Path, Norm.Path, "name_rot13_decoded"), K(JoinKind.Name, Norm.ToolName, "name_rot13_decoded")),
             Item: F("name_rot13_decoded"), Process: F("name_rot13_decoded"), Detail: F("Run count|run_count"),
             Sig: Sig.UserWritable | Sig.Catalogue));
         Add(WinArt, "Shimcache", new Projection(ActKind.FileSeen, TimeKind.Bound, F("last_modified_utc"),
@@ -339,7 +426,7 @@ internal static class CorrelationTable
             new Projection(ActKind.LoggedOn, TimeKind.Range, F("first_event_utc", "time_created_utc"), Account: F("sid:data_TargetUserSid", "name:data_TargetUserName"),
                 EventIds: F("4624"), Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName"),
                     K(JoinKind.Endpoint, Norm.Endpoint, "data_IpAddress")),
-                Item: F("data_TargetUserName"), Detail: F("Logon type|logon_type", "From address|data_IpAddress"), Group: Triage.Accounts),
+                Item: F("data_TargetUserName"), Detail: F("Logon type|logon_type|data_LogonType", "From address|data_IpAddress"), Group: Triage.Accounts),
             new Projection(ActKind.LogonFailed, TimeKind.Exact, F("time_created_utc"), Account: F("name:data_TargetUserName"),
                 EventIds: F("4625"), Keys: Ks(K(JoinKind.Name, Norm.Name, "data_TargetUserName"), K(JoinKind.Endpoint, Norm.Endpoint, "data_IpAddress")),
                 Item: F("data_TargetUserName"), Detail: F("From address|data_IpAddress"), Group: Triage.Accounts),
@@ -363,7 +450,7 @@ internal static class CorrelationTable
             Sig: Sig.Always, AlwaysReason: "Event log cleared"));
         Add(WinEvt, "Process Execution",
             new Projection(ActKind.Executed, TimeKind.Exact, F("first_event_utc", "time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4688"),
-                Keys: Ks(K(JoinKind.Path, Norm.Path, "data_NewProcessName"), K(JoinKind.Parent, Norm.Path, "data_ParentProcessName"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"),
+                Keys: Ks(K(JoinKind.Path, Norm.Path, "data_NewProcessName"), K(JoinKind.Name, Norm.ToolName, "data_NewProcessName"), K(JoinKind.Parent, Norm.Path, "data_ParentProcessName"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"),
                     K(JoinKind.Target, Norm.CommandTarget, "data_CommandLine")),
                 Item: F("data_NewProcessName"), Process: F("data_NewProcessName"), Parent: F("data_ParentProcessName"),
                 Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("data_CommandLine")),
@@ -376,7 +463,7 @@ internal static class CorrelationTable
             Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "data_Address")), Item: F("user_account"), Detail: F("From address|data_Address"), Group: Triage.Accounts,
             EndFields: F("logoff_time_utc", "last_event_utc"));
         Add(WinEvt, "RDP Sessions", session);
-        Add(WinEvt, "Interactive Sessions", session with { Keys = null, Detail = null });
+        Add(WinEvt, "Interactive Sessions", session with { Detail = null });   // a LOCAL address is no endpoint, so only a remote session carries one
         Add(WinEvt, "Task Events",
             new Projection(ActKind.Persisted, TimeKind.Exact, F("time_created_utc"), Account: F("name:data_UserContext"), EventIds: F("106", "140"),
                 Keys: Ks(K(JoinKind.Name, Norm.Name, "data_TaskName")), Item: F("data_TaskName")),
@@ -420,7 +507,7 @@ internal static class CorrelationTable
             new Projection(ActKind.Connected, Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Pid, Norm.Raw, "pid")),
                 When: f => !IsListen(f), Item: F("remote_address"), Process: F("owner_command"), Detail: F("State|state"), Group: Triage.Internet));
         Add(Live, "Process Snapshot", new Projection(ActKind.Executed,
-            Keys: Ks(K(JoinKind.Path, Norm.Path, "image"), K(JoinKind.Pid, Norm.Raw, "pid"), K(JoinKind.Parent, Norm.PidRef, "ppid"), K(JoinKind.Target, Norm.CommandTarget, "cmdline")),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "image"), K(JoinKind.Name, Norm.ToolName, "image"), K(JoinKind.Pid, Norm.Raw, "pid"), K(JoinKind.Parent, Norm.PidRef, "ppid"), K(JoinKind.Target, Norm.CommandTarget, "cmdline")),
             Item: F("image"), Process: F("image"), Parent: F("parent_process"), Sig: Sig.UserWritable | Sig.Catalogue));
         Add(Live, "Persistence (Live Snapshot)", new Projection(ActKind.Persisted, Account: F("name:run_as_account"),
             Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "target"), K(JoinKind.Target, Norm.CommandTarget, "target")), Item: F("target", "name"), Process: F("target"),
@@ -432,7 +519,14 @@ internal static class CorrelationTable
             new(ActKind.FileSeen, TimeKind.Bound, F("modified_utc", "created_utc"), Keys: Ks(K(JoinKind.Path, Norm.Path, "path")),
                 Item: F("matched_name", "path", "app"), Detail: F("Program|app"), Group: g, Sig: sig, AlwaysReason: why);
         Add(Cat, "Dark-Web Apps", Cp(Triage.Internet, Sig.Always, "Anonymity-network program present"));
-        Add(Cat, "Encryption & Anti-Forensics", Cp(Triage.Hiding, Sig.Always, "Encryption or anti-forensic program present"));
+        Add(Cat, "Encryption & Anti-Forensics",
+            Cp(Triage.Hiding, Sig.Always, "Encryption or anti-forensic program present") with { When = f => !IsToolRecord(f) },
+            new Projection(ActKind.ContainerMounted, TimeKind.Bound, F("config_last_written_utc"),
+                Account: F("profile:config_source"), Keys: Ks(K(JoinKind.Path, Norm.Path, "volume_path"), K(JoinKind.Name, Norm.ToolName, "tool")), When: f => RecordType(f) == "container history",
+                Item: F("volume_path"), Detail: F("Tool|tool"), Group: Triage.Hiding, Sig: Sig.Always, AlwaysReason: "Container tool's own history lists an encrypted volume"),
+            new Projection(ActKind.FileSeen, TimeKind.Bound, F("config_last_written_utc"),
+                Account: F("profile:config_source"), Keys: Ks(K(JoinKind.Name, Norm.ToolName, "tool")), When: f => RecordType(f) == "anti-forensic tool config",
+                Item: F("tool"), Detail: F("Free-space overwrite|free_space_overwrite_enabled"), Group: Triage.Hiding, Sig: Sig.Always, AlwaysReason: "Anti-forensic tool is configured", Tag: "wiper"));
         Add(Cat, "VPN Apps", Cp(Triage.Internet));
         Add(Cat, "Messaging Apps", Cp(Triage.Internet));
         Add(Cat, "Gaming Apps", Cp(Triage.Execution));
@@ -478,7 +572,8 @@ internal static class CorrelationTable
             Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Pid, Norm.Raw, "pid")),
             Item: F("remote_address"), Group: Triage.Internet, Sig: Sig.Analyzer));
         Add(Analyzers, "Duplicate MAC Address", Fl(Triage.Internet, false, "mac"));
-        foreach (var sub in new[] { "Active Full-Disk Encryption", "Running Encryptor Process", "Encrypted Container (corroborated by the container tool's own history)",
+        Add(Analyzers, "Encrypted Container (corroborated by the container tool's own history)", Fl(Triage.Hiding, true, "path", "process_name", "volume") with { Tag = "corroborated" });
+        foreach (var sub in new[] { "Active Full-Disk Encryption", "Running Encryptor Process",
                      "Potential Encrypted Container (heuristic — not confirmable)", "Machine Posture" })
             Add(Analyzers, sub, Fl(Triage.Hiding, true, "path", "process_name", "volume"));
         foreach (var sub in new[] { "EFS Encrypted File", "Archive Encryption", "Potential Encrypted Container" })
@@ -512,6 +607,10 @@ internal static class CorrelationTable
         foreach (var part in list.Split(',', StringSplitOptions.TrimEntries)) if (part == token) return true;
         return false;
     }
+
+    private static string? RecordType(Fact f) => f.Fields.GetValueOrDefault("record_type");
+
+    private static bool IsToolRecord(Fact f) => RecordType(f) is "container history" or "anti-forensic tool config";
 
     private static bool IsListen(Fact f) =>
         f.Fields.TryGetValue("state", out var s) && s is not null && s.StartsWith("LISTEN", StringComparison.OrdinalIgnoreCase);

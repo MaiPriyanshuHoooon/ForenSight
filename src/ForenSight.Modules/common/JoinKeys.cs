@@ -224,6 +224,24 @@ internal static class JoinKeys
         return v.Length == 0 ? null : v.ToLowerInvariant();
     }
 
+    private static readonly string[] BitnessSuffixes = { "x64", "x86", "64", "32" };
+
+    /// <summary>Lower-case program name without its folder or .exe, for joining an execution row to a tool's own record by name.</summary>
+    public static string? ToolName(string? value)
+    {
+        var n = FileName(value);
+        if (n is not null && n.EndsWith(".exe", StringComparison.Ordinal)) n = n[..^4];
+        if (n is not null)
+            foreach (var suffix in BitnessSuffixes)   // ccleaner64 and sdelete64 name the same tool as ccleaner and sdelete
+                if (n.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    var rest = n[..^suffix.Length];
+                    if (rest.Length > 0 && rest[^1] is '-' or '_' or ' ') rest = rest[..^1];
+                    if (rest.Length >= 3) { n = rest; break; }
+                }
+        return string.IsNullOrEmpty(n) ? null : n;
+    }
+
     /// <summary>Account name without its DOMAIN\ prefix, lower-case; null for "-" and empty.</summary>
     public static string? AccountName(string? name)
     {
