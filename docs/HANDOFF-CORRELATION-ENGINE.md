@@ -448,3 +448,20 @@ Auditor or reviewer items that change detection scope go to Priyanshu before the
 > - The footprint line discloses every count honestly.
 >
 > Read-only: no edits, no commits. Rank findings by severity with file:line, and mark separately any fix that would change detection scope (the operator decides those). If you run tests: check that nothing else runs dotnet test, then `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~Correlation" < /dev/null` in the foreground with a timeout. No broad pkill.
+
+## Status in session 8 (2026-10-18)
+
+- **B1 is committed** on `feature/correlation-p2`. Last full suite: 4,931 passed, 1 skipped. The 1 failure was `Gzip_bomb_*` (known flaky), which passed alone.
+- **The B1 audit's no-scope fixes are applied:**
+  - `VolPath` folds relative paths only, so a user-created root folder `Device\HarddiskVolumeN\` or `Volume{..}\` can no longer forge a path key.
+  - The B.4 evidence line and footprint line now say the path is the current path of the MFT record, matched by file name only.
+  - `Esc` also escapes the Unicode categories Cf, Zl and Zp.
+  - `_corrProjected` now counts only rows that actually produced an event.
+- **Operator decisions taken in session 8:**
+  - **Item 4, option B:** `Admissible` runs `AccountLinkAllowed` against `acctSrc`, the last non-file-system step.
+    - With today's projections there is no reachable positive case: no rare-kind projection has a Path key.
+    - The test is therefore a guard only.
+    - Re-check it in B2, when `AccountLinkAllowed` becomes event-based.
+  - **Audit Vuln 1a (DEFERRED, do it with B2c):** B.4 can lend a path across a reused MFT entry (same name, slot reused).
+    - The fix: carry the 16-bit MFT sequence in `UsnJrnlCollector` (reference `>> 48`; it is masked at about line 1142) and in `MftTimelineCollector` (record sequence; about line 334), and require an exact match in B.4.
+    - This is a collector change, so it needs proof in the P2 elevated VM sweep.

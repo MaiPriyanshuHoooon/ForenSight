@@ -33,6 +33,7 @@ internal readonly struct ActEvent
     public bool Noisy { get; init; }
     public bool ListOnly { get; init; }
     public bool HighPlus { get; init; }
+    public bool PathFromMft { get; init; }
 
     public ActKind Kind => Proj.Kind;
     public bool Orderable => Proj.Time is TimeKind.Exact or TimeKind.List or TimeKind.Range && Ticks > 0;
@@ -66,6 +67,7 @@ internal sealed class CorrelationEngine
         public string Id = "";
         public long First, Tie; public int LeadFact;
         public List<Stage> Stages = new();
+        public List<int> ExtraCited = new();   // file-system facts over the listing cap are still cited
     }
 
     private const int StepCap = 12, UnlinkedCap = 200, BurstCap = 20, CommandWindow = 2048;
@@ -90,11 +92,15 @@ internal sealed class CorrelationEngine
     private int _cmdScanned, _cmdHeadTail, _cmdTimeouts, _hubSignalItems, _chainTrunc, _signalTrunc;
     private long _minTicks = long.MaxValue, _maxTicks;
     private int _actsCounted, _noiseSkipped, _excluded, _observed, _listOnly;
+    private readonly List<int> _deferred = new();
+    private int _corrProjected, _corrResolved, _corrUnresolved, _corrConflicts;
+    private const int CorrCap = 6;
+    internal int EventCount => _events.Count;
 
-    internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, bool playbooksOff = false)
+    internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null)
     {
         _catalogue = CorrelationTable.CatalogueNames(extraCatalogueNames);
-        var pbs = _playbooks = playbooksOff ? Array.Empty<Playbook>() : CorrelationTable.Playbooks;
+        var pbs = _playbooks = playbooks ?? CorrelationTable.Playbooks;
         _cand = new List<int>[pbs.Length][];
         for (var p = 0; p < pbs.Length; p++)
         {
@@ -147,6 +153,8 @@ internal sealed class CorrelationEngine
             noisy = true;
         }
 
+        if (projections[0].Corroborating) { _deferred.Add(index); return; }   // file-system rows are only indexed here; Finish projects the few that name another record
+
         foreach (var proj in projections)
         {
             if (proj.EventIds is { } ids && !(f.TryGetValue("event_id", out var eid) && eid is not null && Array.IndexOf(ids, eid) >= 0)) continue;
@@ -161,9 +169,11 @@ internal sealed class CorrelationEngine
         return null;
     }
 
-    private void ObserveProjection(Fact fact, int index, Projection proj, bool noisy)
+    private void ObserveProjection(Fact fact, int index, Projection proj, bool noisy, string? pathOverride = null)
     {
         var f = fact.Fields;
+        var corr = proj.Corroborating;
+        var counts = !noisy && !corr;   // file-system and noise-stamped rows feed no count, reference time or signal
         // time
         long ticks = 0, last = 0;
         var timeKind = proj.Time;
@@ -179,19 +189,19 @@ internal sealed class CorrelationEngine
                         if (!TryTicks(part.Contains(" (") ? part[..part.IndexOf(" (", StringComparison.Ordinal)] : part, out var t)) continue;   // USB connect_times ends "... (latest N of M)"
                         if (ticks == 0 || t < ticks) ticks = t;
                         if (t > last) last = t;
-                        if (!noisy) Count(proj.Kind, TimeKind.List, AccountOf(f, proj), t);
+                        if (counts) Count(proj.Kind, TimeKind.List, AccountOf(f, proj), t);
                     }
                 }
                 else if (TryTicks(tv, out var t))
                 {
                     ticks = last = t;
-                    if (!noisy && timeKind != TimeKind.Bound) Count(proj.Kind, timeKind, AccountOf(f, proj), t);
+                    if (counts && timeKind != TimeKind.Bound) Count(proj.Kind, timeKind, AccountOf(f, proj), t);
                 }
                 if (ticks > 0) break;
             }
             if (ticks == 0) timeKind = TimeKind.Undated;
         }
-        if (timeKind is TimeKind.Exact or TimeKind.List or TimeKind.Range && ticks > 0 && !noisy)
+        if (timeKind is TimeKind.Exact or TimeKind.List or TimeKind.Range && ticks > 0 && counts)
         {
             if (ticks < _minTicks) _minTicks = ticks;
             if (last > _maxTicks) _maxTicks = last;
@@ -220,6 +230,8 @@ internal sealed class CorrelationEngine
                 }
             }
         }
+        var fromMft = false;
+        if (path is null && pathOverride is not null) { path = pathOverride; fromMft = true; }
         // a path-like parent is a path key; a pid reference stays "pid:N" until Finish resolves it
         var acct = AccountOf(f, proj);
         var highPlus = fact.Severity is { } sv && sv >= Severity.High;
@@ -228,9 +240,9 @@ internal sealed class CorrelationEngine
         var ev = new ActEvent
         {
             ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
-            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Noisy = noisy, HighPlus = highPlus,
+            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft,
         };
-        if (!noisy) ev = ev with { Signal = SignalFor(proj, fact, ev) };
+        if (counts) ev = ev with { Signal = SignalFor(proj, fact, ev) };
         if (listOnly && ev.Signal is not null) _listOnly++;
         if (noisy) _noiseSkipped++;
 
@@ -241,7 +253,8 @@ internal sealed class CorrelationEngine
             {
                 var step = _playbooks[pb].Steps[st];
                 if (step.Where is { } w && !w(ev)) continue;
-                if (noisy && (st == 0 || CorrelationTable.LinkOf(step.On) is LinkType.Value or LinkType.SideBySide)) continue;
+                if ((noisy || corr) && st == 0) continue;
+                if ((noisy || corr) && CorrelationTable.LinkOf(step.On) is LinkType.Value or LinkType.SideBySide) continue;
                 (hits ??= new()).Add((pb, st));
             }
         }
@@ -292,6 +305,7 @@ internal sealed class CorrelationEngine
             var v = k.Norm switch
             {
                 Norm.Path => JoinKeys.PathKey(raw),
+                Norm.VolPath => raw.StartsWith("Path unknown (", StringComparison.Ordinal) ? null : JoinKeys.VolPath(raw),   // an orphan placeholder names no path
                 Norm.CommandPath => JoinKeys.CommandPathKey(raw),
                 Norm.Sha1 => NormSha1(raw),
                 Norm.Vol => JoinKeys.VolSerial(raw),
@@ -460,7 +474,7 @@ internal sealed class CorrelationEngine
                 load.Truncated ? "encryptor-process dictionary (partial/truncated at cap)" : "encryptor-process dictionary", load.FilePath, load.AddedFromFile);
         else
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary in sidecar; built-in names only.");
-        var engine = new CorrelationEngine(load.Names, playbooksOff);
+        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : null);
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
@@ -507,6 +521,7 @@ internal sealed class CorrelationEngine
     {
         var res = new Result();
         ResolvePids();
+        ProjectCorroborating(facts);
         var quiet = QuietHours(out var quietNote);
         var pbs = _playbooks;
         var all = new List<Finding>();
@@ -541,7 +556,7 @@ internal sealed class CorrelationEngine
             capNotes.Add($"COR-CHAIN-01: {chains.Count} found, first {CorrelationTable.FindingCapPerRule} kept");
             chains.RemoveRange(CorrelationTable.FindingCapPerRule, chains.Count - CorrelationTable.FindingCapPerRule);
         }
-        foreach (var f in chains) foreach (var s in f.Steps) cited.Add(s.E.Fact);
+        foreach (var f in chains) { foreach (var s in f.Steps) cited.Add(s.E.Fact); foreach (var x in f.ExtraCited) cited.Add(x); }
         var multi = BuildSignalGroups(cited, facts);
         multi.Sort(CompareFindings);
         Dedup(multi);
@@ -569,9 +584,9 @@ internal sealed class CorrelationEngine
         }
         var refs = new SortedDictionary<int, SortedSet<string>>();
         foreach (var f in all)
-            foreach (var s in f.Steps)
+            foreach (var fi in f.Steps.Select(s => s.E.Fact).Concat(f.ExtraCited))
             {
-                if (!refs.TryGetValue(s.E.Fact, out var set)) refs[s.E.Fact] = set = new SortedSet<string>(StringComparer.Ordinal);
+                if (!refs.TryGetValue(fi, out var set)) refs[fi] = set = new SortedSet<string>(StringComparer.Ordinal);
                 set.Add(f.Id);
             }
         foreach (var (idx, set) in refs) res.Refs[idx] = string.Join(",", set);
@@ -596,6 +611,9 @@ internal sealed class CorrelationEngine
         res.Footprint.Add($"Correlation projection coverage: {CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count()} sub-artifact(s) projected, " +
             $"{CorrelationTable.NotAnAct.Count} listed as not an act, {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (macOS and Linux act sources: " +
             "their facts are counted in the coverage fact but produce no act events yet).");
+        var corrNamed = _events.Count(e => e.Proj.Corroborating && res.Refs.ContainsKey(e.Fact));
+        res.Footprint.Add($"Correlation: {_deferred.Count:N0} file-system record(s) held as corroboration only; {corrNamed:N0} named a correlated item; never an anchor, a signal or an activity count. " +
+            $"{_corrProjected:N0} shared a file or parent-image name with another record; {_corrResolved:N0} journal row(s) took their current path from an MFT record by file name only (location at the time of the act not proven), {_corrUnresolved:N0} stayed without a path, {_corrConflicts:N0} MFT record number(s) named two different files and resolved nothing; {chains.Sum(c => c.ExtraCited.Count):N0} attached row(s) not listed (at most {CorrCap} per chain).");
         res.Footprint.Add($"Correlation: {_listOnly:N0} PII hit(s) on program metadata listed only, never linked.");
         if (_unknown.Count > 0)
             res.Footprint.Add("Correlation: sub-artifact(s) the projection table does not know (neither projected, not-an-act nor deferred): " + string.Join("; ", _unknown) + ".");
@@ -665,6 +683,78 @@ internal sealed class CorrelationEngine
         }
     }
 
+    // ---- corroborating file-system rows (gateway §3.1a, plan P2 B/D.2) ----------------------------------
+
+    private static ReadOnlySpan<char> LeafSpan(string v)
+    {
+        var s = v.AsSpan();
+        var cut = s.LastIndexOfAny('/', '\\');
+        return cut >= 0 ? s[(cut + 1)..] : s;
+    }
+
+    /// <summary>Projects only the deferred file-system rows whose file name another record names, then gives null-path journal rows a path through their MFT record.</summary>
+    private void ProjectCorroborating(IReadOnlyList<Fact> facts)
+    {
+        if (_deferred.Count == 0) return;
+        var wanted = new HashSet<int>();
+        var leaves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // confirms a hash hit, so the per-process hash seed never changes the selection
+        void Want(string v) { var l = LeafSpan(v); wanted.Add(string.GetHashCode(l, StringComparison.OrdinalIgnoreCase)); leaves.Add(l.ToString()); }
+        foreach (var e in _events)
+        {
+            if (e.Path is { } p) Want(p);
+            if (e.Parent is { } par && par.AsSpan().IndexOfAny('/', '\\') >= 0) Want(par);   // a parent image path, never a pid reference
+        }
+        bool Hit(string? v) => !string.IsNullOrEmpty(v) && wanted.Contains(string.GetHashCode(LeafSpan(v), StringComparison.OrdinalIgnoreCase)) && leaves.Contains(LeafSpan(v).ToString());
+        var picked = new List<int>();
+        foreach (var i in _deferred)
+        {
+            var f = facts[i].Fields;
+            if (Hit(f.GetValueOrDefault("file_name")) || Hit(f.GetValueOrDefault("original_path")) || Hit(f.GetValueOrDefault("path"))) picked.Add(i);
+        }
+
+        // MFT record -> (name, path); two claimants with different names or different paths resolve nothing for that record
+        var byRec = new Dictionary<string, (string Name, string? Path)>(StringComparer.Ordinal);
+        var bad = new HashSet<string>(StringComparer.Ordinal);
+        var needed = new HashSet<string>(StringComparer.Ordinal);   // records a picked null-path journal row asks about
+        foreach (var i in picked)
+            if (facts[i].SubArtifact == "NTFS $UsnJrnl" && facts[i].Fields.GetValueOrDefault("mft_entry_number") is { Length: > 0 } need && string.IsNullOrEmpty(facts[i].Fields.GetValueOrDefault("path"))) needed.Add(need);
+        foreach (var i in needed.Count == 0 ? (IReadOnlyList<int>)Array.Empty<int>() : _deferred)   // every claimant of a needed record counts, named or not
+        {
+            var fact = facts[i];
+            if (fact.SubArtifact is not ("File Activity Timeline" or "NTFS $MFT (Deleted)")) continue;
+            var f = fact.Fields;
+            if (f.GetValueOrDefault("record_number") is not { Length: > 0 } rec || !needed.Contains(rec)) continue;
+            var name = f.GetValueOrDefault("file_name") ?? "";
+            var path = ReadKey(f, _resolved[(fact.ModuleId, fact.SubArtifact)]![0].Keys![0]);
+            if (!byRec.TryGetValue(rec, out var cur)) byRec[rec] = (name, path);
+            else if (!string.Equals(cur.Name, name, StringComparison.OrdinalIgnoreCase) || (path is not null && cur.Path is not null && path != cur.Path)) bad.Add(rec);
+            else if (cur.Path is null) byRec[rec] = (cur.Name, path);
+        }
+        _corrConflicts = bad.Count;
+
+        foreach (var i in picked)
+        {
+            var fact = facts[i];
+            var f = fact.Fields;
+            var noisy = f.TryGetValue("noise_class", out var nc) && !string.IsNullOrEmpty(nc);
+            string? via = null;
+            var counted = false;
+            if (fact.SubArtifact == "NTFS $UsnJrnl" && string.IsNullOrEmpty(f.GetValueOrDefault("path")))
+            {
+                if (f.GetValueOrDefault("mft_entry_number") is { } rec && !bad.Contains(rec) && byRec.TryGetValue(rec, out var m) && m.Path is not null
+                    && string.Equals(m.Name, f.GetValueOrDefault("file_name"), StringComparison.OrdinalIgnoreCase)) { via = m.Path; _corrResolved++; }
+                else _corrUnresolved++;
+            }
+            foreach (var proj in _resolved[(fact.ModuleId, fact.SubArtifact)]!)
+            {
+                if (proj.When is { } when && !when(fact)) continue;
+                var before = _events.Count;
+                ObserveProjection(fact, i, proj, noisy, via);
+                if (_events.Count > before && !counted) { counted = true; _corrProjected++; }
+            }
+        }
+    }
+
     // ---- L1: playbooks ---------------------------------------------------------------------------------
 
     private List<Finding> RunPlaybook(int p, Playbook pb)
@@ -694,19 +784,21 @@ internal sealed class CorrelationEngine
             var chosen = new StepRec?[steps.Length];
             chosen[0] = new StepRec { E = anchor, Name = steps[0].Name, Last = anchor.Last };
             var prev = anchor;
+            var acctSrc = anchor;   // account joins read the last chosen step that is not a file-system row
+            var order = anchor;   // the last orderable chosen step: Bound and Undated records join off prev but never move this
             var ok = true;
             for (var s = 1; s < steps.Length && ok; s++)
             {
                 var st = steps[s];
                 if (st.BurstRef >= 0) { chosen[s] = Burst(st, chosen[st.BurstRef], index[s]); if (chosen[s] is null && !st.Optional) ok = false; continue; }
-                var key = st.On is { } on ? prev.Key(on) : prev.Account;
+                var key = st.On is { } on ? prev.Key(on) : acctSrc.Account;
                 StepRec? pick = null;
                 if (key is not null && index[s]!.TryGetValue(key, out var list))
                 {
                     foreach (var ci in list)
                     {
                         var e = _events[ci];
-                        if (!Admissible(pb, st, anchor, prev, e)) continue;
+                        if (!Admissible(pb, st, anchor, prev, acctSrc, order, e)) continue;
                         pick = new StepRec { E = e, Name = st.Name, Link = CorrelationTable.LinkOf(st.On), JoinKey = st.On?.ToString() ?? "Account", JoinValue = key, Last = e.Last, Required = !st.Optional };
                         break;
                     }
@@ -714,6 +806,8 @@ internal sealed class CorrelationEngine
                 if (pick is null) { if (!st.Optional) ok = false; continue; }
                 chosen[s] = pick;
                 prev = pick.E;
+                if (!pick.E.Proj.Corroborating) acctSrc = pick.E;
+                if (pick.E.Orderable) order = pick.E;
             }
             if (!ok) continue;
             var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations };
@@ -732,13 +826,13 @@ internal sealed class CorrelationEngine
         return found;
     }
 
-    private static bool Admissible(Playbook pb, Step st, ActEvent anchor, ActEvent prev, ActEvent e)
+    private static bool Admissible(Playbook pb, Step st, ActEvent anchor, ActEvent prev, ActEvent acctSrc, ActEvent order, ActEvent e)
     {
         var link = CorrelationTable.LinkOf(st.On);
         if (e.Noisy && link is LinkType.Value or LinkType.SideBySide) return false;
-        if (link == LinkType.SideBySide && !CorrelationTable.AccountLinkAllowed(prev.Kind, e.Kind)) return false;
-        if (!e.Orderable) return false;
-        if (prev.Orderable && e.Last < prev.Ticks) return false;
+        if (link == LinkType.SideBySide && !CorrelationTable.AccountLinkAllowed(acctSrc.Kind, e.Kind)) return false;   // an account-only link judges the last non-file-system step, never a corroborating row
+        if (!e.Orderable) { if (!st.AllowUndated || link is not (LinkType.Record or LinkType.Identity)) return false; }   // a Bound or Undated record needs an opted-in step and an identifier link, and skips the order check
+        else if (order.Orderable && e.Last < order.Ticks) return false;
         if (pb.SharedKey is { } sk && !string.Equals(e.Key(sk), anchor.Key(sk), StringComparison.OrdinalIgnoreCase)) return false;
         return true;
     }
@@ -747,7 +841,7 @@ internal sealed class CorrelationEngine
     {
         if (refStep is null || !refStep.E.Orderable || st.On is not { } on || refStep.E.Key(on) is not { } key || index is null || !index.TryGetValue(key, out var list)) return null;
         var from = refStep.E.Ticks - st.BurstWindowMinutes * TimeSpan.TicksPerMinute;
-        var hits = list.Select(i => _events[i]).Where(e => e.Orderable && e.Ticks >= from && e.Ticks <= refStep.E.Ticks).ToList();
+        var hits = list.Select(i => _events[i]).Where(e => e.Orderable && !e.Proj.Corroborating && e.Ticks >= from && e.Ticks <= refStep.E.Ticks).ToList();
         if (hits.Count < st.BurstMin) return null;
         return new StepRec { E = hits[0], Name = st.Name, Link = CorrelationTable.LinkOf(st.On), JoinKey = on.ToString(), JoinValue = key, Count = hits.Count, Last = hits[^1].Ticks, Required = false };
     }
@@ -797,7 +891,7 @@ internal sealed class CorrelationEngine
         for (var i = 0; i < _events.Count; i++)
         {
             var e = _events[i];
-            if (e.Noisy || e.ListOnly) { evItems[i] = Array.Empty<int>(); continue; }
+            if (e.Noisy || e.ListOnly || e.Proj.Corroborating) { evItems[i] = Array.Empty<int>(); continue; }
             var list = new List<int>(4);
             if (e.Path is not null) list.Add(Id("p:" + e.Path));
             if (e.Sha1 is not null) list.Add(Id("h:" + e.Sha1));
@@ -822,6 +916,15 @@ internal sealed class CorrelationEngine
             var ra = Find(a); var rb = Find(b);
             if (ra != rb) parent[ra] = rb;
         }
+        var corrByRoot = new Dictionary<int, List<int>>();   // file-system rows join a chain by path only after it is built; they add no edge
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            if (!e.Proj.Corroborating || e.Path is null || !ids.TryGetValue("p:" + e.Path, out var cid) || hub[cid]) continue;
+            var cr = Find(cid);
+            if (!corrByRoot.TryGetValue(cr, out var cl)) corrByRoot[cr] = cl = new();
+            cl.Add(i);
+        }
         var comps = new Dictionary<int, List<int>>();
         for (var i = 0; i < _events.Count; i++)
         {
@@ -834,7 +937,7 @@ internal sealed class CorrelationEngine
         }
 
         var result = new List<Finding>();
-        foreach (var (_, members) in comps)
+        foreach (var (root, members) in comps)
         {
             var evs = members.Select(i => _events[i]).ToList();
             var flags = evs.Where(e => e.Signal is not null).ToList();
@@ -863,11 +966,23 @@ internal sealed class CorrelationEngine
             };
             if (stepTotal > StepCap) _chainTrunc++;
             f.Steps.AddRange(steps);
+            if (corrByRoot.TryGetValue(root, out var attach)) AttachCorroborating(f, attach);
             // stage order = order of each stage's earliest orderable event, then enum order
             f.Stages.AddRange(evs.Select(e => CorrelationTable.StageOf(e.Kind)).Where(s => s is not null).Select(s => s!.Value).Distinct());
             result.Add(f);
         }
         return result;
+    }
+
+    private void AttachCorroborating(Finding f, List<int> idx)
+    {
+        idx.Sort((a, b) => CompareEvents(_events[a], _events[b]));
+        foreach (var ei in idx.Skip(CorrCap)) f.ExtraCited.Add(_events[ei].Fact);
+        foreach (var ei in idx.Take(CorrCap))
+        {
+            var e = _events[ei];
+            f.Steps.Add(new StepRec { E = e, Name = e.Kind == ActKind.Deleted ? "File removed (file-system record)" : "File seen (file-system record)", Link = LinkType.Record, JoinKey = "Path", JoinValue = e.Path, Last = e.Last });
+        }
     }
 
     /// <summary>Steps worth listing: every flagged record and the first of each stage and kind. Past the cap, High-or-above records are listed first.</summary>
@@ -1032,16 +1147,18 @@ internal sealed class CorrelationEngine
     }
 
     /// <summary>Control characters in record text become visible caret escapes (^M^J, ^I, and U+XXXX in angle brackets for C1), so a value can never forge a line or a column of the lead.</summary>
+    private static bool NeedsEsc(char c) => char.IsControl(c) || (c > '\u007f' && char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
+
     private static string Esc(string s)
     {
         var at = 0;
-        while (at < s.Length && !char.IsControl(s[at])) at++;
+        while (at < s.Length && !NeedsEsc(s[at])) at++;
         if (at == s.Length) return s;
         var sb = new StringBuilder(s.Length + 8).Append(s, 0, at);
         for (var i = at; i < s.Length; i++)
         {
             var c = s[i];
-            if (!char.IsControl(c)) sb.Append(c);
+            if (!NeedsEsc(c)) sb.Append(c);
             else if (c < ' ') sb.Append('^').Append((char)(c + 64));
             else if (c == '\u007f') sb.Append("^?");
             else sb.Append("<U+").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture)).Append('>');
@@ -1095,7 +1212,8 @@ internal sealed class CorrelationEngine
         var q = InQuietHour(s.E, quiet) ? "; in an hour this machine is normally quiet" : "";
         var by = s.E.Actor is not null && s.E.Proj.Kind is ActKind.AccountCreated or ActKind.GroupChanged or ActKind.AccountChanged ? $" by {SidName(s.E.Actor)}" : "";
         var flag = s.E.Signal is not null && s.Name != s.E.Signal ? $"; flag: {s.E.Signal}" : "";
-        return Esc($"{s.Name}: {ItemText(s.E, facts)}{Detail(s.E, facts)}{by}{count} — {fact.SubArtifact}{eid}, {TimeText(s.E)}{flag}{q}");
+        var via = s.E.PathFromMft ? $"; current path of MFT record {fact.Fields.GetValueOrDefault("mft_entry_number")}, matched by file name only (no sequence check); location at the time of the act not proven" : "";
+        return Esc($"{s.Name}: {ItemText(s.E, facts)}{Detail(s.E, facts)}{by}{count} — {fact.SubArtifact}{eid}, {TimeText(s.E)}{flag}{q}{via}");
     }
 
     private Fact ToFact(Finding f, IReadOnlyList<Fact> facts, bool[] quiet)
@@ -1113,14 +1231,15 @@ internal sealed class CorrelationEngine
         }
         else title = $"Several signals on {Leaf(ItemText(TitleEvent(f), facts))}";
 
+        var basis = f.Kind == "chain" ? steps.Where(s => !s.E.Proj.Corroborating).ToList() : steps;   // a listed file-system row never changes a chain's accounts or time span
         var accounts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in steps)
+        foreach (var s in basis)
         {
             if (s.E.Account is not null) accounts.Add(AccountName(s.E.Account));
             if (s.E.Sid is not null && _sidNames.TryGetValue(s.E.Sid, out var n)) accounts.Add(n);
         }
-        var firstAct = steps.Where(s => s.E.Orderable).Select(s => s.E.Ticks).DefaultIfEmpty(0).Min();
-        var lastAct = steps.Where(s => s.E.Orderable).Select(s => Math.Max(s.E.Last, s.Last)).DefaultIfEmpty(0).Max();
+        var firstAct = basis.Where(s => s.E.Orderable).Select(s => s.E.Ticks).DefaultIfEmpty(0).Min();
+        var lastAct = basis.Where(s => s.E.Orderable).Select(s => Math.Max(s.E.Last, s.Last)).DefaultIfEmpty(0).Max();
         var fields = new Dictionary<string, string?>
         {
             ["title"] = Esc(title),
@@ -1143,7 +1262,7 @@ internal sealed class CorrelationEngine
     private ActEvent TitleEvent(Finding f)
     {
         ActEvent? lead = null;
-        foreach (var e in f.Steps.Select(x => x.E).Prepend(_events.First(e => e.Fact == f.LeadFact)))
+        foreach (var e in f.Steps.Select(x => x.E).Where(x => !x.Proj.Corroborating).Prepend(_events.First(e => e.Fact == f.LeadFact)))
         {
             lead ??= e;
             if (e.Path is not null && e.Proj.Item is { Length: > 0 } fl && (fl[0] is "path" or "image" or "executable" or "target" or "image_path" or "target_path" or "data_NewProcessName" or "original_path"))

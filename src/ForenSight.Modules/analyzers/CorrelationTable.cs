@@ -24,7 +24,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath }
 
 /// <summary>How a link between two steps is made, derived from the join slot by <see cref="CorrelationTable.LinkOf"/>. SideBySide is account plus a window, no identifier, and is capped at Medium.</summary>
 internal enum LinkType { Identity, Record, Value, SideBySide }
@@ -55,7 +55,8 @@ internal sealed record Projection(
     Sig Sig = Sig.None,
     string? AlwaysReason = null,
     string[]? CommandFields = null,
-    Func<ActEvent, bool>? SignalWhen = null);
+    Func<ActEvent, bool>? SignalWhen = null,
+    bool Corroborating = false);
 
 /// <summary>One step of a playbook. Step 0 is the anchor. Each later step links to the previous chosen step through
 /// <see cref="On"/> (same slot, equal value); order is enforced on EVERY step, and the shared value on every link.</summary>
@@ -67,7 +68,8 @@ internal sealed record Step(
     bool Optional = false,
     int BurstMin = 0,
     int BurstWindowMinutes = 0,
-    int BurstRef = -1);
+    int BurstRef = -1,
+    bool AllowUndated = false);
 
 /// <summary>A named story. <see cref="SharedKey"/> forces every step to carry the anchor's value (Hayabusa trap #2).</summary>
 internal sealed record Playbook(
@@ -269,6 +271,24 @@ internal static class CorrelationTable
                 Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "data_ActionName")), Item: F("data_ActionName"), Process: F("data_ActionName"),
                 Sig: Sig.UserWritable | Sig.Catalogue));
 
+        // -- File-system sources (gateway §3.1a): corroborating only, read lazily in Finish, never an anchor, a signal or a count
+        Projection Fs(ActKind kind, Triage g, Func<Fact, bool> when, string[]? time, string[] item, string[] detail, string[] pathFields, TimeKind tk = TimeKind.Undated, string[]? acct = null) =>
+            new(kind, tk, time, Account: acct, Keys: Ks(K(JoinKind.Path, Norm.VolPath, pathFields)), When: when, Item: item, Detail: detail, Group: g, Corroborating: true);
+        bool Usn(Fact f, bool del) => !IsFsSummary(f) && HasToken(f.Fields.GetValueOrDefault("change_types"), "FileDelete") == del;
+        var usnItem = F("path", "file_name");
+        var usnDetail = F("Changes|change_types", "MFT record|mft_entry_number");
+        Add(new[] { "windows.artifacts.lab" }, "NTFS $UsnJrnl",
+            Fs(ActKind.Deleted, Triage.Hiding, f => Usn(f, true), F("first_change_utc"), usnItem, usnDetail, F("path"), TimeKind.Exact),
+            Fs(ActKind.FileSeen, Triage.Matches, f => Usn(f, false), F("first_change_utc"), usnItem, usnDetail, F("path"), TimeKind.Exact));
+        Add(new[] { "windows.artifacts.lab" }, "File Activity Timeline",
+            Fs(ActKind.FileSeen, Triage.Matches, f => !IsFsSummary(f), F("si_created_utc"), usnItem, F("MFT record|record_number", "Size (bytes)|file_size_bytes"), F("path"), TimeKind.Bound));
+        Add(Del, "NTFS $MFT (Deleted)",
+            Fs(ActKind.Deleted, Triage.Hiding, _ => true, null, F("original_path", "path", "file_name"),
+                F("Last metadata change|si_mft_changed_utc", "MFT record|record_number", "Size (bytes)|size_bytes"), F("original_path", "path"), acct: F("name:user_account")));
+        Add(new[] { "macos.artifacts.lab" }, "macOS FSEvents",
+            Fs(ActKind.Deleted, Triage.Hiding, f => HasToken(f.Fields.GetValueOrDefault("event_flags_decoded"), "Removed"), null, F("path"), F("Events|event_flags_decoded", "Records merged|record_count"), F("path")),
+            Fs(ActKind.FileSeen, Triage.Matches, f => !HasToken(f.Fields.GetValueOrDefault("event_flags_decoded"), "Removed"), null, F("path"), F("Events|event_flags_decoded", "Records merged|record_count"), F("path")));
+
         // -- Cross-platform collectors
         Add(Os, "USB Device History", new Projection(ActKind.DeviceConnected, TimeKind.List, F("connect_times", "last_connected", "first_connected"),
             Keys: Ks(K(JoinKind.Vol, Norm.Vol, "volume_serial")), Item: F("physical_device", "product", "device_name"),
@@ -361,6 +381,24 @@ internal static class CorrelationTable
     /// <summary>Metadata-source fields that name the object itself or hold a command line; a PII hit there is a full signal whatever its source.</summary>
     internal static readonly HashSet<string> ObjectOrCommandFields = new(StringComparer.Ordinal) { "uninstall_string", "path", "executable", "raw_entry" };
 
+    /// <summary>Burst, rewrite and bulk-create rows summarise many files; they name no single item.</summary>
+    private static readonly string[] FsSummaryFields = { "burst_summary", "rewrite_summary", "bulk_create_summary", "file_names" };
+
+    private static bool IsFsSummary(Fact f)
+    {
+        foreach (var k in FsSummaryFields)
+            if (f.Fields.TryGetValue(k, out var v) && !string.IsNullOrEmpty(v)) return true;
+        return false;
+    }
+
+    /// <summary>True when a comma-separated decoded flag list holds the whole token (ExtendedAttrRemoved is not Removed).</summary>
+    internal static bool HasToken(string? list, string token)
+    {
+        if (list is null) return false;
+        foreach (var part in list.Split(',', StringSplitOptions.TrimEntries)) if (part == token) return true;
+        return false;
+    }
+
     private static bool IsListen(Fact f) =>
         f.Fields.TryGetValue("state", out var s) && s is not null && s.StartsWith("LISTEN", StringComparison.OrdinalIgnoreCase);
 
@@ -376,7 +414,6 @@ internal static class CorrelationTable
     /// <summary>Sub-artifacts that are not acts, each with the reason (tripwire-tested against the About-this-artifact registry).</summary>
     public static readonly IReadOnlyDictionary<string, string> NotAnAct = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["NTFS $MFT (Deleted)"] = Bulk, ["NTFS $UsnJrnl"] = Bulk, ["File Activity Timeline"] = Bulk, ["macOS FSEvents"] = Bulk,
         ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk, ["Event Record"] = "uncurated Lab catch-all bucket; curated event ids are projected under their own sub-artifacts",
         ["APFS Snapshot (Deleted)"] = Bulk, ["ext4 Journal (Deleted)"] = Bulk, ["XFS Log (Deleted)"] = Bulk,
         ["Btrfs Backup Roots / Orphaned Leaves (Deleted)"] = Bulk, ["Podman Deleted File (Whiteout)"] = Bulk,

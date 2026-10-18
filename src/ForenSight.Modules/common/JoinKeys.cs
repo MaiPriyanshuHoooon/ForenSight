@@ -27,6 +27,17 @@ internal static class JoinKeys
         return p.Length < 2 ? null : p.ToLowerInvariant();
     }
 
+    /// <summary>A volume-relative path (Users\raj\a.txt: no drive, no leading slash) folded like <see cref="PathKey"/>; only for file-system sources, never a bare command name.</summary>
+    public static string? VolPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var p = path.Trim().Trim('"');
+        var rooted = p.Length > 0 && (p[0] is '/' or '\\' || (p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':'));
+        if (rooted) return PathKey(p);
+        p = ("/" + p.Replace('\\', '/')).TrimEnd('/');   // relative: fold only, never strip a Device or Volume prefix a user can create as a real folder
+        return p.Length < 2 ? null : p.ToLowerInvariant();
+    }
+
     /// <summary>The executable path at the start of a command line (quoted, or up to the first .ext).</summary>
     public static string? CommandPathKey(string? command)
     {
