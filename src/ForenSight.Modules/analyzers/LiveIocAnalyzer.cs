@@ -426,7 +426,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
     {
         var signals = new List<string>();
         var strong = false;
-        string? subject = null;
+        string? subject = null, target = null;
 
         foreach (var field in fields)
         {
@@ -436,6 +436,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 signals.Add($"{rule.Category}: {rule.Description} (field '{field}')");
                 strong |= rule.StrongOnItsOwn;
                 subject ??= Truncate(value!);
+                target ??= JoinKeys.CommandTarget(value);   // from the whole command, so a destination past the excerpt still joins
             }
         }
 
@@ -447,8 +448,9 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // an encoded PowerShell command) reaches High alone — those patterns have essentially no
         // benign reading in a persistence entry, unlike a lone `curl -s -o`.
         var severity = strong || signals.Count >= 2 ? Severity.High : Severity.Medium;
-        return BuildHeuristicFinding(fact, "Suspicious Command Behaviour",
+        var finding = BuildHeuristicFinding(fact, "Suspicious Command Behaviour",
             subject ?? fact.Fields.GetValueOrDefault("name"), signals, severity);
+        return target is null ? finding : finding with { Fields = new Dictionary<string, string?>(finding.Fields) { ["download_target"] = target } };
     }
 
     // ---- Connected Devices: one MAC claiming several addresses (ARP-spoofing shape) -----------

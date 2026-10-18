@@ -330,22 +330,14 @@ internal static class EncryptorProcessScan
         if (!File.Exists(file))
             return new EncryptorDictionaryLoad(set, null, 0, false, false);
 
-        var read = EncryptionSidecar.ReadCappedLines(file);
-        if (read is null)
+        if (EncryptionSidecar.ReadNameList(file) is not { } read)
             return new EncryptorDictionaryLoad(set, file, 0, false, true); // over the 1MB cap — NOT loaded
 
-        var (lines, truncated) = read.Value;
+        var (names, truncated) = read;
         int added = 0;
-        foreach (var raw in lines)
-        {
-            var line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith('#'))
-                continue;
-            if (line.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                line = line[..^4];
-            if (set.Add(line.ToLowerInvariant()))
+        foreach (var name in names)
+            if (set.Add(name))
                 added++;
-        }
         return new EncryptorDictionaryLoad(set, file, added, truncated, false);
     }
 
@@ -430,6 +422,21 @@ internal static class EncryptionSidecar
         return (lines, truncated);
     }
 
+    /// <summary>One lower-case name per line (comments, blanks and a trailing .exe dropped), bounded like <see cref="ReadCappedLines"/>; null when the file is over the byte cap.</summary>
+    public static (List<string> Names, bool Truncated)? ReadNameList(string file)
+    {
+        if (ReadCappedLines(file) is not { } read) return null;
+        var names = new List<string>();
+        foreach (var raw in read.Lines)
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            if (line.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) line = line[..^4];
+            names.Add(line.ToLowerInvariant());
+        }
+        return (names, read.Truncated);
+    }
+
     public static EncryptionThresholds LoadThresholds(string moduleId, CollectionContext context)
     {
         var file = System.IO.Path.Combine(Dir(context), "thresholds.txt");
@@ -471,7 +478,7 @@ internal static class EncryptionSidecar
     public static void DiscloseFile(string moduleId, CollectionContext context, string kind, string path, int entryCount) =>
         DiscloseFile(moduleId, context.Footprint, kind, path, entryCount);
 
-    public static void DiscloseFile(string moduleId, FootprintLog footprint, string kind, string path, int entryCount)
+    public static void DiscloseFile(string moduleId, FootprintLog footprint, string kind, string path, int entryCount, string prefix = "Encryption/FDE")
     {
         string hash;
         try
@@ -486,6 +493,6 @@ internal static class EncryptionSidecar
 
         var count = entryCount > 0 ? $", {entryCount} custom entr{(entryCount == 1 ? "y" : "ies")}" : "";
         footprint.Record(FootprintKind.Other, moduleId,
-            $"Encryption/FDE: loaded {kind} '{System.IO.Path.GetFileName(path)}' — sha256={hash}{count} (tool media, never target/network).");
+            $"{prefix}: loaded {kind} '{System.IO.Path.GetFileName(path)}' — sha256={hash}{count} (tool media, never target/network).");
     }
 }

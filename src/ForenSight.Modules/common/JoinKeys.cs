@@ -24,7 +24,21 @@ internal static class JoinKeys
         else if (p.StartsWith("volume{", StringComparison.OrdinalIgnoreCase)) p = StripLeadingSegment("/" + p);
         else if (p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':') p = p[2..];
         p = p.TrimEnd('/');
+        if (p.Contains("/.", StringComparison.Ordinal)) p = ResolveDots(p);
         return p.Length < 2 ? null : p.ToLowerInvariant();
+    }
+
+    /// <summary>Collapses "." and ".." segments of a forward-slash path so a traversal spelling joins the same file; ".." at the root stays at the root.</summary>
+    private static string ResolveDots(string p)
+    {
+        var keep = new List<string>();
+        foreach (var seg in p.Split('/'))
+        {
+            if (seg.Length == 0 || seg == ".") continue;
+            if (seg == "..") { if (keep.Count > 0) keep.RemoveAt(keep.Count - 1); continue; }
+            keep.Add(seg);
+        }
+        return "/" + string.Join('/', keep);
     }
 
     /// <summary>A volume-relative path (Users\raj\a.txt: no drive, no leading slash) folded like <see cref="PathKey"/>; only for file-system sources, never a bare command name.</summary>
@@ -34,7 +48,8 @@ internal static class JoinKeys
         var p = path.Trim().Trim('"');
         var rooted = p.Length > 0 && (p[0] is '/' or '\\' || (p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':'));
         if (rooted) return PathKey(p);
-        p = ("/" + p.Replace('\\', '/')).TrimEnd('/');   // relative: fold only, never strip a Device or Volume prefix a user can create as a real folder
+        p = ("/" + p.Replace('\\', '/')).TrimEnd('/');
+        if (p.Contains("/.", StringComparison.Ordinal)) p = ResolveDots(p);   // relative: fold only, never strip a Device or Volume prefix a user can create as a real folder
         return p.Length < 2 ? null : p.ToLowerInvariant();
     }
 
@@ -51,6 +66,111 @@ internal static class JoinKeys
         }
         var sp = c.IndexOf(' ');
         return PathKey(sp > 0 ? c[..sp] : c);
+    }
+
+    private const int TargetScanChars = 4096, TargetMaxDepth = 4;
+    private static readonly char[] TargetBadChars = { '$', '%', '`', '*', '?', '<', '>', '|' };
+    private static readonly char[] Seps = { '\\', '/' };
+    private static readonly string[] TargetMarkers = { "outfile", "outputpath", "downloadfile", "urlcache", "transfer", "curl" };
+
+    private static bool HasTargetMarker(ReadOnlySpan<char> s)
+    {
+        foreach (var m in TargetMarkers) if (s.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        return false;
+    }
+
+    /// <summary>The first literal, rooted destination file of a recognised download command (PowerShell -OutFile/-OutputPath/DownloadFile, certutil -urlcache, bitsadmin /transfer, curl -o/--output, also inside a quoted inner command) as a <see cref="PathKey"/>; null for anything else, a variable or environment path, or a relative name. Scans at most the head and tail of a long text.</summary>
+    public static string? CommandTarget(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        var c = command.AsSpan();
+        if (c.Length <= 2 * TargetScanChars) return HasTargetMarker(c) ? TargetOf(command, 0) : null;
+        var head = c[..TargetScanChars];
+        var tail = c[^TargetScanChars..];
+        return HasTargetMarker(head) || HasTargetMarker(tail) ? TargetOf(string.Concat(head, " ; ", tail), 0) : null;
+    }
+
+    private static string? TargetOf(string text, int depth)
+    {
+        var t = TargetTokens(text);   // a null entry is a statement boundary (; | & or a line end)
+        bool curl = false, cert = false, bits = false;
+        for (var i = 0; i < t.Count; i++)
+        {
+            var w = t[i];
+            if (w is null) { curl = cert = bits = false; continue; }
+            curl |= IsTool(w, "curl"); cert |= IsTool(w, "certutil"); bits |= IsTool(w, "bitsadmin");
+            string? cand = null;
+            if (w.Equals("-outfile", StringComparison.OrdinalIgnoreCase) || w.Equals("-outputpath", StringComparison.OrdinalIgnoreCase) || (curl && (w == "-o" || w == "--output")))
+                cand = i + 1 < t.Count ? t[i + 1] : null;
+            else if (w.StartsWith("-outfile:", StringComparison.OrdinalIgnoreCase) || w.StartsWith("-outputpath:", StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = w[(w.IndexOf(':') + 1)..];
+                cand = rest.Length > 0 ? rest : i + 1 < t.Count ? t[i + 1] : null;
+            }
+            else if (w.EndsWith("downloadfile", StringComparison.OrdinalIgnoreCase))
+                cand = i + 2 < t.Count && t[i + 1] is { } u && u.Contains("://") ? t[i + 2] : null;
+            else if ((cert && (w.Equals("-urlcache", StringComparison.OrdinalIgnoreCase) || w.Equals("/urlcache", StringComparison.OrdinalIgnoreCase)))
+                     || (bits && w.Equals("/transfer", StringComparison.OrdinalIgnoreCase)))
+                cand = AfterUrl(t, i);
+            if (cand is not null && ValidTarget(cand) is { } key) return key;
+        }
+        if (depth < TargetMaxDepth)
+            foreach (var w in t)
+                if (w is not null && w.Length < text.Length && w.AsSpan().IndexOfAny(" \t") >= 0 && HasTargetMarker(w) && TargetOf(w, depth + 1) is { } inner) return inner;
+        return null;
+    }
+
+    /// <summary>A rooted, literal path of sane length; the same rooted test as <see cref="VolPath"/>.</summary>
+    private static string? ValidTarget(string d)
+    {
+        if (d.Length is 0 or > 1024 || d.IndexOfAny(TargetBadChars) >= 0 || d.IndexOfAny(Seps) < 0) return null;
+        var rooted = d[0] is '/' or '\\' || (d.Length >= 2 && char.IsLetter(d[0]) && d[1] == ':');
+        return rooted ? PathKey(d) : null;
+    }
+
+    private static bool IsTool(string w, string tool)
+    {
+        var s = w.AsSpan();
+        var cut = s.LastIndexOfAny(Seps);
+        if (cut >= 0) s = s[(cut + 1)..];
+        return s.Equals(tool, StringComparison.OrdinalIgnoreCase) || (s.Length == tool.Length + 4 && s.StartsWith(tool, StringComparison.OrdinalIgnoreCase) && s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The token after the first URL that follows index <paramref name="from"/> in the same statement.</summary>
+    private static string? AfterUrl(List<string?> t, int from)
+    {
+        for (var i = from + 1; i < t.Count && t[i] is not null; i++)
+            if (t[i]!.Contains("://")) return i + 1 < t.Count && t[i + 1] is { } d && d[0] != '-' ? d : null;
+        return null;
+    }
+
+    /// <summary>Splits on whitespace, commas and parentheses; ; | &amp; and line ends become null boundaries; a quote at a token start keeps its text whole.</summary>
+    private static List<string?> TargetTokens(string s)
+    {
+        var r = new List<string?>();
+        var i = 0;
+        while (i < s.Length)
+        {
+            var c = s[i];
+            if (c is ';' or '|' or '&' or '\n' or '\r') { if (r.Count > 0 && r[^1] is not null) r.Add(null); i++; continue; }
+            if (char.IsWhiteSpace(c) || c is ',' or '(' or ')') { i++; continue; }
+            int start, end;
+            if (c is '"' or '\'')
+            {
+                start = ++i;
+                end = s.IndexOf(c, i);
+                if (end < 0) end = s.Length;
+                i = end + 1;
+            }
+            else
+            {
+                start = i;
+                while (i < s.Length && !char.IsWhiteSpace(s[i]) && s[i] is not (',' or '(' or ')' or ';' or '|' or '&')) i++;
+                end = i;
+            }
+            if (end > start) r.Add(s[start..end]);
+        }
+        return r;
     }
 
     /// <summary>Volume serial as 8 upper-case hex digits: LNK writes X8, USB history writes XXXX-XXXX. A "; "-joined list keeps every valid serial, sorted and ";"-joined, so <see cref="VolParts"/> can match on any one.</summary>

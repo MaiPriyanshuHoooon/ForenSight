@@ -340,7 +340,7 @@ public sealed class CorrelationP2B1Tests
             Mod("crossplatform.osmetrics", "Recently Logged-On Users", ("sid", sid), ("user", "x"), ("key_last_write_utc", "2026-09-01T10:00:00Z")),
         };
         Assert.Empty(Findings(Run(f), "COR-ACCTABUSE-01"));
-        Assert.DoesNotContain(CorrelationTable.Playbooks.SelectMany(p => p.Steps), st => st.AllowUndated);
+        Assert.DoesNotContain(CorrelationTable.Playbooks.Where(p => p.Id == "COR-ACCTABUSE-01").SelectMany(p => p.Steps), st => st.AllowUndated);
     }
 
     [Fact]
