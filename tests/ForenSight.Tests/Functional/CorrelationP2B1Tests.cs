@@ -16,16 +16,16 @@ public sealed class CorrelationP2B1Tests
 
     private static Fact Usn(string file, string? path, string rec, string types = "FileDelete,Close", string t = "2026-10-02T09:30:00Z")
     {
-        var f = new List<(string, string)> { ("file_name", file), ("mft_entry_number", rec), ("change_types", types), ("first_change_utc", t), ("last_change_utc", t), ("record_count", "1") };
+        var f = new List<(string, string)> { ("file_name", file), ("mft_entry_number", rec), ("mft_sequence_number", "1"), ("change_types", types), ("first_change_utc", t), ("last_change_utc", t), ("record_count", "1") };
         if (path is not null) f.Add(("path", path));
         return Mod("windows.artifacts.lab", "NTFS $UsnJrnl", f.ToArray());
     }
 
     private static Fact Fat(string file, string path, string rec) =>
-        Mod("windows.artifacts.lab", "File Activity Timeline", ("file_name", file), ("path", path), ("record_number", rec), ("si_created_utc", "2026-10-02T08:00:00Z"), ("file_size_bytes", "10"));
+        Mod("windows.artifacts.lab", "File Activity Timeline", ("file_name", file), ("path", path), ("record_number", rec), ("mft_sequence_number", "1"), ("si_created_utc", "2026-10-02T08:00:00Z"), ("file_size_bytes", "10"));
 
     private static Fact MftDel(string file, string path, string rec) =>
-        Mod("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", ("file_name", file), ("path", path), ("record_number", rec), ("user_account", "raj"), ("si_mft_changed_utc", "2026-10-02T09:31:00Z"));
+        Mod("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", ("file_name", file), ("path", path), ("record_number", rec), ("mft_sequence_number", "1"), ("user_account", "raj"), ("si_mft_changed_utc", "2026-10-02T09:31:00Z"));
 
     private static Fact Shim(string path) => Art("Shimcache", ("path", path), ("last_modified_utc", "2026-10-02T07:00:00Z"));
 
@@ -194,8 +194,8 @@ public sealed class CorrelationP2B1Tests
         var chain = Assert.Single(Findings(all, "COR-CHAIN-01"));
         var usn = Assert.Single(all, f => f.SubArtifact == "NTFS $UsnJrnl");
         Assert.Equal(chain.Fields["finding_id"], usn.Fields.GetValueOrDefault("finding_refs"));
-        Assert.Contains("current path of MFT record 77, matched by file name only (no sequence check); location at the time of the act not proven", chain.Fields["evidence"]);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 journal row(s) took their current path from an MFT record by file name only (location at the time of the act not proven), 0 stayed without a path"));
+        Assert.Contains("current path of MFT record 77, matched by MFT record, sequence and file name; location at the time of the act not proven", chain.Fields["evidence"]);
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 journal row(s) took their current path from an MFT record matched by record, sequence and file name (location at the time of the act not proven), 0 stayed without a path"));
     }
 
     [Fact]

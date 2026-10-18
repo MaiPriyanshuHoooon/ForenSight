@@ -465,3 +465,25 @@ Auditor or reviewer items that change detection scope go to Priyanshu before the
   - **Audit Vuln 1a (DEFERRED, do it with B2c):** B.4 can lend a path across a reused MFT entry (same name, slot reused).
     - The fix: carry the 16-bit MFT sequence in `UsnJrnlCollector` (reference `>> 48`; it is masked at about line 1142) and in `MftTimelineCollector` (record sequence; about line 334), and require an exact match in B.4.
     - This is a collector change, so it needs proof in the P2 elevated VM sweep.
+
+## Status at end of session 8 (2026-10-18): B2 and B2c committed
+
+- **B2 (the rest of plan §C) and B2c (collector fields) are committed** on `feature/correlation-p2`. Each went through test-engineer, code-reviewer and security-auditor, and the fixes from all three are applied.
+- **Final full suite:** 4,993 passed and 1 skipped. The 2 failures were `Gzip_bomb_*` and `While_running_*`, both known flaky, and both passed when rerun alone.
+- **Operator decisions (session 8):**
+  - L2 chains keep one item per serial.
+  - A session's `End` is used for containment only. It is clamped to the scan's maximum act time, and the clamp is disclosed in the evidence line.
+  - Canonical accounts are one-to-one only. The SAM-backed User Accounts source outranks LogonUI.
+  - `NotTrusted` covers only Unsigned and Untrusted.
+  - ccleaner stays in the AntiForensic family.
+  - The Prefetch name check accepts a unique prefix match when the name is 29 characters or longer.
+- **Audit Vuln 1a is closed in code.** B.4 requires a matching MFT sequence number:
+  - an exact match for File Activity Timeline claimants;
+  - the same number or one lower for `$MFT (Deleted)` claimants;
+  - fail closed when the sequence is missing.
+- **Real-Host Verification Gate is OPEN for B2c.** Run this on the P2 elevated Windows VM sweep:
+  1. **Prefetch:** count the rows where `executable_path` and `volume_serial` are not null. Check that `volume_serial` matches `vol C:` and the LNK `volume_serial_number`. Run an executable from a USB stick and check its serial matches the stick's. Check that the serial comes from the serial half of `\VOLUME{time-serial}`. Find an executable name of 29 characters or more and check that the unique-prefix fallback fires.
+  2. **`mft_sequence_number`:** check it is populated and non-zero on `$UsnJrnl`, File Activity Timeline and `$MFT (Deleted)`. Cross-check it with `fsutil file queryfileid`.
+  3. **Unchanged counts:** the `deleted_utc` join count, and the fact count per sub-artifact, must match the last baseline. The change only adds columns.
+  4. **Correlation footprint:** B.4 resolved, unresolved and missing-sequence counts are plausible on real data.
+- **Next:** Part 2, the 16 W1 playbooks (plan §G and §H).

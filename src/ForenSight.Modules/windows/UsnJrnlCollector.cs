@@ -1106,7 +1106,7 @@ internal static class UsnJrnlCollector
             });
     }
 
-    private static Fact ToFact(string moduleId, UsnOperation op)
+    internal static Fact ToFact(string moduleId, UsnOperation op)
     {
         // O5: shared generic decoder (ForenSight.Modules.Common.FlagsDecoder) — previously an
         // inline LINQ flag-decode here that had drifted from FsEventsParser's own divergent
@@ -1140,6 +1140,8 @@ internal static class UsnJrnlCollector
                 // the parent's, and the parent entry number itself, are gone: slot-reuse counters and an
                 // id the resolved path already names in plain text (Rule 4C, internal handle IDs).
                 ["mft_entry_number"] = (op.FileReferenceNumber & 0x0000_FFFF_FFFF_FFFF).ToString(),
+                // High 16 bits: slot-reuse counter; the analyzer pairs it with mft_entry_number to tell a reused slot from the original file.
+                ["mft_sequence_number"] = (op.FileReferenceNumber >> 48).ToString(),
             });
     }
 

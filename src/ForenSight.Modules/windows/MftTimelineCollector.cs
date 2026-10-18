@@ -328,10 +328,11 @@ internal static class MftTimelineCollector
             new Dictionary<string, string?>
             {
                 // Kept as the join key against $UsnJrnl's mft_entry_number, which carries no path of its
-                // own when its parent chain does not resolve. The sequence numbers that sat beside it —
-                // this record's and its parent's — are gone: they are NTFS slot-reuse counters, which
-                // Rule 4C names as internal handle IDs, and they answered none of who/what/when/where.
+                // own when its parent chain does not resolve. The parent's sequence stays gone; this
+                // record's own sequence is back as mft_sequence_number (P2 B2c, audit Vuln 1a).
                 ["record_number"] = record.EntryNumber.ToString(),
+                // Slot-reuse counter: with record_number it tells a reused MFT slot from the original file (consumed by the analyzer later).
+                ["mft_sequence_number"] = record.SequenceNumber.ToString(),
                 ["file_name"] = info.FileName,
                 // The whole point of the parent-chain walk: an examiner can locate the file, and every
                 // path-keyed noise/keyword/PII rule can finally match against these facts. It also makes

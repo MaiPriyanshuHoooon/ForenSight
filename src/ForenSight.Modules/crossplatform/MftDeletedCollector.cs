@@ -660,7 +660,7 @@ internal static class MftDeletedCollector
             }
             // Deletion time from the journal: transient sequence was bumped on free, so the delete record matches seq-1 first.
             var deletedFromJournal = false;
-            if (fields.Remove(SequenceMarker, out var seqText) && journal is not null
+            if (fields.GetValueOrDefault(SequenceMarker) is { } seqText && journal is not null
                 && long.TryParse(fields.GetValueOrDefault("record_number"), out var recNo) && ushort.TryParse(seqText, out var recSeq)
                 && journal.DeleteTime(recNo, recSeq, fields.GetValueOrDefault("file_name")) is { } deleteFt && FileTimeIso(deleteFt) is { } deleteIso)
             {
@@ -1251,8 +1251,8 @@ internal static class MftDeletedCollector
 
     private const string PartiallyZeroedState = "partially zeroed (TRIM likely)";
 
-    /// <summary>Transient field carrying the record's CURRENT sequence to ResolvePaths for the journal delete-time join; removed there.</summary>
-    private const string SequenceMarker = "_record_sequence";
+    /// <summary>The record's CURRENT sequence: emitted, and read by ResolvePaths for the journal delete-time join.</summary>
+    private const string SequenceMarker = "mft_sequence_number";
 
     /// <summary>internal (not private) so the sparse-run rendering is unit-testable without a live
     /// Windows volume — the same reason <see cref="Windows.MftTimelineCollector.ToFact"/> is.</summary>

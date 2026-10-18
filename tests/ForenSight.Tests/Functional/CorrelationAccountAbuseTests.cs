@@ -214,9 +214,10 @@ public sealed class CorrelationAccountAbuseTests
         Assert.Equal(LinkType.Record, CorrelationTable.LinkOf(JoinKind.Endpoint));
         Assert.Equal(LinkType.Value, CorrelationTable.LinkOf(JoinKind.Name));
         Assert.Equal(LinkType.SideBySide, CorrelationTable.LinkOf(null));
-        Assert.True(CorrelationTable.AccountLinkAllowed(ActKind.LogCleared, ActKind.AccountCreated));
-        Assert.False(CorrelationTable.AccountLinkAllowed(ActKind.Executed, ActKind.LoggedOn));
-        Assert.False(CorrelationTable.AccountLinkAllowed(ActKind.LogCleared, ActKind.Executed));
+        ActEvent Ev(ActKind k) => new() { Proj = new Projection(k) };
+        Assert.True(CorrelationTable.AccountLinkAllowed(Ev(ActKind.LogCleared), Ev(ActKind.AccountCreated)));
+        Assert.False(CorrelationTable.AccountLinkAllowed(Ev(ActKind.Executed), Ev(ActKind.LoggedOn)));
+        Assert.False(CorrelationTable.AccountLinkAllowed(Ev(ActKind.LogCleared), Ev(ActKind.Executed)));
     }
 
     [Fact]

@@ -53,20 +53,30 @@ internal static class JoinKeys
         return PathKey(sp > 0 ? c[..sp] : c);
     }
 
-    /// <summary>Volume serial as 8 upper-case hex digits: LNK writes X8, USB history writes XXXX-XXXX.</summary>
+    /// <summary>Volume serial as 8 upper-case hex digits: LNK writes X8, USB history writes XXXX-XXXX. A "; "-joined list keeps every valid serial, sorted and ";"-joined, so <see cref="VolParts"/> can match on any one.</summary>
     public static string? VolSerial(string? serial)
     {
         if (string.IsNullOrWhiteSpace(serial)) return null;
-        var first = serial.Split(';', 2)[0];
-        var sb = new StringBuilder(8);
-        foreach (var ch in first)
+        var parts = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var raw in serial.Split(';'))
         {
-            if (ch == '-' || char.IsWhiteSpace(ch)) continue;
-            if (!Uri.IsHexDigit(ch)) return null;
-            sb.Append(char.ToUpperInvariant(ch));
+            var sb = new StringBuilder(8);
+            var ok = true;
+            foreach (var ch in raw)
+            {
+                if (ch == '-' || char.IsWhiteSpace(ch)) continue;
+                if (!Uri.IsHexDigit(ch)) { ok = false; break; }
+                sb.Append(char.ToUpperInvariant(ch));
+            }
+            if (ok && sb.Length is > 0 and <= 16) parts.Add(sb.ToString().PadLeft(8, '0'));
         }
-        return sb.Length is 0 or > 16 ? null : sb.ToString().PadLeft(8, '0');
+        return parts.Count == 0 ? null : string.Join(';', parts);
     }
+
+    public const int MaxVolParts = 16;
+
+    /// <summary>The single serials inside a <see cref="VolSerial"/> key, at most <see cref="MaxVolParts"/> (the smallest).</summary>
+    public static string[] VolParts(string key) { var p = key.Split(';'); return p.Length > MaxVolParts ? p[..MaxVolParts] : p; }
 
     /// <summary>A real account SID, upper-cased; null for empty, "-" and the null SID S-1-0-0.</summary>
     public static string? Sid(string? sid)

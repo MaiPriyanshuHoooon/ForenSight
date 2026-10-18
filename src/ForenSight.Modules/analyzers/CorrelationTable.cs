@@ -29,6 +29,13 @@ internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName
 /// <summary>How a link between two steps is made, derived from the join slot by <see cref="CorrelationTable.LinkOf"/>. SideBySide is account plus a window, no identifier, and is capped at Medium.</summary>
 internal enum LinkType { Identity, Record, Value, SideBySide }
 
+/// <summary>Facts about the object of an act, read once from its record (so a step filter never sees raw fields).</summary>
+[Flags]
+internal enum Traits : byte { None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8 }
+
+/// <summary>Which catalogue family a program belongs to.</summary>
+internal enum Family : byte { None, Anonymity, AntiForensic, Encryption }
+
 [Flags]
 internal enum Sig { None = 0, Analyzer = 1, Always = 2, Catalogue = 4, Command = 8, Unsigned = 16, UserWritable = 32 }
 
@@ -56,7 +63,8 @@ internal sealed record Projection(
     string? AlwaysReason = null,
     string[]? CommandFields = null,
     Func<ActEvent, bool>? SignalWhen = null,
-    bool Corroborating = false);
+    bool Corroborating = false,
+    string[]? EndFields = null);
 
 /// <summary>One step of a playbook. Step 0 is the anchor. Each later step links to the previous chosen step through
 /// <see cref="On"/> (same slot, equal value); order is enforced on EVERY step, and the shared value on every link.</summary>
@@ -69,7 +77,16 @@ internal sealed record Step(
     int BurstMin = 0,
     int BurstWindowMinutes = 0,
     int BurstRef = -1,
-    bool AllowUndated = false);
+    bool AllowUndated = false,
+    JoinKind? Also = null,
+    bool Within = false,
+    int WindowMinutes = 0)
+{
+    /// <summary>Same account and the act inside the previous account step's record-defined [start, end].</summary>
+    public bool Contain => Within && On is null;
+    /// <summary>Side by side with a window: account only, |delta| within the window, no order claim.</summary>
+    public bool Windowed => WindowMinutes > 0 && On is null && !Within;
+}
 
 /// <summary>A named story. <see cref="SharedKey"/> forces every step to carry the anchor's value (Hayabusa trap #2).</summary>
 internal sealed record Playbook(
@@ -137,8 +154,13 @@ internal static class CorrelationTable
         _ => LinkType.Record,
     };
 
-    /// <summary>Gateway §3.4: an account-only link may join only the rare kinds (log cleared, account created or changed, group changed, failed-logon burst).</summary>
-    public static bool AccountLinkAllowed(ActKind a, ActKind b) => IsRare(a) && IsRare(b);
+    /// <summary>A step's link: an interval-containment step is a record-defined range (Value); otherwise its slot decides.</summary>
+    public static LinkType LinkOfStep(Step st) => st.Contain ? LinkType.Value : LinkOf(st.On);
+
+    /// <summary>Gateway §3.4: an account-only link may join only the rare kinds (log cleared, account created or changed, group changed, failed-logon burst); a catalogue anti-forensic program run is also rare.</summary>
+    public static bool AccountLinkAllowed(ActEvent a, ActEvent b) => IsRare(a) && IsRare(b);
+
+    private static bool IsRare(ActEvent e) => IsRare(e.Kind) || (e.Kind == ActKind.Executed && e.Family == Family.AntiForensic);
 
     private static bool IsRare(ActKind k) => k is ActKind.LogCleared or ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged or ActKind.LogonFailed;
 
@@ -261,7 +283,8 @@ internal static class CorrelationTable
             EventIds: F("7045", "4697"), Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "data_ImagePath", "data_ServiceFileName")),
             Item: F("data_ServiceName"), Process: F("data_ImagePath", "data_ServiceFileName"), Sig: Sig.UserWritable | Sig.Catalogue));
         var session = new Projection(ActKind.Session, TimeKind.Range, F("first_event_utc", "time_created_utc"), Account: F("name:user_account"),
-            Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "data_Address")), Item: F("user_account"), Detail: F("From address|data_Address"), Group: Triage.Accounts);
+            Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "data_Address")), Item: F("user_account"), Detail: F("From address|data_Address"), Group: Triage.Accounts,
+            EndFields: F("logoff_time_utc", "last_event_utc"));
         Add(WinEvt, "RDP Sessions", session);
         Add(WinEvt, "Interactive Sessions", session with { Keys = null, Detail = null });
         Add(WinEvt, "Task Events",
@@ -463,20 +486,23 @@ internal static class CorrelationTable
 
     // ---- Catalogue and path signals ---------------------------------------------------------------
 
-    /// <summary>Program base names of the anonymity, encryption and anti-forensic families (catalogue plus a short built-in list).</summary>
-    public static HashSet<string> CatalogueNames(IEnumerable<string>? extra)
+    private static readonly HashSet<string> AntiForensicTokens = new(StringComparer.OrdinalIgnoreCase) { "bleachbit", "sdelete", "sdelete64", "eraser", "ccleaner", "ccleaner64" };
+
+    /// <summary>Program base names of the anonymity, encryption and anti-forensic families (catalogue plus a short built-in list), each with its family.</summary>
+    public static Dictionary<string, Family> CatalogueFamilies(IEnumerable<string>? extra)
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "tor", "bleachbit", "sdelete", "sdelete64", "eraser", "ccleaner", "ccleaner64", "veracrypt", "truecrypt", "cryptomator",
-        };
+        var names = new Dictionary<string, Family>(StringComparer.OrdinalIgnoreCase);
+        names["tor"] = Family.Anonymity;
+        foreach (var n in AntiForensicTokens) names[n] = Family.AntiForensic;
+        foreach (var n in new[] { "veracrypt", "truecrypt", "cryptomator" }) names[n] = Family.Encryption;
         foreach (var rule in FileCategoryCatalog.BuiltIn())
         {
             if (rule.Category is not ("Dark-Web Apps" or "Encryption & Anti-Forensics")) continue;
             var token = new string(rule.App.Split(' ', '(')[0].Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-            if (token.Length >= 3) names.Add(token);
+            if (token.Length < 3) continue;
+            names[token] = rule.Category == "Dark-Web Apps" ? Family.Anonymity : AntiForensicTokens.Contains(token) ? Family.AntiForensic : Family.Encryption;
         }
-        if (extra is not null) foreach (var n in extra) names.Add(n);
+        if (extra is not null) foreach (var n in extra) names.TryAdd(n, Family.Encryption);
         return names;
     }
 

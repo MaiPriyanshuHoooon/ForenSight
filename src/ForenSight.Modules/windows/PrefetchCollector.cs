@@ -38,6 +38,30 @@ internal static class PrefetchCollector
         return close < 0 || close + 1 >= name.Length ? name : name[(close + 1)..];
     }
 
+    /// <summary>Splits <c>\VOLUME{time-serial}\rest</c> once into (rest, serial); serial is only an exact 8-hex-digit segment, never list-parsed. Null when there is no such prefix.</summary>
+    internal static (string Rel, string? Serial)? ParseVolumePrefix(string name)
+    {
+        if (!name.StartsWith(@"\VOLUME{", StringComparison.OrdinalIgnoreCase)) return null;
+        var close = name.IndexOf('}');
+        if (close < 0 || close + 1 >= name.Length) return null;
+        var inner = name[@"\VOLUME{".Length..close];
+        var seg = inner[(inner.LastIndexOf('-') + 1)..];
+        var ok = inner.Contains('-') && seg.Length == 8 && seg.All(Uri.IsHexDigit);
+        return (name[(close + 1)..], ok ? seg.ToUpperInvariant() : null);
+    }
+
+    /// <summary>The executable's volume-relative path and volume serial (8 upper-case hex, the LNK form); exact name match first, else a unique prefix match for a header name truncated at 29 chars; nulls when none or ambiguous.</summary>
+    internal static (string? Path, string? Serial) ExecutableLocation(IEnumerable<string> filenames, string? exeName)
+    {
+        if (string.IsNullOrEmpty(exeName)) return (null, null);
+        var parsed = filenames.Select(ParseVolumePrefix).Where(p => p is not null).Select(p => p!.Value).ToList();
+        foreach (var p in parsed)
+            if (p.Rel.EndsWith(@"\" + exeName, StringComparison.OrdinalIgnoreCase)) return (p.Rel, p.Serial);
+        if (exeName.Length < 29) return (null, null);
+        var hits = parsed.Where(p => p.Rel[(p.Rel.LastIndexOf('\\') + 1)..].StartsWith(exeName, StringComparison.OrdinalIgnoreCase)).ToList();
+        return hits.Count == 1 ? (hits[0].Rel, hits[0].Serial) : (null, null);
+    }
+
     public static IReadOnlyList<Fact> Collect(
         string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
     {
@@ -103,11 +127,15 @@ internal static class PrefetchCollector
                 .Where(f => !SystemPathExclusions.IsStockSystemPath(f, context.TargetPath, context.HostOs))
                 .ToList();
 
+            var (exePath, exeSerial) = ExecutableLocation(pf.Filenames, pf.Header.ExecutableFilename);
             facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["pf_file"] = Path.GetFileName(file),
                     ["executable"] = pf.Header.ExecutableFilename,
+                    // Where the program ran from and on which volume (matches LNK volume_serial_number), so a removable-drive run joins to its LNK.
+                    ["executable_path"] = exePath,
+                    ["volume_serial"] = exeSerial,
                     // prefetch_hash is gone: it is the hash segment of pf_file, printed a second time
                     // in its own column (Rule 4C, redundant).
                     ["run_count"] = pf.RunCount.ToString(),

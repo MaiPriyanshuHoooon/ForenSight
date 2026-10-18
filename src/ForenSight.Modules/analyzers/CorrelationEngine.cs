@@ -16,6 +16,7 @@ internal readonly struct ActEvent
     public int Fact { get; init; }
     public long Ticks { get; init; }
     public long Last { get; init; }
+    public long End { get; init; }   // record-defined end, used by containment only; never an act time
     public long Tie { get; init; }
     public Projection Proj { get; init; }
     public string? Account { get; init; }
@@ -34,6 +35,8 @@ internal readonly struct ActEvent
     public bool ListOnly { get; init; }
     public bool HighPlus { get; init; }
     public bool PathFromMft { get; init; }
+    public Traits Traits { get; init; }
+    public Family Family { get; init; }
 
     public ActKind Kind => Proj.Kind;
     public bool Orderable => Proj.Time is TimeKind.Exact or TimeKind.List or TimeKind.Range && Ticks > 0;
@@ -56,7 +59,7 @@ internal sealed class CorrelationEngine
     private sealed class StepRec
     {
         public ActEvent E; public string Name = ""; public LinkType? Link; public string? JoinKey; public string? JoinValue;
-        public int Count = 1; public long Last; public bool Required = true;
+        public int Count = 1; public long Last; public bool Required = true; public string? Note;
     }
     private sealed class Finding
     {
@@ -79,6 +82,13 @@ internal sealed class CorrelationEngine
     {
         ["S-1-5-18"] = "SYSTEM", ["S-1-5-19"] = "LOCAL SERVICE", ["S-1-5-20"] = "NETWORK SERVICE",
     };
+    private readonly Dictionary<string, SortedSet<string>> _samNames = new(StringComparer.OrdinalIgnoreCase)   // canonical names per SID: SAM-backed list, LogonUI list
+    {
+        ["S-1-5-18"] = new() { "system" }, ["S-1-5-19"] = new() { "local service" }, ["S-1-5-20"] = new() { "network service" },
+    };
+    private readonly Dictionary<string, SortedSet<string>> _logonNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _sidRank = new(StringComparer.OrdinalIgnoreCase);
+    private int _volTruncated;
     private static readonly HashSet<string> BuiltInSids = new(StringComparer.OrdinalIgnoreCase) { "S-1-5-18", "S-1-5-19", "S-1-5-20" };
     private readonly Dictionary<string, int> _moduleRows = new(StringComparer.Ordinal);
     private readonly Dictionary<(string, string), int> _subRows = new();
@@ -86,20 +96,20 @@ internal sealed class CorrelationEngine
     private readonly Dictionary<(ActKind, long), int> _bursts = new();
     private readonly List<int>[][] _cand;
     private readonly Dictionary<ActKind, List<(int Pb, int Step)>> _kindIndex = new();
-    private readonly HashSet<string> _catalogue;
+    private readonly Dictionary<string, Family> _catalogue;
     private int _tzMinutes;
     private bool _tzSeen;
     private int _cmdScanned, _cmdHeadTail, _cmdTimeouts, _hubSignalItems, _chainTrunc, _signalTrunc;
     private long _minTicks = long.MaxValue, _maxTicks;
     private int _actsCounted, _noiseSkipped, _excluded, _observed, _listOnly;
     private readonly List<int> _deferred = new();
-    private int _corrProjected, _corrResolved, _corrUnresolved, _corrConflicts;
+    private int _corrProjected, _corrResolved, _corrUnresolved, _corrConflicts, _corrNoSeq;
     private const int CorrCap = 6;
     internal int EventCount => _events.Count;
 
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null)
     {
-        _catalogue = CorrelationTable.CatalogueNames(extraCatalogueNames);
+        _catalogue = CorrelationTable.CatalogueFamilies(extraCatalogueNames);
         var pbs = _playbooks = playbooks ?? CorrelationTable.Playbooks;
         _cand = new List<int>[pbs.Length][];
         for (var p = 0; p < pbs.Length; p++)
@@ -134,7 +144,7 @@ internal sealed class CorrelationEngine
                 _unknown.Add(fact.SubArtifact);
         }
         var f = fact.Fields;
-        if (fact.SubArtifact is "User Accounts" or "Recently Logged-On Users") RegisterSid(f);
+        if (fact.SubArtifact is "User Accounts" or "Recently Logged-On Users") RegisterSid(f, fact.SubArtifact == "User Accounts");
         else if (fact.SubArtifact == "OS Install Info" && f.TryGetValue("time_zone_utc_offset", out var tz))
         {
             var minutes = ParseOffsetMinutes(tz);
@@ -175,7 +185,7 @@ internal sealed class CorrelationEngine
         var corr = proj.Corroborating;
         var counts = !noisy && !corr;   // file-system and noise-stamped rows feed no count, reference time or signal
         // time
-        long ticks = 0, last = 0;
+        long ticks = 0, last = 0, end = 0;
         var timeKind = proj.Time;
         if (timeKind != TimeKind.Undated && proj.TimeFields is { } tfs)
         {
@@ -201,6 +211,12 @@ internal sealed class CorrelationEngine
             }
             if (ticks == 0) timeKind = TimeKind.Undated;
         }
+        var traits = Traits.None;
+        if (proj.EndFields is { } efs && ticks > 0 && timeKind is TimeKind.Exact or TimeKind.Range)   // a record-defined end, never inferred from other records
+            foreach (var ef in efs)
+                if (f.TryGetValue(ef, out var ev0) && TryTicks(ev0 ?? "", out var endTicks) && endTicks > ticks) { end = endTicks; traits |= Traits.HasEnd; break; }
+        if (f.TryGetValue("drive_type", out var dtv) && dtv is not null && dtv.Contains("Removable", StringComparison.OrdinalIgnoreCase)) traits |= Traits.Removable;
+        if (f.TryGetValue("signature_status", out var ssv) && ssv is "Unsigned" or "Untrusted") traits |= Traits.NotTrusted;   // NotApplicable and Unreadable mean the question was not answered
         if (timeKind is TimeKind.Exact or TimeKind.List or TimeKind.Range && ticks > 0 && counts)
         {
             if (ticks < _minTicks) _minTicks = ticks;
@@ -230,6 +246,7 @@ internal sealed class CorrelationEngine
                 }
             }
         }
+        if (vol is not null) { var n = vol.Count(c => c == ';') + 1; if (n > JoinKeys.MaxVolParts) _volTruncated += n - JoinKeys.MaxVolParts; }
         var fromMft = false;
         if (path is null && pathOverride is not null) { path = pathOverride; fromMft = true; }
         // a path-like parent is a path key; a pid reference stays "pid:N" until Finish resolves it
@@ -239,9 +256,10 @@ internal sealed class CorrelationEngine
             && !(f.TryGetValue("fieldName", out var pfn) && CorrelationTable.ObjectOrCommandFields.Contains(pfn ?? ""));   // the object itself or a command line inside metadata stays a full signal
         var ev = new ActEvent
         {
-            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
-            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft,
+            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
+            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
         };
+        if ((proj.Sig & Sig.Catalogue) != 0) ev = ev with { Family = FamilyOf(ev) };   // the family is kept even when a higher-precedence signal masks the catalogue one
         if (counts) ev = ev with { Signal = SignalFor(proj, fact, ev) };
         if (listOnly && ev.Signal is not null) _listOnly++;
         if (noisy) _noiseSkipped++;
@@ -254,7 +272,7 @@ internal sealed class CorrelationEngine
                 var step = _playbooks[pb].Steps[st];
                 if (step.Where is { } w && !w(ev)) continue;
                 if ((noisy || corr) && st == 0) continue;
-                if ((noisy || corr) && CorrelationTable.LinkOf(step.On) is LinkType.Value or LinkType.SideBySide) continue;
+                if ((noisy || corr) && CorrelationTable.LinkOfStep(step) is LinkType.Value or LinkType.SideBySide) continue;
                 (hits ??= new()).Add((pb, st));
             }
         }
@@ -264,15 +282,24 @@ internal sealed class CorrelationEngine
         if (hits is not null) foreach (var (pb, st) in hits) _cand[pb][st].Add(_events.Count - 1);
     }
 
-    private void RegisterSid(IReadOnlyDictionary<string, string?> f)
+    private void RegisterSid(IReadOnlyDictionary<string, string?> f, bool sam)
     {
         var sid = JoinKeys.Sid(f.GetValueOrDefault("sid"));
         var name = f.GetValueOrDefault("username") ?? f.GetValueOrDefault("user");
         if (sid is null || string.IsNullOrWhiteSpace(name)) return;
+        var canon = JoinKeys.AccountName(name);
         name = name.Trim();
         name = Esc(name[(name.LastIndexOf('\\') + 1)..]);   // ".\\raj" and "raj" are one name
         if (name.Length == 0 || BuiltInSids.Contains(sid)) return;
-        if (!_sidNames.TryGetValue(sid, out var have) || string.CompareOrdinal(name, have) < 0) _sidNames[sid] = name;   // smallest name wins: order-free
+        if (canon is not null)
+        {
+            var sets = sam ? _samNames : _logonNames;
+            if (!sets.TryGetValue(sid, out var set)) sets[sid] = set = new(StringComparer.Ordinal);
+            set.Add(canon);
+        }
+        var rank = sam ? 2 : 1;   // the SAM-backed list outranks LogonUI for display; the smallest name wins within a rank: order-free
+        if (!_sidRank.TryGetValue(sid, out var have) || rank > have) { _sidRank[sid] = rank; _sidNames[sid] = name; }
+        else if (rank == have && string.CompareOrdinal(name, _sidNames[sid]) < 0) _sidNames[sid] = name;
     }
 
     private static int ParseOffsetMinutes(string? s)
@@ -422,6 +449,24 @@ internal sealed class CorrelationEngine
 
     // ---- signals -------------------------------------------------------------------------------------
 
+    private static string? BareName(ActEvent e)
+    {
+        var nm = e.Path is not null ? JoinKeys.FileName(e.Path) : e.Name;
+        return nm is null ? null : nm.EndsWith(".exe", StringComparison.Ordinal) ? nm[..^4] : nm;
+    }
+
+    private Family FamilyOf(ActEvent e)
+    {
+        if (BareName(e) is not { } bare) return Family.None;
+        if (_catalogue.TryGetValue(bare, out var fam)) return fam;
+        var best = Family.None;
+        string? bestT = null;
+        foreach (var (t, fm) in _catalogue)   // "crypt" flags crypt_x, never cryptsvc; the longest then smallest name wins: order-free
+            if (t.Length >= 5 && bare.Length > t.Length && bare.StartsWith(t, StringComparison.Ordinal) && !char.IsLetter(bare[t.Length])
+                && (bestT is null || t.Length > bestT.Length || (t.Length == bestT.Length && string.CompareOrdinal(t, bestT) < 0))) { best = fm; bestT = t; }
+        return best;
+    }
+
     private string? SignalFor(Projection p, Fact fact, ActEvent e)
     {
         var s = p.Sig;
@@ -429,16 +474,8 @@ internal sealed class CorrelationEngine
         var f = fact.Fields;
         if ((s & Sig.Analyzer) != 0 && fact.Severity is { } sev && sev >= Severity.Medium) return $"{fact.SubArtifact} ({sev})";
         if ((s & Sig.Always) != 0 && p.AlwaysReason is { } why && (p.SignalWhen is null || p.SignalWhen(e))) return why;
-        if ((s & Sig.Catalogue) != 0)
-        {
-            var nm = e.Path is not null ? JoinKeys.FileName(e.Path) : e.Name;
-            if (nm is not null)
-            {
-                var bare = nm.EndsWith(".exe", StringComparison.Ordinal) ? nm[..^4] : nm;
-                if (_catalogue.Contains(bare) || _catalogue.Any(t => t.Length >= 5 && bare.Length > t.Length && bare.StartsWith(t, StringComparison.Ordinal) && !char.IsLetter(bare[t.Length])))   // "crypt" flags crypt_x, never cryptsvc
-                    return $"Program from an anonymity, encryption or anti-forensic family: {bare}";
-            }
-        }
+        if ((s & Sig.Catalogue) != 0 && e.Family != Family.None)
+            return $"Program from an anonymity, encryption or anti-forensic family: {BareName(e)}";
         if ((s & Sig.Command) != 0 && p.CommandFields is { } cf)
         {
             var sb = new StringBuilder();
@@ -522,6 +559,8 @@ internal sealed class CorrelationEngine
         var res = new Result();
         ResolvePids();
         ProjectCorroborating(facts);
+        CanonAccounts();
+        ClampEnds();
         var quiet = QuietHours(out var quietNote);
         var pbs = _playbooks;
         var all = new List<Finding>();
@@ -613,13 +652,13 @@ internal sealed class CorrelationEngine
             "their facts are counted in the coverage fact but produce no act events yet).");
         var corrNamed = _events.Count(e => e.Proj.Corroborating && res.Refs.ContainsKey(e.Fact));
         res.Footprint.Add($"Correlation: {_deferred.Count:N0} file-system record(s) held as corroboration only; {corrNamed:N0} named a correlated item; never an anchor, a signal or an activity count. " +
-            $"{_corrProjected:N0} shared a file or parent-image name with another record; {_corrResolved:N0} journal row(s) took their current path from an MFT record by file name only (location at the time of the act not proven), {_corrUnresolved:N0} stayed without a path, {_corrConflicts:N0} MFT record number(s) named two different files and resolved nothing; {chains.Sum(c => c.ExtraCited.Count):N0} attached row(s) not listed (at most {CorrCap} per chain).");
+            $"{_corrProjected:N0} shared a file or parent-image name with another record; {_corrResolved:N0} journal row(s) took their current path from an MFT record matched by record, sequence and file name (location at the time of the act not proven), {_corrUnresolved:N0} stayed without a path ({_corrNoSeq:N0} for a missing sequence), {_corrConflicts:N0} MFT record number(s) named two different files and resolved nothing; {chains.Sum(c => c.ExtraCited.Count):N0} attached row(s) not listed (at most {CorrCap} per chain).");
         res.Footprint.Add($"Correlation: {_listOnly:N0} PII hit(s) on program metadata listed only, never linked.");
         if (_unknown.Count > 0)
             res.Footprint.Add("Correlation: sub-artifact(s) the projection table does not know (neither projected, not-an-act nor deferred): " + string.Join("; ", _unknown) + ".");
         foreach (var c in capNotes) res.Footprint.Add("Correlation cap reached - " + c + ".");
         res.Footprint.Add($"Correlation listing caps: a linked chain lists at most {StepCap} step(s) ({_chainTrunc:N0} chain(s) had more), a several-signals finding lists at most {StepCap} signal(s) ({_signalTrunc:N0} had more), " +
-            $"the unlinked finding lists at most {UnlinkedCap} signal(s) and {BurstCap} burst(s) ({cutNote.Length switch { 0 => "none cut", _ => cutNote }}). Counts everywhere else are complete.");
+            $"the unlinked finding lists at most {UnlinkedCap} signal(s) and {BurstCap} burst(s) ({cutNote.Length switch { 0 => "none cut", _ => cutNote }}). Counts everywhere else are complete. Volume serials: {_volTruncated:N0} listed serial(s) beyond the first {JoinKeys.MaxVolParts} per value were not joined.");
         res.Footprint.Add($"Correlation hub rule: {_hubSignalItems:N0} item(s) carrying a signal met the hub limit (linked to more than {CorrelationTable.HubDegree} items, or inside a stock system tree) and were kept as links instead of cut.");
         res.Footprint.Add($"Correlation command scan: {_cmdScanned:N0} command text(s) checked against the behaviour rules, {_cmdHeadTail:N0} over {2 * CommandWindow:N0} characters were scanned head and tail only, {_cmdTimeouts:N0} rule match(es) timed out and were counted as a hit.");
         res.Footprint.Add("Correlation reference time: " + (_maxTicks > 0 ? Iso(_maxTicks) : "none") + " (the latest dated record, not the acquisition clock); " + quietNote);
@@ -683,6 +722,34 @@ internal sealed class CorrelationEngine
         }
     }
 
+    /// <summary>A SID becomes name:&lt;lower name&gt; only when it has exactly one name (SAM list first, else LogonUI) and that name has exactly one SID, so a local and a domain "raj" never merge.</summary>
+    private void CanonAccounts()
+    {
+        var eff = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (sid, set) in _logonNames) eff[sid] = set;
+        foreach (var (sid, set) in _samNames) eff[sid] = set;
+        var back = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var set in eff.Values) foreach (var n in set) back[n] = back.GetValueOrDefault(n) + 1;
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (sid, set) in eff) if (set.Count == 1 && back[set.Min!] == 1) map[sid] = "name:" + set.Min;
+        for (var i = 0; i < _events.Count; i++)
+            if (_events[i].Account is { } a && a.StartsWith("sid:", StringComparison.Ordinal) && map.TryGetValue(a[4..], out var canon))
+                _events[i] = _events[i] with { Account = canon };
+    }
+
+    /// <summary>A record-defined session end never passes the latest dated act on this machine; a clamped end is marked so the evidence says so.</summary>
+    private void ClampEnds()
+    {
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            if ((e.Traits & Traits.HasEnd) == 0 || e.End <= _maxTicks) continue;
+            var t = e.Traits | Traits.EndClamped;
+            if (_maxTicks <= e.Ticks) t &= ~Traits.HasEnd;
+            _events[i] = e with { End = _maxTicks, Traits = t };
+        }
+    }
+
     // ---- corroborating file-system rows (gateway §3.1a, plan P2 B/D.2) ----------------------------------
 
     private static ReadOnlySpan<char> LeafSpan(string v)
@@ -712,8 +779,8 @@ internal sealed class CorrelationEngine
             if (Hit(f.GetValueOrDefault("file_name")) || Hit(f.GetValueOrDefault("original_path")) || Hit(f.GetValueOrDefault("path"))) picked.Add(i);
         }
 
-        // MFT record -> (name, path); two claimants with different names or different paths resolve nothing for that record
-        var byRec = new Dictionary<string, (string Name, string? Path)>(StringComparer.Ordinal);
+        // MFT record -> claimants; a journal row resolves only through a claimant with the same record AND a compatible sequence, and the same file name
+        var claims = new Dictionary<string, List<(string Name, string? Path, int Seq, bool Del)>>(StringComparer.Ordinal);
         var bad = new HashSet<string>(StringComparer.Ordinal);
         var needed = new HashSet<string>(StringComparer.Ordinal);   // records a picked null-path journal row asks about
         foreach (var i in picked)
@@ -724,13 +791,10 @@ internal sealed class CorrelationEngine
             if (fact.SubArtifact is not ("File Activity Timeline" or "NTFS $MFT (Deleted)")) continue;
             var f = fact.Fields;
             if (f.GetValueOrDefault("record_number") is not { Length: > 0 } rec || !needed.Contains(rec)) continue;
-            var name = f.GetValueOrDefault("file_name") ?? "";
             var path = ReadKey(f, _resolved[(fact.ModuleId, fact.SubArtifact)]![0].Keys![0]);
-            if (!byRec.TryGetValue(rec, out var cur)) byRec[rec] = (name, path);
-            else if (!string.Equals(cur.Name, name, StringComparison.OrdinalIgnoreCase) || (path is not null && cur.Path is not null && path != cur.Path)) bad.Add(rec);
-            else if (cur.Path is null) byRec[rec] = (cur.Name, path);
+            if (!claims.TryGetValue(rec, out var cl)) claims[rec] = cl = new();
+            cl.Add((f.GetValueOrDefault("file_name") ?? "", path, Seq(f), fact.SubArtifact == "NTFS $MFT (Deleted)"));
         }
-        _corrConflicts = bad.Count;
 
         foreach (var i in picked)
         {
@@ -741,9 +805,20 @@ internal sealed class CorrelationEngine
             var counted = false;
             if (fact.SubArtifact == "NTFS $UsnJrnl" && string.IsNullOrEmpty(f.GetValueOrDefault("path")))
             {
-                if (f.GetValueOrDefault("mft_entry_number") is { } rec && !bad.Contains(rec) && byRec.TryGetValue(rec, out var m) && m.Path is not null
-                    && string.Equals(m.Name, f.GetValueOrDefault("file_name"), StringComparison.OrdinalIgnoreCase)) { via = m.Path; _corrResolved++; }
-                else _corrUnresolved++;
+                var useq = Seq(f);
+                var noSeq = useq < 0;   // fail closed: a missing sequence on either side resolves nothing
+                if (useq >= 0 && f.GetValueOrDefault("mft_entry_number") is { } rec && claims.TryGetValue(rec, out var cl))
+                {
+                    // a file-system timeline claimant must match exactly; a freed record's sequence was bumped, so a deleted claimant may be one ahead
+                    var m = cl.Where(c => c.Seq >= 0 && (c.Seq == useq || (c.Del && c.Seq - 1 == useq))).ToList();
+                    noSeq |= m.Count == 0 && cl.Any(c => c.Seq < 0);
+                    var names = m.Select(c => c.Name.ToLowerInvariant()).Distinct().Count();
+                    var paths = m.Where(c => c.Path is not null).Select(c => c.Path!).Distinct().ToList();
+                    if (names > 1 || paths.Count > 1) bad.Add(rec);
+                    else if (paths.Count == 1 && string.Equals(m[0].Name, f.GetValueOrDefault("file_name"), StringComparison.OrdinalIgnoreCase)) via = paths[0];
+                }
+                if (via is not null) _corrResolved++;
+                else { _corrUnresolved++; if (noSeq) _corrNoSeq++; }
             }
             foreach (var proj in _resolved[(fact.ModuleId, fact.SubArtifact)]!)
             {
@@ -753,7 +828,11 @@ internal sealed class CorrelationEngine
                 if (_events.Count > before && !counted) { counted = true; _corrProjected++; }
             }
         }
+        _corrConflicts = bad.Count;
     }
+
+    private static int Seq(IReadOnlyDictionary<string, string?> f) =>
+        int.TryParse(f.GetValueOrDefault("mft_sequence_number"), out var q) && q >= 0 ? q : -1;
 
     // ---- L1: playbooks ---------------------------------------------------------------------------------
 
@@ -769,8 +848,11 @@ internal sealed class CorrelationEngine
                 var e = _events[ei];
                 var key = steps[s].On is { } on ? e.Key(on) : e.Account;
                 if (key is null) continue;
-                if (!d.TryGetValue(key, out var l)) d[key] = l = new();
-                l.Add(ei);
+                foreach (var k in KeyParts(steps[s].On, key))   // a multi-serial volume is indexed under each serial
+                {
+                    if (!d.TryGetValue(k, out var l)) d[k] = l = new();
+                    l.Add(ei);
+                }
             }
             foreach (var l in d.Values) l.Sort((x, y) => CompareEvents(_events[x], _events[y]));
             index[s] = d;
@@ -790,16 +872,16 @@ internal sealed class CorrelationEngine
             for (var s = 1; s < steps.Length && ok; s++)
             {
                 var st = steps[s];
-                if (st.BurstRef >= 0) { chosen[s] = Burst(st, chosen[st.BurstRef], index[s]); if (chosen[s] is null && !st.Optional) ok = false; continue; }
+                if (st.BurstRef >= 0) { chosen[s] = Burst(st, chosen[st.BurstRef], index[s], chosen); if (chosen[s] is null && !st.Optional) ok = false; continue; }
                 var key = st.On is { } on ? prev.Key(on) : acctSrc.Account;
                 StepRec? pick = null;
-                if (key is not null && index[s]!.TryGetValue(key, out var list))
+                if (key is not null && Lookup(index[s]!, st.On, key) is { } list)
                 {
                     foreach (var ci in list)
                     {
                         var e = _events[ci];
-                        if (!Admissible(pb, st, anchor, prev, acctSrc, order, e)) continue;
-                        pick = new StepRec { E = e, Name = st.Name, Link = CorrelationTable.LinkOf(st.On), JoinKey = st.On?.ToString() ?? "Account", JoinValue = key, Last = e.Last, Required = !st.Optional };
+                        if (Picked(chosen, e.Fact) || !Admissible(pb, st, anchor, prev, acctSrc, order, e)) continue;   // a step never re-picks a fact already chosen
+                        pick = new StepRec { E = e, Name = st.Name, Link = CorrelationTable.LinkOfStep(st), JoinKey = st.On?.ToString() ?? (st.Contain ? "Account inside session" : "Account"), JoinValue = key, Last = e.Last, Required = !st.Optional, Note = st.Contain && (acctSrc.Traits & Traits.EndClamped) != 0 ? "session end clamped to the latest dated record on this machine" : null };
                         break;
                     }
                 }
@@ -807,7 +889,7 @@ internal sealed class CorrelationEngine
                 chosen[s] = pick;
                 prev = pick.E;
                 if (!pick.E.Proj.Corroborating) acctSrc = pick.E;
-                if (pick.E.Orderable) order = pick.E;
+                if (pick.E.Orderable && !st.Windowed) order = pick.E;   // a windowed step makes no order claim, so it never moves the reference
             }
             if (!ok) continue;
             var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations };
@@ -826,24 +908,56 @@ internal sealed class CorrelationEngine
         return found;
     }
 
+    private static IEnumerable<string> KeyParts(JoinKind? on, string key) => on == JoinKind.Vol ? JoinKeys.VolParts(key) : new[] { key };
+
+    private List<int>? Lookup(Dictionary<string, List<int>> index, JoinKind? on, string key)
+    {
+        if (on != JoinKind.Vol || !key.Contains(';')) return index.GetValueOrDefault(key);
+        var seen = new HashSet<int>();
+        var all = new List<int>();
+        foreach (var part in JoinKeys.VolParts(key))
+            if (index.TryGetValue(part, out var l)) foreach (var ci in l) if (seen.Add(ci)) all.Add(ci);
+        all.Sort((x, y) => CompareEvents(_events[x], _events[y]));
+        return all;
+    }
+
+    /// <summary>Equal values; a volume key is equal when the two serial lists share any serial.</summary>
+    private static bool SameKey(JoinKind k, string? a, string? b)
+    {
+        if (a is null || b is null) return a is null && b is null;
+        if (k != JoinKind.Vol) return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        return JoinKeys.VolParts(a).Intersect(JoinKeys.VolParts(b), StringComparer.Ordinal).Any();
+    }
+
+    private static bool Picked(StepRec?[] chosen, int fact)
+    {
+        foreach (var c in chosen) if (c is not null && c.E.Fact == fact) return true;
+        return false;
+    }
+
     private static bool Admissible(Playbook pb, Step st, ActEvent anchor, ActEvent prev, ActEvent acctSrc, ActEvent order, ActEvent e)
     {
-        var link = CorrelationTable.LinkOf(st.On);
+        var link = CorrelationTable.LinkOfStep(st);
         if (e.Noisy && link is LinkType.Value or LinkType.SideBySide) return false;
-        if (link == LinkType.SideBySide && !CorrelationTable.AccountLinkAllowed(acctSrc.Kind, e.Kind)) return false;   // an account-only link judges the last non-file-system step, never a corroborating row
+        if (link == LinkType.SideBySide && !CorrelationTable.AccountLinkAllowed(acctSrc, e)) return false;   // an account-only link judges the last non-file-system step, never a corroborating row
+        if (st.Contain && !(acctSrc.Orderable && (acctSrc.Traits & Traits.HasEnd) != 0 && e.Orderable && e.Ticks >= acctSrc.Ticks && e.Ticks <= acctSrc.End)) return false;   // needs a record-defined end; time alone never links
+        if (st.Windowed && !(acctSrc.Orderable && e.Orderable && Math.Abs(e.Ticks - acctSrc.Ticks) <= st.WindowMinutes * TimeSpan.TicksPerMinute)) return false;
         if (!e.Orderable) { if (!st.AllowUndated || link is not (LinkType.Record or LinkType.Identity)) return false; }   // a Bound or Undated record needs an opted-in step and an identifier link, and skips the order check
-        else if (order.Orderable && e.Last < order.Ticks) return false;
-        if (pb.SharedKey is { } sk && !string.Equals(e.Key(sk), anchor.Key(sk), StringComparison.OrdinalIgnoreCase)) return false;
+        else if (!st.Windowed && order.Orderable && e.Last < order.Ticks) return false;   // a windowed side-by-side step makes no order claim
+        if (pb.SharedKey is { } sk && !SameKey(sk, e.Key(sk), anchor.Key(sk))) return false;
         return true;
     }
 
-    private StepRec? Burst(Step st, StepRec? refStep, Dictionary<string, List<int>>? index)
+    private StepRec? Burst(Step st, StepRec? refStep, Dictionary<string, List<int>>? index, StepRec?[] chosen)
     {
-        if (refStep is null || !refStep.E.Orderable || st.On is not { } on || refStep.E.Key(on) is not { } key || index is null || !index.TryGetValue(key, out var list)) return null;
+        if (refStep is null || !refStep.E.Orderable || st.On is not { } on || refStep.E.Key(on) is not { } key || index is null || Lookup(index, on, key) is not { } list) return null;
+        var also = st.Also is { } al ? refStep.E.Key(al) : null;
+        if (st.Also is not null && also is null) return null;   // the second slot must be named by the referenced step
         var from = refStep.E.Ticks - st.BurstWindowMinutes * TimeSpan.TicksPerMinute;
-        var hits = list.Select(i => _events[i]).Where(e => e.Orderable && !e.Proj.Corroborating && e.Ticks >= from && e.Ticks <= refStep.E.Ticks).ToList();
+        var hits = list.Select(i => _events[i]).Where(e => e.Orderable && !e.Proj.Corroborating && e.Ticks >= from && e.Ticks <= refStep.E.Ticks
+            && !Picked(chosen, e.Fact) && (also is null || SameKey(st.Also!.Value, e.Key(st.Also!.Value), also))).ToList();
         if (hits.Count < st.BurstMin) return null;
-        return new StepRec { E = hits[0], Name = st.Name, Link = CorrelationTable.LinkOf(st.On), JoinKey = on.ToString(), JoinValue = key, Count = hits.Count, Last = hits[^1].Ticks, Required = false };
+        return new StepRec { E = hits[0], Name = st.Name, Link = CorrelationTable.LinkOfStep(st), JoinKey = st.Also is { } a2 ? $"{on}+{a2}" : on.ToString(), JoinValue = key, Count = hits.Count, Last = hits[^1].Ticks, Required = !st.Optional };
     }
 
     private string PlaybookStatus(Playbook pb, int found)
@@ -895,7 +1009,7 @@ internal sealed class CorrelationEngine
             var list = new List<int>(4);
             if (e.Path is not null) list.Add(Id("p:" + e.Path));
             if (e.Sha1 is not null) list.Add(Id("h:" + e.Sha1));
-            if (e.Vol is not null) list.Add(Id("v:" + e.Vol));
+            if (e.Vol is not null) foreach (var part in JoinKeys.VolParts(e.Vol)) list.Add(Id("v:" + part));   // each listed serial is an item
             if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) list.Add(Id("e:" + e.Endpoint));
             evItems[i] = list.ToArray();
             if (e.Signal is not null) foreach (var x in evItems[i]) sigItem.Add(x);
@@ -1212,8 +1326,9 @@ internal sealed class CorrelationEngine
         var q = InQuietHour(s.E, quiet) ? "; in an hour this machine is normally quiet" : "";
         var by = s.E.Actor is not null && s.E.Proj.Kind is ActKind.AccountCreated or ActKind.GroupChanged or ActKind.AccountChanged ? $" by {SidName(s.E.Actor)}" : "";
         var flag = s.E.Signal is not null && s.Name != s.E.Signal ? $"; flag: {s.E.Signal}" : "";
-        var via = s.E.PathFromMft ? $"; current path of MFT record {fact.Fields.GetValueOrDefault("mft_entry_number")}, matched by file name only (no sequence check); location at the time of the act not proven" : "";
-        return Esc($"{s.Name}: {ItemText(s.E, facts)}{Detail(s.E, facts)}{by}{count} — {fact.SubArtifact}{eid}, {TimeText(s.E)}{flag}{q}{via}");
+        var via = s.E.PathFromMft ? $"; current path of MFT record {fact.Fields.GetValueOrDefault("mft_entry_number")}, matched by MFT record, sequence and file name; location at the time of the act not proven" : "";
+        var note = s.Note is null ? "" : "; " + s.Note;
+        return Esc($"{s.Name}: {ItemText(s.E, facts)}{Detail(s.E, facts)}{by}{count} — {fact.SubArtifact}{eid}, {TimeText(s.E)}{flag}{q}{via}{note}");
     }
 
     private Fact ToFact(Finding f, IReadOnlyList<Fact> facts, bool[] quiet)
