@@ -30,6 +30,7 @@ internal readonly struct ActEvent
     public string? Group { get; init; }
     public string? Actor { get; init; }
     public string? Parent { get; init; }
+    public string? NameSize { get; init; }   // lower(file name)|size, only on the rows a copy-by-name-and-size playbook reads
     public string? Target { get; init; }   // the literal file a download command writes (Norm.CommandTarget); joins to a later Path
     public string? Signal { get; init; }
     public bool Noisy { get; init; }
@@ -44,7 +45,7 @@ internal readonly struct ActEvent
     public string? Key(JoinKind k) => k switch
     {
         JoinKind.Path => Path, JoinKind.Sha1 => Sha1, JoinKind.Vol => Vol, JoinKind.Endpoint => Endpoint, JoinKind.Pid => Pid,
-        JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, JoinKind.Target => Target, _ => Parent,
+        JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, JoinKind.Target => Target, JoinKind.NameSize => NameSize, _ => Parent,
     };
     public bool HasItem => Path is not null || Sha1 is not null || Vol is not null || Endpoint is not null || Pid is not null;
 }
@@ -234,7 +235,7 @@ internal sealed class CorrelationEngine
         }
 
         // keys (cheap, normalised once)
-        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null;
+        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null, nameSize = null;
         if (proj.Keys is { } keys)
         {
             foreach (var k in keys)
@@ -253,6 +254,7 @@ internal sealed class CorrelationEngine
                     case JoinKind.Group: group = v; break;
                     case JoinKind.Actor: actor = v; break;
                     case JoinKind.Target: target = v; _targets++; break;
+                    case JoinKind.NameSize: nameSize = v; break;
                     default: parent = v; break;
                 }
             }
@@ -272,7 +274,7 @@ internal sealed class CorrelationEngine
         var ev = new ActEvent
         {
             ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
-            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
+            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
         };
         if ((proj.Sig & (Sig.Catalogue | Sig.Family)) != 0) ev = ev with { Family = FamilyOf(ev) };   // the family is kept even when a higher-precedence signal masks the catalogue one
         if (counts) ev = ev with { Signal = SignalFor(proj, fact, ev) };
@@ -287,7 +289,9 @@ internal sealed class CorrelationEngine
                 var step = _playbooks[pb].Steps[st];
                 if (step.Where is { } w && !w(ev)) continue;
                 if ((noisy || corr) && st == 0) continue;
-                if ((noisy || corr) && CorrelationTable.LinkOfStep(step) is LinkType.Value or LinkType.SideBySide) continue;
+                var lk = CorrelationTable.LinkOfStep(step);
+                if (noisy && lk is LinkType.Value or LinkType.SideBySide) continue;
+                if (corr && (lk == LinkType.SideBySide || (lk == LinkType.Value && step.On != JoinKind.NameSize))) continue;   // a file-system row may fill a name-and-size step: the file itself is the evidence
                 (hits ??= new()).Add((pb, st));
             }
         }
@@ -359,6 +363,8 @@ internal sealed class CorrelationEngine
                 if (f.TryGetValue(field, out var part) && !string.IsNullOrWhiteSpace(part)) joined = joined is null ? part : joined + " " + part;
             return joined is null ? null : JoinKeys.CommandTarget(joined);
         }
+        if (k.Norm == Norm.NameSize)   // Fields = path field, size field
+            return f.TryGetValue(k.Fields[0], out var np) && f.TryGetValue(k.Fields[1], out var sz) ? JoinKeys.NameSize(np, sz) : null;
         foreach (var field in k.Fields)
         {
             if (!f.TryGetValue(field, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
@@ -428,6 +434,7 @@ internal sealed class CorrelationEngine
             {
                 "sid" => JoinKeys.Sid(raw) is { } s ? "sid:" + s : null,
                 "profile" => JoinKeys.ProfileOf(raw) is { } p ? "name:" + p : null,
+                "vprofile" => JoinKeys.ProfileOf(JoinKeys.VolPath(raw)) is { } vp ? "name:" + vp : null,   // a volume-relative path (Users\raj\a.txt)
                 _ => JoinKeys.AccountName(raw) is { } n ? (proj.Kind == ActKind.LogonFailed ? "claimed:" : "name:") + n : null,   // a failed-logon name is the remote party's claim and never folds into a real account
             };
             if (v is not null) return v;
@@ -737,6 +744,13 @@ internal sealed class CorrelationEngine
         var seen = new HashSet<(string, long, string)>();
         var lastKept = new Dictionary<(string, string), long>();
         var kept = new Dictionary<(string, string), List<(long From, long To)>>();
+        var best = new Dictionary<(string, string), Finding>();   // one finding per item: the highest severity, then the most steps, then the earliest
+        foreach (var f in sorted)
+            if (f.BurstScope is null && f.MergeTicks == 0 && !f.Episodic)
+            {
+                var bk = (f.RuleId, f.AnchorKey);
+                if (!best.TryGetValue(bk, out var b) || f.Severity > b.Severity || (f.Severity == b.Severity && f.Steps.Count > b.Steps.Count)) best[bk] = f;
+            }
         sorted.RemoveAll(f =>
         {
             if (f.BurstScope is { } scope)   // sign-ins that share a name and address and whose failure-to-success spans overlap are one episode
@@ -754,7 +768,8 @@ internal sealed class CorrelationEngine
                 lastKept[mk] = f.First;
                 return false;
             }
-            return !seen.Add((f.RuleId, f.Episodic ? f.First : 0, f.AnchorKey));
+            if (!f.Episodic) return !ReferenceEquals(best[(f.RuleId, f.AnchorKey)], f);
+            return !seen.Add((f.RuleId, f.First, f.AnchorKey));
         });   // a playbook with no shared key is one finding per item, the earliest
     }
 
@@ -968,14 +983,16 @@ internal sealed class CorrelationEngine
             {
                 var st = steps[s];
                 if (st.BurstRef >= 0) { chosen[s] = Burst(st, chosen[st.BurstRef], index[s], chosen); if (chosen[s] is null && !st.Optional) ok = false; continue; }
-                var key = st.On is { } on ? (st.FromTarget ? prev.Target : prev.Key(on)) : acctSrc.Account;
+                var hasSrc = st.From < 0 || chosen[st.From] is not null;   // From names the step this one joins; a skipped one leaves nothing to join
+                var src = st.From >= 0 && chosen[st.From] is { } sr ? sr.E : prev;
+                var key = !hasSrc ? null : st.On is { } on ? (st.FromTarget ? src.Target : src.Key(on)) : acctSrc.Account;
                 StepRec? pick = null;
                 if (key is not null && Lookup(index[s]!, st.On, key) is { } list)
                 {
                     foreach (var ci in list)
                     {
                         var e = _events[ci];
-                        if (Picked(chosen, e.Fact) || (st.Distinct && string.Equals(e.Path, prev.Path, StringComparison.OrdinalIgnoreCase)) || !Admissible(pb, st, anchor, prev, acctSrc, order, e)) continue;   // a step never re-picks a fact already chosen
+                        if (Picked(chosen, e.Fact) || (st.Distinct && string.Equals(e.Path, src.Path, StringComparison.OrdinalIgnoreCase)) || !Admissible(pb, st, anchor, src, acctSrc, order, e)) continue;   // a step never re-picks a fact already chosen
                         pick = new StepRec { E = e, Name = st.Name, Link = CorrelationTable.LinkOfStep(st), JoinKey = st.On?.ToString() ?? (st.Contain ? "Account inside session" : "Account"), JoinValue = key, Last = e.Last, Required = !st.Optional, Note = st.Contain && (acctSrc.Traits & Traits.EndClamped) != 0 ? "session end clamped to the latest dated record on this machine" : null };
                         break;
                     }
@@ -989,20 +1006,25 @@ internal sealed class CorrelationEngine
             if (!ok) continue;
             var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations };
             f.Steps.AddRange(chosen.Where(c => c is not null)!);
+            if (f.Steps.Count < pb.MinSteps) continue;   // a lone anchor stays a single signal
             if (pb.RequireSignal && !f.Steps.Any(x => x.E.Signal is not null)) continue;   // an everyday pattern is a lead only when an item carries a red flag
             var required = steps.Count(x => !x.Optional);
             var done = f.Steps.Count;
             f.Completeness = $"{done} of {steps.Length} steps" + (steps.Length > required ? $" ({steps.Length - required} optional)" : "");
-            var volStep = f.Steps.LastOrDefault(x => x.E.Vol is not null);
             for (var s = 0; s < steps.Length; s++)   // what an optional step could not name is said in plain words
-                if (chosen[s] is null && steps[s].SkipNote is { } sn && (!sn.Contains("{vol}") || volStep is not null))
+            {
+                if (chosen[s] is not null || steps[s].SkipNote is not { } sn) continue;
+                var srcStep = steps[s].From >= 0 ? chosen[steps[s].From] : chosen.Take(s).LastOrDefault(c => c is not null);   // the step it would have joined
+                var volStep = srcStep is { E.Vol: not null } ? srcStep : null;
+                if (!sn.Contains("{vol}") || volStep is not null)
                     f.Completeness += "; " + sn.Replace("{removable}", volStep is not null && (volStep.E.Traits & Traits.Removable) != 0 ? "removable " : "").Replace("{vol}", volStep?.E.Vol);
+            }
             var links = f.Steps.Where(x => x.Link is not null && x.Required).ToList();
             var side = links.Any(x => x.Link == LinkType.SideBySide);
             f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (links.Count > 0 && links.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
-            f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
+            f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
             f.Episodic = pb.SharedKey is not null || pb.Episodic;
             if (pb.Episodic && pb.SharedKey is null && anchor.Orderable) { f.First = anchor.Ticks; f.MergeTicks = 60 * TimeSpan.TicksPerSecond; }
             if (steps.Select((x, i) => (x, i)).FirstOrDefault(t => t.x.BurstRef >= 0 && chosen[t.i] is not null) is { x: not null } bt)
@@ -1055,6 +1077,7 @@ internal sealed class CorrelationEngine
         if (st.Windowed && !(acctSrc.Orderable && e.Orderable && Math.Abs(e.Ticks - acctSrc.Ticks) <= st.WindowMinutes * TimeSpan.TicksPerMinute)) return false;
         if (!e.Orderable) { if (!st.AllowUndated || link is LinkType.SideBySide) return false; }   // a Bound or Undated record needs an opted-in step and a link that names something (never account plus time), and skips the order check
         else if (!st.Windowed && !st.Unordered && order.Orderable && e.Last < order.Ticks) return false;   // a windowed side-by-side step makes no order claim
+        if (st.OtherVolume && e.Vol is not null && prev.Vol is not null && SameKey(JoinKind.Vol, e.Vol, prev.Vol)) return false;   // the copy must sit on a different volume
         if (pb.SharedKey is { } sk && !SameKey(sk, e.Key(sk), anchor.Key(sk))) return false;
         return true;
     }
@@ -1120,7 +1143,7 @@ internal sealed class CorrelationEngine
             var list = new List<int>(4);
             if (e.Path is not null) list.Add(Id("p:" + e.Path));
             if (e.Sha1 is not null) list.Add(Id("h:" + e.Sha1));
-            if (e.Vol is not null) foreach (var part in JoinKeys.VolParts(e.Vol)) list.Add(Id("v:" + part));   // each listed serial is an item
+            if (e.Vol is not null && e.Kind != ActKind.Executed) foreach (var part in JoinKeys.VolParts(e.Vol)) list.Add(Id("v:" + part));   // a program's volume is not a shared item: every file on that volume would join   // each listed serial is an item
             if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) list.Add(Id("e:" + e.Endpoint));
             evItems[i] = list.ToArray();
             if (e.Signal is not null) foreach (var x in evItems[i]) sigItem.Add(x);

@@ -224,6 +224,21 @@ internal static class JoinKeys
         return v.Length == 0 ? null : v.ToLowerInvariant();
     }
 
+    /// <summary>Smallest file that can be matched by name and size; below this too many unrelated files collide.</summary>
+    public const long MinCopySize = 1024;
+
+    private static readonly string[] ProgramExtensions = { ".exe", ".dll", ".sys", ".msi", ".msp", ".drv", ".ocx", ".cpl", ".scr", ".lnk", ".tmp", ".ini", ".inf", ".cat", ".mui" };
+
+    /// <summary>lower(file name)|size for a user file of at least <see cref="MinCopySize"/> bytes; null for a directory, a small file, or a program or system file.</summary>
+    public static string? NameSize(string? path, string? size)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !long.TryParse(size, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n < MinCopySize) return null;
+        var leaf = FileName(path);
+        if (leaf is null) return null;
+        foreach (var ext in ProgramExtensions) if (leaf.EndsWith(ext, StringComparison.Ordinal)) return null;
+        return leaf + "|" + n;
+    }
+
     private static readonly string[] BitnessSuffixes = { "x64", "x86", "64", "32" };
 
     /// <summary>Lower-case program name without its folder or .exe, for joining an execution row to a tool's own record by name.</summary>

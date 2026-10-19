@@ -827,7 +827,7 @@ public sealed class CorrelationP2B4Tests
         foreach (var pb in CorrelationTable.Playbooks)
             for (var s = 1; s < pb.Steps.Length; s++)
                 if (pb.Steps[s].AllowUndated && CorrelationTable.LinkOfStep(pb.Steps[s]) is LinkType.Value) open.Add($"{pb.Id}/{pb.Steps[s].Name}");
-        Assert.Equal(new[] { "COR-COVER-01/Wiper configured", "COR-ENCHIDE-01/Container in the tool's own history" }, open.OrderBy(x => x));
+        Assert.Equal(new[] { "COR-COVER-01/Wiper configured", "COR-ENCHIDE-01/Container in the tool's own history", "COR-USBOUT-01/A file of the same name and size in a user folder" }, open.OrderBy(x => x));   // B5 adds the name-and-size step
     }
 
     [Fact]

@@ -212,7 +212,7 @@ public sealed class CorrelationP2B2Tests
     {
         ActEvent Ev(ActKind k, Family fam = Family.None) => new() { Proj = new Projection(k), Family = fam };
         Assert.True(CorrelationTable.AccountLinkAllowed(Ev(ActKind.Executed, Family.AntiForensic), Ev(ActKind.LogCleared)));
-        Assert.False(CorrelationTable.AccountLinkAllowed(Ev(ActKind.Executed, Family.Anonymity), Ev(ActKind.LogCleared)));
+        Assert.True(CorrelationTable.AccountLinkAllowed(Ev(ActKind.Executed, Family.Anonymity), Ev(ActKind.LogCleared)));   // B5: an anonymity-tool run is rare, so ANON's installer step may pair on account and time
         Assert.False(CorrelationTable.AccountLinkAllowed(Ev(ActKind.Executed), Ev(ActKind.LogCleared)));
         Assert.False(CorrelationTable.AccountLinkAllowed(Ev(ActKind.Opened, Family.AntiForensic), Ev(ActKind.LogCleared)));
     }
