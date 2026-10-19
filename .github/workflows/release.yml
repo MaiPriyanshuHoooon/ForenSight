@@ -110,7 +110,7 @@ jobs:
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             version="${GITHUB_REF_NAME#v}"
           else
-            version="0.9.6"
+            version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Building version $version"

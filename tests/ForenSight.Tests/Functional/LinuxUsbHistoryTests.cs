@@ -252,10 +252,12 @@ public class LinuxUsbHistoryTests
             for (int i = 0; i < 300; i++) gz.Write(chunk); // 300 MB decompressed, one line, over the 256 MB budget
         }
         var ctx = new CollectionContext { TargetPath = temp.Path, OutputDirectory = temp.Path, Footprint = new FootprintLog(), Progress = new ProgressBroadcaster() };
-        var before = GC.GetTotalMemory(true);
+        // This thread's allocations, not GC.GetTotalMemory: that is process-wide, so tests running in
+        // parallel pushed it over the cap on CI while the read itself allocates ~60 KB.
+        var before = GC.GetAllocatedBytesForCurrentThread();
         var (lines, _, text, _) = LinuxUsbHistory.ReadLogs("m", ctx, "USB", logDir: temp.Path, readJournal: false);
         Assert.Empty(lines); Assert.Equal(0, text);
-        Assert.True(GC.GetTotalMemory(false) - before < 64L * 1024 * 1024);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 64L * 1024 * 1024);
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("byte budget, read partially"));
     }
 
