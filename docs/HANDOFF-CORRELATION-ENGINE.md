@@ -612,3 +612,35 @@ Auditor or reviewer items that change detection scope go to Priyanshu before the
 - **External USB SSDs: disclose only for P2.** The reviewer's only workable signal is Partition/Diagnostic 1006 (BusType = 7, plus the VBR volume serial). During the sweep, check whether Device Events parses `Vbr0` on the laptop. Follow-up after P2.
 - **Advisory, still open:** File Activity Timeline rows carry no `Vol`. The proper fix for the USBOUT self-match is to give them the target volume's serial.
 - **Next:** the one final two-host sweep (plan §L, §J, §K, and the B2c Real-Host checklist from session 8), then merge to main.
+
+## Status at end of session 10b (2026-10-20, 03:30 IST): P2 sweep HALF DONE, operator powered the hosts off
+
+**Laptop baseline (unseeded, `manisha malik@172.20.10.3`, binary on D:\fs-p2): DONE, clean.**
+- 25,786 facts. 0 Medium/High correlated findings; 1 Low Unlinked (295 signals). All 17 playbooks are "evaluated" or "source present, 0 rows".
+- B2c: Prefetch `executable_path` and `volume_serial` are filled on 489/489 rows. Every serial matches the volume the program actually ran from (C: EC9C7599, D: 9E571559, 6A7DF28B for a third volume), and no same-named-file mix-up was seen.
+- USB `volume_serial` is empty on 12/12 rows. Device Events: 0 rows, so the 1006 VBR question is still open.
+- Output is in `reports/p2-sweep/LAPTOP/` (gitignored).
+- **Still on the laptop:** `D:\fs-p2` (binary, sidecar without known-good, licence). Delete it at the end.
+- The licence was signed on the Mac via `license request` → `license issue`. dev-provisioning.json never left the Mac; the guard blocks copying it to a host.
+
+**VM (`priyanshu@172.16.247.130`, DHCP moved it from .128). Snapshot taken by the operator before seeding (unnamed). ROLL IT BACK at the end.**
+- Seeded with the new `tools/vm-seed/seed-windows-p2.ps1` and `P2-SEED-README.md` (uncommitted; commit them). The VM licence was reissued for its new disk fingerprint.
+- PWGUESS was seeded from the Mac with `mount_smbfs` (smbutil never reaches NTLM). Windows 11 locks the account after 10 bad passwords, so unlock it with ADSI before the success.
+- The sweep needs `--no-carve`, because carving refuses output on the evidence disk. Result: `vm-results/windows/verify/full-forensic-sweep-20261019T213144Z`.
+- **Fired:** ACCTABUSE (High), C2ORIGIN (High, SYN_SENT), COVER x2, DLRUN, ENCHIDE, FLAGIN (High), FLAGOPEN x2, SVCUSER (SeedOutsideSvc), TASKUSER, ANON, plus 3 chains and 2 signal groups.
+- **Product bugs found** (analyzer-dev was mid-fix when stopped; check `git diff` and the new `CorrelationP2SweepFixTests.cs`, if present, before trusting anything):
+  1. PWGUESS: an admin's successful network logon appears only as a merged Logon Events row headed by **4672**, not 4624, so the success step never fires. This affects every admin account.
+  2. ANON: one tor.exe act gives **3 findings** (BAM with account Priyanshu, Prefetch with no account, Process Snapshot shown as "NETWORK S…"). The BAM title shows a raw `\Device\HarddiskVolume3` path.
+  3. SVCUSER missed SeedUserSvc (`C:\Users\Public\SeedSvc\updsvc.exe`); it only produced "Several signals". Cause unknown.
+- **Seed gaps, not product bugs:**
+  - DROPPER and RAT: Defender quarantined `winupdate.exe` and `AnyDesk.exe` and removed the SeedWinUpdate Run key. The guard blocks adding Defender exclusions. Operator choice is pending: (1) operator adds the exclusions by hand, or (2) log them as "seed blocked by Defender". Recommendation: 2. Follow-up idea: use Defender detection events (1116/1117) as a correlation signal.
+  - DLDEL: the SSH-session SendToRecycleBin left no record. It was re-done in the console session through an /IT scheduled task, and 1 `$I` item now exists, so the next sweep should fire it.
+- **REMOTERUN:** the RDP listener needed a reboot (done 03:21). p2-admin signed in over RDP at 03:25 (FreeRDP from `brew install freerdp`), then the link dropped at 03:27. The helper exe was NOT run in the session, and the session is "Disc", not signed out. Next time: RDP in, run `C:\Users\Public\p2-remote-helper.exe` (or run it in the session with an /IT task as p2-admin), sign out, and scan.
+- **USB:** no stick. The operator will plug one into the real laptop after the VM work, for USBOUT/USBRUN.
+
+**Resume order:**
+1. Finish or relaunch the analyzer-dev sweep-fix brief (bugs 1–3 above), then run the full suite.
+2. Power on both hosts.
+3. REMOTERUN (RDP, helper, sign out), then rerun the VM sweep with `--no-carve` and the fixed binary.
+4. Laptop USB scenario and a short scan.
+5. Roll back the VM, delete `D:\fs-p2`, write the WINDOWS-VM-PROGRESS P2 log, commit, push, merge.
