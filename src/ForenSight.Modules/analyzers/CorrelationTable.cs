@@ -87,7 +87,8 @@ internal sealed record Step(
     bool Unordered = false,
     string? SkipNote = null,
     int From = -1,
-    bool OtherVolume = false)
+    bool OtherVolume = false,
+    Func<ActEvent, ActEvent, bool>? Pair = null)
 {
     /// <summary>Same account and the act inside the previous account step's record-defined [start, end].</summary>
     public bool Contain => Within && On is null;
@@ -107,7 +108,8 @@ internal sealed record Playbook(
     bool RequireSignal = false,
     string? Note = null,
     int MinSteps = 0,
-    Func<ActEvent, string?>? AnchorBy = null);
+    Func<ActEvent, string?>? AnchorBy = null,
+    bool AnchorAccount = false);
 
 internal static class CorrelationTable
 {
@@ -172,7 +174,7 @@ internal static class CorrelationTable
     /// <summary>Gateway §3.4: an account-only link may join only the rare kinds (log cleared, account created or changed, group changed, failed-logon burst); a catalogue anti-forensic program run is also rare.</summary>
     public static bool AccountLinkAllowed(ActEvent a, ActEvent b) => IsRare(a) && IsRare(b);
 
-    private static bool IsRare(ActEvent e) => IsRare(e.Kind) || (e.Kind == ActKind.Executed && e.Family is Family.AntiForensic or Family.Anonymity)
+    private static bool IsRare(ActEvent e) => IsRare(e.Kind) || (e.Kind == ActKind.Executed && (e.Family is Family.AntiForensic || IsAnonymityRun(e)))
         || (e.Kind == ActKind.Downloaded && IsAnonymityInstaller(e.Path));
 
     private static bool IsRare(ActKind k) => k is ActKind.LogCleared or ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged or ActKind.LogonFailed;
@@ -354,7 +356,7 @@ internal static class CorrelationTable
         new("COR-ANON-01", "Anonymous browsing", Triage.Internet,
             new[]
             {
-                new Step("Anonymity tool ran", new[] { ActKind.Executed }, e => e.Family == Family.Anonymity || TorFolder(e.Path) is not null),
+                new Step("Anonymity tool ran", new[] { ActKind.Executed }, IsAnonymityRun),
                 new Step("Installer downloaded", new[] { ActKind.Downloaded }, e => IsAnonymityInstaller(e.Path), WindowMinutes: 7 * 24 * 60, Optional: true),
                 new Step("Running now", new[] { ActKind.Executed }, RunningNow, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true, From: 0),
                 new Step("Local proxy port open", new[] { ActKind.Listening }, e => e.Proj.Tag == "torproxy", JoinKind.Pid, Optional: true, AllowUndated: true, Unordered: true),
@@ -364,9 +366,10 @@ internal static class CorrelationTable
                 "Privacy-conscious browsing, journalism or research use.",
                 "Tor Browser bundled with other software.",
             },
-            Note: "the anchor is a program run whose name is in the anonymity catalogue or that sits in a Tor Browser folder; one optional step is needed (installer download by the same profile within 7 days, a live process, or a listener on 127.0.0.1:9050 or 9150), so a lone catalogue hit stays a single signal; the installer link is account plus time, never an identifier; installers are recognised by file name",
+            Note: "the anchor is a program run whose name is in the anonymity catalogue or that sits in a Tor Browser folder; one optional step is needed (installer download by the same profile within 7 days, a live process, or a listener on 127.0.0.1:9050 or 9150), so a lone catalogue hit stays a single signal; the installer link is account plus time, never an identifier, and Prefetch and Process Snapshot rows carry no account, so they never pair with the installer; installers are recognised by file name and an installer or archive extension",
             MinSteps: 2,
-            AnchorBy: e => TorFolder(e.Path) ?? e.Name ?? e.Path),
+            AnchorBy: e => TorFolder(e.Path) ?? e.Name ?? e.Path,
+            AnchorAccount: true),
 
         new("COR-FLAGOPEN-01", "Flagged file was opened", Triage.Matches,
             new[]
@@ -400,15 +403,15 @@ internal static class CorrelationTable
         new("COR-C2ORIGIN-01", "Live connection to a flagged address, with its origin", Triage.Internet,
             new[]
             {
-                new Step("Connection to a flagged address", new[] { ActKind.Flagged }, e => e.Proj.Tag == "established" && e.Pid is not null && e.Pid != "0"),
-                new Step("Owning program", new[] { ActKind.Executed }, e => e.Proj.Tag == "snapshot" && e.Path is not null && !IsSystemTree(e.Path), JoinKind.Pid, AllowUndated: true),
+                new Step("Connection to a flagged address", new[] { ActKind.Flagged }, e => e.Proj.Tag == "c2" && e.Pid is not null && e.Pid != "0"),
+                new Step("Owning program", new[] { ActKind.Executed }, e => e.Proj.Tag == "snapshot" && e.Path is not null && !IsSystemTree(e.Path), JoinKind.Pid, AllowUndated: true, Pair: OwnerIsImage),   // pid reuse: the connection's owner must be this image
                 new Step("Where it came from, or how it starts", new[] { ActKind.Downloaded, ActKind.Opened, ActKind.Persisted }, e => e.Kind != ActKind.Opened || (e.Traits & Traits.Removable) != 0, JoinKind.Path, AllowUndated: true),
             },
             new[]
             {
                 "A stale or shared indicator (a CDN or cloud address) on a legitimate program.",
             },
-            Note: "needs a sidecar C2 indicator list naming the address; the pid joins only within the one live pass; a connection that was not ESTABLISHED, and a program inside the Windows or Program Files trees, are not evaluated"),
+            Note: "needs a sidecar C2 indicator list naming the address; the pid joins only within the one live pass; a connection with no owning process id, a match with no owner_command (no origin link), and a program inside the Windows or Program Files trees are not evaluated"),
 
         new("COR-USBOUT-01", "Same file on removable media and in a user folder", Triage.Removable,
             new[]
@@ -425,13 +428,14 @@ internal static class CorrelationTable
                 "Moving one's own files to a personal backup drive.",
                 "The file was brought in from the removable volume, not taken out; name and size cannot tell the direction.",
             },
-            Note: "a copy is inferred from file name and size only, never recorded, and the direction (in or out) cannot be told; only drives the shell reports as removable are recognised; program and system files and files under 1 KB are not matched; the device step needs a volume serial in USB history (empty on Windows 11)",
-            AnchorBy: e => e.NameSize),
+            Note: "a copy is inferred from file name and size only, never recorded, and the direction (in or out) cannot be told; only drives the shell reports as removable are recognised; files under 1 KB and program, system or housekeeping files (.exe .dll .sys .msi .msp .drv .ocx .cpl .scr .lnk .tmp .ini .inf .cat .mui) are not matched; when --target is the removable volume itself its own File Activity Timeline row can fill step 1, so the \"copy\" may be one file; the device step needs a volume serial in USB history (empty on Windows 11)",
+            AnchorBy: e => e.NameSize + "|" + e.Vol,
+            AnchorAccount: true),
 
         new("COR-USBRUN-01", "Program run from a removable volume", Triage.Removable,
             new[]
             {
-                new Step("Program ran", new[] { ActKind.Executed }, e => e.Vol is not null),
+                new Step("Program ran", new[] { ActKind.Executed }, e => e.Vol is not null && !IsSystemTree(e.Path)),
                 new Step("That volume is removable", new[] { ActKind.Opened }, e => (e.Traits & Traits.Removable) != 0, JoinKind.Vol, AllowUndated: true),
                 new Step("Removable device", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
                     SkipNote: "device not identified; {removable}volume serial {vol}"),
@@ -441,11 +445,18 @@ internal static class CorrelationTable
                 "Portable apps run from a personal USB stick.",
             },
             Note: "not evaluable without the Prefetch executable path and volume serial (fields added to the Prefetch collector in B2c); only volumes the shell reports as removable are recognised; a drive letter is never a join",
-            AnchorBy: e => e.Path ?? e.Name),
+            AnchorBy: e => (e.Path ?? e.Name) + "|" + e.Vol),
     };
 
     /// <summary>A flagged item that names a file: a Medium-or-above hash, YARA, keyword, regex or known-bad-image hit. A PII hit never qualifies.</summary>
+    /// <summary>The connection's owner is this image: the full path when both name one, else the tool name; a missing owner never matches.</summary>
+    private static bool OwnerIsImage(ActEvent conn, ActEvent image) =>
+        conn.OwnerPath is not null && image.Path is not null ? conn.OwnerPath == image.Path : conn.Name is not null && conn.Name == image.Name;
+
     private static bool FlaggedFile(ActEvent e) => e.Proj.Tag == "flagfile" && e.Signal is not null && e.Path is not null;
+
+    /// <summary>A program run that is an anonymity tool: in the catalogue, or anything run from inside a Tor Browser folder.</summary>
+    private static bool IsAnonymityRun(ActEvent e) => e.Family == Family.Anonymity || TorFolder(e.Path) is not null;
 
     /// <summary>The Tor Browser folder a path sits in (up to and including the folder), else null.</summary>
     internal static string? TorFolder(string? pathKey)
@@ -456,6 +467,7 @@ internal static class CorrelationTable
     }
 
     private static readonly string[] AnonInstallerMarks = { "torbrowser", "tor-browser", "tor_browser", "tor browser" };
+    private static readonly string[] InstallerExts = { ".exe", ".msi", ".dmg", ".apk", ".zip", ".tar.xz", ".iso", ".img", ".ova", ".jar" };
     private static readonly string[] AnonInstallerStarts = { "i2pinstall", "i2p-", "tails-", "whonix-" };
 
     /// <summary>A downloaded file whose name is an anonymity-tool installer; matched on the file name only.</summary>
@@ -463,6 +475,7 @@ internal static class CorrelationTable
     {
         if (pathKey is null) return false;
         var leaf = pathKey[(pathKey.LastIndexOf('/') + 1)..];
+        if (!InstallerExts.Any(x => leaf.EndsWith(x, StringComparison.Ordinal))) return false;
         foreach (var m in AnonInstallerMarks) if (leaf.Contains(m, StringComparison.Ordinal)) return true;
         foreach (var m in AnonInstallerStarts) if (leaf.StartsWith(m, StringComparison.Ordinal)) return true;
         return false;
@@ -696,10 +709,10 @@ internal static class CorrelationTable
         foreach (var sub in new[] { "Persistence Path Evasion", "Binary Integrity Heuristic", "Executable Download" })
             Add(Analyzers, sub, Fl(Triage.Execution));
         Add(Analyzers, "Suspicious Command Behaviour", Fl(Triage.Execution) with { Keys = Ks(K(JoinKind.Path, Norm.CommandPath, "path", "subject"), K(JoinKind.Target, Norm.Raw, "download_target")) });
-        Projection C2(bool established) => new(ActKind.Flagged,
-            Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Pid, Norm.Raw, "pid")),
-            When: f => IsEstablished(f) == established, Item: F("remote_address"), Group: Triage.Internet, Sig: Sig.Analyzer, Tag: established ? "established" : null);
-        Add(Analyzers, "C2 Endpoint Match", C2(true), C2(false));
+        Projection C2() => new(ActKind.Flagged,
+            Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Pid, Norm.Raw, "pid"), K(JoinKind.Name, Norm.ToolName, "owner_command")),
+            Item: F("remote_address"), Group: Triage.Internet, Sig: Sig.Analyzer, Tag: "c2");
+        Add(Analyzers, "C2 Endpoint Match", C2());
         Add(Analyzers, "Duplicate MAC Address", Fl(Triage.Internet, false, "mac"));
         Add(Analyzers, "Encrypted Container (corroborated by the container tool's own history)", Fl(Triage.Hiding, true, "path", "process_name", "volume") with { Tag = "corroborated" });
         foreach (var sub in new[] { "Active Full-Disk Encryption", "Running Encryptor Process",
@@ -741,7 +754,6 @@ internal static class CorrelationTable
 
     private static bool IsToolRecord(Fact f) => RecordType(f) is "container history" or "anti-forensic tool config";
 
-    private static bool IsEstablished(Fact f) => f.Fields.TryGetValue("established", out var v) && v == "true";
 
     private static bool IsTorProxy(Fact f) =>
         f.Fields.TryGetValue("local_address", out var a) && a is "127.0.0.1:9050" or "127.0.0.1:9150" or "[::1]:9050" or "[::1]:9150";

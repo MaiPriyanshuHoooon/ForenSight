@@ -28,6 +28,16 @@ internal static class JoinKeys
         return p.Length < 2 ? null : p.ToLowerInvariant();
     }
 
+    /// <summary>The drive letter a Windows path starts with, lower-case; null when it has none.</summary>
+    public static char? DriveLetter(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var p = path.Trim().Trim('"');
+        foreach (var prefix in new[] { @"\\?\", @"\??\", @"//?/" })
+            if (p.StartsWith(prefix, StringComparison.Ordinal)) { p = p[prefix.Length..]; break; }
+        return p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':' ? char.ToLowerInvariant(p[0]) : null;
+    }
+
     /// <summary>Collapses "." and ".." segments of a forward-slash path so a traversal spelling joins the same file; ".." at the root stays at the root.</summary>
     private static string ResolveDots(string p)
     {
@@ -236,7 +246,7 @@ internal static class JoinKeys
         var leaf = FileName(path);
         if (leaf is null) return null;
         foreach (var ext in ProgramExtensions) if (leaf.EndsWith(ext, StringComparison.Ordinal)) return null;
-        return leaf + "|" + n;
+        return leaf + "|" + (n & 0xFFFFFFFF);   // an LNK header keeps the size in 32 bits, so both sides are cut to match
     }
 
     private static readonly string[] BitnessSuffixes = { "x64", "x86", "64", "32" };

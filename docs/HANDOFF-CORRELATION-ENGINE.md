@@ -589,3 +589,26 @@ Auditor or reviewer items that change detection scope go to Priyanshu before the
 > Add a test per fix in tests/ForenSight.Tests/Functional/CorrelationP2B5FixTests.cs, and keep everything else green. A test-engineer may be concurrently editing CorrelationP2B5Tests.cs; don't touch that file.
 >
 > Rules: ONE-LINE comments, no commits, no network (CorrelationIntegrityTests bans System.Net in the engine), collectors untouched. Check that no other dotnet test is running. Run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` in the foreground with a timeout. Never use broad pkill. Report what changed for each fix, test counts with the exact command, and any deviations.
+
+## Status at end of session 10 (2026-10-20): B5 reviewed, audited, fixed, pushed
+
+- **B5 is complete.** test-engineer finished `CorrelationP2B5Tests.cs` (118 tests). code-reviewer reviewed `01214e8`. analyzer-dev applied audit F1–F4 and items 5 and 6, plus the review fixes, with tests in `CorrelationP2B5FixTests.cs`. Full suite: 5,482 passed, 0 failed.
+- **Audit fixes:**
+  - F1: drive-letter veto on Path steps only, when either side is removable. It never applies to the NameSize join.
+  - F2: composite AnchorBy keys. An account-less or unresolved-SID anchor folds into the single named account that has the same item.
+  - F3: installer or archive extension required, including `.jar` for I2P.
+  - F4: `owner_command` on C2 Endpoint Match, checked by full path, falling back to ToolName. A missing owner never links.
+  - Item 5: the USBOUT note lists every excluded extension.
+  - Item 6: USBRUN has the `!IsSystemTree` guard.
+- **Review fixes:**
+  - Tor-folder runs count as anonymity runs (rare kind, ANON anchor).
+  - NameSize keys on the low 32 bits of the size, because the LNK header size is uint32.
+  - C2ORIGIN no longer requires ESTABLISHED: any live owner pid other than 0.
+  - USBOUT note: when `--target` is the removable volume, the "copy" may be one file.
+  - Dedup regression test.
+  - `Step.From < s` is asserted.
+  - Gateway §3.1a, §3.4 and §3.4b, and plan B.1, G.13, G.14 and §J, are updated.
+- **One existing test changed on purpose:** `CorrelationP2B4Tests` ENCHIDE. A removable `E:` shortcut no longer links to a `D:` vault (F1). Its LNK is now `Fixed`.
+- **External USB SSDs: disclose only for P2.** The reviewer's only workable signal is Partition/Diagnostic 1006 (BusType = 7, plus the VBR volume serial). During the sweep, check whether Device Events parses `Vbr0` on the laptop. Follow-up after P2.
+- **Advisory, still open:** File Activity Timeline rows carry no `Vol`. The proper fix for the USBOUT self-match is to give them the target volume's serial.
+- **Next:** the one final two-host sweep (plan §L, §J, §K, and the B2c Real-Host checklist from session 8), then merge to main.

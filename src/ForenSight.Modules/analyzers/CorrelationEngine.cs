@@ -23,6 +23,8 @@ internal readonly struct ActEvent
     public string? Path { get; init; }
     public string? Sha1 { get; init; }
     public string? Vol { get; init; }
+    public string? OwnerPath { get; init; }   // the owning program path a connection record names, when it names a folder
+    public char? Drive { get; init; }   // the raw drive letter of the path key; the normalised key drops it
     public string? Endpoint { get; init; }
     public string? Pid { get; init; }
     public string? Sid { get; init; }
@@ -69,6 +71,7 @@ internal sealed class CorrelationEngine
         public long MergeTicks, BurstFrom, BurstTo;
         public string? BurstScope;
         public string RuleId = "", Name = "", Kind = "", Title = "", AnchorKey = "", Completeness = "";
+        public string? AnchorAcct, DedupAcct;   // AnchorAcct splits one item between people; DedupAcct is it with an account-less row folded into the one account that has the item
         public Triage Group; public Severity Severity = Severity.Medium;
         public string[] Others = Array.Empty<string>();
         public List<StepRec> Steps = new();
@@ -235,7 +238,7 @@ internal sealed class CorrelationEngine
         }
 
         // keys (cheap, normalised once)
-        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null, nameSize = null;
+        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null, nameSize = null; char? drive = null;
         if (proj.Keys is { } keys)
         {
             foreach (var k in keys)
@@ -244,7 +247,7 @@ internal sealed class CorrelationEngine
                 if (v is null) continue;
                 switch (k.Kind)
                 {
-                    case JoinKind.Path: path = v; break;
+                    case JoinKind.Path: path = v; drive = JoinKeys.DriveLetter(RawOf(f, k)); break;
                     case JoinKind.Sha1: sha1 = v; break;
                     case JoinKind.Vol: vol = v; break;
                     case JoinKind.Endpoint: endpoint = v; break;
@@ -273,7 +276,7 @@ internal sealed class CorrelationEngine
         }
         var ev = new ActEvent
         {
-            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
+            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? ocp : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
             Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
         };
         if ((proj.Sig & (Sig.Catalogue | Sig.Family)) != 0) ev = ev with { Family = FamilyOf(ev) };   // the family is kept even when a higher-precedence signal masks the catalogue one
@@ -385,6 +388,12 @@ internal sealed class CorrelationEngine
             };
             if (v is not null) return v;
         }
+        return null;
+    }
+
+    private static string? RawOf(IReadOnlyDictionary<string, string?> f, Key k)
+    {
+        foreach (var field in k.Fields) if (f.TryGetValue(field, out var raw) && !string.IsNullOrWhiteSpace(raw)) return k.Norm == Norm.CommandPath ? raw.TrimStart().TrimStart('"') : raw;
         return null;
     }
 
@@ -739,16 +748,28 @@ internal sealed class CorrelationEngine
         l.AddRange(keep);
     }
 
+    private static string BaseKey(Finding f) => f.AnchorAcct is null ? f.AnchorKey : f.AnchorKey[..^(f.AnchorAcct.Length + 1)];
+
     private static void Dedup(List<Finding> sorted)
     {
         var seen = new HashSet<(string, long, string)>();
         var lastKept = new Dictionary<(string, string), long>();
         var kept = new Dictionary<(string, string), List<(long From, long To)>>();
-        var best = new Dictionary<(string, string), Finding>();   // one finding per item: the highest severity, then the most steps, then the earliest
+        var best = new Dictionary<(string, string, string), Finding>();   // one finding per item and person: the highest severity, then the most steps, then the earliest
+        var accts = new Dictionary<(string, string), HashSet<string>>();
+        foreach (var f in sorted)
+            if (f.AnchorAcct is not null)
+            {
+                var ak = (f.RuleId, BaseKey(f));
+                if (!accts.TryGetValue(ak, out var set)) accts[ak] = set = new();
+                set.Add(f.AnchorAcct);
+            }
+        foreach (var f in sorted)   // a row with no account belongs to the one person who has that item; with several people it stays apart
+            f.DedupAcct = f.AnchorAcct ?? (accts.TryGetValue((f.RuleId, BaseKey(f)), out var one) && one.Count == 1 ? one.First() : "");
         foreach (var f in sorted)
             if (f.BurstScope is null && f.MergeTicks == 0 && !f.Episodic)
             {
-                var bk = (f.RuleId, f.AnchorKey);
+                var bk = (f.RuleId, BaseKey(f), f.DedupAcct!);
                 if (!best.TryGetValue(bk, out var b) || f.Severity > b.Severity || (f.Severity == b.Severity && f.Steps.Count > b.Steps.Count)) best[bk] = f;
             }
         sorted.RemoveAll(f =>
@@ -768,7 +789,7 @@ internal sealed class CorrelationEngine
                 lastKept[mk] = f.First;
                 return false;
             }
-            if (!f.Episodic) return !ReferenceEquals(best[(f.RuleId, f.AnchorKey)], f);
+            if (!f.Episodic) return !ReferenceEquals(best[(f.RuleId, BaseKey(f), f.DedupAcct!)], f);
             return !seen.Add((f.RuleId, f.First, f.AnchorKey));
         });   // a playbook with no shared key is one finding per item, the earliest
     }
@@ -1001,7 +1022,7 @@ internal sealed class CorrelationEngine
                 chosen[s] = pick;
                 prev = pick.E;
                 if (!pick.E.Proj.Corroborating) acctSrc = pick.E;
-                if (pick.E.Orderable && !st.Windowed && !st.Unordered && !st.Optional) order = pick.E;   // an optional step never moves the order reference   // a windowed step makes no order claim, so it never moves the reference
+                if (pick.E.Orderable && !st.Windowed && !st.Unordered && !st.Optional) order = pick.E;   // an optional step never moves the order reference; a windowed step makes no order claim, so it never moves the reference
             }
             if (!ok) continue;
             var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations };
@@ -1025,6 +1046,8 @@ internal sealed class CorrelationEngine
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
             f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
+            if (pb.AnchorAccount && anchor.Account is not null && !anchor.Account.StartsWith("sid:", StringComparison.Ordinal))   // an unresolved SID names no one: it folds like a missing account
+             { f.AnchorAcct = anchor.Account; f.AnchorKey += "|" + anchor.Account; }
             f.Episodic = pb.SharedKey is not null || pb.Episodic;
             if (pb.Episodic && pb.SharedKey is null && anchor.Orderable) { f.First = anchor.Ticks; f.MergeTicks = 60 * TimeSpan.TicksPerSecond; }
             if (steps.Select((x, i) => (x, i)).FirstOrDefault(t => t.x.BurstRef >= 0 && chosen[t.i] is not null) is { x: not null } bt)
@@ -1077,6 +1100,8 @@ internal sealed class CorrelationEngine
         if (st.Windowed && !(acctSrc.Orderable && e.Orderable && Math.Abs(e.Ticks - acctSrc.Ticks) <= st.WindowMinutes * TimeSpan.TicksPerMinute)) return false;
         if (!e.Orderable) { if (!st.AllowUndated || link is LinkType.SideBySide) return false; }   // a Bound or Undated record needs an opted-in step and a link that names something (never account plus time), and skips the order check
         else if (!st.Windowed && !st.Unordered && order.Orderable && e.Last < order.Ticks) return false;   // a windowed side-by-side step makes no order claim
+        if (st.On == JoinKind.Path && ((prev.Traits | e.Traits) & Traits.Removable) != 0 && prev.Drive is { } da && e.Drive is { } db && da != db) return false;   // a removable file on E: is not the same file as one on C:
+        if (st.Pair is { } pair && !pair(prev, e)) return false;
         if (st.OtherVolume && e.Vol is not null && prev.Vol is not null && SameKey(JoinKind.Vol, e.Vol, prev.Vol)) return false;   // the copy must sit on a different volume
         if (pb.SharedKey is { } sk && !SameKey(sk, e.Key(sk), anchor.Key(sk))) return false;
         return true;
@@ -1143,7 +1168,7 @@ internal sealed class CorrelationEngine
             var list = new List<int>(4);
             if (e.Path is not null) list.Add(Id("p:" + e.Path));
             if (e.Sha1 is not null) list.Add(Id("h:" + e.Sha1));
-            if (e.Vol is not null && e.Kind != ActKind.Executed) foreach (var part in JoinKeys.VolParts(e.Vol)) list.Add(Id("v:" + part));   // a program's volume is not a shared item: every file on that volume would join   // each listed serial is an item
+            if (e.Vol is not null && e.Kind != ActKind.Executed) foreach (var part in JoinKeys.VolParts(e.Vol)) list.Add(Id("v:" + part));   // a program's volume is not a shared item: every file on that volume would join; each listed serial is an item
             if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) list.Add(Id("e:" + e.Endpoint));
             evItems[i] = list.ToArray();
             if (e.Signal is not null) foreach (var x in evItems[i]) sigItem.Add(x);

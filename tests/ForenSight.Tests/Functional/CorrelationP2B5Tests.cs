@@ -32,8 +32,8 @@ public sealed class CorrelationP2B5Tests
     private static Fact Usb(string serial = "1A2B-3C4D") => Mod("crossplatform.osmetrics", "USB Device History", ("volume_serial", serial), ("connect_times", T(-5)), ("device_name", "Stick"));
     private static Fact Fat(string file, string path, string size = "20480") =>
         Mod("windows.artifacts.lab", "File Activity Timeline", ("file_name", file), ("path", path), ("file_size_bytes", size), ("si_created_utc", T(-60)), ("record_number", "7"));
-    private static Fact C2(string pid, string established = "true", Severity sev = Severity.CriticalIoc) =>
-        Finding("analyzers.liveioc", "C2 Endpoint Match", sev, ("remote_address", "203.0.113.50:443"), ("pid", pid), ("established", established), ("state", "ESTABLISHED"));
+    private static Fact C2(string pid, string established = "true", Severity sev = Severity.CriticalIoc, string owner = "upd.exe") =>
+        Finding("analyzers.liveioc", "C2 Endpoint Match", sev, ("remote_address", "203.0.113.50:443"), ("pid", pid), ("established", established), ("state", "ESTABLISHED"), ("owner_command", owner));
     private static Fact Pf(string exePath, string serial) =>
         Art("Prefetch", ("executable", "APP.EXE"), ("executable_path", exePath), ("volume_serial", serial), ("last_run_times_utc", T(10)));
 
@@ -131,7 +131,7 @@ public sealed class CorrelationP2B5Tests
         Assert.Equal(Severity.High, f.Severity);
         Assert.Equal(new[] { "record", "record" }, Links(f));
         None(new[] { C2("4321"), Snap("9999", img), Dl(img, 0) }, "COR-C2ORIGIN-01");   // another pid
-        None(new[] { C2("4321", "false", Severity.High), Snap("4321", img), Dl(img, 0) }, "COR-C2ORIGIN-01");   // not established
+        Assert.Single(Findings(Run(new[] { C2("4321", "false", Severity.High), Snap("4321", img), Dl(img, 0) }), "COR-C2ORIGIN-01"));   // a connection in any state counts
         None(new[] { C2("0"), Snap("0", img), Dl(img, 0) }, "COR-C2ORIGIN-01");   // pid 0 names nobody
         var sys = @"C:\Windows\System32\svchost.exe";
         None(new[] { C2("4321"), Snap("4321", sys), Art("Run Keys", ("name", "x"), ("hive", "HKLM"), ("executable", sys), ("command", sys)) }, "COR-C2ORIGIN-01");
@@ -448,9 +448,8 @@ public sealed class CorrelationP2B5Tests
     }
 
     [Fact]
-    public void C2origin_non_established_and_system_or_program_files_images_are_not_evaluated()
+    public void C2origin_system_or_program_files_images_are_not_evaluated()
     {
-        foreach (var v in new[] { "false", "", "True", "TRUE" }) None(new[] { C2("4321", v), Snap("4321", Img), Dl(Img, 0) }, "COR-C2ORIGIN-01");
         foreach (var image in new[] { @"C:\Windows\System32\svchost.exe", @"C:\Program Files\Vendor\app.exe", @"C:\Program Files (x86)\Vendor\app.exe", @"C:\Windows\Temp\..\explorer.exe" })
             None(new[] { C2("4321"), Snap("4321", image), Run1(image) }, "COR-C2ORIGIN-01");
         None(new[] { Stamp(C2("4321")), Snap("4321", Img), Dl(Img, 0) }, "COR-C2ORIGIN-01");
@@ -594,6 +593,7 @@ public sealed class CorrelationP2B5Tests
         Assert.Equal(new[] { "COR-ANON-01", "COR-USBOUT-01", "COR-USBRUN-01" }, pbs.Where(p => p.AnchorBy is not null).Select(p => p.Id).OrderBy(x => x));
         Assert.Equal(new[] { "COR-USBOUT-01" }, pbs.SelectMany(p => p.Steps.Where(s => s.OtherVolume).Select(_ => p.Id)));
         Assert.Equal(new[] { "COR-ANON-01", "COR-FLAGOPEN-01", "COR-USBOUT-01" }, pbs.Where(p => p.Steps.Any(s => s.From >= 0)).Select(p => p.Id).OrderBy(x => x));
+        foreach (var pb in pbs) for (var s = 0; s < pb.Steps.Length; s++) Assert.True(pb.Steps[s].From < s, $"{pb.Id} step {s}");   // a step joins an earlier one
         Assert.Equal(LinkType.Value, CorrelationTable.LinkOf(JoinKind.NameSize));
     }
 
@@ -773,5 +773,130 @@ public sealed class CorrelationP2B5Tests
     {
         var off = Run(AllB5Facts(), new FootprintLog(), "/nonexistent-sidecar", playbooksOff: true);
         foreach (var id in B5Rules) Assert.Empty(Findings(off, id));
+    }
+
+    // ======================================================================================================
+    // Hayabusa traps: near values that must not join
+    // ======================================================================================================
+
+    [Fact]
+    public void Traps_flag_rules_near_paths_do_not_join()
+    {
+        None(new[] { Kw(Bad), Lnk(Bad + ".exe", "6A7DF28B", "Fixed") }, "COR-FLAGOPEN-01");
+        None(new[] { Kw(Bad), Lnk(@"C:\Users\raj\Downloads\payload.bi", "6A7DF28B", "Fixed") }, "COR-FLAGOPEN-01");
+        None(new[] { Kw(Bad), Dl(Bad + ".part", 0) }, "COR-FLAGIN-01");
+        None(new[] { Kw(Bad), Dl(@"C:\Users\mira\Downloads\payload.bin", 0) }, "COR-FLAGIN-01");   // same leaf, another profile
+        None(new[] { Kw(Bad), Lnk(Bad, "6A7DF28B", "Fixed"), Usb() }, "COR-FLAGIN-01");   // a local open plus a device is no arrival
+    }
+
+    [Fact]
+    public void Traps_c2origin_near_pids_and_images_do_not_join()
+    {
+        None(new[] { C2("432"), Snap("4321", Img), Dl(Img, 0) }, "COR-C2ORIGIN-01");
+        None(new[] { C2("43210"), Snap("4321", Img), Dl(Img, 0) }, "COR-C2ORIGIN-01");
+        None(new[] { C2("4321"), Snap("4321", Img), Dl(Img + "x", 0) }, "COR-C2ORIGIN-01");
+        None(new[] { C2("4321"), Snap("4321", Img), Dl(@"C:\Users\mira\Downloads\upd.exe", 0) }, "COR-C2ORIGIN-01");
+    }
+
+    [Fact]
+    public void Traps_usbout_and_usbrun_near_names_serials_and_sizes_do_not_join()
+    {
+        None(new[] { Lnk(@"E:\plans.docx"), Fat("plans.docx.bak", @"Users\raj\Documents\plans.docx.bak") }, "COR-USBOUT-01");
+        None(new[] { Lnk(@"E:\plans.docx"), Fat("xplans.docx", @"Users\raj\Documents\xplans.docx") }, "COR-USBOUT-01");
+        None(new[] { Lnk(@"E:\plans.docx"), Fat("plans.docx", @"Users\raj\Documents\plans.docx", "20479") }, "COR-USBOUT-01");
+        None(new[] { Pf(@"E:\tools\app.exe", "1A2B3C4D"), Lnk(@"E:\notes.txt", serial: "1A2B3C4") }, "COR-USBRUN-01");
+        None(new[] { Pf(@"E:\tools\app.exe", "1A2B3C4D"), Lnk(@"E:\notes.txt", serial: "1A2B3C4D0") }, "COR-USBRUN-01");
+    }
+
+    [Fact]
+    public void Traps_an_account_only_link_never_joins_common_kinds_in_flag_and_origin_rules()
+    {
+        None(new[] { Kw(Bad), Dl(@"C:\Users\raj\Downloads\other.bin", 0) }, "COR-FLAGIN-01");   // same profile, other file
+        None(new[] { C2("4321"), Snap("4321", Img), Dl(@"C:\Users\raj\Downloads\other.exe", 0) }, "COR-C2ORIGIN-01");
+        None(new[] { Kw(Doc), Bam(Sid, T(5), @"C:\Users\raj\Documents\other.docx") }, "COR-FLAGOPEN-01");
+    }
+
+    [Fact]
+    public void Noise_marked_rows_never_anchor_usbrun_and_a_noise_marked_origin_row_still_links_c2()
+    {
+        Assert.Single(Findings(Run(new[] { C2("4321"), Snap("4321", Img), Stamp(Dl(Img, 0)) }), "COR-C2ORIGIN-01"));   // a noise-marked non-anchor row can still be cited
+        None(new[] { Stamp(Pf(@"E:\tools\app.exe", "1A2B3C4D")), Lnk(@"E:\notes.txt") }, "COR-USBRUN-01");
+    }
+
+    // ======================================================================================================
+    // Audit F1 to F4, pinned: expected to fail until the fixes land
+    // ======================================================================================================
+
+    [Fact]
+    public void F1_a_removable_shortcut_on_another_drive_letter_never_joins_a_flagged_path_by_relative_path()
+    {
+        var flagged = @"C:\Users\raj\Documents\x.docx";
+        var onStick = @"E:\Users\raj\Documents\x.docx";
+        None(new[] { Kw(flagged), Lnk(onStick) }, "COR-FLAGOPEN-01");
+        None(new[] { Kw(flagged), Lnk(onStick) }, "COR-FLAGIN-01");
+        None(new[] { C2("4321"), Snap("4321", Img), Lnk(@"E:\Users\raj\Downloads\upd.exe") }, "COR-C2ORIGIN-01");
+    }
+
+    [Fact]
+    public void F1_control_the_same_drive_letter_still_joins()
+    {
+        var onStick = @"E:\Users\raj\Documents\x.docx";
+        Assert.Single(Findings(Run(new[] { Kw(onStick), Lnk(onStick) }), "COR-FLAGOPEN-01"));
+        Assert.Single(Findings(Run(new[] { Kw(onStick), Lnk(onStick) }), "COR-FLAGIN-01"));
+        var exe = @"E:\Users\raj\Downloads\upd.exe";
+        Assert.Single(Findings(Run(new[] { C2("4321"), Snap("4321", exe), Lnk(exe) }), "COR-C2ORIGIN-01"));
+    }
+
+    [Fact]
+    public void F2_a_decoy_stick_does_not_hide_the_real_one_in_usbout_and_usbrun()
+    {
+        var copy = Fat("plans.docx", @"Users\raj\Documents\plans.docx");
+        var f = Findings(Run(new[] { Lnk(@"E:\plans.docx"), Lnk(@"F:\plans.docx", "FFFF0000"), copy }), "COR-USBOUT-01");
+        Assert.Equal(2, f.Count);
+        Assert.Contains(f, x => Completeness(x).Contains("1A2B3C4D"));
+        Assert.Contains(f, x => Completeness(x).Contains("FFFF0000"));
+        var runs = Findings(Run(new[] { Pf(@"E:\tools\app.exe", "1A2B3C4D"), Pf(@"F:\tools\app.exe", "FFFF0000"), Lnk(@"E:\notes.txt"), Lnk(@"F:\notes.txt", "FFFF0000") }), "COR-USBRUN-01");
+        Assert.Equal(2, runs.Count);
+    }
+
+    [Fact]
+    public void F2_anon_two_accounts_running_the_same_named_tool_are_two_findings()
+    {
+        var facts = new[]
+        {
+            UserAssist("raj", 30, @"C:\Users\raj\Downloads\tor.exe"), Dl(Installer, 0),
+            UserAssist("mira", 31, @"C:\Users\mira\Downloads\tor.exe"), Dl(@"C:\Users\mira\Downloads\torbrowser-install-win64-13.0.exe", 1),
+        };
+        Assert.Equal(2, Findings(Run(facts), "COR-ANON-01").Count);
+    }
+
+    [Theory]
+    [InlineData("tails-of-the-city.pdf", false)]
+    [InlineData("tails-of-the-city.docx", false)]
+    [InlineData("tor-browser-notes.txt", false)]
+    [InlineData("whonix-guide.pdf", false)]
+    [InlineData("i2p-config.json", false)]
+    [InlineData("torbrowser-install-win64-13.0.exe", true)]
+    [InlineData("tor-browser-macos.dmg", true)]
+    [InlineData("tails-amd64-6.0.iso", true)]
+    [InlineData("tails-amd64-6.0.img", true)]
+    [InlineData("whonix-xfce.ova", true)]
+    [InlineData("i2p-setup.msi", true)]
+    [InlineData("i2p-android.apk", true)]
+    [InlineData("tor-browser-linux.tar.xz", true)]
+    [InlineData("torbrowser-install.zip", true)]
+    public void F3_installers_need_an_installer_or_archive_extension(string leaf, bool expected) =>
+        Assert.Equal(expected, CorrelationTable.IsAnonymityInstaller("/users/raj/downloads/" + leaf));
+
+    [Fact]
+    public void F3_a_downloaded_pdf_named_like_tails_is_no_installer_link() =>
+        None(new[] { UserAssist("raj", 30, Tor), Dl(@"C:\Users\raj\Downloads\tails-of-the-city.pdf", 0) }, "COR-ANON-01");
+
+    [Fact]
+    public void F4_pid_reuse_with_a_different_owner_gives_no_c2_origin_link()
+    {
+        None(new[] { C2("4321", owner: "evil.exe"), Snap("4321", Img), Dl(Img, 0) }, "COR-C2ORIGIN-01");
+        None(new[] { C2("4321", owner: @"C:\Temp\other.exe"), Snap("4321", Img), Dl(Img, 0) }, "COR-C2ORIGIN-01");
+        Assert.Single(Findings(Run(new[] { C2("4321", owner: "UPD.EXE"), Snap("4321", Img), Dl(Img, 0) }), "COR-C2ORIGIN-01"));   // case does not matter
     }
 }

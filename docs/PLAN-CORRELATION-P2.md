@@ -93,6 +93,7 @@ Add one field to `Projection`: `bool Corroborating`. The engine enforces it in o
 | No Activity Day, no quiet-hour baseline, no burst | Skip every `Count(...)` call. That covers the heatmap, the quiet-hour totals and the `_bursts` table (`Deleted` is a burst kind, so 300 journal deletes must never become a burst) |
 | No reference-time effect | Skip the `_minTicks` / `_maxTicks` update |
 | Never bridges or surfaces an L2 chain | A corroborating event names one item, so it adds no union edge. Also exclude it from the chain's `stages` and `modules` thresholds and from `flags`. It is attached as a listed step only to a chain that already surfaces without it |
+| Fills a NameSize step | A file-system row may fill a NameSize Value step (USBOUT), but never an anchor |
 | Joins only by record | Path is a Record link. Noise-stamped FS rows already join only through Record or Identity links (`Admissible`) |
 
 ### B.2 One shared normaliser fix: volume-relative paths
@@ -297,7 +298,7 @@ Shorthand used in the step tables:
 | 1 | Anti-forensic program ran | Exec rows with `Family = AntiForensic` (BleachBit, SDelete, CCleaner, Eraser, `cipher /w`), same canonical account, \|Δ\| ≤ 120 min | none (account) | SideBySide (Win, Acct) | Req |
 | 2 | Wiper configured | `Encryption & Anti-Forensics` wiper-config row (N3), same tool name | Name | Value | Opt |
 
-- **Guard:** `AccountLinkAllowed` must see both events as rare (Win makes a catalogue anti-forensic run rare). A non-human SID on step 0 (S-1-5-18, -19, -20) does not anchor.
+- **Guard:** `AccountLinkAllowed` must see both events as rare (Win makes a catalogue anti-forensic run rare; an anonymity-tool run and an anonymity-installer download are rare too). A non-human SID on step 0 (S-1-5-18, -19, -20) does not anchor.
 - **Other explanations:** "Routine disk clean-up or IT maintenance." "A log cleared by an administrator troubleshooting a full log." The finding says "no record links the two".
 - **Severity:** Medium (side by side, capped).
 - **Depends on:** Win, Acct, Fam, N2, N3.
@@ -427,7 +428,7 @@ Shorthand used in the step tables:
 - **Severity:** High (step 0 is CriticalIoc or High; correlation shows High and never Critical).
 - **Depends on:** Adm, Tr.
 
-### G.13 Files taken to removable media — `COR-USBOUT-01`, g6 Removable
+### G.13 Same file on removable media and in a user folder — `COR-USBOUT-01`, g6 Removable
 
 | # | Step | Sources and fields | On | Link | Req |
 |---|---|---|---|---|---|
@@ -442,7 +443,7 @@ Shorthand used in the step tables:
 - **Depends on:** Tr, N7, N9, MultiVol, Corr.
 - **Laptop:** USB `volume_serial` was empty on 12 of 12 rows, so step 2 is expected to be skipped on Windows 11 and the finding says "device not identified".
 
-### G.14 Program run from USB — `COR-USBRUN-01`, g6 Removable
+### G.14 Program run from a removable volume — `COR-USBRUN-01`, g6 Removable
 
 | # | Step | Sources and fields | On | Link | Req |
 |---|---|---|---|---|---|
@@ -543,8 +544,8 @@ The seed steps themselves are the operator's to write. This part says what the s
 | G.10 Remote-control tool | An Exec/Downloads/Service Installs/Installed Applications row of a remote-access name (N5 list); an Exec row on its path; a persistence or service row on its path | path | Medium |
 | G.11 Script downloaded and ran | A 4104 / 4688 / persistence command in a recognised download form with a literal destination path; an Exec row on that destination, later | path | Medium |
 | G.12 C2 origin | A C2 Endpoint Match with `pid` (needs a sidecar C2 list naming the address); a Process Snapshot with that pid; a Downloads row, removable LNK or persistence row naming its `image` | pid; path | High |
-| G.13 Removable out | An LNK with `drive_type` Removable, `volume_serial_number`, `target_path`, `file_size_bytes` ≥ 1 KB; an LNK or File Activity Timeline row under `/users/` with the same file name and size | name + size; volume serial | Medium |
-| G.14 USB run | A Prefetch row with the B2c volume serial; an LNK with that `volume_serial_number` and `drive_type` Removable | volume serial | Medium |
+| G.13 Same file on removable media and in a user folder | An LNK with `drive_type` Removable, `volume_serial_number`, `target_path`, `file_size_bytes` ≥ 1 KB; an LNK or File Activity Timeline row under `/users/` with the same file name and size | name + size; volume serial | Medium |
+| G.14 Program run from a removable volume | A Prefetch row with the B2c volume serial; an LNK with that `volume_serial_number` and `drive_type` Removable | volume serial | Medium |
 | G.15 Service from user folder | Service Installs 7045 with `data_ImagePath` in a staging folder; an Exec row on that path | path | Medium |
 | G.16 Task from user folder | A Scheduled Tasks row with `exec_command` in a staging folder and `signature_status` ≠ Trusted (or Task Events 106); Task Events 200 or an Exec row on that path | path | Medium |
 | Account abuse (P1) | 4720 by a human SID; 4732 adding that SID to S-1-5-32-544; 4624 by that SID | SID | High |

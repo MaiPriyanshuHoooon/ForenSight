@@ -257,7 +257,7 @@ public sealed class CorrelationP2B4Tests
     public void Enchide_the_path_key_is_letter_free_so_a_remount_on_another_letter_still_links()
     {
         // documents the built behaviour: the key is the path without its drive letter (a different file at the same path on another drive would also link)
-        var f = One(new[] { Bam(Sid, T(0), Vc), Hist(), Lnk(@"E:\vault.hc") }, "COR-ENCHIDE-01");
+        var f = One(new[] { Bam(Sid, T(0), Vc), Hist(), Lnk(@"E:\vault.hc", drive: "Fixed") }, "COR-ENCHIDE-01");   // F1: a removable file on another letter no longer links; a fixed remount does
         Assert.DoesNotContain("volume not identified", f.Fields["completeness"]);
     }
 

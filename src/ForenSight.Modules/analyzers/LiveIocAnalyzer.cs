@@ -734,6 +734,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 ["remote_address"] = source.Fields.GetValueOrDefault("remote_address"),
                 ["state"] = source.Fields.GetValueOrDefault("state"),
                 ["pid"] = source.Fields.GetValueOrDefault("pid"),
+                ["owner_command"] = source.Fields.GetValueOrDefault("owner_command"),
                 ["established"] = established ? "true" : "false",
                 ["findingClass"] = severity == Severity.CriticalIoc ? "Critical-IoC" : severity.ToString(),
                 ["note"] = note,

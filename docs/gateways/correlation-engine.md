@@ -184,6 +184,8 @@ Phase 6 can later move `Observe` behind the collectors (the analysis tail) with 
 - they may fill a playbook step or join an L2 chain, on the path key or the MFT reference;
 - they never anchor a playbook, never carry a signal, and never count toward Activity Day or the quiet-hour baseline, because one file save writes several journal records.
 
+A file-system row may fill a NameSize Value step (USBOUT), but never an anchor.
+
 Spotlight Store and Document Content stay excluded: they describe a file's contents, not an act. Built in P2.
 
 ### 3.2 Data structures, and why each is enough
@@ -270,7 +272,7 @@ The 14 runs become **one** step with `record_count`, per §2c.
 | 2 | Anti-forensic program ran | Catalogue program (BleachBit/SDelete/CCleaner…), Prefetch/UserAssist | same account, within 2 h | weak: **side by side** |
 | 3 | Wiper configured (optional) | AntiForensicsCollector BleachBit config | same program | record |
 
-- Account-only links are allowed **only between rare kinds** (log cleared, anti-forensic run, account created, failed-logon burst).
+- Account-only links are allowed **only between rare kinds** (log cleared, anti-forensic run, anonymity-tool run, anonymity-installer download, account created, failed-logon burst).
 - They are capped at Medium and shown side by side, as the demo already says ("no record links the two").
 
 **4. Account abuse**
@@ -331,8 +333,8 @@ These were researched from:
 | g4 | **Document launched a program** | Process Snapshot lineage / 4688 `data_ParentProcessName` = Word/Excel/Outlook/Acrobat → child shell/script host → (opt) file it wrote, executed | ppid lineage (record) | win (mac live) | W2 |
 | g4 | **Live connection to a flagged address, with its origin** | C2 Endpoint Match → owning process image → how it arrived (download/USB) → its autorun | pid → image path | all | W1 |
 | g5 Crypto | **Crypto wallet in use** | Crypto Wallet Apps / Browser Wallet Extensions → app ran (Prefetch/UserAssist/App Usage) → Crypto Wallet Files / Wallet Contents in that app's data path → (opt) Crypto Address Watchlist Hit | app data path; file path | all | W2 |
-| g6 Removable | **Files taken to removable media** | USB Device History (`volume_serial`) → LNK/JumpList with that serial whose file matches a file in user folders (name + size) / ShellBags on that volume | volume serial; name+size | win | W1 |
-| g6 | **Program run from USB** | Prefetch/BAM/Amcache path on a removable volume → LNK `drive_type` removable + serial → USB Device History | volume serial | win | W1 |
+| g6 Removable | **Same file on removable media and in a user folder** | USB Device History (`volume_serial`) → LNK/JumpList with that serial whose file matches a file in user folders (name + size) / ShellBags on that volume | volume serial; name+size | win | W1 |
+| g6 | **Program run from a removable volume** | Prefetch/BAM/Amcache path on a removable volume → LNK `drive_type` removable + serial → USB Device History | volume serial | win | W1 |
 | g6 | **Data staged in an archive, then moved out** | archive tool ran (7-Zip/WinRAR/zip) → Archive Contents / Archive Encryption file in user folder → same archive on USB (LNK serial) or in a Cloud-Sync folder | path; name+size; volume serial | all | W2 |
 | g6 | **Flagged file shared by P2P** | P2P Apps ran → files in its download folder → Hash Match on them | path prefix; hash | all | W2 |
 | g6 | **Flagged file in a cloud-sync folder** | Cloud-Sync client present → Hash Match / Keyword hit under its sync root | path prefix | all | W2 |
