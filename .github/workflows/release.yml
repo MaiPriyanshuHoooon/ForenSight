@@ -125,8 +125,18 @@ jobs:
         run: |
           # normal verbosity prints every test with its duration, so a slow runner names its slow tests.
           # blame-hang turns a hang into a named test and a dump instead of a silent stall.
+          # The failures are re-printed at the end, where a log tail can reach them: with ~4,700 passing
+          # lines in between, a failure from early in the run is otherwise hard to find.
+          set +e
           dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true&Category!=Benchmark" \
-            --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 10m
+            --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 10m 2>&1 | tee test-output.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "=== FAILED TESTS ==="
+            grep -E -A40 '^\s+Failed ' test-output.log | head -400
+            exit "$status"
+          fi
           echo "::notice::excluded $(dotnet test tests/ForenSight.Tests -c Release --no-build \
             --list-tests --filter "RequiresBoundMedia=true|RequiresRealHost=true" 2>/dev/null \
             | grep -c '^    ') host-bound test(s) — a CI VM has no storage serial to bind to and no real user history"
