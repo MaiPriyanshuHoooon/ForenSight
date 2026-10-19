@@ -42,12 +42,48 @@ on:
         type: choice
         options: [Release, Debug]
         default: Release
+      # Actions minutes are limited and a macOS minute bills at 10x, so a manual run can build the one
+      # package it needs. A tag push always builds every platform.
+      platform:
+        description: 'Which package to build (all, or one RID)'
+        type: choice
+        options: [all, win-x64, win-arm64, linux-x64, linux-arm64, osx-arm64, osx-x64]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+        run: |
+          # ARM on NATIVE ARM runners, so the suite runs on the CPU it ships for rather than a
+          # cross-compile nobody executed. forenram_arm64.exe and avml-aarch64 are already in the
+          # signed acquirer manifest; YARA and OCR already select their aarch64 builds at runtime.
+          all='[
+            {"rid":"win-x64","os":"windows-latest","exe":".exe"},
+            {"rid":"win-arm64","os":"windows-11-arm","exe":".exe"},
+            {"rid":"linux-arm64","os":"ubuntu-24.04-arm","exe":""},
+            {"rid":"osx-arm64","os":"macos-latest","exe":""},
+            {"rid":"osx-x64","os":"macos-15-intel","exe":""},
+            {"rid":"linux-x64","os":"ubuntu-latest","exe":""}
+          ]'
+          if [ "$PLATFORM" = all ]; then
+            matrix=$(jq -c . <<<"$all")
+          else
+            matrix=$(jq -c --arg rid "$PLATFORM" '[.[] | select(.rid == $rid)]' <<<"$all")
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   candidate:
+    needs: plan
     name: ${{ matrix.rid }}
     runs-on: ${{ matrix.os }}
     # GitHub's default is six hours. A Windows test run that was merely slow and one that had hung
@@ -57,28 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - rid: win-x64
-            os: windows-latest
-            exe: '.exe'
-          # ARM on NATIVE ARM runners, so the suite runs on the CPU it ships for rather than a
-          # cross-compile nobody executed. forenram_arm64.exe and avml-aarch64 are already in the
-          # signed acquirer manifest; YARA and OCR already select their aarch64 builds at runtime.
-          - rid: win-arm64
-            os: windows-11-arm
-            exe: '.exe'
-          - rid: linux-arm64
-            os: ubuntu-24.04-arm
-            exe: ''
-          - rid: osx-arm64
-            os: macos-latest
-            exe: ''
-          - rid: osx-x64
-            os: macos-15-intel
-            exe: ''
-          - rid: linux-x64
-            os: ubuntu-latest
-            exe: ''
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4
