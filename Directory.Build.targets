@@ -17,13 +17,13 @@
   <ItemGroup>
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/license-pubkey.bin"
                            DevSha256="1fc49b5d3fd70c061f025f72e3d4117d1a9a882bb2b1eb3b2a3343a1f539d6d4"
-                           ReleaseSha256="25da56d2d61f62376c4991bc058f223cd7021e9353c81adcb4710d64ccc4796d" />
+                           ReleaseSha256="e0494e875ad665ed1afaa379a4519166c70fe57bfa3afce846a11d66ed3d407d" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/release-pubkey.bin"
                            DevSha256="80fb99af82c872197d6743d5a0fb2951b454a1361bf4f219f6285c2e0590727c"
                            ReleaseSha256="83c3e60ba92c950f51bb3c074b8da590ec580a3755f7d7ffeb91375b4721e1da" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/entitlements.bin"
                            DevSha256="72a61a67b9a9401b01180562afd82d613d94772a786a4bbf42f621d7746ae6eb"
-                           ReleaseSha256="94916b461f86c3521e2225506bd8b36166051d5d8e6fb26bccb9d6ba1c8e6b01" />
+                           ReleaseSha256="406813bbbd3efc03b735bf03e5025d36ba0ae0b05df9fde8756c257dae72dcfe" />
     <!-- DenylistExempt: this file is {acquirer name -> sha256 of that binary}, so it is byte-identical in
          dev and production whenever the pinned acquirers are unchanged. There is no private half to a list
          of public hashes; its integrity comes from the .sig, which is NOT exempt. -->

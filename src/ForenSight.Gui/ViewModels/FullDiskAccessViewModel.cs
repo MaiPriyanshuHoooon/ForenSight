@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ForenSight.Core;
@@ -18,7 +19,12 @@ public sealed partial class FullDiskAccessViewModel : ObservableObject
     public static void SetScanRunning(bool running)
     {
         _scanRunning = running;
-        _instance?.OpenSettingsCommand.NotifyCanExecuteChanged();
+        if (_instance is not { } vm) return;
+        // A bound Button reads its Command in the handler, which throws off the UI thread.
+        if (Dispatcher.UIThread.CheckAccess())
+            vm.OpenSettingsCommand.NotifyCanExecuteChanged();
+        else
+            Dispatcher.UIThread.Post(vm.OpenSettingsCommand.NotifyCanExecuteChanged);
     }
 
     [ObservableProperty]

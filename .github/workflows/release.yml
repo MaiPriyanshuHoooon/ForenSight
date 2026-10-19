@@ -42,12 +42,48 @@ on:
         type: choice
         options: [Release, Debug]
         default: Release
+      # Actions minutes are limited and a macOS minute bills at 10x, so a manual run can build the one
+      # package it needs. A tag push always builds every platform.
+      platform:
+        description: 'Which package to build (all, or one RID)'
+        type: choice
+        options: [all, win-x64, win-arm64, linux-x64, linux-arm64, osx-arm64, osx-x64]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+        run: |
+          # ARM on NATIVE ARM runners, so the suite runs on the CPU it ships for rather than a
+          # cross-compile nobody executed. forenram_arm64.exe and avml-aarch64 are already in the
+          # signed acquirer manifest; YARA and OCR already select their aarch64 builds at runtime.
+          all='[
+            {"rid":"win-x64","os":"windows-latest","exe":".exe"},
+            {"rid":"win-arm64","os":"windows-11-arm","exe":".exe"},
+            {"rid":"linux-arm64","os":"ubuntu-24.04-arm","exe":""},
+            {"rid":"osx-arm64","os":"macos-latest","exe":""},
+            {"rid":"osx-x64","os":"macos-15-intel","exe":""},
+            {"rid":"linux-x64","os":"ubuntu-latest","exe":""}
+          ]'
+          if [ "$PLATFORM" = all ]; then
+            matrix=$(jq -c . <<<"$all")
+          else
+            matrix=$(jq -c --arg rid "$PLATFORM" '[.[] | select(.rid == $rid)]' <<<"$all")
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   candidate:
+    needs: plan
     name: ${{ matrix.rid }}
     runs-on: ${{ matrix.os }}
     # GitHub's default is six hours. A Windows test run that was merely slow and one that had hung
@@ -57,28 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - rid: win-x64
-            os: windows-latest
-            exe: '.exe'
-          # ARM on NATIVE ARM runners, so the suite runs on the CPU it ships for rather than a
-          # cross-compile nobody executed. forenram_arm64.exe and avml-aarch64 are already in the
-          # signed acquirer manifest; YARA and OCR already select their aarch64 builds at runtime.
-          - rid: win-arm64
-            os: windows-11-arm
-            exe: '.exe'
-          - rid: linux-arm64
-            os: ubuntu-24.04-arm
-            exe: ''
-          - rid: osx-arm64
-            os: macos-latest
-            exe: ''
-          - rid: osx-x64
-            os: macos-15-intel
-            exe: ''
-          - rid: linux-x64
-            os: ubuntu-latest
-            exe: ''
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4
@@ -95,7 +110,7 @@ jobs:
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             version="${GITHUB_REF_NAME#v}"
           else
-            version="0.9.6"
+            version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Building version $version"
@@ -125,8 +140,18 @@ jobs:
         run: |
           # normal verbosity prints every test with its duration, so a slow runner names its slow tests.
           # blame-hang turns a hang into a named test and a dump instead of a silent stall.
+          # The failures are re-printed at the end, where a log tail can reach them: with ~4,700 passing
+          # lines in between, a failure from early in the run is otherwise hard to find.
+          set +e
           dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true&Category!=Benchmark" \
-            --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 10m
+            --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 10m 2>&1 | tee test-output.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "=== FAILED TESTS ==="
+            grep -E -A40 '^\s+Failed ' test-output.log | head -400
+            exit "$status"
+          fi
           echo "::notice::excluded $(dotnet test tests/ForenSight.Tests -c Release --no-build \
             --list-tests --filter "RequiresBoundMedia=true|RequiresRealHost=true" 2>/dev/null \
             | grep -c '^    ') host-bound test(s) — a CI VM has no storage serial to bind to and no real user history"
