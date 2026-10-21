@@ -504,7 +504,6 @@ if ($ok.Vera)    { [void](Run-Exe $f.Vera @()) }
 if ($ok.FlagExe) { [void](Run-Exe $f.FlagExe @()) }
 if ($ok.OneShot) { [void](Run-Exe $f.OneShot @()) }
 if ($ok.Rat)     { [void](Run-Exe $f.Rat $pingArgs) }
-if ($ok.Svc)     { [void](Run-Exe $f.Svc @()) }
 if ($ok.Task)    { [void](Run-Exe $f.Task @()) }
 if ($ok.C2)      { [void](Run-Exe $f.C2 @('-NoProfile', '-Command', 'exit')) }
 Ok "stand-ins executed once each (BAM, Prefetch, 4688)"
@@ -541,7 +540,7 @@ function New-Svc([string]$name, [string]$bin, [string]$disp) {
     return ($LASTEXITCODE -eq 0)
 }
 $svcOk = $false; $ratSvc = $false
-if ($ok.Svc) { $svcOk = New-Svc 'SeedUserSvc' $f.Svc 'Seed User Service' }
+if ($ok.Svc) { $svcOk = New-Svc 'SeedUserSvc' $f.Svc 'Seed User Service'; if ($svcOk) { [void](Run-Exe $f.Svc @()) } }   # SVCUSER is ordered: the run must come after the 7045
 if ($ok.Rat) { $ratSvc = New-Svc 'SeedAnyDeskSvc' "$($f.Rat) --service" 'AnyDesk Service (seed)' }
 Start-Sleep -Seconds 2
 $n7045 = Count-Events 'System' @(7045)

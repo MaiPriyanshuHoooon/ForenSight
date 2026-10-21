@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
@@ -180,11 +181,14 @@ internal sealed class CorrelationEngine
 
         foreach (var proj in projections)
         {
-            if (proj.EventIds is { } ids && !(f.TryGetValue("event_id", out var eid) && eid is not null && Array.IndexOf(ids, eid) >= 0)) continue;
+            if (proj.EventIds is { } ids && !(f.TryGetValue("event_id", out var eid) && eid is not null && Array.IndexOf(ids, eid) >= 0) && !InSession(f, ids)) continue;
             if (proj.When is { } when && !when(fact)) continue;
             ObserveProjection(fact, index, proj, noisy);
         }
     }
+
+    private static bool InSession(IReadOnlyDictionary<string, string?> f, string[] ids) =>   // a merged logon row is headed by 4672 but its session_events still name the 4624
+        f.TryGetValue("session_events", out var se) && se is not null && se.Split(',').Any(x => Array.IndexOf(ids, x) >= 0);
 
     private static Projection[]? FallbackBySub(string sub)
     {
@@ -748,6 +752,8 @@ internal sealed class CorrelationEngine
         l.AddRange(keep);
     }
 
+    private static bool IsServiceAccount(string acct) => acct is "name:system" or "name:local service" or "name:network service";   // a built-in service account is no person: it folds like a missing account
+
     private static string BaseKey(Finding f) => f.AnchorAcct is null ? f.AnchorKey : f.AnchorKey[..^(f.AnchorAcct.Length + 1)];
 
     private static void Dedup(List<Finding> sorted)
@@ -770,7 +776,7 @@ internal sealed class CorrelationEngine
             if (f.BurstScope is null && f.MergeTicks == 0 && !f.Episodic)
             {
                 var bk = (f.RuleId, BaseKey(f), f.DedupAcct!);
-                if (!best.TryGetValue(bk, out var b) || f.Severity > b.Severity || (f.Severity == b.Severity && f.Steps.Count > b.Steps.Count)) best[bk] = f;
+                if (!best.TryGetValue(bk, out var b) || f.Severity > b.Severity || (f.Severity == b.Severity && (f.Steps.Count > b.Steps.Count || (f.Steps.Count == b.Steps.Count && f.AnchorAcct is not null && b.AnchorAcct is null)))) best[bk] = f;   // a named person outranks an account-less twin
             }
         sorted.RemoveAll(f =>
         {
@@ -1046,7 +1052,7 @@ internal sealed class CorrelationEngine
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
             f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
-            if (pb.AnchorAccount && anchor.Account is not null && !anchor.Account.StartsWith("sid:", StringComparison.Ordinal))   // an unresolved SID names no one: it folds like a missing account
+            if (pb.AnchorAccount && anchor.Account is not null && !anchor.Account.StartsWith("sid:", StringComparison.Ordinal) && !IsServiceAccount(anchor.Account))   // an unresolved SID names no one: it folds like a missing account
              { f.AnchorAcct = anchor.Account; f.AnchorKey += "|" + anchor.Account; }
             f.Episodic = pb.SharedKey is not null || pb.Episodic;
             if (pb.Episodic && pb.SharedKey is null && anchor.Orderable) { f.First = anchor.Ticks; f.MergeTicks = 60 * TimeSpan.TicksPerSecond; }
@@ -1460,8 +1466,12 @@ internal sealed class CorrelationEngine
     private string ItemText(ActEvent e, IReadOnlyList<Fact> facts)
     {
         var f = facts[e.Fact].Fields;
-        return First(f, e.Proj.Item) ?? Esc(e.Path ?? e.Sha1 ?? e.Endpoint ?? e.Name ?? e.Sid ?? "(item not recorded)");
+        return NoDevice(First(f, e.Proj.Item)) ?? Esc(e.Path ?? e.Sha1 ?? e.Endpoint ?? e.Name ?? e.Sid ?? "(item not recorded)");
     }
+
+    private static readonly Regex DevicePrefix = new(@"^\\Device\\HarddiskVolume\d+(?=\\)", RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromMilliseconds(50));
+
+    private static string? NoDevice(string? p) => p is null ? null : DevicePrefix.Replace(p, "");   // the volume number names no drive, so the title shows the path from the root
 
     private string Detail(ActEvent e, IReadOnlyList<Fact> facts)
     {
@@ -1582,7 +1592,7 @@ internal sealed class CorrelationEngine
                 if (s.Last > s.E.Ticks && s.E.Ticks > 0) w.WriteString("last_act_utc", Iso(s.Last));
                 w.WriteString("time_kind", TimeKindName(s.E));
                 w.WriteString("item", ItemText(s.E, facts));
-                w.WriteString("process", First(fl, s.E.Proj.Process));
+                w.WriteString("process", NoDevice(First(fl, s.E.Proj.Process)));
                 w.WriteString("parent", First(fl, s.E.Proj.Parent));
                 w.WriteString("account", s.E.Account is null ? null : AccountName(s.E.Account));
                 w.WriteString("link_type", s.Link?.ToString().ToLowerInvariant());

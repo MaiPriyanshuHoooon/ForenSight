@@ -644,3 +644,14 @@ Auditor or reviewer items that change detection scope go to Priyanshu before the
 3. REMOTERUN (RDP, helper, sign out), then rerun the VM sweep with `--no-carve` and the fixed binary.
 4. Laptop USB scenario and a short scan.
 5. Roll back the VM, delete `D:\fs-p2`, write the WINDOWS-VM-PROGRESS P2 log, commit, push, merge.
+
+## Status at end of session 11 (2026-10-21): P2 sweep DONE, merged to main
+
+All five resume steps above are done. The full log is in `docs/WINDOWS-VM-PROGRESS.md` ("Correlation P2 two-host sweep").
+- Sweep fixes: PWGUESS merged-4672 rows, ANON folding plus the device-path strip. 8 tests in `CorrelationP2SweepFixTests`. SVCUSER was a seed ordering bug, fixed in `seed-windows-p2.ps1`.
+- VM run 2: 15/17 playbooks fire. RAT is logged as "seed blocked by Defender". USBOUT/USBRUN are "not tested, no flash stick"; the negative check on a Fixed USB SSD passed and its join keys line up.
+- VM snapshot restored; laptop cleaned.
+- **Open:**
+  - A positive USBOUT/USBRUN run, which needs a real removable stick.
+  - The seed-session chain title picks `SQLITE3.EXE` (cosmetic).
+  - Defender 1116/1117 as a correlation signal (idea).
