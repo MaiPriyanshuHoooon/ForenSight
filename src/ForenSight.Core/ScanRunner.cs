@@ -350,9 +350,30 @@ public static class ScanRunner
         // behaviour verbatim: constructed here, disposed here, wiped at the end of this method.
         using var ownedStore = store is null ? new EphemeralFactStore() : null;
         var factStore = store ?? ownedStore!;
+        var analysisMemo = analyzers.Count > 0 ? new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>>(StringComparer.Ordinal) : null;
 
         try
         {
+            // Fact-independent analyzer work (YARA rule compile) starts now and overlaps collection; contained per analyzer like analysis is.
+            if (analysisMemo is not null)
+            {
+                var prepContext = new AnalysisContext
+                {
+                    ScanMemo = analysisMemo, Facts = Array.Empty<Fact>(), LabMode = labMode, Progress = progress, Footprint = footprint,
+                    SidecarBaseDirectory = sidecar, SidecarDigests = sidecarDigests, ScratchDirectory = scratchRoot,
+                };
+                foreach (var analyzer in analyzers)
+                {
+                    try { analyzer.Prepare(prepContext, cancellationToken); }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                    catch (Exception ex)
+                    {
+                        footprint.Record(FootprintKind.Other, analyzer.Id,
+                            $"Analyzer '{analyzer.DisplayName}' could not pre-start its scan-start work — {ex.GetType().Name}: {ex.Message}. It will do that work during analysis instead.");
+                    }
+                }
+            }
+
             // How many collectors may run at once, and why — decided once, disclosed once (§3.2).
             var parallel = await ResolveParallelCapAsync(maxParallelModules, rotationalMediaProbe, target, footprint, cancellationToken);
             footprint.Record(FootprintKind.Other, "scan",
@@ -469,7 +490,6 @@ public static class ScanRunner
                     $"Analysis phase: sidecar base directory = '{sidecar}' (keywords/, keywords-regex/, " +
                     "hashsets/, yara/, yara-rules/ resolve relative to this — never the target, never the network).");
 
-                var analysisMemo = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>>(StringComparer.Ordinal);
                 AnalysisContext? analysisContext = new()
                 {
                     ScanMemo = analysisMemo,
@@ -516,7 +536,8 @@ public static class ScanRunner
                 // the output snapshot below (never materialised twice); this local lives across an await, so it is
                 // a state-machine field that stays rooted until RunAsync completes unless nulled here.
                 analysisContext = null;
-                foreach (var shared in analysisMemo.Values)
+                await DrainMemoTasksAsync(analysisMemo!);
+                foreach (var shared in analysisMemo!.Values)
                     if (shared.IsValueCreated && shared.Value is IDisposable disposable)
                         disposable.Dispose();
             }
@@ -774,6 +795,8 @@ public static class ScanRunner
         catch (Exception ex)
         {
             footprint.Record(FootprintKind.Other, "scan", TerminationDisclosure(ex, progress.Snapshot.Phase, output));
+            if (analysisMemo is not null)
+                await DrainMemoTasksAsync(analysisMemo);
             PurgeScratch(scratchRoot, footprint);
             try
             {
@@ -787,6 +810,18 @@ public static class ScanRunner
                     "any network emissions, are recorded nowhere.", ex, writeEx);
             }
             throw;
+        }
+    }
+
+    // Waits out any Task an analyzer parked in the scan memo (scan-start compile, background deletes) so nothing still touches the scratch root when it is purged; failures were the analyzer's to report.
+    private static async Task DrainMemoTasksAsync(System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>> memo)
+    {
+        foreach (var shared in memo.Values)
+        {
+            if (!shared.IsValueCreated || shared.Value is not Task task)
+                continue;
+            try { await task.ConfigureAwait(false); }
+            catch (Exception) { /* observed here so it never surfaces as unobserved; the analyzer reports its own failure */ }
         }
     }
 

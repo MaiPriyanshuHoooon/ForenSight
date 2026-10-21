@@ -38,6 +38,10 @@ public sealed class SidecarDigests
     public Task<string> Get(string path) =>
         _byPath.GetOrAdd(Path.GetFullPath(path), p => new Lazy<Task<string>>(() => Task.Run(() => Compute(p)))).Value;
 
+    /// <summary>Records a digest the caller already computed from its own single read of the file, so Get does not read it again.</summary>
+    public void Prime(string path, string sha256Lower) =>
+        _byPath.TryAdd(Path.GetFullPath(path), new Lazy<Task<string>>(Task.FromResult(sha256Lower)));
+
     public static string Compute(string path)
     {
         try

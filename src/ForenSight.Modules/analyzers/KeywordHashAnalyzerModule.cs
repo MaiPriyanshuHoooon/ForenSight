@@ -191,18 +191,89 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         PiiKind.DatabaseCredential, PiiKind.Jwt, PiiKind.SeedPhrase, PiiKind.PaymentGatewayKey,
     };
 
+    private const string YaraPrepKey = "keywordhash.yaraprep";
+    private const string YaraCleanupKey = "keywordhash.yaracleanup";
+
+    /// <summary>Everything about the YARA tier that does not depend on the facts: rules read once, counted and hashed, then compiled.</summary>
+    private sealed record YaraPrep(int RuleCount, string? RulesSha256, YaraRunner.YaraCompiled Compiled);
+
+    // Lab only: the 5,000-rule compile is fact-independent, so it overlaps collection instead of following it.
+    public void Prepare(AnalysisContext context, CancellationToken cancellationToken = default)
+    {
+        if (!context.LabMode || context.ScanMemo is null || context.ScratchDirectory is null)
+            return;
+        var binary = ResolveYaraBinary(context);
+        var rules = ResolveYaraRules(context);
+        if (binary is null || rules is null)
+            return;
+        // Lazy so a racing second Prepare cannot start a second compile; .Value starts the Task now.
+        _ = context.ScanMemo.GetOrAdd(YaraPrepKey, _ => new Lazy<object>(() => Task.Run(() => PrepareYaraAsync(context, binary, rules, atScanStart: true, cancellationToken)))).Value;
+    }
+
+    private async Task<YaraPrep> PrepareYaraAsync(AnalysisContext context, string binary, string rules, bool atScanStart, CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _ = context.SidecarDigests?.Get(binary); // warm the binary's digest alongside the compile; disclosure reads it later
+        var compile = YaraRunner.CompileAsync(binary, rules, Id, context.Footprint, ct, context.ScratchDirectory!);
+        var (ruleCount, sha) = ReadRulesOnce(rules);
+        if (sha is not null)
+            context.SidecarDigests?.Prime(rules, sha);
+        var readSeconds = clock.Elapsed.TotalSeconds;
+        var compiled = await compile;
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"YARA timing: rules read+hash {readSeconds:0.0}s (one read of '{Path.GetFileName(rules)}'), rules compile {compiled.Seconds:0.0}s, " +
+            (atScanStart
+                ? "compiled at scan start, overlapping collection (done whether or not any candidate turns up; a 'yr' child may appear in live process tables, PID in the YARA entries above)."
+                : "compiled at analysis start (no scan-start preparation was available in this invocation)."));
+        return new YaraPrep(ruleCount, sha, compiled);
+    }
+
+    // One read of rules.yar feeds both the rule count and the SHA-256 (the count used to be a second read, the hash a third).
+    private static (int RuleCount, string? Sha256) ReadRulesOnce(string rulesPath)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(rulesPath);
+            using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return (YaraRunner.CountRulesIn(reader.ReadToEnd()), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant());
+        }
+        catch (IOException)
+        {
+            return (0, null);
+        }
+    }
+
+    // The compiled rules are deleted off the analysis path (a scanner such as Defender can make the delete slow); ScanRunner awaits it before purging scratch.
+    private void DeleteCompiledInBackground(AnalysisContext context, string compiledPath)
+    {
+        Task Delete() => Task.Run(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try { File.Delete(compiledPath); } catch (IOException) { /* best-effort scratch cleanup */ }
+            context.Footprint.Record(FootprintKind.Other, Id, $"YARA timing: compiled-rules delete {clock.Elapsed.TotalSeconds:0.00}s (background, off the analysis path).");
+        });
+        if (context.ScanMemo is null)
+            Delete().GetAwaiter().GetResult();
+        else
+            _ = context.ScanMemo.GetOrAdd(YaraCleanupKey, _ => new Lazy<object>(() => Delete())).Value;
+    }
+
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         var findings = new List<Fact>();
         // Collected during the field walk, resolved against the watchlist after it — so the chain
         // label and watchlist verdict are decided once per address rather than per field visit.
         var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
+        var phase = System.Diagnostics.Stopwatch.StartNew();
         var keywordLists = KeywordListLoader.LoadKeywordLists(context, Id);
         var regexLists = KeywordListLoader.LoadRegexLists(context, Id);
+        RecordTiming(context, $"keyword/regex lists loaded in {phase.Elapsed.TotalSeconds:0.00}s");
+        phase.Restart();
         var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
         using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
         var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
         hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
+        RecordTiming(context, $"hashsets + crypto watchlist loaded in {phase.Elapsed.TotalSeconds:0.00}s");
 
         var suppressedCount = 0;
         var deletedNotYara = 0; // deleted-file rows kept out of path-based YARA candidacy
@@ -231,29 +302,78 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var fieldMatches = new FieldMatch[facts.Count][];
         var matchMemo = new System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), FieldMatch>();
         var exemptByField = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal); // exempt fields with nothing else to report: counted per field, not retained
-        Parallel.For(0, facts.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
+        phase.Restart();
+
+        // One work item per non-empty (fact, field), scheduled longest value first (huge raw-XML values start early); results land by item index so assembly stays in fact/field order.
+        // Chunked by fact so the work-item arrays stay bounded on a million-fact store; each chunk drains before the next starts.
+        const int ChunkFacts = 20_000;
+        var itemFact = new List<int>();
+        var itemField = new List<string>();
+        var itemValue = new List<string>();
+        var noOperatorLists = keywordLists.Count == 0 && regexLists.Count == 0;
+        var cpuBefore = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
+        var itemTotal = 0L;
+        var row = new List<FieldMatch>(4);
+        for (var chunkStart = 0; chunkStart < facts.Count; chunkStart += ChunkFacts)
         {
-            var fact = facts[i];
-            List<FieldMatch>? row = null;
-            foreach (var (fieldName, value) in fact.Fields)
+            var chunkEnd = Math.Min(chunkStart + ChunkFacts, facts.Count);
+            itemFact.Clear(); itemField.Clear(); itemValue.Clear();
+            for (var i = chunkStart; i < chunkEnd; i++)
             {
-                if (string.IsNullOrEmpty(value))
-                    continue;
-                // Values over the cap are effectively unique (0 repeats measured on 223k Spotlight blobs): memoising them only costs memory.
-                var match = value.Length <= MaxMemoLength
-                    ? matchMemo.GetOrAdd((fieldName, fact.SubArtifact, value), key => MatchField(key.Item1, key.Item2, key.Item3, keywordLists, regexLists))
-                    : MatchField(fieldName, fact.SubArtifact, value, keywordLists, regexLists);
-                if (match.IsEmpty)
-                    continue;
-                if (match.IsExemptOnly)
+                foreach (var (fieldName, value) in facts[i].Fields)
                 {
-                    exemptByField.AddOrUpdate(fieldName, 1, (_, n) => n + 1);
-                    continue;
+                    if (string.IsNullOrEmpty(value))
+                        continue;
+                    itemFact.Add(i);
+                    itemField.Add(fieldName);
+                    itemValue.Add(value);
                 }
-                (row ??= new List<FieldMatch>(4)).Add(match);
             }
-            fieldMatches[i] = row is null ? Array.Empty<FieldMatch>() : row.ToArray();
-        });
+            var itemCount = itemFact.Count;
+            itemTotal += itemCount;
+            var schedule = new int[itemCount];
+            var scheduleKey = new int[itemCount];
+            for (var k = 0; k < itemCount; k++)
+            {
+                schedule[k] = k;
+                scheduleKey[k] = -itemValue[k].Length;
+            }
+            Array.Sort(scheduleKey, schedule); // unstable is fine: results land by item index
+            var slots = new FieldMatch?[itemCount];
+            Parallel.ForEach(
+                System.Collections.Concurrent.Partitioner.Create(schedule, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering),
+                new ParallelOptions { CancellationToken = cancellationToken }, k =>
+            {
+                var fieldName = itemField[k];
+                var value = itemValue[k];
+                // A bare ISO timestamp cannot hold PII (proof: PiiTimestampFastPathTests); with no operator lists nothing else can match, so skip the memo too.
+                if (noOperatorLists && !PiiExemptFields.Contains(fieldName) && IsIsoTimestamp(value))
+                    return;
+                var subArtifact = facts[itemFact[k]].SubArtifact;
+                // Values over the cap are effectively unique (0 repeats measured on 223k Spotlight blobs): memoising them only costs memory.
+                slots[k] = value.Length <= MaxMemoLength
+                    ? matchMemo.GetOrAdd((fieldName, subArtifact, value), key => MatchField(key.Item1, key.Item2, key.Item3, keywordLists, regexLists))
+                    : MatchField(fieldName, subArtifact, value, keywordLists, regexLists);
+            });
+
+            var itemIndex = 0;
+            for (var i = chunkStart; i < chunkEnd; i++)
+            {
+                row.Clear();
+                for (; itemIndex < itemCount && itemFact[itemIndex] == i; itemIndex++)
+                {
+                    if (slots[itemIndex] is not { } match || match.IsEmpty)
+                        continue;
+                    if (match.IsExemptOnly)
+                        exemptByField.AddOrUpdate(itemField[itemIndex], 1, (_, n) => n + 1);
+                    else
+                        row.Add(match);
+                }
+                fieldMatches[i] = row.Count == 0 ? Array.Empty<FieldMatch>() : row.ToArray();
+            }
+        }
+        RecordTiming(context, $"parallel PII/keyword match {phase.Elapsed.TotalSeconds:0.00}s wall, {(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU, over {itemTotal:N0} field value(s) in {facts.Count:N0} fact(s), longest value first per {ChunkFacts:N0}-fact chunk");
+        phase.Restart();
 
         for (var factIndex = 0; factIndex < facts.Count; factIndex++)
         {
@@ -390,6 +510,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 context.Progress.ReportHits(newHits);
         }
 
+        RecordTiming(context, $"serial findings loop {phase.Elapsed.TotalSeconds:0.00}s");
+        phase.Restart();
         CoalescePiiFindings(findings, piiFirstIndex, piiOccurrences, context);
 
         // ---- crypto address chain labelling + sanctioned/known-bad watchlist ------------------
@@ -522,6 +644,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Known-Good Suppression: counted, never silently dropped).");
         }
 
+        RecordTiming(context, $"PII coalesce + crypto watchlist + disclosures {phase.Elapsed.TotalSeconds:0.00}s");
+        phase.Restart();
+
         // ---- YARA tier — Lab Mode only, unresolved residue only, sidecar-provisioned only -------
         // Lab gate (2026-08-06): YARA is full-content pattern matching over file BODIES — the
         // "heavy analysis meant to run later at HQ, not on-scene" that CLAUDE.md reserves for Lab
@@ -547,6 +672,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     "YARA: 0 candidate(s) — no fact unresolved by the hash tiers matched the curated extension " +
                     "allowlist, carried an extension/content-mismatch risk indicator, or decoded to an " +
                     "executable/container header. The hash and keyword/PII tiers still ran in full.");
+                if (context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var unusedPrep) && unusedPrep.Value is Task<YaraPrep> unusedTask)
+                {
+                    try
+                    {
+                        DeleteCompiledInBackground(context, (await unusedTask).Compiled.CompiledPath);
+                        context.Footprint.Record(FootprintKind.Other, Id,
+                            "YARA: the rules were compiled at scan start, overlapping collection, but no candidate needed them; the compiled copy was discarded.");
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        context.Footprint.Record(FootprintKind.Other, Id, $"YARA: the scan-start rules compile did not complete ({ex.GetType().Name}); no candidate needed it.");
+                    }
+                }
             }
             else
             {
@@ -564,14 +702,23 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 else if (yaraBinary is not null && rulesFile is not null && context.ScratchDirectory is not null)
                 {
                     DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
-                    var ruleCount = YaraRunner.CountRules(rulesFile);
-                    var rulesetSha256 = Sha256OfFile(rulesFile);
+
+                    // Prepared at scan start (Prepare) when this runs inside a scan; otherwise prepared now.
+                    var waitClock = System.Diagnostics.Stopwatch.StartNew();
+                    var prep = context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var preparing) && preparing.Value is Task<YaraPrep> started
+                        ? await started
+                        : await PrepareYaraAsync(context, yaraBinary, rulesFile, atScanStart: false, cancellationToken);
+                    RecordTiming(context, $"YARA prep wait {waitClock.Elapsed.TotalSeconds:0.00}s (rules compile + read, rest of it overlapped earlier work)");
+                    var ruleCount = prep.RuleCount;
+                    var rulesetSha256 = prep.RulesSha256;
 
                     // Every candidate is scanned — the old 200-per-run cap silently dropped #201+.
-                    // ScanAsync compiles once and then invokes yara-x per file, because its CLI takes
+                    // ScanCompiledAsync invokes yara-x per file over the compiled rules, because its CLI takes
                     // exactly one target path, so batching argv here would be wrong (see YaraRunner).
-                    var scanResult = await YaraRunner.ScanAsync(
-                        yaraBinary, rulesFile, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory);
+                    var scanResult = await YaraRunner.ScanCompiledAsync(
+                        yaraBinary, rulesFile, prep.Compiled, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory, useScanList: true);
+                    var postClock = System.Diagnostics.Stopwatch.StartNew();
+                    DeleteCompiledInBackground(context, prep.Compiled.CompiledPath);
                     var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
                     var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));
                     foreach (var hit in scanResult.Hits)
@@ -612,6 +759,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                                 Severity.Medium, rulesetSha256));
                         }
                     }
+                    RecordTiming(context, $"YARA post-scan assembly {postClock.Elapsed.TotalSeconds:0.00}s (findings + per-file outcomes; compiled-rules delete runs in the background)");
                 }
                 else
                 {
@@ -639,19 +787,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         }
 
         return findings;
-    }
-
-    private static string? Sha256OfFile(string path)
-    {
-        try
-        {
-            using var stream = File.OpenRead(path);
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
-        }
-        catch (IOException)
-        {
-            return null;
-        }
     }
 
     /// <summary>Finds the sidecar yara-x CLI. "yr" is what VirusTotal's own release archives
@@ -1031,9 +1166,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         int skipped = 0, vendorSkipped = 0, versionIp = 0;
         if (!PiiExemptFields.Contains(name))
         {
-            piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped, out versionIp);
-            if (piiHits.Count == 0 && skipped == 0 && vendorSkipped == 0 && versionIp == 0 && !any)
-                return FieldMatch.Empty;
+            // Operator lists above already ran on this text; a bare ISO timestamp has nothing for the PII engine (PiiTimestampFastPathTests).
+            if (IsIsoTimestamp(text))
+            {
+                if (!any)
+                    return FieldMatch.Empty;
+                piiHits = Array.Empty<PiiHit>();
+            }
+            else
+            {
+                piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped, out versionIp);
+                if (piiHits.Count == 0 && skipped == 0 && vendorSkipped == 0 && versionIp == 0 && !any)
+                    return FieldMatch.Empty;
+            }
         }
         else if (!any)
         {
@@ -1041,6 +1186,30 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         }
         return new FieldMatch(name, text, keywordHits, regexHits, piiHits, skipped, vendorSkipped, versionIp);
     }
+
+    // ISO-8601 round-trip timestamp: no PII pattern matches in it (Email/Upi need '@', "+dd" is followed by ':' which no phone separator allows, digit-group patterns see only 2-4 digit groups) - proven by PiiTimestampFastPathTests.
+    internal static bool IsIsoTimestamp(string s)
+    {
+        var n = s.Length;
+        if (n < 19) return false;
+        static bool D(char c) => (uint)(c - '0') <= 9;
+        if (!(D(s[0]) && D(s[1]) && D(s[2]) && D(s[3]) && s[4] == '-' && D(s[5]) && D(s[6]) && s[7] == '-' && D(s[8]) && D(s[9]) && s[10] == 'T'
+            && D(s[11]) && D(s[12]) && s[13] == ':' && D(s[14]) && D(s[15]) && s[16] == ':' && D(s[17]) && D(s[18])))
+            return false;
+        var i = 19;
+        if (i < n && s[i] == '.')
+        {
+            var f = ++i;
+            while (i < n && i - f < 7 && D(s[i])) i++;
+            if (i == f) return false;
+        }
+        if (i == n) return true;
+        if (n - i == 1) return s[i] == 'Z';
+        return n - i == 6 && (s[i] == '+' || s[i] == '-') && D(s[i + 1]) && D(s[i + 2]) && s[i + 3] == ':' && D(s[i + 4]) && D(s[i + 5]);
+    }
+
+    private static void RecordTiming(AnalysisContext context, string text) =>
+        context.Footprint.Record(FootprintKind.Other, "analyzers.keywordhash", "Keyword/Hash timing: " + text + ".");
 
     // A class (not a struct): memo entries share two singletons for the ~99% of values that have nothing to report.
     private sealed record FieldMatch(

@@ -47,7 +47,7 @@ public sealed class PiiGateInvariantTests
         }
     }
 
-    private static void Check(string name, Regex rx, int minLength, int minDigits, string? requiresAny, string? prefilter, bool prefilterIgnoreCase, IEnumerable<string> corpus, ref int matches)
+    private static void Check(string name, Regex rx, int minLength, int minDigits, string? requiresAny, string? prefilter, bool prefilterIgnoreCase, IEnumerable<string> corpus, ref int matches, int minDigitRun = 0)
     {
         foreach (var text in corpus)
         {
@@ -57,6 +57,7 @@ public sealed class PiiGateInvariantTests
                 var v = m.Value;
                 Assert.True(v.Length >= minLength, $"{name}: '{v}' shorter than MinLength {minLength}");
                 Assert.True(PiiEngine.CountDigits(v) >= minDigits, $"{name}: '{v}' has fewer than MinDigits {minDigits}");
+                Assert.True(PiiEngine.LongestDigitRun(v) >= minDigitRun, $"{name}: '{v}' has no run of {minDigitRun} consecutive digits");
                 if (requiresAny is not null)
                     Assert.True(v.Any(c => requiresAny.Any(r => char.ToUpperInvariant(c) == char.ToUpperInvariant(r))), $"{name}: '{v}' lacks any of '{requiresAny}'");
                 if (prefilter is not null)
@@ -73,19 +74,22 @@ public sealed class PiiGateInvariantTests
         foreach (var g in PiiEngine.BespokeGates)
         {
             var n = 0;
-            Check(g.Name, g.Rx, g.MinLength, g.MinDigits, g.RequiresAny, g.RequiresSubstring, g.SubstringIgnoreCase, corpus, ref n);
+            Check(g.Name, g.Rx, g.MinLength, g.MinDigits, g.RequiresAny, g.RequiresSubstring, g.SubstringIgnoreCase, corpus, ref n, g.MinDigitRun);
             perPattern[g.Name] = n;
         }
         var i = 0;
         foreach (var p in PiiPatterns.All)
         {
             var n = 0;
-            Check($"{p.Kind}#{i++}", p.Rx, p.MinLength, p.MinDigits, p.RequiresAny, null, true, corpus, ref n);
+            Check($"{p.Kind}#{i++}", p.Rx, p.MinLength, p.MinDigits, p.RequiresAny, null, true, corpus, ref n, p.MinDigitRun);
             perPattern[$"{p.Kind}#{i - 1}"] = n;
         }
         // The corpus must actually reach the gated families, or a pass proves nothing.
         foreach (var name in new[] { "Email", "Upi", "InternationalPhone", "Phone", "BareTenDigitPhone", "Card", "AmexCard", "Aadhaar", "BtcLegacy", "Guid", "BtcBech32", "Eth" })
             Assert.True(perPattern[name] > 0, $"corpus never matched {name}");
+        Assert.Contains(perPattern, kv => kv.Key.StartsWith("Imei") && kv.Value > 0);
+        Assert.Contains(PiiEngine.BespokeGates, g => g.Name == "BareTenDigitPhone" && g.MinDigitRun == 10);
+        Assert.Contains(PiiPatterns.All, p => p.Kind == PiiKind.Imei && p.MinDigitRun == 15);
         Assert.Contains(perPattern, kv => kv.Key.StartsWith("IpAddress") && kv.Value > 0);
         Assert.Contains(perPattern, kv => kv.Key.StartsWith("SolanaAddress") && kv.Value > 0);
         Assert.Contains(perPattern, kv => kv.Key.StartsWith("UsSsn") && kv.Value > 0);

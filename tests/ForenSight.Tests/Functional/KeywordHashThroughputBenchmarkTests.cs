@@ -114,11 +114,14 @@ public sealed class KeywordHashThroughputBenchmarkTests
             SidecarBaseDirectory = Directory.Exists(sidecar) ? sidecar : AppContext.BaseDirectory, LabMode = true,
         };
 
+        var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
         var sw = Stopwatch.StartNew();
         var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
         sw.Stop();
         var fp = Fingerprint(findings);
-        _out.WriteLine($"BENCH facts={count:N0} findings={findings.Count:N0} elapsed={sw.Elapsed.TotalSeconds:F2}s rate={count / sw.Elapsed.TotalSeconds:N0} facts/s gcHeapMB={GC.GetGCMemoryInfo().HeapSizeBytes / 1048576} committedMB={GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576} gen2={GC.CollectionCount(2)} gen1={GC.CollectionCount(1)} gen0={GC.CollectionCount(0)} fp={fp}");
+        foreach (var e in context.Footprint.Snapshot().Where(e => e.Detail.Contains("timing", StringComparison.OrdinalIgnoreCase)))
+            _out.WriteLine("TIMING " + e.Detail);
+        _out.WriteLine($"BENCH cpu={(Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalSeconds:F2}s facts={count:N0} findings={findings.Count:N0} elapsed={sw.Elapsed.TotalSeconds:F2}s rate={count / sw.Elapsed.TotalSeconds:N0} facts/s gcHeapMB={GC.GetGCMemoryInfo().HeapSizeBytes / 1048576} committedMB={GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576} gen2={GC.CollectionCount(2)} gen1={GC.CollectionCount(1)} gen0={GC.CollectionCount(0)} fp={fp}");
 
         if (count >= 100_000) // planted hits are 1-in-500 / 1-in-4000 rows; a small run may legitimately hold none
         {
@@ -132,6 +135,44 @@ public sealed class KeywordHashThroughputBenchmarkTests
             if (File.Exists(baseline)) Assert.Equal(File.ReadAllText(baseline).Trim(), fp);
             else File.WriteAllText(baseline, fp);
         }
+    }
+
+    // FORENSIGHT_BENCH_FACTS_JSON=<facts.json NDJSON>: real-host facts through the Lab analyzer; analyzers.* rows are dropped so only collector facts are re-analyzed.
+    [Fact]
+    public async Task Keyword_analyzer_throughput_and_findings_on_a_real_facts_json()
+    {
+        var jsonPath = Environment.GetEnvironmentVariable("FORENSIGHT_BENCH_FACTS_JSON");
+        if (string.IsNullOrEmpty(jsonPath) || !File.Exists(jsonPath))
+            return;
+        var facts = new List<Fact>();
+        IEnumerable<Fact> all;
+        using (var head = File.OpenText(jsonPath))
+        {
+            // Current facts.json is NDJSON; the 2026-09 VM baselines are one indented JSON array.
+            if (head.Read() == '[')
+                all = System.Text.Json.JsonSerializer.Deserialize<List<Fact>>(File.ReadAllBytes(jsonPath))!;
+            else
+                all = File.ReadLines(jsonPath).Where(l => l.Length > 0).Select(l => System.Text.Json.JsonSerializer.Deserialize<Fact>(l)!).ToList();
+        }
+        foreach (var f in all)
+            if (!f.ModuleId.StartsWith("analyzers.", StringComparison.Ordinal))
+                facts.Add(f);
+        var sidecar = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../sidecar"));
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = facts, Progress = new ProgressBroadcaster(), Footprint = footprint,
+            SidecarBaseDirectory = Directory.Exists(sidecar) ? sidecar : AppContext.BaseDirectory, LabMode = true,
+        };
+
+        var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
+        var sw = Stopwatch.StartNew();
+        var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+        sw.Stop();
+        var cpu = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalSeconds;
+        foreach (var e in footprint.Snapshot().Where(e => e.Detail.Contains("timing", StringComparison.OrdinalIgnoreCase)))
+            _out.WriteLine("TIMING " + e.Detail);
+        _out.WriteLine($"BENCHJSON facts={facts.Count:N0} findings={findings.Count:N0} elapsed={sw.Elapsed.TotalSeconds:F2}s cpu={cpu:F2}s fp={Fingerprint(findings)}");
     }
 
     [Fact]
