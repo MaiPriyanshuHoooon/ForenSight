@@ -53,6 +53,44 @@ internal readonly struct ActEvent
     public bool HasItem => Path is not null || Sha1 is not null || Vol is not null || Endpoint is not null || Pid is not null;
 }
 
+/// <summary>Append-only int list in 1024-int chunks: growth never leaves a doubled array behind.</summary>
+internal sealed class IntList : IReadOnlyList<int>
+{
+    private const int Shift = 10, Size = 1 << Shift, Mask = Size - 1;
+    private readonly List<int[]> _chunks = new();
+    public int Count { get; private set; }
+    public int this[int i] => _chunks[i >> Shift][i & Mask];
+    public void Add(int v)
+    {
+        if ((Count & Mask) == 0) _chunks.Add(new int[Size]);
+        _chunks[Count >> Shift][Count & Mask] = v;
+        Count++;
+    }
+    public IEnumerator<int> GetEnumerator() { for (var i = 0; i < Count; i++) yield return this[i]; }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+/// <summary>Append-only event list in small chunks: growth never copies or leaves a doubled array behind (each chunk stays under the large-object limit).</summary>
+internal sealed class EventList : IEnumerable<ActEvent>
+{
+    private const int Shift = 8, Size = 1 << Shift, Mask = Size - 1;
+    private readonly List<ActEvent[]> _chunks = new();
+    public int Count { get; private set; }
+    public ActEvent this[int i]
+    {
+        get => _chunks[i >> Shift][i & Mask];
+        set => _chunks[i >> Shift][i & Mask] = value;
+    }
+    public void Add(ActEvent e)
+    {
+        if ((Count & Mask) == 0) _chunks.Add(new ActEvent[Size]);
+        _chunks[Count >> Shift][Count & Mask] = e;
+        Count++;
+    }
+    public IEnumerator<ActEvent> GetEnumerator() { for (var i = 0; i < Count; i++) yield return this[i]; }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
 /// <summary>
 /// The correlation stage (docs/gateways/correlation-engine.md). <see cref="Observe"/> is order-free and touches each fact once;
 /// <see cref="Finish"/> runs once and sorts deterministically, so a shuffled input gives byte-identical findings.
@@ -85,7 +123,8 @@ internal sealed class CorrelationEngine
     private const int StepCap = 12, UnlinkedCap = 200, BurstCap = 20, CommandWindow = 2048;
     private readonly Dictionary<(string, string), Projection[]?> _resolved = new();
     private readonly Playbook[] _playbooks;
-    private readonly List<ActEvent> _events = new();
+    private readonly EventList _events = new();
+    private readonly List<(int Pb, int St)> _hitBuf = new();
     private readonly Dictionary<(string Acct, int Day), int[]> _heat = new();
     private readonly Dictionary<string, string> _sidNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -103,9 +142,11 @@ internal sealed class CorrelationEngine
     private readonly Dictionary<(string, string), int> _subRows = new();
     private readonly SortedSet<string> _unknown = new(StringComparer.Ordinal);
     private readonly Dictionary<(ActKind, long), int> _bursts = new();
-    private readonly List<int>[][] _cand;
+    private readonly IntList[][] _cand;
     private readonly Dictionary<ActKind, List<(int Pb, int Step)>> _kindIndex = new();
     private readonly Dictionary<string, Family> _catalogue;
+    private readonly HashSet<int> _catHashes = new();
+    private readonly (string Name, Family Family)[] _prefixNames;
     private int _targets, _occCapped;
     private readonly bool[] _burstPb;
     private readonly Dictionary<int, long[]> _occ = new();   // a repeated sign-in row's listed times, kept only for anchors of a burst playbook
@@ -115,7 +156,7 @@ internal sealed class CorrelationEngine
     private int _cmdScanned, _cmdHeadTail, _cmdTimeouts, _hubSignalItems, _chainTrunc, _signalTrunc;
     private long _minTicks = long.MaxValue, _maxTicks;
     private int _actsCounted, _noiseSkipped, _excluded, _observed, _listOnly;
-    private readonly List<int> _deferred = new();
+    private readonly IntList _deferred = new();
     private int _corrProjected, _corrResolved, _corrUnresolved, _corrConflicts, _corrNoSeq;
     private const int CorrCap = 6;
     internal int EventCount => _events.Count;
@@ -123,15 +164,17 @@ internal sealed class CorrelationEngine
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null, IEnumerable<string>? extraRemoteNames = null)
     {
         _catalogue = CorrelationTable.CatalogueFamilies(extraCatalogueNames, extraRemoteNames);
+        foreach (var k in _catalogue.Keys) _catHashes.Add(string.GetHashCode(k.AsSpan(), StringComparison.OrdinalIgnoreCase));
+        _prefixNames = _catalogue.Where(kv => kv.Key.Length >= 5).Select(kv => (kv.Key, kv.Value)).ToArray();
         var pbs = _playbooks = playbooks ?? CorrelationTable.Playbooks;
         _burstPb = pbs.Select(pb => pb.Steps.Any(x => x.BurstRef >= 0)).ToArray();
-        _cand = new List<int>[pbs.Length][];
+        _cand = new IntList[pbs.Length][];
         for (var p = 0; p < pbs.Length; p++)
         {
-            _cand[p] = new List<int>[pbs[p].Steps.Length];
+            _cand[p] = new IntList[pbs[p].Steps.Length];
             for (var s = 0; s < pbs[p].Steps.Length; s++)
             {
-                _cand[p][s] = new List<int>();
+                _cand[p][s] = new IntList();
                 foreach (var k in pbs[p].Steps[s].Kinds)
                 {
                     if (!_kindIndex.TryGetValue(k, out var l)) _kindIndex[k] = l = new();
@@ -204,6 +247,7 @@ internal sealed class CorrelationEngine
         // time
         long ticks = 0, last = 0, end = 0;
         var timeKind = proj.Time;
+        var acct = AccountOf(f, proj);
         if (timeKind != TimeKind.Undated && proj.TimeFields is { } tfs)
         {
             foreach (var tf in tfs)
@@ -211,18 +255,24 @@ internal sealed class CorrelationEngine
                 if (!f.TryGetValue(tf, out var tv) || string.IsNullOrWhiteSpace(tv)) continue;
                 if (timeKind == TimeKind.List)
                 {
-                    foreach (var part in tv.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    var rest = tv.AsSpan();
+                    while (!rest.IsEmpty)
                     {
-                        if (!TryTicks(part.Contains(" (") ? part[..part.IndexOf(" (", StringComparison.Ordinal)] : part, out var t)) continue;   // USB connect_times ends "... (latest N of M)"
+                        var cut = rest.IndexOfAny(';', ',');
+                        var part = (cut < 0 ? rest : rest[..cut]).Trim();
+                        rest = cut < 0 ? default : rest[(cut + 1)..];
+                        if (part.IsEmpty) continue;
+                        var paren = part.IndexOf(" (", StringComparison.Ordinal);
+                        if (!TryTicks(paren >= 0 ? part[..paren] : part, out var t)) continue;   // USB connect_times ends "... (latest N of M)"
                         if (ticks == 0 || t < ticks) ticks = t;
                         if (t > last) last = t;
-                        if (counts) Count(proj.Kind, TimeKind.List, AccountOf(f, proj), t);
+                        if (counts) Count(proj.Kind, TimeKind.List, acct, t);
                     }
                 }
                 else if (TryTicks(tv, out var t))
                 {
                     ticks = last = t;
-                    if (counts && timeKind != TimeKind.Bound) Count(proj.Kind, timeKind, AccountOf(f, proj), t);
+                    if (counts && timeKind != TimeKind.Bound) Count(proj.Kind, timeKind, acct, t);
                 }
                 if (ticks > 0) break;
             }
@@ -266,11 +316,10 @@ internal sealed class CorrelationEngine
                 }
             }
         }
-        if (vol is not null) { var n = vol.Count(c => c == ';') + 1; if (n > JoinKeys.MaxVolParts) _volTruncated += n - JoinKeys.MaxVolParts; }
+        if (vol is not null) { var n = 1; foreach (var ch in vol) if (ch == ';') n++; if (n > JoinKeys.MaxVolParts) _volTruncated += n - JoinKeys.MaxVolParts; }
         var fromMft = false;
         if (path is null && pathOverride is not null) { path = pathOverride; fromMft = true; }
         // a path-like parent is a path key; a pid reference stays "pid:N" until Finish resolves it
-        var acct = AccountOf(f, proj);
         var highPlus = fact.Severity is { } sv && sv >= Severity.High;
         var listOnly = !noisy && fact.SubArtifact == "PII Hit" && f.TryGetValue("sourceSubArtifact", out var pss) && CorrelationTable.ProgramMetadataSources.Contains(pss ?? "")
             && !(f.TryGetValue("fieldName", out var pfn) && CorrelationTable.ObjectOrCommandFields.Contains(pfn ?? ""));   // the object itself or a command line inside metadata stays a full signal
@@ -288,7 +337,8 @@ internal sealed class CorrelationEngine
         if (listOnly && ev.Signal is not null) _listOnly++;
         if (noisy) _noiseSkipped++;
 
-        List<(int Pb, int St)>? hits = null;
+        var hits = _hitBuf;
+        hits.Clear();
         if (!listOnly && _kindIndex.TryGetValue(proj.Kind, out var targets))
         {
             foreach (var (pb, st) in targets)
@@ -299,14 +349,15 @@ internal sealed class CorrelationEngine
                 var lk = CorrelationTable.LinkOfStep(step);
                 if (noisy && lk is LinkType.Value or LinkType.SideBySide) continue;
                 if (corr && (lk == LinkType.SideBySide || (lk == LinkType.Value && step.On != JoinKind.NameSize))) continue;   // a file-system row may fill a name-and-size step: the file itself is the evidence
-                (hits ??= new()).Add((pb, st));
+                hits.Add((pb, st));
             }
         }
-        if (hits is null && ev.Signal is null && !ev.HasItem && ev.Parent is null) return;
+        if (hits.Count == 0 && ev.Signal is null && !ev.HasItem && ev.Parent is null) return;
         ev = ev with { Tie = StableTie(fact, ticks) };
-        if (hits is not null && hits.Exists(h => h.St == 0 && _burstPb[h.Pb]) && f.TryGetValue("occurrence_times_utc", out var ot) && !string.IsNullOrEmpty(ot)) KeepOccurrences(index, ot);
+        if (hits.Count > 0 && f.TryGetValue("occurrence_times_utc", out var ot) && !string.IsNullOrEmpty(ot))
+            foreach (var h in hits) if (h.St == 0 && _burstPb[h.Pb]) { KeepOccurrences(index, ot); break; }
         _events.Add(ev);
-        if (hits is not null) foreach (var (pb, st) in hits) _cand[pb][st].Add(_events.Count - 1);
+        foreach (var (pb, st) in hits) _cand[pb][st].Add(_events.Count - 1);
     }
 
     /// <summary>The distinct listed times of a repeated sign-in row, earliest first, at most <see cref="OccCap"/>.</summary>
@@ -348,7 +399,7 @@ internal sealed class CorrelationEngine
         return TimeSpan.TryParse(t, CultureInfo.InvariantCulture, out var ts) ? (int)(neg ? -ts.TotalMinutes : ts.TotalMinutes) : 0;
     }
 
-    private static bool TryTicks(string s, out long ticks)
+    private static bool TryTicks(ReadOnlySpan<char> s, out long ticks)
     {
         ticks = 0;
         if (!DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d)) return false;
@@ -361,7 +412,7 @@ internal sealed class CorrelationEngine
     private static readonly long MinPlausible = new DateTime(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
     private static readonly long MaxPlausible = new DateTime(2100, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
 
-    private static string? ReadKey(IReadOnlyDictionary<string, string?> f, Key k)
+    private string? ReadKey(IReadOnlyDictionary<string, string?> f, Key k)
     {
         if (k.Norm == Norm.CommandTarget)   // the tool may sit in one field and its flags in the next
         {
@@ -381,12 +432,12 @@ internal sealed class CorrelationEngine
                 Norm.VolPath => raw.StartsWith("Path unknown (", StringComparison.Ordinal) ? null : JoinKeys.VolPath(raw),   // an orphan placeholder names no path
                 Norm.CommandPath => JoinKeys.CommandPathKey(raw),
                 Norm.Sha1 => NormSha1(raw),
-                Norm.Vol => JoinKeys.VolSerial(raw),
-                Norm.Sid => JoinKeys.Sid(raw),
-                Norm.Name => JoinKeys.AccountName(raw),
-                Norm.Endpoint => NormEndpoint(raw),
-                Norm.FileName => JoinKeys.FileName(raw),
-                Norm.ToolName => JoinKeys.ToolName(raw),
+                Norm.Vol => Memo(_memoVol, raw, 0),
+                Norm.Sid => Memo(_memoSid, raw, 1),
+                Norm.Name => Memo(_memoName, raw, 2),
+                Norm.Endpoint => Memo(_memoEndpoint, raw, 3),
+                Norm.FileName => Memo(_memoFile, raw, 4),
+                Norm.ToolName => Memo(_memoTool, raw, 5),
                 Norm.PidRef => long.TryParse(raw, out var n) && n > 0 ? "pid:" + raw.Trim() : null,
                 _ => raw.Trim(),
             };
@@ -403,57 +454,87 @@ internal sealed class CorrelationEngine
 
     private static string? NormSha1(string raw)
     {
-        var s = raw.Trim().ToLowerInvariant();
-        if (s.Length != 40) return null;
+        var t = raw.AsSpan().Trim();
+        if (t.Length != 40) return null;
         var allZero = true;
-        foreach (var c in s) { if (!Uri.IsHexDigit(c)) return null; if (c != '0') allZero = false; }
-        return allZero ? null : s;
+        var lower = true;
+        foreach (var c in t) { if (!Uri.IsHexDigit(c)) return null; if (c != '0') allZero = false; if (c is >= 'A' and <= 'F') lower = false; }
+        if (allZero) return null;
+        return lower && t.Length == raw.Length ? raw : t.ToString().ToLowerInvariant();   // a clean lower-case hash is its own key
     }
 
     /// <summary>The address without its port; null for unspecified, loopback and link-local addresses, which name nobody.</summary>
     private static string? NormEndpoint(string raw)
     {
-        var s = raw.Trim();
-        if (s.StartsWith('['))
+        var s = raw.AsSpan().Trim();
+        if (s.StartsWith("[", StringComparison.Ordinal))
         {
             var close = s.IndexOf(']');
             s = close > 0 ? s[1..close] : s;
         }
-        else if (s.Count(c => c == ':') == 1) s = s[..s.IndexOf(':')];
-        else if (s.Contains('.') && s.LastIndexOf(':') > 0 && !s.Contains("::")) s = s[..s.LastIndexOf(':')];
+        else
+        {
+            var colons = 0;
+            foreach (var c in s) if (c == ':') colons++;
+            if (colons == 1) s = s[..s.IndexOf(':')];
+            else if (s.Contains('.') && s.LastIndexOf(':') > 0 && s.IndexOf("::", StringComparison.Ordinal) < 0) s = s[..s.LastIndexOf(':')];
+        }
         var zone = s.IndexOf('%');
         if (zone > 0) s = s[..zone];
-        s = s.ToLowerInvariant();
-        if (s.StartsWith("::ffff:", StringComparison.Ordinal) && s.Contains('.')) s = s[7..];   // an IPv4-mapped address is the IPv4 address
-        if (s.Length == 0 || s is "-" or "*" or "local" || s.StartsWith("127.", StringComparison.Ordinal) || s.StartsWith("fe8", StringComparison.Ordinal) || s.StartsWith("fe9", StringComparison.Ordinal)
-            || s.StartsWith("fea", StringComparison.Ordinal) || s.StartsWith("feb", StringComparison.Ordinal)) return null;   // fe80::/10 is link-local
+        Span<char> buf = s.Length <= 128 ? stackalloc char[s.Length] : new char[s.Length];
+        s.ToLowerInvariant(buf);
+        ReadOnlySpan<char> t = buf;
+        if (t.StartsWith("::ffff:", StringComparison.Ordinal) && t.Contains('.')) t = t[7..];   // an IPv4-mapped address is the IPv4 address
+        if (t.Length == 0 || t is "-" or "*" or "local" || t.StartsWith("127.", StringComparison.Ordinal) || t.StartsWith("fe8", StringComparison.Ordinal) || t.StartsWith("fe9", StringComparison.Ordinal)
+            || t.StartsWith("fea", StringComparison.Ordinal) || t.StartsWith("feb", StringComparison.Ordinal)) return null;   // fe80::/10 is link-local
         var zeros = true;
-        foreach (var c in s) if (c != '0' && c != ':' && c != '.') { zeros = false; break; }
+        foreach (var c in t) if (c != '0' && c != ':' && c != '.') { zeros = false; break; }
         if (zeros) return null;   // unspecified (0.0.0.0, ::, 0:0:0:0:0:0:0:0)
-        var loop = s.Length > 1 && s[^1] == '1' && s.Length <= 39;
-        if (loop) foreach (var c in s[..^1]) if (c != '0' && c != ':') { loop = false; break; }
-        return loop ? null : s;   // ::1 in any spelling is loopback
+        var loop = t.Length > 1 && t[^1] == '1' && t.Length <= 39;
+        if (loop) foreach (var c in t[..^1]) if (c != '0' && c != ':') { loop = false; break; }
+        return loop ? null : new string(t);   // ::1 in any spelling is loopback
     }
 
-    private static string? AccountOf(IReadOnlyDictionary<string, string?> f, Projection proj)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Form, string Field)> AccountSpecs = new(StringComparer.Ordinal);   // "form:field" split once
+
+    private const int MemoCap = 4096;
+    private readonly Dictionary<string, string?> _memoVol = new(StringComparer.Ordinal), _memoSid = new(StringComparer.Ordinal), _memoName = new(StringComparer.Ordinal), _memoEndpoint = new(StringComparer.Ordinal),
+        _memoFile = new(StringComparer.Ordinal), _memoTool = new(StringComparer.Ordinal), _memoAcctSid = new(StringComparer.Ordinal), _memoAcctName = new(StringComparer.Ordinal), _memoAcctClaimed = new(StringComparer.Ordinal);
+
+    /// <summary>A normalised value for a raw string that repeats a lot (a SID, a user, a serial, an address, a program name): the second sight costs a lookup and shares the first string. Capped, so unique values never grow it.</summary>
+    private string? Memo(Dictionary<string, string?> d, string raw, int kind)
+    {
+        if (d.TryGetValue(raw, out var v)) return v;
+        v = kind switch
+        {
+            0 => JoinKeys.VolSerial(raw), 1 => JoinKeys.Sid(raw), 2 => JoinKeys.AccountName(raw), 3 => NormEndpoint(raw), 4 => JoinKeys.FileName(raw), 5 => JoinKeys.ToolName(raw),
+            6 => JoinKeys.Sid(raw, "sid:"), 7 => JoinKeys.AccountName(raw, "name:"), _ => JoinKeys.AccountName(raw, "claimed:"),
+        };
+        if (d.Count < MemoCap) d[raw] = v;
+        return v;
+    }
+
+    private string? AccountOf(IReadOnlyDictionary<string, string?> f, Projection proj)
     {
         if (proj.Account is null) return null;
         foreach (var a in proj.Account)
         {
-            var colon = a.IndexOf(':');
-            var form = a[..colon];
-            if (!f.TryGetValue(a[(colon + 1)..], out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
+            if (!AccountSpecs.TryGetValue(a, out var spec)) { var colon = a.IndexOf(':'); spec = (a[..colon], a[(colon + 1)..]); AccountSpecs.TryAdd(a, spec); }
+            var form = spec.Form;
+            if (!f.TryGetValue(spec.Field, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
             var v = form switch
             {
-                "sid" => JoinKeys.Sid(raw) is { } s ? "sid:" + s : null,
-                "profile" => JoinKeys.ProfileOf(raw) is { } p ? "name:" + p : null,
-                "vprofile" => JoinKeys.ProfileOf(JoinKeys.VolPath(raw)) is { } vp ? "name:" + vp : null,   // a volume-relative path (Users\raj\a.txt)
-                _ => JoinKeys.AccountName(raw) is { } n ? (proj.Kind == ActKind.LogonFailed ? "claimed:" : "name:") + n : null,   // a failed-logon name is the remote party's claim and never folds into a real account
+                "sid" => Memo(_memoAcctSid, raw, 6),
+                "profile" => JoinKeys.ProfileOf(raw, "name:"),
+                "vprofile" => JoinKeys.VolProfile(raw, "name:"),   // a volume-relative path (Users\raj\a.txt)
+                _ => proj.Kind == ActKind.LogonFailed ? Memo(_memoAcctClaimed, raw, 8) : Memo(_memoAcctName, raw, 7),   // a failed-logon name is the remote party's claim and never folds into a real account
             };
             if (v is not null) return v;
         }
         return null;
     }
+
+    [ThreadStatic] private static KeyValuePair<string, string?>[]? _tieBuf;
 
     private static long StableTie(Fact fact, long ticks)
     {
@@ -462,9 +543,21 @@ internal sealed class CorrelationEngine
             ulong h = 14695981039346656037UL;
             void Mix(string? s) { if (s is null) return; foreach (var c in s) { h ^= c; h *= 1099511628211UL; } h ^= 0xFF; h *= 1099511628211UL; }
             Mix(fact.ModuleId); Mix(fact.SubArtifact); h ^= (ulong)ticks; h *= 1099511628211UL;
-            foreach (var kv in fact.Fields.OrderBy(k => k.Key, StringComparer.Ordinal))
+            var buf = _tieBuf ??= new KeyValuePair<string, string?>[64];
+            var n = 0;
+            void Take(KeyValuePair<string, string?> kv)
             {
-                if (kv.Key is "raw_xml" or "text_content" or "finding_refs") continue;
+                if (kv.Key is "raw_xml" or "text_content" or "finding_refs") return;
+                if (n == buf.Length) { Array.Resize(ref buf, n * 2); _tieBuf = buf; }
+                var j = n++;
+                while (j > 0 && string.CompareOrdinal(buf[j - 1].Key, kv.Key) > 0) { buf[j] = buf[j - 1]; j--; }   // insertion sort by ordinal key: same order as OrderBy, no allocation
+                buf[j] = kv;
+            }
+            if (fact.Fields is Dictionary<string, string?> d) foreach (var kv in d) Take(kv);
+            else foreach (var kv in fact.Fields) Take(kv);
+            for (var i = 0; i < n; i++)
+            {
+                var kv = buf[i];
                 Mix(kv.Key); Mix(kv.Value is { Length: > 512 } big ? big[..512] : kv.Value);
             }
             return (long)h;
@@ -493,8 +586,14 @@ internal sealed class CorrelationEngine
 
     private string? CommandReason(string text)
     {
-        var h = SHA256.HashData(Encoding.UTF8.GetBytes(text));
-        var key = (BitConverter.ToInt64(h, 0), BitConverter.ToInt64(h, 8));
+        Span<byte> h = stackalloc byte[32];
+        var need = Encoding.UTF8.GetMaxByteCount(text.Length);
+        var rented = need > 1024 ? System.Buffers.ArrayPool<byte>.Shared.Rent(need) : null;
+        Span<byte> bytes = rented ?? stackalloc byte[1024];
+        var n = Encoding.UTF8.GetBytes(text, bytes);
+        SHA256.HashData(bytes[..n], h);
+        if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+        var key = (BitConverter.ToInt64(h), BitConverter.ToInt64(h[8..]));
         if (_commandMemo.TryGetValue(key, out var hit)) return hit;
         var hits = BehaviourRules.Match(text, out var timeouts);
         _cmdTimeouts += timeouts;
@@ -521,14 +620,28 @@ internal sealed class CorrelationEngine
 
     private Family FamilyOf(ActEvent e)
     {
-        if (BareName(e) is not { } bare) return Family.None;
-        if (_catalogue.TryGetValue(bare, out var fam)) return fam;
+        var leaf = e.Path is not null ? JoinKeys.LeafOf(e.Path) : default;
+        char[]? heap = leaf.Length > 256 ? new char[leaf.Length] : null;
+        Span<char> buf = heap ?? stackalloc char[256];
+        if (e.Path is not null) { if (leaf.Length == 0) return Family.None; leaf.ToLowerInvariant(buf); }
+        else if (e.Name is null) return Family.None;
+        ReadOnlySpan<char> bare = e.Path is not null ? buf[..leaf.Length] : e.Name;
+        if (bare.EndsWith(".exe", StringComparison.Ordinal)) bare = bare[..^4];
+        if (_catHashes.Contains(string.GetHashCode(bare, StringComparison.OrdinalIgnoreCase)) && _catalogue.TryGetValue(bare.ToString(), out var fam)) return fam;   // the hash only skips the string a miss would waste
         var best = Family.None;
         string? bestT = null;
-        foreach (var (t, fm) in _catalogue)   // "crypt" flags crypt_x, never cryptsvc; the longest then smallest name wins: order-free
-            if (t.Length >= 5 && bare.Length > t.Length && bare.StartsWith(t, StringComparison.Ordinal) && !char.IsLetter(bare[t.Length])
+        foreach (var (t, fm) in _prefixNames)   // "crypt" flags crypt_x, never cryptsvc; the longest then smallest name wins: order-free
+            if (bare.Length > t.Length && bare.StartsWith(t, StringComparison.Ordinal) && !char.IsLetter(bare[t.Length])
                 && (bestT is null || t.Length > bestT.Length || (t.Length == bestT.Length && string.CompareOrdinal(t, bestT) < 0))) { best = fm; bestT = t; }
         return best;
+    }
+
+    private readonly Dictionary<(string, Severity), string> _analyzerSignals = new();
+
+    private string AnalyzerSignal(string sub, Severity sev)
+    {
+        if (!_analyzerSignals.TryGetValue((sub, sev), out var text)) _analyzerSignals[(sub, sev)] = text = $"{sub} ({sev})";
+        return text;
     }
 
     private string? SignalFor(Projection p, Fact fact, ActEvent e)
@@ -536,18 +649,19 @@ internal sealed class CorrelationEngine
         var s = p.Sig;
         if (s == Sig.None) return null;
         var f = fact.Fields;
-        if ((s & Sig.Analyzer) != 0 && fact.Severity is { } sev && sev >= Severity.Medium) return $"{fact.SubArtifact} ({sev})";
+        if ((s & Sig.Analyzer) != 0 && fact.Severity is { } sev && sev >= Severity.Medium) return AnalyzerSignal(fact.SubArtifact, sev);
         if ((s & Sig.Always) != 0 && p.AlwaysReason is { } why && (p.SignalWhen is null || p.SignalWhen(e))) return why;
         if ((s & Sig.Catalogue) != 0 && e.Family is not (Family.None or Family.RemoteAccess))   // a remote-access program is a playbook anchor, never a signal on its own
             return $"Program from an anonymity, encryption or anti-forensic family: {BareName(e)}";
         if ((s & Sig.Command) != 0 && p.CommandFields is { } cf)
         {
-            var sb = new StringBuilder();
-            foreach (var c in cf) if (f.TryGetValue(c, out var v) && !string.IsNullOrEmpty(v)) sb.Append(Window(v)).Append(' ');
-            if (sb.Length > 0)
+            string? text = null;
+            foreach (var c in cf)
+                if (f.TryGetValue(c, out var v) && !string.IsNullOrEmpty(v)) text = text is null ? Window(v) + " " : text + Window(v) + " ";   // every part is followed by a space
+            if (text is not null)
             {
                 _cmdScanned++;
-                if (CommandReason(sb.ToString()) is { } cr) return cr;
+                if (CommandReason(text) is { } cr) return cr;
             }
         }
         if ((s & Sig.Unsigned) != 0 && f.TryGetValue("risk_indicator", out var risk) && !string.IsNullOrWhiteSpace(risk)
@@ -637,6 +751,7 @@ internal sealed class CorrelationEngine
         ProjectCorroborating(facts);
         CanonAccounts();
         ClampEnds();
+        BuildRanks();
         var quiet = QuietHours(out var quietNote);
         var pbs = _playbooks;
         var all = new List<Finding>();
@@ -709,24 +824,22 @@ internal sealed class CorrelationEngine
         foreach (var f in all) res.Findings.Add(ToFact(f, facts, quiet));
 
         // L4 + L5
-        var unlinked = new List<StepRec>();
-        foreach (var e in _events)
-            if (!e.Noisy && e.Signal is not null && !cited.Contains(e.Fact)) unlinked.Add(new StepRec { E = e, Name = e.Signal, Last = e.Last });
-        unlinked.Sort((a, b) => a.E.HighPlus != b.E.HighPlus ? (a.E.HighPlus ? -1 : 1) : CompareEvents(a.E, b.E));
+        var unlinked = ListUnlinked(cited, out var unlinkedTotal);
         var bursts = FindBursts();
-        var cutNote = ListingNote(unlinked.Count, bursts.Count);
-        if (unlinked.Count > 0 || bursts.Count > 0) res.Findings.Add(UnlinkedFact(unlinked, bursts, facts, cutNote));
+        var cutNote = ListingNote(unlinkedTotal, bursts.Count);
+        if (unlinkedTotal > 0 || bursts.Count > 0) res.Findings.Add(UnlinkedFact(unlinked, unlinkedTotal, bursts, facts, cutNote));
 
         res.Activity.AddRange(ActivityFacts());
-        res.Coverage = CoverageFact(ruleStatus, all.Count, unlinked.Count, bursts.Count, quietNote, cutNote);
+        res.Coverage = CoverageFact(ruleStatus, all.Count, unlinkedTotal, bursts.Count, quietNote, cutNote);
         res.Footprint.Add($"Correlation: {_observed:N0} fact(s) observed; {_actsCounted:N0} dated act(s) counted into {res.Activity.Count:N0} Activity Day row(s); " +
-            $"{res.Findings.Count:N0} Correlated Finding row(s) written ({all.Count:N0} linked findings, {unlinked.Count:N0} unlinked signal(s), {bursts.Count:N0} burst(s)). " +
+            $"{res.Findings.Count:N0} Correlated Finding row(s) written ({all.Count:N0} linked findings, {unlinkedTotal:N0} unlinked signal(s), {bursts.Count:N0} burst(s)). " +
             "Every link is an identifier both records name; time only orders records that are already linked. This is a lead, not an evaluative opinion.");
         res.Footprint.Add($"Correlation noise handling: {_excluded:N0} stale, vendor-payload or merged-into-carve fact(s) were left out entirely; {_noiseSkipped:N0} noise-stamped projected row(s) are never an anchor, a signal or an activity count, and join a finding only through a record or identifier link.");
         res.Footprint.Add($"Correlation projection coverage: {CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count()} sub-artifact(s) projected, " +
             $"{CorrelationTable.NotAnAct.Count} listed as not an act, {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (macOS and Linux act sources: " +
             "their facts are counted in the coverage fact but produce no act events yet).");
-        var corrNamed = _events.Count(e => e.Proj.Corroborating && res.Refs.ContainsKey(e.Fact));
+        var corrNamed = 0;
+        for (var i = 0; i < _events.Count; i++) if (_events[i].Proj.Corroborating && res.Refs.ContainsKey(_events[i].Fact)) corrNamed++;
         res.Footprint.Add($"Correlation: {_deferred.Count:N0} file-system record(s) held as corroboration only; {corrNamed:N0} named a correlated item; never an anchor, a signal or an activity count. " +
             $"{_corrProjected:N0} shared a file or parent-image name with another record; {_corrResolved:N0} journal row(s) took their current path from an MFT record matched by record, sequence and file name (location at the time of the act not proven), {_corrUnresolved:N0} stayed without a path ({_corrNoSeq:N0} for a missing sequence), {_corrConflicts:N0} MFT record number(s) named two different files and resolved nothing; {chains.Sum(c => c.ExtraCited.Count):N0} attached row(s) not listed (at most {CorrCap} per chain).");
         res.Footprint.Add($"Correlation download targets: {_targets:N0} command text(s) named a literal download destination (PowerShell -OutFile/-OutputPath/DownloadFile, certutil -urlcache, bitsadmin /transfer, curl -o/--output); text inside comments or string literals is not excluded, paths built from variables or environment strings and other download forms are not followed.");
@@ -741,6 +854,25 @@ internal sealed class CorrelationEngine
         res.Footprint.Add($"Correlation command scan: {_cmdScanned:N0} command text(s) checked against the behaviour rules, {_cmdHeadTail:N0} over {2 * CommandWindow:N0} characters were scanned head and tail only, {_cmdTimeouts:N0} rule match(es) timed out and were counted as a hit.");
         res.Footprint.Add("Correlation reference time: " + (_maxTicks > 0 ? Iso(_maxTicks) : "none") + " (the latest dated record, not the acquisition clock); " + quietNote);
         return res;
+    }
+
+    private List<StepRec> ListUnlinked(HashSet<int> cited, out int unlinkedTotal)
+    {
+        var order = new List<long>();   // (High+ first, then event order) packed with the rank; only the listed few become records
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            if (!e.Noisy && e.Signal is not null && !cited.Contains(e.Fact)) order.Add(((e.HighPlus ? 0L : 1L) << 32) | (uint)_rank[i]);
+        }
+        order.Sort();
+        unlinkedTotal = order.Count;
+        var unlinked = new List<StepRec>(Math.Min(unlinkedTotal, UnlinkedCap));
+        for (var i = 0; i < order.Count && i < UnlinkedCap; i++)
+        {
+            var e = _events[_byRank[Low(order[i])]];
+            unlinked.Add(new StepRec { E = e, Name = e.Signal!, Last = e.Last });
+        }
+        return unlinked;
     }
 
     /// <summary>Trims to the per-rule cap, keeping High before Medium and then the usual order.</summary>
@@ -861,9 +993,13 @@ internal sealed class CorrelationEngine
         foreach (var set in eff.Values) foreach (var n in set) back[n] = back.GetValueOrDefault(n) + 1;
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (sid, set) in eff) if (set.Count == 1 && back[set.Min!] == 1) map[sid] = "name:" + set.Min;
+        var seen = new Dictionary<string, string?>(StringComparer.Ordinal);   // each distinct account string is resolved once
         for (var i = 0; i < _events.Count; i++)
-            if (_events[i].Account is { } a && a.StartsWith("sid:", StringComparison.Ordinal) && map.TryGetValue(a[4..], out var canon))
-                _events[i] = _events[i] with { Account = canon };
+            if (_events[i].Account is { } a && a.StartsWith("sid:", StringComparison.Ordinal))
+            {
+                if (!seen.TryGetValue(a, out var canon)) seen[a] = canon = map.GetValueOrDefault(a[4..]);
+                if (canon is not null) _events[i] = _events[i] with { Account = canon };
+            }
     }
 
     /// <summary>A record-defined session end never passes the latest dated act on this machine; a clamped end is marked so the evidence says so.</summary>
@@ -892,15 +1028,41 @@ internal sealed class CorrelationEngine
     private void ProjectCorroborating(IReadOnlyList<Fact> facts)
     {
         if (_deferred.Count == 0) return;
-        var wanted = new HashSet<int>();
-        var leaves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // confirms a hash hit, so the per-process hash seed never changes the selection
-        void Want(string v) { var l = LeafSpan(v); wanted.Add(string.GetHashCode(l, StringComparison.OrdinalIgnoreCase)); leaves.Add(l.ToString()); }
-        foreach (var e in _events)
+        var evCount = _events.Count;
+        var srcCount = 0;
+        for (var i = 0; i < evCount; i++)
         {
-            if (e.Path is { } p) Want(p);
-            if (e.Parent is { } par && par.AsSpan().IndexOfAny('/', '\\') >= 0) Want(par);   // a parent image path, never a pid reference
+            var e = _events[i];
+            if (e.Path is not null) srcCount++;
+            if (e.Parent is { } par && par.AsSpan().IndexOfAny('/', '\\') >= 0) srcCount++;
         }
-        bool Hit(string? v) => !string.IsNullOrEmpty(v) && wanted.Contains(string.GetHashCode(LeafSpan(v), StringComparison.OrdinalIgnoreCase)) && leaves.Contains(LeafSpan(v).ToString());
+        var srcs = new string[srcCount]; var ns = 0;   // every event path or parent image whose file name a file-system row may share: a hash chain, verified on a hit
+        for (var i = 0; i < evCount; i++)
+        {
+            var e = _events[i];
+            if (e.Path is { } p) srcs[ns++] = p;
+            if (e.Parent is { } par && par.AsSpan().IndexOfAny('/', '\\') >= 0) srcs[ns++] = par;   // a parent image path, never a pid reference
+        }
+        var mask = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, srcs.Length)) - 1;
+        var head = new int[mask + 1];
+        var next = new int[srcs.Length];
+        var hashes = new int[srcs.Length];
+        for (var i = 0; i < srcs.Length; i++)
+        {
+            var h = string.GetHashCode(LeafSpan(srcs[i]), StringComparison.OrdinalIgnoreCase);
+            hashes[i] = h;
+            next[i] = head[h & mask];
+            head[h & mask] = i + 1;
+        }
+        bool Hit(string? v)
+        {
+            if (string.IsNullOrEmpty(v)) return false;
+            var leaf = LeafSpan(v);
+            var h = string.GetHashCode(leaf, StringComparison.OrdinalIgnoreCase);
+            for (var i = head[h & mask]; i != 0; i = next[i - 1])
+                if (hashes[i - 1] == h && LeafSpan(srcs[i - 1]).Equals(leaf, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
         var picked = new List<int>();
         foreach (var i in _deferred)
         {
@@ -921,7 +1083,7 @@ internal sealed class CorrelationEngine
             var f = fact.Fields;
             if (f.GetValueOrDefault("record_number") is not { Length: > 0 } rec || !needed.Contains(rec)) continue;
             var path = ReadKey(f, _resolved[(fact.ModuleId, fact.SubArtifact)]![0].Keys![0]);
-            if (!claims.TryGetValue(rec, out var cl)) claims[rec] = cl = new();
+            if (!claims.TryGetValue(rec, out var cl)) claims[rec] = cl = new(2);
             cl.Add((f.GetValueOrDefault("file_name") ?? "", path, Seq(f), fact.SubArtifact == "NTFS $MFT (Deleted)"));
         }
 
@@ -939,12 +1101,24 @@ internal sealed class CorrelationEngine
                 if (useq >= 0 && f.GetValueOrDefault("mft_entry_number") is { } rec && claims.TryGetValue(rec, out var cl))
                 {
                     // a file-system timeline claimant must match exactly; a freed record's sequence was bumped, so a deleted claimant may be one ahead
-                    var m = cl.Where(c => c.Seq >= 0 && (c.Seq == useq || (c.Del && c.Seq - 1 == useq))).ToList();
-                    noSeq |= m.Count == 0 && cl.Any(c => c.Seq < 0);
-                    var names = m.Select(c => c.Name.ToLowerInvariant()).Distinct().Count();
-                    var paths = m.Where(c => c.Path is not null).Select(c => c.Path!).Distinct().ToList();
-                    if (names > 1 || paths.Count > 1) bad.Add(rec);
-                    else if (paths.Count == 1 && string.Equals(m[0].Name, f.GetValueOrDefault("file_name"), StringComparison.OrdinalIgnoreCase)) via = paths[0];
+                    var matched = 0;
+                    string? firstName = null, firstLower = null, firstPath = null;
+                    bool nameDiff = false, pathDiff = false, anyNoSeq = false;
+                    foreach (var c in cl)
+                    {
+                        if (c.Seq < 0) anyNoSeq = true;
+                        if (!(c.Seq >= 0 && (c.Seq == useq || (c.Del && c.Seq - 1 == useq)))) continue;
+                        if (matched++ == 0) { firstName = c.Name; firstLower = c.Name.ToLowerInvariant(); }
+                        else if (!nameDiff && !string.Equals(c.Name.ToLowerInvariant(), firstLower, StringComparison.Ordinal)) nameDiff = true;
+                        if (c.Path is not null)
+                        {
+                            if (firstPath is null) firstPath = c.Path;
+                            else if (!pathDiff && !string.Equals(c.Path, firstPath, StringComparison.Ordinal)) pathDiff = true;
+                        }
+                    }
+                    noSeq |= matched == 0 && anyNoSeq;
+                    if (nameDiff || pathDiff) bad.Add(rec);
+                    else if (firstPath is not null && string.Equals(firstName, f.GetValueOrDefault("file_name"), StringComparison.OrdinalIgnoreCase)) via = firstPath;
                 }
                 if (via is not null) _corrResolved++;
                 else { _corrUnresolved++; if (noSeq) _corrNoSeq++; }
@@ -963,45 +1137,194 @@ internal sealed class CorrelationEngine
     private static int Seq(IReadOnlyDictionary<string, string?> f) =>
         int.TryParse(f.GetValueOrDefault("mft_sequence_number"), out var q) && q >= 0 ? q : -1;
 
+    // ---- event order and per-step key indexes ------------------------------------------------------------
+
+    private int[] _rank = Array.Empty<int>();   // event index -> position in CompareEvents order (ties broken by event index)
+    private int[] _byRank = Array.Empty<int>();   // position -> event index
+
+    private sealed class TieOrder : IComparer<int>   // inside one (group, time) run: tie hash, then fact, then event index
+    {
+        private readonly EventList _ev;
+        public TieOrder(EventList ev) => _ev = ev;
+        public int Compare(int x, int y)
+        {
+            var a = _ev[x]; var b = _ev[y];
+            var c = a.Tie.CompareTo(b.Tie);
+            if (c != 0) return c;
+            c = a.Fact.CompareTo(b.Fact);
+            return c != 0 ? c : x.CompareTo(y);
+        }
+    }
+
+    private void BuildRanks()
+    {
+        var n = _events.Count;
+        var time = System.Buffers.ArrayPool<long>.Shared.Rent(Math.Max(1, n));   // group in bit 62 (orderable first), then ticks (always under 2^62)
+        var items = new int[n];
+        for (var i = 0; i < n; i++)
+        {
+            var e = _events[i];
+            time[i] = ((e.Orderable ? 0L : 1L) << 62) | e.Ticks;
+            items[i] = i;
+        }
+        Array.Sort(time, items, 0, n);
+        var tie = new TieOrder(_events);
+        for (var start = 0; start < n;)
+        {
+            var end = start + 1;
+            while (end < n && time[end] == time[start]) end++;
+            if (end - start > 16) Array.Sort(items, start, end - start, tie);
+            else for (var a = start + 1; a < end; a++)   // short runs by insertion: no comparer wrapper per run
+            {
+                var v = items[a];
+                var b = a - 1;
+                while (b >= start && tie.Compare(items[b], v) > 0) { items[b + 1] = items[b]; b--; }
+                items[b + 1] = v;
+            }
+            start = end;
+        }
+        System.Buffers.ArrayPool<long>.Shared.Return(time);
+        _byRank = items;
+        _rank = new int[n];
+        for (var r = 0; r < n; r++) _rank[items[r]] = r;
+    }
+
+    /// <summary>One step's candidates as sorted (key hash, rank) pairs: no key list per value, and equal keys come out in event order.</summary>
+    private sealed class StepIndex { public long[] Entries = Array.Empty<long>(); public int Count; }
+
+    private static int HashOf(ReadOnlySpan<char> key) => string.GetHashCode(key, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The rank in the low 31 bits of a packed entry; the mask keeps the JIT from treating the cast as an index it can skip checking.</summary>
+    private static int Low(long packed) => (int)(packed & 0x7FFFFFFF);
+
+    private static long Pack(int hash, int rank) => ((long)hash << 32) | (uint)rank;
+
+    /// <summary>The first <see cref="JoinKeys.MaxVolParts"/> serials of a volume key, each as a span.</summary>
+    private static bool NextSerial(ref ReadOnlySpan<char> rest, ref int parts, out ReadOnlySpan<char> seg)
+    {
+        seg = default;
+        if (parts < 0) return false;
+        var cut = rest.IndexOf(';');
+        seg = cut < 0 ? rest : rest[..cut];
+        parts++;
+        if (cut < 0 || parts == JoinKeys.MaxVolParts) parts = -1; else rest = rest[(cut + 1)..];
+        return true;
+    }
+
+    private static bool HasPart(string? vol, ReadOnlySpan<char> part)
+    {
+        if (vol is null) return false;
+        var rest = vol.AsSpan();
+        var n = 0;
+        while (NextSerial(ref rest, ref n, out var seg)) if (seg.Equals(part, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static string? StepKey(Step st, in ActEvent e) => st.On is { } on ? e.Key(on) : e.Account;
+
+    private StepIndex BuildIndex(int p, int s)
+    {
+        var st = _playbooks[p].Steps[s];
+        var list = _cand[p][s];
+        var buf = System.Buffers.ArrayPool<long>.Shared.Rent(Math.Max(16, list.Count));   // handed back when the playbook is done
+        var n = 0;
+        void Add(int hash, int rank)
+        {
+            if (n == buf.Length)
+            {
+                var bigger = System.Buffers.ArrayPool<long>.Shared.Rent(n * 2);
+                Array.Copy(buf, bigger, n);
+                System.Buffers.ArrayPool<long>.Shared.Return(buf);
+                buf = bigger;
+            }
+            buf[n++] = Pack(hash, rank);
+        }
+        foreach (var ei in list)
+        {
+            var e = _events[ei];
+            if (StepKey(st, e) is not { } key) continue;
+            if (st.On == JoinKind.Vol)   // a multi-serial volume is indexed under each serial
+            {
+                var rest = key.AsSpan();
+                var parts = 0;
+                while (NextSerial(ref rest, ref parts, out var seg)) Add(HashOf(seg), _rank[ei]);
+            }
+            else Add(HashOf(key), _rank[ei]);
+        }
+        Array.Sort(buf, 0, n);
+        return new StepIndex { Entries = buf, Count = n };
+    }
+
+    private static void HashRange(StepIndex idx, int hash, out int lo, out int hi)
+    {
+        var low = Pack(hash, 0);
+        int a = 0, b = idx.Count;
+        while (a < b) { var m = (a + b) >> 1; if (idx.Entries[m] < low) a = m + 1; else b = m; }
+        lo = a;
+        while (a < idx.Count && (int)(idx.Entries[a] >> 32) == hash) a++;
+        hi = a;
+    }
+
+    /// <summary>The candidates carrying <paramref name="key"/>, as ranks in event order; <paramref name="verified"/> says whether every entry already equals the key (a multi-serial union) or still needs the check.</summary>
+    private bool GetRange(StepIndex idx, Step st, string key, out long[] arr, out int lo, out int hi, out bool verified)
+    {
+        arr = idx.Entries; verified = false;
+        if (st.On == JoinKind.Vol && key.Contains(';'))
+        {
+            var ranks = new List<int>();
+            var rest = key.AsSpan();
+            var parts = 0;
+            while (NextSerial(ref rest, ref parts, out var seg))
+            {
+                HashRange(idx, HashOf(seg), out var l, out var h);
+                for (var k = l; k < h; k++)
+                {
+                    var rank = Low(idx.Entries[k]);
+                    if (HasPart(_events[_byRank[rank]].Vol, seg)) ranks.Add(rank);
+                }
+            }
+            ranks.Sort();
+            var union = new long[ranks.Count];
+            var u = 0;
+            for (var i = 0; i < ranks.Count; i++) if (i == 0 || ranks[i] != ranks[i - 1]) union[u++] = ranks[i];
+            arr = union; lo = 0; hi = u; verified = true;
+            return hi > 0;
+        }
+        HashRange(idx, HashOf(key), out lo, out hi);
+        return hi > lo;
+    }
+
+    private static bool KeyMatches(Step st, in ActEvent e, string key)
+    {
+        var ek = StepKey(st, e);
+        if (ek is null) return false;
+        return st.On == JoinKind.Vol ? HasPart(ek, key) : string.Equals(ek, key, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ---- L1: playbooks ---------------------------------------------------------------------------------
+
+    private static StepRec Clone(StepRec r) => new() { E = r.E, Name = r.Name, Link = r.Link, JoinKey = r.JoinKey, JoinValue = r.JoinValue, Count = r.Count, Last = r.Last, Required = r.Required, Note = r.Note };
 
     private List<Finding> RunPlaybook(int p, Playbook pb)
     {
         var steps = pb.Steps;
-        var index = new Dictionary<string, List<int>>?[steps.Length];
-        for (var s = 1; s < steps.Length; s++)
-        {
-            var d = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var ei in _cand[p][s])
-            {
-                var e = _events[ei];
-                var key = steps[s].On is { } on ? e.Key(on) : e.Account;
-                if (key is null) continue;
-                foreach (var k in KeyParts(steps[s].On, key))   // a multi-serial volume is indexed under each serial
-                {
-                    if (!d.TryGetValue(k, out var l)) d[k] = l = new();
-                    l.Add(ei);
-                }
-            }
-            foreach (var l in d.Values) l.Sort((x, y) => CompareEvents(_events[x], _events[y]));
-            index[s] = d;
-        }
+        var index = new StepIndex?[steps.Length];   // built when a search first reaches the step
+        var joinNames = new string[steps.Length];
+        for (var s = 0; s < steps.Length; s++) joinNames[s] = steps[s].On?.ToString() ?? (steps[s].Contain ? "Account inside session" : "Account");
+        var links = new LinkType[steps.Length];
+        for (var s = 0; s < steps.Length; s++) links[s] = CorrelationTable.LinkOfStep(steps[s]);
 
         var found = new List<Finding>();
-        var anchors = _cand[p][0].Select(i => _events[i]).ToList();
-        if (_burstPb[p] && _occ.Count > 0)   // stacked sign-ins: each listed time is tried as the success the failures came before
+        var scratch = new StepRec[steps.Length];   // one reusable record per step while searching; a finding takes copies
+        for (var s = 0; s < scratch.Length; s++) scratch[s] = new StepRec();
+        var chosen = new StepRec?[steps.Length];
+
+        void Try(ActEvent anchor)
         {
-            var more = new List<ActEvent>();
-            foreach (var a in anchors)
-                if (_occ.TryGetValue(a.Fact, out var ts))
-                    foreach (var t in ts) if (t != a.Ticks) more.Add(a with { Ticks = t, Last = t, Tie = a.Tie ^ t });
-            anchors.AddRange(more);
-        }
-        anchors.Sort(CompareEvents);
-        foreach (var anchor in anchors)
-        {
-            var chosen = new StepRec?[steps.Length];
-            chosen[0] = new StepRec { E = anchor, Name = steps[0].Name, Last = anchor.Last };
+            Array.Clear(chosen);
+            var a0 = scratch[0];
+            a0.E = anchor; a0.Name = steps[0].Name; a0.Link = null; a0.JoinKey = null; a0.JoinValue = null; a0.Count = 1; a0.Last = anchor.Last; a0.Required = true; a0.Note = null;
+            chosen[0] = a0;
             var prev = anchor;
             var acctSrc = anchor;   // account joins read the last chosen step that is not a file-system row
             var order = anchor;   // the last orderable chosen step: Bound and Undated records join off prev but never move this
@@ -1009,18 +1332,21 @@ internal sealed class CorrelationEngine
             for (var s = 1; s < steps.Length && ok; s++)
             {
                 var st = steps[s];
-                if (st.BurstRef >= 0) { chosen[s] = Burst(st, chosen[st.BurstRef], index[s], chosen); if (chosen[s] is null && !st.Optional) ok = false; continue; }
+                if (st.BurstRef >= 0) { chosen[s] = Burst(st, chosen[st.BurstRef], index[s] ??= BuildIndex(p, s), chosen); if (chosen[s] is null && !st.Optional) ok = false; continue; }
                 var hasSrc = st.From < 0 || chosen[st.From] is not null;   // From names the step this one joins; a skipped one leaves nothing to join
                 var src = st.From >= 0 && chosen[st.From] is { } sr ? sr.E : prev;
                 var key = !hasSrc ? null : st.On is { } on ? (st.FromTarget ? src.Target : src.Key(on)) : acctSrc.Account;
                 StepRec? pick = null;
-                if (key is not null && Lookup(index[s]!, st.On, key) is { } list)
+                if (key is not null && GetRange(index[s] ??= BuildIndex(p, s), st, key, out var arr, out var lo, out var hi, out var verified))
                 {
-                    foreach (var ci in list)
+                    for (var k = lo; k < hi; k++)
                     {
-                        var e = _events[ci];
+                        var e = _events[_byRank[Low(arr[k])]];
+                        if (!verified && !KeyMatches(st, e, key)) continue;
                         if (Picked(chosen, e.Fact) || (st.Distinct && string.Equals(e.Path, src.Path, StringComparison.OrdinalIgnoreCase)) || !Admissible(pb, st, anchor, src, acctSrc, order, e)) continue;   // a step never re-picks a fact already chosen
-                        pick = new StepRec { E = e, Name = st.Name, Link = CorrelationTable.LinkOfStep(st), JoinKey = st.On?.ToString() ?? (st.Contain ? "Account inside session" : "Account"), JoinValue = key, Last = e.Last, Required = !st.Optional, Note = st.Contain && (acctSrc.Traits & Traits.EndClamped) != 0 ? "session end clamped to the latest dated record on this machine" : null };
+                        pick = scratch[s];
+                        pick.E = e; pick.Name = st.Name; pick.Link = links[s]; pick.JoinKey = joinNames[s]; pick.JoinValue = key; pick.Count = 1; pick.Last = e.Last; pick.Required = !st.Optional;
+                        pick.Note = st.Contain && (acctSrc.Traits & Traits.EndClamped) != 0 ? "session end clamped to the latest dated record on this machine" : null;
                         break;
                     }
                 }
@@ -1030,11 +1356,11 @@ internal sealed class CorrelationEngine
                 if (!pick.E.Proj.Corroborating) acctSrc = pick.E;
                 if (pick.E.Orderable && !st.Windowed && !st.Unordered && !st.Optional) order = pick.E;   // an optional step never moves the order reference; a windowed step makes no order claim, so it never moves the reference
             }
-            if (!ok) continue;
+            if (!ok) return;
             var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations };
-            f.Steps.AddRange(chosen.Where(c => c is not null)!);
-            if (f.Steps.Count < pb.MinSteps) continue;   // a lone anchor stays a single signal
-            if (pb.RequireSignal && !f.Steps.Any(x => x.E.Signal is not null)) continue;   // an everyday pattern is a lead only when an item carries a red flag
+            foreach (var c in chosen) if (c is not null) f.Steps.Add(Clone(c));
+            if (f.Steps.Count < pb.MinSteps) return;   // a lone anchor stays a single signal
+            if (pb.RequireSignal && !f.Steps.Any(x => x.E.Signal is not null)) return;   // an everyday pattern is a lead only when an item carries a red flag
             var required = steps.Count(x => !x.Optional);
             var done = f.Steps.Count;
             f.Completeness = $"{done} of {steps.Length} steps" + (steps.Length > required ? $" ({steps.Length - required} optional)" : "");
@@ -1046,9 +1372,9 @@ internal sealed class CorrelationEngine
                 if (!sn.Contains("{vol}") || volStep is not null)
                     f.Completeness += "; " + sn.Replace("{removable}", volStep is not null && (volStep.E.Traits & Traits.Removable) != 0 ? "removable " : "").Replace("{vol}", volStep?.E.Vol);
             }
-            var links = f.Steps.Where(x => x.Link is not null && x.Required).ToList();
-            var side = links.Any(x => x.Link == LinkType.SideBySide);
-            f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (links.Count > 0 && links.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
+            var linked = f.Steps.Where(x => x.Link is not null && x.Required).ToList();
+            var side = linked.Any(x => x.Link == LinkType.SideBySide);
+            f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (linked.Count > 0 && linked.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
             f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
@@ -1056,30 +1382,41 @@ internal sealed class CorrelationEngine
              { f.AnchorAcct = anchor.Account; f.AnchorKey += "|" + anchor.Account; }
             f.Episodic = pb.SharedKey is not null || pb.Episodic;
             if (pb.Episodic && pb.SharedKey is null && anchor.Orderable) { f.First = anchor.Ticks; f.MergeTicks = 60 * TimeSpan.TicksPerSecond; }
-            if (steps.Select((x, i) => (x, i)).FirstOrDefault(t => t.x.BurstRef >= 0 && chosen[t.i] is not null) is { x: not null } bt)
-            {
-                f.BurstScope = (anchor.Name ?? "") + "|" + (anchor.Endpoint ?? "");
-                f.BurstFrom = chosen[bt.i]!.E.Ticks;
-                f.BurstTo = anchor.Ticks;
-            }
+            for (var i = 0; i < steps.Length; i++)
+                if (steps[i].BurstRef >= 0 && chosen[i] is not null)
+                {
+                    f.BurstScope = (anchor.Name ?? "") + "|" + (anchor.Endpoint ?? "");
+                    f.BurstFrom = chosen[i]!.E.Ticks;
+                    f.BurstTo = anchor.Ticks;
+                    break;
+                }
             f.UsesTarget = steps.Any(x => x.FromTarget);
             f.Tie = anchor.Tie;
             found.Add(f);
         }
+
+        var cands = _cand[p][0];
+        if (_burstPb[p] && _occ.Count > 0)   // stacked sign-ins: each listed time is tried as the success the failures came before
+        {
+            var anchors = new List<ActEvent>(cands.Count);
+            foreach (var i in cands) anchors.Add(_events[i]);
+            var more = new List<ActEvent>();
+            foreach (var a in anchors)
+                if (_occ.TryGetValue(a.Fact, out var ts))
+                    foreach (var t in ts) if (t != a.Ticks) more.Add(a with { Ticks = t, Last = t, Tie = a.Tie ^ t });
+            anchors.AddRange(more);
+            anchors.Sort(CompareEvents);
+            foreach (var a in anchors) Try(a);
+        }
+        else
+        {
+            var ranks = new int[cands.Count];
+            for (var i = 0; i < ranks.Length; i++) ranks[i] = _rank[cands[i]];
+            Array.Sort(ranks);
+            foreach (var r in ranks) Try(_events[_byRank[r]]);
+        }
+        foreach (var ix in index) if (ix is not null) System.Buffers.ArrayPool<long>.Shared.Return(ix.Entries);
         return found;
-    }
-
-    private static IEnumerable<string> KeyParts(JoinKind? on, string key) => on == JoinKind.Vol ? JoinKeys.VolParts(key) : new[] { key };
-
-    private List<int>? Lookup(Dictionary<string, List<int>> index, JoinKind? on, string key)
-    {
-        if (on != JoinKind.Vol || !key.Contains(';')) return index.GetValueOrDefault(key);
-        var seen = new HashSet<int>();
-        var all = new List<int>();
-        foreach (var part in JoinKeys.VolParts(key))
-            if (index.TryGetValue(part, out var l)) foreach (var ci in l) if (seen.Add(ci)) all.Add(ci);
-        all.Sort((x, y) => CompareEvents(_events[x], _events[y]));
-        return all;
     }
 
     /// <summary>Equal values; a volume key is equal when the two serial lists share any serial.</summary>
@@ -1096,7 +1433,7 @@ internal sealed class CorrelationEngine
         return false;
     }
 
-    private static bool Admissible(Playbook pb, Step st, ActEvent anchor, ActEvent prev, ActEvent acctSrc, ActEvent order, ActEvent e)
+    private static bool Admissible(Playbook pb, Step st, in ActEvent anchor, in ActEvent prev, in ActEvent acctSrc, in ActEvent order, in ActEvent e)
     {
         var link = CorrelationTable.LinkOfStep(st);
         if (e.Noisy && link is LinkType.Value or LinkType.SideBySide) return false;
@@ -1113,16 +1450,26 @@ internal sealed class CorrelationEngine
         return true;
     }
 
-    private StepRec? Burst(Step st, StepRec? refStep, Dictionary<string, List<int>>? index, StepRec?[] chosen)
+    private StepRec? Burst(Step st, StepRec? refStep, StepIndex index, StepRec?[] chosen)
     {
-        if (refStep is null || !refStep.E.Orderable || st.On is not { } on || refStep.E.Key(on) is not { } key || index is null || Lookup(index, on, key) is not { } list) return null;
+        if (refStep is null || !refStep.E.Orderable || st.On is not { } on || refStep.E.Key(on) is not { } key || !GetRange(index, st, key, out var arr, out var lo, out var hi, out var verified)) return null;
         var also = st.Also is { } al ? refStep.E.Key(al) : null;
         if (st.Also is not null && also is null) return null;   // the second slot must be named by the referenced step
         var from = refStep.E.Ticks - st.BurstWindowMinutes * TimeSpan.TicksPerMinute;
-        var hits = list.Select(i => _events[i]).Where(e => e.Orderable && !e.Proj.Corroborating && e.Ticks >= from && e.Ticks <= refStep.E.Ticks
-            && !Picked(chosen, e.Fact) && (also is null || SameKey(st.Also!.Value, e.Key(st.Also!.Value), also))).ToList();
-        if (hits.Count < st.BurstMin) return null;
-        return new StepRec { E = hits[0], Name = st.Name, Link = CorrelationTable.LinkOfStep(st), JoinKey = st.Also is { } a2 ? $"{on}+{a2}" : on.ToString(), JoinValue = key, Count = hits.Count, Last = hits[^1].Ticks, Required = !st.Optional };
+        var count = 0;
+        ActEvent first = default;
+        long lastTicks = 0;
+        for (var k = lo; k < hi; k++)
+        {
+            var e = _events[_byRank[Low(arr[k])]];
+            if (!verified && !KeyMatches(st, e, key)) continue;
+            if (!(e.Orderable && !e.Proj.Corroborating && e.Ticks >= from && e.Ticks <= refStep.E.Ticks
+                && !Picked(chosen, e.Fact) && (also is null || SameKey(st.Also!.Value, e.Key(st.Also!.Value), also)))) continue;
+            if (count++ == 0) first = e;
+            lastTicks = e.Ticks;
+        }
+        if (count < st.BurstMin || count == 0) return null;
+        return new StepRec { E = first, Name = st.Name, Link = CorrelationTable.LinkOfStep(st), JoinKey = st.Also is { } a2 ? $"{on}+{a2}" : on.ToString(), JoinValue = key, Count = count, Last = lastTicks, Required = !st.Optional };
     }
 
     private string PlaybookStatus(Playbook pb, int found)
@@ -1145,74 +1492,123 @@ internal sealed class CorrelationEngine
 
     private List<Finding> BuildChains(HashSet<int> citedByNamed, IReadOnlyList<Fact> facts)
     {
-        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
-        var parent = new List<int>();
-        var degree = new List<int>();
-        int Id(string k)
+        var n = _events.Count;
+        int nPath = 0, nSha = 0, nVol = 0, nEp = 0, maxEdges = 0, maxItems = 0;   // upper bounds, so every table below is allocated once
+        for (var i = 0; i < n; i++)
         {
-            if (!ids.TryGetValue(k, out var i)) { ids[k] = i = parent.Count; parent.Add(i); degree.Add(0); }
+            var e = _events[i];
+            if (e.Noisy || e.ListOnly || e.Proj.Corroborating) continue;
+            var k = 0;
+            if (e.Path is not null) { nPath++; k++; }
+            if (e.Sha1 is not null) { nSha++; k++; }
+            if (e.Vol is not null && e.Kind != ActKind.Executed) { var parts = 1; foreach (var ch in e.Vol) if (ch == ';') parts++; parts = Math.Min(parts, JoinKeys.MaxVolParts); nVol += parts; k += parts; }
+            if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) { nEp++; k++; }
+            maxItems += k;
+            maxEdges += k * (k - 1) / 2;
+            if (e.Parent is not null && e.Path is not null && e.Parent.Contains('/')) { nPath++; maxItems++; maxEdges++; }
+        }
+        var pathIds = new Dictionary<string, int>(nPath, StringComparer.Ordinal);
+        var shaIds = new Dictionary<string, int>(nSha, StringComparer.Ordinal);
+        var volIds = new Dictionary<string, int>(nVol, StringComparer.Ordinal);
+        var epIds = new Dictionary<string, int>(nEp, StringComparer.Ordinal);
+        var idStock = new bool[maxItems];   // a path inside a stock system tree: judged once, when the item is first seen
+        var parent = new int[maxItems];
+        var degree = new int[maxItems];
+        var ids = 0;
+        int Id(Dictionary<string, int> d, string k, bool isPath = false)
+        {
+            if (!d.TryGetValue(k, out var i)) { d[k] = i = ids++; parent[i] = i; idStock[i] = isPath && CorrelationTable.IsSystemTree(k); }
             return i;
         }
         int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
 
-        var edges = new List<(int A, int B)>();
-        var seen = new HashSet<long>();
+        var edges = new long[maxEdges];   // packed (low id, high id), de-duplicated below
+        var nEdges = 0;
         void Edge(int a, int b)
         {
             if (a == b) return;
-            var lo = Math.Min(a, b); var hi = Math.Max(a, b);
-            if (!seen.Add(((long)lo << 32) | (uint)hi)) return;
-            degree[a]++; degree[b]++;
-            edges.Add((lo, hi));
+            edges[nEdges++] = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
         }
-        var evItems = new int[_events.Count][];
-        var sigItem = new HashSet<int>();
-        for (var i = 0; i < _events.Count; i++)
+        var evStart = new int[n + 1];
+        var flat = new int[maxItems];   // each event's item ids, back to back
+        var nFlat = 0;
+        for (var i = 0; i < n; i++)
         {
+            evStart[i] = nFlat;
             var e = _events[i];
-            if (e.Noisy || e.ListOnly || e.Proj.Corroborating) { evItems[i] = Array.Empty<int>(); continue; }
-            var list = new List<int>(4);
-            if (e.Path is not null) list.Add(Id("p:" + e.Path));
-            if (e.Sha1 is not null) list.Add(Id("h:" + e.Sha1));
-            if (e.Vol is not null && e.Kind != ActKind.Executed) foreach (var part in JoinKeys.VolParts(e.Vol)) list.Add(Id("v:" + part));   // a program's volume is not a shared item: every file on that volume would join; each listed serial is an item
-            if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) list.Add(Id("e:" + e.Endpoint));
-            evItems[i] = list.ToArray();
-            if (e.Signal is not null) foreach (var x in evItems[i]) sigItem.Add(x);
-            for (var a = 0; a < list.Count; a++)
-                for (var b = a + 1; b < list.Count; b++) Edge(list[a], list[b]);
-            if (e.Parent is not null && e.Parent.Contains('/') && e.Path is not null) Edge(Id("p:" + e.Parent), Id("p:" + e.Path));
+            if (e.Noisy || e.ListOnly || e.Proj.Corroborating) continue;
+            var at = nFlat;
+            if (e.Path is not null) flat[nFlat++] = Id(pathIds, e.Path, true);
+            if (e.Sha1 is not null) flat[nFlat++] = Id(shaIds, e.Sha1);
+            if (e.Vol is not null && e.Kind != ActKind.Executed)   // a program's volume is not a shared item: every file on that volume would join; each listed serial is an item
+            {
+                if (e.Vol.Contains(';')) foreach (var part in JoinKeys.VolParts(e.Vol)) flat[nFlat++] = Id(volIds, part);
+                else flat[nFlat++] = Id(volIds, e.Vol);
+            }
+            if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) flat[nFlat++] = Id(epIds, e.Endpoint);
+            for (var a = at; a < nFlat; a++)
+                for (var b = a + 1; b < nFlat; b++) Edge(flat[a], flat[b]);
+            if (e.Parent is not null && e.Parent.Contains('/') && e.Path is not null) Edge(Id(pathIds, e.Parent, true), Id(pathIds, e.Path, true));
         }
-        var hub = new bool[parent.Count];
-        foreach (var (key, i) in ids)
+        evStart[n] = nFlat;
+        Array.Sort(edges, 0, nEdges);
+        var uniq = 0;
+        for (var i = 0; i < nEdges; i++)
         {
-            var overHub = degree[i] > CorrelationTable.HubDegree || (key[0] == 'p' && CorrelationTable.IsSystemTree(key[2..]));
-            if (overHub && sigItem.Contains(i)) _hubSignalItems++;   // an item that carries a signal is never cut
+            if (i > 0 && edges[i] == edges[i - 1]) continue;
+            edges[uniq++] = edges[i];
+            degree[(int)(edges[i] >> 32)]++; degree[Low(edges[i])]++;
+        }
+        var sigItem = new bool[ids];
+        for (var i = 0; i < n; i++)
+        {
+            if (evStart[i] == evStart[i + 1] || _events[i].Signal is null) continue;
+            for (var k = evStart[i]; k < evStart[i + 1]; k++) sigItem[flat[k]] = true;
+        }
+        var hub = new bool[ids];
+        for (var i = 0; i < ids; i++)
+        {
+            var overHub = degree[i] > CorrelationTable.HubDegree || idStock[i];
+            if (overHub && sigItem[i]) _hubSignalItems++;   // an item that carries a signal is never cut
             else hub[i] = overHub;
         }
-        foreach (var (a, b) in edges)
+        for (var i = 0; i < uniq; i++)
         {
+            var a = (int)(edges[i] >> 32); var b = Low(edges[i]);
             if (hub[a] || hub[b]) continue;
             var ra = Find(a); var rb = Find(b);
             if (ra != rb) parent[ra] = rb;
         }
         var corrByRoot = new Dictionary<int, List<int>>();   // file-system rows join a chain by path only after it is built; they add no edge
-        for (var i = 0; i < _events.Count; i++)
+        for (var i = 0; i < n; i++)
         {
             var e = _events[i];
-            if (!e.Proj.Corroborating || e.Path is null || !ids.TryGetValue("p:" + e.Path, out var cid) || hub[cid]) continue;
+            if (!e.Proj.Corroborating || e.Path is null || !pathIds.TryGetValue(e.Path, out var cid) || hub[cid]) continue;
             var cr = Find(cid);
             if (!corrByRoot.TryGetValue(cr, out var cl)) corrByRoot[cr] = cl = new();
             cl.Add(i);
         }
-        var comps = new Dictionary<int, List<int>>();
-        for (var i = 0; i < _events.Count; i++)
+        var size = new int[ids];   // only a component with a signal and a second record can become a chain, so only those get a member list
+        var flagged = new bool[ids];
+        for (var i = 0; i < n; i++)
         {
-            var anchor = -1;
-            foreach (var x in evItems[i]) if (!hub[x]) { anchor = x; break; }
-            if (anchor < 0) continue;
-            var r = Find(anchor);
+            var r = RootOf(i);
+            if (r < 0) continue;
+            size[r]++;
+            if (_events[i].Signal is not null) flagged[r] = true;
+        }
+        var comps = new Dictionary<int, List<int>>();
+        for (var i = 0; i < n; i++)
+        {
+            var r = RootOf(i);
+            if (r < 0 || size[r] < 2 || !flagged[r]) continue;
             if (!comps.TryGetValue(r, out var l)) comps[r] = l = new();
             l.Add(i);
+        }
+        int RootOf(int ev)
+        {
+            for (var k = evStart[ev]; k < evStart[ev + 1]; k++) if (!hub[flat[k]]) return Find(flat[k]);
+            return -1;
         }
 
         var result = new List<Finding>();
@@ -1294,13 +1690,29 @@ internal sealed class CorrelationEngine
 
     private List<Finding> BuildSignalGroups(HashSet<int> cited, IReadOnlyList<Fact> facts)
     {
-        var groups = new SortedDictionary<string, List<ActEvent>>(StringComparer.Ordinal);
-        foreach (var e in _events)
+        static string? ItemOf(in ActEvent e, out char kind)
         {
+            if (e.Path is not null) { kind = 'p'; return e.Path; }
+            if (e.Sha1 is not null) { kind = 'h'; return e.Sha1; }
+            if (e.Sid is not null && e.Kind is ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged) { kind = 's'; return e.Sid; }   // an account's own privilege signals
+            kind = ' '; return null;
+        }
+        var seen = new Dictionary<string, int>[3] { new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal) };   // signals per item: a group needs two, so single ones are never listed
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
             if (e.Noisy || e.ListOnly || e.Signal is null || cited.Contains(e.Fact)) continue;
-            var key = e.Path is not null ? "p:" + e.Path : e.Sha1 is not null ? "h:" + e.Sha1
-                : e.Sid is not null && e.Kind is ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged ? "s:" + e.Sid : null;   // an account's own privilege signals
-            if (key is null) continue;
+            if (ItemOf(e, out var kind) is not { } item) continue;
+            var d = seen[kind == 'p' ? 0 : kind == 'h' ? 1 : 2];
+            d[item] = d.GetValueOrDefault(item) + 1;
+        }
+        var groups = new SortedDictionary<string, List<ActEvent>>(StringComparer.Ordinal);
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            if (e.Noisy || e.ListOnly || e.Signal is null || cited.Contains(e.Fact)) continue;
+            if (ItemOf(e, out var kind) is not { } item || seen[kind == 'p' ? 0 : kind == 'h' ? 1 : 2][item] < 2) continue;
+            var key = kind + ":" + item;
             if (!groups.TryGetValue(key, out var l)) groups[key] = l = new();
             l.Add(e);
         }
@@ -1607,13 +2019,13 @@ internal sealed class CorrelationEngine
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    private Fact UnlinkedFact(List<StepRec> unlinked, List<(ActKind Kind, long Slot, int Count, double Threshold)> bursts, IReadOnlyList<Fact> facts, string cutNote)
+    private Fact UnlinkedFact(List<StepRec> unlinked, int unlinkedTotal, List<(ActKind Kind, long Slot, int Count, double Threshold)> bursts, IReadOnlyList<Fact> facts, string cutNote)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
         {
             w.WriteStartArray();
-            foreach (var s in unlinked.Take(UnlinkedCap))
+            foreach (var s in unlinked)
             {
                 var fact = facts[s.E.Fact];
                 w.WriteStartObject();
@@ -1638,7 +2050,7 @@ internal sealed class CorrelationEngine
             }
             w.WriteEndArray();
         }
-        var n = unlinked.Count + bursts.Count;
+        var n = unlinkedTotal + bursts.Count;
         return new Fact(CorrelationTable.ModuleId, CorrelationTable.FindingSub, FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -1646,7 +2058,7 @@ internal sealed class CorrelationEngine
                 ["rule_id"] = "COR-UNLINKED-01",
                 ["finding_id"] = "COR-UNLINKED-01#1",
                 ["triage_group"] = "Unlinked",
-                ["completeness"] = $"{unlinked.Count} flagged record(s) linked to nothing, {bursts.Count} burst(s); " + (cutNote.Length > 0 ? cutNote : "all listed"),
+                ["completeness"] = $"{unlinkedTotal} flagged record(s) linked to nothing, {bursts.Count} burst(s); " + (cutNote.Length > 0 ? cutNote : "all listed"),
                 ["steps"] = Encoding.UTF8.GetString(ms.ToArray()),
                 ["other_explanations"] = "A signal that links to nothing is listed here so that it is not lost; it may be fully explained on its own.",
                 ["label"] = CorrelationTable.Label,
