@@ -995,6 +995,14 @@ Linux) and 0 are unknown. Every row stays ☐ until the tripwire test (P1 test s
 | ☐ | `windows.eventlogs` | W1 (P1/P2) | P1 tally: 4 projected, 2 not-an-act. Log Tampering, Task Events and RDP `user_account`/`data_Address` field names are verified from code only, pending the P2 sweep. |
 | ☐ | `windows.eventlogs.lab` | W1 (P1/P2) | P1 tally: 5 projected, 3 not-an-act. |
 
+## P2 B2c field additions (2026-10-18, UNVERIFIED on a real Windows host)
+
+- **Prefetch** (`windows.artifacts`): added `executable_path` (volume-relative, from the `\VOLUME{time-serial}` entry whose last segment is the exe) and `volume_serial` (8 upper-case hex, same form as LNK `volume_serial_number`). The non-system sample is unchanged.
+- **NTFS $UsnJrnl** (`windows.artifacts.lab`): added `mft_sequence_number` (file reference `>> 48`) beside `mft_entry_number`.
+- **NTFS $MFT timeline** (`windows.artifacts.lab`): added `mft_sequence_number` (FileRecord.SequenceNumber).
+- **NTFS $MFT (Deleted)** (`crossplatform.deletedfiles`): added `mft_sequence_number` (it already parsed it for the journal join).
+- Prefetch matches a header name truncated at 29+ chars by a UNIQUE prefix of the referenced file name (2+ candidates give null); the serial is accepted only as exactly 8 hex digits. `mft_sequence_number` is now consumed by correlation B.4. Briefs list no field names, so none changed and `template.html` was not rebuilt. Real-host check is pending the P2 elevated Windows sweep.
+
 ## Real-host verification
 
 `tools/vm-seed/verify-linux-module.sh <module-id>` pushes, rebuilds on the Ubuntu 26.04 arm64 VM,

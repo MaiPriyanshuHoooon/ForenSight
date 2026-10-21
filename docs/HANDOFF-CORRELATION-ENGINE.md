@@ -322,3 +322,336 @@ The summary tables (What changed / Programs / Endpoints) are blanked because the
 > Write docs/PLAN-CORRELATION-P2.md only. Plain English, short sentences, tables for per-playbook specs. Return a short summary, the gaps, and only the questions that are genuinely the operator's to decide.
 
 **After the plan:** relay it to Priyanshu for approval, then run batch 0 → batches with `analyzer-dev` → `test-engineer` → `code-reviewer` → `security-auditor` (start `tools/agent-watchdog.sh 20` first). Finish with ONE elevated Windows VM sweep (Priyanshu switches the VM on).
+
+## Status at end of session 6 (2026-10-18)
+
+- **Plan:** `docs/PLAN-CORRELATION-P2.md` is complete.
+  - Part 1 (A–E: batch 0, file-system corroboration, engine gaps, cost, batching): approved.
+  - Part 2 (F–I: the 16 W1 playbooks, engine changes N1–N9, batches B3–B5): approved.
+  - Part 3 (J–L: evidence targets per playbook, jq checks, sweep logistics): drafted.
+- **Safety-classifier note:** the Plan agent was stopped twice, and the main session once, by a safety classifier. That happened on the playbook material and on the VM seeding steps. Don't ask an agent, or yourself, to write seed or reproduction steps. **The seed steps are the operator's.** Part 3 gives only the evidence targets.
+- **Batch 0 is done:** `9edd0e4` on `feature/correlation-p2`, pushed, not merged.
+  - Full suite: 4,885 passed, 0 failed, 1 skipped.
+  - It went through test-engineer, code-reviewer and security-auditor; all fixes are applied.
+  - Operator decisions taken (in the plan):
+    - PII on program metadata is list-only, except the object/command fields `path`, `executable`, `raw_entry` and `uninstall_string`.
+    - Exempt fields are `pf_file` and `record_number_range` only (`non_system_files_sample` is scanned again).
+    - B2c (Prefetch path and volume serial) is approved.
+    - FSEvents gets its real-host proof in P5.
+    - The test C2 address in the VM sidecar is approved.
+- **Owed:** B5 adds the "list-only PII is never a playbook candidate" test (see plan §H).
+- **Flaky test seen once under load:** `LinuxUsbHistoryTests.Gzip_bomb_without_newlines_is_bounded_by_the_decompressed_budget_and_line_cap`. It passed alone.
+- **B1 was started and stopped by the operator** before it changed anything. The tree is clean.
+- **Sweep plan (operator decision):**
+  - The **real laptop** is never seeded. It is used for the clean-machine baseline, the real field proofs and the timing.
+  - The **VM** is used only for the seeded scenarios. It has no snapshot yet; take one immediately before seeding.
+  - Laptop-to-VM reachability for G.8/G.9 gets checked when both hosts are on.
+
+## Session 7 opener (read this first)
+
+**State:** branch `feature/correlation-p2` at `9edd0e4` (B0), clean and pushed. Nothing is running. Next is **B1**, then B2 (+B2c), B3, B4 and B5, then the two-host sweep (plan §L).
+
+**Per batch:** start `tools/agent-watchdog.sh 20` (background), then analyzer-dev → test-engineer → code-reviewer → security-auditor. Fixes go back to the same dev agent. Commit and push on the feature branch when the batch is green. Reviewer and auditor items that change detection scope go to Priyanshu before they are applied.
+
+### Paste-ready brief: B1 (`analyzer-dev`, background)
+
+> Implement P2 batch 1 (B1) of ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2` (B0 committed as 9edd0e4; stay on this branch).
+>
+> Spec: docs/PLAN-CORRELATION-P2.md section B in full (B.1–B.6), section D.2 (lazy design and the allocation guard), and from section C the row "Bound / Undated records filling a non-anchor step". Section E's B1 row lists the files. Read CLAUDE.md and docs/gateways/correlation-engine.md §3.1a first.
+>
+> In short:
+> - `Projection.Corroborating`, enforced once per rule (B.1): never an anchor, never a signal, no Count/heatmap/quiet-hour/burst, no `_minTicks`/`_maxTicks`, no L2 edges or stage/module thresholds; attached only as a listed step to a chain that already surfaces.
+> - `Norm.VolPath` (B.2), used only on the FS projections.
+> - Projections for NTFS $UsnJrnl, File Activity Timeline, NTFS $MFT (Deleted) and macOS FSEvents, with the B.3 table's fields. Verify every field name against the emitting collector and report any mismatch. Skip the summary/bulk rows.
+> - Lazy path (D.2): Observe stores only fact indices; Finish builds the wanted-leaf-name hash set from non-FS events with paths, scans the deferred list once, and projects only the matches. Then MFT-reference path resolution for null-path journal rows, with the file-name guard (B.4).
+> - Remove the four from NotAnAct; add the footprint line (B.5).
+> - Bound/Undated admission (C): admit Bound/Undated candidates through Record or Identity links only, skip their order check, and keep the order reference at the last orderable chosen step (split `prev` into join source and order reference). The existing Hayabusa order tests must stay green.
+> - Tests (B.6) plus the D allocation guard.
+>
+> Rules: one-line code comments only. No commits. Before any test run, check nothing else runs dotnet test. Run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` in the foreground with a timeout. No broad pkill. Synthetic test data only.
+>
+> Report: a per-file diff summary, field-name mismatches found, test counts with the exact command, deviations from the plan, and anything left unverified (FSEvents real-host proof is deferred to P5 by operator decision 4).
+
+Briefs for B2 and later: write them from plan §E (B2, B2c) and §H (B3–B5) in the same shape.
+
+## Status at end of session 7 (2026-10-18)
+
+- **B1 is built but uncommitted** on `feature/correlation-p2`. The changes are in `common/JoinKeys.cs`, `analyzers/CorrelationTable.cs`, `analyzers/CorrelationEngine.cs` and the new `tests/.../Functional/CorrelationP2B1Tests.cs`.
+- **Done in session 7:**
+  - analyzer-dev built B1.
+  - test-engineer added 13 tests and found the B.4 bug: the conflict map was built only from prefiltered rows. That bug is fixed.
+  - code-reviewer found no blockers.
+  - The last verified full suite was 4,925 passed, with 2 `ThumbnailStageTests` failures that pass alone.
+  - The main session fixed two test paths where `\r` had become a real newline (`@"Users\raj\Documents\..."`, around lines 415 and 424 of the B1 tests).
+- **Operator decisions taken in session 7** (in addition to the plan):
+  1. `Step.AllowUndated` defaults to false and is opt-in per step. No shipped step sets it. A sign-in row dated before the account was created must not complete Account abuse.
+  2. At most 6 FS steps are listed per chain, but every matching FS row is cited (`Finding.ExtraCited`), so none is dropped by DropSystemNoise.
+  3. Same-name, different-path MFT claimants of one record are a **conflict**: neither resolves, and the conflict is counted in the footprint.
+  4. Playbook `Burst()` never counts corroborating rows.
+  5. Account joins take the key from the last **non-corroborating** chosen step. `$MFT (Deleted)` `user_account` is display-only.
+  6. `e.Parent` leaves that are paths join the wanted-name set, so FS rows naming a chain's parent image attach.
+  - Accepted deviations:
+    - FSEvents uses `VolPath`, and its Deleted check matches the whole `Removed` token.
+    - The orphan placeholder `Path unknown (` counts as no path.
+    - `$MFT (Deleted)` stays Undated.
+    - The prefilter also checks the `original_path`/`path` leaves.
+    - FS rows are excluded from chain accounts, time span and title.
+- **INTERRUPTED:** the operator stopped the session while analyzer-dev was applying decisions 3–6 and the review fixes in the brief below. **The tree may be half-applied.** Read `git diff` first and finish whatever is missing. Don't assume any of it is done.
+- **Open:** `ThumbnailStageTests` failed in two full runs in a row (missing `ThumbnailBase64`) and passed alone. Recheck on the final full run.
+
+## Session 8 opener (read this first)
+
+1. Start `tools/agent-watchdog.sh 20` in the background.
+2. Relaunch analyzer-dev with the B1 finish brief below.
+3. Then security-auditor (brief below).
+4. Then a final full suite. If ThumbnailStageTests fail again, rerun that class alone.
+5. Commit and push B1 on `feature/correlation-p2`.
+6. Then B2 and B2c, from plan §E.
+
+Auditor or reviewer items that change detection scope go to Priyanshu before they are applied.
+
+### Paste-ready brief: B1 finish (`analyzer-dev`, background)
+
+> Finish P2 batch 1 (B1) of ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2`. B1 is uncommitted in the working tree, and a previous agent was stopped part-way through this exact list, so read `git diff` first and complete only what is missing. Spec: docs/PLAN-CORRELATION-P2.md §B, §C (Bound/Undated row), §D.2, plus "Status at end of session 7" in docs/HANDOFF-CORRELATION-ENGINE.md (operator decisions 1–6 are spec).
+>
+> 1. Prefilter hash: `string.GetHashCode(span, OrdinalIgnoreCase)` is seeded per process. Keep a `HashSet<string>(OrdinalIgnoreCase)` of leaves beside the int set and confirm hits with `leaves.Contains(leaf.ToString())`, which allocates only on hits.
+> 2. Same-name, different-path claimants of one MFT record count as a conflict (`bad.Add`) in the same footprint clause. Same name and same path still resolves. Change `Two_claimants_with_the_same_name_pick_the_smallest_path_regardless_of_input_order` to assert that neither resolves.
+> 3. `Burst()` excludes corroborating rows. Test: a test-playbook burst step on Deleted with a Path/Record `On` is not satisfied by journal deletes alone.
+> 4. An account join (`On == null`) takes its key from the last non-corroborating chosen step. Test.
+> 5. Add `e.Parent` leaves to `wanted` only when the value contains a path separator. Test: an FS row naming a chain's parent image attaches.
+> 6. Delete `_corrCut` and compute the not-listed count after Dedup and the cap, as `chains.Sum(c => c.ExtraCited.Count)`. `_corrProjected` counts picked rows, or reword the line.
+> 7. Hygiene:
+>    - Remove the stale "PRODUCTION BUG CANDIDATE" test comment.
+>    - Make the `IsFsSummary` array `static readonly`.
+>    - Use one local `var counts = !noisy && !corr;`.
+>    - Fold `bool playbooksOff` into the `Playbook[]? playbooks` ctor param (`Apply` passes `playbooksOff ? [] : null`).
+> - Don't revert the two `@"Users\raj\Documents\..."` test-path fixes.
+>
+> Rules:
+> - One-line code comments only. No commits.
+> - Check that nothing else is running dotnet test, then run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` in the foreground with a timeout.
+> - No broad pkill. Synthetic data only.
+> - Known to be flaky under load: `LinuxUsbHistoryTests.Gzip_bomb_*`, `LiveScanStatusHeadlineTests.While_running_*`, `ThumbnailStageTests.*`. Rerun a failure alone and report both results.
+> - Anything that changes detection scope beyond this list: stop and report it.
+>
+> Report: what was already applied and what you added, the diff summary, and the test counts with the exact command.
+
+### Paste-ready brief: B1 audit (`security-auditor`, background)
+
+> Security and forensic-footprint audit of P2 batch 1 (B1) of ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2`, uncommitted tree (`git diff` plus tests/ForenSight.Tests/Functional/CorrelationP2B1Tests.cs). Spec: docs/PLAN-CORRELATION-P2.md §B/§D.2/§E (B1 auditor focus) and the session 7 status in docs/HANDOFF-CORRELATION-ENGINE.md.
+>
+> Focus:
+> - Hostile file names and paths from target FS rows (control chars, very long, traversal-looking) cannot forge or split evidence/footprint lines (`Esc`).
+> - The deferred list and the prefilter stay memory-bounded on a 1M-row collection.
+> - B.4 cannot lend a path across a reused MFT entry.
+> - No I/O, network, logging or process spawn was added.
+> - The footprint line discloses every count honestly.
+>
+> Read-only: no edits, no commits. Rank findings by severity with file:line, and mark separately any fix that would change detection scope (the operator decides those). If you run tests: check that nothing else runs dotnet test, then `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~Correlation" < /dev/null` in the foreground with a timeout. No broad pkill.
+
+## Status in session 8 (2026-10-18)
+
+- **B1 is committed** on `feature/correlation-p2`. Last full suite: 4,931 passed, 1 skipped. The 1 failure was `Gzip_bomb_*` (known flaky), which passed alone.
+- **The B1 audit's no-scope fixes are applied:**
+  - `VolPath` folds relative paths only, so a user-created root folder `Device\HarddiskVolumeN\` or `Volume{..}\` can no longer forge a path key.
+  - The B.4 evidence line and footprint line now say the path is the current path of the MFT record, matched by file name only.
+  - `Esc` also escapes the Unicode categories Cf, Zl and Zp.
+  - `_corrProjected` now counts only rows that actually produced an event.
+- **Operator decisions taken in session 8:**
+  - **Item 4, option B:** `Admissible` runs `AccountLinkAllowed` against `acctSrc`, the last non-file-system step.
+    - With today's projections there is no reachable positive case: no rare-kind projection has a Path key.
+    - The test is therefore a guard only.
+    - Re-check it in B2, when `AccountLinkAllowed` becomes event-based.
+  - **Audit Vuln 1a (DEFERRED, do it with B2c):** B.4 can lend a path across a reused MFT entry (same name, slot reused).
+    - The fix: carry the 16-bit MFT sequence in `UsnJrnlCollector` (reference `>> 48`; it is masked at about line 1142) and in `MftTimelineCollector` (record sequence; about line 334), and require an exact match in B.4.
+    - This is a collector change, so it needs proof in the P2 elevated VM sweep.
+
+## Status at end of session 8 (2026-10-18): B2 and B2c committed
+
+- **B2 (the rest of plan §C) and B2c (collector fields) are committed** on `feature/correlation-p2`. Each went through test-engineer, code-reviewer and security-auditor, and the fixes from all three are applied.
+- **Final full suite:** 4,993 passed and 1 skipped. The 2 failures were `Gzip_bomb_*` and `While_running_*`, both known flaky, and both passed when rerun alone.
+- **Operator decisions (session 8):**
+  - L2 chains keep one item per serial.
+  - A session's `End` is used for containment only. It is clamped to the scan's maximum act time, and the clamp is disclosed in the evidence line.
+  - Canonical accounts are one-to-one only. The SAM-backed User Accounts source outranks LogonUI.
+  - `NotTrusted` covers only Unsigned and Untrusted.
+  - ccleaner stays in the AntiForensic family.
+  - The Prefetch name check accepts a unique prefix match when the name is 29 characters or longer.
+- **Audit Vuln 1a is closed in code.** B.4 requires a matching MFT sequence number:
+  - an exact match for File Activity Timeline claimants;
+  - the same number or one lower for `$MFT (Deleted)` claimants;
+  - fail closed when the sequence is missing.
+- **Real-Host Verification Gate is OPEN for B2c.** Run this on the P2 elevated Windows VM sweep:
+  1. **Prefetch:** count the rows where `executable_path` and `volume_serial` are not null. Check that `volume_serial` matches `vol C:` and the LNK `volume_serial_number`. Run an executable from a USB stick and check its serial matches the stick's. Check that the serial comes from the serial half of `\VOLUME{time-serial}`. Find an executable name of 29 characters or more and check that the unique-prefix fallback fires.
+  2. **`mft_sequence_number`:** check it is populated and non-zero on `$UsnJrnl`, File Activity Timeline and `$MFT (Deleted)`. Cross-check it with `fsutil file queryfileid`.
+  3. **Unchanged counts:** the `deleted_utc` join count, and the fact count per sub-artifact, must match the last baseline. The change only adds columns.
+  4. **Correlation footprint:** B.4 resolved, unresolved and missing-sequence counts are plausible on real data.
+- **Next:** Part 2, the 16 W1 playbooks (plan §G and §H).
+
+## Status at end of session 9 (2026-10-20): B3 and B4 committed, B5 committed by the operator but not yet reviewed
+
+- **B3** `2a6dbd3` (pushed): the Dropper, Remote-control, Script download, Service-from-user-folder and Task-from-user-folder playbooks. It also adds `JoinKind.Target`, `Step.FromTarget`, `Step.Distinct`, `Step.Unordered`, `JoinKeys.CommandTarget` (quoted inner commands, per-segment tool check, colon syntax) and the remote-access family with its sidecar. Test-engineer, code-reviewer and security-auditor have run, and their fixes are applied.
+- **B4** `4d33618` (pushed): the Covering tracks, Hidden encrypted data, Downloaded then deleted, Failed sign-ins then success and Remote session playbooks. It also adds `Norm.ToolName` (strips x64/32 suffixes), the `record_type` split, `RequireSignal`, episodic dedup (60 s merge; PWGUESS merges overlapping bursts), the rule that optional steps never move the order reference, the cross-account refusal on Value links, stacked-4624 occurrence times, hand-parsed endpoints (no System.Net), and KeepCap (High findings kept first). All three reviewers have run, and the fixes are applied.
+- **B5** `01214e8` ("feat: corelation table B5", **committed by the operator, NOT pushed, NOT through the pipeline**): Anonymous browsing, Flagged file opened, Flagged file arrived, C2 origin, Same file on removable media and in a user folder (USBOUT), and Program run from a removable volume (USBRUN). It also adds N7 NameSize, N9 `Step.From`, `MinSteps`, `OtherVolume` and `AnchorBy`. The build agent's full suite was 5,362 passed and 0 failed.
+  - The commit includes test-engineer's **partial** `CorrelationP2B5Tests.cs` (777 lines). Test-engineer and code-reviewer both stopped on the session rate limit, so **nobody knows whether that file compiles or passes. Run the suite first.**
+- **B5 security audit is DONE.** Apply these fixes (operator-approved recommendations):
+  1. **F1 (must fix):** a removable LNK joined by Path without its drive letter falsely ties `E:\Users\raj\x.docx` to a flagged `C:\Users\raj\x.docx` (FLAGOPEN, FLAGIN, C2ORIGIN). Carry the raw drive letter on `ActEvent`. In `Admissible`, refuse a Path step when either side is `Traits.Removable` and both sides have letters that differ.
+  2. **F2:** the USBOUT `AnchorBy` key becomes NameSize + Vol + Account, so a decoy stick can't hide the real one. ANON gets Name + Account; USBRUN gets path + Vol.
+  3. **F3:** `IsAnonymityInstaller` also requires an installer or archive extension (`.exe .msi .dmg .apk .zip .tar.xz .iso .img .ova`).
+  4. **F4:** `LiveIocAnalyzer.BuildC2Finding` copies `owner_command`, and C2ORIGIN step 1 requires `ToolName(owner_command) == ToolName(image)`, which guards against pid reuse.
+  5. The USBOUT note names every excluded extension (`.tmp .ini .cat .inf …`).
+  6. USBRUN step 0 guard: `!IsSystemTree(path)`, against a stick formatted with C:'s serial.
+- **Data limit, disclose only (operator to confirm):** the real Samsung T7 USB SSD is LNK `drive_type` "Fixed", and Windows 11 USB rows carry no serial. So USBOUT, USBRUN and the removable step of FLAG* cannot see external SSDs. Code-reviewer was asked whether any non-letter, non-label signal could identify one; that question is unanswered (the reviewer died).
+- **Added to the B2c Real-Host checklist:** Prefetch `ExecutableLocation` takes the first referenced file with the exe's name, so it could pick up a USB serial from a same-named file on the stick. Check this in the sweep.
+- **Next:** finish B5 (below), push, then the one final sweep (plan §J–§L, and the B2c checklist in the session-8 status).
+
+### Paste-ready resume steps (session 10)
+
+1. `git log --oneline -3` should show `01214e8` on top, ahead of origin by 1. Start `tools/agent-watchdog.sh 20` in the background.
+2. Run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` once, in the foreground. If `CorrelationP2B5Tests` fails to compile or fails tests, hand it to test-engineer below.
+3. Launch these three in parallel: **test-engineer** (finish the B5 suite), **code-reviewer** (B5 review), and **analyzer-dev** (apply audit F1–F4 and items 5 and 6 above). Run analyzer-dev after test-engineer if you want its fixes pinned by tests first. The B5 diff to review is `git show 01214e8`.
+4. Then a fix round with the reviewer's and test-engineer's bugs, the full suite, an amend or follow-up commit, and a push.
+
+### Paste-ready brief: B5 tests (`test-engineer`, background)
+
+> Finish the full test suite for P2 batch 5 (B5) of ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2`. B5 is commit 01214e8 (`git show 01214e8`), and it includes a PARTIAL tests/ForenSight.Tests/Functional/CorrelationP2B5Tests.cs from a previous test-engineer that hit a rate limit. Make it compile and pass first, then complete it. Don't change production code. Pin each bug with a failing test and report it.
+>
+> Spec: docs/PLAN-CORRELATION-P2.md §G.2 COR-ANON-01, §G.5 COR-FLAGOPEN-01, §G.6 COR-FLAGIN-01, §G.12 COR-C2ORIGIN-01, §G.13 COR-USBOUT-01, §G.14 COR-USBRUN-01, §F.1 N7/N9, §H.
+>
+> As built:
+> - `JoinKeys.NameSize` returns null for directories, files under 1 KB, and program or system extensions.
+> - New: `Step.From`, `Step.OtherVolume`, `Playbook.MinSteps`, `Playbook.AnchorBy`.
+> - Renamed: USBOUT is "Same file on removable media and in a user folder", USBRUN is "Program run from a removable volume".
+> - FLAGOPEN accepts ShellBags on an exact path only.
+> - C2ORIGIN requires ESTABLISHED, and an image outside Windows and Program Files.
+> - Anonymity runs and installer downloads count as rare.
+> - Downloads and File Activity Timeline carry a profile account.
+> - Corroborating FS rows may fill a NameSize Value step only.
+> - Non-episodic dedup keeps the highest severity, then the most steps, then the earliest.
+> - BuildChains no longer makes a volume item from an Executed row.
+>
+> **Per playbook:**
+> - A positive: severity (FLAG* High when the flag is High, C2ORIGIN High, else Medium, never Critical), completeness, and each link type.
+> - Negatives: out of order; Hayabusa traps; noise-marked anchor; account-only link between common kinds.
+> - Guards:
+>   - ANON: a lone catalogue hit gives no finding; an installer older than 7 days, or from another account, gives no link.
+>   - FLAG*: a PII, Low or list-only hit never anchors. FLAGOPEN and FLAGIN on one anchor give two findings that share `finding_refs`.
+>   - C2ORIGIN: a pid seen in only one of the two sources gives no link; a non-established connection gives no finding.
+>   - USBOUT: a 0-byte file, a file under 1 KB, an `.exe`, the same volume, or a path outside `/users/` gives no finding. The wording never claims direction. It says "device not identified" when there's no serial, and says "removable" only with `Traits.Removable`.
+>   - USBRUN: with no B2c serial the rule status is "not evaluable"; a Fixed drive gives no finding; a drive letter never joins; several programs on one stick give separate findings.
+> - One act, one finding.
+>
+> **Also:**
+> - The owed B0 test: a list-only PII hit is never a playbook candidate.
+> - Regression checks on the dedup change and the BuildChains change against P1/B3/B4.
+> - Standing: coverage rows, banned words, keep-cited through DropSystemNoise and ReportBudget, shuffle determinism, playbooks-off.
+> - Add tests that pin audit F1–F4: E: vs C: same relative path; decoy stick; `tails-of-the-city.pdf`; pid reuse with a different owner. Expect these to fail until analyzer-dev's fixes land.
+>
+> Rules: ONE-LINE comments, no commits, no network. Check that no other dotnet test is running first. Run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` in the foreground with a timeout. Never use broad pkill. Known flaky (rerun alone): `Gzip_bomb_*`, `While_running_*`, `MultiFrameGif_OnlyDecodes*`. Report tests by playbook, each failing bug test with its cause, and the full-suite counts with the exact command.
+
+### Paste-ready brief: B5 review (`code-reviewer`, background)
+
+> Review P2 batch 5 (B5) of ForenSight's correlation engine. It is commit 01214e8 on `feature/correlation-p2` (`git show 01214e8`), on top of B4 4d33618. Read-only.
+>
+> Spec: docs/PLAN-CORRELATION-P2.md §G.2/G.5/G.6/G.12/G.13/G.14 and §F.1 N7/N9 plus MinSteps; docs/gateways/correlation-engine.md §3.4 and §3.1a; CLAUDE.md §2c.
+>
+> Judge each dev deviation and recommend keep or change:
+> - the renamed USBOUT and USBRUN titles;
+> - FLAGOPEN ShellBags on an exact path only;
+> - C2ORIGIN requiring ESTABLISHED;
+> - Anonymity counted as rare (a B2 test was flipped);
+> - a third undated Value step (USBOUT NameSize);
+> - the Downloads profile account: does it break "user account never bridges", or B3/B4 joins?
+> - the flag-file Path read as a plain path;
+> - USBRUN keyed per program;
+> - whether `Playbook.AnchorBy` is needed, given B4's "the slot step 1 joins on" rule;
+> - the non-episodic dedup keeping the highest severity (ids, determinism, B3/B4 results);
+> - BuildChains no longer making a volume item from an Executed row (generic-chain regressions);
+> - the SkipNote `{vol}` source;
+> - corroborating FS rows filling a NameSize Value step: if USBOUT step 1 is required, does that breach B1's never-required rule (gateway §3.1a)?
+>
+> Already found by the security audit, so don't re-report them, but say if you see a better fix: F1 (removable path matched without its drive letter), F2 (AnchorBy keys), F3 (installer extension), F4 (pid reuse).
+>
+> Data limit: real external USB SSDs report LNK `drive_type` "Fixed", and Windows 11 USB rows have no serial. Suggest any non-letter, non-label signal that could identify an external volume, or confirm that this is disclose-only.
+>
+> Check: correctness (`From` and the order reference, MinSteps, OtherVolume, NameSize collisions), determinism, regressions, hot-path cost, over-engineering. Run `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~Correlation" < /dev/null` in the foreground with a timeout if useful, after checking that no other dotnet test is running. Never use broad pkill. Report findings ranked, each with file:line, the failure scenario and the smallest fix.
+
+### Paste-ready brief: B5 audit fixes (`analyzer-dev`, background)
+
+> Apply the B5 security-audit fixes to ForenSight's correlation engine. Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight, branch `feature/correlation-p2`. B5 is 01214e8. Read docs/HANDOFF-CORRELATION-ENGINE.md "Status at end of session 9" for F1–F4 and items 5 and 6, then apply all of them as written there:
+> - F1: refuse a drive-letter mismatch when either side is removable.
+> - F2: AnchorBy keys: USBOUT NameSize+Vol+Account, ANON Name+Account, USBRUN path+Vol.
+> - F3: require an installer or archive extension.
+> - F4: carry `owner_command` on C2 Endpoint Match and match its ToolName to the snapshot image.
+> - Item 5: name every excluded extension in the USBOUT note.
+> - Item 6: the USBRUN `!IsSystemTree` guard.
+>
+> Add a test per fix in tests/ForenSight.Tests/Functional/CorrelationP2B5FixTests.cs, and keep everything else green. A test-engineer may be concurrently editing CorrelationP2B5Tests.cs; don't touch that file.
+>
+> Rules: ONE-LINE comments, no commits, no network (CorrelationIntegrityTests bans System.Net in the engine), collectors untouched. Check that no other dotnet test is running. Run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` in the foreground with a timeout. Never use broad pkill. Report what changed for each fix, test counts with the exact command, and any deviations.
+
+## Status at end of session 10 (2026-10-20): B5 reviewed, audited, fixed, pushed
+
+- **B5 is complete.** test-engineer finished `CorrelationP2B5Tests.cs` (118 tests). code-reviewer reviewed `01214e8`. analyzer-dev applied audit F1–F4 and items 5 and 6, plus the review fixes, with tests in `CorrelationP2B5FixTests.cs`. Full suite: 5,482 passed, 0 failed.
+- **Audit fixes:**
+  - F1: drive-letter veto on Path steps only, when either side is removable. It never applies to the NameSize join.
+  - F2: composite AnchorBy keys. An account-less or unresolved-SID anchor folds into the single named account that has the same item.
+  - F3: installer or archive extension required, including `.jar` for I2P.
+  - F4: `owner_command` on C2 Endpoint Match, checked by full path, falling back to ToolName. A missing owner never links.
+  - Item 5: the USBOUT note lists every excluded extension.
+  - Item 6: USBRUN has the `!IsSystemTree` guard.
+- **Review fixes:**
+  - Tor-folder runs count as anonymity runs (rare kind, ANON anchor).
+  - NameSize keys on the low 32 bits of the size, because the LNK header size is uint32.
+  - C2ORIGIN no longer requires ESTABLISHED: any live owner pid other than 0.
+  - USBOUT note: when `--target` is the removable volume, the "copy" may be one file.
+  - Dedup regression test.
+  - `Step.From < s` is asserted.
+  - Gateway §3.1a, §3.4 and §3.4b, and plan B.1, G.13, G.14 and §J, are updated.
+- **One existing test changed on purpose:** `CorrelationP2B4Tests` ENCHIDE. A removable `E:` shortcut no longer links to a `D:` vault (F1). Its LNK is now `Fixed`.
+- **External USB SSDs: disclose only for P2.** The reviewer's only workable signal is Partition/Diagnostic 1006 (BusType = 7, plus the VBR volume serial). During the sweep, check whether Device Events parses `Vbr0` on the laptop. Follow-up after P2.
+- **Advisory, still open:** File Activity Timeline rows carry no `Vol`. The proper fix for the USBOUT self-match is to give them the target volume's serial.
+- **Next:** the one final two-host sweep (plan §L, §J, §K, and the B2c Real-Host checklist from session 8), then merge to main.
+
+## Status at end of session 10b (2026-10-20, 03:30 IST): P2 sweep HALF DONE, operator powered the hosts off
+
+**Laptop baseline (unseeded, `manisha malik@172.20.10.3`, binary on D:\fs-p2): DONE, clean.**
+- 25,786 facts. 0 Medium/High correlated findings; 1 Low Unlinked (295 signals). All 17 playbooks are "evaluated" or "source present, 0 rows".
+- B2c: Prefetch `executable_path` and `volume_serial` are filled on 489/489 rows. Every serial matches the volume the program actually ran from (C: EC9C7599, D: 9E571559, 6A7DF28B for a third volume), and no same-named-file mix-up was seen.
+- USB `volume_serial` is empty on 12/12 rows. Device Events: 0 rows, so the 1006 VBR question is still open.
+- Output is in `reports/p2-sweep/LAPTOP/` (gitignored).
+- **Still on the laptop:** `D:\fs-p2` (binary, sidecar without known-good, licence). Delete it at the end.
+- The licence was signed on the Mac via `license request` → `license issue`. dev-provisioning.json never left the Mac; the guard blocks copying it to a host.
+
+**VM (`priyanshu@172.16.247.130`, DHCP moved it from .128). Snapshot taken by the operator before seeding (unnamed). ROLL IT BACK at the end.**
+- Seeded with the new `tools/vm-seed/seed-windows-p2.ps1` and `P2-SEED-README.md` (uncommitted; commit them). The VM licence was reissued for its new disk fingerprint.
+- PWGUESS was seeded from the Mac with `mount_smbfs` (smbutil never reaches NTLM). Windows 11 locks the account after 10 bad passwords, so unlock it with ADSI before the success.
+- The sweep needs `--no-carve`, because carving refuses output on the evidence disk. Result: `vm-results/windows/verify/full-forensic-sweep-20261019T213144Z`.
+- **Fired:** ACCTABUSE (High), C2ORIGIN (High, SYN_SENT), COVER x2, DLRUN, ENCHIDE, FLAGIN (High), FLAGOPEN x2, SVCUSER (SeedOutsideSvc), TASKUSER, ANON, plus 3 chains and 2 signal groups.
+- **Product bugs found** (analyzer-dev was mid-fix when stopped; check `git diff` and the new `CorrelationP2SweepFixTests.cs`, if present, before trusting anything):
+  1. PWGUESS: an admin's successful network logon appears only as a merged Logon Events row headed by **4672**, not 4624, so the success step never fires. This affects every admin account.
+  2. ANON: one tor.exe act gives **3 findings** (BAM with account Priyanshu, Prefetch with no account, Process Snapshot shown as "NETWORK S…"). The BAM title shows a raw `\Device\HarddiskVolume3` path.
+  3. SVCUSER missed SeedUserSvc (`C:\Users\Public\SeedSvc\updsvc.exe`); it only produced "Several signals". Cause unknown.
+- **Seed gaps, not product bugs:**
+  - DROPPER and RAT: Defender quarantined `winupdate.exe` and `AnyDesk.exe` and removed the SeedWinUpdate Run key. The guard blocks adding Defender exclusions. Operator choice is pending: (1) operator adds the exclusions by hand, or (2) log them as "seed blocked by Defender". Recommendation: 2. Follow-up idea: use Defender detection events (1116/1117) as a correlation signal.
+  - DLDEL: the SSH-session SendToRecycleBin left no record. It was re-done in the console session through an /IT scheduled task, and 1 `$I` item now exists, so the next sweep should fire it.
+- **REMOTERUN:** the RDP listener needed a reboot (done 03:21). p2-admin signed in over RDP at 03:25 (FreeRDP from `brew install freerdp`), then the link dropped at 03:27. The helper exe was NOT run in the session, and the session is "Disc", not signed out. Next time: RDP in, run `C:\Users\Public\p2-remote-helper.exe` (or run it in the session with an /IT task as p2-admin), sign out, and scan.
+- **USB:** no stick. The operator will plug one into the real laptop after the VM work, for USBOUT/USBRUN.
+
+**Resume order:**
+1. Finish or relaunch the analyzer-dev sweep-fix brief (bugs 1–3 above), then run the full suite.
+2. Power on both hosts.
+3. REMOTERUN (RDP, helper, sign out), then rerun the VM sweep with `--no-carve` and the fixed binary.
+4. Laptop USB scenario and a short scan.
+5. Roll back the VM, delete `D:\fs-p2`, write the WINDOWS-VM-PROGRESS P2 log, commit, push, merge.
+
+## Status at end of session 11 (2026-10-21): P2 sweep DONE, merged to main
+
+All five resume steps above are done. The full log is in `docs/WINDOWS-VM-PROGRESS.md` ("Correlation P2 two-host sweep").
+- Sweep fixes: PWGUESS merged-4672 rows, ANON folding plus the device-path strip. 8 tests in `CorrelationP2SweepFixTests`. SVCUSER was a seed ordering bug, fixed in `seed-windows-p2.ps1`.
+- VM run 2: 15/17 playbooks fire. RAT is logged as "seed blocked by Defender". USBOUT/USBRUN are "not tested, no flash stick"; the negative check on a Fixed USB SSD passed and its join keys line up.
+- VM snapshot restored; laptop cleaned.
+- **Open:**
+  - A positive USBOUT/USBRUN run, which needs a real removable stick.
+  - The seed-session chain title picks `SQLITE3.EXE` (cosmetic).
+  - Defender 1116/1117 as a correlation signal (idea).

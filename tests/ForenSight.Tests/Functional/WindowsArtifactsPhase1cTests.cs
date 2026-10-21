@@ -302,6 +302,16 @@ public sealed class WindowsArtifactsPhase1cTests
     }
 
     [Fact]
+    public void ToFact_EmitsTheRecordSequenceNumber()
+    {
+        var t = DateTime.UtcNow.ToFileTimeUtc();
+        var bytes = BuildFileRecordBytes("a.txt", parentRecord: 5, isDirectory: false, t, t, t, t, t, t, t, t);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(0x10), 7);
+        var fact = MftTimelineCollector.ToFact("windows.artifacts.lab", new FileRecord(bytes, 0, recoverFromSlack: false));
+        Assert.Equal("7", fact!.Fields["mft_sequence_number"]);
+    }
+
+    [Fact]
     public void ToFact_DirectoryRecord_IsFlaggedAsDirectory()
     {
         var t = DateTime.UtcNow.ToFileTimeUtc();

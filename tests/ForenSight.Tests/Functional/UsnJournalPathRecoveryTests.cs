@@ -81,7 +81,7 @@ public sealed class UsnJournalPathRecoveryTests
         Mod, "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
         new Dictionary<string, string?>
         {
-            ["record_number"] = record.ToString(), ["_record_sequence"] = recordSeq.ToString(), ["file_name"] = name,
+            ["record_number"] = record.ToString(), ["mft_sequence_number"] = recordSeq.ToString(), ["file_name"] = name,
             ["parent_record"] = parent.ToString(), ["parent_sequence"] = parentSeq.ToString(), ["size_bytes"] = "10",
             ["si_mft_changed_utc"] = "2026-09-13T14:00:00Z",
         });
@@ -113,7 +113,7 @@ public sealed class UsnJournalPathRecoveryTests
         Assert.Equal(@"Users\bob\Documents\seed\report.docx", f["path"]);
         Assert.Equal("MFT + $UsnJrnl", f["path_source"]);
         Assert.StartsWith("2026-09-30T12:00:00", f["deleted_utc"]);
-        Assert.False(f.ContainsKey("_record_sequence"));
+        Assert.Equal("26", f["mft_sequence_number"]);
         Assert.Contains(log.Snapshot(), e => e.Detail.Contains("1 resolved via $UsnJrnl", StringComparison.Ordinal)
             && e.Detail.Contains("1 record(s) received a deleted_utc", StringComparison.Ordinal));
     }

@@ -454,8 +454,14 @@ internal static class PiiEngine
     /// metadata (see <see cref="IsVendorMetadataAddress"/>) — counted so the caller can disclose them
     /// rather than drop them silently.</param>
     public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text, string? subArtifact,
-        out int guidFragmentsSkipped, out int vendorAddressesSkipped)
+        out int guidFragmentsSkipped, out int vendorAddressesSkipped) =>
+        FindMatches(fieldName, text, subArtifact, out guidFragmentsSkipped, out vendorAddressesSkipped, out _);
+
+    /// <param name="versionIpv4Skipped">Credible IPv4-shaped values rejected only because the field is a *version* field.</param>
+    public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text, string? subArtifact,
+        out int guidFragmentsSkipped, out int vendorAddressesSkipped, out int versionIpv4Skipped)
     {
+        versionIpv4Skipped = 0;
         guidFragmentsSkipped = 0;
         vendorAddressesSkipped = 0;
         if (string.IsNullOrEmpty(text))
@@ -625,7 +631,9 @@ internal static class PiiEngine
         // claimed — and replaces it. Nothing is lost from view either way: the surviving hit's
         // matchedValue carries the narrower one verbatim.
         var tableHits = new List<PiiHit>();
+        PiiPatterns.VersionIpv4Rejected = 0;
         PiiPatterns.Append(fieldName, text, phoneCardEligible, tableHits, digits);
+        versionIpv4Skipped = PiiPatterns.VersionIpv4Rejected;
         foreach (var hit in tableHits)
         {
             var hitEnd = hit.Offset + hit.MatchedValue.Length;
