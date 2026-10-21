@@ -22,7 +22,10 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 CASE="VERIFY-${STAMP}"
 # /var/tmp, not /tmp: /tmp is a 1.7 GB tmpfs on the VM and a full sweep's carve output filled it, aborting the run.
 REMOTE_OUT="/var/tmp/forensight-verify-${STAMP}"
-LOCAL_OUT="${REPO}/vm-results/linux/verify/${MODULE}-${STAMP}"
+# Big outputs (RAM captures) go to the external SSD, never the Mac disk.
+OUT_ROOT="${VERIFY_OUT_ROOT:-/Volumes/exFAT/ForenSight-runs/vm-results}"
+[[ -d "${OUT_ROOT%/ForenSight-runs/*}" ]] || { echo "external SSD not mounted (${OUT_ROOT}); set VERIFY_OUT_ROOT" >&2; exit 1; }
+LOCAL_OUT="${OUT_ROOT}/linux/verify/${MODULE}-${STAMP}"
 
 if ! ssh -o ConnectTimeout=8 -o BatchMode=yes "$VM" true 2>/dev/null; then
   echo "ERROR: cannot reach the Linux VM at ${VM}." >&2
@@ -57,7 +60,7 @@ ssh "$VM" "cd '$REMOTE' && sudo dotnet run --project src/ForenSight.Cli -c Relea
 # Old runs are deleted before this one lands. Each run opens a browser tab, and four stale tabs of
 # the same module is how a fixed schema gets reported as still broken -- keep exactly one report per
 # module so the newest is the only one open.
-rm -rf "${REPO}/vm-results/linux/verify/${MODULE}-"*/ 2>/dev/null || true
+rm -rf "${OUT_ROOT}/linux/verify/${MODULE}-"*/ 2>/dev/null || true
 
 echo "==> pulling results"
 mkdir -p "$LOCAL_OUT"

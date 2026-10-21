@@ -22,7 +22,10 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 CASE="VERIFY-${STAMP}"
 REMOTE_OUT="C:/ForenSight/out/${STAMP}"
-LOCAL_OUT="${REPO}/vm-results/windows/verify/${MODULE}-${STAMP}"
+# Big outputs (RAM captures) go to the external SSD, never the Mac disk.
+OUT_ROOT="${VERIFY_OUT_ROOT:-/Volumes/exFAT/ForenSight-runs/vm-results}"
+[[ -d "${OUT_ROOT%/ForenSight-runs/*}" ]] || { echo "external SSD not mounted (${OUT_ROOT}); set VERIFY_OUT_ROOT" >&2; exit 1; }
+LOCAL_OUT="${OUT_ROOT}/windows/verify/${MODULE}-${STAMP}"
 
 if ! ssh -o ConnectTimeout=8 -o BatchMode=yes "$VM" "exit" 2>/dev/null; then
   echo "ERROR: cannot reach the Windows VM at ${VM}." >&2
@@ -81,7 +84,7 @@ ssh "$VM" "& '${REMOTE}/bin/forensight.exe' scan ${MODULE_ARG} --target C: --out
 
 # One report per module: stale browser tabs of an old run are how a fixed schema gets reported as
 # still broken.
-rm -rf "${REPO}/vm-results/windows/verify/${MODULE}-"*/ 2>/dev/null || true
+rm -rf "${OUT_ROOT}/windows/verify/${MODULE}-"*/ 2>/dev/null || true
 
 echo "==> pulling results"
 mkdir -p "$LOCAL_OUT"
