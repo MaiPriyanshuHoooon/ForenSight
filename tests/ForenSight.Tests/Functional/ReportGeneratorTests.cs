@@ -324,6 +324,49 @@ public sealed class ReportGeneratorTests
         Assert.DoesNotContain("document.write", template);
     }
 
+    private static string EmbeddedTemplate()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>P4 (correlation-engine.md §4): both pages are bundled and routed, and read the engine's sub-artifacts.</summary>
+    [Fact]
+    public void Embedded_template_bundles_the_correlation_and_machine_summary_views()
+    {
+        var template = EmbeddedTemplate();
+
+        Assert.Contains("view-correlation", template);
+        Assert.Contains("view-machine-summary", template);
+        Assert.Contains("analyzers.correlation", template);
+        foreach (var subArtifact in new[] { "Correlated Finding", "Activity Day", "Correlation Coverage" })
+            Assert.Contains(subArtifact, template);
+        Assert.Contains("Machine Summary", template);
+        Assert.Contains("Storyline", template);
+        Assert.Contains("Network endpoints", template);
+        Assert.Contains("Checks: ", template);
+        Assert.Contains("Correlation records", template);
+        Assert.Contains("not checked", template);
+    }
+
+    /// <summary>
+    /// Offline-first (UI.md §0, §10): no URL the report could fetch. The only http(s) strings allowed are
+    /// W3C namespace identifiers (data, never requested) and /*! licence banners.
+    /// </summary>
+    [Fact]
+    public void Embedded_template_contains_no_external_url()
+    {
+        var template = EmbeddedTemplate();
+        var stripped = System.Text.RegularExpressions.Regex.Replace(template, @"/\*!.*?\*/", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        stripped = System.Text.RegularExpressions.Regex.Replace(stripped, @"http://www\.w3\.org/[\w./-]*", "");
+
+        var hits = System.Text.RegularExpressions.Regex.Matches(stripped, @"https?://[^\s""'`)]{0,60}").Select(m => m.Value).ToList();
+        Assert.True(hits.Count == 0, "External URL(s) in template.html: " + string.Join(", ", hits));
+    }
+
     /// <summary>
     /// Gateway #7's dedicated RAM Capture Manifest card (src/report-template/src/modules/
     /// ram-manifest.js, wired into main.js's buildViews) is a new sub-module renderer this round —

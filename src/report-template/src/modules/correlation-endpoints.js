@@ -51,11 +51,10 @@ function matchOf(f, flags, findingById) {
   return null;
 }
 
-/** Program → remote map: programs left, remotes right, one compact "listening" node per program. Returns the node count. */
-function drawMap(svg, endpoints, findingById, openRecord) {
-  while (svg.firstChild) svg.removeChild(svg.firstChild);
+/** Map columns: programs left (most remotes first), remotes right in left order, one "listening" node per program. */
+export function mapNodes(conns) {
   const progs = new Map();
-  for (const f of endpoints.conns) {
+  for (const f of conns) {
     const F = f.Fields, name = progOf(F);
     if (!progs.has(name)) progs.set(name, { name, facts: [], remotes: new Map(), listen: [] });
     const p = progs.get(name);
@@ -73,6 +72,13 @@ function drawMap(svg, endpoints, findingById, openRecord) {
     }
     if (p.listen.length) { rightIdx.set(`listen|${p.name}`, right.length); right.push({ kind: "listen", prog: p.name, facts: p.listen }); }
   }
+  return { left, right, rightIdx };
+}
+
+/** Program → remote map, drawn from mapNodes. Returns the node count. */
+function drawMap(svg, endpoints, findingById, openRecord) {
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const { left, right, rightIdx } = mapNodes(endpoints.conns);
   const RH = 30, W = 940, lx = 16, lw = 230, rx = W - 16 - 300, rw = 300, top = 34;
   const H = top + Math.max(left.length, right.length) * RH + 16;
   const ly = (i) => top + (i + 0.5) * ((H - top - 16) / Math.max(1, left.length));

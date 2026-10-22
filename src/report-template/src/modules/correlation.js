@@ -17,7 +17,7 @@ const GROUP_NAME = { Matches: "Scanner matches", Hiding: "Hiding", Accounts: "Ac
 const splitLines = (v) => (v ? String(v).split("\n").filter(Boolean) : []);
 
 /** "Checks: 19 rules · 7 found · 10 no match · 2 not evaluable · 200 unlinked signals", from the Coverage fact. */
-function checksLine(coverage) {
+export function checksLine(coverage) {
   if (!coverage) return "Checks: no Correlation Coverage record in this report";
   let rules = [];
   try { rules = JSON.parse(coverage.Fields?.rules ?? "[]"); } catch { rules = []; }
