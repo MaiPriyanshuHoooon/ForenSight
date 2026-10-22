@@ -96,17 +96,10 @@ internal static class YaraRunner
 
         try
         {
-            if (compile.Failure is not null)
-                return DescribeSpawnFailure(compile.Failure, yaraBinaryPath, candidatePaths.Count, hits, scanned, moduleId, footprint);
-
-            if (compile.ExitCode != 0 || !File.Exists(compiled))
+            // A failed or wrong-architecture compile leaves the whole tier inert: say why rather than "scanned everything, found nothing".
+            if (DescribeCompileFailure(yaraBinaryPath, rulesPath, compile, candidatePaths.Count) is { } compileFailure)
             {
-                // A rule set that will not compile is an operator/provisioning problem, and the
-                // whole tier is inert for the run — say so with the reason rather than reporting
-                // an empty result that looks like "scanned everything, found nothing".
-                footprint.Record(FootprintKind.Other, moduleId,
-                    $"YARA: tier skipped — '{Path.GetFileName(rulesPath)}' failed to compile (exit {compile.ExitCode}). " +
-                    $"No file was scanned by this tier. First error: {FirstLine(compile.StdErr)}");
+                footprint.Record(FootprintKind.Other, moduleId, compileFailure);
                 return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
             }
 
@@ -133,10 +126,8 @@ internal static class YaraRunner
                                 new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, "--", candidatePaths[i] },
                                 moduleId, "YARA", footprint, token, timeout: PerFileTimeout, tempDirectory: scratchDirectory);
                             // yara-x exits 0 even when it cannot open the file (stderr "error: …", no result line): that is NOT a scan.
-                            // A completed invocation with its own result line (a hit or an empty rules list) IS one; a directory may legitimately list only its children.
-                            var ownLine = stdout.Split('\n').Any(l => ParseLine(l, new List<YaraHit>()) == candidatePaths[i]);
-                            var errored = stderr.Split('\n').Any(l => l.TrimStart().StartsWith("error:", StringComparison.Ordinal));
-                            if (ownLine || (!errored && Directory.Exists(candidatePaths[i])))
+                            // A single-target run can only be about this file, so any result line counts, whatever path form yara-x echoed.
+                            if (stdout.Split('\n').Any(l => ParseLine(l, new List<YaraHit>()) is not null))
                                 outputs[i] = stdout;
                             else
                                 footprint.Record(FootprintKind.Other, moduleId,
@@ -157,7 +148,8 @@ internal static class YaraRunner
                 {
                     if (outputs[i] is not { } o) continue;
                     scanned.Add(candidatePaths[i]);
-                    hits.AddRange(ParseOutput(o));
+                    hits.AddRange(ParseOutput(o).Select(h => h with { FilePath = candidatePaths[i] })); // credited to the candidate as given
+
                 }
                 footprint.Record(FootprintKind.Other, moduleId, useScanList
                     ? $"YARA timing: {scanned.Count} of {candidatePaths.Count} candidate file(s) scanned in {wall.Elapsed.TotalSeconds:0.0}s wall-clock, {hits.Count} rule hit(s): " +
@@ -181,7 +173,7 @@ internal static class YaraRunner
 
     private static readonly char[] LineBreaks = { '\n', '\r' };
 
-    // A file that stops producing result lines for this long (a FIFO or dead network mount hanging open(), which -a does not bound) ends the batch.
+    // No result line for this long (e.g. a FIFO or another blocked open(), which -a does not bound) ends the batch.
     private static TimeSpan IdleLimit => TimeSpan.FromTicks(PerFileTimeout.Ticks * 2);
 
     /// <summary>Runs one `yr scan --scan-list` over every candidate whose path a line-oriented list can carry, filling <paramref name="outputs"/> with each file's
@@ -241,7 +233,8 @@ internal static class YaraRunner
                     yaraBinaryPath,
                     new List<string> { "scan", "-C", "-m", "--scan-list", "-p", YaraLanes.ToString(), "-a", Math.Max(1, (int)Math.Ceiling(PerFileTimeout.TotalSeconds)).ToString(),
                         "--output-format=ndjson", compile.CompiledPath, "--", listFile },
-                    moduleId, "YARA", footprint, idle.Token, tempDirectory: scratchDirectory, stdoutLineSink: Sink);
+                    moduleId, "YARA", footprint, idle.Token, tempDirectory: scratchDirectory, stdoutLineSink: Sink,
+                    cancelReason: () => ct.IsCancellationRequested ? null : $"the YARA --scan-list inactivity watchdog fired (no result line for {IdleLimit.TotalSeconds:0}s)");
                 stderrText = err;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -279,7 +272,7 @@ internal static class YaraRunner
         return rest;
     }
 
-    /// <summary>yara-x's per-file failures in a --scan-list run: path (unescaped) to its stderr line, for the causes that mean the file was not scanned (cannot open: missing / permission; timeout).
+    /// <summary>yara-x's per-file failures in a --scan-list run: path (unescaped) to its stderr line, for the causes that mean the file was not scanned (cannot open: missing / permission / Windows sharing or lock violation; timeout).
     /// Anything else (a directory, an unrecognised shape) is left to the per-file loop to judge.</summary>
     private static Dictionary<string, string> ParseListErrors(string stderr)
     {
@@ -289,7 +282,7 @@ internal static class YaraRunner
             var line = raw.Trim();
             if (!line.StartsWith("error:", StringComparison.Ordinal))
                 continue;
-            var notScanned = line.Contains("(os error 2)") || line.Contains("(os error 13)") || line.Contains("(os error 3)") || line.Contains("(os error 5)") || line.EndsWith(": timeout", StringComparison.Ordinal);
+            var notScanned = line.Contains("(os error 2)") || line.Contains("(os error 13)") || line.Contains("(os error 3)") || line.Contains("(os error 5)") || line.Contains("(os error 32)") || line.Contains("(os error 33)") || line.EndsWith(": timeout", StringComparison.Ordinal);
             if (!notScanned)
                 continue;
             string? path = null;
@@ -359,10 +352,10 @@ internal static class YaraRunner
     private static readonly Regex RuleDeclaration = new(@"^\s*rule\s+\S+", RegexOptions.Multiline | RegexOptions.Compiled);
 
     /// <summary>Null when the compile succeeded; otherwise the loud footprint line for why it did not (wrong-architecture binary, spawn failure, or a rule set that will not compile).</summary>
-    internal static string? DescribeCompileFailure(string yaraBinaryPath, string rulesPath, YaraCompiled compile)
+    internal static string? DescribeCompileFailure(string yaraBinaryPath, string rulesPath, YaraCompiled compile, int candidateCount = 0)
     {
         if (compile.Failure is { } ex)
-            return DescribeWrongArchitectureFailure(yaraBinaryPath, ex.Message, 0)
+            return DescribeWrongArchitectureFailure(yaraBinaryPath, ex.Message, candidateCount)
                 ?? $"YARA: the rules compile failed to run — {ex.GetType().Name}: {ex.Message}. No file will be scanned by this tier.";
         if (compile.ExitCode != 0 || !File.Exists(compile.CompiledPath))
             return $"YARA: tier skipped — '{Path.GetFileName(rulesPath)}' failed to compile (exit {compile.ExitCode}). No file was scanned by this tier. First error: {FirstLine(compile.StdErr)}";

@@ -56,9 +56,27 @@ public sealed class YaraReviewFixesTests
     }
 
     [Fact]
-    public async Task A_real_chmod_000_file_and_a_missing_file_are_not_scanned_by_the_real_yr_in_either_mode()
+    public async Task A_single_file_run_that_echoes_a_different_path_form_still_credits_the_hit_to_the_candidate()
     {
         if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        // Echoes a normalised form (prefix added), as a resolved/canonical path would differ from the candidate string.
+        var stub = Stub(dir, "if [ \"$1\" = compile ]; then : > \"$3\"; exit 0; fi\nfor a; do last=$a; done\nprintf '{\"path\":\"/private%s\",\"rules\":[{\"identifier\":\"R\"}]}\\n' \"$last\"\n");
+        var rules = Rules(dir);
+        var fp = new FootprintLog();
+        var compile = await YaraRunner.CompileAsync(stub, rules, "t", fp, CancellationToken.None, dir.Path);
+        var result = await YaraRunner.ScanCompiledAsync(stub, rules, compile, new[] { "/ev/a" }, "t", fp, CancellationToken.None, dir.Path);
+
+        Assert.Equal(new[] { "/ev/a" }, result.ScannedPaths);
+        var hit = Assert.Single(result.Hits);
+        Assert.Equal("/ev/a", hit.FilePath);
+        Assert.DoesNotContain(fp.Snapshot(), e => e.Detail.Contains("NOT scanned"));
+    }
+
+    [Fact]
+    public async Task A_real_chmod_000_file_and_a_missing_file_are_not_scanned_by_the_real_yr_in_either_mode()
+    {
+        if (OperatingSystem.IsWindows() || TestElevation.IsRoot) return; // root reads a chmod 000 file
         var sidecar = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../sidecar"));
         var binary = Directory.Exists(sidecar) ? KeywordHashAnalyzerModule.ResolveYaraBinary(new AnalysisContext
             { Facts = Array.Empty<Fact>(), Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), SidecarBaseDirectory = sidecar }) : null;
@@ -75,9 +93,12 @@ public sealed class YaraReviewFixesTests
             var compile = await YaraRunner.CompileAsync(binary, rules, "t", new FootprintLog(), CancellationToken.None, Path.Combine(dir.Path, "s"));
             foreach (var batch in new[] { false, true })
             {
-                var r = await YaraRunner.ScanCompiledAsync(binary, rules, compile, new[] { ok, noperm, missing }, "t", new FootprintLog(), CancellationToken.None, Path.Combine(dir.Path, "s"), useScanList: batch);
+                var fp = new FootprintLog();
+                var r = await YaraRunner.ScanCompiledAsync(binary, rules, compile, new[] { ok, noperm, missing }, "t", fp, CancellationToken.None, Path.Combine(dir.Path, "s"), useScanList: batch);
                 Assert.Equal(new[] { ok }, r.ScannedPaths.Order());
                 Assert.Single(r.Hits);
+                if (batch) // ParseListErrors recognised the real yr's stderr for both, so neither was re-run
+                    Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("0 re-run one yara-x child each"));
             }
         }
         finally { File.SetUnixFileMode(noperm, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
@@ -110,6 +131,7 @@ public sealed class YaraReviewFixesTests
             Assert.Equal(new[] { "/ev/a", "/ev/b", "/ev/c" }, result.ScannedPaths.Order());
             Assert.DoesNotContain(fifo, result.ScannedPaths);
             Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("produced no result for") && e.Detail.Contains("was stopped"));
+            Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("forcibly killed") && e.Detail.Contains("inactivity watchdog fired")); // not blamed on an operator cancel
             Assert.Contains(fp.Snapshot(), e => e.Detail.Contains($"'{fifo}' was NOT scanned"));
         }
         finally { YaraRunner.PerFileTimeout = saved; }

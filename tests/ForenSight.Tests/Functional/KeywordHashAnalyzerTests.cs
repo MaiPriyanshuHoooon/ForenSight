@@ -289,7 +289,7 @@ public sealed class KeywordHashAnalyzerTests
 
         Assert.Empty(result.Hits);
         Assert.Empty(result.ScannedPaths);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("YARA:") && e.Detail.Contains("NOT scanned"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("YARA:") && e.Detail.Contains("compile failed to run"));
     }
 
     // D2: a wrong-architecture sidecar binary must be named explicitly, not lost in a generic
