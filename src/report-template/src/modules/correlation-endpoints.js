@@ -1,22 +1,21 @@
 import { el, clear } from "./dom.js";
 import { severityTier, severityBadge } from "./theme.js";
-import { add, hover, showTip, SEV_VAR, TIER_RANK, TIER_LABEL, cardHead, expandButton, pager, zoomable } from "./correlation-ui.js";
+import { add, hover, showTip, SEV_VAR, TIER_RANK, TIER_LABEL, ABSENT, clip, cardHead, expandButton, pager, zoomable } from "./correlation-ui.js";
 import { truncationsFor, truncationNote } from "./correlation-summary.js";
 
 // Network endpoints (gateway correlation-engine.md §3.10): a program → remote connection map, then every connection fact
 // as a sortable, filterable, paged table. Read from the live connection table only; nothing is ever contacted.
 
-const ABSENT = (v) => v == null || v === "" || v === "None" || v === "null";
 const LISTEN_REMOTE = /^(0\.0\.0\.0|\*|::|\[::\]|)(:(0|\*))?$/;
-const isListen = (F) => ABSENT(F.remote_address) || LISTEN_REMOTE.test(F.remote_address) || F.state === "LISTEN";
+export const isListen = (F) => ABSENT(F.remote_address) || LISTEN_REMOTE.test(F.remote_address) || F.state === "LISTEN";
 const portOf = (a) => String(a ?? "").split(":").pop();
-function hostOf(addr) {
+export function hostOf(addr) {
   const s = String(addr);
-  if (s.startsWith("[")) return s.slice(1, s.indexOf("]"));
   const parts = s.split(":");
-  return parts.length === 2 ? parts[0] : s.includes(".") ? parts.slice(0, -1).join(":") : s;
+  const host = s.startsWith("[") ? s.slice(1, s.indexOf("]")) : parts.length === 2 ? parts[0] : s.includes(".") ? parts.slice(0, -1).join(":") : s;
+  return host.replace(/^::ffff:/i, ""); // an IPv4-mapped IPv6 address is its IPv4 host
 }
-function placeOf(host) {
+export function placeOf(host) {
   if (/^127\.|^::1$|^localhost$/i.test(host)) return "This PC";
   if (/^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^169\.254\.|^fe80:|^f[cd][0-9a-f]{2}:/i.test(host)) return "Local network";
   return "External";
@@ -40,7 +39,7 @@ export function buildEndpoints(facts) {
   return { conns, flags, pairs };
 }
 
-const progOf = (F) => (ABSENT(F.owner_command) ? (ABSENT(F.pid) ? "owner not resolved" : `pid ${F.pid}`) : F.owner_command);
+export const progOf = (F) => (ABSENT(F.owner_command) ? (ABSENT(F.pid) ? "owner not resolved" : `pid ${F.pid}`) : F.owner_command);
 
 /** Threat match for one connection: an analyzer flag on its remote, else a finding that cites it. */
 function matchOf(f, flags, findingById) {
@@ -68,7 +67,7 @@ export function mapNodes(conns) {
   for (const p of left) {
     for (const [addr, fs] of p.remotes) {
       if (!rightIdx.has(addr)) { rightIdx.set(addr, right.length); right.push({ kind: "remote", addr, facts: [] }); }
-      right[rightIdx.get(addr)].facts.push(...fs);
+      for (const f of fs) right[rightIdx.get(addr)].facts.push(f);
     }
     if (p.listen.length) { rightIdx.set(`listen|${p.name}`, right.length); right.push({ kind: "listen", prog: p.name, facts: p.listen }); }
   }
@@ -89,7 +88,6 @@ function drawMap(svg, endpoints, findingById, openRecord) {
   svg.setAttribute("font-family", "IBM Plex Sans");
   add(svg, "text", { x: lx, y: 18, fill: "var(--color-text-muted)", "font-size": 10, "letter-spacing": 1 }, "PROGRAM");
   add(svg, "text", { x: rx, y: 18, fill: "var(--color-text-muted)", "font-size": 10, "letter-spacing": 1 }, "TALKS TO, OR LISTENS ON");
-  const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
   const flagOf = (node) => (node.kind === "remote" ? endpoints.flags.get(node.addr) ?? null : null);
   const tierOfFacts = (fs) => fs.map((f) => matchOf(f, endpoints.flags, findingById)).filter(Boolean).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0];
   const tipRows = (fs) => [["Sockets", fs.length], ["States", [...new Set(fs.map((f) => f.Fields.state ?? "—"))].join(", ")], ["PIDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Threat", tierOfFacts(fs)?.text]];
@@ -115,7 +113,7 @@ function drawMap(svg, endpoints, findingById, openRecord) {
     g.addEventListener("click", () => openRecord(fs[0]));
     g.addEventListener("keydown", (e) => { if (e.key === "Enter") openRecord(fs[0]); });
   };
-  left.forEach((p, i) => pill(lx, ly(i), lw, clip(p.name, 24), `${p.facts.length}`, tierOfFacts(p.facts) ? SEV_VAR[tierOfFacts(p.facts).tier] : null, false, p.facts, p.name));
+  left.forEach((p, i) => { const t = tierOfFacts(p.facts); pill(lx, ly(i), lw, clip(p.name, 24), `${p.facts.length}`, t ? SEV_VAR[t.tier] : null, false, p.facts, p.name); });
   right.forEach((n, i) => {
     if (n.kind === "listen") {
       const ports = [...new Set(n.facts.map((f) => portOf(f.Fields.local_address)))];
@@ -171,6 +169,7 @@ export function renderEndpoints(card, { endpoints, truncations, findingById, ope
   // ---- every connection fact, sortable and filterable ----------------------------------------------
   const tableBox = el("div", { class: "cor-fixed mt-4" });
   card.appendChild(tableBox);
+  const matches = new Map(endpoints.conns.map((f) => [f, matchOf(f, endpoints.flags, findingById)])); // once per connection, not per sort compare
   const states = [...new Set(endpoints.conns.map((f) => f.Fields.state ?? "—"))].sort();
   const cols = {
     Program: (f) => progOf(f.Fields).toLowerCase(),
@@ -178,12 +177,12 @@ export function renderEndpoints(card, { endpoints, truncations, findingById, ope
     "Local address": (f) => String(f.Fields.local_address ?? ""),
     "Remote address": (f) => String(f.Fields.remote_address ?? ""),
     State: (f) => String(f.Fields.state ?? ""),
-    "Threat match": (f) => -(TIER_RANK[matchOf(f, endpoints.flags, findingById)?.tier] ?? -1),
+    "Threat match": (f) => -(TIER_RANK[matches.get(f)?.tier] ?? -1),
   };
   const draw = () => {
     clear(tableBox);
     const rows = endpoints.conns
-      .filter((f) => (stateFilter == null || (f.Fields.state ?? "—") === stateFilter) && (!onlyFlagged || matchOf(f, endpoints.flags, findingById)))
+      .filter((f) => (stateFilter == null || (f.Fields.state ?? "—") === stateFilter) && (!onlyFlagged || matches.get(f)))
       .sort((a, b) => { const x = cols[sortKey](a), y = cols[sortKey](b); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
     tableBox.appendChild(el("div", { class: "no-print flex flex-wrap items-center gap-2 shrink-0" }, [
       el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted mr-1" }, "State"),
@@ -194,7 +193,7 @@ export function renderEndpoints(card, { endpoints, truncations, findingById, ope
     const head = el("tr", {}, Object.keys(cols).map((k) => el("th", { "aria-sort": sortKey === k ? (sortDir > 0 ? "ascending" : "descending") : "none" },
       el("button", { type: "button", class: "cor-sort", onClick: () => { sortDir = sortKey === k ? -sortDir : 1; sortKey = k; draw(); } }, `${k}${sortKey === k ? (sortDir > 0 ? " ▲" : " ▼") : ""}`))));
     const body = rows.map((f) => {
-      const F = f.Fields, m = matchOf(f, endpoints.flags, findingById);
+      const F = f.Fields, m = matches.get(f);
       return el("tr", { class: "cor-link", tabindex: "0", "data-opens-step": "", onClick: () => openRecord(f), onKeydown: (e) => { if (e.key === "Enter") openRecord(f); } }, [
         el("td", {}, el("code", {}, progOf(F))),
         el("td", { class: "tabular-nums" }, F.pid ?? "—"),

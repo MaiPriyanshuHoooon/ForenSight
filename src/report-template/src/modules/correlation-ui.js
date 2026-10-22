@@ -27,6 +27,15 @@ export const heat = (share) => `color-mix(in srgb, var(--color-glow-blue) ${Math
 
 export const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
+/** A fact value that carries nothing ("None"/"null" are how collectors write a missing value). */
+export const ABSENT = (v) => v == null || v === "" || v === "None" || v === "null";
+export const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+// loops, not Math.min(...xs): a spread of a Lab-sized array overflows the call stack
+export const minOf = (xs, floor = Infinity) => { let m = floor; for (const x of xs) if (x < m) m = x; return m; };
+export const maxOf = (xs, floor = -Infinity) => { let m = floor; for (const x of xs) if (x > m) m = x; return m; };
+/** Whether a record's account passes the account filter; a record naming none is "Unattributed", as in Activity Day. */
+export const onAccount = (account, filter) => filter === "all" || (account || "Unattributed") === filter;
+
 // ---- time in the display zone -------------------------------------------------------------------
 
 export const DAY = 864e5;
@@ -39,13 +48,19 @@ export function toLocal(ms) {
   return ms + displayParts(ms).offsetMinutes * 60000;
 }
 export const dayIndex = (lt) => Math.floor(lt / DAY);
-export const hourOf = (lt) => Math.floor((lt % DAY) / 36e5);
+export const hourOf = (lt) => Math.floor((((lt % DAY) + DAY) % DAY) / 36e5);
 export const dayLabel = (d) => { const t = new Date(d * DAY); return `${p2(t.getUTCDate())} ${MON[t.getUTCMonth()]}`; };
 export const dayLabelY = (d) => `${dayLabel(d)} ${new Date(d * DAY).getUTCFullYear()}`;
 export const dayIso = (d) => new Date(d * DAY).toISOString().slice(0, 10);
 export const isoDay = (s) => Math.floor(Date.parse(`${s}T00:00:00Z`) / DAY);
 export const monthOf = (d) => MON[new Date(d * DAY).getUTCMonth()];
 export const weekdayOf = (d) => new Date(d * DAY).getUTCDay();
+/** Day under x on a [L, R] axis spanning days r0..r1; the right edge is the last day, not the day after. */
+export const dayAtX = (x, L, R, r0, r1) => Math.max(r0, Math.min(r1, r0 + Math.floor(((x - L) / (R - L)) * (r1 - r0 + 1))));
+
+/** From/To date inputs bounded to [minDay, maxDay]; `set(a, b)` gets the new range. */
+export const dateRangeInputs = (minDay, maxDay, r0, r1, set) => [["From", r0, (d) => set(d, r1)], ["To", r1, (d) => set(r0, d)]].map(([label, value, pick]) =>
+  el("label", { class: "inline-flex items-center gap-1.5" }, [label, el("input", { type: "date", class: "cor-input", min: dayIso(minDay), max: dayIso(maxDay), value: dayIso(value), onChange: (e) => { if (e.target.value) pick(isoDay(e.target.value)); } })]));
 
 /** Short card stamp in the display zone: "19 Oct 21:08". */
 export function shortWhen(ms) {
@@ -198,13 +213,13 @@ export function onPinch(node, zoomBy, { touch = true } = {}) {
 }
 
 /** Zoom, pinch and drag-pan for an SVG inside a scrolling wrapper; the SVG carries data-w/data-h and a viewBox. */
-export function zoomable(wrap, svg) {
+export function zoomable(wrap, svg, { min = 0.3, max = 4 } = {}) {
   let z = 1, fit = 1;
   const apply = () => { svg.setAttribute("width", +svg.dataset.w * z); svg.setAttribute("height", +svg.dataset.h * z); };
   const zoomAt = (f, cx, cy) => {
     const r = wrap.getBoundingClientRect(), sx = cx == null ? r.width / 2 : cx - r.left, sy = cy == null ? r.height / 2 : cy - r.top;
     const px = (wrap.scrollLeft + sx) / z, py = (wrap.scrollTop + sy) / z;
-    z = Math.max(0.3, Math.min(4, z * f));
+    z = Math.max(min, Math.min(max, z * f));
     apply();
     wrap.scrollLeft = px * z - sx;
     wrap.scrollTop = py * z - sy;
@@ -232,5 +247,8 @@ export function zoomable(wrap, svg) {
     },
     zoom: (f) => zoomAt(f),
     reset() { z = fit; apply(); wrap.scrollTo(0, 0); },
+    // sets the zoom (and the zoom reset returns to) without moving the scroll
+    set(zoom, fitZoom = fit) { z = zoom; fit = fitZoom; apply(); },
+    level: () => z,
   };
 }

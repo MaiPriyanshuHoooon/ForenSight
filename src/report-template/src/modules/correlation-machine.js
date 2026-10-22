@@ -3,9 +3,9 @@ import { onViewLifecycle } from "./view-lifecycle.js";
 import { timezoneToggle } from "./facts-table.js";
 import { CORRELATION_MODULE, parseFinding } from "./correlation.js";
 import { buildPrograms, renderPrograms } from "./correlation-summary.js";
-import { buildEndpoints, renderEndpoints } from "./correlation-endpoints.js";
+import { buildEndpoints, renderEndpoints, isListen, progOf } from "./correlation-endpoints.js";
 import { openRecord, closeDrawer, expandInDialog, closeExpanded, goToFinding } from "./correlation-drawer.js";
-import { hideTip, toLocal, dayIndex, dayIso, isoDay, dayLabelY } from "./correlation-ui.js";
+import { hideTip, toLocal, dayIndex, dayLabelY, minOf, maxOf, dateRangeInputs } from "./correlation-ui.js";
 
 // Machine Summary (gateway correlation-engine.md §3.10): the whole machine rather than the findings — Programs and Network
 // endpoints, computed in the browser from the module islands. Its own date/account filter applies to Programs only.
@@ -19,9 +19,13 @@ export function renderMachineSummary(container, { facts, modules, truncations })
   const programs = buildPrograms(facts), endpoints = buildEndpoints(facts);
   const state = { r0: 0, r1: 0, minDay: 0, maxDay: 0, acct: "all" };
   const span = () => {
+    // a zone switch keeps a narrowed range (day numbers are the ISO dates), clamped to the new span; a full range stays full
+    const full = state.r0 <= state.minDay && state.r1 >= state.maxDay, was = [state.r0, state.r1];
     const days = programs.rows.flatMap((p) => p.times.map((t) => dayIndex(toLocal(t))));
-    state.minDay = state.r0 = days.length ? Math.min(...days) : 0;
-    state.maxDay = state.r1 = days.length ? Math.max(...days) : 0;
+    state.minDay = days.length ? minOf(days) : 0;
+    state.maxDay = days.length ? maxOf(days) : 0;
+    const clamp = (d) => Math.max(state.minDay, Math.min(state.maxDay, d));
+    [state.r0, state.r1] = full ? [state.minDay, state.maxDay] : was.map(clamp);
   };
   span();
   const accounts = [...new Set(programs.rows.flatMap((p) => [...p.accounts]))].sort();
@@ -42,12 +46,10 @@ export function renderMachineSummary(container, { facts, modules, truncations })
   const refresh = () => renderPrograms(progCard, { programs, truncations, state, findingById, select, refresh });
   function drawFilters() {
     clear(filters);
-    const date = (label, value, pick) => el("label", { class: "inline-flex items-center gap-1.5" }, [label, el("input", { type: "date", class: "cor-input", min: dayIso(state.minDay), max: dayIso(state.maxDay), value: dayIso(value), onChange: (e) => { if (e.target.value) pick(isoDay(e.target.value)); } })]);
     const set = (a, b) => { state.r0 = Math.max(state.minDay, Math.min(a, b)); state.r1 = Math.min(state.maxDay, Math.max(a, b)); drawFilters(); refresh(); };
     filters.append(
       el("span", { class: "text-text-secondary font-medium" }, "Programs from"),
-      date("From", state.r0, (d) => set(d, state.r1)),
-      date("To", state.r1, (d) => set(state.r0, d)),
+      ...dateRangeInputs(state.minDay, state.maxDay, state.r0, state.r1, set),
       el("button", { type: "button", class: "filter-chip", onClick: () => set(state.minDay, state.maxDay) }, "All dates"),
       el("label", { class: "inline-flex items-center gap-1.5 ml-auto" }, ["Account", el("select", { class: "cor-input max-w-[220px]", "aria-label": "Account", onChange: (e) => { state.acct = e.target.value; drawFilters(); refresh(); } },
         [["all", "All accounts"], ...accounts.map((a) => [a, a])].map(([v, l]) => el("option", { value: v, selected: v === state.acct ? "selected" : null }, l)))]),
@@ -56,9 +58,10 @@ export function renderMachineSummary(container, { facts, modules, truncations })
   }
   drawFilters();
   refresh();
+  // the same listening test and program name as the map and table
   const openConnection = (f) => openRecord(f, {
-    title: `${f.Fields.owner_command ?? `pid ${f.Fields.pid ?? "?"}`} → ${f.Fields.remote_address && !/^(0\.0\.0\.0|\*|::)?(:0)?$/.test(f.Fields.remote_address) ? f.Fields.remote_address : `listening ${f.Fields.local_address ?? ""}`}`,
-    term: f.Fields.remote_address && !/^(0\.0\.0\.0|\*|::)?(:0)?$/.test(f.Fields.remote_address) ? f.Fields.remote_address : f.Fields.local_address,
+    title: `${progOf(f.Fields)} → ${isListen(f.Fields) ? `listening ${f.Fields.local_address ?? ""}` : f.Fields.remote_address}`,
+    term: isListen(f.Fields) ? f.Fields.local_address : f.Fields.remote_address,
     moduleName, findingById,
   });
   renderEndpoints(epCard, { endpoints, truncations, findingById, openRecord: openConnection, expand: expandInDialog });

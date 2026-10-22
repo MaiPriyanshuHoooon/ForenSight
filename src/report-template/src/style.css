@@ -876,7 +876,8 @@ dialog.lightbox::backdrop {
 /* The box keeps the border, corners and glow; the list scrolls inside it, padded so card glows are not cut. */
 .cor-listbox { display: flex; min-width: 0; height: 520px; overflow: hidden; padding: 0; }
 .cor-list { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 10px; }
-.cor-stage { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; height: 560px; overflow: hidden; }
+/* animated surface (chevrons, the graph): no backdrop blur, per UI.md */
+.cor-stage { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; height: 560px; overflow: hidden; backdrop-filter: none; -webkit-backdrop-filter: none; }
 @media (min-width: 1024px) {
   .cor-row { flex-direction: row; align-items: stretch; height: 660px; }
   .cor-listbox { width: 360px; flex: none; height: 100%; }

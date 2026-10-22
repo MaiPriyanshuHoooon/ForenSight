@@ -1,5 +1,5 @@
 import { el, clear, displayZoneName, isZoneTimeDisplay } from "./dom.js";
-import { add, hover, showTip, heat, SEV_VAR, TIER_RANK, DAY, WD, toLocal, dayIndex, hourOf, dayLabel, dayLabelY, dayIso, isoDay, monthOf, weekdayOf, cardHead } from "./correlation-ui.js";
+import { add, hover, showTip, heat, SEV_VAR, TIER_RANK, DAY, WD, toLocal, dayIndex, hourOf, dayLabel, dayLabelY, monthOf, weekdayOf, cardHead, maxOf, onAccount, dateRangeInputs } from "./correlation-ui.js";
 
 // Activity (gateway correlation-engine.md §3.9): the calendar and hour heatmap, built from the engine's Activity Day facts —
 // one per (account, UTC day), 96 quarter-hour counts of projected acts. Zone conversion happens here, in the browser.
@@ -12,7 +12,7 @@ export const QUIET_SHARE = 0.05;
 export function quietHours(hourCounts) {
   const total = hourCounts.reduce((a, b) => a + b, 0);
   if (total < MIN_EVENTS) return null;
-  const busiest = Math.max(...hourCounts);
+  const busiest = maxOf(hourCounts);
   return hourCounts.map((n) => n < busiest * QUIET_SHARE);
 }
 
@@ -103,14 +103,11 @@ export function renderActivity(card, ctx) {
   // ---- filters ----------------------------------------------------------------------------
   const presets = [["All dates", model.minDay, model.maxDay], ["Last 7 days", model.maxDay - 6, model.maxDay], ["Last 30 days", model.maxDay - 29, model.maxDay], ["Last 90 days", model.maxDay - 89, model.maxDay]];
   const activePreset = presets.findIndex(([, a, b]) => state.r0 === Math.max(a, model.minDay) && state.r1 === b);
-  const dateInput = (label, value, onPick) => el("label", { class: "inline-flex items-center gap-1.5" }, [label,
-    el("input", { type: "date", class: "cor-input", min: dayIso(model.minDay), max: dayIso(model.maxDay), value: dayIso(value), onChange: (e) => { if (e.target.value) onPick(isoDay(e.target.value)); } })]);
   const acctSel = el("select", { class: "cor-input max-w-[220px]", "aria-label": "Account", onChange: (e) => setAcct(e.target.value) },
     [["all", "All accounts"], ...model.accounts.map((a) => [a, a])].map(([v, l]) => el("option", { value: v, selected: v === state.acct ? "selected" : null }, l)));
   card.appendChild(el("div", { class: "no-print flex flex-wrap items-center gap-3 mb-3 text-[12px] text-text-muted" }, [
     el("span", { class: "text-text-secondary font-medium" }, "Showing"),
-    dateInput("From", state.r0, (d) => setRange(d, state.r1)),
-    dateInput("To", state.r1, (d) => setRange(state.r0, d)),
+    ...dateRangeInputs(model.minDay, model.maxDay, state.r0, state.r1, setRange),
     el("span", { class: "flex flex-wrap gap-1.5" }, presets.map(([l, a, b], i) => el("button", {
       type: "button", class: "filter-chip", "aria-pressed": String(i === activePreset), onClick: () => setRange(Math.max(a, model.minDay), b) }, l))),
     el("label", { class: "inline-flex items-center gap-1.5 ml-auto" }, ["Account", acctSel]),
@@ -124,7 +121,7 @@ export function renderActivity(card, ctx) {
   // finding steps on each local day, after the account filter
   const stepsOn = new Map();
   findings.forEach((f, fi) => f.steps.forEach((s, k) => {
-    if (s.lt == null || (state.acct !== "all" && s.account !== state.acct)) return;
+    if (s.lt == null || !onAccount(s.account, state.acct)) return;
     const d = dayIndex(s.lt);
     if (!stepsOn.has(d)) stepsOn.set(d, []);
     stepsOn.get(d).push({ f, fi, s, k });

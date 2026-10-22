@@ -1,10 +1,15 @@
 import { el, clear, fmtInstant } from "./dom.js";
-import { SEV_VAR, TIER_RANK, leaf, cardHead, dayIndex, toLocal, shortWhen, pager } from "./correlation-ui.js";
+import { SEV_VAR, TIER_RANK, ABSENT, leaf, cardHead, dayIndex, toLocal, shortWhen, pager, maxOf } from "./correlation-ui.js";
 
 // Machine summary (gateway correlation-engine.md §3.10): Programs and Network endpoints, computed here from the module
 // islands the report already carries, plus the Correlation Coverage record and the unlinked-signals listing.
 
-const ABSENT = (v) => v == null || v === "" || v === "None" || v === "null";
+/** A rule status that means the rule could not be judged (not a clean result); shared by the Checks line and Coverage. */
+export const NOT_EVALUABLE = /not evaluable|did not run|\b0 rows/;
+/** The Coverage fact's rules array; a missing or broken blob is no rules. */
+export function parseRules(coverage) {
+  try { const r = JSON.parse(coverage?.Fields?.rules ?? "[]"); return Array.isArray(r) ? r : []; } catch { return []; }
+}
 const PATH_FIELDS = ["path", "executable_path", "image", "data_NewProcessName", "executable", "target", "name_rot13_decoded"];
 const ACCOUNT_FIELDS = ["user", "data_SubjectUserName", "account", "user_name"];
 const RISKY_DIR = /[\\/](downloads|temp|tmp|desktop|appdata[\\/]roaming|appdata[\\/]local[\\/]temp)([\\/]|$)/i;
@@ -25,7 +30,7 @@ export function truncationNote(list) {
 function instantsOf(fields) {
   const out = [];
   for (const [k, v] of Object.entries(fields)) {
-    if (ABSENT(v) || !/_utc$|_times_utc$/.test(k)) continue;
+    if (ABSENT(v) || !/_utc$/.test(k)) continue;
     for (const part of String(v).split(/[,;]\s*/)) { const t = Date.parse(part); if (!Number.isNaN(t)) out.push(t); }
   }
   return out;
@@ -49,7 +54,7 @@ export function buildPrograms(facts) {
     if (!ABSENT(F.run_count) && Number.isFinite(+F.run_count)) p.runs = Math.max(p.runs ?? 0, +F.run_count);
     // the record's own verdict, else any fact in the scan that checked the same path or hash; the worst one wins
     for (const v of [sigOf(F.signature_status), ...keysOf(F).map((k) => signing.get(k))]) if (v && (SIG_RANK[v] ?? 0) > (SIG_RANK[p.sig] ?? 0)) p.sig = v;
-    p.times.push(...instantsOf(F));
+    for (const t of instantsOf(F)) p.times.push(t); // no spread: a Lab list can hold 100k+ instants
     const dir = String(path).replace(/[\\/][^\\/]*$/, "");
     if (dir && dir !== path) p.folders.add(dir);
     for (const k of ACCOUNT_FIELDS) if (!ABSENT(F[k])) p.accounts.add(String(F[k]));
@@ -104,10 +109,10 @@ export function renderPrograms(card, { programs, truncations, state, findingById
     card.appendChild(el("p", { class: "text-[13px] text-text-muted py-4" }, "No execution records are in this report, so there is no program list. An empty list here is not proof nothing ran: the execution collectors may not have run on this scan."));
     return;
   }
-  const max = Math.log10(Math.max(1, ...filtered.map((p) => p.seen)) + 1);
+  const max = Math.log10(maxOf(filtered.map((p) => p.seen), 1) + 1);
   const linked = (p) => [...p.refs].map((r) => findingById.get(r)).filter(Boolean).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0];
   const body = shown.map((p) => {
-    const f = linked(p), dir = [...p.folders][0] ?? "", last = p.times.length ? Math.max(...p.times) : null;
+    const f = linked(p), dir = [...p.folders][0] ?? "", last = p.times.length ? maxOf(p.times) : null;
     return el("tr", { class: f ? "cor-link" : "", onClick: f ? () => select(f.index) : null, title: f ? `In finding: ${f.title}` : null }, [
       el("td", {}, [f ? el("span", { class: "cor-dot", style: `background:${SEV_VAR[f.tier]}` }) : null, el("code", {}, p.name)]),
       el("td", { class: "tabular-nums" }, [el("span", { class: "cor-rbar" }, el("i", { style: `width:${Math.max(4, Math.log10(p.seen + 1) / max * 100)}%` })), p.seen.toLocaleString()]),
@@ -136,24 +141,25 @@ export function renderCoverage(card, coverage) {
     return;
   }
   const F = coverage.Fields ?? {};
-  let rules = [];
-  try { rules = JSON.parse(F.rules ?? "[]"); } catch { rules = []; }
-  const stat = (k, v) => (ABSENT(v) ? null : el("div", { class: "cor-stat" }, [el("span", {}, k), el("b", {}, String(v))]));
+  const rules = parseRules(coverage);
+  // raw values in, formatted here, so a missing field is left out rather than shown as "NaN"
+  const num = (v) => Number(v).toLocaleString();
+  const stat = (k, v, fmt = String) => (ABSENT(v) ? null : el("div", { class: "cor-stat" }, [el("span", {}, k), el("b", {}, fmt(v))]));
   card.appendChild(el("div", { class: "flex flex-wrap gap-x-6 gap-y-2 mb-3" }, [
-    stat("Facts observed", Number(F.facts_observed).toLocaleString()),
-    stat("Dated acts counted", Number(F.dated_acts_counted).toLocaleString()),
+    stat("Facts observed", F.facts_observed, num),
+    stat("Dated acts counted", F.dated_acts_counted, num),
     stat("Linked findings", F.linked_findings),
     stat("Unlinked signals", F.unlinked_signals),
     stat("Bursts", F.bursts),
     stat("Sub-artifacts projected", F.subartifacts_projected),
-    stat("Latest dated record", ABSENT(F.reference_time_utc) ? null : fmtInstant(F.reference_time_utc)),
+    stat("Latest dated record", F.reference_time_utc, fmtInstant),
   ]));
   for (const [label, v] of [["Quiet hours (engine, machine's own zone)", F.quiet_hours_note], ["Listing", F.listing_note], ["Sub-artifacts the engine does not know", F.unknown_subartifacts]])
     if (!ABSENT(v)) card.appendChild(el("p", { class: "text-[12px] text-text-secondary mb-1" }, [el("span", { class: "text-text-muted" }, `${label}: `), String(v)]));
   const rows = rules.map((r) => el("tr", {}, [
     el("td", { class: "min-w-[220px]" }, [el("span", { class: "block text-text-primary" }, r.name), el("code", { class: "text-[11px] text-text-muted whitespace-nowrap" }, r.rule_id)]),
     el("td", { class: `tabular-nums ${r.found ? "text-text-primary font-medium" : "text-text-muted"}` }, String(r.found ?? 0)),
-    el("td", { class: /not evaluable|did not run|0 rows/.test(r.status) ? "text-warning-amber" : "" }, r.status),
+    el("td", { class: NOT_EVALUABLE.test(r.status) ? "text-warning-amber" : "" }, r.status),
   ]));
   pagedTable(card, "cor-tbl cor-wrap", ["Rule", "Found", "Status"], rows);
 }

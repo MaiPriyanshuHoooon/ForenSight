@@ -3,10 +3,10 @@ import { severityBadge, severityTier } from "./theme.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 import { timezoneToggle } from "./facts-table.js";
 import { openDrawer, closeDrawer, expandInDialog, closeExpanded, takePendingFinding, section, filterButton as sharedFilterButton, recordText, setFindingNavigator } from "./correlation-drawer.js";
-import { add, hover, showTip, hideTip, SEV_VAR, TIER_RANK, DAY, toLocal, dayIndex, hourOf, dayLabel, dayLabelY, reducedMotion, cardHead, shortWhen, leaf, openOverlay, closeOverlay, expandButton, onPinch } from "./correlation-ui.js";
+import { add, hover, showTip, hideTip, SEV_VAR, TIER_RANK, DAY, toLocal, dayIndex, hourOf, dayLabel, dayLabelY, dayAtX, reducedMotion, cardHead, shortWhen, leaf, clip, openOverlay, closeOverlay, expandButton, zoomable, minOf, maxOf, onAccount } from "./correlation-ui.js";
 import { buildActivity, renderActivity, activityBins } from "./correlation-activity.js";
 import { buildChain, renderFlow, flowSize, stepRows } from "./correlation-flow.js";
-import { renderCoverage, renderUnlinked } from "./correlation-summary.js";
+import { renderCoverage, renderUnlinked, NOT_EVALUABLE, parseRules } from "./correlation-summary.js";
 
 // The Correlation page (gateway correlation-engine.md §4 P4, ported from demo v3): findings list, Flow and Graph tabs,
 // storyline, activity calendar and heatmap, Programs, Endpoints and Coverage — one page-wide date and account filter.
@@ -19,11 +19,10 @@ const splitLines = (v) => (v ? String(v).split("\n").filter(Boolean) : []);
 /** "Checks: 19 rules · 7 found · 10 no match · 2 not evaluable · 200 unlinked signals", from the Coverage fact. */
 export function checksLine(coverage) {
   if (!coverage) return "Checks: no Correlation Coverage record in this report";
-  let rules = [];
-  try { rules = JSON.parse(coverage.Fields?.rules ?? "[]"); } catch { rules = []; }
+  const rules = parseRules(coverage);
   // each rule lands in exactly one bucket, so the three add up to the rule count
   const found = rules.filter((r) => r.found > 0).length;
-  const notEval = rules.filter((r) => !(r.found > 0) && /not evaluable|did not run|\b0 rows/.test(r.status)).length;
+  const notEval = rules.filter((r) => !(r.found > 0) && NOT_EVALUABLE.test(r.status)).length;
   const noMatch = rules.length - found - notEval;
   const n = Number(coverage.Fields?.unlinked_signals) || 0;
   return `Checks: ${rules.length} rules · ${found} found · ${noMatch} no match · ${notEval} not evaluable · ${n.toLocaleString()} unlinked signal${n === 1 ? "" : "s"}`;
@@ -41,6 +40,9 @@ export function parseFinding(fact) {
     completeness: F.completeness ?? "", evidence: splitLines(F.evidence), others: splitLines(F.other_explanations), label: F.label ?? "", steps,
   };
 }
+
+/** Widens the page filter back to every date and account. */
+export function clearFilter(state) { state.r0 = state.minDay; state.r1 = state.maxDay; state.acct = "all"; }
 
 export function renderCorrelation(container, { facts, modules, truncations, scanMetadata }) {
   const mine = facts.filter((f) => f.ModuleId === CORRELATION_MODULE);
@@ -67,23 +69,27 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
   const state = { sel: 0, r0: 0, r1: 0, acct: "all", anchor: null, calEnd: null, minDay: 0, maxDay: 0, graph: false };
   let model;
   function localize() {
+    // a zone switch keeps a narrowed range (day numbers are the ISO dates), clamped to the new span; a full range stays full
+    const full = model == null || (state.r0 <= state.minDay && state.r1 >= state.maxDay), was = [state.r0, state.r1];
+    state.anchor = state.calEnd = null;
     model = buildActivity(activityFacts);
     for (const f of [...findings, ...(unlinked ? [unlinked] : [])]) f.steps.forEach((s) => { s.lt = s.ms == null ? null : toLocal(s.ms); });
     const acqDay = Number.isNaN(acq) ? null : dayIndex(toLocal(acq));
-    const stepDays = findings.flatMap((f) => f.steps.filter((s) => s.lt != null).map((s) => dayIndex(s.lt)));
-    const days = [...stepDays, ...(model.minDay != null ? [model.minDay, model.maxDay] : []), ...(acqDay != null ? [acqDay] : [])];
-    state.minDay = days.length ? Math.min(...days) : 0;
-    state.maxDay = days.length ? Math.max(...days) : 0;
+    const days = findings.flatMap((f) => f.steps.filter((s) => s.lt != null).map((s) => dayIndex(s.lt)));
+    if (model.minDay != null) days.push(model.minDay, model.maxDay);
+    if (acqDay != null) days.push(acqDay);
+    state.minDay = days.length ? minOf(days) : 0;
+    state.maxDay = days.length ? maxOf(days) : 0;
     state.acqDay = acqDay;
-    state.r0 = state.minDay;
-    state.r1 = state.maxDay;
+    const clamp = (d) => Math.max(state.minDay, Math.min(state.maxDay, d));
+    [state.r0, state.r1] = full ? [state.minDay, state.maxDay] : was.map(clamp);
     model.minDay = state.minDay; // the calendar and date inputs span the activity, every dated step and acquisition
     model.maxDay = state.maxDay;
   }
   localize();
 
   // undated (live) steps sit at acquisition, so they are in range when acquisition is
-  const stepOn = (s) => (state.acct === "all" || s.account === state.acct) && (s.lt == null ? state.acqDay == null || (state.acqDay >= state.r0 && state.acqDay <= state.r1) : dayIndex(s.lt) >= state.r0 && dayIndex(s.lt) <= state.r1);
+  const stepOn = (s) => onAccount(s.account, state.acct) && (s.lt == null ? state.acqDay == null || (state.acqDay >= state.r0 && state.acqDay <= state.r1) : dayIndex(s.lt) >= state.r0 && dayIndex(s.lt) <= state.r1);
   const findingOn = (f) => f.steps.some(stepOn);
   const isQuiet = (s) => !!(model.quiet && s.lt != null && model.quiet[hourOf(s.lt)]);
 
@@ -143,7 +149,14 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
   container.appendChild(el("div", { class: "glass-card mt-4 cor-checks" }, [checksBtn, checksBody]));
 
   // ---- record drawer: shared with Machine Summary (correlation-drawer.js) ----------------------
-  const showFinding = (id) => { const i = findings.findIndex((f) => f.id === id); if (i < 0) return; location.hash = "#correlation"; select(i); };
+  const showFinding = (id) => {
+    const i = findings.findIndex((f) => f.id === id);
+    if (i < 0) return;
+    location.hash = "#correlation";
+    // a finding outside the date/account filter would make select() fall back to another one, so clear the filter first
+    if (!findingOn(findings[i])) { clearFilter(state); renderList(); }
+    select(i);
+  };
   setFindingNavigator(showFinding);
   function openStep(f, s) {
     const grid = el("div", { class: "cor-dgrid" });
@@ -162,11 +175,14 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
       grid,
       section(show.length ? `Cited record${show.length > 1 ? "s" : ""} (${rows.length} from ${s.sub_artifact})` : "Cited records", `Cited records — ${s.step}`, citedBody),
       section("Step as recorded in the finding", `Step — ${s.step}`, () => el("pre", {}, stepJson)),
-      el("div", { class: "mt-3" }, filterButton(f)),
-      el("p", { class: "text-[12px] text-text-muted mt-2" }, `Filter Search lists every record whose finding_refs cites ${f.id}, and the finding itself.`),
+      ...stepSearch(f, s),
     ]);
   }
   const filterButton = (f) => sharedFilterButton(f.id);
+  // an unlinked signal is no finding: nothing cites it, so search for the item it names
+  const stepSearch = (f, s) => (f !== unlinked
+    ? [el("div", { class: "mt-3" }, filterButton(f)), el("p", { class: "text-[12px] text-text-muted mt-2" }, `Filter Search lists every record whose finding_refs cites ${f.id}, and the finding itself.`)]
+    : s.item ? [el("div", { class: "mt-3" }, sharedFilterButton(s.item)), el("p", { class: "text-[12px] text-text-muted mt-2" }, "Filter Search lists every record that mentions this signal's item.")] : []);
   // same button style as "Open in Filter Search", with the expand icon
   const evidenceButton = (f) => { const b = expandButton(`Open the evidence for ${f.shortName} as a flowchart`, () => openEvidence(f), "Evidence"); b.className = "cor-open cor-glow cor-expand-text"; return b; };
   /** Evidence as a flowchart: one block per step, in order, joined by arrows; a block opens its step. */
@@ -277,35 +293,12 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
 
   // ---- flow: zoom by viewBox scaling, pan by dragging or scrolling the wrapper ----------------
   const width = (node, fallback) => node.clientWidth || fallback;
-  let flowZoom = 1;
-  function applyFlowZoom() {
-    flowSvg.setAttribute("width", +flowSvg.dataset.w * flowZoom);
-    flowSvg.setAttribute("height", +flowSvg.dataset.h * flowZoom);
-  }
-  function zoomFlow(f, clientX, clientY) {
-    const r = flowWrap.getBoundingClientRect();
-    const sx = clientX == null ? r.width / 2 : clientX - r.left, sy = clientY == null ? r.height / 2 : clientY - r.top;
-    const px = (flowWrap.scrollLeft + sx) / flowZoom, py = (flowWrap.scrollTop + sy) / flowZoom;
-    flowZoom = Math.max(0.4, Math.min(3, flowZoom * f));
-    applyFlowZoom();
-    flowWrap.scrollLeft = px * flowZoom - sx;
-    flowWrap.scrollTop = py * flowZoom - sy;
-  }
-  function resetFlow() { if (expanded) return drawFlow(); flowZoom = cardFit; applyFlowZoom(); flowWrap.scrollTo(0, 0); } // back to the fitted (or natural) view
-  onPinch(flowWrap, zoomFlow);
-  let pan = null;
-  flowWrap.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || e.target.closest?.('[role="button"]')) return;
-    pan = { x: e.clientX, y: e.clientY, l: flowWrap.scrollLeft, t: flowWrap.scrollTop };
-    flowWrap.setPointerCapture?.(e.pointerId);
-    flowWrap.classList.add("cor-panning");
-  });
-  flowWrap.addEventListener("pointermove", (e) => { if (pan) { flowWrap.scrollLeft = pan.l - (e.clientX - pan.x); flowWrap.scrollTop = pan.t - (e.clientY - pan.y); } });
-  const endPan = () => { pan = null; flowWrap.classList.remove("cor-panning"); };
-  flowWrap.addEventListener("pointerup", endPan);
-  flowWrap.addEventListener("pointercancel", endPan);
-  let expanded = false, cardZoom = 1, cardFit = 1, restoreZoom = null;
+  const flowZ = zoomable(flowWrap, flowSvg, { min: 0.4, max: 3 });
+  const zoomFlow = (f) => flowZ.zoom(f);
+  function resetFlow() { if (expanded) return drawFlow(); flowZ.reset(); } // back to the fitted (or natural) view
+  let expanded = false, cardZoom = 1, restoreZoom = null;
   function drawFlow() {
+    if (state.graph) return; // a hidden wrapper has no size; tab(false) draws it once it shows
     const f = findings[state.sel];
     if (!f) { while (flowSvg.firstChild) flowSvg.removeChild(flowSvg.firstChild); return; }
     const fctx = { findings, moduleName, stepOn, isQuiet, openStep, focusStep };
@@ -313,18 +306,16 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
       // full screen shows the same strips scaled to fit the whole chain; small text on a long chain is the accepted price
       const aw = flowWrap.offsetWidth - 8, ah = flowWrap.offsetHeight - 8, nat = flowSize(f); // offset size: a zoomed-in scrollbar must not shrink the refit
       renderFlow(flowSvg, nat.w, f, state.sel, fctx, nat.h);
-      flowZoom = Math.min(1.25, aw / nat.w, ah / nat.h);
-      applyFlowZoom();
+      flowZ.set(Math.min(1.25, aw / nat.w, ah / nat.h));
       flowWrap.scrollTo(0, 0);
       return;
     }
     // the card: a flow that fits stays at 1; one that overflows (a long chain) is fitted, like the expanded view
     const cw = flowWrap.clientWidth - 4, ch = flowWrap.clientHeight - 4; // client size: the card reserves its scrollbar gutter
     renderFlow(flowSvg, width(flowWrap, 900) - 4, f, state.sel, fctx, Math.max(360, ch));
-    cardFit = cw > 0 && ch > 0 ? Math.min(1, cw / +flowSvg.dataset.w, ch / +flowSvg.dataset.h) : 1;
-    flowZoom = restoreZoom ?? cardFit;
+    const cardFit = cw > 0 && ch > 0 ? Math.min(1, cw / +flowSvg.dataset.w, ch / +flowSvg.dataset.h) : 1;
+    flowZ.set(restoreZoom ?? cardFit, cardFit);
     restoreZoom = null;
-    applyFlowZoom();
   }
 
   // ---- storyline ---------------------------------------------------------------------------
@@ -341,7 +332,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
     const scroller = el("div", { class: "cor-scroll" });
     storyCard.appendChild(scroller);
     const svg = add(scroller, "svg", { width: W, height: H, "font-family": "IBM Plex Sans", role: "img", "aria-label": "Storyline of findings over time" });
-    const NB = 48, bins = activityBins(model, state.acct, T0, T1, NB), bmax = Math.max(1, ...bins), bh = (T1 - T0) / NB / 36e5;
+    const NB = 48, bins = activityBins(model, state.acct, T0, T1, NB), bmax = maxOf(bins, 1), bh = (T1 - T0) / NB / 36e5;
     add(svg, "text", { x: 0, y: 16, fill: "var(--color-text-secondary)", "font-size": 12 }, "Machine activity");
     add(svg, "text", { x: 0, y: 31, fill: "var(--color-text-muted)", "font-size": 10.5 }, `dated acts per ${bh < 24 ? `${Math.max(1, Math.round(bh))} h` : `${Math.round(bh / 24)} days`}`);
     bins.forEach((n, i) => {
@@ -369,7 +360,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
       g.addEventListener("click", () => select(li));
       add(g, "rect", { x: 0, y: y - LH / 2 + 2, width: W, height: LH - 4, rx: 8, fill: on ? "var(--color-glow-blue)" : "transparent", "fill-opacity": on ? 0.08 : 0 });
       add(g, "line", { x1: L, x2: R, y1: y, y2: y, stroke: "var(--color-border-rest)" });
-      add(g, "text", { x: 10, y: y + 4, fill: on ? "var(--color-text-primary)" : "var(--color-text-secondary)", "font-size": 12.5, "font-weight": on ? 600 : 400 }, f.title.length > 34 ? `${f.title.slice(0, 33)}…` : f.title);
+      add(g, "text", { x: 10, y: y + 4, fill: on ? "var(--color-text-primary)" : "var(--color-text-secondary)", "font-size": 12.5, "font-weight": on ? 600 : 400 }, clip(f.title, 34));
       const xs = vis.map(([s]) => Math.max(L, Math.min(R, at(s)))), gg = add(g, "g", { opacity: on ? 1 : 0.55 });
       if (xs.length > 1) add(gg, "line", { x1: xs[0], x2: xs.at(-1), y1: y, y2: y, stroke: on ? "var(--color-glow-blue-light)" : col, "stroke-width": 2 });
       xs.forEach((x, j) => {
@@ -385,10 +376,16 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
     // brush: drag across the time axis to set the page's dates
     const brush = add(svg, "rect", { x: 0, y: 44, width: 0, height: Math.max(0, yB - 44), fill: "var(--color-accent-cyan)", "fill-opacity": 0.12, stroke: "var(--color-accent-cyan)", "stroke-opacity": 0.5, "pointer-events": "none" });
     const xt = (e) => Math.max(L, Math.min(R, e.clientX - svg.getBoundingClientRect().left));
-    const dayAt = (x) => Math.floor((T0 + ((x - L) / (R - L)) * (T1 - T0)) / DAY);
+    const dayAt = (x) => dayAtX(x, L, R, state.r0, state.r1);
     let bx = null;
     svg.addEventListener("mousedown", (e) => { if (e.clientX - svg.getBoundingClientRect().left >= L) bx = xt(e); });
-    svg.addEventListener("mousemove", (e) => { if (bx == null) return; const x = xt(e); brush.setAttribute("x", Math.min(bx, x)); brush.setAttribute("width", Math.abs(x - bx)); });
+    svg.addEventListener("mousemove", (e) => {
+      if (bx == null) return;
+      if (!(e.buttons & 1)) { bx = null; brush.setAttribute("width", 0); return; } // released outside the storyline
+      const x = xt(e);
+      brush.setAttribute("x", Math.min(bx, x));
+      brush.setAttribute("width", Math.abs(x - bx));
+    });
     svg.addEventListener("mouseup", (e) => { if (bx == null) return; const x = xt(e), a = bx; bx = null; if (Math.abs(x - a) > 8) setRange(dayAt(Math.min(a, x)), dayAt(Math.max(a, x))); else brush.setAttribute("width", 0); });
   }
 
@@ -400,9 +397,9 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
     tGraph.setAttribute("aria-pressed", String(isGraph));
     flowWrap.hidden = isGraph;
     graphHost.hidden = !isGraph;
-    if (!isGraph) { graph?.pause(); return; }
+    if (!isGraph) { graph?.pause(); requestAnimationFrame(drawFlow); return; } // the flow was not redrawn while hidden
     if (!graph) {
-      const { createGraph } = await import("./correlation-graph.js");
+      const { createGraph } = await import("./correlation-graph.js"); // lazy: force-graph starts a simulation timer when evaluated
       graph = createGraph(graphHost, { findings, state, select, findingOn });
       graph.fit();
     }
@@ -417,7 +414,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
   });
   function expandStage() {
     expandBtn.hidden = true;
-    cardZoom = flowZoom;
+    cardZoom = flowZ.level();
     expanded = true;
     expandInDialog(stage, findings[state.sel]?.title ?? "Correlation", relayout, () => { expanded = false; restoreZoom = cardZoom; expandBtn.hidden = false; relayout(); });
   }

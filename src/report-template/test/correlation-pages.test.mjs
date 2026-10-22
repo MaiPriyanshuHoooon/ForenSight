@@ -11,10 +11,10 @@ for (const k of ["createElement", "createElementNS"]) {
 }
 globalThis.requestAnimationFrame = () => 0;
 
-const { parseFinding, checksLine } = await import("../src/modules/correlation.js");
-const { buildPrograms } = await import("../src/modules/correlation-summary.js");
-const { buildEndpoints, mapNodes, renderEndpoints } = await import("../src/modules/correlation-endpoints.js");
-const { pager, onPinch } = await import("../src/modules/correlation-ui.js");
+const { parseFinding, checksLine, clearFilter } = await import("../src/modules/correlation.js");
+const { buildPrograms, renderPrograms, renderCoverage, NOT_EVALUABLE } = await import("../src/modules/correlation-summary.js");
+const { buildEndpoints, mapNodes, renderEndpoints, isListen, progOf, hostOf, placeOf } = await import("../src/modules/correlation-endpoints.js");
+const { pager, onPinch, dayAtX, minOf, maxOf, onAccount, hourOf, DAY } = await import("../src/modules/correlation-ui.js");
 const { quietHours } = await import("../src/modules/correlation-activity.js");
 
 const fact = (SubArtifact, Fields, extra = {}) => ({ ModuleId: "test.module", SubArtifact, Fields, Severity: null, ...extra });
@@ -233,4 +233,92 @@ test("two-finger touch pinch zooms by the distance ratio; one finger does not", 
   on.touchstart.fn({ touches: [{ clientX: 0, clientY: 0 }] });
   on.touchmove.fn({ touches: [{ clientX: 9, clientY: 0 }], preventDefault() {} });
   assert.equal(calls.length, 1);
+});
+
+// ---- review fixes -------------------------------------------------------------------------------
+
+const textOf = (n) => (n.textContent ?? "") + (n.children ?? []).map(textOf).join("");
+
+test("Coverage and the Checks line share one not-evaluable rule ('10 rows' is not '0 rows')", () => {
+  const rules = [
+    { rule_id: "A", name: "a", found: 0, status: "scanned 10 rows, no match" },
+    { rule_id: "B", name: "b", found: 0, status: "source had 0 rows" },
+    { rule_id: "C", name: "c", found: 0, status: "did not run" },
+  ];
+  const cov = fact("Correlation Coverage", { rules: JSON.stringify(rules) });
+  assert.match(checksLine(cov), /1 no match · 2 not evaluable/);
+  const card = document.createElement("div");
+  renderCoverage(card, cov);
+  const amber = findAll(card, "td").filter((td) => td.className === "text-warning-amber").map(textOf);
+  assert.deepEqual(amber, ["source had 0 rows", "did not run"]);
+  assert.equal(rules.filter((r) => NOT_EVALUABLE.test(r.status)).length, 2);
+});
+
+test("Coverage leaves a missing count out instead of printing NaN", () => {
+  const card = document.createElement("div");
+  renderCoverage(card, fact("Correlation Coverage", { rules: "[]", dated_acts_counted: "1234" }));
+  const text = textOf(card);
+  assert.doesNotMatch(text, /NaN/);
+  assert.doesNotMatch(text, /Facts observed/);
+  assert.match(text, /Dated acts counted/);
+});
+
+test("clearFilter widens to every date and account, so showFinding cannot land on another finding", () => {
+  const state = { r0: 5, r1: 6, minDay: 1, maxDay: 9, acct: "bob" };
+  clearFilter(state);
+  assert.deepEqual(state, { r0: 1, r1: 9, minDay: 1, maxDay: 9, acct: "all" });
+});
+
+test("storyline brush: the right edge is the last day in view, the left edge the first", () => {
+  assert.equal(dayAtX(500, 100, 500, 10, 13), 13);
+  assert.equal(dayAtX(100, 100, 500, 10, 13), 10);
+  assert.equal(dayAtX(299, 100, 500, 10, 13), 11);
+  assert.equal(dayAtX(300, 100, 500, 10, 13), 12);
+  assert.equal(dayAtX(500, 100, 500, 7, 7), 7);
+});
+
+test("200k instants: min/max and Programs do not overflow the stack", () => {
+  const xs = Array.from({ length: 200000 }, (_, i) => i - 7);
+  assert.equal(minOf(xs), -7);
+  assert.equal(maxOf(xs), 199992);
+  assert.equal(maxOf([], 1), 1);
+  const base = Date.parse("2026-01-01T00:00:00Z");
+  const many = Array.from({ length: 200000 }, (_, i) => new Date(base + i * 60000).toISOString()).join(", ");
+  const programs = buildPrograms([fact("Prefetch", { executable_path: "C:\\x\\big.exe", execution_sources: "Prefetch", run_times_utc: many })]);
+  assert.equal(programs.rows[0].times.length, 200000);
+  const card = document.createElement("div");
+  const state = { r0: 0, r1: 1e6, minDay: 0, maxDay: 1e6, acct: "all" };
+  assert.doesNotThrow(() => renderPrograms(card, { programs, truncations: [], state, findingById: new Map(), select() {}, refresh() {} }));
+});
+
+test("account filter: a step naming no account matches \"Unattributed\"", () => {
+  assert.equal(onAccount(undefined, "Unattributed"), true);
+  assert.equal(onAccount("", "Unattributed"), true);
+  assert.equal(onAccount("bob", "Unattributed"), false);
+  assert.equal(onAccount("bob", "all"), true);
+  assert.equal(onAccount("bob", "alice"), false);
+  assert.equal(onAccount(null, "all"), true);
+});
+
+test("Machine Summary's connection drawer uses the endpoints' listening test and program name", () => {
+  for (const r of ["[::]:0", "*:*", "None", "0.0.0.0:0", "", null]) assert.equal(isListen({ remote_address: r }), true, String(r));
+  assert.equal(isListen({ remote_address: "8.8.8.8:443", state: "ESTABLISHED" }), false);
+  assert.equal(progOf({ owner_command: "None", pid: "42" }), "pid 42");
+  assert.equal(progOf({ owner_command: "null", pid: "None" }), "owner not resolved");
+});
+
+test("hourOf stays in 0-23 before 1970", () => {
+  assert.equal(hourOf(-1), 23);
+  assert.equal(hourOf(-DAY), 0);
+  assert.equal(hourOf(-DAY + 36e5 * 5 + 1), 5);
+  assert.equal(hourOf(36e5 * 13), 13);
+});
+
+test("IPv4-mapped IPv6 addresses resolve to their IPv4 host and place", () => {
+  assert.equal(hostOf("::ffff:10.0.0.5:443"), "10.0.0.5");
+  assert.equal(hostOf("[::ffff:192.168.1.2]:80"), "192.168.1.2");
+  assert.equal(placeOf(hostOf("::ffff:10.0.0.5:443")), "Local network");
+  assert.equal(placeOf(hostOf("[::FFFF:127.0.0.1]:80")), "This PC");
+  assert.equal(placeOf(hostOf("::ffff:8.8.8.8:53")), "External");
+  assert.equal(hostOf("[2001:db8::1]:443"), "2001:db8::1");
 });

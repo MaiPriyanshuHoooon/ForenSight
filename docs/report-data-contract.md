@@ -300,7 +300,7 @@ Rendered by `modules/carved-files.js`, not the generic table, for every `Recover
 
 Rendered by the **Correlation** view (`modules/correlation*.js`, sidebar entry under Dashboard, `#correlation`), and
 also listed under Modules like any other module. The engine is a post-pass, not a registered module, so `ModulesRun`
-never names it; `data.js`'s `resolveModules` labels the undeclared id `"Correlation"`. No new payload section exists:
+never names it; `data.js`'s `resolveModules` labels the undeclared id `"Correlation records"`. No new payload section exists:
 the view reads ordinary facts from the islands (gateway `correlation-engine.md` §3.8-3.10).
 
 - **`Correlated Finding`** (ThreatAnomaly, `Severity` set by the engine, tiered by `theme.js` like any fact). Fields:

@@ -1,4 +1,4 @@
-import { add, hover, showTip, SEV_VAR, TIER_LABEL, reducedMotion, leaf, fullWhen, shortWhen } from "./correlation-ui.js";
+import { add, hover, showTip, SEV_VAR, TIER_LABEL, reducedMotion, leaf, fullWhen, shortWhen, clip } from "./correlation-ui.js";
 
 // Flow tab: module → record → the chain of items the records connect, for the selected finding (ported from demo v3).
 
@@ -108,8 +108,6 @@ function icon(p, kind, cx, cy, col, size = 16) {
   add(p, "path", { d: ICON_PATHS[kind] ?? ICON_PATHS.file, transform: `translate(${cx - size / 2} ${cy - size / 2}) scale(${size / 24})`, fill: "none", stroke: col, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "pointer-events": "none", "vector-effect": "non-scaling-stroke" });
 }
 
-const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-
 /** Draws the selected finding into `svg`. `ctx`: findings, moduleName(id), stepOn(s), isQuiet(s), openStep(f, s), focusStep(fi, k). */
 export function renderFlow(svg, W, f, fi, ctx, minH = 440) {
   W = Math.max(W, 400 + (f.chain.length - 1) * 120 + 70); // long chains widen the drawing (the card scrolls) rather than overlap labels
@@ -143,7 +141,7 @@ export function renderFlow(svg, W, f, fi, ctx, minH = 440) {
     add(t, "tspan", {}, clip(s.sub_artifact, 22));
     if (ctx.isQuiet(s)) add(g, "circle", { cx: recX + recW - 10, cy: y, r: 4, fill: "none", stroke: SEV_VAR.medium, "stroke-width": 1.4, "stroke-dasharray": "2 2" });
     if (!on) add(svg, "text", { x: recX, y: y + 26, fill: "var(--color-text-muted)", "font-size": 10 }, "outside the filter");
-    const hit = add(svg, "rect", { x: recX, y: y - 15, width: recW, height: 30, fill: "transparent", tabindex: "0", role: "button", "aria-label": `Step ${i + 1}: ${s.step}. Open record` });
+    const hit = add(svg, "rect", { x: recX, y: y - 15, width: recW, height: 30, fill: "transparent", tabindex: "0", role: "button", "data-opens-step": "", "aria-label": `Step ${i + 1}: ${s.step}. Open record` });
     hover(hit, (e) => showTip(e, `${i + 1}. ${s.step}`, stepRows(f, s, ctx.isQuiet(s))));
     hit.addEventListener("click", () => ctx.openStep(f, s));
     hit.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.openStep(f, s); } });

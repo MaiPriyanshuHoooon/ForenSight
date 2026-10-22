@@ -354,17 +354,26 @@ public sealed class ReportGeneratorTests
 
     /// <summary>
     /// Offline-first (UI.md §0, §10): no URL the report could fetch. The only http(s) strings allowed are
-    /// W3C namespace identifiers (data, never requested) and /*! licence banners.
+    /// W3C namespace identifiers (data, never requested) and the one known Tailwind licence banner; every CSS
+    /// url() is an inlined data: URI, and no ws(s):// or protocol-relative //host URL appears.
     /// </summary>
     [Fact]
     public void Embedded_template_contains_no_external_url()
     {
+        const string KnownBanner = "/*! tailwindcss v4.3.2 | MIT License | https://tailwindcss.com */";
         var template = EmbeddedTemplate();
-        var stripped = System.Text.RegularExpressions.Regex.Replace(template, @"/\*!.*?\*/", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        var stripped = template.Replace(KnownBanner, "");
         stripped = System.Text.RegularExpressions.Regex.Replace(stripped, @"http://www\.w3\.org/[\w./-]*", "");
 
-        var hits = System.Text.RegularExpressions.Regex.Matches(stripped, @"https?://[^\s""'`)]{0,60}").Select(m => m.Value).ToList();
+        var hits = System.Text.RegularExpressions.Regex.Matches(stripped, @"(https?|wss?)://[^\s""'`)]{0,60}").Select(m => m.Value).ToList();
         Assert.True(hits.Count == 0, "External URL(s) in template.html: " + string.Join(", ", hits));
+
+        var urls = System.Text.RegularExpressions.Regex.Matches(stripped, @"url\(\s*[""']?(?!data:)[^)]{0,60}").Select(m => m.Value).ToList();
+        Assert.True(urls.Count == 0, "CSS url() not inlined as data: in template.html: " + string.Join(", ", urls));
+
+        // a protocol-relative //host.tld/ reference in a string, attribute or url()
+        var relative = System.Text.RegularExpressions.Regex.Matches(stripped, @"[""'`(=]\s*//[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(/|[""'`)])", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Value).ToList();
+        Assert.True(relative.Count == 0, "Protocol-relative URL(s) in template.html: " + string.Join(", ", relative));
     }
 
     /// <summary>

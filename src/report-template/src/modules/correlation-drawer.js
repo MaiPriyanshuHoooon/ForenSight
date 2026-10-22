@@ -1,7 +1,7 @@
 import { el, clear, fmtInstant, isInstant } from "./dom.js";
 import { severityBadge, severityTier } from "./theme.js";
 import { openFilterSearch } from "./filter-search.js";
-import { hideTip, openOverlay, closeOverlay, overlayOpen, expandButton } from "./correlation-ui.js";
+import { hideTip, openOverlay, closeOverlay, overlayOpen, expandButton, clip } from "./correlation-ui.js";
 
 // The record drawer, shared by the Correlation and Machine Summary pages: one panel on the right (static chrome, so it keeps
 // the glass blur), closed by Esc or a press outside it; a press on something that opens another record switches it instead.
@@ -64,29 +64,35 @@ export function openRecord(fact, { title, term, moduleName = (id) => id, finding
   openDrawer(fact.Classification === "ThreatAnomaly" ? severityBadge(severityTier(fact)) : el("span", { class: "cor-group" }, "Record"), `${moduleName(fact.ModuleId)} › ${fact.SubArtifact}`, [
     el("h3", { class: "text-[17px] font-semibold text-text-primary mt-3 break-all" }, title ?? fact.SubArtifact),
     grid,
-    cites.length ? el("div", { class: "cor-dsec" }, [el("p", { class: "cor-dlab !mt-0" }, "Cited by"), ...cites.map((f) => el("button", { type: "button", class: "cor-open cor-glow !mt-1 mr-2", onClick: () => { closeDrawer(); findingNavigator?.(f.id); } }, `${f.title.length > 60 ? `${f.title.slice(0, 59)}…` : f.title} ›`))]) : null,
+    cites.length ? el("div", { class: "cor-dsec" }, [el("p", { class: "cor-dlab !mt-0" }, "Cited by"), ...cites.map((f) => el("button", { type: "button", class: "cor-open cor-glow !mt-1 mr-2", onClick: () => { closeDrawer(); findingNavigator?.(f.id); } }, `${clip(f.title, 60)} ›`))]) : null,
     section("Record", `${fact.SubArtifact} — ${title ?? ""}`, (full) => el("pre", {}, recordText(fact, full))),
     term ? el("div", { class: "mt-3" }, filterButton(term)) : null,
   ]);
 }
 
-let maxDlg = null;
+let maxDlg = null, restore = null;
 /** Moves `node` into a near full-screen dialog (with the drawer docked inside) and back on close, so its state survives. */
 export function expandInDialog(node, title, onLayout, onClose) {
-  if (!maxDlg) { maxDlg = el("dialog", { class: "cor-overlay cor-overlay-max", "aria-labelledby": "cor-max-title" }); document.body.appendChild(maxDlg); }
+  if (!maxDlg) {
+    maxDlg = el("dialog", { class: "cor-overlay cor-overlay-max", "aria-labelledby": "cor-max-title" });
+    document.body.appendChild(maxDlg);
+    addEventListener("beforeprint", closeExpanded); // print the page, not the modal
+  }
   const back = document.activeElement, parent = node.parentNode, next = node.nextSibling;
   hideTip();
   clear(maxDlg);
   const close = el("button", { type: "button", class: "cor-x cor-glow", "aria-label": "Close full-screen view", onClick: () => maxDlg.close() }, "✕");
   maxDlg.append(el("div", { class: "flex items-center justify-between gap-3 mb-3 shrink-0" }, [el("h2", { id: "cor-max-title", class: "text-[18px] font-semibold text-text-primary truncate" }, title), close]), node);
   dockDrawer(maxDlg);
-  maxDlg.onclose = () => { parent.insertBefore(node, next); dockDrawer(null); hideTip(); onClose?.(); back?.focus?.(); };
+  // run once, synchronously from closeExpanded (the close event is async, too late for beforeprint) or from the close event
+  restore = () => { restore = null; parent.insertBefore(node, next); dockDrawer(null); hideTip(); onClose?.(); back?.focus?.(); };
+  maxDlg.onclose = () => restore?.();
   maxDlg.showModal();
   onLayout?.();
   setTimeout(() => onLayout?.(), 150); // refit once the dialog has its final size
   close.focus();
 }
-export const closeExpanded = () => { if (maxDlg?.open) maxDlg.close(); };
+export const closeExpanded = () => { if (maxDlg?.open) maxDlg.close(); restore?.(); };
 
 let pendingFinding = null;
 /** Shows a finding on the Correlation page, building that page first if it has not been opened yet. */

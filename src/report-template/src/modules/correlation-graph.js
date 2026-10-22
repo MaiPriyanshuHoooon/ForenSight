@@ -1,6 +1,6 @@
 import ForceGraph from "force-graph";
 import { readThemeColors, severityColor } from "./theme.js";
-import { showTip, hideTip, leaf, onPinch } from "./correlation-ui.js";
+import { showTip, hideTip, leaf, onPinch, reducedMotion, minOf } from "./correlation-ui.js";
 import { ICON_PATHS, itemRows } from "./correlation-flow.js";
 
 // Graph tab: every finding's chain in one network (vendored force-graph 1.51.4, bundled by Vite; nothing is fetched).
@@ -50,11 +50,13 @@ export function createGraph(host, ctx) {
     ? showTip(e, n.label, [["Type", "Account"], ["In findings", [...n.fs].map((fi) => findings[fi].shortName).join(", ")]])
     : showTip(e, n.label, itemRows(findings, n.id), n.fs.has(sel()) ? tierCol(sel()) : null));
 
+  const still = reducedMotion(); // reduced motion: redraw only on interaction, chevrons parked
   const G = new ForceGraph(host)
     .backgroundColor("rgba(0,0,0,0)")
     .graphData({ nodes: [...nodes.values()], links })
-    .nodeRelSize(9).autoPauseRedraw(false).enableZoomInteraction(false).cooldownTicks(160)
+    .nodeRelSize(9).autoPauseRedraw(still).enableZoomInteraction(false).cooldownTicks(160)
     .nodeLabel(() => "")
+    .linkLabel(() => "")
     .onEngineStop(() => { if (!fitted) { fitted = true; G.zoomToFit(400, 60); } })
     .onNodeDragEnd((n) => { n.fx = n.x; n.fy = n.y; n.pinnedAt = performance.now(); })
     .onNodeClick((n) => {
@@ -62,7 +64,7 @@ export function createGraph(host, ctx) {
       const now = performance.now(), dbl = lastClick.n === n && now - lastClick.t < 400;
       lastClick = { n, t: now };
       if (dbl && n.fx != null) { n.fx = n.fy = undefined; G.d3ReheatSimulation(); return; }
-      if (!n.fs.has(sel())) ctx.select(Math.min(...n.fs));
+      if (!n.fs.has(sel())) ctx.select(minOf(n.fs));
     })
     .onNodeHover((n) => { hov = n; host.style.cursor = n ? "pointer" : ""; if (n) tipFor(n, last); else hideTip(); })
     .onRenderFramePre(() => { labels = 0; })
@@ -83,7 +85,7 @@ export function createGraph(host, ctx) {
       if (on && L > 0) {
         const chev = (px, py, sz) => { g.beginPath(); g.moveTo(px - ux * sz - uy * sz, py - uy * sz + ux * sz); g.lineTo(px, py); g.lineTo(px - ux * sz + uy * sz, py - uy * sz - ux * sz); g.stroke(); };
         chev(ex, ey, 6 / s);
-        const t = performance.now() / 1000;
+        const t = still ? 0 : performance.now() / 1000;
         for (let k = 0; k < 2; k++) { const d = (((t * 26) / L + k / 2) % 1) * (L - 8); chev(sx + ux * d, sy + uy * d, 3.5 / s); }
         g.font = `${10 / s}px "IBM Plex Sans"`; g.fillStyle = c.textSecondary; g.textAlign = "center";
         g.fillText(l.verb, (a.x + b.x) / 2, (a.y + b.y) / 2 - 5 / s);
