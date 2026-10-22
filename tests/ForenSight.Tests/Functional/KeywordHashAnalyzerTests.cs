@@ -239,7 +239,8 @@ public sealed class KeywordHashAnalyzerTests
             """);
 
         var footprint = new FootprintLog();
-        var result = await YaraRunner.ScanAsync(binary!, ruleFile, new[] { hitFile, cleanFile },
+        var compiled = await YaraRunner.CompileAsync(binary!, ruleFile, "test.keywordhash", footprint, CancellationToken.None, dir.Path);
+        var result = await YaraRunner.ScanCompiledAsync(binary!, ruleFile, compiled, new[] { hitFile, cleanFile },
                                               "test.keywordhash", footprint, CancellationToken.None, dir.Path);
 
         // The matching file is found, the clean one produces no hit, and metadata containing the
@@ -267,26 +268,28 @@ public sealed class KeywordHashAnalyzerTests
         var rules = Path.Combine(dir.Path, "r.yar");
         File.WriteAllText(rules, "rule x { condition: false }");
 
-        await YaraRunner.ScanAsync(stub, rules, new[] { "--negate" }, "test.keywordhash", new FootprintLog(), CancellationToken.None, scratch);
+        var compiled = await YaraRunner.CompileAsync(stub, rules, "test.keywordhash", new FootprintLog(), CancellationToken.None, scratch);
+        await YaraRunner.ScanCompiledAsync(stub, rules, compiled, new[] { "--negate" }, "test.keywordhash", new FootprintLog(), CancellationToken.None, scratch);
 
         var args = File.ReadAllLines(argLog);
         Assert.Equal(new[] { "--", "--negate" }, args[^2..]);
         // Both the compile and the scan child got the scratch root as TMPDIR/TMP/TEMP.
         Assert.Equal(new[] { $"{scratch}|{scratch}|{scratch}", $"{scratch}|{scratch}|{scratch}" }, File.ReadAllLines(envLog));
-        Assert.DoesNotContain(Directory.EnumerateFiles(scratch), f => f.EndsWith(".yarc", StringComparison.Ordinal)); // compiled rules removed
     }
 
     [Fact]
     public async Task YaraRunner_skips_and_footprint_logs_when_the_binary_is_absent_rather_than_throwing()
     {
+        using var dir = new TempDirectory();
         var footprint = new FootprintLog();
-        var result = await YaraRunner.ScanAsync(
-            "/does/not/exist/yara", "/does/not/exist/rules.yar",
-            new[] { "/some/candidate" }, "test.keywordhash", footprint, CancellationToken.None, "/does/not/exist/scratch");
+        var compiled = await YaraRunner.CompileAsync("/does/not/exist/yara", "/does/not/exist/rules.yar", "test.keywordhash", footprint, CancellationToken.None, dir.Path);
+        var result = await YaraRunner.ScanCompiledAsync(
+            "/does/not/exist/yara", "/does/not/exist/rules.yar", compiled,
+            new[] { "/some/candidate" }, "test.keywordhash", footprint, CancellationToken.None, dir.Path);
 
         Assert.Empty(result.Hits);
         Assert.Empty(result.ScannedPaths);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("tier skipped"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("YARA:") && e.Detail.Contains("compile failed to run"));
     }
 
     // D2: a wrong-architecture sidecar binary must be named explicitly, not lost in a generic

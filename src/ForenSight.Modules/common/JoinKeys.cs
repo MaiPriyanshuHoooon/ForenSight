@@ -12,11 +12,22 @@ internal static class JoinKeys
     /// <summary>A path folded for equality: no \\?\ prefix, no \Device\HarddiskVolumeN, no \VOLUME{..},
     /// no drive letter, forward slashes, lower case. Dropping the drive is safe on the system volume
     /// only, so a removable-volume join must ALSO match <see cref="VolSerial"/>.</summary>
-    public static string? PathKey(string? path)
+    public static string? PathKey(string? path) => path is null ? null : PathKey(path.AsSpan());
+
+    public static string? PathKey(ReadOnlySpan<char> path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return null;
-        var p = path.Trim().Trim('"');
-        foreach (var prefix in new[] { @"\\?\", @"\??\", @"//?/" })
+        if (path.IsWhiteSpace()) return null;
+        if (PlainBody(path, out var at, out var len))   // the common spelling (drive or rooted, no dot segments): one pass, one allocation
+        {
+            if (len < 2) return null;
+            char[]? heap = len > 512 ? new char[len] : null;
+            Span<char> buf = heap ?? stackalloc char[512];
+            path.Slice(at, len).ToLowerInvariant(buf);
+            buf[..len].Replace('\\', '/');
+            return new string(buf[..len]);
+        }
+        var p = path.ToString().Trim().Trim('"');
+        foreach (var prefix in Prefixes)
             if (p.StartsWith(prefix, StringComparison.Ordinal)) { p = p[prefix.Length..]; break; }
         p = p.Replace('\\', '/');
         if (p.StartsWith("/device/harddiskvolume", StringComparison.OrdinalIgnoreCase)) p = StripLeadingSegment(p);
@@ -28,12 +39,36 @@ internal static class JoinKeys
         return p.Length < 2 ? null : p.ToLowerInvariant();
     }
 
+    private static readonly string[] Prefixes = { @"\\?\", @"\??\", @"//?/" };
+
+    /// <summary>The span of a plain path (no \\?\ prefix games, no Device or Volume root, no dot segments) with its drive letter and trailing separators cut; false sends the caller down the full route.</summary>
+    private static bool PlainBody(ReadOnlySpan<char> path, out int at, out int len)
+    {
+        at = len = 0;
+        int start = 0, end = path.Length;
+        while (start < end && char.IsWhiteSpace(path[start])) start++;
+        while (end > start && char.IsWhiteSpace(path[end - 1])) end--;
+        while (start < end && path[start] == '"') start++;
+        while (end > start && path[end - 1] == '"') end--;
+        var p = path.Slice(start, end - start);
+        foreach (var prefix in Prefixes)
+            if (p.StartsWith(prefix, StringComparison.Ordinal)) { start += prefix.Length; p = p[prefix.Length..]; break; }
+        if (p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':') { start += 2; p = p[2..]; }
+        else if (p.Length > 0 && (p[0] is 'v' or 'V' || (p[0] is '/' or '\\' && p.Length > 1 && p[1] is 'd' or 'D' or 'v' or 'V'))) return false;
+        if (p.IndexOf("/.", StringComparison.Ordinal) >= 0 || p.IndexOf("\\.", StringComparison.Ordinal) >= 0) return false;
+        var n = p.Length;
+        while (n > 0 && path[start + n - 1] is '/' or '\\') n--;
+        at = start;
+        len = n;
+        return true;
+    }
+
     /// <summary>The drive letter a Windows path starts with, lower-case; null when it has none.</summary>
     public static char? DriveLetter(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
-        var p = path.Trim().Trim('"');
-        foreach (var prefix in new[] { @"\\?\", @"\??\", @"//?/" })
+        var p = path.AsSpan().Trim().Trim('"');
+        foreach (var prefix in Prefixes)
             if (p.StartsWith(prefix, StringComparison.Ordinal)) { p = p[prefix.Length..]; break; }
         return p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':' ? char.ToLowerInvariant(p[0]) : null;
     }
@@ -58,6 +93,13 @@ internal static class JoinKeys
         var p = path.Trim().Trim('"');
         var rooted = p.Length > 0 && (p[0] is '/' or '\\' || (p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':'));
         if (rooted) return PathKey(p);
+        if (p.IndexOf("\\.", StringComparison.Ordinal) < 0 && !p.Contains("/.", StringComparison.Ordinal) && !p.StartsWith('.'))   // plain relative spelling: "/" + the path, lower-case, one allocation
+        {
+            var n = p.Length;
+            while (n > 0 && p[n - 1] is '/' or '\\') n--;
+            if (n == 0) return null;
+            return string.Create(n + 1, (p, n), static (dst, st) => { dst[0] = '/'; st.p.AsSpan(0, st.n).ToLowerInvariant(dst[1..]); dst.Replace('\\', '/'); });
+        }
         p = ("/" + p.Replace('\\', '/')).TrimEnd('/');
         if (p.Contains("/.", StringComparison.Ordinal)) p = ResolveDots(p);   // relative: fold only, never strip a Device or Volume prefix a user can create as a real folder
         return p.Length < 2 ? null : p.ToLowerInvariant();
@@ -67,9 +109,9 @@ internal static class JoinKeys
     public static string? CommandPathKey(string? command)
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
-        var c = command.TrimStart();
-        if (c.StartsWith('"')) { var end = c.IndexOf('"', 1); return PathKey(end > 1 ? c[1..end] : c[1..]); }
-        foreach (var ext in new[] { ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".dll" })
+        var c = command.AsSpan().TrimStart();
+        if (c.StartsWith("\"")) { var q = c[1..].IndexOf('"'); var end = q >= 0 ? q + 1 : -1; return PathKey(end > 1 ? c[1..end] : c[1..]); }
+        foreach (var ext in CommandExts)
         {
             var at = c.IndexOf(ext, StringComparison.OrdinalIgnoreCase);
             if (at > 0) return PathKey(c[..(at + ext.Length)]);
@@ -77,6 +119,8 @@ internal static class JoinKeys
         var sp = c.IndexOf(' ');
         return PathKey(sp > 0 ? c[..sp] : c);
     }
+
+    private static readonly string[] CommandExts = { ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".dll" };
 
     private const int TargetScanChars = 4096, TargetMaxDepth = 4;
     private static readonly char[] TargetBadChars = { '$', '%', '`', '*', '?', '<', '>', '|' };
@@ -187,6 +231,7 @@ internal static class JoinKeys
     public static string? VolSerial(string? serial)
     {
         if (string.IsNullOrWhiteSpace(serial)) return null;
+        if (serial.IndexOf(';') < 0) return OneSerial(serial);   // the common single serial: no set, no split
         var parts = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var raw in serial.Split(';'))
         {
@@ -203,17 +248,43 @@ internal static class JoinKeys
         return parts.Count == 0 ? null : string.Join(';', parts);
     }
 
+    private static string? OneSerial(string raw)
+    {
+        Span<char> buf = stackalloc char[16];
+        var n = 0;
+        foreach (var ch in raw)
+        {
+            if (ch == '-' || char.IsWhiteSpace(ch)) continue;
+            if (!Uri.IsHexDigit(ch) || n == 16) return null;
+            buf[n++] = char.ToUpperInvariant(ch);
+        }
+        if (n == 0) return null;
+        if (n >= 8) return new string(buf[..n]);
+        Span<char> pad = stackalloc char[8];
+        pad.Fill('0');
+        buf[..n].CopyTo(pad[(8 - n)..]);
+        return new string(pad);
+    }
+
     public const int MaxVolParts = 16;
 
     /// <summary>The single serials inside a <see cref="VolSerial"/> key, at most <see cref="MaxVolParts"/> (the smallest).</summary>
     public static string[] VolParts(string key) { var p = key.Split(';'); return p.Length > MaxVolParts ? p[..MaxVolParts] : p; }
 
     /// <summary>A real account SID, upper-cased; null for empty, "-" and the null SID S-1-0-0.</summary>
-    public static string? Sid(string? sid)
+    public static string? Sid(string? sid) => Sid(sid, "");
+
+    /// <summary>As <see cref="Sid(string?)"/> with <paramref name="prefix"/> in front, built in one allocation.</summary>
+    public static string? Sid(string? sid, string prefix)
     {
         if (string.IsNullOrWhiteSpace(sid)) return null;
-        var s = sid.Trim().ToUpperInvariant();
-        return s.StartsWith("S-1-", StringComparison.Ordinal) && s != "S-1-0-0" ? s : null;
+        var t = sid.AsSpan().Trim();
+        if (!t.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase) || t.Equals("S-1-0-0", StringComparison.OrdinalIgnoreCase)) return null;
+        char[]? heap = prefix.Length + t.Length > 256 ? new char[prefix.Length + t.Length] : null;
+        Span<char> buf = heap ?? stackalloc char[256];
+        prefix.CopyTo(buf);
+        t.ToUpperInvariant(buf[prefix.Length..]);
+        return new string(buf[..(prefix.Length + t.Length)]);
     }
 
     /// <summary>True for S-1-5-21-..-RID with RID 500 (the built-in Administrator, a person at the keyboard) or 1000 or more: a person-created local or domain account.</summary>
@@ -228,10 +299,19 @@ internal static class JoinKeys
     public static string? FileName(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
-        var v = value.Trim().Trim('"').Replace('\\', '/');
-        var cut = v.LastIndexOf('/');
-        if (cut >= 0) v = v[(cut + 1)..];
-        return v.Length == 0 ? null : v.ToLowerInvariant();
+        var leaf = LeafOf(value);
+        if (leaf.Length == 0) return null;
+        Span<char> buf = leaf.Length <= 256 ? stackalloc char[leaf.Length] : new char[leaf.Length];
+        leaf.ToLowerInvariant(buf);
+        return new string(buf);
+    }
+
+    /// <summary>The trimmed text after the last / or \ of a path or command (untouched case).</summary>
+    internal static ReadOnlySpan<char> LeafOf(string value)
+    {
+        var v = value.AsSpan().Trim().Trim('"');
+        var cut = v.LastIndexOfAny('/', '\\');
+        return cut >= 0 ? v[(cut + 1)..] : v;
     }
 
     /// <summary>Smallest file that can be matched by name and size; below this too many unrelated files collide.</summary>
@@ -243,10 +323,16 @@ internal static class JoinKeys
     public static string? NameSize(string? path, string? size)
     {
         if (string.IsNullOrWhiteSpace(path) || !long.TryParse(size, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n < MinCopySize) return null;
-        var leaf = FileName(path);
-        if (leaf is null) return null;
-        foreach (var ext in ProgramExtensions) if (leaf.EndsWith(ext, StringComparison.Ordinal)) return null;
-        return leaf + "|" + (n & 0xFFFFFFFF);   // an LNK header keeps the size in 32 bits, so both sides are cut to match
+        var leaf = LeafOf(path);
+        if (leaf.Length == 0) return null;
+        char[]? heap = leaf.Length > 256 ? new char[leaf.Length] : null;
+        Span<char> buf = heap ?? stackalloc char[256];
+        leaf.ToLowerInvariant(buf);
+        ReadOnlySpan<char> name = buf[..leaf.Length];
+        foreach (var ext in ProgramExtensions) if (name.EndsWith(ext, StringComparison.Ordinal)) return null;
+        Span<char> digits = stackalloc char[20];
+        (n & 0xFFFFFFFF).TryFormat(digits, out var w, default, System.Globalization.CultureInfo.InvariantCulture);
+        return string.Concat(name, "|", digits[..w]);   // an LNK header keeps the size in 32 bits, so both sides are cut to match
     }
 
     private static readonly string[] BitnessSuffixes = { "x64", "x86", "64", "32" };
@@ -268,28 +354,105 @@ internal static class JoinKeys
     }
 
     /// <summary>Account name without its DOMAIN\ prefix, lower-case; null for "-" and empty.</summary>
-    public static string? AccountName(string? name)
+    public static string? AccountName(string? name) => AccountName(name, "");
+
+    /// <summary>As <see cref="AccountName(string?)"/> with <paramref name="prefix"/> in front, built in one allocation.</summary>
+    public static string? AccountName(string? name, string prefix)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Trim() == "-") return null;
-        var n = name.Trim();
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var n = name.AsSpan().Trim();
+        if (n is "-") return null;
         var cut = n.LastIndexOf('\\');
         if (cut >= 0) n = n[(cut + 1)..];
-        return n.Length == 0 ? null : n.ToLowerInvariant();
+        if (n.Length == 0) return null;
+        Span<char> buf = prefix.Length + n.Length <= 256 ? stackalloc char[prefix.Length + n.Length] : new char[prefix.Length + n.Length];
+        prefix.CopyTo(buf);
+        n.ToLowerInvariant(buf[prefix.Length..]);
+        return new string(buf);
     }
 
     /// <summary>The profile name in a path under Users/ or home/ (C:\Users\raj\..., /home/raj/...).</summary>
-    public static string? ProfileOf(string? path)
+    public static string? ProfileOf(string? path) => ProfileOf(path, "");
+
+    /// <summary>As <see cref="ProfileOf(string?)"/> with <paramref name="prefix"/> in front, built in one allocation.</summary>
+    public static string? ProfileOf(string? path, string prefix)
     {
-        var k = PathKey(path);
-        if (k is null) return null;
-        foreach (var root in new[] { "/users/", "/home/" })
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        if (PlainBody(path, out var at, out var len))
         {
-            if (!k.StartsWith(root, StringComparison.Ordinal)) continue;
-            var rest = k[root.Length..];
+            var k = path.AsSpan(at, len);
+            if (k.Length < 2) return null;
+            foreach (var root in ProfileRoots)
+            {
+                if (k.Length < root.Length || !SepEqualsIgnoreCase(k[..root.Length], root)) continue;
+                var rest = k[root.Length..];
+                var cut = rest.IndexOfAny('/', '\\');
+                if (cut > 0) rest = rest[..cut];
+                return string.Create(prefix.Length + rest.Length, (prefix, path, at: at + root.Length, rest.Length), static (dst, st) =>
+                {
+                    st.prefix.AsSpan().CopyTo(dst);
+                    var tail = dst[st.prefix.Length..];
+                    st.path.AsSpan(st.at, st.Length).ToLowerInvariant(tail);
+                    tail.Replace('\\', '/');
+                });
+            }
+            return null;
+        }
+        var key = PathKey(path);
+        if (key is null) return null;
+        foreach (var root in ProfileRoots)
+        {
+            if (!key.StartsWith(root, StringComparison.Ordinal)) continue;
+            var rest = key[root.Length..];
             var cut = rest.IndexOf('/');
-            return cut > 0 ? rest[..cut] : rest;
+            return prefix + (cut > 0 ? rest[..cut] : rest);
         }
         return null;
+    }
+
+    private static readonly string[] ProfileRoots = { "/users/", "/home/" };
+
+    /// <summary>The profile of a volume-relative path (Users\raj\a.txt), with <paramref name="prefix"/> in front; the same answer as ProfileOf(VolPath(path)) without building the folded path.</summary>
+    public static string? VolProfile(string? path, string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var p = path.AsSpan().Trim().Trim('"');
+        var rooted = p.Length > 0 && (p[0] is '/' or '\\' || (p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':'));
+        if (rooted) return ProfileOf(PathKey(path), prefix);   // the folded key is folded once more, as ProfileOf(VolPath(path)) does
+        if (p.IndexOf("\\.", StringComparison.Ordinal) >= 0 || p.IndexOf("/.", StringComparison.Ordinal) >= 0 || p.StartsWith("."))
+            return ProfileOf(VolPath(path), prefix);
+        var n = p.Length;
+        while (n > 0 && p[n - 1] is '/' or '\\') n--;
+        if (n == 0) return null;
+        var q = p[..n];   // the folded key is "/" + q, so a root "/users/" is q starting with "users" and a separator
+        if (q[0] is 'v' or 'V' or 'd' or 'D' || char.IsWhiteSpace(q[^1]) || q[^1] == '"') return ProfileOf(VolPath(path), prefix);   // folding the key again would strip a Device or Volume root, or trim its ends
+        foreach (var root in ProfileRoots)
+        {
+            var tail = root.AsSpan(1);
+            if (q.Length < tail.Length || !SepEqualsIgnoreCase(q[..tail.Length], root[1..])) continue;
+            var rest = q[tail.Length..];
+            var cut = rest.IndexOfAny('/', '\\');
+            if (cut > 0) rest = rest[..cut];
+            char[]? heap = prefix.Length + rest.Length > 256 ? new char[prefix.Length + rest.Length] : null;
+            Span<char> buf = heap ?? stackalloc char[256];
+            prefix.CopyTo(buf);
+            rest.ToLowerInvariant(buf[prefix.Length..]);
+            buf.Slice(prefix.Length, rest.Length).Replace('\\', '/');
+            return new string(buf[..(prefix.Length + rest.Length)]);
+        }
+        return null;
+    }
+
+    /// <summary>True when the text equals the lower-case root with either separator in place of /, letters compared as ASCII only.</summary>
+    private static bool SepEqualsIgnoreCase(ReadOnlySpan<char> text, string root)
+    {
+        for (var i = 0; i < root.Length; i++)
+        {
+            var c = text[i];
+            if (root[i] == '/') { if (c is not ('/' or '\\')) return false; }
+            else if (c > 127 || char.ToLowerInvariant(c) != root[i]) return false;
+        }
+        return true;
     }
 
     private static string StripLeadingSegment(string p)

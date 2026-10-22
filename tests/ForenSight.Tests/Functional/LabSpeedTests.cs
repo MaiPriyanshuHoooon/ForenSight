@@ -162,7 +162,7 @@ public sealed class LabSpeedTests
         var candidates = Enumerable.Range(0, 6).Select(i => "/ev/c" + i).ToList();
         var footprint = new FootprintLog();
 
-        var result = await YaraRunner.ScanAsync(stub, rules, candidates, "t", footprint, CancellationToken.None, dir.Path);
+        var result = await YaraRunner.ScanCompiledAsync(stub, rules, await YaraRunner.CompileAsync(stub, rules, "t", footprint, CancellationToken.None, dir.Path), candidates, "t", footprint, CancellationToken.None, dir.Path);
 
         Assert.Equal(candidates, result.Hits.Select(h => h.FilePath).ToList());
         Assert.Equal(candidates.ToHashSet(), result.ScannedPaths.ToHashSet());
@@ -188,7 +188,7 @@ public sealed class LabSpeedTests
         try
         {
             var footprint = new FootprintLog();
-            var result = await YaraRunner.ScanAsync(stub, rules, candidates, "t", footprint, CancellationToken.None, dir.Path);
+            var result = await YaraRunner.ScanCompiledAsync(stub, rules, await YaraRunner.CompileAsync(stub, rules, "t", footprint, CancellationToken.None, dir.Path), candidates, "t", footprint, CancellationToken.None, dir.Path);
 
             Assert.Equal(candidates.Where(c => c != "/ev/hang"), result.Hits.Select(h => h.FilePath));
             Assert.DoesNotContain("/ev/hang", result.ScannedPaths);

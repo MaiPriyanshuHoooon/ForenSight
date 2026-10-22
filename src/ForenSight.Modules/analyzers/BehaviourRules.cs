@@ -104,13 +104,13 @@ internal static class BehaviourRules
         if (string.IsNullOrWhiteSpace(text))
             return Array.Empty<BehaviourRule>();
 
-        var hits = new List<BehaviourRule>();
+        List<BehaviourRule>? hits = null;
         foreach (var rule in All)
         {
             try
             {
-                if (rule.Pattern.IsMatch(text) && !hits.Any(h => h.Category == rule.Category && h.Description == rule.Description))
-                    hits.Add(rule);
+                if (rule.Pattern.IsMatch(text) && !Has(hits, rule))
+                    (hits ??= new()).Add(rule);
             }
             catch (RegexMatchTimeoutException)
             {
@@ -119,6 +119,13 @@ internal static class BehaviourRules
                 // value. Every other rule and every other fact is unaffected (§4.3 isolation).
             }
         }
-        return hits;
+        return hits ?? (IReadOnlyList<BehaviourRule>)Array.Empty<BehaviourRule>();
+    }
+
+    private static bool Has(List<BehaviourRule>? hits, BehaviourRule rule)
+    {
+        if (hits is null) return false;
+        foreach (var h in hits) if (h.Category == rule.Category && h.Description == rule.Description) return true;
+        return false;
     }
 }

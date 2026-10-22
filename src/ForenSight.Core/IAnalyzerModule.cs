@@ -67,4 +67,9 @@ public interface IAnalyzerModule
     /// storage downstream).
     /// </summary>
     Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken);
+
+    /// <summary>Called once at scan start (before collection) with empty <see cref="AnalysisContext.Facts"/> so an analyzer can
+    /// start fact-independent work (e.g. compiling YARA rules) that overlaps collection. Must not block; park started work in
+    /// <see cref="AnalysisContext.ScanMemo"/> as a Task — ScanRunner awaits those before the scratch root is purged.</summary>
+    void Prepare(AnalysisContext context, CancellationToken cancellationToken = default) { }
 }

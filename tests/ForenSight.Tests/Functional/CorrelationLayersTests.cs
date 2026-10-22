@@ -298,6 +298,17 @@ public sealed class CorrelationLayersTests
         Assert.Equal(c.Quiet, list.Split(',').Select(int.Parse).ToArray());
     }
 
+    [Fact]
+    public void An_absurd_time_zone_offset_is_clamped_to_fourteen_hours()
+    {
+        var facts = new List<Fact> { TimeZone("UTC-10675199.02:48:05") };   // TimeSpan.MaxValue: hostile OS Install Info
+        var day = new DateTime(2026, 10, 5, 0, 0, 0, DateTimeKind.Utc);
+        for (var h = 0; h < 24; h++)
+            for (var i = 0; i < (h < 12 ? 20 : 0); i++)
+                facts.Add(Bam($"{Dom}-1001", Z(day.AddHours(h).AddMinutes(i)), $@"C:\Program Files\Neutral\tool_{i % 7}.exe"));
+        Assert.Contains("UTC-14:00", Coverage(Run(facts)).Fields["quiet_hours_note"]!);
+    }
+
     private static int ParseOffset(string tz)
     {
         var neg = tz.Contains('-');

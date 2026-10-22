@@ -415,7 +415,7 @@ internal static class PiiEngine
     // Gate floors, edited WITH the regex above each: every one is a necessary condition of its pattern (pinned by PiiGateInvariantTests).
     private const int InternationalPhoneMinDigits = 5;   // \+\d{1,3} then two groups of 2+
     private const int PhoneMinDigits = 6;                // \d{3,5} then one group of 3+
-    private const int BareTenDigitMinDigits = 10;        // [6-9]\d{9}
+    private const int BareTenDigitMinDigits = 10;        // [6-9]\d{9}: also needs a run of 10 consecutive digits
     private const int CardMinDigits = 13;                // 4+4+4+1
     private const int AmexMinDigits = 15;                // 4+6+5
     private const int AadhaarMinDigits = 12;             // 4+4+4
@@ -425,21 +425,23 @@ internal static class PiiEngine
     private const string EthPrefix = "0x";               // case-sensitive pattern
 
     /// <summary>Every bespoke pattern with its gate, for the invariant test (the code below applies the same constants).</summary>
-    internal static readonly (string Name, Regex Rx, int MinLength, int MinDigits, string? RequiresAny, string? RequiresSubstring, bool SubstringIgnoreCase)[] BespokeGates =
+    internal static readonly (string Name, Regex Rx, int MinLength, int MinDigits, string? RequiresAny, string? RequiresSubstring, bool SubstringIgnoreCase, int MinDigitRun)[] BespokeGates =
     {
-        ("Email", EmailPattern, 0, 0, "@", null, false),
-        ("Upi", UpiPattern, 0, 0, "@", null, false),
-        ("InternationalPhone", InternationalPhonePattern, 0, InternationalPhoneMinDigits, "+", null, false),
-        ("Phone", PhonePattern, 0, PhoneMinDigits, null, null, false),
-        ("BareTenDigitPhone", BareTenDigitPhonePattern, 0, BareTenDigitMinDigits, null, null, false),
-        ("Card", CardPattern, 0, CardMinDigits, null, null, false),
-        ("AmexCard", AmexCardPattern, 0, AmexMinDigits, null, null, false),
-        ("Aadhaar", AadhaarPattern, 0, AadhaarMinDigits, null, null, false),
-        ("BtcLegacy", BtcLegacyPattern, BtcLegacyMinLength, 0, null, null, false),
-        ("Guid", GuidPattern, GuidMinLength, 0, "-", null, false),
-        ("BtcBech32", BtcBech32Pattern, 0, 0, null, Bech32Prefix, true),
-        ("Eth", EthPattern, 0, 0, null, EthPrefix, false),
+        ("Email", EmailPattern, 0, 0, "@", null, false, 0),
+        ("Upi", UpiPattern, 0, 0, "@", null, false, 0),
+        ("InternationalPhone", InternationalPhonePattern, 0, InternationalPhoneMinDigits, "+", null, false, 0),
+        ("Phone", PhonePattern, 0, PhoneMinDigits, null, null, false, 0),
+        ("BareTenDigitPhone", BareTenDigitPhonePattern, 0, BareTenDigitMinDigits, null, null, false, BareTenDigitMinDigits),
+        ("Card", CardPattern, 0, CardMinDigits, null, null, false, 0),
+        ("AmexCard", AmexCardPattern, 0, AmexMinDigits, null, null, false, 0),
+        ("Aadhaar", AadhaarPattern, 0, AadhaarMinDigits, null, null, false, 0),
+        ("BtcLegacy", BtcLegacyPattern, BtcLegacyMinLength, 0, null, null, false, 0),
+        ("Guid", GuidPattern, GuidMinLength, 0, "-", null, false, 0),
+        ("BtcBech32", BtcBech32Pattern, 0, 0, null, Bech32Prefix, true, 0),
+        ("Eth", EthPattern, 0, 0, null, EthPrefix, false, 0),
     };
+
+    private static readonly Regex[] PhonePatterns = { InternationalPhonePattern, PhonePattern, BareTenDigitPhonePattern };
 
     public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text) =>
         FindMatches(fieldName, text, null, out _, out _);
@@ -470,7 +472,7 @@ internal static class PiiEngine
         var hits = new List<PiiHit>();
         var phoneCardEligible = IsPhoneCardEligibleField(fieldName);
         // Necessary conditions only: each digit-shaped regex below needs at least this many digits to match at all.
-        var digits = CountDigits(text);
+        var digits = CountDigits(text, out var longestDigitRun);
         List<Match>? guidCache = null;
         List<Match> Guids() => guidCache ??= text.Length >= GuidMinLength && text.Contains('-') ? SafeMatches(GuidPattern, text) : new List<Match>();
 
@@ -519,10 +521,12 @@ internal static class PiiEngine
             // span. Without the claim check "+91 98765 43210" would be reported twice — once whole
             // by the international pattern and once as the national "98765 43210" inside it.
             var claimed = new List<(int Start, int End)>();
-            foreach (var pattern in new[] { InternationalPhonePattern, PhonePattern, BareTenDigitPhonePattern })
+            foreach (var pattern in PhonePatterns)
             {
                 var minDigits = pattern == InternationalPhonePattern ? InternationalPhoneMinDigits : pattern == PhonePattern ? PhoneMinDigits : BareTenDigitMinDigits;
                 if (digits < minDigits || (pattern == InternationalPhonePattern && !text.Contains('+')))
+                    continue;
+                if (pattern == BareTenDigitPhonePattern && longestDigitRun < BareTenDigitMinDigits)
                     continue;
                 foreach (var m in SafeMatches(pattern, text))
                 {
@@ -632,7 +636,7 @@ internal static class PiiEngine
         // matchedValue carries the narrower one verbatim.
         var tableHits = new List<PiiHit>();
         PiiPatterns.VersionIpv4Rejected = 0;
-        PiiPatterns.Append(fieldName, text, phoneCardEligible, tableHits, digits);
+        PiiPatterns.Append(fieldName, text, phoneCardEligible, tableHits, digits, longestDigitRun);
         versionIpv4Skipped = PiiPatterns.VersionIpv4Rejected;
         foreach (var hit in tableHits)
         {
@@ -1094,15 +1098,32 @@ internal static class PiiEngine
     /// <summary>Unicode decimal digits in the text — exactly the characters the regex class \d accepts.</summary>
     private static readonly IEnumerable<Match> NoMatches = Array.Empty<Match>();
 
-    internal static int CountDigits(string text)
+    internal static int CountDigits(string text) => CountDigits(text, out _);
+
+    /// <summary>Total digits, and the longest run of consecutive digits (a necessary condition of every unseparated-digit pattern).</summary>
+    internal static int CountDigits(string text, out int longestRun)
     {
-        var n = 0;
+        int n = 0, run = 0, best = 0;
         foreach (var c in text)
         {
             if (char.IsDigit(c))
+            {
                 n++;
+                if (++run > best) best = run;
+            }
+            else
+            {
+                run = 0;
+            }
         }
+        longestRun = best;
         return n;
+    }
+
+    internal static int LongestDigitRun(string text)
+    {
+        CountDigits(text, out var run);
+        return run;
     }
 
     internal static List<Match> SafeMatches(Regex pattern, string text)
@@ -1110,6 +1131,8 @@ internal static class PiiEngine
         var result = new List<Match>();
         try
         {
+            if (!pattern.IsMatch(text)) // allocation-free reject for the common no-hit value; same regex, same timeout
+                return result;
             foreach (Match m in pattern.Matches(text))
             {
                 if (result.Count >= MaxHitsPerKindPerText)

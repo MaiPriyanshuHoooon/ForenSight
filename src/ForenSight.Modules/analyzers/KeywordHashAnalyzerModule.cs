@@ -191,466 +191,602 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         PiiKind.DatabaseCredential, PiiKind.Jwt, PiiKind.SeedPhrase, PiiKind.PaymentGatewayKey,
     };
 
+    private const string YaraPrepKey = "keywordhash.yaraprep";
+    private const string YaraOutcomeKey = "keywordhash.yaraoutcome";
+
+    /// <summary>Everything about the YARA tier that does not depend on the facts: rules read once, counted and hashed, then compiled.</summary>
+    private sealed record YaraPrep(int RuleCount, string? RulesSha256, YaraRunner.YaraCompiled Compiled);
+
+    // Lab only: the 5,000-rule compile is fact-independent, so it overlaps collection instead of following it.
+    public void Prepare(AnalysisContext context, CancellationToken cancellationToken = default)
+    {
+        if (!context.LabMode || context.ScanMemo is null || context.ScratchDirectory is null)
+            return;
+        var binary = ResolveYaraBinary(context);
+        var rules = ResolveYaraRules(context);
+        if (binary is null || rules is null)
+            return;
+        // Lazy so a racing second Prepare cannot start a second compile; .Value starts the Task now.
+        _ = context.ScanMemo.GetOrAdd(YaraPrepKey, _ => new Lazy<object>(() => Task.Run(() => PrepareYaraAsync(context, binary, rules, atScanStart: true, cancellationToken)))).Value;
+    }
+
+    private async Task<YaraPrep> PrepareYaraAsync(AnalysisContext context, string binary, string rules, bool atScanStart, CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _ = context.SidecarDigests?.Get(binary); // warm the binary's digest alongside the compile; disclosure reads it later
+        // Read before the compile child exists, so a read failure can never orphan a running compile.
+        var (ruleCount, sha) = ReadRulesOnce(rules);
+        if (sha is not null)
+            context.SidecarDigests?.Prime(rules, sha);
+        var readSeconds = clock.Elapsed.TotalSeconds;
+        var compiled = await YaraRunner.CompileAsync(binary, rules, Id, context.Footprint, ct, context.ScratchDirectory!);
+        var outcome = YaraRunner.DescribeCompileFailure(binary, rules, compiled);
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"YARA timing: rules read+hash {readSeconds:0.0}s (one read of '{Path.GetFileName(rules)}'), rules compile {compiled.Seconds:0.0}s, " +
+            (outcome is not null ? "the compile did NOT succeed (see the YARA entries for the reason)."
+                : atScanStart
+                    ? "compiled at scan start, overlapping collection (done whether or not any candidate turns up; a 'yr' child may appear in live process tables, PID in the YARA entries above)."
+                    : "compiled at analysis start (no scan-start preparation was available in this invocation)."));
+        return new YaraPrep(ruleCount, sha, compiled);
+    }
+
+    // One read of rules.yar feeds both the rule count and the SHA-256 (the count used to be a second read, the hash a third).
+    private static (int RuleCount, string? Sha256) ReadRulesOnce(string rulesPath)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(rulesPath);
+            using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return (YaraRunner.CountRulesIn(reader.ReadToEnd()), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (0, null);
+        }
+    }
+
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         var findings = new List<Fact>();
         // Collected during the field walk, resolved against the watchlist after it — so the chain
         // label and watchlist verdict are decided once per address rather than per field visit.
         var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
-        var keywordLists = KeywordListLoader.LoadKeywordLists(context, Id);
-        var regexLists = KeywordListLoader.LoadRegexLists(context, Id);
-        var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
-        using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
-        var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
-        hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
-
-        var suppressedCount = 0;
-        var deletedNotYara = 0; // deleted-file rows kept out of path-based YARA candidacy
-        var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
-        // Extension/content-mismatch files that became YARA candidates — every one of these gets
-        // its own "YARA Scan Result" fact after the tier runs, so a spoofed file's row shows a
-        // verdict instead of silence (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment).
-        var mismatchCandidates = new Dictionary<string, string?>();
-        // Mismatch files that never became a candidate at all (size cap, no hash algorithm) —
-        // still disclosed, with the specific reason, rather than silently dropped.
-        var mismatchNeverCandidate = new Dictionary<string, (string? Sha256, string Reason)>();
-        var versionIpv4Skipped = 0;
-        var declaredKindSkipped = 0;
-        var guidFragmentsSkipped = 0;
-        var vendorAddressesSkipped = 0;
-        // One PII finding per distinct VALUE per place it was found, carrying how many times it
-        // occurred there — see CoalescePiiFindings for why. index into `findings`, plus the count.
-        var piiFirstIndex = new Dictionary<PiiOccurrence, int>();
-        var piiOccurrences = new Dictionary<PiiOccurrence, int>();
-
-        // The matching itself is pure and was most of the analysis phase run serially, so it runs in
-        // parallel first; everything order-dependent (dedupe, counters, findings) stays in the serial
-        // loop below, in fact order, so the output is identical to a serial run. Identical inputs
-        // (two-thirds of all field values repeat) are matched once and the result reused.
-        var facts = context.Facts;
-        var fieldMatches = new FieldMatch[facts.Count][];
-        var matchMemo = new System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), FieldMatch>();
-        var exemptByField = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal); // exempt fields with nothing else to report: counted per field, not retained
-        Parallel.For(0, facts.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
-        {
-            var fact = facts[i];
-            List<FieldMatch>? row = null;
-            foreach (var (fieldName, value) in fact.Fields)
-            {
-                if (string.IsNullOrEmpty(value))
-                    continue;
-                // Values over the cap are effectively unique (0 repeats measured on 223k Spotlight blobs): memoising them only costs memory.
-                var match = value.Length <= MaxMemoLength
-                    ? matchMemo.GetOrAdd((fieldName, fact.SubArtifact, value), key => MatchField(key.Item1, key.Item2, key.Item3, keywordLists, regexLists))
-                    : MatchField(fieldName, fact.SubArtifact, value, keywordLists, regexLists);
-                if (match.IsEmpty)
-                    continue;
-                if (match.IsExemptOnly)
-                {
-                    exemptByField.AddOrUpdate(fieldName, 1, (_, n) => n + 1);
-                    continue;
-                }
-                (row ??= new List<FieldMatch>(4)).Add(match);
-            }
-            fieldMatches[i] = row is null ? Array.Empty<FieldMatch>() : row.ToArray();
-        });
-
-        for (var factIndex = 0; factIndex < facts.Count; factIndex++)
-        {
-            var fact = facts[factIndex];
-            cancellationToken.ThrowIfCancellationRequested();
-            var findingsBefore = findings.Count;
-
-            // ---- keyword/regex/PII text matching over every string field this fact carries ----
-            foreach (var fm in fieldMatches[factIndex])
-            {
-                var (fieldName, value, keywordHits, regexHits, piiMatches, skippedHere, vendorSkippedHere, versionIpHere) = fm;
-                for (var l = 0; l < keywordLists.Count; l++)
-                {
-                    var list = keywordLists[l];
-                    foreach (var hit in keywordHits[l])
-                        findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
-                }
-
-                for (var l = 0; l < regexLists.Count; l++)
-                {
-                    var list = regexLists[l];
-                    foreach (var hit in regexHits[l])
-                        findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
-                }
-
-                if (piiMatches is null)
-                {
-                    exemptByField.AddOrUpdate(fieldName, 1, (_, n) => n + 1); // counted and disclosed below, never silent
-                }
-                else
-                {
-                    var piiHits = piiMatches;
-                    guidFragmentsSkipped += skippedHere;
-                    vendorAddressesSkipped += vendorSkippedHere;
-                    versionIpv4Skipped += versionIpHere;
-                    foreach (var hit in piiHits)
-                    {
-                        // The column doing its job, not a finding — see FieldDeclaredKind.
-                        if (IsFieldsOwnIdentifier(fieldName, hit.Kind))
-                        {
-                            declaredKindSkipped++;
-                            continue;
-                        }
-                        var severity = SeverityFor(hit, value);
-                        var occurrence = new PiiOccurrence(
-                            $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
-                            SourcePath(fact), fieldName);
-                        if (piiFirstIndex.TryGetValue(occurrence, out var already))
-                        {
-                            piiOccurrences[occurrence]++;
-                            // Not a finding of its own: the same value, in the same field of the same
-                            // artifact at the same path. The count on the first one carries it.
-                        }
-                        else
-                        {
-                            piiFirstIndex[occurrence] = findings.Count;
-                            piiOccurrences[occurrence] = 1;
-                            findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity));
-                        }
-
-                        // A detected wallet address says a wallet exists. Whether it is one we are
-                        // looking for is a different question, and only a watchlist answers it.
-                        if (hit.Kind is PiiKind.BitcoinAddress or PiiKind.EthereumAddress)
-                            cryptoFindings.Add((fact, fieldName, hit));
-                    }
-                }
-            }
-
-            // ---- hash matching: known-good suppression checked before known-bad (§4A); both
-            // algorithms are evaluated (A2) so a sha256 known-bad can never silently override an
-            // md5 known-good (or vice versa) without the conflict surfacing. ---------------------
-            if (hashMatcher.HasAnySets)
-            {
-                var verdict = hashMatcher.MatchFact(fact);
-                if (verdict.Conflict)
-                {
-                    findings.Add(BuildHashFinding(fact, verdict));
-                }
-                else if (verdict.Outcome == HashMatchOutcome.Suppressed)
-                {
-                    suppressedCount++;
-                }
-                else if (verdict.Outcome == HashMatchOutcome.KnownBad)
-                {
-                    findings.Add(BuildHashFinding(fact, verdict));
-                }
-                else if (IsDeletedFileFact(fact))
-                {
-                    deletedNotYara++; // its path names an object that no longer exists; a live file there is a different object
-                }
-                else if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrEmpty(path)
-                    && !Crossplatform.MftDeletedCollector.IsOrphanPath(path)) // placeholder path, nothing to scan
-                {
-                    // Unresolved residue — a YARA candidate if it's a scannable class within cap.
-                    // THREE independent ways in, none of them alone: the curated extension
-                    // allowlist, OR the collector already flagged an extension/content mismatch
-                    // (the file the pipeline itself is most suspicious of), OR the collector
-                    // decoded an executable/container header regardless of extension (catches
-                    // extensionless ELF/Mach-O — the norm on macOS/Linux, per the 2026-09-29 amendment).
-                    var ext = Path.GetExtension(path);
-                    var isMismatch = fact.Fields.GetValueOrDefault("risk_indicator") == InertFormatFilter.MismatchRiskIndicator;
-                    var hasExecutableContentType = !string.IsNullOrEmpty(fact.Fields.GetValueOrDefault("content_type"));
-                    var isCandidateClass = YaraCandidateExtensions.Contains(ext) || isMismatch || hasExecutableContentType;
-                    var withinSizeCap = !fact.Fields.TryGetValue("size_bytes", out var sizeText)
-                        || !long.TryParse(sizeText, out var size)
-                        || size <= MaxYaraCandidateSizeBytes;
-
-                    if (verdict.Algo is not null && isCandidateClass && withinSizeCap)
-                    {
-                        var hashField = verdict.Algo == HashAlgoKind.Sha256 ? fact.Fields["sha256"]! : fact.Fields["md5"]!;
-                        yaraCandidates.Add((path, hashField, verdict.Algo.Value));
-                        if (isMismatch)
-                            mismatchCandidates[path] = fact.Fields.GetValueOrDefault("sha256");
-                    }
-                    else if (isMismatch)
-                    {
-                        mismatchNeverCandidate[path] = (fact.Fields.GetValueOrDefault("sha256"), !withinSizeCap
-                            ? $"file exceeds the {MaxYaraCandidateSizeBytes / (1024 * 1024)}MB YARA candidate size cap"
-                            : "no MD5/SHA256 was available on this fact to identify the file to YARA");
-                    }
-                }
-            }
-
-            // NOT context.Progress.ReportItems(1) here: this fact was already counted once, by
-            // the collector that produced it. ItemsProcessed is the GUI's "ARTIFACTS" hero metric
-            // (and the CLI's items= progress line) — it means "how many facts exist", not "how
-            // much analysis work has been done". Re-incrementing it here for every fact this
-            // analyzer re-examines (which is EVERY collected fact, since this analyzer scores the
-            // whole store) used to roughly double the counter on a scan that also ran Live IoC —
-            // an operator watching the live count would see it climb well past the true final
-            // fact count. ReportHits below is the correct signal for analysis progress.
-            var newHits = findings.Count - findingsBefore;
-            if (newHits > 0)
-                context.Progress.ReportHits(newHits);
-        }
-
-        CoalescePiiFindings(findings, piiFirstIndex, piiOccurrences, context);
-
-        // ---- crypto address chain labelling + sanctioned/known-bad watchlist ------------------
-        // Runs whether or not a watchlist is loaded: the CHAIN label is useful on its own (an
-        // analyst gets a per-chain list instead of a pile of strings), and the disclosure below
-        // has to distinguish "no address was on the list" from "no list was loaded".
-        var distinctAddresses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var watchlistHits = 0;
-
-        // Collectors that already KNOW a field holds wallet addresses publish them explicitly
-        // (Browser Wallet Extensions' eth_addresses/sol_addresses, Wallet Contents' address).
-        // Those are checked directly rather than only through PiiEngine, because PiiEngine
-        // detects Bitcoin and Ethereum shapes only — a Solana or Tron address on a sanctions list
-        // would otherwise be silently excluded from the check while appearing in the report.
-        foreach (var fact in context.Facts)
-        {
-            foreach (var fieldName in ExplicitAddressFields)
-            {
-                if (!fact.Fields.TryGetValue(fieldName, out var value) || string.IsNullOrEmpty(value))
-                    continue;
-                foreach (var address in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    // PiiKind here is a carrier only — ChainLabel below decides the chain from the
-                    // field name and the collector's own wallet_format, never from this value.
-                    cryptoFindings.Add((fact, fieldName, new PiiHit(
-                        PiiKind.BitcoinAddress, address, 0, ChecksumValid: false)));
-            }
-        }
-
-        // PiiEngine already found addresses in these same fields, so the explicit-field pass above
-        // re-adds values it had matched. Without this, one address on the list emits two hit facts
-        // and watchlistHits contradicts the "N distinct address(es) found" line beside it.
-        var emitted = new HashSet<(string, string, string)>();
-
-        foreach (var (source, fieldName, hit) in cryptoFindings)
-        {
-            distinctAddresses.Add(hit.MatchedValue);
-            if (!emitted.Add((source.ModuleId, source.SubArtifact, hit.MatchedValue)))
-                continue;
-            var match = cryptoWatchlist.Match(hit.MatchedValue);
-            if (match is null)
-                continue;
-            watchlistHits++;
-            findings.Add(new Fact(Id, "Crypto Address Watchlist Hit", FactClassification.ThreatAnomaly,
-                new Dictionary<string, string?>
-                {
-                    ["sourceModuleId"] = source.ModuleId,
-                    ["sourceSubArtifact"] = source.SubArtifact,
-                    ["matchKind"] = "crypto-watchlist",
-                    ["listName"] = match.Value.ListName,
-                    ["fieldName"] = fieldName,
-                    ["address"] = Truncate(hit.MatchedValue),
-                    ["chain"] = ChainLabel(source, fieldName, hit),
-                    ["checksumValid"] = ExplicitAddressFields.Contains(fieldName)
-                        ? "not checked (address published by the collector, not shape-matched here)"
-                        : hit.ChecksumValid.ToString(),
-                    ["sourceRecoveredFrom"] = RecoveredProvenance(source),
-                },
-                match.Value.Severity));
-        }
-
-        if (distinctAddresses.Count > 0 || cryptoWatchlist.HasAnyList)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id, !cryptoWatchlist.HasAnyList
-                ? $"Crypto watchlist: {distinctAddresses.Count} distinct wallet address(es) were detected and " +
-                  "chain-labelled, but NO address watchlist is present on the sidecar — so none of them was checked " +
-                  "against any sanctions or known-bad list. Zero watchlist hits in this report therefore means 'not " +
-                  "checked', NOT 'checked and clean'. Place one address per line under <sidecar>/crypto-addresses/ " +
-                  "(e.g. the OFAC SDN crypto address list, offline) to enable this check."
-                : $"Crypto watchlist: {cryptoWatchlist.Count:N0} watchlist address(es) loaded; " +
-                  $"{distinctAddresses.Count} distinct address(es) found in this scan; {watchlistHits} matched. " +
-                  "Matching is exact and offline — no address was submitted to any network or blockchain service, " +
-                  "so no balance, transaction history or clustering information is implied by a hit here.");
-        }
-
-        if (declaredKindSkipped > 0)
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: the built-in PII engine skipped {declaredKindSkipped} match(es) where the identifier " +
-                "was the one its FIELD exists to hold — a MAC address in the ARP table's 'mac' column, an IP in an " +
-                "auth record's 'remote' or an audit record's 'addr'. Finding it there is the column doing its job, " +
-                "not a discovery, and reporting it as a finding is circular. The suppression is PAIRWISE: only the " +
-                "type the field is for is skipped, so an email address turning up in an IP field is still reported, " +
-                "and the same identifier stays a finding wherever it was not expected — an IP typed into a shell " +
-                "command is a person's act and is reported in full.");
-
-        context.Footprint.Record(FootprintKind.Other, Id,
-            $"Keyword/Hash: the built-in PII engine skipped {exemptByField.Values.Sum()} software-provenance or bookkeeping " +
-            $"field value(s): {(exemptByField.IsEmpty ? "none" : string.Join(", ", exemptByField.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))} — these name " +
-            "the software author/vendor or hold file-system bookkeeping numbers, not the suspect, and matching them emits one finding per installed " +
-            "package or a false phone/card hit per record range. Operator-supplied keyword and regex lists still scanned these fields in full.");
-
-        context.Footprint.Record(FootprintKind.Other, Id,
-            $"Keyword/Hash: {versionIpv4Skipped:N0} IPv4-shaped value(s) in *version* fields not reported as IP addresses.");
-
-        if (vendorAddressesSkipped > 0)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: the built-in PII engine skipped {vendorAddressesSkipped:N0} email-shaped " +
-                "value(s) that are provably VENDOR METADATA rather than a person's address — a distribution " +
-                "mailing list (a 'lists.' domain label) or a role mailbox (noreply/postmaster/abuse). " +
-                "Measured on a real Linux sweep of 356 email hits, 61 were exactly this: " +
-                "'ubuntu-devel-discuss@lists.ubuntu.com' repeated 50 times out of package metadata and " +
-                "'dm-devel@lists.linux.dev' 11 times. Each is reported at Medium, and Medium is exempt from " +
-                "the report's volume cap, so they sit permanently alongside the checksum-validated " +
-                "Aadhaar/card/IBAN findings that are the actual result. This suppresses on WHAT THE STRING " +
-                "PROVABLY IS, never on where it was found: a mailing list is a distribution mechanism, not a " +
-                "person. Vendor DOMAINS are deliberately NOT suppressed — a real person at '@canonical.com' " +
-                "is still reported, which also means extension ids logged as '<name>@ubuntu.com' inside " +
-                "journald message text are still reported and are not covered by this count.");
-        }
-
-        if (guidFragmentsSkipped > 0)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: the built-in PII engine skipped {guidFragmentsSkipped} phone/card candidate(s) " +
-                "that were substrings of a GUID-shaped value (e.g. an event-log provider ID) — never a real " +
-                "phone number or card, whatever field they were found in. Operator-supplied keyword and regex " +
-                "lists still scanned these values in full.");
-        }
-
-        if (deletedNotYara > 0)
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: {deletedNotYara:N0} deleted-file row(s) (crossplatform.deletedfiles, sub-artifacts ending '(Deleted)') were NOT offered to YARA by path. " +
-                "A deleted record's path names an object that no longer exists, so opening it would scan whatever LIVE file now sits at that path (a different object, with a " +
-                "possible access-time change) and misattribute any hit to the deleted record's hash. Their recovered content hashes were still matched against the hashsets above; " +
-                "YARA over deleted content belongs to the carving pipeline, which reads the raw surface.");
-
-        if (suppressedCount > 0)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Known-Good Suppression: counted, never silently dropped).");
-        }
-
-        // ---- YARA tier — Lab Mode only, unresolved residue only, sidecar-provisioned only -------
-        // Lab gate (2026-08-06): YARA is full-content pattern matching over file BODIES — the
-        // "heavy analysis meant to run later at HQ, not on-scene" that CLAUDE.md reserves for Lab
-        // Mode, and what this gateway's own §4A means by "YARA-last, never the bottleneck".
-        // Ungated it was the bottleneck: the tier switches itself on the moment a yara binary
-        // appears in the sidecar, so provisioning one would have silently slowed every Live
-        // Triage run. Disclosed below, never silently dropped — a Live run says why it skipped.
-        if (yaraCandidates.Count > 0 && !context.LabMode)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and are YARA " +
-                "candidates, but the YARA tier is LAB MODE ONLY (full-content rule matching is too slow for " +
-                "on-scene triage) — skipped for this run. Re-run with --lab to scan them.");
-        }
-        else if (context.LabMode)
-        {
-            // Always disclosed in Lab mode, "0 candidates" included (2026-09-29 amendment) — a
-            // silent skip here is exactly the shape of the bug that motivated it: "YARA found
-            // nothing" and "YARA never ran" must never look the same in the footprint.
-            if (yaraCandidates.Count == 0)
-            {
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    "YARA: 0 candidate(s) — no fact unresolved by the hash tiers matched the curated extension " +
-                    "allowlist, carried an extension/content-mismatch risk indicator, or decoded to an " +
-                    "executable/container header. The hash and keyword/PII tiers still ran in full.");
-            }
-            else
-            {
-                var yaraBinary = ResolveYaraBinary(context);
-                var rulesFile = ResolveYaraRules(context);
-                var distinctCandidatePaths = yaraCandidates.Select(c => c.Path).Distinct().ToList();
-
-                if (context.ScratchDirectory is null && yaraBinary is not null && rulesFile is not null)
-                {
-                    // No run scratch root (an in-process harness, not a scan): never fall back to the host's temp folder.
-                    context.Footprint.Record(FootprintKind.Other, Id,
-                        "YARA: tier skipped — no run scratch root was supplied for the compiled rules (this analyzer " +
-                        "was invoked outside a ScanRunner scan). Compiled rules are never written to the host's temp folder.");
-                }
-                else if (yaraBinary is not null && rulesFile is not null && context.ScratchDirectory is not null)
-                {
-                    DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
-                    var ruleCount = YaraRunner.CountRules(rulesFile);
-                    var rulesetSha256 = Sha256OfFile(rulesFile);
-
-                    // Every candidate is scanned — the old 200-per-run cap silently dropped #201+.
-                    // ScanAsync compiles once and then invokes yara-x per file, because its CLI takes
-                    // exactly one target path, so batching argv here would be wrong (see YaraRunner).
-                    var scanResult = await YaraRunner.ScanAsync(
-                        yaraBinary, rulesFile, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory);
-                    var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
-                    var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));
-                    foreach (var hit in scanResult.Hits)
-                    {
-                        findings.Add(BuildYaraFinding(hit));
-                        context.Progress.ReportHits(1);
-                    }
-
-                    var scannedCount = scanResult.ScannedPaths.Count;
-                    var matchedCount = matchedPaths.Count;
-                    var noMatchCount = scannedCount - matchedCount;
-                    var errorCount = distinctCandidatePaths.Count - scannedCount;
-                    context.Footprint.Record(FootprintKind.Other, Id,
-                        $"YARA: {distinctCandidatePaths.Count} candidate(s), {scannedCount} scanned, " +
-                        $"{matchedCount} matched, {noMatchCount} scanned with no rule matched, {errorCount} " +
-                        "not scanned (invocation did not complete for that file) — against " +
-                        $"{ruleCount} loaded rule(s).");
-
-                    // Per-file YARA verdict for every extension/content-mismatch file that became a
-                    // candidate — so THAT row shows a verdict rather than silence (the motivating
-                    // case: a Mach-O named invoice.jpg is the file YARA should look at most).
-                    foreach (var (path, sha256) in mismatchCandidates)
-                    {
-                        if (matchedPaths.Contains(path))
-                        {
-                            var rules = string.Join(", ", hitsByPath[path].Select(h => h.RuleName).Distinct());
-                            findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Matched: {rules}", Severity.High, rulesetSha256));
-                        }
-                        else if (scanResult.ScannedPaths.Contains(path))
-                        {
-                            findings.Add(BuildYaraOutcomeFinding(path, sha256,
-                                $"Scanned — no rule matched ({ruleCount} rule(s))", Severity.Medium, rulesetSha256));
-                        }
-                        else
-                        {
-                            findings.Add(BuildYaraOutcomeFinding(path, sha256,
-                                "Not scanned: YARA invocation did not complete for this file (see the YARA footprint entries above)",
-                                Severity.Medium, rulesetSha256));
-                        }
-                    }
-                }
-                else
-                {
-                    context.Footprint.Record(FootprintKind.Other, Id,
-                        $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and would " +
-                        "have been YARA candidates, but no yara binary/rules were found under the sidecar 'yara/' / " +
-                        "'yara-rules/' folders — YARA tier skipped for this run.");
-                    // The unconditional counts line (§8.3 of the plan doc) — written even in this
-                    // "binary absent" shape, so "0 scanned" always has a stated reason beside it.
-                    context.Footprint.Record(FootprintKind.Other, Id,
-                        $"YARA: {distinctCandidatePaths.Count} candidate(s), 0 scanned, 0 matched, " +
-                        $"0 scanned with no rule matched, {distinctCandidatePaths.Count} not scanned " +
-                        "(no yara binary/rules on the sidecar).");
-
-                    foreach (var (path, sha256) in mismatchCandidates)
-                        findings.Add(BuildYaraOutcomeFinding(path, sha256,
-                            "Not scanned: no YARA binary/rules provisioned on the sidecar", Severity.Medium, rulesetSha256: null));
-                }
-            }
-
-            // Mismatch files that never became a candidate at all (size cap, no hash) — disclosed
-            // with the specific reason rather than silently absent from every YARA-related view.
-            foreach (var (path, (sha256, reason)) in mismatchNeverCandidate)
-                findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Not scanned: {reason}", Severity.Medium, rulesetSha256: null));
-        }
-
-        return findings;
-    }
-
-    private static string? Sha256OfFile(string path)
-    {
+        var phase = System.Diagnostics.Stopwatch.StartNew();
+        var timings = new List<string>();
         try
         {
-            using var stream = File.OpenRead(path);
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+            var keywordLists = KeywordListLoader.LoadKeywordLists(context, Id);
+            var regexLists = KeywordListLoader.LoadRegexLists(context, Id);
+            timings.Add($"lists {phase.Elapsed.TotalSeconds:0.00}s");
+            phase.Restart();
+            var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
+            using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
+            var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
+            hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
+            timings.Add($"hashsets+crypto {phase.Elapsed.TotalSeconds:0.00}s");
+
+            var suppressedCount = 0;
+            var deletedNotYara = 0; // deleted-file rows kept out of path-based YARA candidacy
+            var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
+            // Extension/content-mismatch files that became YARA candidates — every one of these gets
+            // its own "YARA Scan Result" fact after the tier runs, so a spoofed file's row shows a
+            // verdict instead of silence (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment).
+            var mismatchCandidates = new Dictionary<string, string?>();
+            // Mismatch files that never became a candidate at all (size cap, no hash algorithm) —
+            // still disclosed, with the specific reason, rather than silently dropped.
+            var mismatchNeverCandidate = new Dictionary<string, (string? Sha256, string Reason)>();
+            var versionIpv4Skipped = 0;
+            var declaredKindSkipped = 0;
+            var guidFragmentsSkipped = 0;
+            var vendorAddressesSkipped = 0;
+            // One PII finding per distinct VALUE per place it was found, carrying how many times it
+            // occurred there — see CoalescePiiFindings for why. index into `findings`, plus the count.
+            var piiFirstIndex = new Dictionary<PiiOccurrence, int>();
+            var piiOccurrences = new Dictionary<PiiOccurrence, int>();
+
+            // The matching itself is pure and was most of the analysis phase run serially, so it runs in
+            // parallel first; everything order-dependent (dedupe, counters, findings) stays in the serial
+            // loop below, in fact order, so the output is identical to a serial run. Identical inputs
+            // (two-thirds of all field values repeat) are matched once and the result reused.
+            var facts = context.Facts;
+            var fieldMatches = new FieldMatch[facts.Count][];
+            var matchMemo = new System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), FieldMatch>();
+            var exemptByField = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal); // exempt fields with nothing else to report: counted per field, not retained
+            phase.Restart();
+
+            // One work item per non-empty (fact, field), scheduled longest value first (huge raw-XML values start early); results land by item index so assembly stays in fact/field order.
+            // Chunked by fact so the work-item arrays stay bounded on a million-fact store; each chunk drains before the next starts.
+            const int ChunkFacts = 20_000;
+            var itemFact = new List<int>();
+            var itemField = new List<string>();
+            var itemValue = new List<string>();
+            var noOperatorLists = keywordLists.Count == 0 && regexLists.Count == 0;
+            var cpuBefore = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
+            var itemTotal = 0L;
+            var row = new List<FieldMatch>(4);
+            for (var chunkStart = 0; chunkStart < facts.Count; chunkStart += ChunkFacts)
+            {
+                var chunkEnd = Math.Min(chunkStart + ChunkFacts, facts.Count);
+                itemFact.Clear(); itemField.Clear(); itemValue.Clear();
+                for (var i = chunkStart; i < chunkEnd; i++)
+                {
+                    foreach (var (fieldName, value) in facts[i].Fields)
+                    {
+                        if (string.IsNullOrEmpty(value))
+                            continue;
+                        itemFact.Add(i);
+                        itemField.Add(fieldName);
+                        itemValue.Add(value);
+                    }
+                }
+                var itemCount = itemFact.Count;
+                itemTotal += itemCount;
+                var schedule = new int[itemCount];
+                var scheduleKey = new int[itemCount];
+                for (var k = 0; k < itemCount; k++)
+                {
+                    schedule[k] = k;
+                    scheduleKey[k] = -itemValue[k].Length;
+                }
+                Array.Sort(scheduleKey, schedule); // unstable is fine: results land by item index
+                var slots = new FieldMatch?[itemCount];
+                Parallel.ForEach(
+                    System.Collections.Concurrent.Partitioner.Create(schedule, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering),
+                    new ParallelOptions { CancellationToken = cancellationToken }, k =>
+                {
+                    var fieldName = itemField[k];
+                    var value = itemValue[k];
+                    // A bare ISO timestamp cannot hold PII (proof: PiiTimestampFastPathTests); with no operator lists nothing else can match, so skip the memo too.
+                    if (noOperatorLists && !PiiExemptFields.Contains(fieldName) && IsIsoTimestamp(value))
+                        return;
+                    var subArtifact = facts[itemFact[k]].SubArtifact;
+                    // Values over the cap are effectively unique (0 repeats measured on 223k Spotlight blobs): memoising them only costs memory.
+                    slots[k] = value.Length <= MaxMemoLength
+                        ? matchMemo.GetOrAdd((fieldName, subArtifact, value), key => MatchField(key.Item1, key.Item2, key.Item3, keywordLists, regexLists))
+                        : MatchField(fieldName, subArtifact, value, keywordLists, regexLists);
+                });
+
+                var itemIndex = 0;
+                for (var i = chunkStart; i < chunkEnd; i++)
+                {
+                    row.Clear();
+                    for (; itemIndex < itemCount && itemFact[itemIndex] == i; itemIndex++)
+                    {
+                        if (slots[itemIndex] is not { } match || match.IsEmpty)
+                            continue;
+                        if (match.IsExemptOnly)
+                            exemptByField.AddOrUpdate(itemField[itemIndex], 1, (_, n) => n + 1);
+                        else
+                            row.Add(match);
+                    }
+                    fieldMatches[i] = row.Count == 0 ? Array.Empty<FieldMatch>() : row.ToArray();
+                }
+            }
+            timings.Add($"parallel match {phase.Elapsed.TotalSeconds:0.00}s wall/{(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU over {itemTotal:N0} values in {facts.Count:N0} facts, longest first per {ChunkFacts:N0}-fact chunk");
+            phase.Restart();
+
+            for (var factIndex = 0; factIndex < facts.Count; factIndex++)
+            {
+                var fact = facts[factIndex];
+                cancellationToken.ThrowIfCancellationRequested();
+                var findingsBefore = findings.Count;
+
+                // ---- keyword/regex/PII text matching over every string field this fact carries ----
+                foreach (var fm in fieldMatches[factIndex])
+                {
+                    var (fieldName, value, keywordHits, regexHits, piiMatches, skippedHere, vendorSkippedHere, versionIpHere) = fm;
+                    for (var l = 0; l < keywordLists.Count; l++)
+                    {
+                        var list = keywordLists[l];
+                        foreach (var hit in keywordHits[l])
+                            findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
+                    }
+
+                    for (var l = 0; l < regexLists.Count; l++)
+                    {
+                        var list = regexLists[l];
+                        foreach (var hit in regexHits[l])
+                            findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
+                    }
+
+                    if (piiMatches is null)
+                    {
+                        exemptByField.AddOrUpdate(fieldName, 1, (_, n) => n + 1); // counted and disclosed below, never silent
+                    }
+                    else
+                    {
+                        var piiHits = piiMatches;
+                        guidFragmentsSkipped += skippedHere;
+                        vendorAddressesSkipped += vendorSkippedHere;
+                        versionIpv4Skipped += versionIpHere;
+                        foreach (var hit in piiHits)
+                        {
+                            // The column doing its job, not a finding — see FieldDeclaredKind.
+                            if (IsFieldsOwnIdentifier(fieldName, hit.Kind))
+                            {
+                                declaredKindSkipped++;
+                                continue;
+                            }
+                            var severity = SeverityFor(hit, value);
+                            var occurrence = new PiiOccurrence(
+                                $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
+                                SourcePath(fact), fieldName);
+                            if (piiFirstIndex.TryGetValue(occurrence, out var already))
+                            {
+                                piiOccurrences[occurrence]++;
+                                // Not a finding of its own: the same value, in the same field of the same
+                                // artifact at the same path. The count on the first one carries it.
+                            }
+                            else
+                            {
+                                piiFirstIndex[occurrence] = findings.Count;
+                                piiOccurrences[occurrence] = 1;
+                                findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity));
+                            }
+
+                            // A detected wallet address says a wallet exists. Whether it is one we are
+                            // looking for is a different question, and only a watchlist answers it.
+                            if (hit.Kind is PiiKind.BitcoinAddress or PiiKind.EthereumAddress)
+                                cryptoFindings.Add((fact, fieldName, hit));
+                        }
+                    }
+                }
+
+                // ---- hash matching: known-good suppression checked before known-bad (§4A); both
+                // algorithms are evaluated (A2) so a sha256 known-bad can never silently override an
+                // md5 known-good (or vice versa) without the conflict surfacing. ---------------------
+                if (hashMatcher.HasAnySets)
+                {
+                    var verdict = hashMatcher.MatchFact(fact);
+                    if (verdict.Conflict)
+                    {
+                        findings.Add(BuildHashFinding(fact, verdict));
+                    }
+                    else if (verdict.Outcome == HashMatchOutcome.Suppressed)
+                    {
+                        suppressedCount++;
+                    }
+                    else if (verdict.Outcome == HashMatchOutcome.KnownBad)
+                    {
+                        findings.Add(BuildHashFinding(fact, verdict));
+                    }
+                    else if (IsDeletedFileFact(fact))
+                    {
+                        deletedNotYara++; // its path names an object that no longer exists; a live file there is a different object
+                    }
+                    else if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrEmpty(path)
+                        && !Crossplatform.MftDeletedCollector.IsOrphanPath(path)) // placeholder path, nothing to scan
+                    {
+                        // Unresolved residue — a YARA candidate if it's a scannable class within cap.
+                        // THREE independent ways in, none of them alone: the curated extension
+                        // allowlist, OR the collector already flagged an extension/content mismatch
+                        // (the file the pipeline itself is most suspicious of), OR the collector
+                        // decoded an executable/container header regardless of extension (catches
+                        // extensionless ELF/Mach-O — the norm on macOS/Linux, per the 2026-09-29 amendment).
+                        var ext = Path.GetExtension(path);
+                        var isMismatch = fact.Fields.GetValueOrDefault("risk_indicator") == InertFormatFilter.MismatchRiskIndicator;
+                        var hasExecutableContentType = !string.IsNullOrEmpty(fact.Fields.GetValueOrDefault("content_type"));
+                        var isCandidateClass = YaraCandidateExtensions.Contains(ext) || isMismatch || hasExecutableContentType;
+                        var withinSizeCap = !fact.Fields.TryGetValue("size_bytes", out var sizeText)
+                            || !long.TryParse(sizeText, out var size)
+                            || size <= MaxYaraCandidateSizeBytes;
+
+                        if (verdict.Algo is not null && isCandidateClass && withinSizeCap)
+                        {
+                            var hashField = verdict.Algo == HashAlgoKind.Sha256 ? fact.Fields["sha256"]! : fact.Fields["md5"]!;
+                            yaraCandidates.Add((path, hashField, verdict.Algo.Value));
+                            if (isMismatch)
+                                mismatchCandidates[path] = fact.Fields.GetValueOrDefault("sha256");
+                        }
+                        else if (isMismatch)
+                        {
+                            mismatchNeverCandidate[path] = (fact.Fields.GetValueOrDefault("sha256"), !withinSizeCap
+                                ? $"file exceeds the {MaxYaraCandidateSizeBytes / (1024 * 1024)}MB YARA candidate size cap"
+                                : "no MD5/SHA256 was available on this fact to identify the file to YARA");
+                        }
+                    }
+                }
+
+                // NOT context.Progress.ReportItems(1) here: this fact was already counted once, by
+                // the collector that produced it. ItemsProcessed is the GUI's "ARTIFACTS" hero metric
+                // (and the CLI's items= progress line) — it means "how many facts exist", not "how
+                // much analysis work has been done". Re-incrementing it here for every fact this
+                // analyzer re-examines (which is EVERY collected fact, since this analyzer scores the
+                // whole store) used to roughly double the counter on a scan that also ran Live IoC —
+                // an operator watching the live count would see it climb well past the true final
+                // fact count. ReportHits below is the correct signal for analysis progress.
+                var newHits = findings.Count - findingsBefore;
+                if (newHits > 0)
+                    context.Progress.ReportHits(newHits);
+            }
+
+            timings.Add($"serial loop {phase.Elapsed.TotalSeconds:0.00}s");
+            phase.Restart();
+            CoalescePiiFindings(findings, piiFirstIndex, piiOccurrences, context);
+
+            // ---- crypto address chain labelling + sanctioned/known-bad watchlist ------------------
+            // Runs whether or not a watchlist is loaded: the CHAIN label is useful on its own (an
+            // analyst gets a per-chain list instead of a pile of strings), and the disclosure below
+            // has to distinguish "no address was on the list" from "no list was loaded".
+            var distinctAddresses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var watchlistHits = 0;
+
+            // Collectors that already KNOW a field holds wallet addresses publish them explicitly
+            // (Browser Wallet Extensions' eth_addresses/sol_addresses, Wallet Contents' address).
+            // Those are checked directly rather than only through PiiEngine, because PiiEngine
+            // detects Bitcoin and Ethereum shapes only — a Solana or Tron address on a sanctions list
+            // would otherwise be silently excluded from the check while appearing in the report.
+            foreach (var fact in context.Facts)
+            {
+                foreach (var fieldName in ExplicitAddressFields)
+                {
+                    if (!fact.Fields.TryGetValue(fieldName, out var value) || string.IsNullOrEmpty(value))
+                        continue;
+                    foreach (var address in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        // PiiKind here is a carrier only — ChainLabel below decides the chain from the
+                        // field name and the collector's own wallet_format, never from this value.
+                        cryptoFindings.Add((fact, fieldName, new PiiHit(
+                            PiiKind.BitcoinAddress, address, 0, ChecksumValid: false)));
+                }
+            }
+
+            // PiiEngine already found addresses in these same fields, so the explicit-field pass above
+            // re-adds values it had matched. Without this, one address on the list emits two hit facts
+            // and watchlistHits contradicts the "N distinct address(es) found" line beside it.
+            var emitted = new HashSet<(string, string, string)>();
+
+            foreach (var (source, fieldName, hit) in cryptoFindings)
+            {
+                distinctAddresses.Add(hit.MatchedValue);
+                if (!emitted.Add((source.ModuleId, source.SubArtifact, hit.MatchedValue)))
+                    continue;
+                var match = cryptoWatchlist.Match(hit.MatchedValue);
+                if (match is null)
+                    continue;
+                watchlistHits++;
+                findings.Add(new Fact(Id, "Crypto Address Watchlist Hit", FactClassification.ThreatAnomaly,
+                    new Dictionary<string, string?>
+                    {
+                        ["sourceModuleId"] = source.ModuleId,
+                        ["sourceSubArtifact"] = source.SubArtifact,
+                        ["matchKind"] = "crypto-watchlist",
+                        ["listName"] = match.Value.ListName,
+                        ["fieldName"] = fieldName,
+                        ["address"] = Truncate(hit.MatchedValue),
+                        ["chain"] = ChainLabel(source, fieldName, hit),
+                        ["checksumValid"] = ExplicitAddressFields.Contains(fieldName)
+                            ? "not checked (address published by the collector, not shape-matched here)"
+                            : hit.ChecksumValid.ToString(),
+                        ["sourceRecoveredFrom"] = RecoveredProvenance(source),
+                    },
+                    match.Value.Severity));
+            }
+
+            if (distinctAddresses.Count > 0 || cryptoWatchlist.HasAnyList)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id, !cryptoWatchlist.HasAnyList
+                    ? $"Crypto watchlist: {distinctAddresses.Count} distinct wallet address(es) were detected and " +
+                      "chain-labelled, but NO address watchlist is present on the sidecar — so none of them was checked " +
+                      "against any sanctions or known-bad list. Zero watchlist hits in this report therefore means 'not " +
+                      "checked', NOT 'checked and clean'. Place one address per line under <sidecar>/crypto-addresses/ " +
+                      "(e.g. the OFAC SDN crypto address list, offline) to enable this check."
+                    : $"Crypto watchlist: {cryptoWatchlist.Count:N0} watchlist address(es) loaded; " +
+                      $"{distinctAddresses.Count} distinct address(es) found in this scan; {watchlistHits} matched. " +
+                      "Matching is exact and offline — no address was submitted to any network or blockchain service, " +
+                      "so no balance, transaction history or clustering information is implied by a hit here.");
+            }
+
+            if (declaredKindSkipped > 0)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: the built-in PII engine skipped {declaredKindSkipped} match(es) where the identifier " +
+                    "was the one its FIELD exists to hold — a MAC address in the ARP table's 'mac' column, an IP in an " +
+                    "auth record's 'remote' or an audit record's 'addr'. Finding it there is the column doing its job, " +
+                    "not a discovery, and reporting it as a finding is circular. The suppression is PAIRWISE: only the " +
+                    "type the field is for is skipped, so an email address turning up in an IP field is still reported, " +
+                    "and the same identifier stays a finding wherever it was not expected — an IP typed into a shell " +
+                    "command is a person's act and is reported in full.");
+
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Keyword/Hash: the built-in PII engine skipped {exemptByField.Values.Sum()} software-provenance or bookkeeping " +
+                $"field value(s): {(exemptByField.IsEmpty ? "none" : string.Join(", ", exemptByField.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))} — these name " +
+                "the software author/vendor or hold file-system bookkeeping numbers, not the suspect, and matching them emits one finding per installed " +
+                "package or a false phone/card hit per record range. Operator-supplied keyword and regex lists still scanned these fields in full.");
+
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Keyword/Hash: {versionIpv4Skipped:N0} IPv4-shaped value(s) in *version* fields not reported as IP addresses.");
+
+            if (vendorAddressesSkipped > 0)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: the built-in PII engine skipped {vendorAddressesSkipped:N0} email-shaped " +
+                    "value(s) that are provably VENDOR METADATA rather than a person's address — a distribution " +
+                    "mailing list (a 'lists.' domain label) or a role mailbox (noreply/postmaster/abuse). " +
+                    "Measured on a real Linux sweep of 356 email hits, 61 were exactly this: " +
+                    "'ubuntu-devel-discuss@lists.ubuntu.com' repeated 50 times out of package metadata and " +
+                    "'dm-devel@lists.linux.dev' 11 times. Each is reported at Medium, and Medium is exempt from " +
+                    "the report's volume cap, so they sit permanently alongside the checksum-validated " +
+                    "Aadhaar/card/IBAN findings that are the actual result. This suppresses on WHAT THE STRING " +
+                    "PROVABLY IS, never on where it was found: a mailing list is a distribution mechanism, not a " +
+                    "person. Vendor DOMAINS are deliberately NOT suppressed — a real person at '@canonical.com' " +
+                    "is still reported, which also means extension ids logged as '<name>@ubuntu.com' inside " +
+                    "journald message text are still reported and are not covered by this count.");
+            }
+
+            if (guidFragmentsSkipped > 0)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: the built-in PII engine skipped {guidFragmentsSkipped} phone/card candidate(s) " +
+                    "that were substrings of a GUID-shaped value (e.g. an event-log provider ID) — never a real " +
+                    "phone number or card, whatever field they were found in. Operator-supplied keyword and regex " +
+                    "lists still scanned these values in full.");
+            }
+
+            if (deletedNotYara > 0)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: {deletedNotYara:N0} deleted-file row(s) (crossplatform.deletedfiles, sub-artifacts ending '(Deleted)') were NOT offered to YARA by path. " +
+                    "A deleted record's path names an object that no longer exists, so opening it would scan whatever LIVE file now sits at that path (a different object, with a " +
+                    "possible access-time change) and misattribute any hit to the deleted record's hash. Their recovered content hashes were still matched against the hashsets above; " +
+                    "YARA over deleted content belongs to the carving pipeline, which reads the raw surface.");
+
+            if (suppressedCount > 0)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Known-Good Suppression: counted, never silently dropped).");
+            }
+
+            timings.Add($"coalesce+crypto+disclosures {phase.Elapsed.TotalSeconds:0.00}s");
+            phase.Restart();
+
+            // ---- YARA tier — Lab Mode only, unresolved residue only, sidecar-provisioned only -------
+            // Lab gate (2026-08-06): YARA is full-content pattern matching over file BODIES — the
+            // "heavy analysis meant to run later at HQ, not on-scene" that CLAUDE.md reserves for Lab
+            // Mode, and what this gateway's own §4A means by "YARA-last, never the bottleneck".
+            // Ungated it was the bottleneck: the tier switches itself on the moment a yara binary
+            // appears in the sidecar, so provisioning one would have silently slowed every Live
+            // Triage run. Disclosed below, never silently dropped — a Live run says why it skipped.
+            if (yaraCandidates.Count > 0 && !context.LabMode)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and are YARA " +
+                    "candidates, but the YARA tier is LAB MODE ONLY (full-content rule matching is too slow for " +
+                    "on-scene triage) — skipped for this run. Re-run with --lab to scan them.");
+            }
+            else if (context.LabMode)
+            {
+                // Always disclosed in Lab mode, "0 candidates" included (2026-09-29 amendment) — a
+                // silent skip here is exactly the shape of the bug that motivated it: "YARA found
+                // nothing" and "YARA never ran" must never look the same in the footprint.
+                if (yaraCandidates.Count == 0)
+                {
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        "YARA: 0 candidate(s) — no fact unresolved by the hash tiers matched the curated extension " +
+                        "allowlist, carried an extension/content-mismatch risk indicator, or decoded to an " +
+                        "executable/container header. The hash and keyword/PII tiers still ran in full.");
+                    if (context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var unusedPrep) && unusedPrep.Value is Task<YaraPrep> unusedTask)
+                    {
+                        // The binary ran, so its digest is disclosed like any other YARA run; the compile outcome is recorded when the compile finishes
+                        // (a parked Task, so ScanRunner's drain guarantees the line exists before footprint.json is written) - analysis never waits for it.
+                        var unusedBinary = ResolveYaraBinary(context);
+                        var unusedRules = ResolveYaraRules(context);
+                        if (unusedBinary is not null && unusedRules is not null)
+                        {
+                            DiscloseYaraSidecar(context, unusedBinary, unusedRules);
+                            _ = context.ScanMemo.GetOrAdd(YaraOutcomeKey, _ => new Lazy<object>(() => unusedTask.ContinueWith(t =>
+                            {
+                                var failure = t.IsCompletedSuccessfully ? YaraRunner.DescribeCompileFailure(unusedBinary, unusedRules, t.Result.Compiled) : null;
+                                context.Footprint.Record(FootprintKind.Other, Id,
+                                    t.IsCompletedSuccessfully
+                                        ? failure ?? "YARA: the rules were compiled at scan start, overlapping collection, but no candidate needed them."
+                                        : $"YARA: the scan-start rules compile did not complete ({t.Exception?.GetBaseException().GetType().Name ?? "cancelled"}); no candidate needed it.");
+                            }, TaskScheduler.Default))).Value;
+                        }
+                    }
+                }
+                else
+                {
+                    var yaraBinary = ResolveYaraBinary(context);
+                    var rulesFile = ResolveYaraRules(context);
+                    var distinctCandidatePaths = yaraCandidates.Select(c => c.Path).Distinct().ToList();
+
+                    if (context.ScratchDirectory is null && yaraBinary is not null && rulesFile is not null)
+                    {
+                        // No run scratch root (an in-process harness, not a scan): never fall back to the host's temp folder.
+                        context.Footprint.Record(FootprintKind.Other, Id,
+                            "YARA: tier skipped — no run scratch root was supplied for the compiled rules (this analyzer " +
+                            "was invoked outside a ScanRunner scan). Compiled rules are never written to the host's temp folder.");
+                    }
+                    else if (yaraBinary is not null && rulesFile is not null && context.ScratchDirectory is not null)
+                    {
+                        DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
+
+                        // Prepared at scan start (Prepare) when this runs inside a scan; otherwise prepared now.
+                        var waitClock = System.Diagnostics.Stopwatch.StartNew();
+                        var prep = context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var preparing) && preparing.Value is Task<YaraPrep> started
+                            ? await started
+                            : await PrepareYaraAsync(context, yaraBinary, rulesFile, atScanStart: false, cancellationToken);
+                        timings.Add($"YARA prep wait {waitClock.Elapsed.TotalSeconds:0.00}s");
+                        var ruleCount = prep.RuleCount;
+                        var rulesetSha256 = prep.RulesSha256;
+
+                        // Every candidate is scanned — the old 200-per-run cap silently dropped #201+.
+                        // ScanCompiledAsync invokes yara-x per file over the compiled rules, because its CLI takes
+                        // exactly one target path, so batching argv here would be wrong (see YaraRunner).
+                        var scanResult = await YaraRunner.ScanCompiledAsync(
+                            yaraBinary, rulesFile, prep.Compiled, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory, useScanList: true);
+                        var postClock = System.Diagnostics.Stopwatch.StartNew();
+                        var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
+                        var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));
+                        foreach (var hit in scanResult.Hits)
+                        {
+                            findings.Add(BuildYaraFinding(hit));
+                            context.Progress.ReportHits(1);
+                        }
+
+                        var scannedCount = scanResult.ScannedPaths.Count;
+                        var matchedCount = matchedPaths.Count;
+                        var noMatchCount = scannedCount - matchedCount;
+                        var errorCount = distinctCandidatePaths.Count - scannedCount;
+                        context.Footprint.Record(FootprintKind.Other, Id,
+                            $"YARA: {distinctCandidatePaths.Count} candidate(s), {scannedCount} scanned, " +
+                            $"{matchedCount} matched, {noMatchCount} scanned with no rule matched, {errorCount} " +
+                            "not scanned (invocation did not complete for that file) — against " +
+                            $"{ruleCount} loaded rule(s).");
+
+                        // Per-file YARA verdict for every extension/content-mismatch file that became a
+                        // candidate — so THAT row shows a verdict rather than silence (the motivating
+                        // case: a Mach-O named invoice.jpg is the file YARA should look at most).
+                        foreach (var (path, sha256) in mismatchCandidates)
+                        {
+                            if (matchedPaths.Contains(path))
+                            {
+                                var rules = string.Join(", ", hitsByPath[path].Select(h => h.RuleName).Distinct());
+                                findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Matched: {rules}", Severity.High, rulesetSha256));
+                            }
+                            else if (scanResult.ScannedPaths.Contains(path))
+                            {
+                                findings.Add(BuildYaraOutcomeFinding(path, sha256,
+                                    $"Scanned — no rule matched ({ruleCount} rule(s))", Severity.Medium, rulesetSha256));
+                            }
+                            else
+                            {
+                                findings.Add(BuildYaraOutcomeFinding(path, sha256,
+                                    "Not scanned: YARA invocation did not complete for this file (see the YARA footprint entries above)",
+                                    Severity.Medium, rulesetSha256));
+                            }
+                        }
+                        timings.Add($"YARA post-scan {postClock.Elapsed.TotalSeconds:0.00}s");
+                    }
+                    else
+                    {
+                        context.Footprint.Record(FootprintKind.Other, Id,
+                            $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and would " +
+                            "have been YARA candidates, but no yara binary/rules were found under the sidecar 'yara/' / " +
+                            "'yara-rules/' folders — YARA tier skipped for this run.");
+                        // The unconditional counts line (§8.3 of the plan doc) — written even in this
+                        // "binary absent" shape, so "0 scanned" always has a stated reason beside it.
+                        context.Footprint.Record(FootprintKind.Other, Id,
+                            $"YARA: {distinctCandidatePaths.Count} candidate(s), 0 scanned, 0 matched, " +
+                            $"0 scanned with no rule matched, {distinctCandidatePaths.Count} not scanned " +
+                            "(no yara binary/rules on the sidecar).");
+
+                        foreach (var (path, sha256) in mismatchCandidates)
+                            findings.Add(BuildYaraOutcomeFinding(path, sha256,
+                                "Not scanned: no YARA binary/rules provisioned on the sidecar", Severity.Medium, rulesetSha256: null));
+                    }
+                }
+
+                // Mismatch files that never became a candidate at all (size cap, no hash) — disclosed
+                // with the specific reason rather than silently absent from every YARA-related view.
+                foreach (var (path, (sha256, reason)) in mismatchNeverCandidate)
+                    findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Not scanned: {reason}", Severity.Medium, rulesetSha256: null));
+            }
+
+            return findings;
         }
-        catch (IOException)
+        finally
         {
-            return null;
+            // Written even when a later phase throws, so the phases that ran are still timed.
+            context.Footprint.Record(FootprintKind.Other, Id, "Keyword/Hash timing: " + string.Join("; ", timings) + ".");
         }
     }
 
@@ -1031,15 +1167,46 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         int skipped = 0, vendorSkipped = 0, versionIp = 0;
         if (!PiiExemptFields.Contains(name))
         {
-            piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped, out versionIp);
-            if (piiHits.Count == 0 && skipped == 0 && vendorSkipped == 0 && versionIp == 0 && !any)
-                return FieldMatch.Empty;
+            // Operator lists above already ran on this text; a bare ISO timestamp has nothing for the PII engine (PiiTimestampFastPathTests).
+            if (IsIsoTimestamp(text))
+            {
+                if (!any)
+                    return FieldMatch.Empty;
+                piiHits = Array.Empty<PiiHit>();
+            }
+            else
+            {
+                piiHits = PiiEngine.FindMatches(name, text, sub, out skipped, out vendorSkipped, out versionIp);
+                if (piiHits.Count == 0 && skipped == 0 && vendorSkipped == 0 && versionIp == 0 && !any)
+                    return FieldMatch.Empty;
+            }
         }
         else if (!any)
         {
             return FieldMatch.ExemptOnly;
         }
         return new FieldMatch(name, text, keywordHits, regexHits, piiHits, skipped, vendorSkipped, versionIp);
+    }
+
+    // ISO-8601 round-trip timestamp: no PII pattern matches in it (Email/Upi need '@', "+dd" is followed by ':' which no phone separator allows, digit-group patterns see only 2-4 digit groups) - proven by PiiTimestampFastPathTests.
+    internal static bool IsIsoTimestamp(string s)
+    {
+        var n = s.Length;
+        if (n < 19) return false;
+        static bool D(char c) => (uint)(c - '0') <= 9;
+        if (!(D(s[0]) && D(s[1]) && D(s[2]) && D(s[3]) && s[4] == '-' && D(s[5]) && D(s[6]) && s[7] == '-' && D(s[8]) && D(s[9]) && s[10] == 'T'
+            && D(s[11]) && D(s[12]) && s[13] == ':' && D(s[14]) && D(s[15]) && s[16] == ':' && D(s[17]) && D(s[18])))
+            return false;
+        var i = 19;
+        if (i < n && s[i] == '.')
+        {
+            var f = ++i;
+            while (i < n && i - f < 7 && D(s[i])) i++;
+            if (i == f) return false;
+        }
+        if (i == n) return true;
+        if (n - i == 1) return s[i] == 'Z';
+        return n - i == 6 && (s[i] == '+' || s[i] == '-') && D(s[i + 1]) && D(s[i + 2]) && s[i + 3] == ':' && D(s[i + 4]) && D(s[i + 5]);
     }
 
     // A class (not a struct): memo entries share two singletons for the ~99% of values that have nothing to report.

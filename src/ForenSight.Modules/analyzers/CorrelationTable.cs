@@ -746,8 +746,14 @@ internal static class CorrelationTable
     internal static bool HasToken(string? list, string token)
     {
         if (list is null) return false;
-        foreach (var part in list.Split(',', StringSplitOptions.TrimEntries)) if (part == token) return true;
-        return false;
+        var rest = list.AsSpan();
+        while (true)
+        {
+            var cut = rest.IndexOf(',');
+            if ((cut < 0 ? rest : rest[..cut]).Trim().SequenceEqual(token)) return true;
+            if (cut < 0) return false;
+            rest = rest[(cut + 1)..];
+        }
     }
 
     private static string? RecordType(Fact f) => f.Fields.GetValueOrDefault("record_type");

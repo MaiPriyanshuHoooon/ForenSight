@@ -39,7 +39,8 @@ internal sealed record PiiPattern(
     Func<string, string, string, bool>? AcceptInContext = null,
     int MinLength = 0,
     int MinDigits = 0,
-    string? RequiresAny = null);
+    string? RequiresAny = null,
+    int MinDigitRun = 0);
 
 internal static class PiiPatterns
 {
@@ -447,7 +448,7 @@ internal static class PiiPatterns
         // exactly the ones with "IMEI" written beside them. "IMEI: 355123456789012",
         // "imei 355123456789012." and "device 355123456789012 seized" all still match.
         new(PiiKind.Imei, Rx(@"(?<!\d\.)(?<![0-9A-Fa-f])\d{15}(?![0-9A-Fa-f])(?!\.\d)"),
-            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true, MinLength: 15, MinDigits: 15),
+            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true, MinLength: 15, MinDigits: 15, MinDigitRun: 15),
         new(PiiKind.Imei, Rx(@"\bimei\s*(?:no\.?|number)?\s*[:=]?\s*\d{15}\b", ignoreCase: true),
             Prefilter: "imei", Checksum: Checksums.Luhn),
 
@@ -547,7 +548,7 @@ internal static class PiiPatterns
         return false;
     }
 
-    public static void Append(string fieldName, string text, bool humanTextField, List<PiiHit> hits, int digitCount = -1)
+    public static void Append(string fieldName, string text, bool humanTextField, List<PiiHit> hits, int digitCount = -1, int longestDigitRun = -1)
     {
         var claimed = new Dictionary<PiiKind, List<(int Start, int End)>>();
         var digits = digitCount; // -1 = not supplied, counted on first need
@@ -564,6 +565,8 @@ internal static class PiiPatterns
             if (pattern.MinDigits > 0 && (digits >= 0 ? digits : digits = PiiEngine.CountDigits(text)) < pattern.MinDigits)
                 continue;
             if (pattern.RequiresAny is not null && text.AsSpan().IndexOfAny(pattern.RequiresAny) < 0)
+                continue;
+            if (pattern.MinDigitRun > 0 && (longestDigitRun >= 0 ? longestDigitRun : longestDigitRun = PiiEngine.LongestDigitRun(text)) < pattern.MinDigitRun)
                 continue;
 
             foreach (var m in PiiEngine.SafeMatches(pattern.Rx, text))

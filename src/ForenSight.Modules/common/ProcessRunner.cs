@@ -21,6 +21,9 @@ internal static class ProcessRunner
     // these tools emit).
     private const int MaxCaptureChars = 64 * 1024 * 1024;
 
+    // How long the pipes may keep draining after the child exited once a timeout/cancel fires (a grandchild holding the pipe cannot hang the caller).
+    private static readonly TimeSpan DrainGrace = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Run <paramref name="fileName"/> with <paramref name="args"/>, capture stdout/stderr,
     /// and record the spawn to <paramref name="footprint"/>. Honors <paramref name="timeout"/>
@@ -39,7 +42,8 @@ internal static class ProcessRunner
         IReadOnlyDictionary<string, string>? environment = null,
         ReadOnlyMemory<byte> stdinBytes = default,
         string? tempDirectory = null,
-        Action<string>? stdoutLineSink = null)
+        Action<string>? stdoutLineSink = null,
+        Func<string?>? cancelReason = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -91,18 +95,27 @@ internal static class ProcessRunner
         // to unblock WaitForExit, so an over-producing child is killed at once, not after the
         // full timeout.
         var capExceeded = false;
-        void OnCap() { capExceeded = true; timeoutCts.Cancel(); }
+        // Reads get their own source: a timeout/cancel that lands after the child already exited only bounds the pipe drain (DrainGrace), so a finished run is never reported as killed.
+        using var readsCts = new CancellationTokenSource();
+        void OnCap() { capExceeded = true; readsCts.Cancel(); timeoutCts.Cancel(); }
+        using var stopReads = timeoutCts.Token.Register(() =>
+        {
+            try { if (proc.HasExited) { readsCts.CancelAfter(DrainGrace); return; } }
+            catch (InvalidOperationException) { /* not started or disposed: stop the reads */ }
+            readsCts.Cancel();
+        });
         // stdoutLineSink: stdout is fed line by line to the sink (single reader thread) and NOT buffered, so no capture cap applies and a timeout still leaves the caller every line read so far.
         var stdOutTask = stdoutLineSink is null
-            ? ReadCappedAsync(proc.StandardOutput, OnCap, timeoutCts.Token)
-            : StreamLinesAsync(proc.StandardOutput, stdoutLineSink, timeoutCts.Token);
-        var stdErrTask = ReadCappedAsync(proc.StandardError, OnCap, timeoutCts.Token);
+            ? ReadCappedAsync(proc.StandardOutput, OnCap, readsCts.Token)
+            : StreamLinesAsync(proc.StandardOutput, stdoutLineSink, readsCts.Token);
+        var stdErrTask = ReadCappedAsync(proc.StandardError, OnCap, readsCts.Token);
         // Fed concurrently with the reads so a child that answers before it has consumed all input cannot deadlock the pipe.
-        var stdinTask = stdinBytes.IsEmpty ? Task.CompletedTask : WriteStdinAsync(proc, stdinBytes, timeoutCts.Token);
+        var stdinTask = stdinBytes.IsEmpty ? Task.CompletedTask : WriteStdinAsync(proc, stdinBytes, readsCts.Token);
 
         try
         {
-            await proc.WaitForExitAsync(timeoutCts.Token);
+            try { await proc.WaitForExitAsync(timeoutCts.Token); }
+            catch (OperationCanceledException) when (!capExceeded && proc.HasExited) { /* exited as the timer fired: a finished run, its pipes drain under DrainGrace */ }
             var stdOut = await stdOutTask;
             var stdErr = await stdErrTask;
             await stdinTask;
@@ -115,7 +128,7 @@ internal static class ProcessRunner
             // forensic-integrity bug, not just a leaked handle. Record BEFORE the kill since the
             // kill is the real action on the host.
             var reason = ct.IsCancellationRequested
-                ? "the caller's cancellation token fired (an operator cancel/skip, or an internal cancellation linked to it — this log cannot tell which)"
+                ? cancelReason?.Invoke() ?? "the caller's cancellation token fired (an operator cancel/skip, or an internal cancellation linked to it — this log cannot tell which)"
                 : capExceeded
                     ? $"stdout/stderr exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap"
                     : $"timed out after {timeout}";
