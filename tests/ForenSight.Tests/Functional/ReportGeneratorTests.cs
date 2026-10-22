@@ -324,6 +324,58 @@ public sealed class ReportGeneratorTests
         Assert.DoesNotContain("document.write", template);
     }
 
+    private static string EmbeddedTemplate()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>P4 (correlation-engine.md §4): both pages are bundled and routed, and read the engine's sub-artifacts.</summary>
+    [Fact]
+    public void Embedded_template_bundles_the_correlation_and_machine_summary_views()
+    {
+        var template = EmbeddedTemplate();
+
+        Assert.Contains("view-correlation", template);
+        Assert.Contains("view-machine-summary", template);
+        Assert.Contains("analyzers.correlation", template);
+        foreach (var subArtifact in new[] { "Correlated Finding", "Activity Day", "Correlation Coverage" })
+            Assert.Contains(subArtifact, template);
+        Assert.Contains("Machine Summary", template);
+        Assert.Contains("Storyline", template);
+        Assert.Contains("Network endpoints", template);
+        Assert.Contains("Checks: ", template);
+        Assert.Contains("Correlation records", template);
+        Assert.Contains("not checked", template);
+    }
+
+    /// <summary>
+    /// Offline-first (UI.md §0, §10): no URL the report could fetch. The only http(s) strings allowed are
+    /// W3C namespace identifiers (data, never requested) and the one known Tailwind licence banner; every CSS
+    /// url() is an inlined data: URI, and no ws(s):// or protocol-relative //host URL appears.
+    /// </summary>
+    [Fact]
+    public void Embedded_template_contains_no_external_url()
+    {
+        const string KnownBanner = "/*! tailwindcss v4.3.2 | MIT License | https://tailwindcss.com */";
+        var template = EmbeddedTemplate();
+        var stripped = template.Replace(KnownBanner, "");
+        stripped = System.Text.RegularExpressions.Regex.Replace(stripped, @"http://www\.w3\.org/[\w./-]*", "");
+
+        var hits = System.Text.RegularExpressions.Regex.Matches(stripped, @"(https?|wss?)://[^\s""'`)]{0,60}").Select(m => m.Value).ToList();
+        Assert.True(hits.Count == 0, "External URL(s) in template.html: " + string.Join(", ", hits));
+
+        var urls = System.Text.RegularExpressions.Regex.Matches(stripped, @"url\(\s*[""']?(?!data:)[^)]{0,60}").Select(m => m.Value).ToList();
+        Assert.True(urls.Count == 0, "CSS url() not inlined as data: in template.html: " + string.Join(", ", urls));
+
+        // a protocol-relative //host.tld/ reference in a string, attribute or url()
+        var relative = System.Text.RegularExpressions.Regex.Matches(stripped, @"[""'`(=]\s*//[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(/|[""'`)])", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Value).ToList();
+        Assert.True(relative.Count == 0, "Protocol-relative URL(s) in template.html: " + string.Join(", ", relative));
+    }
+
     /// <summary>
     /// Gateway #7's dedicated RAM Capture Manifest card (src/report-template/src/modules/
     /// ram-manifest.js, wired into main.js's buildViews) is a new sub-module renderer this round —

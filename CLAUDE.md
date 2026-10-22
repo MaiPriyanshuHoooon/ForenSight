@@ -455,7 +455,7 @@ Single locked theme: **v2 "Dark Glass"** — cyan/blue accent, glassmorphic card
 - Medium→High promotion is **always a checksum, never a heuristic** (Luhn, Base58Check/bech32, EIP-55). A shape match alone stays Medium.
 - `backdrop-filter`/blur is for **static chrome only** (sidebar, header, modals, non-live dashboard cards). Any surface that live-updates during a scan (log stream, running counters, progress panel) uses a solid-ish fill with no backdrop-filter, for performance.
 - Progress UI must stay genuinely indeterminate — no artificial delays, no hardcoded percentages, no implying a known total when item count is unknown up front.
-- Fonts (Inter, JetBrains Mono) must be self-hosted `.woff2`/embedded resources with verified rendering — declaring a font without confirming it loads was a real bug in a prior build.
+- Fonts (IBM Plex Sans / IBM Plex Mono) must be self-hosted `.woff2`/embedded resources with verified rendering — declaring a font without confirming it loads was a real bug in a prior build.
 - The HTML report needs a `@media print` fallback that flattens glass/blur/glow for clean evidence-document exports.
 
 ## Licensing model (Planning.md §15 — gateway approved, BUILT)

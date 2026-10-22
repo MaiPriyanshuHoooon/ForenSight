@@ -343,7 +343,7 @@ function labeledFilterRow(control, opts) {
 /** Chosen zone ↔ UTC switch, in every sub-module header. Display only — see dom.js: the
  * collected UTC string stays in `fact.Fields`, in every export, and in facts.json. All toggles
  * drive one shared preference, so the whole report follows the switch flipped in any one view. */
-function timezoneToggle() {
+export function timezoneToggle() {
   const buttons = (isUtcDisplayZone() ? [false] : [true, false]).map((zone) => {
     const btn = el("button", { type: "button", class: "filter-chip text-[11px]", onClick: () => setZoneTimeDisplay(zone) }, "");
     return { btn, zone };

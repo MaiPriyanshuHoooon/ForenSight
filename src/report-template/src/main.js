@@ -10,6 +10,8 @@ import { renderScanIntegrity } from "./modules/scan-integrity.js";
 import { renderFilterSearch } from "./modules/filter-search.js";
 import { renderCriticalHits } from "./modules/critical-hits.js";
 import { renderMalwareDetection } from "./modules/malware-detection.js";
+import { renderCorrelation } from "./modules/correlation.js";
+import { renderMachineSummary } from "./modules/correlation-machine.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { isCarvedRecoverySubArtifact, renderCarvedFilesView } from "./modules/carved-files.js";
 import { initRouter } from "./modules/router.js";
@@ -91,12 +93,22 @@ function renderFatalState(root, error) {
  * declares which modules' islands it needs (`whenModules`); lazyViews awaits those before running
  * the builder, and says so on screen if one will not decode. */
 function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf, readAllFacts, whenModules, footprintEntries, scanMetadata, truncations, summary, footprintCount, elevationCount }) {
-  const viewIds = new Set(["dashboard", "modules-overview", "critical-hits", "malware-detection", "filter-search", "scan-integrity"]);
+  const viewIds = new Set(["dashboard", "correlation", "machine-summary", "modules-overview", "critical-hits", "malware-detection", "filter-search", "scan-integrity"]);
   // Every cross-module view reads the whole exhibit, so it waits on every island.
   const whenAll = whenModules(modules.map((m) => m.Id));
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
   contentPane.appendChild(dashboardView);
+
+  // Correlation: the engine's findings plus the machine summary; reads every island (Programs, Endpoints, cited rows).
+  const correlationView = el("section", { id: "view-correlation", class: "view" });
+  contentPane.appendChild(correlationView);
+  lazyViews.register("correlation", () => renderCorrelation(correlationView, { facts: readAllFacts(), modules, truncations, scanMetadata }), whenAll);
+
+  // Machine Summary: Programs and Network endpoints for the whole machine, right after Correlation.
+  const machineView = el("section", { id: "view-machine-summary", class: "view" });
+  contentPane.appendChild(machineView);
+  lazyViews.register("machine-summary", () => renderMachineSummary(machineView, { facts: readAllFacts(), modules, truncations }), whenAll);
 
   // Level 1b — Modules overview: module tiles, then every module's summary
   // charts stacked below. Sits right after Dashboard in DOM/print order,
