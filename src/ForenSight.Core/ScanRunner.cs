@@ -318,7 +318,7 @@ public static class ScanRunner
         var scratchRoot = CollectionContext.ScratchRootFor(output);
         footprint.Record(FootprintKind.Other, "scan",
             $"Scratch root = '{scratchRoot}'. Every working copy this run needs (locked-SQLite safe-open copies, " +
-            "wallet WAL copies, decoded attachments and rasterized PDF pages, compiled YARA rules) is written HERE, " +
+            "wallet WAL copies, decoded attachments and rasterized PDF pages, compiled YARA rules, the YARA --scan-list file forensight-yara-list-*.txt) is written HERE, " +
             "inside --output on the operator's output media — not to the host's temp folder (Path.GetTempPath(), which " +
             "on a live target is the evidence disk). It is on the output media UNLESS --output itself points at the " +
             "target, in which case these copies land on the evidence disk like the report does. The content-search " +
@@ -354,9 +354,29 @@ public static class ScanRunner
 
         try
         {
-            // Fact-independent analyzer work (YARA rule compile) starts now and overlaps collection; contained per analyzer like analysis is.
-            if (analysisMemo is not null)
+            // How many collectors may run at once, and why — decided once, disclosed once (§3.2).
+            var parallel = await ResolveParallelCapAsync(maxParallelModules, rotationalMediaProbe, target, footprint, cancellationToken);
+            footprint.Record(FootprintKind.Other, "scan",
+                $"Parallel module collection: cap = {parallel.Reason}. Up to that many collector modules run at the same " +
+                "time; two whole-volume walks never overlap, two bulk writers to the output folder never overlap, and a " +
+                "physical RAM capture (when requested) runs first and alone at every cap. --parallel-modules 1 runs the rest " +
+                "one at a time in registry order, as before parallel collection existed, with no analyzer work beside them.");
+            if (parallel.Cap > 1)
+                footprint.Record(FootprintKind.Other, "scan",
+                    "Live-state tables and parallel collection: because other modules collect at the same time, the live " +
+                    "process, network-socket and open-file tables in this report (crossplatform.liveioc and any other " +
+                    "live-state collector) may list ForenSight's OWN child processes — system_profiler, diskutil, lsof, " +
+                    "vmmap, netsh and the like — spawned concurrently by sibling modules. That is truthful: they were " +
+                    "running on the host at that moment. Every such spawn is recorded with its PID in this footprint log, " +
+                    "so any process row can be told apart from the host's own by matching its PID here. Run with " +
+                    "--parallel-modules 1 to collect the live tables with no sibling module running.");
+
+            // Fact-independent analyzer work (YARA rules compile) starts once the VolatileFirst tier has drained (RunCollectorsAsync), never beside a RAM capture; at cap 1 it waits for analysis.
+            void StartAnalyzerPrep(int volatileModules)
             {
+                if (analysisMemo is null || parallel.Cap <= 1)
+                    return; // the analyzer then compiles at analysis start and says so
+                var startedAt = DateTimeOffset.UtcNow;
                 var prepContext = new AnalysisContext
                 {
                     ScanMemo = analysisMemo, Facts = Array.Empty<Fact>(), LabMode = labMode, Progress = progress, Footprint = footprint,
@@ -372,24 +392,12 @@ public static class ScanRunner
                             $"Analyzer '{analyzer.DisplayName}' could not pre-start its scan-start work — {ex.GetType().Name}: {ex.Message}. It will do that work during analysis instead.");
                     }
                 }
+                if (analysisMemo.Values.Any(v => v.IsValueCreated && v.Value is Task))
+                    footprint.Record(FootprintKind.Other, "scan",
+                        $"Analyzer scan-start work (the YARA rules compile, a 'yr' child) was started at {startedAt:O}, " +
+                        (volatileModules > 0 ? $"AFTER the VolatileFirst tier ({volatileModules} module(s): physical RAM capture) finished, " : "with no VolatileFirst module (RAM capture) in this run, ") +
+                        "and overlaps the remaining collectors like a sibling module would (its PID is in the YARA entries). It never runs beside a RAM capture, and never at --parallel-modules 1.");
             }
-
-            // How many collectors may run at once, and why — decided once, disclosed once (§3.2).
-            var parallel = await ResolveParallelCapAsync(maxParallelModules, rotationalMediaProbe, target, footprint, cancellationToken);
-            footprint.Record(FootprintKind.Other, "scan",
-                $"Parallel module collection: cap = {parallel.Reason}. Up to that many collector modules run at the same " +
-                "time; two whole-volume walks never overlap, two bulk writers to the output folder never overlap, and a " +
-                "physical RAM capture (when requested) runs first and alone at every cap. --parallel-modules 1 runs the rest " +
-                "one at a time in registry order, as before parallel collection existed.");
-            if (parallel.Cap > 1)
-                footprint.Record(FootprintKind.Other, "scan",
-                    "Live-state tables and parallel collection: because other modules collect at the same time, the live " +
-                    "process, network-socket and open-file tables in this report (crossplatform.liveioc and any other " +
-                    "live-state collector) may list ForenSight's OWN child processes — system_profiler, diskutil, lsof, " +
-                    "vmmap, netsh and the like — spawned concurrently by sibling modules. That is truthful: they were " +
-                    "running on the host at that moment. Every such spawn is recorded with its PID in this footprint log, " +
-                    "so any process row can be told apart from the host's own by matching its PID here. Run with " +
-                    "--parallel-modules 1 to collect the live tables with no sibling module running.");
 
             // Each collector gets its own copy with its own publish set and progress child (CollectOneAsync).
             var context = new CollectionContext
@@ -456,7 +464,7 @@ public static class ScanRunner
             modules = modules.Except(superseded).ToList();
 
             var ran = await RunCollectorsAsync(
-                modules, context, factStore, progress, footprint, licenseGate, skipControl, parallel.Cap, cancellationToken);
+                modules, context, factStore, progress, footprint, licenseGate, skipControl, parallel.Cap, cancellationToken, StartAnalyzerPrep);
             // Every selected collector is credited, in selected order — superseded ones say which module covered them.
             var ranById = ran.DistinctBy(r => r.Id).ToDictionary(r => r.Id, StringComparer.Ordinal);
             var modulesRun = selectedModules.DistinctBy(m => m.Id).Select(m => ranById.TryGetValue(m.Id, out var r) ? r
@@ -912,7 +920,7 @@ public static class ScanRunner
     private static async Task<List<ModuleRun>> RunCollectorsAsync(
         IReadOnlyList<ICollectorModule> modules, CollectionContext context, EphemeralFactStore factStore,
         ProgressBroadcaster progress, FootprintLog footprint, ILicenseGate licenseGate, ModuleSkipControl? skipControl,
-        int cap, CancellationToken cancellationToken)
+        int cap, CancellationToken cancellationToken, Action<int>? afterVolatileTier = null)
     {
         var slots = new ModuleRun?[modules.Count];
         var loads = modules.Select(m => m.LoadFor(context)).ToArray();
@@ -984,6 +992,7 @@ public static class ScanRunner
                 Start(index);
                 await AwaitOneAsync();
             }
+            afterVolatileTier?.Invoke(loads.Count(l => l.HasFlag(ModuleLoad.VolatileFirst)));
 
             while (pending.Count > 0 || running.Count > 0)
             {

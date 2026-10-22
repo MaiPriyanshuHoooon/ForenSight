@@ -62,7 +62,7 @@ public sealed class KeywordHashYaraBenchmarkTests
             if (v.IsValueCreated && v.Value is Task t) await t;
         var total = wall.Elapsed.TotalSeconds;
 
-        foreach (var e in footprint.Snapshot().Where(e => e.Detail.StartsWith("YARA timing") || e.Detail.Contains("Keyword/Hash timing: YARA")))
+        foreach (var e in footprint.Snapshot().Where(e => e.Detail.StartsWith("YARA timing") || e.Detail.StartsWith("Keyword/Hash timing:")))
             _out.WriteLine("TIMING " + e.Detail);
         _out.WriteLine($"YARABENCH files={files.Count} prepared={(prepare is not null)} simulatedCollect={collectSeconds:F1}s afterCollect={afterCollect:F2}s " +
             $"analysisAfterCollect={total - afterCollect:F2}s total={total:F2}s cpu={(Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalSeconds:F1}s " +

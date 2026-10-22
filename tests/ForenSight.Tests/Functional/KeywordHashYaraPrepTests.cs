@@ -72,7 +72,6 @@ public sealed class KeywordHashYaraPrepTests
         var findingsPrepared = await analyzer.AnalyzeAsync(prepared, CancellationToken.None);
         await DrainAsync(prepared);
         Assert.Single(File.ReadAllLines(log), l => l == "compile"); // one compile for the whole scan
-        Assert.DoesNotContain(Directory.EnumerateFiles(scratchA), f => f.EndsWith(".yarc", StringComparison.Ordinal));
         Assert.Contains(fpA.Snapshot(), e => e.Detail.Contains("compiled at scan start, overlapping collection"));
 
         File.Delete(log);
@@ -96,7 +95,6 @@ public sealed class KeywordHashYaraPrepTests
         await analyzer.AnalyzeAsync(ctx, CancellationToken.None);
         await DrainAsync(ctx);
         Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("compiled at scan start") && e.Detail.Contains("no candidate needed them"));
-        Assert.DoesNotContain(Directory.EnumerateFiles(scratch), f => f.EndsWith(".yarc", StringComparison.Ordinal));
     }
 
     [Fact]

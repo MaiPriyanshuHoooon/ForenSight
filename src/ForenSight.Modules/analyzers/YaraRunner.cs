@@ -10,7 +10,7 @@ namespace ForenSight.Modules.Analyzers;
 internal readonly record struct YaraHit(string RuleName, string FilePath, IReadOnlyDictionary<string, string> Meta);
 
 /// <summary>
-/// One <see cref="ScanAsync"/> run: every rule hit, plus which candidate paths actually got a
+/// One <see cref="ScanCompiledAsync"/> run: every rule hit, plus which candidate paths actually got a
 /// completed scan invocation (matched or not) — a path missing from <see cref="ScannedPaths"/> was
 /// never scanned at all (compile failure, wrong-architecture binary, or an invocation that threw
 /// partway through the batch), which is a different fact than "scanned, no rule matched" and the
@@ -52,53 +52,20 @@ internal static class YaraRunner
     internal static async Task<YaraCompiled> CompileAsync(
         string yaraBinaryPath, string rulesPath, string moduleId, FootprintLog footprint, CancellationToken ct, string scratchDirectory)
     {
-        // Compiled rules go to the run's scratch root inside --output (deleted by the caller and at run end).
-        Directory.CreateDirectory(scratchDirectory);
+        // Compiled rules go to the run's scratch root inside --output (purged at run end).
         var compiled = Path.Combine(scratchDirectory, $"forensight-yara-{Guid.NewGuid():N}.yarc");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            Directory.CreateDirectory(scratchDirectory);
             var (compileExit, _, compileErr) = await ProcessRunner.RunAsync(
                 yaraBinaryPath, new List<string> { "compile", "-o", compiled, rulesPath },
                 moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromMinutes(2), tempDirectory: scratchDirectory);
             return new YaraCompiled(compiled, compileExit, compileErr, null, clock.Elapsed.TotalSeconds);
         }
-        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
         {
             return new YaraCompiled(compiled, -1, "", ex, clock.Elapsed.TotalSeconds);
-        }
-    }
-
-    public static async Task<YaraScanResult> ScanAsync(
-        string yaraBinaryPath,
-        string rulesPath,
-        IReadOnlyList<string> candidatePaths,
-        string moduleId,
-        FootprintLog footprint,
-        CancellationToken ct,
-        string scratchDirectory)
-    {
-        if (candidatePaths.Count == 0)
-            return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
-
-        if (!File.Exists(yaraBinaryPath) || !File.Exists(rulesPath))
-        {
-            footprint.Record(FootprintKind.Other, moduleId,
-                $"YARA: tier skipped — binary ('{yaraBinaryPath}') or rules file ('{rulesPath}') not present on " +
-                "the USB sidecar. Curated rules + the per-OS yara binary are lab-side provisioning (out of this " +
-                "module's build scope) — an absent sidecar is a normal shape, " +
-                "not a failure; the hash and keyword/PII tiers still ran.");
-            return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
-        }
-
-        var compiled = await CompileAsync(yaraBinaryPath, rulesPath, moduleId, footprint, ct, scratchDirectory);
-        try
-        {
-            return await ScanCompiledAsync(yaraBinaryPath, rulesPath, compiled, candidatePaths, moduleId, footprint, ct, scratchDirectory);
-        }
-        finally
-        {
-            try { File.Delete(compiled.CompiledPath); } catch (IOException) { /* best-effort scratch cleanup */ }
         }
     }
 
@@ -161,12 +128,19 @@ internal static class YaraRunner
                     {
                         try
                         {
-                            var (_, stdout, _) = await ProcessRunner.RunAsync(
+                            var (_, stdout, stderr) = await ProcessRunner.RunAsync(
                                 yaraBinaryPath,
                                 new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, "--", candidatePaths[i] },
                                 moduleId, "YARA", footprint, token, timeout: PerFileTimeout, tempDirectory: scratchDirectory);
-                            // A completed invocation (any exit code) means this candidate WAS scanned, even with no hit.
-                            outputs[i] = stdout;
+                            // yara-x exits 0 even when it cannot open the file (stderr "error: …", no result line): that is NOT a scan.
+                            // A completed invocation with its own result line (a hit or an empty rules list) IS one; a directory may legitimately list only its children.
+                            var ownLine = stdout.Split('\n').Any(l => ParseLine(l, new List<YaraHit>()) == candidatePaths[i]);
+                            var errored = stderr.Split('\n').Any(l => l.TrimStart().StartsWith("error:", StringComparison.Ordinal));
+                            if (ownLine || (!errored && Directory.Exists(candidatePaths[i])))
+                                outputs[i] = stdout;
+                            else
+                                footprint.Record(FootprintKind.Other, moduleId,
+                                    $"YARA: '{candidatePaths[i]}' was NOT scanned — yara-x produced no result for it ({FirstLine(stderr)}). Every other candidate continued.");
                         }
                         // One file's 30 s timeout or output-cap overrun must not cancel the sibling lanes; it stays unscanned (outputs[i] null).
                         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
@@ -207,8 +181,12 @@ internal static class YaraRunner
 
     private static readonly char[] LineBreaks = { '\n', '\r' };
 
+    // A file that stops producing result lines for this long (a FIFO or dead network mount hanging open(), which -a does not bound) ends the batch.
+    private static TimeSpan IdleLimit => TimeSpan.FromTicks(PerFileTimeout.Ticks * 2);
+
     /// <summary>Runs one `yr scan --scan-list` over every candidate whose path a line-oriented list can carry, filling <paramref name="outputs"/> with each file's
-    /// NDJSON result line (kept in candidate order by index, whatever order the threads finished in). Returns the indices that still need a per-file scan.</summary>
+    /// NDJSON result line (kept in candidate order by index, whatever order the threads finished in). Candidates yara-x reported it could not open (or that timed
+    /// out) are left unscanned and disclosed; returns the indices that still need a per-file scan.</summary>
     private static async Task<List<int>> ScanListAsync(
         string yaraBinaryPath, YaraCompiled compile, IReadOnlyList<string> paths, string?[] outputs,
         string moduleId, FootprintLog footprint, CancellationToken ct, string scratchDirectory)
@@ -227,31 +205,50 @@ internal static class YaraRunner
             return rest;
 
         var lines = new string?[paths.Count];
-        var unmapped = false;
+        var unmappedLines = 0;
+        var stderrText = "";
         var listFile = Path.Combine(scratchDirectory, $"forensight-yara-list-{Guid.NewGuid():N}.txt");
         try
         {
-            await File.WriteAllLinesAsync(listFile, batch.Select(i => paths[i]), new System.Text.UTF8Encoding(false), ct);
-            // Single reader thread: lines arrive here one at a time, and a timeout still leaves every line read so far.
+            try
+            {
+                await File.WriteAllLinesAsync(listFile, batch.Select(i => paths[i]), new System.Text.UTF8Encoding(false), ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"YARA: the --scan-list file could not be written to the scratch root ({ex.GetType().Name}: {ex.Message}); every candidate is scanned one process each.");
+                return Enumerable.Range(0, paths.Count).ToList();
+            }
+
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            idle.CancelAfter(IdleLimit + TimeSpan.FromMinutes(1)); // first line: rules load + first open
+            // Single reader thread: lines arrive here one at a time, and a stop still leaves every line read so far.
             void Sink(string line)
             {
+                idle.CancelAfter(IdleLimit);
                 var path = ParseLine(line, new List<YaraHit>());
                 if (path is null)
                     return;
                 if (index.TryGetValue(path, out var i))
                     lines[i] ??= line;
                 else
-                    unmapped = true;
+                    unmappedLines++;
             }
-            // Watchdog only: -a bounds each file; this bounds the process (a hung open, a stuck pipe).
-            var watchdog = TimeSpan.FromTicks(PerFileTimeout.Ticks * (batch.Count / YaraLanes + 2)) + TimeSpan.FromMinutes(1);
             try
             {
-                await ProcessRunner.RunAsync(
+                var (_, _, err) = await ProcessRunner.RunAsync(
                     yaraBinaryPath,
                     new List<string> { "scan", "-C", "-m", "--scan-list", "-p", YaraLanes.ToString(), "-a", Math.Max(1, (int)Math.Ceiling(PerFileTimeout.TotalSeconds)).ToString(),
                         "--output-format=ndjson", compile.CompiledPath, "--", listFile },
-                    moduleId, "YARA", footprint, ct, timeout: watchdog, tempDirectory: scratchDirectory, stdoutLineSink: Sink);
+                    moduleId, "YARA", footprint, idle.Token, tempDirectory: scratchDirectory, stdoutLineSink: Sink);
+                stderrText = err;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"YARA: the single --scan-list process produced no result for {IdleLimit.TotalSeconds:0}s (a file hung in open(), e.g. a FIFO) and was stopped; " +
+                    "candidates without a result line are scanned one process each.");
             }
             catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
             {
@@ -261,25 +258,56 @@ internal static class YaraRunner
         }
         finally
         {
-            try { File.Delete(listFile); } catch (IOException) { /* best-effort scratch cleanup */ }
+            try { File.Delete(listFile); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort scratch cleanup */ }
         }
 
-        if (unmapped)
-        {
-            // yara-x reported a path that is not a candidate as given (a normalised path form): the batch cannot be attributed, so none of it is used.
+        if (unmappedLines > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                "YARA: the --scan-list output named a path that is not one of the candidates verbatim; its results were discarded and every candidate is scanned one process each.");
-            return Enumerable.Range(0, paths.Count).ToList();
-        }
+                $"YARA: {unmappedLines} --scan-list result line(s) named a path that is not a candidate verbatim and were ignored; candidates left without a line are scanned one process each.");
+
+        var errorByPath = ParseListErrors(stderrText);
         foreach (var i in batch)
         {
             if (lines[i] is { } line)
                 outputs[i] = line;
+            else if (errorByPath.TryGetValue(paths[i], out var error))
+                footprint.Record(FootprintKind.Other, moduleId, $"YARA: '{paths[i]}' was NOT scanned — {error}. Every other candidate continued.");
             else
                 rest.Add(i);
         }
         rest.Sort();
         return rest;
+    }
+
+    /// <summary>yara-x's per-file failures in a --scan-list run: path (unescaped) to its stderr line, for the causes that mean the file was not scanned (cannot open: missing / permission; timeout).
+    /// Anything else (a directory, an unrecognised shape) is left to the per-file loop to judge.</summary>
+    private static Dictionary<string, string> ParseListErrors(string stderr)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var raw in stderr.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (!line.StartsWith("error:", StringComparison.Ordinal))
+                continue;
+            var notScanned = line.Contains("(os error 2)") || line.Contains("(os error 13)") || line.Contains("(os error 3)") || line.Contains("(os error 5)") || line.EndsWith(": timeout", StringComparison.Ordinal);
+            if (!notScanned)
+                continue;
+            string? path = null;
+            var open = line.IndexOf('`');
+            var close = line.LastIndexOf("`:", StringComparison.Ordinal);
+            if (open >= 0 && close > open)
+                path = line[(open + 1)..close];
+            else
+            {
+                var q = line.IndexOf("scanning \"", StringComparison.Ordinal);
+                var qEnd = line.LastIndexOf("\": timeout", StringComparison.Ordinal);
+                if (q >= 0 && qEnd > q + 10)
+                    path = line[(q + 10)..qEnd].Replace("\\\"", "\"").Replace("\\\\", "\\");
+            }
+            if (path is not null)
+                map.TryAdd(path, line.Length > 200 ? line[..200] : line);
+        }
+        return map;
     }
 
     private static YaraScanResult DescribeSpawnFailure(
@@ -330,16 +358,15 @@ internal static class YaraRunner
     // discipline as untrusted content per CLAUDE.md §3-4.
     private static readonly Regex RuleDeclaration = new(@"^\s*rule\s+\S+", RegexOptions.Multiline | RegexOptions.Compiled);
 
-    internal static int CountRules(string rulesPath)
+    /// <summary>Null when the compile succeeded; otherwise the loud footprint line for why it did not (wrong-architecture binary, spawn failure, or a rule set that will not compile).</summary>
+    internal static string? DescribeCompileFailure(string yaraBinaryPath, string rulesPath, YaraCompiled compile)
     {
-        try
-        {
-            return CountRulesIn(File.ReadAllText(rulesPath));
-        }
-        catch (IOException)
-        {
-            return 0;
-        }
+        if (compile.Failure is { } ex)
+            return DescribeWrongArchitectureFailure(yaraBinaryPath, ex.Message, 0)
+                ?? $"YARA: the rules compile failed to run — {ex.GetType().Name}: {ex.Message}. No file will be scanned by this tier.";
+        if (compile.ExitCode != 0 || !File.Exists(compile.CompiledPath))
+            return $"YARA: tier skipped — '{Path.GetFileName(rulesPath)}' failed to compile (exit {compile.ExitCode}). No file was scanned by this tier. First error: {FirstLine(compile.StdErr)}";
+        return null;
     }
 
     internal static int CountRulesIn(string rulesText) => RuleDeclaration.Matches(rulesText).Count;

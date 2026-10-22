@@ -192,7 +192,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     };
 
     private const string YaraPrepKey = "keywordhash.yaraprep";
-    private const string YaraCleanupKey = "keywordhash.yaracleanup";
+    private const string YaraOutcomeKey = "keywordhash.yaraoutcome";
 
     /// <summary>Everything about the YARA tier that does not depend on the facts: rules read once, counted and hashed, then compiled.</summary>
     private sealed record YaraPrep(int RuleCount, string? RulesSha256, YaraRunner.YaraCompiled Compiled);
@@ -214,17 +214,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         _ = context.SidecarDigests?.Get(binary); // warm the binary's digest alongside the compile; disclosure reads it later
-        var compile = YaraRunner.CompileAsync(binary, rules, Id, context.Footprint, ct, context.ScratchDirectory!);
+        // Read before the compile child exists, so a read failure can never orphan a running compile.
         var (ruleCount, sha) = ReadRulesOnce(rules);
         if (sha is not null)
             context.SidecarDigests?.Prime(rules, sha);
         var readSeconds = clock.Elapsed.TotalSeconds;
-        var compiled = await compile;
+        var compiled = await YaraRunner.CompileAsync(binary, rules, Id, context.Footprint, ct, context.ScratchDirectory!);
+        var outcome = YaraRunner.DescribeCompileFailure(binary, rules, compiled);
         context.Footprint.Record(FootprintKind.Other, Id,
             $"YARA timing: rules read+hash {readSeconds:0.0}s (one read of '{Path.GetFileName(rules)}'), rules compile {compiled.Seconds:0.0}s, " +
-            (atScanStart
-                ? "compiled at scan start, overlapping collection (done whether or not any candidate turns up; a 'yr' child may appear in live process tables, PID in the YARA entries above)."
-                : "compiled at analysis start (no scan-start preparation was available in this invocation)."));
+            (outcome is not null ? "the compile did NOT succeed (see the YARA entries for the reason)."
+                : atScanStart
+                    ? "compiled at scan start, overlapping collection (done whether or not any candidate turns up; a 'yr' child may appear in live process tables, PID in the YARA entries above)."
+                    : "compiled at analysis start (no scan-start preparation was available in this invocation)."));
         return new YaraPrep(ruleCount, sha, compiled);
     }
 
@@ -237,25 +239,10 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return (YaraRunner.CountRulesIn(reader.ReadToEnd()), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant());
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return (0, null);
         }
-    }
-
-    // The compiled rules are deleted off the analysis path (a scanner such as Defender can make the delete slow); ScanRunner awaits it before purging scratch.
-    private void DeleteCompiledInBackground(AnalysisContext context, string compiledPath)
-    {
-        Task Delete() => Task.Run(() =>
-        {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            try { File.Delete(compiledPath); } catch (IOException) { /* best-effort scratch cleanup */ }
-            context.Footprint.Record(FootprintKind.Other, Id, $"YARA timing: compiled-rules delete {clock.Elapsed.TotalSeconds:0.00}s (background, off the analysis path).");
-        });
-        if (context.ScanMemo is null)
-            Delete().GetAwaiter().GetResult();
-        else
-            _ = context.ScanMemo.GetOrAdd(YaraCleanupKey, _ => new Lazy<object>(() => Delete())).Value;
     }
 
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
@@ -265,15 +252,16 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         // label and watchlist verdict are decided once per address rather than per field visit.
         var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
         var phase = System.Diagnostics.Stopwatch.StartNew();
+        var timings = new List<string>();
         var keywordLists = KeywordListLoader.LoadKeywordLists(context, Id);
         var regexLists = KeywordListLoader.LoadRegexLists(context, Id);
-        RecordTiming(context, $"keyword/regex lists loaded in {phase.Elapsed.TotalSeconds:0.00}s");
+        timings.Add($"lists {phase.Elapsed.TotalSeconds:0.00}s");
         phase.Restart();
         var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
         using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
         var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
         hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
-        RecordTiming(context, $"hashsets + crypto watchlist loaded in {phase.Elapsed.TotalSeconds:0.00}s");
+        timings.Add($"hashsets+crypto {phase.Elapsed.TotalSeconds:0.00}s");
 
         var suppressedCount = 0;
         var deletedNotYara = 0; // deleted-file rows kept out of path-based YARA candidacy
@@ -372,7 +360,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 fieldMatches[i] = row.Count == 0 ? Array.Empty<FieldMatch>() : row.ToArray();
             }
         }
-        RecordTiming(context, $"parallel PII/keyword match {phase.Elapsed.TotalSeconds:0.00}s wall, {(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU, over {itemTotal:N0} field value(s) in {facts.Count:N0} fact(s), longest value first per {ChunkFacts:N0}-fact chunk");
+        timings.Add($"parallel match {phase.Elapsed.TotalSeconds:0.00}s wall/{(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU over {itemTotal:N0} values in {facts.Count:N0} facts, longest first per {ChunkFacts:N0}-fact chunk");
         phase.Restart();
 
         for (var factIndex = 0; factIndex < facts.Count; factIndex++)
@@ -510,7 +498,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 context.Progress.ReportHits(newHits);
         }
 
-        RecordTiming(context, $"serial findings loop {phase.Elapsed.TotalSeconds:0.00}s");
+        timings.Add($"serial loop {phase.Elapsed.TotalSeconds:0.00}s");
         phase.Restart();
         CoalescePiiFindings(findings, piiFirstIndex, piiOccurrences, context);
 
@@ -644,7 +632,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Known-Good Suppression: counted, never silently dropped).");
         }
 
-        RecordTiming(context, $"PII coalesce + crypto watchlist + disclosures {phase.Elapsed.TotalSeconds:0.00}s");
+        timings.Add($"coalesce+crypto+disclosures {phase.Elapsed.TotalSeconds:0.00}s");
         phase.Restart();
 
         // ---- YARA tier — Lab Mode only, unresolved residue only, sidecar-provisioned only -------
@@ -674,15 +662,21 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     "executable/container header. The hash and keyword/PII tiers still ran in full.");
                 if (context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var unusedPrep) && unusedPrep.Value is Task<YaraPrep> unusedTask)
                 {
-                    try
+                    // The binary ran, so its digest is disclosed like any other YARA run; the compile outcome is recorded when the compile finishes
+                    // (a parked Task, so ScanRunner's drain guarantees the line exists before footprint.json is written) - analysis never waits for it.
+                    var unusedBinary = ResolveYaraBinary(context);
+                    var unusedRules = ResolveYaraRules(context);
+                    if (unusedBinary is not null && unusedRules is not null)
                     {
-                        DeleteCompiledInBackground(context, (await unusedTask).Compiled.CompiledPath);
-                        context.Footprint.Record(FootprintKind.Other, Id,
-                            "YARA: the rules were compiled at scan start, overlapping collection, but no candidate needed them; the compiled copy was discarded.");
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        context.Footprint.Record(FootprintKind.Other, Id, $"YARA: the scan-start rules compile did not complete ({ex.GetType().Name}); no candidate needed it.");
+                        DiscloseYaraSidecar(context, unusedBinary, unusedRules);
+                        _ = context.ScanMemo.GetOrAdd(YaraOutcomeKey, _ => new Lazy<object>(() => unusedTask.ContinueWith(t =>
+                        {
+                            var failure = t.IsCompletedSuccessfully ? YaraRunner.DescribeCompileFailure(unusedBinary, unusedRules, t.Result.Compiled) : null;
+                            context.Footprint.Record(FootprintKind.Other, Id,
+                                t.IsCompletedSuccessfully
+                                    ? failure ?? "YARA: the rules were compiled at scan start, overlapping collection, but no candidate needed them."
+                                    : $"YARA: the scan-start rules compile did not complete ({t.Exception?.GetBaseException().GetType().Name ?? "cancelled"}); no candidate needed it.");
+                        }, TaskScheduler.Default))).Value;
                     }
                 }
             }
@@ -708,7 +702,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     var prep = context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var preparing) && preparing.Value is Task<YaraPrep> started
                         ? await started
                         : await PrepareYaraAsync(context, yaraBinary, rulesFile, atScanStart: false, cancellationToken);
-                    RecordTiming(context, $"YARA prep wait {waitClock.Elapsed.TotalSeconds:0.00}s (rules compile + read, rest of it overlapped earlier work)");
+                    timings.Add($"YARA prep wait {waitClock.Elapsed.TotalSeconds:0.00}s");
                     var ruleCount = prep.RuleCount;
                     var rulesetSha256 = prep.RulesSha256;
 
@@ -718,7 +712,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     var scanResult = await YaraRunner.ScanCompiledAsync(
                         yaraBinary, rulesFile, prep.Compiled, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory, useScanList: true);
                     var postClock = System.Diagnostics.Stopwatch.StartNew();
-                    DeleteCompiledInBackground(context, prep.Compiled.CompiledPath);
                     var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
                     var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));
                     foreach (var hit in scanResult.Hits)
@@ -759,7 +752,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                                 Severity.Medium, rulesetSha256));
                         }
                     }
-                    RecordTiming(context, $"YARA post-scan assembly {postClock.Elapsed.TotalSeconds:0.00}s (findings + per-file outcomes; compiled-rules delete runs in the background)");
+                    timings.Add($"YARA post-scan {postClock.Elapsed.TotalSeconds:0.00}s");
                 }
                 else
                 {
@@ -786,6 +779,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Not scanned: {reason}", Severity.Medium, rulesetSha256: null));
         }
 
+        context.Footprint.Record(FootprintKind.Other, Id, "Keyword/Hash timing: " + string.Join("; ", timings) + ".");
         return findings;
     }
 
@@ -1207,9 +1201,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         if (n - i == 1) return s[i] == 'Z';
         return n - i == 6 && (s[i] == '+' || s[i] == '-') && D(s[i + 1]) && D(s[i + 2]) && s[i + 3] == ':' && D(s[i + 4]) && D(s[i + 5]);
     }
-
-    private static void RecordTiming(AnalysisContext context, string text) =>
-        context.Footprint.Record(FootprintKind.Other, "analyzers.keywordhash", "Keyword/Hash timing: " + text + ".");
 
     // A class (not a struct): memo entries share two singletons for the ~99% of values that have nothing to report.
     private sealed record FieldMatch(
