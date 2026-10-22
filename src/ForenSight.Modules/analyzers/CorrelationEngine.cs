@@ -163,6 +163,7 @@ internal sealed class CorrelationEngine
 
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null, IEnumerable<string>? extraRemoteNames = null)
     {
+        ThreadPool.UnsafeQueueUserWorkItem(_ => _ = BehaviourRules.All.Length, null);   // the one-time rule build overlaps the facts observed before the first command text
         _catalogue = CorrelationTable.CatalogueFamilies(extraCatalogueNames, extraRemoteNames);
         foreach (var k in _catalogue.Keys) _catHashes.Add(string.GetHashCode(k.AsSpan(), StringComparison.OrdinalIgnoreCase));
         _prefixNames = _catalogue.Where(kv => kv.Key.Length >= 5).Select(kv => (kv.Key, kv.Value)).ToArray();
