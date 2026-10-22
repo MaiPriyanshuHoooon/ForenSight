@@ -702,3 +702,46 @@ Branch `feature/correlation-p3-analysis-tail` (pushed, not merged). Every agent 
 ### Paste-ready brief: correlation speed round (`analyzer-dev`, background)
 
 > Get the 1M-fact correlation benchmark under its 5 s target with margin (≤ 4.0 s wall on a quiet box). Branch `feature/correlation-p3-analysis-tail`; read CLAUDE.md and the "Status at end of session 12" section of `docs/HANDOFF-CORRELATION-ENGINE.md`. `ab245d1` already cut allocation 902 → 146 MB (chunked event lists, lazy rank-sorted playbook indexes, span JoinKeys, StableTie without LINQ, hash-chain corroboration). Quiet-box measurement: wall 5.06 s (observe 3.35 + finish 1.72), CPU 5.62 s. A previous round was stopped mid-way with partial uncommitted edits in `BehaviourRules.cs`; read `git diff` first. Observe is now the larger half: profile µs/fact per sub-artifact (earlier: 4688/4104 ~18 µs each, the Prefetch run-time list split, LNK/Shimcache ~3 KB each) and cut the top costs. Check whether the one-time NonBacktracking regex build in BehaviourRules falls inside the measured window. Rules: outputs identical (all Correlation*/JoinKeys* tests unchanged, the benchmark's planted-chain test passes); FS facts addressable by index until Finish; don't edit the benchmark targets; don't touch the keyword/PII/YARA/ScanRunner files (another agent). Earlier note: a masked `Low()` index helper replaced `_byRank[(int)order[i]]` after a reproducible AccessViolationException — keep it. Measure with `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~CorrelationBenchmarkTests" --logger "console;verbosity=detailed" < /dev/null` (`FORENSIGHT_BENCH_FACTS=<n>` for quick runs). Run the full suite at the end. Foreground with a timeout; no broad pkill. One-line comments. Don't commit; report before/after with CPU time.
+
+## Status at end of session 13 (2026-10-22): 6c done, P3 one fix round from merge
+
+Branch `feature/correlation-p3-analysis-tail` (pushed, not merged). Every agent and the watchdog were stopped on purpose.
+
+| Commit | What |
+|---|---|
+| `b7f9629` | 6c review/audit fixes 1-12: yr can't-open = NOT scanned (stderr parsed), batch inactivity watchdog, YARA Prepare after the VolatileFirst tier (skipped at --parallel-modules 1), scratch failures fall back, zero-candidate disclosure, cleanups, one timing line |
+| `aad192b` | P3: BehaviourRules regexes built in parallel, pre-warmed from the CorrelationEngine constructor. 1M benchmark 5.06 -> 3.15 s wall (loaded box), 147 MB |
+| `62a97c0` | 6c re-review fixes: per-file run credits any yr path form, watchdog kill attributed correctly (`ProcessRunner.RunAsync` `cancelReason`, exit-race fix), timing line in `finally`, real-yr test asserts 0 re-runs + skips as root, os error 32/33, one compile-failure wording. Suite 5,546 / 0 failed; synthetic fingerprint = main |
+
+**6c is DONE**: reviewed, audited, re-reviewed, fixed, committed. Nothing left but the final suite.
+
+**Correlation reviews:** security-auditor and code-reviewer both found nothing blocking.
+
+**Uncommitted on disk (correlation fix round, stopped mid-way):** `CorrelationEngine.cs`, `BehaviourRules.cs`, `CorrelationBenchmarkTests.cs`, `CorrelationLayersTests.cs`.
+- VERIFIED part (719 Correlation*/JoinKeys*/BehaviourRule* passed, benchmark 2.69 s / 147 MB): warm-up body in try/catch; `maxEdges`/`maxItems` long + checked; `ParseOffsetMinutes` clamped to ±840 min + test `An_absurd_time_zone_offset_is_clamped_to_fourteen_hours`.
+- UNVERIFIED part (reviewer items, in progress when stopped):
+  1. `edges` in BuildChains grown on demand instead of worst-case k(k-1)/2 sizing.
+  2. Duplicate guard `if (k > lo && arr[k] == arr[k - 1]) continue;` in Burst (and Try).
+  3. `CorrelationBenchmarkTests` in a non-parallel xUnit collection.
+  4. BehaviourRules collapsed to one rule shape; parallel vs sequential build being measured. The last parallel timings were 2.91/3.05/3.25/3.45 s; the sequential run was not measured yet. Rule: drop `Parallel.For` + `RuleRegex` unless parallel is measurably faster (type-initializer deadlock risk), else keep it with a one-line warning.
+  5. A `ponytail:` comment on the ProjectCorroborating hash chain (.NET 9 `GetAlternateLookup` replaces it).
+- Read `git diff` first. Finish, don't discard.
+
+**Lessons this session:**
+- macOS has no `timeout` command; `timeout 900 dotnet test ...` silently runs nothing. Use the Bash tool's timeout.
+- Don't put git worktrees on `/Volumes/exFAT`: macOS writes `._*` AppleDouble files there and they break the build. Source worktrees go in the session scratchpad.
+- Headless Brave `--print-to-pdf` hangs on this Mac. HTML to PDF works with a Swift WebKit `printOperation` script.
+
+**Deliverable:** `/Users/priyanshu/Desktop/Forensic Tool/ForenSight-Correlation-Engine-Explained.pdf` (29 pp, outside the repo): an end-to-end explainer of the engine for Priyanshu and for other LLMs. Regenerate it if P4/P5 change the engine.
+
+### Session 14 steps, in order
+
+1. Start the watchdog (`bash tools/agent-watchdog.sh 20`, background).
+2. Launch analyzer-dev with the brief below. When it reports: commit + push the 4 correlation files.
+3. Ask Priyanshu to close the other VS Code window (2.3 GB extension host), then run in the foreground: full suite `--filter "Category!=Benchmark"`, then `CorrelationBenchmarkTests` and `KeywordHashThroughputBenchmarkTests`, each alone.
+4. Merge to main (`git merge --no-ff`), push, delete the branch only if Priyanshu says so.
+5. Next: P4 (report Correlation page, report-frontend agent). Open after merge: the Windows Defender YARA cost on the next laptop run; `yr --scan-list` with non-ASCII and `\\?\` paths on Windows (the new YARA tests skip on Windows, so the Windows half is not real-host verified).
+
+### Paste-ready brief: correlation final fix round (`analyzer-dev`, background, model opus)
+
+> Finish the correlation code-review fix round on branch `feature/correlation-p3-analysis-tail` (repo `/Users/priyanshu/Desktop/Forensic Tool/ForenSight`). Read CLAUDE.md and the "Status at end of session 13" section of `docs/HANDOFF-CORRELATION-ENGINE.md`. A previous agent was stopped mid-way: its edits are uncommitted in `CorrelationEngine.cs`, `BehaviourRules.cs`, `CorrelationBenchmarkTests.cs`, `CorrelationLayersTests.cs`. Read `git diff` first and continue; the three audit fixes are verified, keep them. Finish items 1-5 listed there (edges grown on demand; Burst/Try duplicate guard; benchmark class in a non-parallel collection without changing targets; BehaviourRules single rule shape, then measure the parallel vs sequential regex build on the 1M benchmark and drop Parallel.For + RuleRegex unless parallel is measurably faster; ponytail comment on the hash chain). Outputs must stay identical: all Correlation*/JoinKeys*/BehaviourRule*/LiveIoc* tests unchanged, and the planted-chain benchmark test passes. Run those tests, the benchmark alone (best of 2, report wall/CPU/alloc), then the full suite `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null`. macOS has no `timeout` command: use the tool timeout, foreground. No broad pkill. One-line comments. Don't touch YaraRunner/KeywordHash/ScanRunner/ProcessRunner. Don't commit; report the files changed, test counts and benchmark numbers.
