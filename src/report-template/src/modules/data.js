@@ -123,7 +123,7 @@ export function groupFacts(facts) {
  * declared order; undeclared ones are appended, named from the ModuleId
  * itself since stats carry no DisplayName. */
 // Post-pass stages that are not registered modules, so ModulesRun never names them.
-const UNDECLARED_LABELS = { "analyzers.correlation": "Correlation" };
+const UNDECLARED_LABELS = { "analyzers.correlation": "Correlation records" };
 
 export function resolveModules(scanMetadata, factsByModule) {
   // A zero-finding analyzer is dropped: operators select collectors, not analyzers, so only collectors get the empty-module treatment.

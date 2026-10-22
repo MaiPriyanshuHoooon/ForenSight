@@ -102,7 +102,6 @@ export function createGraph(host, ctx) {
       if (on || hot || n === hov) { g.fillText(n.label, n.x, n.y + r + 3); labels++; } // only the selected finding's nodes carry names; others on hover
       g.globalAlpha = 1;
     });
-  Object.defineProperty(host, "__fg", { value: G }); // read-only handle for the headless checks
   G.d3Force("charge").strength(-90);
   G.d3Force("link").distance(60).strength(0.3);
   let ns = [];
