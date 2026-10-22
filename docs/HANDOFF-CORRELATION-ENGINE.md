@@ -764,3 +764,83 @@ Scope is gateway `docs/gateways/correlation-engine.md` §4 row P4 (+ §3.8-3.10 
 ### Paste-ready brief: P4 report Correlation page (`report-frontend`, background, model opus)
 
 > Build P4, the report's Correlation page, on branch `feature/correlation-p4-report` (repo `/Users/priyanshu/Desktop/Forensic Tool/ForenSight`). Read CLAUDE.md, UI.md, `docs/report-data-contract.md`, and `docs/gateways/correlation-engine.md` §3.8-3.10 and §4 row P4. Port demo v3 (`demos/correlation-dashboard/v3-findings` on branch `demo/correlation-findings`; read it with `git show`, don't check that branch out or merge it) into `src/report-template/src/modules/correlation*.js`: findings list, Flow, Graph (vendored force-graph 1.51.4, no CDN, nothing external), Storyline, calendar + heatmap from the Activity Day facts (96 quarter-hour counts; zone conversion in the browser via Intl/DisplayTimeZone, never in C#), Programs, Endpoints, and the Correlation Coverage fact. Record drawer opens Filter Search by `finding_refs`; add the module label in `data.js`. Quiet hours: <5% of the busiest hour, only with ≥200 events, mirroring `OsArtifactRiskAnalyzer.cs:240-244`; silent stretch is display-only with the exact wording in §3.9. The demo's summary tables were fictional: compute Programs/Endpoints from real islands as §3.10 says, and show truncation when an island was truncated. Severity colours/tiers per UI.md only; blur only on static chrome; `@media print` fallback; dark and light themes; page-wide date/account filter must apply. Update `docs/report-data-contract.md`. Rebuild: `cd src/report-template && npm run build && cp dist/template.html ../ForenSight.Core/Resources/template.html`. Then generate a real report from an existing facts.json (latest Windows VM sweep under `/Volumes/exFAT`, else a fresh Mac scan with output on `/Volumes/exFAT`, never the Mac disk) and give its path. Run `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null` (macOS has no `timeout`: use the tool timeout, foreground). No broad pkill. One-line comments. Don't touch the C# engine (CorrelationEngine/CorrelationTable). Don't commit; report files changed, bundle size before/after, test counts and the report path.
+
+## Status at end of session 15 (2026-10-23): P4 built, approved by Priyanshu, NOT yet tested/reviewed/audited
+
+- P4 is committed as WIP on `feature/correlation-p4-report` and pushed. It is not merged. Priyanshu approved the look after 7 review rounds, so no further UI change is wanted unless a review finding forces one.
+- What shipped in the WIP:
+  - **Correlation page:**
+    - Findings list: selects in place, and a second click folds the finding.
+    - Flow/Graph card at a fixed 660 px with + / − / Reset zoom and pinch-only zoom (ctrl+wheel); a plain wheel never zooms.
+    - Expanded view at 95vw × 90vh that fits the normal strips (no snake).
+    - Graph labels only for the selected finding.
+    - Pinned-node dot fades after 2 s; double-click releases the node; Reset zoom releases all.
+    - Evidence button opens a glass overlay flowchart with a fixed header.
+    - Record drawer closes on an outside click.
+    - Activity heatmap sits above the Storyline.
+    - One collapsed "Checks" line replaces the Coverage and Unlinked cards.
+    - Scroll chains to the page at the end of every scroller.
+  - **New Machine Summary page** (sidebar after Correlation):
+    - Programs: every program, most seen first, 25 per page, signing joined by path or hash, `Untrusted` shown as "invalid signature".
+    - Network endpoints: a connection map (program → remote, listening sockets collapsed per program) plus a full, sortable table of every connection.
+  - **Build:** vendored force-graph 1.51.4. A `vite.config.js` plugin rewrites `innerHTML` → `textContent` in `node_modules` code only, so `Embedded_template_contains_no_innerHTML_style_sinks` passes. Priyanshu accepted this; the security-auditor must check it.
+  - **Size:** `template.html` is 900,303 bytes (628,599 before P4).
+  - **Tests:** `npm test` 81/81 and the ReportGenerator filter 15/15. The full suite was last run in round 1 (5,546 passed / 0 failed / 1 skipped); rerun it.
+- Real report: `/Volumes/exFAT/ForenSight-runs/p4-correlation-report/report.html`. It is a re-render of `vm-results/windows/verify/full-forensic-sweep-20261021T123629Z/facts.json` through `AnalysisPostPass.Apply` → `ReportBudget.Apply` → `ReportGenerator.WriteAsync`. The harness is at `/Volumes/exFAT/ForenSight-runs/p4-correlation-report/harness/` (`regen/` is a .NET console; `*.mjs` are headless-Chromium CDP checks using Playwright's cached Chromium).
+- Two pre-review fixes Priyanshu agreed to:
+  1. Remove the `__fg` test hook on the graph element in `correlation-graph.js`; no test hooks ship.
+  2. Rename the module entry for `analyzers.correlation` facts in `data.js` to "Correlation records", because the sidebar showed "Correlation" twice.
+- After P4 merges (approved by Priyanshu 2026-10-23), in order:
+  1. **Report-wide column filters (P4c):**
+     - A filter icon on column headers in the shared facts table.
+     - Timestamps: sort newest/oldest plus a date range. Numbers: sort plus a min/max. Low-cardinality columns: tick boxes. Paths and names: contains/excludes.
+     - Its own test pass.
+  2. **Signing join on the C# side:**
+     - The problem: 220 of 261 programs show "not checked", because `ExecutionSignerRule` drops vendor-signed System32 rows as noise, so their Trusted verdict never reaches the output.
+     - The fix: keep a compact signed-path/hash summary that survives the noise drop.
+     - Then the two Windows YARA open items. P4b (What changed recently) lands on Machine Summary later.
+
+### Session 16 steps, in order
+
+1. `git checkout feature/correlation-p4-report && git pull`. Start `tools/agent-watchdog.sh 20` in the background.
+2. report-frontend (Opus): the two pre-review fixes above, rebuild + copy the template, regenerate the report with the harness. Short.
+3. test-engineer → code-reviewer → security-auditor, in that order, using the briefs below. Fixes go back to report-frontend.
+4. Full suite, commit + push, `--no-ff` merge to main, push. Keep the branch until Priyanshu says delete.
+
+### Paste-ready brief: P4 tests (`test-engineer`, background)
+
+> On branch `feature/correlation-p4-report` (repo `/Users/priyanshu/Desktop/Forensic Tool/ForenSight`), write tests for the P4 report Correlation and Machine Summary pages. Read CLAUDE.md, `docs/report-data-contract.md` (Correlation + Machine Summary sections) and `docs/HANDOFF-CORRELATION-ENGINE.md` "Status at end of session 15".
+> - **JS (`src/report-template/test/*.test.mjs`, node test runner like the existing ones):** pure-logic tests for `src/report-template/src/modules/correlation*.js`:
+>   - finding parsing;
+>   - the quiet-hours rule (<5% of the busiest hour, ≥200 events; it shares `tests/fixtures/quiet-hours/cases.json` with C#);
+>   - the Programs aggregation and signing join (worst verdict wins; `Untrusted` → invalid; "not checked" only when nothing matches);
+>   - the endpoint grouping (listening sockets collapse per program; every connection fact becomes a table row);
+>   - the Checks-line bucket counts (each rule in exactly one bucket, summing to the rule count);
+>   - pagination;
+>   - pinch-vs-wheel classification (ctrl+wheel zooms, plain wheel doesn't).
+>
+>   Extract a pure helper only where a function is untestable without the DOM, and keep that change minimal.
+> - **.NET:** extend `ReportGeneratorTests` so the embedded template contains the Correlation and Machine Summary views, and still has no innerHTML-style sinks and no external URL (`http(s)://` outside data/comments).
+> - **Data:** synthetic data only.
+> - **Run:** `cd src/report-template && npm test`, then `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null`, foreground with the tool timeout (macOS has no `timeout`). No broad pkill.
+> - **Comments:** one-line.
+> - **Report back:** don't commit; report the tests added and the counts.
+
+### Paste-ready brief: P4 review (`code-reviewer`, background)
+
+> Review the P4 diff on `feature/correlation-p4-report` against main (`git diff main...HEAD -- src/report-template docs/report-data-contract.md`; ignore the built `template.html`). It is the report Correlation page plus the Machine Summary page. Read CLAUDE.md, UI.md and `docs/gateways/correlation-engine.md` §3.8-3.10.
+> - **Look for:** correctness bugs (time-zone conversion, filter application, pagination off-by-one, drawer/overlay state, pin/fade timers leaking, event listeners leaking on re-render, resize/fit loops), UI.md violations (invented colours, blur on live surfaces, a fifth severity tier), print rules, and over-engineering or duplication across the `correlation-*.js` files.
+> - **Report:** findings ranked, with file:line. Don't edit code.
+
+### Paste-ready brief: P4 audit (`security-auditor`, background)
+
+> Audit P4 on `feature/correlation-p4-report` (report Correlation and Machine Summary pages, `src/report-template`) for the report's offline and forensic rules. Read CLAUDE.md and `docs/report-data-contract.md`.
+> - **Focus 1, the build plugin:** the `vite.config.js` plugin that rewrites `innerHTML` → `textContent` in `node_modules` code at build time.
+>   - Is it scoped to vendor code only?
+>   - Could it break a code path that relied on parsing HTML?
+>   - Does any vendor HTML sink survive in another form (`outerHTML`, `insertAdjacentHTML`, `DOMParser`, `createContextualFragment`, `srcdoc`)?
+>   - Is force-graph 1.51.4 pinned with a lockfile integrity hash?
+> - **Focus 2, injection:** fact strings from the target (paths, process names, command lines, evidence text) reaching the DOM without `textContent`, or reaching SVG attributes or `href`/`style`.
+> - **Focus 3, offline:** no network request, no CDN, no `fetch`/`XMLHttpRequest`/`WebSocket`/image beacons, and no test hooks shipped (`__fg` should already be gone).
+> - **How to verify:** grep the built `src/ForenSight.Core/Resources/template.html`, and open the real report headless with network logging (harness under `/Volumes/exFAT/ForenSight-runs/p4-correlation-report/harness/`).
+> - **Report:** findings ranked; don't edit code.

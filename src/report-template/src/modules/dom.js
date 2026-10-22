@@ -176,6 +176,14 @@ export function fmtInstant(value) {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} ${fmtOffset(offsetMinutes)}`;
 }
 
+/** Wall-clock parts of epoch `ms` in whatever the report is showing (chosen zone or UTC); `day` is "YYYY-MM-DD". */
+export function displayParts(ms) {
+  const d = new Date(ms);
+  if (!showZoneTime) return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), minute: d.getUTCMinutes(), offsetMinutes: 0 };
+  const { p, offsetMinutes } = zoneParts(d);
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour % 24, minute: +p.minute, offsetMinutes };
+}
+
 /** True when `value` is an instant this module would re-render — lets callers index both
  * spellings for search without duplicating the regex. */
 export function isInstant(value) {

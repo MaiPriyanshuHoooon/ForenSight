@@ -122,13 +122,16 @@ export function groupFacts(facts) {
  * ModulesRun entry was exactly this bug). Declared modules keep their
  * declared order; undeclared ones are appended, named from the ModuleId
  * itself since stats carry no DisplayName. */
+// Post-pass stages that are not registered modules, so ModulesRun never names them.
+const UNDECLARED_LABELS = { "analyzers.correlation": "Correlation" };
+
 export function resolveModules(scanMetadata, factsByModule) {
   // A zero-finding analyzer is dropped: operators select collectors, not analyzers, so only collectors get the empty-module treatment.
   const declared = (Array.isArray(scanMetadata?.ModulesRun) ? scanMetadata.ModulesRun : []).filter((m) => !m.IsAnalyzer || factsByModule.has(m.Id));
   const declaredIds = new Set(declared.map((m) => m.Id));
   const undeclared = [...factsByModule.keys()]
     .filter((id) => !declaredIds.has(id))
-    .map((id) => ({ Id: id, DisplayName: id }));
+    .map((id) => ({ Id: id, DisplayName: UNDECLARED_LABELS[id] ?? id }));
   return [...declared, ...undeclared];
 }
 

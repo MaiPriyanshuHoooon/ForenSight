@@ -1,7 +1,7 @@
 {
   "name": "forensight-report-template",
   "version": "1.0.0",
-  "description": "ForenSight static HTML report \u2014 single-file offline build",
+  "description": "ForenSight static HTML report — single-file offline build",
   "main": "index.js",
   "scripts": {
     "dev": "vite",
@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "chart.js": "^4.5.1",
-    "chartjs-chart-treemap": "^4.2.0"
+    "chartjs-chart-treemap": "^4.2.0",
+    "force-graph": "1.51.4"
   }
 }

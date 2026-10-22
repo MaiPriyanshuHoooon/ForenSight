@@ -132,6 +132,17 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
   );
   const dashboardRow = el("div", { class: "nav-dashboard-row flex items-center gap-1 mx-2" }, [dashboardLink, collapseBtn]);
   nav.appendChild(dashboardRow);
+  // Correlation sits under Dashboard: the leads come before the per-module record.
+  nav.appendChild(el("a", {
+    href: "#correlation",
+    class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
+    dataset: { role: "view-link", view: "correlation" },
+  }, [el("span", { class: "nav-label" }, "Correlation")]));
+  nav.appendChild(el("a", {
+    href: "#machine-summary",
+    class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
+    dataset: { role: "view-link", view: "machine-summary" },
+  }, [el("span", { class: "nav-label" }, "Machine Summary")]));
   nav.appendChild(sectionDivider());
 
   // --- Modules: a real nav entry (label navigates to the overview view; its

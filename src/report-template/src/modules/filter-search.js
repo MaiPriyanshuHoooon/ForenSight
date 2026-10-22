@@ -22,6 +22,15 @@ const MAX_RENDERED = 500;
 // facts (a suggestion count is a hint, not evidence). Live filtering always covers every fact.
 const CONCEPT_SAMPLE = 40000;
 
+// A literal term handed over by another view (the Correlation drawer), consumed on the next enter.
+let pendingTerm = null;
+
+/** Opens Filter Search on a literal term, e.g. a finding id so it lists every row whose finding_refs cites it. */
+export function openFilterSearch(term) {
+  pendingTerm = term;
+  location.hash = "#filter-search";
+}
+
 function searchableStrings(fact) {
   const out = [fact.ModuleId ?? "", fact.SubArtifact ?? ""];
   for (const v of Object.values(fact.Fields ?? {})) if (v != null) out.push(String(v));
@@ -296,7 +305,14 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
   // recalculation. `apply()` on the way back in rebuilds the empty state or the suggestion chips,
   // whichever is right, so nothing is rendered here at build time either.
   onViewLifecycle(container, {
-    enter: apply,
+    enter: () => {
+      if (pendingTerm != null) {
+        searchInput.value = pendingTerm;
+        smartCheckbox.checked = false; // an id must match literally, never through the thesaurus
+        pendingTerm = null;
+      }
+      apply();
+    },
     exit: () => {
       searchInput.value = "";
       smartCheckbox.checked = true;

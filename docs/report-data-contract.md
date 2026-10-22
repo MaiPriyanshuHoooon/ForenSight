@@ -296,6 +296,70 @@ Rendered by `modules/carved-files.js`, not the generic table, for every `Recover
 - `Carving Summary` rows: per format `format`, `headers_found`, `failed_validation`, `not_relevant`, `duplicates`, `kept`, `why_dropped`; one surface row `surface_verdict`, `zero_percent`, `high_entropy_percent`, `swept_percent`, `stride_bytes`.
 - Pictures use `<img loading="lazy">` with an `onerror` fallback ("preview unavailable - report.html is not next to its carved/ folder"); 120 rows are drawn per "Show more".
 
+### Correlation sub-artifacts (`analyzers.correlation`)
+
+Rendered by the **Correlation** view (`modules/correlation*.js`, sidebar entry under Dashboard, `#correlation`), and
+also listed under Modules like any other module. The engine is a post-pass, not a registered module, so `ModulesRun`
+never names it; `data.js`'s `resolveModules` labels the undeclared id `"Correlation"`. No new payload section exists:
+the view reads ordinary facts from the islands (gateway `correlation-engine.md` §3.8-3.10).
+
+- **`Correlated Finding`** (ThreatAnomaly, `Severity` set by the engine, tiered by `theme.js` like any fact). Fields:
+  `title`, `rule_id`, `finding_id`, `triage_group`, `first_act_utc`, `last_act_utc`, `accounts` (`"; "`-joined),
+  `completeness`, `sources`, `steps`, `evidence` (one line per step, `\n`-joined), `other_explanations` (`\n`-joined),
+  `label`. `steps` is a JSON string, an array of `{step, module, sub_artifact, act_utc, last_act_utc?, time_kind,
+  item, process, parent, account, link_type, join_key, join_value, record_count, signal}`; `time_kind` is
+  `exact|list|range|bound|undated` and `link_type` is `identity|record|value|sidebyside|null`. The view draws
+  `value`/`sidebyside` links dashed (matched on a shared value, not an identifier) and places undated steps at
+  `ScanStartUtc` ("acquired"). `rule_id: "COR-UNLINKED-01"` is the unlinked-signals listing: it is shown as its own
+  table, not as a finding (its `steps` carry only `step, module, sub_artifact, act_utc, time_kind, item, account`).
+- **`finding_refs`** on any cited fact: comma-joined `finding_id`s. The record drawer shows the cited rows from the same
+  (module, sub-artifact) as the step, and "Open in Filter Search" calls `openFilterSearch(finding_id)`
+  (`filter-search.js`): a literal search (smart match off) listing every row that cites the finding plus the finding.
+- **`Activity Day`** (SystemContextMetric): `account` (`"Unattributed"` when the act names none), `day_utc`
+  (`YYYY-MM-DD`), `total_acts`, `quarter_hour_counts` (96 comma-joined integers, UTC quarter-hours from `day_utc`
+  00:00). Each non-zero quarter becomes an instant and is moved onto the display zone's wall clock in the browser
+  (`dom.js` `displayParts`, following the report's zone/UTC toggle); C# never converts. Quarter-hours keep +05:30 and
+  +05:45 exact. The calendar, the hour heatmap and the storyline's machine-activity bars all count these buckets.
+  - **Quiet hours** (`correlation-activity.js` `quietHours`): a display-zone hour of day under 5% of the busiest hour,
+    over every account, judged only with at least 200 acts. `MIN_EVENTS`/`QUIET_SHARE` mirror
+    `OsArtifactRiskAnalyzer.MinimumSessionsForBaseline`/`QuietHourShare`; `tests/fixtures/quiet-hours/cases.json` is
+    read by both the C# test and `test/correlation-activity.test.mjs`. An active cell in a quiet hour is "unusual",
+    judged per day; a step in a quiet hour gets an "unusual hour" mark. The engine's own `quiet_hours_note` uses the
+    machine's zone, so the two agree whenever the display zone is the machine's.
+  - **Silent stretch**: 3 or more zero-count display-zone days with an active day on both sides. Display only, never a
+    finding, worded exactly "No records — the PC was off, or records were removed; this view alone cannot tell which".
+- **`Correlation Coverage`** (one fact): `rules` (JSON array of `{rule_id, name, status, found}`), `facts_observed`,
+  `dated_acts_counted`, `linked_findings`, `unlinked_signals`, `bursts`, `listing_note`, `subartifacts_projected`,
+  `subartifacts_not_an_act`, `subartifacts_deferred_w2`, `deferred_w2_facts_seen`, `unknown_subartifacts`,
+  `reference_time_utc`, `quiet_hours_note`. Rendered as the coverage card; its absence is stated, never shown as blank.
+
+**Page-wide filter.** The Activity card's From/To (display-zone days), presets and account select drive one state
+read by the findings list (a finding is in range when any step is), Flow ("outside the filter" steps faded), Storyline
+(drag to set dates), calendar, heatmap and Programs (a program is kept when one of its record instants is in range and,
+for an account, when a record names it; the hidden count is stated). Network endpoints are live sockets with no
+history, so the filter does not apply there, and the card says so.
+
+**Machine Summary page (`#machine-summary`, `correlation-machine.js`), computed in the browser (§3.10).** It sits after
+Correlation in the sidebar and has its own date/account filter (Programs only) and zone switch.
+- *Programs*: one row per program leaf name from every fact carrying FrequencyStacker's `execution_sources` (plus
+  `UserAssist`), with `times_seen_in_scan`, `run_count`, the folder, the sources and the latest `*_utc` instant; every
+  program is listed, 25 a page. *Signed* is the worst `signature_status` (`Trusted` → signed, `Unsigned`, `Untrusted` →
+  invalid signature) found on the record itself or on ANY fact in the scan naming the same drive-less normalised path or
+  SHA-1/SHA-256; `Unreadable`/`NotApplicable`/absent → "not checked". System binaries are mostly "not checked" because
+  `ExecutionSignerRule` drops vendor-signed vendor-folder rows as noise, so their verdict never reaches the output.
+- *Network endpoints* (`correlation-endpoints.js`): a program → remote map (one compact "listening :p …" node per
+  program) and a table of EVERY `Network Connections` fact (Program, PID, Local, Remote, State, Threat match), sortable,
+  filterable by state and "only flagged", 25 a page. A remote is coloured by the highest tier of any analyzer fact whose
+  `sourceSubArtifact` is `Network Connections` with that `remote_address`, or by a finding citing the connection.
+- Both cards read `Truncations` for the (module, sub-artifact) pairs they used and state "Built from … X of Y" when any
+  was trimmed.
+
+**Checks line.** Coverage and the unlinked-signals table are folded into one line at the bottom of the Correlation page
+("Checks: N rules · found · no match · not evaluable · unlinked signals", each rule in exactly one bucket) that opens
+both; print shows them open.
+
+**Graph tab** uses `force-graph` 1.51.4, an npm dependency bundled into `template.html` by Vite; it fetches nothing.
+
 ### `FootprintEntries[]` -- mirrors `FootprintEntry.cs` exactly
 
 ```jsonc
