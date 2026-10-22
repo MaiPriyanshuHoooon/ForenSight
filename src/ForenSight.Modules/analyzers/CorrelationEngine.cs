@@ -163,7 +163,7 @@ internal sealed class CorrelationEngine
 
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null, IEnumerable<string>? extraRemoteNames = null)
     {
-        ThreadPool.UnsafeQueueUserWorkItem(_ => _ = BehaviourRules.All.Length, null);   // the one-time rule build overlaps the facts observed before the first command text
+        ThreadPool.UnsafeQueueUserWorkItem(_ => { try { _ = BehaviourRules.All.Length; } catch { } }, null);   // the one-time rule build overlaps observing; a failed build resurfaces on the main thread
         _catalogue = CorrelationTable.CatalogueFamilies(extraCatalogueNames, extraRemoteNames);
         foreach (var k in _catalogue.Keys) _catHashes.Add(string.GetHashCode(k.AsSpan(), StringComparison.OrdinalIgnoreCase));
         _prefixNames = _catalogue.Where(kv => kv.Key.Length >= 5).Select(kv => (kv.Key, kv.Value)).ToArray();
@@ -397,7 +397,7 @@ internal sealed class CorrelationEngine
         var t = s.Replace("UTC", "", StringComparison.OrdinalIgnoreCase).Trim();
         var neg = t.StartsWith('-');
         t = t.TrimStart('+', '-');
-        return TimeSpan.TryParse(t, CultureInfo.InvariantCulture, out var ts) ? (int)(neg ? -ts.TotalMinutes : ts.TotalMinutes) : 0;
+        return TimeSpan.TryParse(t, CultureInfo.InvariantCulture, out var ts) ? (int)Math.Clamp(neg ? -ts.TotalMinutes : ts.TotalMinutes, -840, 840) : 0;   // real offsets stay within ±14 h
     }
 
     private static bool TryTicks(ReadOnlySpan<char> s, out long ticks)
@@ -1037,6 +1037,7 @@ internal sealed class CorrelationEngine
             if (e.Path is not null) srcCount++;
             if (e.Parent is { } par && par.AsSpan().IndexOfAny('/', '\\') >= 0) srcCount++;
         }
+        // ponytail: hand-built hash chain over leaf spans; .NET 9's HashSet.GetAlternateLookup<ReadOnlySpan<char>> replaces it
         var srcs = new string[srcCount]; var ns = 0;   // every event path or parent image whose file name a file-system row may share: a hash chain, verified on a hit
         for (var i = 0; i < evCount; i++)
         {
@@ -1342,6 +1343,7 @@ internal sealed class CorrelationEngine
                 {
                     for (var k = lo; k < hi; k++)
                     {
+                        if (k > lo && arr[k] == arr[k - 1]) continue;   // the same event twice in one hash range: already judged
                         var e = _events[_byRank[Low(arr[k])]];
                         if (!verified && !KeyMatches(st, e, key)) continue;
                         if (Picked(chosen, e.Fact) || (st.Distinct && string.Equals(e.Path, src.Path, StringComparison.OrdinalIgnoreCase)) || !Admissible(pb, st, anchor, src, acctSrc, order, e)) continue;   // a step never re-picks a fact already chosen
@@ -1462,6 +1464,7 @@ internal sealed class CorrelationEngine
         long lastTicks = 0;
         for (var k = lo; k < hi; k++)
         {
+            if (k > lo && arr[k] == arr[k - 1]) continue;   // one event indexed under two serials with equal hashes counts once
             var e = _events[_byRank[Low(arr[k])]];
             if (!verified && !KeyMatches(st, e, key)) continue;
             if (!(e.Orderable && !e.Proj.Corroborating && e.Ticks >= from && e.Ticks <= refStep.E.Ticks
@@ -1491,10 +1494,19 @@ internal sealed class CorrelationEngine
 
     // ---- L2: generic chains ------------------------------------------------------------------------------
 
+    private static int SortUnique(long[] a, int n)
+    {
+        Array.Sort(a, 0, n);
+        var u = 0;
+        for (var i = 0; i < n; i++) if (i == 0 || a[i] != a[i - 1]) a[u++] = a[i];
+        return u;
+    }
+
     private List<Finding> BuildChains(HashSet<int> citedByNamed, IReadOnlyList<Fact> facts)
     {
         var n = _events.Count;
-        int nPath = 0, nSha = 0, nVol = 0, nEp = 0, maxEdges = 0, maxItems = 0;   // upper bounds, so every table below is allocated once
+        int nPath = 0, nSha = 0, nVol = 0, nEp = 0;
+        long maxItems = 0;   // upper bound, so every per-item table below is allocated once
         for (var i = 0; i < n; i++)
         {
             var e = _events[i];
@@ -1505,8 +1517,7 @@ internal sealed class CorrelationEngine
             if (e.Vol is not null && e.Kind != ActKind.Executed) { var parts = 1; foreach (var ch in e.Vol) if (ch == ';') parts++; parts = Math.Min(parts, JoinKeys.MaxVolParts); nVol += parts; k += parts; }
             if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) { nEp++; k++; }
             maxItems += k;
-            maxEdges += k * (k - 1) / 2;
-            if (e.Parent is not null && e.Path is not null && e.Parent.Contains('/')) { nPath++; maxItems++; maxEdges++; }
+            if (e.Parent is not null && e.Path is not null && e.Parent.Contains('/')) { nPath++; maxItems++; }
         }
         var pathIds = new Dictionary<string, int>(nPath, StringComparer.Ordinal);
         var shaIds = new Dictionary<string, int>(nSha, StringComparer.Ordinal);
@@ -1523,11 +1534,16 @@ internal sealed class CorrelationEngine
         }
         int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
 
-        var edges = new long[maxEdges];   // packed (low id, high id), de-duplicated below
+        var edges = new long[1024];   // packed (low id, high id), de-duplicated below; grown on demand, since repeated pairs are most of the raw count
         var nEdges = 0;
         void Edge(int a, int b)
         {
             if (a == b) return;
+            if (nEdges == edges.Length)
+            {
+                nEdges = SortUnique(edges, nEdges);   // compact first: only distinct pairs earn more room
+                if (nEdges > edges.Length / 2) Array.Resize(ref edges, checked(edges.Length * 2));
+            }
             edges[nEdges++] = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
         }
         var evStart = new int[n + 1];
@@ -1552,14 +1568,8 @@ internal sealed class CorrelationEngine
             if (e.Parent is not null && e.Parent.Contains('/') && e.Path is not null) Edge(Id(pathIds, e.Parent, true), Id(pathIds, e.Path, true));
         }
         evStart[n] = nFlat;
-        Array.Sort(edges, 0, nEdges);
-        var uniq = 0;
-        for (var i = 0; i < nEdges; i++)
-        {
-            if (i > 0 && edges[i] == edges[i - 1]) continue;
-            edges[uniq++] = edges[i];
-            degree[(int)(edges[i] >> 32)]++; degree[Low(edges[i])]++;
-        }
+        var uniq = SortUnique(edges, nEdges);
+        for (var i = 0; i < uniq; i++) { degree[(int)(edges[i] >> 32)]++; degree[Low(edges[i])]++; }
         var sigItem = new bool[ids];
         for (var i = 0; i < n; i++)
         {

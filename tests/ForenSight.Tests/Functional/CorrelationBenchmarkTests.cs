@@ -14,6 +14,7 @@ namespace ForenSight.Tests.Functional;
 /// FORENSIGHT_BENCH_FACTS=&lt;n&gt; shrinks the fact count for quick bisects (the 5 s / 200 MB targets are defined for 1,000,000).
 /// </summary>
 [Trait("Category", "Benchmark")]
+[Collection(nameof(CorrelationBenchmarkTests))]   // alone: allocation and CPU are read process-wide
 public sealed class CorrelationBenchmarkTests
 {
     private static readonly int Total = int.TryParse(Environment.GetEnvironmentVariable("FORENSIGHT_BENCH_FACTS"), out var n) && n >= 1000 ? n : 1_000_000;   // env override for quick bisects only
@@ -394,3 +395,6 @@ public sealed class CorrelationBenchmarkTests
         }
     }
 }
+
+[CollectionDefinition(nameof(CorrelationBenchmarkTests), DisableParallelization = true)]
+public sealed class CorrelationBenchmarkCollection { }

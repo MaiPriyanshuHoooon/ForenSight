@@ -34,58 +34,63 @@ internal static class BehaviourRules
     // Multiline so the anchored shadowing rule matches per LINE of a multi-line profile snippet
     // rather than only at the start of the whole blob. NonBacktracking (linear time) where the automaton fits, plus a match timeout because every
     // input here is untrusted target-derived text (§4.3) and a pathological string must degrade, never hang.
-    private readonly record struct Spec(string Category, string Description, string Pattern, bool Strong);
+    private const RegexOptions Opts =
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Multiline;
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(250);
+
+    private static Regex R(string pattern)
+    {
+        try { return new(pattern, Opts | RegexOptions.NonBacktracking, MatchTimeout); }
+        catch (NotSupportedException) { return new(pattern, Opts, MatchTimeout); }   // automaton over the engine's size limit: keep the timeout-bounded engine
+    }
 
     // Utilities whose redefinition hides activity from whoever is looking at the machine.
     private const string ShadowableUtilities =
         "sudo|su|ls|ps|top|kill|netstat|ss|ifconfig|lsof|find|grep|cat|history|last|who|id|" +
         "docker|curl|wget|ssh|scp|passwd|dscl|launchctl|systemctl|crontab|defaults|codesign|spctl";
 
-    private static readonly Spec[] Defs =
+    public static readonly BehaviourRule[] All =
     {
         new("hidden execution",
             "decodes its payload at run time and pipes it to a shell, so the string stored on disk does not name what actually runs",
-            @"base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b[^\r\n|;]*\||\|\s*base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b", true),
+            R(@"base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b[^\r\n|;]*\||\|\s*base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b"), true),
         new("hidden execution",
             "shell-evaluates a substituted command (eval) instead of naming the command directly",
-            @"\beval\s+[""']?[$`]\(", false),
+            R(@"\beval\s+[""']?[$`]\("), false),
         new("hidden execution",
             "PowerShell encoded command and/or a hidden window style",
-            @"powershell(\.exe)?[^\r\n]*\s-{1,2}(e|ec|enc|encodedcommand)\b|-{1,2}w(indowstyle)?\s+hidden\b", true),
+            R(@"powershell(\.exe)?[^\r\n]*\s-{1,2}(e|ec|enc|encodedcommand)\b|-{1,2}w(indowstyle)?\s+hidden\b"), true),
         new("hidden execution",
             "inline interpreter one-liner (python/perl/ruby/php -c or -e) rather than a script file on disk",
-            @"\b(python[\d.]*|perl|ruby|php)\b[^\r\n]*\s-{1,2}(c|e)\s+[""']", false),
+            R(@"\b(python[\d.]*|perl|ruby|php)\b[^\r\n]*\s-{1,2}(c|e)\s+[""']"), false),
 
         new("hidden download",
             "fetches remote content and pipes it straight into a shell",
-            @"\b(curl|wget|fetch)\b[^\r\n|;]*\|\s*(sudo\s+)?(ba|z|k|da)?sh\b", true),
+            R(@"\b(curl|wget|fetch)\b[^\r\n|;]*\|\s*(sudo\s+)?(ba|z|k|da)?sh\b"), true),
         new("hidden download",
             "downloads in silent mode to a chosen output path",
-            @"\b(curl|wget)\b[^\r\n]*\s-{1,2}(s|q|silent|quiet)\b[^\r\n]*\s-{1,2}(o|O|output)\b", false),
+            R(@"\b(curl|wget)\b[^\r\n]*\s-{1,2}(s|q|silent|quiet)\b[^\r\n]*\s-{1,2}(o|O|output)\b"), false),
         new("hidden download",
             "downloads via a utility whose normal purpose is not fetching (living-off-the-land)",
-            @"certutil(\.exe)?[^\r\n]*-urlcache|bitsadmin(\.exe)?[^\r\n]*/transfer|\bNet\.WebClient\b|\bDownloadString\b|\bDownloadFile\b|\b(Invoke-WebRequest|iwr|Invoke-RestMethod)\b", true),
+            R(@"certutil(\.exe)?[^\r\n]*-urlcache|bitsadmin(\.exe)?[^\r\n]*/transfer|\bNet\.WebClient\b|\bDownloadString\b|\bDownloadFile\b|\b(Invoke-WebRequest|iwr|Invoke-RestMethod)\b"), true),
 
         new("reverse shell",
             "wires a shell to a raw socket via the bash /dev/tcp pseudo-device",
-            @"/dev/(tcp|udp)/", true),
+            R(@"/dev/(tcp|udp)/"), true),
         new("reverse shell",
             "netcat/socat executing a program on connect",
-            @"\bn(et)?c(at)?(\.exe)?\b[^\r\n]*\s-{1,2}(e|c)\s|\bsocat\b[^\r\n]*\bexec:", true),
+            R(@"\bn(et)?c(at)?(\.exe)?\b[^\r\n]*\s-{1,2}(e|c)\s|\bsocat\b[^\r\n]*\bexec:"), true),
         new("reverse shell",
             "interactive shell with its streams redirected to a network endpoint",
-            @"\b(ba|z|k)?sh\b\s+-i\b[^\r\n]*>\s*&|\bmkfifo\b[^\r\n]*\|[^\r\n]*\bn(et)?c(at)?\b", true),
+            R(@"\b(ba|z|k)?sh\b\s+-i\b[^\r\n]*>\s*&|\bmkfifo\b[^\r\n]*\|[^\r\n]*\bn(et)?c(at)?\b"), true),
         new("reverse shell",
             "inline interpreter opening a socket and handing it to a subprocess or a pty",
-            @"\bsocket\.socket\b[^\r\n]*\bsubprocess\b|\bpty\.spawn\b", true),
+            R(@"\bsocket\.socket\b[^\r\n]*\bsubprocess\b|\bpty\.spawn\b"), true),
 
         new("utility shadowing",
             "redefines a system utility, which hides that utility's real output from anyone using this shell",
-            @"^\s*(alias\s+(" + ShadowableUtilities + @")\s*=|(function\s+)?(" + ShadowableUtilities + @")\s*\(\s*\)\s*\{)", false),
+            R(@"^\s*(alias\s+(" + ShadowableUtilities + @")\s*=|(function\s+)?(" + ShadowableUtilities + @")\s*\(\s*\)\s*\{)"), false),
     };
-
-    // The twelve NonBacktracking automata take ~200 ms to build one after another; they are independent, so they are built together (in a class of their own, so no worker waits on this one's initialiser).
-    public static readonly BehaviourRule[] All = RuleRegex.BuildAll(Array.ConvertAll(Defs, d => (d.Category, d.Description, d.Pattern, d.Strong)));
 
     /// <summary>Every rule matching <paramref name="text"/>, deduped by category+description so one
     /// long snippet that repeats a pattern reports one signal, not twenty. Never throws — a regex
@@ -122,25 +127,5 @@ internal static class BehaviourRules
         if (hits is null) return false;
         foreach (var h in hits) if (h.Category == rule.Category && h.Description == rule.Description) return true;
         return false;
-    }
-}
-
-internal static class RuleRegex
-{
-    private const RegexOptions Opts =
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Multiline;
-    private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(250);
-
-    private static Regex Make(string pattern)
-    {
-        try { return new(pattern, Opts | RegexOptions.NonBacktracking, MatchTimeout); }
-        catch (NotSupportedException) { return new(pattern, Opts, MatchTimeout); }   // automaton over the engine's size limit: keep the timeout-bounded engine
-    }
-
-    public static BehaviourRule[] BuildAll((string Category, string Description, string Pattern, bool Strong)[] defs)
-    {
-        var rules = new BehaviourRule[defs.Length];
-        Parallel.For(0, defs.Length, i => rules[i] = new BehaviourRule(defs[i].Category, defs[i].Description, Make(defs[i].Pattern), defs[i].Strong));
-        return rules;
     }
 }
