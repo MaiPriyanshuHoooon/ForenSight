@@ -844,3 +844,12 @@ Scope is gateway `docs/gateways/correlation-engine.md` §4 row P4 (+ §3.8-3.10 
 > - **Focus 3, offline:** no network request, no CDN, no `fetch`/`XMLHttpRequest`/`WebSocket`/image beacons, and no test hooks shipped (`__fg` should already be gone).
 > - **How to verify:** grep the built `src/ForenSight.Core/Resources/template.html`, and open the real report headless with network logging (harness under `/Volumes/exFAT/ForenSight-runs/p4-correlation-report/harness/`).
 > - **Report:** findings ranked; don't edit code.
+
+## Status at end of session 16 (2026-10-23): P4 merged to main
+
+- P4 tested (JS 104/104, ReportGenerator 17/17), reviewed, audited (hostile-fact run: no script ran, no network), fixes applied. Full suite 5,548 passed / 0 failed / 1 skipped.
+- Priyanshu's calls: `.cor-stage` blur removed; Evidence overlay backdrop kept at rgba(0,0,0,0.45). Report font is IBM Plex Sans/Mono (UI.md v2.1), verified loading headless; CLAUDE.md font line corrected.
+- Skipped, with reason: A4 static graph import (would load force-graph on every report open); the dead Vite preload helper stays, 0 `fetch(` in the bundle.
+- Known side effect: under reduced motion the graph redraws only on interaction.
+- Harness note: `s13`/`s14.mjs` used `__fg` and no longer work. Delete `._*` files in `harness/regen/` before building.
+- **Next:** P4c column filters, then the C# signing join + 2 Windows YARA items, P4b, P5 (W2), P7 (HQ rule pack). P6 is done.
