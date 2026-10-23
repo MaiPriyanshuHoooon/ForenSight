@@ -14,11 +14,10 @@ internal static class JoinKeys
     /// only, so a removable-volume join must ALSO match <see cref="VolSerial"/>.</summary>
     public static string? PathKey(string? path) => path is null ? null : PathKey(path.AsSpan());
 
-    public static string? PathKey(ReadOnlySpan<char> path)
-    {
-        var k = PathKeyCore(path);
-        return k is not null && k.StartsWith("/private/", StringComparison.Ordinal) && IsPrivateAlias(k) ? k[8..] : k;   // macOS: /private/var, /private/tmp and /private/etc are /var, /tmp and /etc
-    }
+    public static string? PathKey(ReadOnlySpan<char> path) => PathKeyCore(path);
+
+    /// <summary>A macOS-only fold of a PathKey: /private/var, /private/tmp and /private/etc are /var, /tmp and /etc; Linux and Windows keep /private as an ordinary folder.</summary>
+    public static string? MacAlias(string? k) => k is not null && k.StartsWith("/private/", StringComparison.Ordinal) && IsPrivateAlias(k) ? k[8..] : k;
 
     private static bool IsPrivateAlias(string k) => k.AsSpan(9).StartsWith("var/") || k.AsSpan(9).StartsWith("tmp/") || k.AsSpan(9).StartsWith("etc/") || k is "/private/var" or "/private/tmp" or "/private/etc";
 
@@ -167,26 +166,27 @@ internal static class JoinKeys
         return null;
     }
 
+    /// <summary>The whitespace fields of a crontab schedule line and how many of them are the schedule (1 for an @-keyword, else 5); null for an empty line or an environment line.</summary>
+    private static string[]? CronParts(string? entry, out int schedule)
+    {
+        schedule = 0;
+        if (string.IsNullOrWhiteSpace(entry)) return null;
+        var parts = entry.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        schedule = parts[0].StartsWith('@') ? 1 : 5;
+        return schedule == 5 && !(char.IsDigit(parts[0][0]) || parts[0][0] is '*' or '-' or '/' or ',') ? null : parts;
+    }
+
     /// <summary>The command of a crontab entry: the five schedule fields (or one @-keyword) and, in a system crontab, the user field are dropped, then <see cref="ShellPath"/> names its program. Environment lines give null.</summary>
     public static string? CronCommand(string? entry, bool hasUserField)
     {
-        if (string.IsNullOrWhiteSpace(entry)) return null;
-        var parts = entry.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-        var skip = parts[0].StartsWith('@') ? 1 : 5;
-        if (hasUserField) skip++;
-        if (parts.Length <= skip || (skip >= 5 && !(char.IsDigit(parts[0][0]) || parts[0][0] is '*' or '-' or '/' or ','))) return null;
-        return ShellPath(string.Join(' ', parts.Skip(skip)));
+        if (CronParts(entry, out var at) is not { } parts) return null;
+        var skip = at + (hasUserField ? 1 : 0);
+        return parts.Length <= skip ? null : ShellPath(string.Join(' ', parts.Skip(skip)));
     }
 
     /// <summary>The run-as user of a system crontab entry (the field after the schedule); null when the entry has no user field.</summary>
-    public static string? CronUser(string? entry, bool hasUserField)
-    {
-        if (!hasUserField || string.IsNullOrWhiteSpace(entry)) return null;
-        var parts = entry.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-        var at = parts[0].StartsWith('@') ? 1 : 5;
-        if (parts.Length <= at + 1 || (at == 5 && !(char.IsDigit(parts[0][0]) || parts[0][0] is '*' or '-' or '/' or ','))) return null;
-        return AccountName(parts[at]);
-    }
+    public static string? CronUser(string? entry, bool hasUserField) =>
+        hasUserField && CronParts(entry, out var at) is { } parts && parts.Length > at + 1 ? AccountName(parts[at]) : null;
 
     private static readonly System.Text.RegularExpressions.Regex SudoUser = new(@"\bUSER=(\S+)", System.Text.RegularExpressions.RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
@@ -196,6 +196,14 @@ internal static class JoinKeys
         if (AccountName(elevatedTo) is { } t) return t;
         try { return rawLine is not null && SudoUser.Match(rawLine) is { Success: true } m ? AccountName(m.Groups[1].Value.TrimEnd(';')) : null; }
         catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return null; }
+    }
+
+    /// <summary>The last segment of a reverse-DNS bundle id (com.acme.ForensicTool -> forensictool), the name a user sees on the .app; null for anything not shaped com.vendor.name.</summary>
+    public static string? BundleStem(string? bundleId)
+    {
+        if (string.IsNullOrWhiteSpace(bundleId)) return null;
+        var parts = bundleId.Trim().Split('.');
+        return parts.Length >= 3 && parts[^1].Length > 0 ? parts[^1].ToLowerInvariant() : null;
     }
 
     private static readonly string[] AppExts = { ".app", ".dmg", ".pkg", ".zip", ".exe", ".msi" };

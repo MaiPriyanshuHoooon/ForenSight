@@ -162,6 +162,7 @@ internal sealed class CorrelationEngine
     private int _corrProjected, _corrResolved, _corrUnresolved, _corrConflicts, _corrNoSeq;
     private const int CorrCap = 6;
     internal int EventCount => _events.Count;
+    internal bool MacScan;   // set by Apply from the facts' source modules, never from the host running the analysis
 
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null, IEnumerable<string>? extraRemoteNames = null)
     {
@@ -321,9 +322,11 @@ internal sealed class CorrelationEngine
                 }
             }
         }
+        if (endpoint == "loopback" && CorrelationTable.NotAPerson(acct, name, sid)) endpoint = null;   // a service retrying against itself is machine noise, not a guess
         if (vol is not null) { var n = 1; foreach (var ch in vol) if (ch == ';') n++; if (n > JoinKeys.MaxVolParts) _volTruncated += n - JoinKeys.MaxVolParts; }
         var fromMft = false;
         if (path is null && pathOverride is not null) { path = pathOverride; fromMft = true; }
+        if (MacScan) { path = JoinKeys.MacAlias(path); parent = JoinKeys.MacAlias(parent); target = JoinKeys.MacAlias(target); }   // /private is an alias only when the scan came from a Mac
         // a path-like parent is a path key; a pid reference stays "pid:N" until Finish resolves it
         var highPlus = fact.Severity is { } sv && sv >= Severity.High;
         var listOnly = !noisy && fact.SubArtifact == "PII Hit" && f.TryGetValue("sourceSubArtifact", out var pss) && CorrelationTable.ProgramMetadataSources.Contains(pss ?? "")
@@ -432,8 +435,9 @@ internal sealed class CorrelationEngine
             return JoinKeys.SudoTarget(f.GetValueOrDefault(k.Fields[0]), f.GetValueOrDefault(k.Fields[1]));
         if (k.Norm == Norm.CronUser)   // Fields = entry field, "has a user field" flag
             return f.TryGetValue(k.Fields[0], out var cu) ? JoinKeys.CronUser(cu, f.TryGetValue(k.Fields[1], out var cf) && cf == "True") : null;
-        if (k.Norm == Norm.BrowserProfile)   // Fields = browser, profile folder name: one key per browser profile
-            return f.TryGetValue(k.Fields[0], out var br) && f.TryGetValue(k.Fields[1], out var pr) && !string.IsNullOrWhiteSpace(br) && !string.IsNullOrWhiteSpace(pr) ? br.Trim().ToLowerInvariant() + "|" + pr.Trim().ToLowerInvariant() : null;
+        if (k.Norm == Norm.BrowserProfile)   // Fields = browser, profile folder name, home folder: one key per browser profile of one account
+            return f.TryGetValue(k.Fields[0], out var br) && f.TryGetValue(k.Fields[1], out var pr) && !string.IsNullOrWhiteSpace(br) && !string.IsNullOrWhiteSpace(pr)
+                ? br.Trim().ToLowerInvariant() + "|" + pr.Trim().ToLowerInvariant() + (f.TryGetValue(k.Fields[2], out var hm) && !string.IsNullOrWhiteSpace(hm) ? "|" + hm.Trim().ToLowerInvariant() : "") : null;
         if (k.Norm == Norm.TorrentContent)   // Fields = save path, torrent name: the torrent's own file or folder, never its whole save folder
             return f.TryGetValue(k.Fields[0], out var sp) && f.TryGetValue(k.Fields[1], out var tn) && !string.IsNullOrWhiteSpace(sp) && !string.IsNullOrWhiteSpace(tn) && tn.Trim() is var tt && tt != ".." && tt != "." && tt.IndexOfAny(new[] { '/', '\\' }) < 0
                 ? JoinKeys.PathKey(sp.TrimEnd('/', '\\') + "/" + tt) : null;
@@ -461,6 +465,7 @@ internal sealed class CorrelationEngine
                 Norm.ParentDir => JoinKeys.ParentDir(raw),
                 Norm.QuarantineTarget => JoinKeys.QuarantineTarget(raw),
                 Norm.AppStem => JoinKeys.AppStem(raw),
+                Norm.BundleStem => JoinKeys.BundleStem(raw),
                 Norm.RootAlways => "root",
                 Norm.FileOwner => JoinKeys.PathKey(raw) is { } fo ? (fo.StartsWith("/root/", StringComparison.Ordinal) ? "root" : JoinKeys.ProfileOf(fo)) : null,   // the account whose home holds the file
                 Norm.SystemScopeRoot => raw == "system" ? "root" : null,
@@ -719,7 +724,7 @@ internal sealed class CorrelationEngine
         else
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary in sidecar; built-in names only.");
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
-        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : null, remote);
+        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : null, remote) { MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
@@ -1294,10 +1299,24 @@ internal sealed class CorrelationEngine
                 var parts = 0;
                 while (NextSerial(ref rest, ref parts, out var seg)) Add(HashOf(seg), _rank[ei]);
             }
-            else Add(st.PathRel != PathRel.None ? 0 : HashOf(key), _rank[ei]);   // a folder step is scanned whole: its relation is checked in Admissible
+            else if (st.PathRel == PathRel.InsidePrev) ForEachFolder(key, h => Add(h, _rank[ei]));   // a child is indexed under each folder above it
+            else Add(HashOf(key), _rank[ei]);   // a folder step is indexed under its own path
         }
         Array.Sort(buf, 0, n);
         return new StepIndex { Entries = buf, Count = n };
+    }
+
+    /// <summary>The hash of the path itself and of each folder above it that PathRelated could accept (at least two levels deep).</summary>
+    private static void ForEachFolder(string key, Action<int> hash)
+    {
+        var slashes = 0;
+        for (var i = 0; i < key.Length; i++)
+        {
+            if (key[i] != '/') continue;
+            if (slashes >= 2 && i >= 4) hash(HashOf(key.AsSpan(0, i)));
+            slashes++;
+        }
+        if (slashes >= 2 && key.Length >= 4) hash(HashOf(key));
     }
 
     private static void HashRange(StepIndex idx, int hash, out int lo, out int hi)
@@ -1314,7 +1333,22 @@ internal sealed class CorrelationEngine
     private bool GetRange(StepIndex idx, Step st, string key, out long[] arr, out int lo, out int hi, out bool verified)
     {
         arr = idx.Entries; verified = false;
-        if (st.PathRel != PathRel.None) { lo = 0; hi = idx.Count; verified = true; return hi > 0; }
+        if (st.PathRel == PathRel.InsidePrev) { HashRange(idx, HashOf(key), out lo, out hi); verified = true; return hi > lo; }   // children are indexed under each folder; Admissible checks the relation
+        if (st.PathRel == PathRel.FolderOfPrev)   // the candidate is the previous path or a folder above it: look up each, keep event order
+        {
+            var ranks = new List<int>();
+            ForEachFolder(key, h =>
+            {
+                HashRange(idx, h, out var l, out var hh);
+                for (var k = l; k < hh; k++) ranks.Add(Low(idx.Entries[k]));
+            });
+            ranks.Sort();
+            var union = new long[ranks.Count];
+            var u = 0;
+            for (var i = 0; i < ranks.Count; i++) if (i == 0 || ranks[i] != ranks[i - 1]) union[u++] = ranks[i];
+            arr = union; lo = 0; hi = u; verified = true;
+            return hi > 0;
+        }
         if (st.On == JoinKind.Vol && key.Contains(';'))
         {
             var ranks = new List<int>();
@@ -1505,7 +1539,7 @@ internal sealed class CorrelationEngine
         if (link == LinkType.SideBySide && !CorrelationTable.AccountLinkAllowed(acctSrc, e)) return false;   // an account-only link judges the last non-file-system step, never a corroborating row
         if (st.Contain && !(acctSrc.Orderable && (acctSrc.Traits & Traits.HasEnd) != 0 && e.Orderable && e.Ticks >= acctSrc.Ticks && e.Ticks <= acctSrc.End)) return false;   // needs a record-defined end; time alone never links
         if (st.Windowed && !(acctSrc.Orderable && e.Orderable && Math.Abs(e.Ticks - acctSrc.Ticks) <= st.WindowMinutes * TimeSpan.TicksPerMinute)) return false;
-        if (!e.Orderable) { if (!st.AllowUndated || (link is LinkType.SideBySide && st.Windowed)) return false; }   // a Bound or Undated record needs an opted-in step and a link that names something (an account-only link needs both sides rare and no window), and skips the order check
+        if (!e.Orderable) { if (!st.AllowUndated || link is LinkType.SideBySide) return false; }   // a Bound or Undated record needs an opted-in step and a link that names something (never account plus time), and skips the order check
         else if (!st.Windowed && !st.Unordered && order.Orderable && e.Last < order.Ticks) return false;   // a windowed side-by-side step makes no order claim
         if (st.On == JoinKind.Path && ((prev.Traits | e.Traits) & Traits.Removable) != 0 && prev.Drive is { } da && e.Drive is { } db && da != db) return false;   // a removable file on E: is not the same file as one on C:
         if (st.PathRel != PathRel.None && !PathRelated(st.PathRel, prev.Path, e.Path)) return false;

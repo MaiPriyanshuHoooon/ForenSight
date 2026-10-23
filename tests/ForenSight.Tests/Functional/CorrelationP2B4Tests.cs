@@ -479,8 +479,6 @@ public sealed class CorrelationP2B4Tests
     [InlineData("")]
     [InlineData("LOCAL")]
     [InlineData("local")]
-    [InlineData("127.0.0.1")]
-    [InlineData("::1")]
     [InlineData("fe80::1")]
     [InlineData("0.0.0.0")]
     public void Pwguess_failures_and_success_from_a_non_remote_address_are_no_finding(string ip)

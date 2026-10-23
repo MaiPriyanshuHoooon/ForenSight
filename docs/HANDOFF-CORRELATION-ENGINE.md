@@ -911,9 +911,9 @@ Branch `feature/correlation-p5-followups`, from main. Nothing has been committed
 | 6 | Dashboard charts match the sidebar. Every chart now reads `viewIndex` per (module, sub), with "Sub (Module)" labels where a name repeats. Level-2 severity charts no longer depend on `fact.ModuleId`. 204 numbers checked on the real Windows report | report-frontend | built |
 | 7 | Machine Summary layout. Programs card sized to its rows. Endpoint map uses the full card width (groups in columns), readable text (≥ 11px) instead of being zoomed out, and the table sized to its content. Other cards checked for empty space. Verify on the Mac and Windows reports at 1500px and 390px | report-frontend | built (Programs card 340px on the Mac, was a fixed 560px; map 1:1 with ≥ 11px text; no page scroll at 390px) |
 | 7b | Draggable column resize (`makeColumnsResizable`, as in facts-table) on every Correlation and Machine Summary table: endpoints connections, summary, Programs, findings, Checks | report-frontend | built |
-| 7c | App Usage `bundle_id` brief; Windows 4624/4625 → `LoginEndpoint` | report-frontend / analyzer-dev | in progress |
+| 7c | App Usage `bundle_id` brief; Windows 4624/4625 → `LoginEndpoint`, plus a guard: a loopback logon against a machine or service account never anchors (`CorrelationTable.NotAPerson`). Windows replay: one new Medium PWGUESS on the seeded `p2-admin` (6 × `::1` failures, then a type-3 success), a true positive | report-frontend / analyzer-dev | built, committed |
 | 7d | Mac Programs shows only 3 programs, one named "2.1.209" (the Claude version folder, not an app name). Find why Mac execution sources (App Usage, KnowledgeC, …) do not reach Programs, and name each program by its executable or bundle, not its parent folder | report-frontend + analyzer-dev | open (raised by main session) |
-| 8 | P7: HQ rule pack from `sidecar/correlation/*.json` (declarative, no code), SHA-256-disclosed, each bad file rejected whole and disclosed, with caps (gateway §4b) | analyzer-dev | in progress |
+| 8 | P7: HQ rule pack from `sidecar/correlation/*.json` (declarative, no code), SHA-256-disclosed, each bad file rejected whole and disclosed, with caps (gateway §4b) | analyzer-dev | next chat (plan below) |
 | 9 | Retire Machine Posture. Its machine-wide concealment verdict becomes `COR-POSTURE-01`; off-host evidence becomes unscored `Off-host Evidence` facts. Remove the analyzer, its tests, its registration and its uses (gateway §4c checklist) | analyzer-dev | after item 8 |
 | 10 | Machine Summary opens with "What we concluded about this machine": encryption, live threats, correlated findings, concealment posture, evidence not on this disk, not examined. "None found" or "Not assessed", never blank (gateway §4c) | report-frontend | after item 9 |
 | 11 | Gates: test-engineer, then code-reviewer, then security-auditor, over all of the above | — | pending |
@@ -922,3 +922,32 @@ Branch `feature/correlation-p5-followups`, from main. Nothing has been committed
 **Still queued after this branch:** the C# signing join, the 2 Windows YARA items, and P4b (What changed recently). Roll the Linux VM back to `pre-p5-seed`. Before any release tag, run the CI test filter on the Windows laptop and the Linux VM.
 
 **Harness:** the regen harness is `/Volumes/exFAT/ForenSight-runs/p4-correlation-report/harness/`. After a regen, check the new template is really embedded with `grep -c <new-marker> out/report.html`. `swap.mjs` is the fallback.
+
+### Session 19 end: committed; P7 plan from analyzer-dev
+
+Committed on `feature/correlation-p5-followups` (pushed):
+- `4d6c3e6`: the report side, items 1, 2, 5, 6, 7, 7b and the 7c brief.
+- The C# follow-ups commit: items 3 and 7c. Suite 5,760 passed / 0 failed / 1 skipped.
+
+Not merged yet. The gates (item 11) and the sweep (item 12) still run over the whole branch.
+
+**P7 build plan (analyzer-dev; accepted; build to gateway §4b plus this):**
+- **Code:** `analyzers/CorrelationPack.cs` reads `sidecar/correlation/*.json` through `SidecarPaths.ListFiles`. `Apply` passes the loaded playbooks into `new CorrelationEngine(..., playbooks)`. `playbooksOff` skips packs too.
+- **File shape:** `{"playbooks":[{id, name, group, other_explanations[], note?, shared_key?, episodic?, require_signal?, min_steps?, steps[]}]}`.
+  - Steps use the snake_case `Step` flags.
+  - Code-only members are left out: `AnchorBy`, `AnchorAccount`, `AnchorFinal`, `Pair`, `SkipNote`.
+- **Where:** a list of conditions that are ANDed, each `{field, op, value|values}`.
+  - Ops: equals, in, contains, exists, gt, lt, regex.
+  - Fields: `tag`, `family`, `signal`, `path`, `name`, `account`, `endpoint`, `sha1`, `vol`, `pid`, `sid`, `group`, `actor`, `parent`, `user`, `target`; `traits` (contains); `ticks` and `path_depth` (gt/lt).
+- **Parsing:** `JsonDocument` with a whitelist of property names. Anything unknown rejects the whole file.
+- **Regex:** NonBacktracking with CultureInvariant, at most 256 characters, a 1 s timeout (a timeout counts as no match), compiled at load. An unsupported construct is a load-time rejection.
+- **Validation:** ids start `HQ-` and are unique. Caps: 64 files, 256 KB per file, 50 playbooks, 8 steps. No severity field.
+- **Disclosure:** a footprint line for each rejected file, `DisclosureLoad` for each loaded file, `rule_source = "hq-pack:<file>@<sha8>"`, and pack rules listed in Coverage.
+- **Equivalence proof:** pick a built-in that FIRES on a real replay (HIDDENVM, CLOUDHIT or WALLET on the Linux/Mac captures). Re-express it under an `HQ-` id and diff everything except `finding_id` and `rule_id`.
+- **Tests:** each rejection path, the caps, a hostile regex, determinism, `playbooksOff`, duplicate ids.
+- **Shipped:** `sidecar/correlation/README.md` and no live pack.
+
+**Replay baseline:** the clean `main` clone is at `/Volumes/exFAT/ForenSight-runs/p5-followups/main-base`. Never `git stash` while another agent shares the tree.
+
+### Paste-ready start for the new chat
+> Continue ForenSight correlation work on branch feature/correlation-p5-followups (git pull first). Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 19" (the work list and "Session 19 end"), and gateway §4b/§4c in docs/gateways/correlation-engine.md. Start tools/agent-watchdog.sh 20 first. Order: item 8 P7 (analyzer-dev, plan in the handoff) → item 9 retire Machine Posture → item 10 "What we concluded" panel (report-frontend, after analyzer-dev sends the COR-POSTURE-01 / Off-host Evidence field names) → item 7d Mac Programs → item 11 test-engineer, code-reviewer, security-auditor → item 12 final sweep (Linux VM, Mac command to me) → merge. Commit and push after every finished feature. Big outputs to /Volumes/exFAT. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
