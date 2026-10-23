@@ -1066,8 +1066,9 @@ internal sealed class CorrelationEngine
         for (var i = 0; i < _events.Count; i++)
         {
             var e = _events[i];
-            if (e.Kind == ActKind.AccountChanged && e.Proj.Tag == "enabled" && e.Sid is not null && e.Ticks > 0 && created.TryGetValue(e.Sid, out var l) && l.Exists(t => t <= e.Ticks && e.Ticks - t <= 10 * TimeSpan.TicksPerMinute))
-                _events[i] = e with { Traits = e.Traits | Traits.JustCreated };
+            if (e.Kind == ActKind.AccountChanged && e.Proj.Tag == "enabled" && e.Sid is not null && e.Ticks > 0 && created.TryGetValue(e.Sid, out var l))
+                foreach (var t in l)   // a loop, not Exists(lambda): the lambda allocated a closure per event (47 MB at 1M facts)
+                    if (t <= e.Ticks && e.Ticks - t <= 10 * TimeSpan.TicksPerMinute) { _events[i] = e with { Traits = e.Traits | Traits.JustCreated }; break; }
         }
     }
 
@@ -1296,7 +1297,7 @@ internal sealed class CorrelationEngine
     {
         var st = _playbooks[p].Steps[s];
         var list = _cand[p][s];
-        var buf = System.Buffers.ArrayPool<long>.Shared.Rent(Math.Max(16, list.Count));   // handed back when the playbook is done
+        var buf = System.Buffers.ArrayPool<long>.Shared.Rent(Math.Max(16, list.Count * (st.PathRel == PathRel.InsidePrev ? 4 : 1)));   // a child is indexed under each folder, so size for ~4 entries to avoid regrowth; handed back when the playbook is done
         var n = 0;
         void Add(int hash, int rank)
         {
@@ -1319,24 +1320,11 @@ internal sealed class CorrelationEngine
                 var parts = 0;
                 while (NextSerial(ref rest, ref parts, out var seg)) Add(HashOf(seg), _rank[ei]);
             }
-            else if (st.PathRel == PathRel.InsidePrev) ForEachFolder(key, h => Add(h, _rank[ei]));   // a child is indexed under each folder above it
+            else if (st.PathRel == PathRel.InsidePrev) { var rk = _rank[ei]; var slashes = 0; for (var c = 0; c < key.Length; c++) { if (key[c] != '/') continue; if (slashes >= 2 && c >= 4) Add(HashOf(key.AsSpan(0, c)), rk); slashes++; } if (slashes >= 2 && key.Length >= 4) Add(HashOf(key), rk); }   // a child is indexed under each folder above it (inlined, no per-event delegate)
             else Add(HashOf(key), _rank[ei]);   // a folder step is indexed under its own path
         }
         Array.Sort(buf, 0, n);
         return new StepIndex { Entries = buf, Count = n };
-    }
-
-    /// <summary>The hash of the path itself and of each folder above it that PathRelated could accept (at least two levels deep).</summary>
-    private static void ForEachFolder(string key, Action<int> hash)
-    {
-        var slashes = 0;
-        for (var i = 0; i < key.Length; i++)
-        {
-            if (key[i] != '/') continue;
-            if (slashes >= 2 && i >= 4) hash(HashOf(key.AsSpan(0, i)));
-            slashes++;
-        }
-        if (slashes >= 2 && key.Length >= 4) hash(HashOf(key));
     }
 
     private static void HashRange(StepIndex idx, int hash, out int lo, out int hi)
@@ -1357,11 +1345,14 @@ internal sealed class CorrelationEngine
         if (st.PathRel == PathRel.FolderOfPrev)   // the candidate is the previous path or a folder above it: look up each, keep event order
         {
             var ranks = new List<int>();
-            ForEachFolder(key, h =>
+            var slashes = 0;
+            for (var c = 0; c <= key.Length; c++)   // each folder above the key, then the key itself (inlined, no delegate)
             {
-                HashRange(idx, h, out var l, out var hh);
+                if (c < key.Length) { if (key[c] != '/') continue; if (slashes++ < 2 || c < 4) continue; }
+                else if (slashes < 2 || key.Length < 4) break;
+                HashRange(idx, HashOf(key.AsSpan(0, c)), out var l, out var hh);
                 for (var k = l; k < hh; k++) ranks.Add(Low(idx.Entries[k]));
-            });
+            }
             ranks.Sort();
             var union = new long[ranks.Count];
             var u = 0;
