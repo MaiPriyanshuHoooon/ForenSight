@@ -112,6 +112,7 @@ internal sealed class CorrelationEngine
         public long MergeTicks, BurstFrom, BurstTo;
         public string? BurstScope;
         public string RuleId = "", Name = "", Kind = "", Title = "", AnchorKey = "", Completeness = "";
+        public string? Source;   // "hq-pack:<file>@<sha8>" for a rule loaded from sidecar/correlation
         public string? AnchorAcct, DedupAcct;   // AnchorAcct splits one item between people; DedupAcct is it with an account-less row folded into the one account that has the item
         public Triage Group; public Severity Severity = Severity.Medium;
         public string[] Others = Array.Empty<string>();
@@ -162,6 +163,7 @@ internal sealed class CorrelationEngine
     private int _corrProjected, _corrResolved, _corrUnresolved, _corrConflicts, _corrNoSeq;
     private const int CorrCap = 6;
     internal int EventCount => _events.Count;
+    internal IReadOnlyDictionary<string, string>? PackSources;   // rule id to its HQ pack file, set by Apply
     internal bool MacScan;   // set by Apply from the facts' source modules, never from the host running the analysis
 
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null, IEnumerable<string>? extraRemoteNames = null)
@@ -724,7 +726,8 @@ internal sealed class CorrelationEngine
         else
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary in sidecar; built-in names only.");
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
-        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : null, remote) { MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
+        var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
+        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
@@ -806,7 +809,7 @@ internal sealed class CorrelationEngine
                 capNotes.Add($"{pbs[p].Id}: {found.Count} found, first {CorrelationTable.FindingCapPerRule} (by first act time) kept");
                 KeepCap(found);
             }
-            ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], totalFound) + (pbs[p].Note is { } pn ? "; " + pn : "") + CapText(totalFound), totalFound));
+            ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], totalFound) + (pbs[p].Note is { } pn ? "; " + pn : "") + CapText(totalFound) + (PackSources?.GetValueOrDefault(pbs[p].Id) is { } src ? "; rule source " + src : ""), totalFound));
             all.AddRange(found);
         }
         foreach (var f in all) foreach (var s in f.Steps) cited.Add(s.E.Fact);
@@ -1445,7 +1448,7 @@ internal sealed class CorrelationEngine
                 if (pick.E.Orderable && !st.Windowed && !st.Unordered && !st.Optional) order = pick.E;   // an optional step never moves the order reference; a windowed step makes no order claim, so it never moves the reference
             }
             if (!ok) return;
-            var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations };
+            var f = new Finding { RuleId = pb.Id, Name = pb.Name, Kind = "playbook", Group = pb.Group, Others = pb.OtherExplanations, Source = PackSources?.GetValueOrDefault(pb.Id) };
             foreach (var c in chosen) if (c is not null) f.Steps.Add(Clone(c));
             if (f.Steps.Count < pb.MinSteps) return;   // a lone anchor stays a single signal
             if (pb.RequireSignal && !f.Steps.Any(x => x.E.Signal is not null)) return;   // an everyday pattern is a lead only when an item carries a red flag
@@ -2060,6 +2063,7 @@ internal sealed class CorrelationEngine
             ["other_explanations"] = string.Join("\n", f.Others),
             ["label"] = CorrelationTable.Label,
         };
+        if (f.Source is not null) fields["rule_source"] = f.Source;
         return new Fact(CorrelationTable.ModuleId, CorrelationTable.FindingSub, FactClassification.ThreatAnomaly, fields, f.Severity);
     }
 

@@ -1008,7 +1008,7 @@ P7 is in the approved plan (§3.5, §4). This section fixes the file format, whi
   - A pack finding carries `rule_source = "hq-pack:<file>@<sha256-prefix>"` and shows that in the report.
   - The Coverage fact lists pack rules like built-ins.
 - **Off switch:** whatever disables built-in playbooks also disables packs.
-- **Shipped content:** the build ships no pack. `sidecar/correlation/README.md` documents the schema with one commented example. A test fixture pack proves load, fire, reject and disclose.
+- **Shipped content:** the build ships no pack. `docs/correlation-hq-pack.md` documents the schema (`sidecar/` is gitignored; operators drop packs into `sidecar/correlation/`) with one commented example. A test fixture pack proves load, fire, reject and disclose.
 - **Verification:** unit tests (valid pack fires on synthetic facts, each rejection path, cap breaches, hostile regex, determinism). Then a pack re-expressing one built-in W1 playbook must give identical findings to the built-in on a real capture replay.
 
 ## §4c Machine Posture folded into correlation; Machine Summary conclusions (Priyanshu, 2026-10-24)
