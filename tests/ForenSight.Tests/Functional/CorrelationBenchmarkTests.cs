@@ -71,6 +71,7 @@ public sealed class CorrelationBenchmarkTests
             var planted = owners.Where(o => o >= 0).ToList();
             if (planted.Count == 0) continue;
             var rule = byId.TryGetValue(id, out var f) ? f.Fields["rule_id"] : "?";
+            if (rule == "COR-POSTURE-01") continue;   // machine-level rollup (§4c): cites signals across chains by design
             if (planted.Count > 1) problems.Add($"BRIDGE: finding {id} ({rule}) cites planted chains {string.Join(",", planted)}");
             if (owners.Contains(-1)) problems.Add($"BACKGROUND LINK: finding {id} ({rule}) cites planted chain {planted[0]} plus background fact(s) [{string.Join(",", set.Where(i => r.ChainOf[i] < 0).Take(5))}]");
         }
