@@ -973,6 +973,8 @@ Branch `feature/correlation-p5-followups`, pushed.
     4. Confirm every §4c checklist line (grep "Machine Posture" and "analyzers.posture" in src, tests and templates).
     5. Its playbooksOff decision.
 
+**Item 9 verified (session 21).** 3ae8f19 was complete; no code change. Suite 5,799 / 0 failed / 2 skipped. Template rebuild byte-identical. Replay (`/Volumes/exFAT/ForenSight-runs/p5-followups/item9/`): Linux unchanged (Medium 8); Mac High 16→19, 3 Off-host rows (iCloud Drive, two VeraCrypt containers); Windows High 9→12, now High via the High watchlist constituent (§3.6). The watchlist signal now counts `analyzers.keywordhash` hits, because correlation runs after analyzers. Kept. "Virtual disk not examined" is no longer an off-host item, because it is on-host and §4c names only vm|container|cloud. Kept. playbooksOff also turns COR-POSTURE-01 off; Off-host Evidence stays on.
+
 **Remaining order:** finish item 9, then item 11 gates (test-engineer → code-reviewer → security-auditor over `git diff main...`), then item 12, then merge `--no-ff`.
 
 **Item 12 is a targeted Mac sweep only, with no Linux sweep** (Priyanshu, 2026-10-24).
