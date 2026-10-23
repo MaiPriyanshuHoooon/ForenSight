@@ -1,6 +1,6 @@
 import { el, clear } from "./dom.js";
 import { severityTier, severityBadge } from "./theme.js";
-import { add, hover, showTip, SEV_VAR, TIER_RANK, TIER_LABEL, ABSENT, clip, cardHead, expandButton, pager, zoomable } from "./correlation-ui.js";
+import { add, hover, showTip, SEV_VAR, TIER_RANK, TIER_LABEL, ABSENT, clip, cardHead, expandButton, pager, zoomable, resizableTable } from "./correlation-ui.js";
 import { truncationsFor, truncationNote } from "./correlation-summary.js";
 
 // Network endpoints (gateway correlation-engine.md §3.10): a program → remote connection map, then every connection fact
@@ -74,56 +74,77 @@ export function mapNodes(conns) {
   return { left, right, rightIdx };
 }
 
-/** Program → remote map, drawn from mapNodes. Returns the node count. */
-function drawMap(svg, endpoints, findingById, openRecord) {
+/** Program → remote map: one group per program (its pill beside its remote pills), groups wrapped into `cols` columns. Returns the node count. */
+function drawMap(svg, endpoints, findingById, openRecord, cols = 1) {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
-  const { left, right, rightIdx } = mapNodes(endpoints.conns);
-  const RH = 30, W = 940, lx = 16, lw = 230, rx = W - 16 - 300, rw = 300, top = 34;
-  const H = top + Math.max(left.length, right.length) * RH + 16;
-  const ly = (i) => top + (i + 0.5) * ((H - top - 16) / Math.max(1, left.length));
-  const ry = (i) => top + (i + 0.5) * ((H - top - 16) / Math.max(1, right.length));
+  const { left } = mapNodes(endpoints.conns);
+  const RH = 30, lw = 190, gap = 36, rw = 270, pad = 12, colGap = 20, top = 30, groupGap = 14;
+  const colW = pad + lw + gap + rw + pad;
+  const rowsOf = (p) => p.remotes.size + (p.listen.length ? 1 : 0);
+  const groupH = (p) => rowsOf(p) * RH + groupGap;
+  // fill columns in reading order, moving on once a column holds its share
+  const total = left.reduce((n, p) => n + groupH(p), 0), share = total / cols;
+  const columns = [[]];
+  let used = 0;
+  for (const p of left) {
+    if (used >= share && columns.length < cols) { columns.push([]); used = 0; }
+    columns.at(-1).push(p);
+    used += groupH(p);
+  }
+  const colH = columns.map((c) => c.reduce((n, p) => n + groupH(p), 0));
+  const W = columns.length * colW + (columns.length - 1) * colGap, H = top + Math.max(...colH) + 4;
   svg.dataset.w = W;
   svg.dataset.h = H;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("font-family", "IBM Plex Sans");
-  add(svg, "text", { x: lx, y: 18, fill: "var(--color-text-muted)", "font-size": 10, "letter-spacing": 1 }, "PROGRAM");
-  add(svg, "text", { x: rx, y: 18, fill: "var(--color-text-muted)", "font-size": 10, "letter-spacing": 1 }, "TALKS TO, OR LISTENS ON");
-  const flagOf = (node) => (node.kind === "remote" ? endpoints.flags.get(node.addr) ?? null : null);
+  const flagOf = (addr) => endpoints.flags.get(addr) ?? null;
   const tierOfFacts = (fs) => fs.map((f) => matchOf(f, endpoints.flags, findingById)).filter(Boolean).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0];
   const tipRows = (fs) => [["Sockets", fs.length], ["States", [...new Set(fs.map((f) => f.Fields.state ?? "—"))].join(", ")], ["PIDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Threat", tierOfFacts(fs)?.text]];
-  // lines first, nodes on top
-  left.forEach((p, i) => {
-    const targets = [...p.remotes.keys()].map((a) => [rightIdx.get(a), p.remotes.get(a)]);
-    if (p.listen.length) targets.push([rightIdx.get(`listen|${p.name}`), p.listen]);
-    for (const [ri, fs] of targets) {
-      const y1 = ly(i), y2 = ry(ri), x1 = lx + lw, x2 = rx, m = tierOfFacts(fs);
-      const d = `M${x1} ${y1}C${(x1 + x2) / 2} ${y1},${(x1 + x2) / 2} ${y2},${x2} ${y2}`;
-      add(svg, "path", { d, fill: "none", stroke: m ? SEV_VAR[m.tier] : "var(--color-glow-blue)", "stroke-opacity": m ? 0.9 : 0.45, "stroke-width": Math.min(5, 1.2 + Math.log2(fs.length)), "stroke-dasharray": right[ri].kind === "listen" ? "4 3" : null });
-      const hit = add(svg, "path", { d, fill: "none", stroke: "transparent", "stroke-width": 10, "data-opens-step": "" });
-      hover(hit, (e) => showTip(e, `${p.name} → ${right[ri].kind === "listen" ? "listening" : right[ri].addr}`, tipRows(fs), m ? SEV_VAR[m.tier] : null));
-      hit.addEventListener("click", () => openRecord(fs[0]));
-    }
-  });
   const pill = (x, y, w, label, sub, col, dashed, fs, title) => {
     const g = add(svg, "g", { "data-opens-step": "", tabindex: "0", role: "button", "aria-label": `${title}. Open record` });
     add(g, "rect", { x, y: y - 12, width: w, height: 24, rx: 12, fill: "var(--color-bg-surface)", stroke: col ?? "var(--color-border-rest)", "stroke-width": col ? 1.6 : 1, "stroke-dasharray": dashed ? "4 3" : null });
     const t = add(g, "text", { x: x + 12, y: y + 4, fill: col ?? "var(--color-text-primary)", "font-size": 12, "font-family": "IBM Plex Mono" }, label);
-    if (sub) add(t, "tspan", { fill: "var(--color-text-muted)", "font-family": "IBM Plex Sans", "font-size": 10.5 }, `  ${sub}`);
+    if (sub) add(t, "tspan", { fill: "var(--color-text-muted)", "font-family": "IBM Plex Sans", "font-size": 11 }, `  ${sub}`);
     hover(g, (e) => showTip(e, title, tipRows(fs), col));
     g.addEventListener("click", () => openRecord(fs[0]));
     g.addEventListener("keydown", (e) => { if (e.key === "Enter") openRecord(fs[0]); });
   };
-  left.forEach((p, i) => { const t = tierOfFacts(p.facts); pill(lx, ly(i), lw, clip(p.name, 24), `${p.facts.length}`, t ? SEV_VAR[t.tier] : null, false, p.facts, p.name); });
-  right.forEach((n, i) => {
-    if (n.kind === "listen") {
-      const ports = [...new Set(n.facts.map((f) => portOf(f.Fields.local_address)))];
-      pill(rx, ry(i), rw, clip(`listening ${ports.slice(0, 6).map((x) => `:${x}`).join(" ")}${ports.length > 6 ? ` +${ports.length - 6}` : ""}`, 38), null, null, true, n.facts, `${n.prog} listening on ${ports.map((x) => `:${x}`).join(" ")}`);
-    } else {
-      const fl = flagOf(n) ?? tierOfFacts(n.facts);
-      pill(rx, ry(i), rw, clip(n.addr, 26), placeOf(hostOf(n.addr)), fl ? SEV_VAR[fl.tier] : null, false, n.facts, n.addr);
+  const drawn = [];
+  columns.forEach((group, ci) => {
+    const x0 = ci * (colW + colGap), lx = x0 + pad, rx = x0 + pad + lw + gap;
+    add(svg, "text", { x: lx, y: 16, fill: "var(--color-text-muted)", "font-size": 11, "letter-spacing": 1 }, "PROGRAM");
+    add(svg, "text", { x: rx, y: 16, fill: "var(--color-text-muted)", "font-size": 11, "letter-spacing": 1 }, "TALKS TO, OR LISTENS ON");
+    let y = top;
+    for (const p of group) {
+      const n = rowsOf(p), py = y + (n * RH) / 2;
+      const targets = [...p.remotes].map(([addr, fs], i) => ({ y: y + (i + 0.5) * RH, fs, addr }));
+      if (p.listen.length) targets.push({ y: y + (p.remotes.size + 0.5) * RH, fs: p.listen, listen: true });
+      for (const t of targets) {
+        const m = tierOfFacts(t.fs), x1 = lx + lw, x2 = rx, d = `M${x1} ${py}C${(x1 + x2) / 2} ${py},${(x1 + x2) / 2} ${t.y},${x2} ${t.y}`;
+        add(svg, "path", { d, fill: "none", stroke: m ? SEV_VAR[m.tier] : "var(--color-glow-blue)", "stroke-opacity": m ? 0.9 : 0.45, "stroke-width": Math.min(5, 1.2 + Math.log2(t.fs.length)), "stroke-dasharray": t.listen ? "4 3" : null });
+        const hit = add(svg, "path", { d, fill: "none", stroke: "transparent", "stroke-width": 10, "data-opens-step": "" });
+        hover(hit, (e) => showTip(e, `${p.name} → ${t.listen ? "listening" : t.addr}`, tipRows(t.fs), m ? SEV_VAR[m.tier] : null));
+        hit.addEventListener("click", () => openRecord(t.fs[0]));
+      }
+      drawn.push({ p, py, lx, rx, targets });
+      y += groupH(p);
     }
   });
-  return left.length + right.length;
+  // nodes on top of the lines
+  for (const { p, py, lx, rx, targets } of drawn) {
+    const t = tierOfFacts(p.facts);
+    pill(lx, py, lw, clip(p.name, 18), `${p.facts.length}`, t ? SEV_VAR[t.tier] : null, false, p.facts, p.name);
+    for (const n of targets) {
+      if (n.listen) {
+        const ports = [...new Set(n.fs.map((f) => portOf(f.Fields.local_address)))];
+        pill(rx, n.y, rw, clip(`listening ${ports.slice(0, 5).map((x) => `:${x}`).join(" ")}${ports.length > 5 ? ` +${ports.length - 5}` : ""}`, 32), null, null, true, n.fs, `${p.name} listening on ${ports.map((x) => `:${x}`).join(" ")}`);
+      } else {
+        const fl = flagOf(n.addr) ?? tierOfFacts(n.fs);
+        pill(rx, n.y, rw, clip(n.addr, 22), placeOf(hostOf(n.addr)), fl ? SEV_VAR[fl.tier] : null, false, n.fs, n.addr);
+      }
+    }
+  }
+  return left.length + drawn.reduce((n, g) => n + g.targets.length, 0);
 }
 
 let sortKey = "Program", sortDir = 1, stateFilter = null, onlyFlagged = false;
@@ -141,14 +162,23 @@ export function renderEndpoints(card, { endpoints, truncations, findingById, ope
   const mapBox = el("div", { class: "cor-mapbox" });
   const wrap = el("div", { class: "cor-flowwrap cor-mapwrap", tabindex: "0", "aria-label": "Connection map; pinch or use + and − to zoom, drag to pan" });
   const svg = add(wrap, "svg", { class: "cor-flow", role: "img", "aria-label": "Programs and the addresses they connect to" });
-  const nodes = drawMap(svg, endpoints, findingById, openRecord);
-  card.dataset.mapNodes = nodes;
+  const body = el("div", { class: "cor-stagebody" }, wrap);
   const z = zoomable(wrap, svg);
   let big = false;
+  const MAP_COL_W = 540, MAP_MAX_H = 720;
+  // Columns follow the width available, the box height follows the laid-out content; zoom/pan only matter past MAP_MAX_H or on a narrow screen.
+  function layout() {
+    const cw = body.clientWidth || 1100;
+    const nodes = drawMap(svg, endpoints, findingById, openRecord, Math.max(1, Math.floor((cw + 20) / MAP_COL_W)));
+    card.dataset.mapNodes = nodes;
+    mapBox.style.setProperty("--map-h", `${Math.min(MAP_MAX_H, +svg.dataset.h + 4)}px`);
+    if (big) z.refit(1.6);
+    else { z.set(1, 1); wrap.scrollTo(0, 0); }
+  }
   const expandBtn = expandButton("Open the connection map full screen", () => {
     big = true;
     expandBtn.hidden = true;
-    expand(mapBox, "Network endpoints — connection map", () => requestAnimationFrame(() => z.refit(big ? 1.6 : 1)), () => { big = false; expandBtn.hidden = false; requestAnimationFrame(() => z.refit(1)); });
+    expand(mapBox, "Network endpoints — connection map", () => requestAnimationFrame(layout), () => { big = false; expandBtn.hidden = false; requestAnimationFrame(layout); });
   });
   mapBox.append(
     el("div", { class: "cor-stagebar no-print" }, [
@@ -160,11 +190,12 @@ export function renderEndpoints(card, { endpoints, truncations, findingById, ope
         expandBtn,
       ]),
     ]),
-    el("div", { class: "cor-stagebody" }, wrap),
+    body,
   );
   card.appendChild(mapBox);
-  requestAnimationFrame(() => z.refit(1));
-  card.refitMap = () => z.refit(big ? 1.6 : 1);
+  card.dataset.mapNodes = drawMap(svg, endpoints, findingById, openRecord, 1);
+  requestAnimationFrame(layout);
+  card.refitMap = layout;
 
   // ---- every connection fact, sortable and filterable ----------------------------------------------
   const tableBox = el("div", { class: "cor-fixed mt-4" });
@@ -179,7 +210,9 @@ export function renderEndpoints(card, { endpoints, truncations, findingById, ope
     State: (f) => String(f.Fields.state ?? ""),
     "Threat match": (f) => -(TIER_RANK[matches.get(f)?.tier] ?? -1),
   };
+  let tableWidths = null, tableEl = null; // widths survive a sort or filter redraw
   const draw = () => {
+    if (tableEl) tableWidths = tableEl.colWidths();
     clear(tableBox);
     const rows = endpoints.conns
       .filter((f) => (stateFilter == null || (f.Fields.state ?? "—") === stateFilter) && (!onlyFlagged || matches.get(f)))
@@ -203,7 +236,10 @@ export function renderEndpoints(card, { endpoints, truncations, findingById, ope
         el("td", {}, m ? el("span", { class: "inline-flex items-center gap-2" }, [severityBadge(m.tier), el("span", { class: "text-text-secondary" }, m.text)]) : "—"),
       ]);
     });
-    const scroller = el("div", { class: "cor-tscroll" }, el("table", { class: "cor-tbl" }, [el("thead", {}, head), el("tbody", {}, body.length ? body : el("tr", {}, el("td", { colspan: "6", class: "text-text-muted" }, "No connection matches the filters.")))]));
+    const empty = [el("tr", {}, el("td", { colspan: "6", class: "text-text-muted" }, "No connection matches the filters."))];
+    const table = resizableTable("cor-tbl", head, body.length ? body : empty, tableWidths);
+    tableEl = table;
+    const scroller = el("div", { class: "cor-tscroll" }, table);
     tableBox.appendChild(scroller);
     const controls = body.length ? pager(body, scroller) : null;
     if (controls) tableBox.appendChild(controls);

@@ -20,9 +20,10 @@
     "summary": "The Mac's own record of which applications were in use and when they were in the foreground.",
     "shows": [
       "The application name",
+      "The application's bundle identifier, the Mac's own ID for the app, shown even when the app is not recognised",
       "When it was used and for how long"
     ],
-    "matters": "Helps establish what the user was actively doing on the Mac at a given time."
+    "matters": "Helps establish what the user was actively doing on the Mac at a given time. The bundle identifier still names an app that has no friendly name here."
   },
   "Archive Encryption": {
     "summary": "Compressed archive files (such as ZIP) checked for whether they are password-protected.",
@@ -1047,10 +1048,10 @@
     "summary": "Keys and trust records used for secure remote logins on Linux.",
     "shows": [
       "The account",
-      "Keys allowed to log in",
+      "Keys allowed to log in, and when the key file was last changed",
       "Remote machines this machine has connected to"
     ],
-    "matters": "Shows who can log in remotely and which other machines this one has accessed."
+    "matters": "Shows who can log in remotely and which other machines this one has accessed. The key file's change time shows the latest moment a key could have been added."
   },
   "Container Log Summary": {
     "summary": "A per-container overview of each log file, and how many of its lines were kept.",

@@ -1,4 +1,5 @@
 import { el, clear, displayParts, fmtInstant } from "./dom.js";
+import { makeColumnsResizable } from "./resizable-table.js";
 
 // Shared drawing helpers for the Correlation page. Every value from a fact reaches the DOM as text, never markup.
 
@@ -173,6 +174,17 @@ export function expandButton(label, onClick, text) {
 }
 
 /** Pages table rows in place (rows outside the page get .page-hidden, which print reveals); returns the controls, or null for one page. */
+/** A fixed-layout table with one <col> per column and drag-to-resize header handles (same recipe as facts-table.js). `widths` reuses a previous table's widths. */
+export function resizableTable(cls, headRow, bodyRows, widths = null) {
+  const sample = bodyRows.slice(0, 30);
+  const w = widths ?? [...headRow.cells].map((th, i) => Math.min(420, Math.max(90, Math.max(th.textContent.length, ...sample.map((r) => (r.cells[i]?.textContent ?? "").length)) * 8 + 24)));
+  const cols = w.map((x) => el("col", { style: `width:${x}px` }));
+  const table = el("table", { class: cls, style: `table-layout:fixed;width:max(100%, ${w.reduce((a, b) => a + b, 0)}px)` }, [el("colgroup", {}, cols), el("thead", {}, headRow), el("tbody", {}, bodyRows)]);
+  makeColumnsResizable(table, headRow, cols);
+  table.colWidths = () => cols.map((c) => c.getBoundingClientRect().width); // rendered widths, so slack shares survive a redraw
+  return table;
+}
+
 export function pager(rows, scroller, perPage = 25) {
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
   let page = 0;

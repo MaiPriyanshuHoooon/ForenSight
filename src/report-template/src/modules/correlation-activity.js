@@ -132,15 +132,9 @@ export function renderActivity(card, ctx) {
   const quiet = model.quiet;
   let oddCount = 0;
   for (let d = state.r0; d <= state.r1; d++) { const row = byDay.get(d); if (row && quiet) row.forEach((v, h) => { if (v > 0 && quiet[h]) oddCount++; }); }
-  const silentIn = silent.filter(([a, b]) => b >= state.r0 && a <= state.r1);
-  card.appendChild(el("div", { class: "flex flex-col gap-1 mb-3 text-[12px] text-text-secondary" }, [
-    el("span", {}, quiet
-      ? `Quiet hours for this machine (${zone}): ${quietList(quiet) || "none"} — each under 5% of the busiest hour, over ${model.totalEvents.toLocaleString()} acts. ${oddCount} active hour${oddCount === 1 ? "" : "s"} fall in them in this range.`
-      : `Quiet hours: not assessed — ${model.totalEvents.toLocaleString()} dated act(s); at least ${MIN_EVENTS} are needed for a baseline.`),
-    el("span", {}, silentIn.length
-      ? `Silent stretch${silentIn.length > 1 ? "es" : ""}: ${silentIn.map(([a, b]) => `${dayLabel(a)} – ${dayLabelY(b)} (${b - a + 1} days)`).join(", ")}. ${SILENT_WORDING}.`
-      : "No silent stretches (3 or more days with no records between active days) in this range."),
-  ]));
+  card.appendChild(el("p", { class: "mb-3 text-[12px] text-text-secondary" }, quiet
+    ? `Quiet hours (${zone}): ${quietList(quiet) || "none"} · ${oddCount} active hour${oddCount === 1 ? "" : "s"} in them`
+    : `Quiet hours: not assessed (fewer than ${MIN_EVENTS} dated acts)`));
 
   // ---- calendar: 53 weeks ending at the latest active day, paged by year ------------------
   const W = Math.max(320, card.clientWidth - 40);

@@ -1,5 +1,5 @@
 import { el, clear, fmtInstant } from "./dom.js";
-import { SEV_VAR, TIER_RANK, ABSENT, leaf, cardHead, dayIndex, toLocal, shortWhen, pager, maxOf } from "./correlation-ui.js";
+import { SEV_VAR, TIER_RANK, ABSENT, leaf, cardHead, dayIndex, toLocal, shortWhen, pager, maxOf, resizableTable } from "./correlation-ui.js";
 
 // Machine summary (gateway correlation-engine.md §3.10): Programs and Network endpoints, computed here from the module
 // islands the report already carries, plus the Correlation Coverage record and the unlinked-signals listing.
@@ -164,9 +164,9 @@ export function renderCoverage(card, coverage) {
   pagedTable(card, "cor-tbl cor-wrap", ["Rule", "Found", "Status"], rows);
 }
 
-/** A table that scrolls inside its fixed-height card, 25 rows a page; print shows every row. */
+/** A table as tall as its rows, 25 rows a page; print shows every row. */
 export function pagedTable(card, cls, headers, rows) {
-  const scroller = el("div", { class: "cor-tscroll" }, el("table", { class: cls }, [el("thead", {}, el("tr", {}, headers.map((h) => el("th", {}, h)))), el("tbody", {}, rows)]));
+  const scroller = el("div", { class: "cor-tscroll" }, resizableTable(cls, el("tr", {}, headers.map((h) => el("th", {}, h))), rows));
   card.appendChild(scroller);
   const controls = pager(rows, scroller);
   if (controls) card.appendChild(controls);

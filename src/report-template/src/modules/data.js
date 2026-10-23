@@ -582,46 +582,40 @@ export function indexFromFacts(subArtifacts) {
 /** Everything renderDashboard and the sidebar need, without decoding a single module island.
  *
  * `rawIndex` is the payload as collected; `viewIndex` is it after the document-hit reshape
- * (main.js's splitDocumentViews), which moves findings between modules for display. They are kept
- * apart deliberately, matching what the eager build did: the headline totals and the severity mix
- * describe every fact in the exhibit, while the sub-artifact breakdown describes the views the
- * report actually renders. */
+ * (main.js's splitDocumentViews), which moves findings between modules for display. Only the
+ * "collected" headline reads `rawIndex`. Every chart series reads `viewIndex`, per (module,
+ * sub-artifact) pair — the same numbers the sidebar badges show — so no chart can disagree with
+ * the sidebar or with another chart. A sub-artifact name used by two modules is labelled
+ * "Sub (Module)" so the two never merge into one bar or share one colour key. */
 export function summarizeIndex(rawIndex, viewIndex, modules) {
-  const bySub = new Map();
-  const tiers = { low: 0, medium: 0, high: 0, critical: 0 };
-  let totalFacts = 0;
   let totalCollected = 0;
-  for (const subs of rawIndex.values()) {
-    for (const [sub, b] of subs) {
-      bySub.set(sub, (bySub.get(sub) ?? 0) + b.count);
-      totalFacts += b.count;
-      totalCollected += b.completeCount ?? b.count;
-      tiers.low += b.low; tiers.medium += b.medium; tiers.high += b.high; tiers.critical += b.critical;
-    }
-  }
+  for (const subs of rawIndex.values()) for (const b of subs.values()) totalCollected += b.completeCount ?? b.count;
+
+  const nameUses = new Map();
+  for (const mod of modules) for (const sub of viewIndex.get(mod.Id)?.keys() ?? []) nameUses.set(sub, (nameUses.get(sub) ?? 0) + 1);
+  const labelOf = (sub, mod) => (nameUses.get(sub) > 1 ? `${sub} (${mod.DisplayName})` : sub);
 
   const moduleTotals = [];
   const present = [];
-  for (const mod of modules) {
-    const subs = rawIndex.get(mod.Id);
-    if (!subs) continue;
-    let n = 0;
-    const t = { low: 0, medium: 0, high: 0, critical: 0 };
-    for (const b of subs.values()) {
-      n += b.count;
-      t.low += b.low; t.medium += b.medium; t.high += b.high; t.critical += b.critical;
-    }
-    if (n > 0) moduleTotals.push([mod.DisplayName, n]);
-    if (t.low + t.medium + t.high + t.critical > 0) present.push([mod.DisplayName, t]);
-  }
-
   const subArtifactRows = [];
+  const tiers = { low: 0, medium: 0, high: 0, critical: 0 };
+  let totalFacts = 0;
   let subArtifactCount = 0;
   for (const mod of modules) {
     const subs = viewIndex.get(mod.Id);
     if (!subs) continue;
     subArtifactCount += subs.size;
-    for (const [sub, b] of subs) subArtifactRows.push({ module: mod.DisplayName, subArtifact: sub, count: b.count });
+    let n = 0;
+    const t = { low: 0, medium: 0, high: 0, critical: 0 };
+    for (const [sub, b] of subs) {
+      n += b.count;
+      for (const k of Object.keys(t)) t[k] += b[k];
+      subArtifactRows.push({ module: mod.DisplayName, subArtifact: labelOf(sub, mod), count: b.count });
+    }
+    totalFacts += n;
+    for (const k of Object.keys(t)) tiers[k] += t[k];
+    if (n > 0) moduleTotals.push([mod.DisplayName, n]);
+    if (t.low + t.medium + t.high + t.critical > 0) present.push([mod.DisplayName, t]);
   }
 
   return {
@@ -630,7 +624,7 @@ export function summarizeIndex(rawIndex, viewIndex, modules) {
     subArtifactCount,
     moduleTotals,
     subArtifactRows,
-    factsCounts: [...bySub.entries()].sort((a, b) => b[1] - a[1]),
+    factsCounts: subArtifactRows.map((r) => [r.subArtifact, r.count]).sort((a, b) => b[1] - a[1]),
     severityCounts: [["Low", tiers.low], ["Medium", tiers.medium], ["High", tiers.high], ["Critical", tiers.critical]],
     severityByModule: {
       moduleLabels: present.map(([label]) => label),

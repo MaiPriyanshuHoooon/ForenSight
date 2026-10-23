@@ -9,6 +9,8 @@ import { structuredContentView, CONTENT_VIEWER_FIELDS } from "./content-viewer.j
 import { fieldLabelFor, fieldValueFor } from "./field-labels.js";
 import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
 import { subArtifactBrief } from "./sub-artifact-brief.js";
+import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "./column-filters.js";
+import { columnFilterButton } from "./column-filter-ui.js";
 
 // Temporal clustering (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 6). A quiet hour is where one
 // sitting at the machine ends and the next begins, so that is where the table gets a visible break.
@@ -740,8 +742,14 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
         ]);
   const noiseCheckbox = noiseToggle?.querySelector("input") ?? null;
 
+  const resetColumnFilters = () => {
+    colSort = null;
+    for (const { state, ui } of colFilters.values()) { Object.assign(state, newColumnState()); ui.reset(); }
+  };
+  const colClear = el("button", { type: "button", class: "filter-chip no-print hidden" }, "Clear column filters");
+  colClear.addEventListener("click", () => { resetColumnFilters(); applyFilters(); });
   container.appendChild(
-    el("div", { class: "flex flex-wrap items-center gap-3" }, [searchInput, resultSummary, noiseToggle])
+    el("div", { class: "flex flex-wrap items-center gap-3" }, [searchInput, resultSummary, noiseToggle, colClear])
   );
 
   const colWidths = columns.map((c) => estimateColumnWidth(c, facts));
@@ -750,10 +758,31 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     {},
     colWidths.map((w) => el("col", { style: `width:${w}px` }))
   );
+  // Per-column header filters (kind inferred from the values) and the one active column sort, if any.
+  const colFilters = new Map();
+  let colSort = null;
+  const activeColFilters = () => new Map([...colFilters].filter(([, f]) => isActive(f.kind, f.state)).map(([c, f]) => [c, f]));
   const theadRow = el(
     "tr",
     { class: "text-left border-b border-border-rest" },
-    columns.map((c) => el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, [truncatedCell(fieldLabelFor(c, facts.some((f) => isInstant(f.Fields?.[c]))))]))
+    columns.map((c) => {
+      const label = fieldLabelFor(c, facts.some((f) => isInstant(f.Fields?.[c])));
+      const disp = (v) => fieldValueFor(c, v);
+      const inferred = inferColumn(facts.map((f) => f.Fields?.[c]), disp);
+      let btn = null;
+      if (inferred) {
+        const state = newColumnState();
+        const ui = columnFilterButton({
+          label, kind: inferred.kind, choices: inferred.choices, state,
+          onChange: () => applyFilters(),
+          getSort: () => (colSort?.col === c ? colSort.dir : null),
+          setSort: (dir) => { colSort = dir ? { col: c, kind: inferred.kind, dir } : (colSort?.col === c ? null : colSort); applyFilters(); },
+        });
+        colFilters.set(c, { kind: inferred.kind, state, ui, disp });
+        btn = ui.btn;
+      }
+      return el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, [el("div", { class: "flex items-center gap-1" }, [truncatedCell(label), btn])]);
+    })
   );
   const thead = el("thead", {}, [theadRow]);
 
@@ -845,7 +874,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
    * CLUSTER_GAP_MS, so a wall of timestamps reads as the handful of activity sessions it actually is.
    * The table is sorted newest-first, so the gap runs from the row above to the row below. */
   function renderRows(entries) {
-    const breaks = clusterBreaks(entries);
+    const breaks = colSort ? new Map() : clusterBreaks(entries); // session breaks assume newest-first order
     const frag = document.createDocumentFragment();
     entries.forEach((entry, i) => {
       const brk = breaks.get(i);
@@ -951,6 +980,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     const dTo = dateToInput?.value ? new Date(`${dateToInput.value}T23:59:59.999`) : null;
     const showNoise = noiseCheckbox?.checked ?? false;
     const matched = [];
+    const activeCols = activeColFilters();
     for (const entry of rowEntries) {
       const { fact, searchText } = entry;
       // The eager join above dropped this row's long fields (text_content, chiefly); a query that
@@ -972,9 +1002,12 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
           if (dTo && entry.ts > dTo.getTime()) matches = false;
         }
       }
+      if (matches && activeCols.size > 0 && !rowPasses(fact.Fields, activeCols)) matches = false;
       if (matches) matched.push(entry);
     }
-    matchedEntries = matched;
+    matchedEntries = colSort ? sortRows(matched, colSort.col, colSort.kind, colSort.dir) : matched;
+    colClear.classList.toggle("hidden", activeCols.size === 0 && !colSort);
+    for (const { ui } of colFilters.values()) ui.sync();
     // The count of hidden noise is NOT repeated here: the checkbox sitting next to this line already
     // reads "Show N system-noise fact(s) hidden by default", so Gateway #19's "the filter announces
     // itself" rule is satisfied once, not twice.
@@ -1066,8 +1099,10 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
         !!dateFromInput?.value ||
         !!dateToInput?.value ||
         !!noiseCheckbox?.checked ||
-        controls.some(({ control }) => control.state.value != null);
+        controls.some(({ control }) => control.state.value != null) ||
+        colSort != null || activeColFilters().size > 0;
       if (!wasFiltered) return;
+      resetColumnFilters();
       searchInput.value = "";
       if (dateFromInput) dateFromInput.value = "";
       if (dateToInput) dateToInput.value = "";

@@ -167,6 +167,17 @@ test("the endpoints table has one row per connection fact, listening ones includ
   assert.equal(rows.length, conns.length);
 });
 
+test("every correlation table gets a resize handle on all but its last column", () => {
+  const handles = (card) => findAll(card, "span").filter((n) => String(n.className).includes("col-resize-handle")).length;
+  const ep = document.createElement("div");
+  renderEndpoints(ep, { endpoints: buildEndpoints(conns), truncations: [], findingById: new Map(), openRecord() {}, expand() {} });
+  assert.equal(handles(ep), 5);
+  const cov = document.createElement("div");
+  renderCoverage(cov, fact("Correlation Coverage", { rules: JSON.stringify([{ rule_id: "A", name: "a", found: 1, status: "ok" }]) }));
+  assert.equal(handles(cov), 2);
+  assert.equal(findAll(ep, "col").length, 6);
+});
+
 // ---- pagination ---------------------------------------------------------------------------------
 
 const row = () => { const c = new Set(); return { c, classList: { toggle: (n, on) => (on ? c.add(n) : c.delete(n)) } }; };
@@ -237,7 +248,7 @@ test("two-finger touch pinch zooms by the distance ratio; one finger does not", 
 
 // ---- review fixes -------------------------------------------------------------------------------
 
-const textOf = (n) => (n.textContent ?? "") + (n.children ?? []).map(textOf).join("");
+const textOf = (n) => n.textContent ?? ""; // the stub aggregates descendant text
 
 test("Coverage and the Checks line share one not-evaluable rule ('10 rows' is not '0 rows')", () => {
   const rules = [
