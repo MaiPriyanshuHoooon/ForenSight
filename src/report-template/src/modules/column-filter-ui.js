@@ -19,6 +19,9 @@ const dayEnd = (v) => (v ? new Date(`${v}T23:59:59.999`).getTime() : null);
 const numOrNull = (v) => (v === "" || Number.isNaN(Number(v)) ? null : Number(v));
 const inputCls = "bg-bg-tertiary/40 border border-border-rest rounded-lg px-2 py-1 text-[12px] text-text-primary w-full";
 
+// One shared listener: the panel floats at body level, so it closes when the page (not its own list) scrolls.
+if (typeof window !== "undefined") window.addEventListener("scroll", (e) => { if (!e.target.closest?.(".colfilter-panel")) closeMenu(); }, true);
+
 /** Returns {btn, sync}. getSort() -> "asc"|"desc"|null for this column; setSort(dir|null) re-sorts the table. */
 export function columnFilterButton({ label, kind, choices, state, onChange, getSort, setSort }) {
   const btn = el("button", { type: "button", class: "colfilter-btn no-print", "aria-label": `Filter ${label}`, "aria-haspopup": "true", "aria-expanded": "false", "aria-pressed": "false" }, [funnel()]);
@@ -61,10 +64,10 @@ export function columnFilterButton({ label, kind, choices, state, onChange, getS
     panel = el("div", { class: "kebab-panel colfilter-panel no-print flex flex-col gap-2", role: "dialog", "aria-label": `Filter ${label}`, hidden: true }, body);
     const root = el("div", { class: "colfilter-root no-print" }, [panel]);
     root.contains = (n) => panel.contains(n) || btn.contains(n); // click-outside boundary spans button + body-level panel
+    root.btn = btn;
+    document.querySelectorAll(".colfilter-root").forEach((r) => { if (!r.btn?.isConnected) r.remove(); }); // drop roots orphaned by a table re-render
     document.body.appendChild(root);
     btn.__root = root;
-    // The panel floats at body level, so it closes when the page moves under it.
-    window.addEventListener("scroll", () => { if (!panel.hidden) closeMenu(); }, true);
     sync();
   }
 

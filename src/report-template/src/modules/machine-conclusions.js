@@ -54,11 +54,18 @@ function encryption(facts, modules) {
   return section("encryption", "Encryption", lines, ok ? "none" : "unassessed");
 }
 
+/** Map of key -> items (the built-in needs Chrome 117, past the build targets). */
+function groupBy(list, key) {
+  const m = new Map();
+  for (const x of list) { const k = key(x); if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }
+  return m;
+}
+
 function liveThreats(facts, modules) {
   const ok = assessed(facts, modules, (id) => /liveioc|keywordhash|hash|yara/i.test(id));
   const lines = [];
   const ioc = facts.filter((f) => f.Severity === "CriticalIoc");
-  const bySub = Map.groupBy(ioc, (f) => f.SubArtifact);
+  const bySub = groupBy(ioc, (f) => f.SubArtifact);
   for (const [name, group] of bySub) {
     const F = group[0].Fields ?? {};
     const text = name.startsWith("Known-Bad") ? `${plural(group.length, "known-bad program")} running on this machine, for example ${val(F.path) ?? "an unnamed image"}.`
@@ -77,7 +84,7 @@ function liveThreats(facts, modules) {
 function correlated(findings, hasEngine) {
   const lines = [];
   const real = findings.filter((f) => f.rule !== UNLINKED);
-  for (const [group, list] of Map.groupBy(real, (f) => f.group)) {
+  for (const [group, list] of groupBy(real, (f) => f.group)) {
     lines.push({ text: `${plural(list.length, "finding")} in ${GROUP_NAME[group] ?? (group || "other")}.`, tier: worst(list.map((f) => f.tier)), tag: "Group", href: "#correlation" });
   }
   lines.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier]);

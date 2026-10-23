@@ -173,7 +173,6 @@ export function expandButton(label, onClick, text) {
   return b;
 }
 
-/** Pages table rows in place (rows outside the page get .page-hidden, which print reveals); returns the controls, or null for one page. */
 /** A fixed-layout table with one <col> per column and drag-to-resize header handles (same recipe as facts-table.js). `widths` reuses a previous table's widths. */
 export function resizableTable(cls, headRow, bodyRows, widths = null) {
   const sample = bodyRows.slice(0, 30);
@@ -185,6 +184,7 @@ export function resizableTable(cls, headRow, bodyRows, widths = null) {
   return table;
 }
 
+/** Pages table rows in place (rows outside the page get .page-hidden, which print reveals); returns the controls, or null for one page. */
 export function pager(rows, scroller, perPage = 25) {
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
   let page = 0;
