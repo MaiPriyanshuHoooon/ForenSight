@@ -33,6 +33,8 @@ internal readonly struct ActEvent
     public string? Group { get; init; }
     public string? Actor { get; init; }
     public string? Parent { get; init; }
+    public string? Fingerprint { get; init; }   // an SSH key fingerprint (SHA256:...)
+    public string? User { get; init; }   // the account NAME a record names as its target (4648 target, 4688 subject)
     public string? NameSize { get; init; }   // lower(file name)|size, only on the rows a copy-by-name-and-size playbook reads
     public string? Target { get; init; }   // the literal file a download command writes (Norm.CommandTarget); joins to a later Path
     public string? Signal { get; init; }
@@ -48,7 +50,7 @@ internal readonly struct ActEvent
     public string? Key(JoinKind k) => k switch
     {
         JoinKind.Path => Path, JoinKind.Sha1 => Sha1, JoinKind.Vol => Vol, JoinKind.Endpoint => Endpoint, JoinKind.Pid => Pid,
-        JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, JoinKind.Target => Target, JoinKind.NameSize => NameSize, _ => Parent,
+        JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, JoinKind.Target => Target, JoinKind.NameSize => NameSize, JoinKind.Fingerprint => Fingerprint, JoinKind.User => User, _ => Parent,
     };
     public bool HasItem => Path is not null || Sha1 is not null || Vol is not null || Endpoint is not null || Pid is not null;
 }
@@ -293,7 +295,7 @@ internal sealed class CorrelationEngine
         }
 
         // keys (cheap, normalised once)
-        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null, nameSize = null; char? drive = null;
+        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null, nameSize = null, fingerprint = null, user = null; char? drive = null;
         if (proj.Keys is { } keys)
         {
             foreach (var k in keys)
@@ -313,6 +315,8 @@ internal sealed class CorrelationEngine
                     case JoinKind.Actor: actor = v; break;
                     case JoinKind.Target: target = v; _targets++; break;
                     case JoinKind.NameSize: nameSize = v; break;
+                    case JoinKind.Fingerprint: fingerprint = v; break;
+                    case JoinKind.User: user = v; break;
                     default: parent = v; break;
                 }
             }
@@ -326,12 +330,12 @@ internal sealed class CorrelationEngine
             && !(f.TryGetValue("fieldName", out var pfn) && CorrelationTable.ObjectOrCommandFields.Contains(pfn ?? ""));   // the object itself or a command line inside metadata stays a full signal
         if (endpoint is not null)   // NormEndpoint already drops "-", LOCAL, loopback and link-local; the host's own addresses are not known to the engine
         {
-            if (f.TryGetValue("data_LogonType", out var lt) && lt is "3" or "8" or "10") traits |= Traits.NetLogon;   // 8 is network cleartext
+            if (f.TryGetValue("data_LogonType", out var lt) && lt is "3" or "8" or "10" || proj.Tag == "netlogin") traits |= Traits.NetLogon;   // 8 is network cleartext; a macOS or Linux login that names a remote address is a network login
         }
         var ev = new ActEvent
         {
             ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? ocp : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
-            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
+            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Fingerprint = fingerprint, User = user, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
         };
         if ((proj.Sig & (Sig.Catalogue | Sig.Family)) != 0) ev = ev with { Family = FamilyOf(ev) };   // the family is kept even when a higher-precedence signal masks the catalogue one
         if (counts) ev = ev with { Signal = SignalFor(proj, fact, ev) };
@@ -422,6 +426,14 @@ internal sealed class CorrelationEngine
                 if (f.TryGetValue(field, out var part) && !string.IsNullOrWhiteSpace(part)) joined = joined is null ? part : joined + " " + part;
             return joined is null ? null : JoinKeys.CommandTarget(joined);
         }
+        if (k.Norm == Norm.CronCommand)   // Fields = entry field, "has a user field" flag
+            return f.TryGetValue(k.Fields[0], out var ce) ? JoinKeys.CronCommand(ce, f.TryGetValue(k.Fields[1], out var uf) && uf == "True") : null;
+        if (k.Norm == Norm.SudoTarget)   // Fields = target field, raw line
+            return JoinKeys.SudoTarget(f.GetValueOrDefault(k.Fields[0]), f.GetValueOrDefault(k.Fields[1]));
+        if (k.Norm == Norm.CronUser)   // Fields = entry field, "has a user field" flag
+            return f.TryGetValue(k.Fields[0], out var cu) ? JoinKeys.CronUser(cu, f.TryGetValue(k.Fields[1], out var cf) && cf == "True") : null;
+        if (k.Norm == Norm.BrowserProfile)   // Fields = browser, profile folder name: one key per browser profile
+            return f.TryGetValue(k.Fields[0], out var br) && f.TryGetValue(k.Fields[1], out var pr) && !string.IsNullOrWhiteSpace(br) && !string.IsNullOrWhiteSpace(pr) ? br.Trim().ToLowerInvariant() + "|" + pr.Trim().ToLowerInvariant() : null;
         if (k.Norm == Norm.NameSize)   // Fields = path field, size field
             return f.TryGetValue(k.Fields[0], out var np) && f.TryGetValue(k.Fields[1], out var sz) ? JoinKeys.NameSize(np, sz) : null;
         foreach (var field in k.Fields)
@@ -439,6 +451,14 @@ internal sealed class CorrelationEngine
                 Norm.Endpoint => Memo(_memoEndpoint, raw, 3),
                 Norm.FileName => Memo(_memoFile, raw, 4),
                 Norm.ToolName => Memo(_memoTool, raw, 5),
+                Norm.Fingerprint => JoinKeys.Fingerprint(raw),
+                Norm.FileUrl => JoinKeys.FileUrlPath(raw),
+                Norm.ShellPath => JoinKeys.ShellPath(raw),
+                Norm.ParentDir => JoinKeys.ParentDir(raw),
+                Norm.QuarantineTarget => JoinKeys.QuarantineTarget(raw),
+                Norm.AppStem => JoinKeys.AppStem(raw),
+                Norm.RootAlways => "root",
+                Norm.SystemScopeRoot => raw == "system" ? "root" : null,
                 Norm.PidRef => long.TryParse(raw, out var n) && n > 0 ? "pid:" + raw.Trim() : null,
                 _ => raw.Trim(),
             };
@@ -527,6 +547,7 @@ internal sealed class CorrelationEngine
             {
                 "sid" => Memo(_memoAcctSid, raw, 6),
                 "profile" => JoinKeys.ProfileOf(raw, "name:"),
+                "cron" => JoinKeys.CronUser(raw, f.TryGetValue("has_embedded_user_field", out var hu) && hu == "True") is { } cuser ? "name:" + cuser : null,   // the run-as user of a system crontab line
                 "vprofile" => JoinKeys.VolProfile(raw, "name:"),   // a volume-relative path (Users\raj\a.txt)
                 _ => proj.Kind == ActKind.LogonFailed ? Memo(_memoAcctClaimed, raw, 8) : Memo(_memoAcctName, raw, 7),   // a failed-logon name is the remote party's claim and never folds into a real account
             };
@@ -751,6 +772,7 @@ internal sealed class CorrelationEngine
         ResolvePids();
         ProjectCorroborating(facts);
         CanonAccounts();
+        MarkJustCreated();
         ClampEnds();
         BuildRanks();
         var quiet = QuietHours(out var quietNote);
@@ -837,8 +859,7 @@ internal sealed class CorrelationEngine
             "Every link is an identifier both records name; time only orders records that are already linked. This is a lead, not an evaluative opinion.");
         res.Footprint.Add($"Correlation noise handling: {_excluded:N0} stale, vendor-payload or merged-into-carve fact(s) were left out entirely; {_noiseSkipped:N0} noise-stamped projected row(s) are never an anchor, a signal or an activity count, and join a finding only through a record or identifier link.");
         res.Footprint.Add($"Correlation projection coverage: {CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count()} sub-artifact(s) projected, " +
-            $"{CorrelationTable.NotAnAct.Count} listed as not an act, {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (macOS and Linux act sources: " +
-            "their facts are counted in the coverage fact but produce no act events yet).");
+            $"{CorrelationTable.NotAnAct.Count} listed as not an act" + (CorrelationTable.Deferred.Count > 0 ? $", {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (their facts are counted in the coverage fact but produce no act events yet)." : "; none are deferred."));
         var corrNamed = 0;
         for (var i = 0; i < _events.Count; i++) if (_events[i].Proj.Corroborating && res.Refs.ContainsKey(_events[i].Fact)) corrNamed++;
         res.Footprint.Add($"Correlation: {_deferred.Count:N0} file-system record(s) held as corroboration only; {corrNamed:N0} named a correlated item; never an anchor, a signal or an activity count. " +
@@ -1001,6 +1022,21 @@ internal sealed class CorrelationEngine
                 if (!seen.TryGetValue(a, out var canon)) seen[a] = canon = map.GetValueOrDefault(a[4..]);
                 if (canon is not null) _events[i] = _events[i] with { Account = canon };
             }
+    }
+
+    /// <summary>An account-enabled record within ten minutes after the same SID's creation is the creation itself (Windows logs 4720 and then 4722 for every new account); order-free, so a shuffled log marks the same rows.</summary>
+    private void MarkJustCreated()
+    {
+        var created = new Dictionary<string, List<long>>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < _events.Count; i++)
+            if (_events[i] is { Kind: ActKind.AccountCreated, Sid: not null, Ticks: > 0 } c) { if (!created.TryGetValue(c.Sid, out var l)) created[c.Sid] = l = new(); l.Add(c.Ticks); }
+        if (created.Count == 0) return;
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            if (e.Kind == ActKind.AccountChanged && e.Proj.Tag == "enabled" && e.Sid is not null && e.Ticks > 0 && created.TryGetValue(e.Sid, out var l) && l.Exists(t => t <= e.Ticks && e.Ticks - t <= 10 * TimeSpan.TicksPerMinute))
+                _events[i] = e with { Traits = e.Traits | Traits.JustCreated };
+        }
     }
 
     /// <summary>A record-defined session end never passes the latest dated act on this machine; a clamped end is marked so the evidence says so.</summary>
@@ -1251,7 +1287,7 @@ internal sealed class CorrelationEngine
                 var parts = 0;
                 while (NextSerial(ref rest, ref parts, out var seg)) Add(HashOf(seg), _rank[ei]);
             }
-            else Add(HashOf(key), _rank[ei]);
+            else Add(st.PathRel != PathRel.None ? 0 : HashOf(key), _rank[ei]);   // a folder step is scanned whole: its relation is checked in Admissible
         }
         Array.Sort(buf, 0, n);
         return new StepIndex { Entries = buf, Count = n };
@@ -1271,6 +1307,7 @@ internal sealed class CorrelationEngine
     private bool GetRange(StepIndex idx, Step st, string key, out long[] arr, out int lo, out int hi, out bool verified)
     {
         arr = idx.Entries; verified = false;
+        if (st.PathRel != PathRel.None) { lo = 0; hi = idx.Count; verified = true; return hi > 0; }
         if (st.On == JoinKind.Vol && key.Contains(';'))
         {
             var ranks = new List<int>();
@@ -1312,7 +1349,7 @@ internal sealed class CorrelationEngine
         var steps = pb.Steps;
         var index = new StepIndex?[steps.Length];   // built when a search first reaches the step
         var joinNames = new string[steps.Length];
-        for (var s = 0; s < steps.Length; s++) joinNames[s] = steps[s].On?.ToString() ?? (steps[s].Contain ? "Account inside session" : "Account");
+        for (var s = 0; s < steps.Length; s++) joinNames[s] = steps[s].PathRel != PathRel.None ? "Folder" : steps[s].On?.ToString() ?? (steps[s].Contain ? "Account inside session" : "Account");
         var links = new LinkType[steps.Length];
         for (var s = 0; s < steps.Length; s++) links[s] = CorrelationTable.LinkOfStep(steps[s]);
 
@@ -1323,6 +1360,7 @@ internal sealed class CorrelationEngine
 
         void Try(ActEvent anchor)
         {
+            if (pb.AnchorFinal is { } guard && !guard(anchor)) return;
             Array.Clear(chosen);
             var a0 = scratch[0];
             a0.E = anchor; a0.Name = steps[0].Name; a0.Link = null; a0.JoinKey = null; a0.JoinValue = null; a0.Count = 1; a0.Last = anchor.Last; a0.Required = true; a0.Note = null;
@@ -1348,7 +1386,7 @@ internal sealed class CorrelationEngine
                         if (!verified && !KeyMatches(st, e, key)) continue;
                         if (Picked(chosen, e.Fact) || (st.Distinct && string.Equals(e.Path, src.Path, StringComparison.OrdinalIgnoreCase)) || !Admissible(pb, st, anchor, src, acctSrc, order, e)) continue;   // a step never re-picks a fact already chosen
                         pick = scratch[s];
-                        pick.E = e; pick.Name = st.Name; pick.Link = links[s]; pick.JoinKey = joinNames[s]; pick.JoinValue = key; pick.Count = 1; pick.Last = e.Last; pick.Required = !st.Optional;
+                        pick.E = e; pick.Name = st.Name; pick.Link = links[s]; pick.JoinKey = joinNames[s]; pick.JoinValue = st.PathRel == PathRel.FolderOfPrev ? e.Path : key; pick.Count = 1; pick.Last = e.Last; pick.Required = !st.Optional;
                         pick.Note = st.Contain && (acctSrc.Traits & Traits.EndClamped) != 0 ? "session end clamped to the latest dated record on this machine" : null;
                         break;
                     }
@@ -1430,6 +1468,16 @@ internal sealed class CorrelationEngine
         return JoinKeys.VolParts(a).Intersect(JoinKeys.VolParts(b), StringComparer.Ordinal).Any();
     }
 
+    /// <summary>The candidate is the folder holding the previous item, or sits inside the folder the previous item names (equal counts); a folder must be at least two levels deep.</summary>
+    private static bool PathRelated(PathRel rel, string? prev, string? cand)
+    {
+        if (prev is null || cand is null) return false;
+        var (child, folder) = rel == PathRel.FolderOfPrev ? (prev, cand) : (cand, prev);
+        if (folder.Length < 4 || folder.AsSpan().Count('/') < 2) return false;
+        if (child.Length == folder.Length) return string.Equals(child, folder, StringComparison.OrdinalIgnoreCase);
+        return child.Length > folder.Length && child[folder.Length] == '/' && child.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool Picked(StepRec?[] chosen, int fact)
     {
         foreach (var c in chosen) if (c is not null && c.E.Fact == fact) return true;
@@ -1440,13 +1488,14 @@ internal sealed class CorrelationEngine
     {
         var link = CorrelationTable.LinkOfStep(st);
         if (e.Noisy && link is LinkType.Value or LinkType.SideBySide) return false;
-        if (link == LinkType.Value && st.On is not null && prev.Account is { } pa && e.Account is { } ea && !string.Equals(pa, ea, StringComparison.OrdinalIgnoreCase)) return false;   // a name link never ties two different people
+        if (link == LinkType.Value && st.On is not null && st.On != JoinKind.User && prev.Account is { } pa && e.Account is { } ea && !string.Equals(pa, ea, StringComparison.OrdinalIgnoreCase)) return false;   // a name link never ties two different people
         if (link == LinkType.SideBySide && !CorrelationTable.AccountLinkAllowed(acctSrc, e)) return false;   // an account-only link judges the last non-file-system step, never a corroborating row
         if (st.Contain && !(acctSrc.Orderable && (acctSrc.Traits & Traits.HasEnd) != 0 && e.Orderable && e.Ticks >= acctSrc.Ticks && e.Ticks <= acctSrc.End)) return false;   // needs a record-defined end; time alone never links
         if (st.Windowed && !(acctSrc.Orderable && e.Orderable && Math.Abs(e.Ticks - acctSrc.Ticks) <= st.WindowMinutes * TimeSpan.TicksPerMinute)) return false;
-        if (!e.Orderable) { if (!st.AllowUndated || link is LinkType.SideBySide) return false; }   // a Bound or Undated record needs an opted-in step and a link that names something (never account plus time), and skips the order check
+        if (!e.Orderable) { if (!st.AllowUndated || (link is LinkType.SideBySide && st.Windowed)) return false; }   // a Bound or Undated record needs an opted-in step and a link that names something (an account-only link needs both sides rare and no window), and skips the order check
         else if (!st.Windowed && !st.Unordered && order.Orderable && e.Last < order.Ticks) return false;   // a windowed side-by-side step makes no order claim
         if (st.On == JoinKind.Path && ((prev.Traits | e.Traits) & Traits.Removable) != 0 && prev.Drive is { } da && e.Drive is { } db && da != db) return false;   // a removable file on E: is not the same file as one on C:
+        if (st.PathRel != PathRel.None && !PathRelated(st.PathRel, prev.Path, e.Path)) return false;
         if (st.Pair is { } pair && !pair(prev, e)) return false;
         if (st.OtherVolume && e.Vol is not null && prev.Vol is not null && SameKey(JoinKind.Vol, e.Vol, prev.Vol)) return false;   // the copy must sit on a different volume
         if (pb.SharedKey is { } sk && !SameKey(sk, e.Key(sk), anchor.Key(sk))) return false;

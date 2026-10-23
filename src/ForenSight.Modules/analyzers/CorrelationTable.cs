@@ -22,16 +22,19 @@ internal enum Stage { Arrived, Ran, Persisted, Connected, Account, Hid, Opened }
 internal enum TimeKind { Undated, Exact, List, Range, Bound }
 
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
-internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize }
+internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot }
+
+/// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
+internal enum PathRel { None, FolderOfPrev, InsidePrev }
 
 /// <summary>How a link between two steps is made, derived from the join slot by <see cref="CorrelationTable.LinkOf"/>. SideBySide is account plus a window, no identifier, and is capped at Medium.</summary>
 internal enum LinkType { Identity, Record, Value, SideBySide }
 
 /// <summary>Facts about the object of an act, read once from its record (so a step filter never sees raw fields).</summary>
 [Flags]
-internal enum Traits : byte { None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64 }
+internal enum Traits : byte { None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64, JustCreated = 128 }
 
 /// <summary>Which catalogue family a program belongs to.</summary>
 internal enum Family : byte { None, Anonymity, AntiForensic, Encryption, RemoteAccess }
@@ -88,7 +91,8 @@ internal sealed record Step(
     string? SkipNote = null,
     int From = -1,
     bool OtherVolume = false,
-    Func<ActEvent, ActEvent, bool>? Pair = null)
+    Func<ActEvent, ActEvent, bool>? Pair = null,
+    PathRel PathRel = PathRel.None)
 {
     /// <summary>Same account and the act inside the previous account step's record-defined [start, end].</summary>
     public bool Contain => Within && On is null;
@@ -109,7 +113,8 @@ internal sealed record Playbook(
     string? Note = null,
     int MinSteps = 0,
     Func<ActEvent, string?>? AnchorBy = null,
-    bool AnchorAccount = false);
+    bool AnchorAccount = false,
+    Func<ActEvent, bool>? AnchorFinal = null);   // judged in Finish, once every event is known (a Where runs at Observe, before the rest of the log is seen)
 
 internal static class CorrelationTable
 {
@@ -163,8 +168,8 @@ internal static class CorrelationTable
     public static LinkType LinkOf(JoinKind? on) => on switch
     {
         null => LinkType.SideBySide,
-        JoinKind.Sha1 or JoinKind.Sid => LinkType.Identity,
-        JoinKind.Name or JoinKind.NameSize => LinkType.Value,
+        JoinKind.Sha1 or JoinKind.Sid or JoinKind.Fingerprint => LinkType.Identity,
+        JoinKind.Name or JoinKind.NameSize or JoinKind.User => LinkType.Value,
         _ => LinkType.Record,
     };
 
@@ -175,7 +180,8 @@ internal static class CorrelationTable
     public static bool AccountLinkAllowed(ActEvent a, ActEvent b) => IsRare(a) && IsRare(b);
 
     private static bool IsRare(ActEvent e) => IsRare(e.Kind) || (e.Kind == ActKind.Executed && (e.Family is Family.AntiForensic || IsAnonymityRun(e)))
-        || (e.Kind == ActKind.Downloaded && IsAnonymityInstaller(e.Path));
+        || (e.Kind == ActKind.Downloaded && IsAnonymityInstaller(e.Path))
+        || e.Proj.Tag == "rootelev" || (e.Proj.Tag == "posixpersist" && UserOrStaging(e.Path)) || e.Signal == RecoveryDeletionSignal;   // a jump to root, a startup entry in a temporary folder and a recovery-point deletion are rare acts
 
     private static bool IsRare(ActKind k) => k is ActKind.LogCleared or ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged or ActKind.LogonFailed;
 
@@ -404,7 +410,7 @@ internal static class CorrelationTable
             new[]
             {
                 new Step("Connection to a flagged address", new[] { ActKind.Flagged }, e => e.Proj.Tag == "c2" && e.Pid is not null && e.Pid != "0"),
-                new Step("Owning program", new[] { ActKind.Executed }, e => e.Proj.Tag == "snapshot" && e.Path is not null && !IsSystemTree(e.Path), JoinKind.Pid, AllowUndated: true, Pair: OwnerIsImage),   // pid reuse: the connection's owner must be this image
+                new Step("Owning program", new[] { ActKind.Executed }, e => e.Proj.Tag is "snapshot" or "docchild" && e.Path is not null && !IsSystemTree(e.Path), JoinKind.Pid, AllowUndated: true, Pair: OwnerIsImage),   // pid reuse: the connection's owner must be this image
                 new Step("Where it came from, or how it starts", new[] { ActKind.Downloaded, ActKind.Opened, ActKind.Persisted }, e => e.Kind != ActKind.Opened || (e.Traits & Traits.Removable) != 0, JoinKind.Path, AllowUndated: true),
             },
             new[]
@@ -446,6 +452,200 @@ internal static class CorrelationTable
             },
             Note: "not evaluable without the Prefetch executable path and volume serial (fields added to the Prefetch collector in B2c); only volumes the shell reports as removable are recognised; a drive letter is never a join",
             AnchorBy: e => (e.Path ?? e.Name) + "|" + e.Vol),
+
+        // ---- P5 / W2 playbooks (Linux, macOS and the remaining Windows rows) ----------------------------
+
+        new("COR-ROOTCRON-01", "Root access and a startup entry in a temporary folder", Triage.Accounts,
+            new[]
+            {
+                new Step("Startup entry runs a program from a temporary or home folder", new[] { ActKind.Persisted }, e => e.Proj.Tag == "posixpersist" && UserOrStaging(e.Path) && (e.Account is not null || e.User is not null)),
+                new Step("Same account jumped to root", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", null, Optional: true, AllowUndated: true),
+                new Step("Jumped to root, the account the entry runs as", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", JoinKind.User, Optional: true, AllowUndated: true, From: 0),
+            },
+            new[]
+            {
+                "An administrator installing a legitimate service that keeps a helper in a temporary folder.",
+                "The jump to root may be unrelated routine maintenance by the same account.",
+            },
+            Note: "one of the two jump-to-root steps is needed: the same account (account alone, both acts rare), or the account the entry runs as (a system crontab user field, root's own crontab, a system unit or rc.local run as root); a startup entry carries no time, so no order or window is claimed; a su line names no invoking account, so it joins only by the account the entry runs as",
+            MinSteps: 2,
+            AnchorAccount: true),
+
+        new("COR-SHELLDLRUN-01", "Download-and-run from the shell", Triage.Execution,
+            new[]
+            {
+                new Step("Download command", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Target is not null && UserOrStaging(e.Target)),
+                new Step("Made executable or run", new[] { ActKind.Command, ActKind.Executed }, null, JoinKind.Path, AllowUndated: true, Unordered: true, FromTarget: true),
+                new Step("Set to start", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true, FromTarget: true, From: 0),
+            },
+            new[]
+            {
+                "An administrator or developer fetching a tool by hand and running it.",
+                "A setup script that fetches and starts a component the same way.",
+            },
+            Note: "the files are joined by the literal destination path, not by the order of history lines (a history line order is not recorded); a download to a relative or variable path, and a download piped straight into a shell with no file, cannot link and stay single signals"),
+
+        new("COR-SSHKEY-01", "SSH key planted, then used", Triage.Accounts,
+            new[]
+            {
+                new Step("Key listed in authorized_keys", new[] { ActKind.Persisted }, e => e.Proj.Tag == "authkey"),
+                new Step("Signed in with that key", new[] { ActKind.LoggedOn }, null, JoinKind.Fingerprint,
+                    Pair: (k, l) => k.Ticks > 0 && l.Ticks >= k.Ticks && l.Ticks - k.Ticks <= 30 * TimeSpan.TicksPerDay),
+            },
+            new[]
+            {
+                "The account owner's own key, added by them for their own access.",
+                "A key added by an administrator or a provisioning tool.",
+            },
+            Note: "the link is the key fingerprint both records name; the key's time is the last change of its authorized_keys file, so a key counts only when that change is before the sign-in and within 30 days of it; any later edit of the file refreshes the time of every key in it, and an entry with no file time does not anchor",
+            AnchorAccount: true),
+
+        new("COR-P2PSHARE-01", "Flagged file in a file-sharing download folder", Triage.Removable,
+            new[]
+            {
+                new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
+                new Step("Folder a file-sharing program saves to", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "torrent", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
+            },
+            new[]
+            {
+                "The file was downloaded for personal use and never shared.",
+                "A shared folder that holds unrelated files next to the sharing program's own.",
+            },
+            Note: "the link is that the flagged file sits inside a folder a file-sharing program records as its save location; the record does not say the file itself was uploaded"),
+
+        new("COR-CLOUDHIT-01", "Flagged file in a cloud-sync folder", Triage.Removable,
+            new[]
+            {
+                new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
+                new Step("Cloud-sync folder", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "cloudroot", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
+            },
+            new[]
+            {
+                "An innocuous file that happens to live in a synced folder.",
+                "A file placed in the folder by a colleague or by the sync program itself.",
+            },
+            Note: "a PII hit never anchors; the record cannot say the file was uploaded, only that it sits inside the folder the sync client watches"),
+
+        new("COR-ARCHIVESTAGE-01", "Archive inside a cloud-sync folder", Triage.Removable,
+            new[]
+            {
+                new Step("Archive file", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "archive"),
+                new Step("Cloud-sync folder", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "cloudroot", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
+            },
+            new[]
+            {
+                "A normal backup, or a file sent to a colleague.",
+            },
+            Note: "no egress identified for an archive that never sat in a sync folder, and a copy on removable media is not evaluated here (see the same file on removable media and in a user folder); the run of an archive program has no identifier that ties it to one archive and is not evaluated"),
+
+        new("COR-BROWSERWIPE-01", "Browser history removed", Triage.Hiding,
+            new[]
+            {
+                new Step("Site missing from the history", new[] { ActKind.Browsed }, e => e.Proj.Tag == "missing"),
+                new Step("Deleted history recovered from the same profile", new[] { ActKind.Browsed }, e => e.Proj.Tag == "recovered", JoinKind.Name, AllowUndated: true, Unordered: true),
+            },
+            new[]
+            {
+                "The browser's own history expiry, or the user clearing history for privacy.",
+            },
+            Note: "a profile with only one of the two records does not count (a new profile with missing sites and nothing recovered is normal); the profile is matched by browser and profile folder name, so two accounts that both use a profile folder of the same name are not told apart; an anti-forensic program run is not paired: browser records carry no account",
+            AnchorBy: e => e.Name),
+
+        new("COR-HIDDENVM-01", "Virtual machine with its disk files", Triage.Hiding,
+            new[]
+            {
+                new Step("Virtual machine registered", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "vminv"),
+                new Step("Disk file in the machine's folder", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "vmdisk", JoinKind.Path, AllowUndated: true, PathRel: PathRel.InsidePrev),
+            },
+            new[]
+            {
+                "Ordinary local virtualization for development or testing.",
+            },
+            Note: "the disk must sit inside the folder of the machine's configuration file; whether the disk is on removable or external storage is not part of this link"),
+
+        new("COR-GATEKEEPER-01", "App opened past Gatekeeper", Triage.Execution,
+            new[]
+            {
+                new Step("Quarantine flag removed from an item", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Name is not null),
+                new Step("Downloaded", new[] { ActKind.Downloaded }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true),
+                new Step("App opened or set to start", new[] { ActKind.Executed, ActKind.Persisted }, null, JoinKind.Name, From: 0, AllowUndated: true),
+            },
+            new[]
+            {
+                "A user opening a trusted app on purpose the first time (Gatekeeper's normal prompt).",
+            },
+            Note: "downloads carry a file name and no path on macOS, so the items are joined by name (a value link, never an identity); the privacy-grant step is not evaluated: a grant names a bundle id and the command names a path"),
+
+        new("COR-WALLET-01", "Crypto wallet in use", Triage.Crypto,
+            new[]
+            {
+                new Step("Wallet program or file", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "walletapp"),
+                new Step("Wallet file holding a seed phrase or extended public key", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "walletkey", JoinKind.Path, AllowUndated: true, PathRel: PathRel.InsidePrev),
+                new Step("Address on a watchlist", new[] { ActKind.Flagged }, e => e.Proj.Tag == "walletaddr", JoinKind.Name, Optional: true, AllowUndated: true),
+                new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true, From: 0),
+            },
+            new[]
+            {
+                "Ordinary personal cryptocurrency use.",
+            },
+            Note: "a wallet with no parsed seed phrase or extended public key does not count (an installed wallet that was never used is common); a watchlist hit has no file path, so it joins by the address the wallet file lists",
+            AnchorBy: e => e.Name ?? e.Path,
+            AnchorAccount: true),
+
+        new("COR-DOCPROG-01", "Document launched a program", Triage.Execution,
+            new[]
+            {
+                new Step("Document or reader program started a command interpreter", new[] { ActKind.Executed }, e => e.Proj.Tag == "docchild"),
+            },
+            new[]
+            {
+                "A document add-in or an office program's own update helper.",
+            },
+            Note: "one record names both the program and its parent; on macOS only a live process snapshot carries a parent, so a launch that ended before the scan is not seen; a file the interpreter wrote and then ran is not followed",
+            AnchorBy: e => e.Parent + ">" + (e.Path ?? e.Name),
+            AnchorAccount: true),
+
+        new("COR-VSSDEL-01", "Recovery points deleted", Triage.Hiding,
+            new[]
+            {
+                new Step("Recovery-point deletion command", new[] { ActKind.Executed, ActKind.Command }, e => e.Signal == RecoveryDeletionSignal),
+                new Step("Event log cleared by the same account", new[] { ActKind.LogCleared }, HumanClearer, WindowMinutes: 120, Optional: true),
+            },
+            new[]
+            {
+                "Routine backup rotation or a disk-cleanup script.",
+            },
+            Note: "the command alone is the finding; the list of shadow copies left on the machine is not used; it is empty on most real hosts",
+            AnchorAccount: true),
+
+        new("COR-ACCTREVIVE-01", "Disabled account brought back", Triage.Accounts,
+            new[]
+            {
+                new Step("Account enabled by another person", new[] { ActKind.AccountChanged }, e => e.Proj.Tag == "enabled" && HumanCreator(e)),
+                new Step("Signed in", new[] { ActKind.LoggedOn }, null, JoinKind.Sid),
+            },
+            new[]
+            {
+                "An administrator re-enabling an account for a returning user.",
+            },
+            SharedKey: JoinKind.Sid,
+            Note: "an enable logged within ten minutes after the same account was created is the creation itself and does not anchor; the log records that the account was enabled, not how long it had been disabled",
+            AnchorFinal: e => (e.Traits & Traits.JustCreated) == 0),
+
+        new("COR-EXPLICITCRED-01", "Signed in with someone else's password", Triage.Accounts,
+            new[]
+            {
+                new Step("Explicit credentials for another account", new[] { ActKind.ExplicitLogon }, e => e.Proj.Tag == "explicit" && JoinKeys.IsHumanSid(e.Actor)),
+                new Step("Program started by that account within 15 minutes", new[] { ActKind.Executed }, null, JoinKind.User,
+                    Pair: (a, b) => b.Orderable && a.Orderable && b.Ticks >= a.Ticks && b.Ticks - a.Ticks <= 15 * TimeSpan.TicksPerMinute && !string.Equals(a.Account, b.Account, StringComparison.OrdinalIgnoreCase)),
+            },
+            new[]
+            {
+                "A run-as for legitimate administrative work.",
+                "A scheduled task started under a service identity.",
+            },
+            Note: "the link is the target account's name (a value link, never an identity); a record with no target domain, such as a local loopback, does not anchor",
+            AnchorAccount: true),
     };
 
     /// <summary>A flagged item that names a file: a Medium-or-above hash, YARA, keyword, regex or known-bad-image hit. A PII hit never qualifies.</summary>
@@ -483,6 +683,9 @@ internal static class CorrelationTable
 
     /// <summary>The signal text for a program in a user-writable folder.</summary>
     public const string UserWritableSignal = "Runs from a user-writable folder";
+
+    /// <summary>The signal text a command that deletes recovery points carries (see <see cref="BehaviourRules.RecoveryDeletion"/>).</summary>
+    public const string RecoveryDeletionSignal = "Command pattern: " + BehaviourRules.RecoveryDeletion;
 
     /// <summary>A log clear by a person's account: the built-in service accounts (SYSTEM, LOCAL SERVICE, NETWORK SERVICE) never anchor.</summary>
     private static bool HumanClearer(ActEvent e) => !IsServiceAccount(e.Actor) && !IsServiceAccount(e.Account);
@@ -565,13 +768,19 @@ internal static class CorrelationTable
                 EventIds: F("4625"), Keys: Ks(K(JoinKind.Name, Norm.Name, "data_TargetUserName"), K(JoinKind.Endpoint, Norm.Endpoint, "data_IpAddress")),
                 Item: F("data_TargetUserName"), Detail: F("From address|data_IpAddress"), Group: Triage.Accounts),
             new Projection(ActKind.ExplicitLogon, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"),
+                EventIds: F("4648"), Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName"), K(JoinKind.User, Norm.Name, "data_TargetUserName")),
+                When: f => TargetResolved(f), Item: F("data_TargetUserName"), Group: Triage.Accounts, Tag: "explicit"),   // a target with a domain is a real second identity
+            new Projection(ActKind.ExplicitLogon, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"),
                 EventIds: F("4648"), Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName")),
-                Item: F("data_TargetUserName"), Group: Triage.Accounts));
+                When: f => !TargetResolved(f), Item: F("data_TargetUserName"), Group: Triage.Accounts));
         Add(WinEvt, "Account Changes",
             new Projection(ActKind.AccountCreated, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4720"),
                 Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetSid"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName")),
                 Item: F("data_TargetUserName"), Group: Triage.Accounts, Sig: Sig.Always, AlwaysReason: "Account created", SignalWhen: HumanCreator),
-            new Projection(ActKind.AccountChanged, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4722", "4726"),
+            new Projection(ActKind.AccountChanged, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4722"),
+                Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetSid"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName")),
+                Item: F("data_TargetUserName"), Group: Triage.Accounts, Tag: "enabled"),
+            new Projection(ActKind.AccountChanged, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4726"),
                 Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetSid"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName")),
                 Item: F("data_TargetUserName"), Group: Triage.Accounts),
             new Projection(ActKind.GroupChanged, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4728", "4732", "4756"),
@@ -582,12 +791,14 @@ internal static class CorrelationTable
             Account: F("sid:data_SubjectUserSid", "name:data_SubjectUserName"), EventIds: F("1102", "104"),
             Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")), Item: F("data_Channel", "channel"), Group: Triage.Hiding,
             Sig: Sig.Always, AlwaysReason: "Event log cleared"));
+        var exec4688 = new Projection(ActKind.Executed, TimeKind.Exact, F("first_event_utc", "time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4688"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "data_NewProcessName"), K(JoinKind.Name, Norm.ToolName, "data_NewProcessName"), K(JoinKind.Parent, Norm.Path, "data_ParentProcessName"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"),
+                K(JoinKind.Target, Norm.CommandTarget, "data_CommandLine"), K(JoinKind.User, Norm.Name, "data_SubjectUserName")),
+            Item: F("data_NewProcessName"), Process: F("data_NewProcessName"), Parent: F("data_ParentProcessName"),
+            Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("data_CommandLine"));
         Add(WinEvt, "Process Execution",
-            new Projection(ActKind.Executed, TimeKind.Exact, F("first_event_utc", "time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4688"),
-                Keys: Ks(K(JoinKind.Path, Norm.Path, "data_NewProcessName"), K(JoinKind.Name, Norm.ToolName, "data_NewProcessName"), K(JoinKind.Parent, Norm.Path, "data_ParentProcessName"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"),
-                    K(JoinKind.Target, Norm.CommandTarget, "data_CommandLine")),
-                Item: F("data_NewProcessName"), Process: F("data_NewProcessName"), Parent: F("data_ParentProcessName"),
-                Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("data_CommandLine")),
+            exec4688 with { When = f => !DocSpawn(f, "data_ParentProcessName", "data_NewProcessName") },
+            exec4688 with { When = f => DocSpawn(f, "data_ParentProcessName", "data_NewProcessName"), Tag = "docchild" },
             new Projection(ActKind.Command, TimeKind.Exact, F("first_event_utc", "time_created_utc"), EventIds: F("4104", "4103"), Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "data_ScriptBlockText", "script_text")),
                 Item: F("channel"), Sig: Sig.Command, CommandFields: F("data_ScriptBlockText", "script_text")));
         Add(WinEvt, "Service Installs", new Projection(ActKind.Persisted, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"),
@@ -643,9 +854,10 @@ internal static class CorrelationTable
                 When: f => IsListen(f) && IsTorProxy(f), Item: F("local_address"), Process: F("owner_command"), Group: Triage.Internet, Tag: "torproxy"),
             new Projection(ActKind.Connected, Keys: Ks(K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Pid, Norm.Raw, "pid")),
                 When: f => !IsListen(f), Item: F("remote_address"), Process: F("owner_command"), Detail: F("State|state"), Group: Triage.Internet));
-        Add(Live, "Process Snapshot", new Projection(ActKind.Executed,
+        var snapshot = new Projection(ActKind.Executed,
             Keys: Ks(K(JoinKind.Path, Norm.Path, "image"), K(JoinKind.Name, Norm.ToolName, "image"), K(JoinKind.Pid, Norm.Raw, "pid"), K(JoinKind.Parent, Norm.PidRef, "ppid"), K(JoinKind.Target, Norm.CommandTarget, "cmdline")),
-            Item: F("image"), Process: F("image"), Parent: F("parent_process"), Sig: Sig.UserWritable | Sig.Catalogue, Tag: "snapshot"));
+            Item: F("image"), Process: F("image"), Parent: F("parent_process"), Sig: Sig.UserWritable | Sig.Catalogue, Tag: "snapshot");
+        Add(Live, "Process Snapshot", snapshot with { When = f => !DocSpawn(f, "parent_process", "image") }, snapshot with { When = f => DocSpawn(f, "parent_process", "image"), Tag = "docchild" });
         Add(Live, "Persistence (Live Snapshot)", new Projection(ActKind.Persisted, Account: F("name:run_as_account"),
             Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "target"), K(JoinKind.Target, Norm.CommandTarget, "target")), Item: F("target", "name"), Process: F("target"),
             Detail: F("Type|type", "Entry|name"), Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("target")));
@@ -667,16 +879,22 @@ internal static class CorrelationTable
         Add(Cat, "VPN Apps", Cp(Triage.Internet));
         Add(Cat, "Messaging Apps", Cp(Triage.Internet));
         Add(Cat, "Gaming Apps", Cp(Triage.Execution));
-        Add(Cat, "P2P Apps", Cp(Triage.Removable));
-        Add(Cat, "Cloud-Sync", Cp(Triage.Removable));
-        Add(Cat, "Crypto Wallet Apps", Cp(Triage.Crypto));
-        Add(Cat, "Crypto Wallet Files", Cp(Triage.Crypto));
-        Add(Cat, "Wallet Contents", Cp(Triage.Crypto));
-        Add(Cat, "Virtual Machine Apps", Cp(Triage.Hiding));
-        Add(Cat, "Virtual Machine Disk Files", Cp(Triage.Hiding));
+        Add(Cat, "P2P Apps", Cp(Triage.Removable) with { When = f => RecordType(f) != "torrent activity" },
+            new Projection(ActKind.FileSeen, Keys: Ks(K(JoinKind.Path, Norm.Path, "save_path")), When: f => RecordType(f) == "torrent activity" && long.TryParse(f.Fields.GetValueOrDefault("bytes_uploaded"), out var up) && up > 0,   // a folder is "shared" only when the client uploaded
+                Item: F("torrent_name", "save_path"), Detail: F("Uploaded (bytes)|bytes_uploaded"), Group: Triage.Removable, Tag: "torrent"));
+        Add(Cat, "Cloud-Sync", Cp(Triage.Removable) with { Keys = Ks(K(JoinKind.Path, Norm.Path, "path", "cloud_root", "local_path")), Tag = "cloudroot" });
+        Projection Wl(string tag, params Key[] extra) => Cp(Triage.Crypto) with { Account = F("profile:path"), Tag = tag, Keys = Ks(new[] { K(JoinKind.Path, Norm.Path, "path") }.Concat(extra).ToArray()) };
+        Add(Cat, "Crypto Wallet Apps", Wl("walletapp", K(JoinKind.Name, Norm.ToolName, "app")));
+        Add(Cat, "Crypto Wallet Files", Wl("walletapp", K(JoinKind.Name, Norm.ToolName, "app")));
+        Add(Cat, "Wallet Contents", Wl("walletkey", K(JoinKind.Name, Norm.Raw, "address")) with { When = HasKeyMaterial }, Wl("walletplain", K(JoinKind.Name, Norm.Raw, "address")) with { When = f => !HasKeyMaterial(f) });
+        Add(Cat, "Virtual Machine Apps",
+            Cp(Triage.Hiding) with { When = f => RecordType(f) == "vm inventory", Keys = Ks(K(JoinKind.Path, Norm.ParentDir, "config_path")), Tag = "vminv", Item = F("vm_name", "config_path"), Detail = F("Hypervisor|hypervisor") },
+            Cp(Triage.Hiding) with { When = f => RecordType(f) != "vm inventory" });
+        Add(Cat, "Virtual Machine Disk Files", Cp(Triage.Hiding) with { Tag = "vmdisk" });
         Add(Cat, "Potential Encrypted Container", Cp(Triage.Hiding));
-        Add(Cat, "Archive Contents", Cp(Triage.Removable));
-        Add(Cat, "Archive Encryption", Cp(Triage.Hiding));
+        Add(Cat, "Archive Contents", Cp(Triage.Removable) with { Tag = "archive" });
+        Add(Cat, "Archive Encryption", Cp(Triage.Hiding) with { Tag = "archive" });
+        Add(new[] { "linux.containers.lab" }, "File Hash", Cp(Triage.Matches));
         Add(Cat, "EFS Encrypted File", Cp(Triage.Hiding));
         Add(Cat, "File Hash", Cp(Triage.Matches));
         Add(Enc, "Running Encryptor Process", new Projection(ActKind.Executed, Keys: Ks(K(JoinKind.Pid, Norm.Raw, "pid")),
@@ -691,8 +909,108 @@ internal static class CorrelationTable
         Add(Br, "Autofill (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_last_used_utc"), Item: F("field_name"), Group: Triage.Internet));
         Add(Br, "Saved Logins (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_created_utc"), Item: F("origin_url"), Group: Triage.Internet));
         Add(Br, "Open Tabs / Sessions", new Projection(ActKind.Browsed, TimeKind.Exact, F("last_accessed_utc"), Item: F("url"), Group: Triage.Internet));
-        Add(Br, "Deleted History (Recovered)", new Projection(ActKind.Browsed, TimeKind.Bound, F("visit_time_utc", "last_visit_utc"), Item: F("url"), Group: Triage.Hiding));
-        Add(Br, "Sites Missing From History", new Projection(ActKind.Browsed, Item: F("host", "url"), Group: Triage.Hiding));
+        Add(Br, "Deleted History (Recovered)", new Projection(ActKind.Browsed, TimeKind.Bound, F("visit_time_utc", "last_visit_utc"), Keys: Ks(K(JoinKind.Name, Norm.BrowserProfile, "browser", "profile")), Item: F("url"), Group: Triage.Hiding, Tag: "recovered"));
+        Add(Br, "Sites Missing From History", new Projection(ActKind.Browsed, Keys: Ks(K(JoinKind.Name, Norm.BrowserProfile, "browser", "profile")), Item: F("host", "url"), Group: Triage.Hiding, Tag: "missing"));
+
+        // -- Linux and macOS act sources (P5). The account is the ACTOR or the OBJECT's owner, never the WRITER: journald uid and auditd login_uid are not read (CLAUDE.md 1b).
+        string[] Lin = { "linux.artifacts", "linux.artifacts.lab" }, Mac = { "macos.artifacts", "macos.artifacts.lab" }, LinMac = { "linux.artifacts", "linux.artifacts.lab", "macos.artifacts", "macos.artifacts.lab" };
+        Func<string, Func<Fact, bool>> Ev = t => f => EventType(f) == t;
+        Projection[] Auth() => new[]
+        {
+            new Projection(ActKind.LoggedOn, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: Ev("login_success"),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote"), K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")),
+                Item: F("user"), Detail: F("Method|detail", "From address|remote"), Group: Triage.Accounts, Tag: "netlogin"),
+            new Projection(ActKind.LogonFailed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: Ev("login_failure"),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote")),
+                Item: F("user"), Detail: F("Reason|detail", "From address|remote"), Group: Triage.Accounts),
+            new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => EventType(f) == "sudo" && SudoToRoot(f),
+                Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "detail"), K(JoinKind.User, Norm.SudoTarget, "elevated_to", "raw_line")), Item: F("detail"), Detail: F("Ran as|elevated_to"), Sig: Sig.Command, CommandFields: F("detail"), Tag: "rootelev"),
+            new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => EventType(f) == "sudo" && !SudoToRoot(f),
+                Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "detail")), Item: F("detail"), Detail: F("Ran as|elevated_to"), Sig: Sig.Command, CommandFields: F("detail")),
+            new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), When: f => EventType(f) == "session_opened" && f.Fields.GetValueOrDefault("process") == "su" && f.Fields.GetValueOrDefault("user") == "root",
+                Keys: Ks(K(JoinKind.User, Norm.Name, "user")), Item: F("raw_line"), Tag: "rootelev"),   // the su line names the target, not the person: no account
+            new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => EventType(f) == "su" && (f.Fields.GetValueOrDefault("detail") ?? "").StartsWith("to root ", StringComparison.Ordinal),
+                Item: F("detail"), Tag: "rootelev"),
+        };
+        Add(Lin, "Auth / Logons (journald)", Auth());
+        Add(Lin, "Auth/Sudo Log", Auth());
+        Add(Lin, "Audit Log (auditd)",
+            new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user_account"), When: Ev("elevation"),
+                Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "executable"), K(JoinKind.Target, Norm.CommandTarget, "command_line"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_addr"), K(JoinKind.Name, Norm.ToolName, "executable")),
+                Item: F("command_line", "executable"), Process: F("executable"), Detail: F("Outcome|outcome", "Terminal|terminal", "Elevations|elevations"), Sig: Sig.Command, CommandFields: F("command_line"), Tag: "rootelev"),
+            new Projection(ActKind.LoggedOn, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user_account"), When: f => EventType(f) == "login" && !AuditFailed(f),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_addr")),
+                Item: F("user_account"), Detail: F("Outcome|outcome", "Terminal|terminal", "From address|remote_addr"), Group: Triage.Accounts, Tag: "netlogin"),
+            new Projection(ActKind.LogonFailed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user_account"), When: f => EventType(f) == "login" && AuditFailed(f),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_addr")),
+                Item: F("user_account"), Detail: F("Terminal|terminal", "From address|remote_addr"), Group: Triage.Accounts),
+            new Projection(ActKind.Executed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user_account"), When: Ev("cron_session"),
+                Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "executable"), K(JoinKind.Target, Norm.CommandTarget, "command_line"), K(JoinKind.Name, Norm.ToolName, "executable")),
+                Item: F("command_line", "executable"), Process: F("executable"), Detail: F("Outcome|outcome")));
+        Add(Lin, "Auth / Logons (wtmp/btmp/utmp)",
+            new Projection(ActKind.LoggedOn, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => f.Fields.GetValueOrDefault("source") == "wtmp" && f.Fields.GetValueOrDefault("type") == "USER_PROCESS",
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_ip", "remote_host_or_addr")), Item: F("user"), Detail: F("Terminal|tty_line"), Group: Triage.Accounts, Tag: "netlogin"),
+            new Projection(ActKind.LogonFailed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => f.Fields.GetValueOrDefault("source") == "btmp",
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_ip", "remote_host_or_addr")), Item: F("user"), Detail: F("Terminal|tty_line"), Group: Triage.Accounts));
+        Add(Lin, "Last Login (lastlog)", new Projection(ActKind.LoggedOn, TimeKind.Bound, F("last_login_utc"), Account: F("name:username"),
+            Keys: Ks(K(JoinKind.Name, Norm.Name, "username"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_host")), Item: F("username"), Group: Triage.Accounts));
+        Add(Lin, "Auth / Logons (wtmpdb/lastlog2)", new Projection(ActKind.LoggedOn, TimeKind.Bound, F("login_utc", "last_login_utc"), Account: F("name:user"), When: f => f.Fields.GetValueOrDefault("type") != "BOOT_TIME",
+            Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_host_or_addr")), Item: F("user"), Group: Triage.Accounts));
+        Add(LinMac, "Shell Command History", new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), Account: F("profile:source_file"),
+            Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "command"), K(JoinKind.Path, Norm.ShellPath, "command"), K(JoinKind.Name, Norm.QuarantineTarget, "command")),
+            Item: F("command"), Detail: F("Shell|shell", "Order in history|sequence"), Sig: Sig.Command, CommandFields: F("command"), Tag: "shellhist"));
+        Add(Lin, "Persistence (cron)", new Projection(ActKind.Persisted, Account: F("name:owner", "cron:entry"), Keys: Ks(K(JoinKind.Path, Norm.CronCommand, "entry", "has_embedded_user_field"), K(JoinKind.User, Norm.Name, "owner"), K(JoinKind.User, Norm.CronUser, "entry", "has_embedded_user_field")),
+            Item: F("entry"), Process: F("entry"), Detail: F("Source|source_kind"), Sig: Sig.UserWritable | Sig.Command, CommandFields: F("entry"), Tag: "posixpersist"));
+        Add(Lin, "Persistence (systemd units)", new Projection(ActKind.Persisted, Account: F("profile:source_file"), Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "exec_start"), K(JoinKind.User, Norm.SystemScopeRoot, "scope")),
+            Item: F("unit_name"), Process: F("exec_start"), Detail: F("Provenance|provenance", "Scope|scope"), Sig: Sig.UserWritable | Sig.Command, CommandFields: F("exec_start"), Tag: "posixpersist"));
+        Add(Lin, "Persistence (XDG autostart)", new Projection(ActKind.Persisted, Account: F("profile:source_file"), Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "exec")),
+            Item: F("name"), Process: F("exec"), Detail: F("Enabled|autostart_enabled"), Sig: Sig.UserWritable | Sig.Command, CommandFields: F("exec"), Tag: "posixpersist"));
+        Add(Lin, "Persistence (rc.local)", new Projection(ActKind.Persisted, Keys: Ks(K(JoinKind.Path, Norm.ShellPath, "entry"), K(JoinKind.User, Norm.RootAlways, "entry")),
+            Item: F("entry"), Process: F("entry"), Sig: Sig.UserWritable | Sig.Command, CommandFields: F("entry"), Tag: "posixpersist"));
+        Add(Lin, "System Journal (journald)", new Projection(ActKind.Executed, TimeKind.Exact, F("first_run_utc"), Account: F("name:account"), When: Ev("cron_run_summary"),   // only the cron run summary is an act; every other row is ambient logging
+            Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "command"), K(JoinKind.Path, Norm.ShellPath, "command")), Item: F("command"), Process: F("command"), Detail: F("Runs|run_count", "Last run|last_run_utc"),
+            Sig: Sig.Command, CommandFields: F("command")));
+        Add(Lin, "Recent Files (XBEL)", new Projection(ActKind.Opened, TimeKind.Exact, F("visited_utc", "modified_utc", "added_utc"), Account: F("profile:source_file"),
+            Keys: Ks(K(JoinKind.Path, Norm.FileUrl, "href")), Item: F("href"), Detail: F("File type|mime_type")));
+        Add(Lin, "SSH Keys/Trust", new Projection(ActKind.Persisted, TimeKind.Bound, F("file_modified_utc"), Account: F("profile:source_file"), When: f => f.Fields.GetValueOrDefault("artifact") == "authorized_keys",
+            Keys: Ks(K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")), Item: F("comment", "fingerprint_sha256"), Detail: F("Key type|key_type", "Fingerprint|fingerprint_sha256"), Group: Triage.Accounts, Tag: "authkey"));
+        var container = new Projection(ActKind.Executed, TimeKind.Exact, F("state_started_at", "started_at", "created"), Account: F("profile:storage_root"),
+            Keys: Ks(K(JoinKind.Name, Norm.ToolName, "names", "name", "image_ref"), K(JoinKind.Target, Norm.CommandTarget, "process_args")),
+            Item: F("names", "name", "image_ref"), Process: F("image_ref", "image"), Detail: F("Command|process_args", "Running|running|state_running", "Exit code|exit_code|state_exit_code"),
+            Sig: Sig.Catalogue | Sig.Command, CommandFields: F("process_args"));
+        Add(new[] { "linux.containers", "linux.containers.lab" }, "Docker Container", container);
+        Add(new[] { "linux.containers", "linux.containers.lab" }, "Podman Container", container);
+
+        Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
+            EndFields: F("end_utc")));
+        Add(Mac, "Download Provenance (Quarantine)", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),   // the downloading app is an agent, not a person: no account
+            Item: F("file_name"), Detail: F("Source|downloaded_from_url", "Downloaded by|responsible_app_name"), Group: Triage.Internet, Sig: Sig.Family));
+        Add(Mac, "Downloads Without Source URL", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),
+            Item: F("file_name", "responsible_app_name"), Detail: F("Arrived by|arrival_method"), Group: Triage.Internet));
+        Add(Mac, "Recent Items (MRU)", new Projection(ActKind.Opened, Account: F("profile:source_file"), When: f => !(f.Fields.GetValueOrDefault("fidelity") ?? "").StartsWith("REDUCED", StringComparison.Ordinal),   // a reduced row holds no decoded path
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "path")), Item: F("path"), Detail: F("List|list")));
+        Add(Mac, "Persistence (On-Disk Catalog)", new Projection(ActKind.Persisted, Account: F("profile:source_file"),
+            Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "program", "program_arguments"), K(JoinKind.Name, Norm.ToolName, "program", "name")),
+            Item: F("name"), Process: F("program", "program_arguments"), Detail: F("Type|type", "Scope|scope"), Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("program", "program_arguments")));
+        Add(Mac, "Privacy Grants (TCC)", new Projection(ActKind.Persisted, TimeKind.Bound, F("last_modified_utc"), When: f => f.Fields.GetValueOrDefault("auth_value") is "Allowed" or "Limited",
+            Keys: Ks(K(JoinKind.Name, Norm.ToolName, "client")), Item: F("client"), Detail: F("Permission|service", "Granted|auth_value")));
+        Projection[] Ul() => new[]
+        {
+            new Projection(ActKind.Command, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: Event("Sudo Command"),
+                Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "command")), Item: F("command", "summary"), Detail: F("Ran as|run_as", "Outcome|outcome"), Sig: Sig.Command, CommandFields: F("command")),
+            new Projection(ActKind.LoggedOn, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: Event("SSH Login"),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")),
+                Item: F("user_account"), Detail: F("Method|auth_method", "From address|remote_address"), Group: Triage.Accounts, Tag: "netlogin"),
+            new Projection(ActKind.LogonFailed, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: f => EventName(f) is "SSH Login Failed" or "SSH Invalid User" or "Sudo Authentication Failure",
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_address")),
+                Item: F("user_account"), Detail: F("Method|auth_method", "From address|remote_address"), Group: Triage.Accounts),
+            new Projection(ActKind.Opened, TimeKind.Exact, F("event_time"), When: f => (EventName(f) ?? "").StartsWith("Downloaded File Opened", StringComparison.Ordinal),   // the logging process's owner is the writer: no account
+                Keys: Ks(K(JoinKind.Path, Norm.Path, "file_path")), Item: F("file_path"), Detail: F("Risk|risk_indicator"), Group: Triage.Internet),
+            new Projection(ActKind.LoggedOn, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: f => EventName(f) is "Console Login" or "Screen Unlocked",
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account")), Item: F("user_account", "summary"), Group: Triage.Accounts),
+        };
+        Add(Mac, "Unified Logs", Ul());
+        Add(Mac, "Unified Logs (Lab)", Ul());
 
         // -- Analyzer findings: each is a flagged item, a signal when Medium or above
         Projection Fl(Triage g, bool hasPath = true, params string[] item) =>
@@ -705,7 +1023,7 @@ internal static class CorrelationTable
             if (sub is "Keyword Hit" or "Regex Hit" or "YARA Hit" or "Hash Match" or "Known-Bad Process Image") p = p with { Tag = "flagfile", Keys = Ks(K(JoinKind.Path, Norm.Path, "path")) };   // a flagged file's path is a plain path, never a command line
             Add(Analyzers, sub, p);
         }
-        Add(Analyzers, "Crypto Address Watchlist Hit", Fl(Triage.Crypto, true, "path", "matchedValue"));
+        Add(Analyzers, "Crypto Address Watchlist Hit", Fl(Triage.Crypto, true, "path", "matchedValue") with { Keys = Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Name, Norm.Raw, "address")), Item = F("address", "path", "matchedValue"), Tag = "walletaddr" });   // the hit names an address, usually no path
         foreach (var sub in new[] { "Persistence Path Evasion", "Binary Integrity Heuristic", "Executable Download" })
             Add(Analyzers, sub, Fl(Triage.Execution));
         Add(Analyzers, "Suspicious Command Behaviour", Fl(Triage.Execution) with { Keys = Ks(K(JoinKind.Path, Norm.CommandPath, "path", "subject"), K(JoinKind.Target, Norm.Raw, "download_target")) });
@@ -756,6 +1074,39 @@ internal static class CorrelationTable
         }
     }
 
+    private static string? EventType(Fact f) => f.Fields.GetValueOrDefault("event_type");
+    private static string? EventName(Fact f) => f.Fields.GetValueOrDefault("event");
+    private static Func<Fact, bool> Event(string name) => f => EventName(f) == name;
+    private static bool AuditFailed(Fact f) => (f.Fields.GetValueOrDefault("outcome") ?? "").StartsWith("Fail", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A sudo row runs as root unless it says otherwise: the merged row names the target, an unmerged one carries USER=root in its line.</summary>
+    private static bool SudoToRoot(Fact f) =>
+        f.Fields.GetValueOrDefault("elevated_to") is { Length: > 0 } t ? t == "root" : (f.Fields.GetValueOrDefault("raw_line") ?? "").Contains("USER=root", StringComparison.Ordinal);
+
+    private static bool HasKeyMaterial(Fact f) =>
+        f.Fields.GetValueOrDefault("has_seed_phrase") == "True" || (int.TryParse(f.Fields.GetValueOrDefault("xpub_count"), out var n) && n > 0);
+
+    private static bool TargetResolved(Fact f) => f.Fields.GetValueOrDefault("data_TargetDomainName") is { Length: > 0 } d && d != "-";
+
+    private static readonly HashSet<string> DocApps = new(StringComparer.Ordinal)
+    {
+        "winword", "excel", "powerpnt", "outlook", "onenote", "msaccess", "mspub", "visio", "acrord", "acrobat", "foxitreader",
+        "microsoft word", "microsoft excel", "microsoft powerpoint", "microsoft outlook", "preview", "pages", "numbers", "keynote", "adobe acrobat", "acrobat reader",
+    };
+    private static readonly HashSet<string> ScriptHosts = new(StringComparer.Ordinal) { "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "bash", "sh", "zsh", "osascript" };
+
+    /// <summary>A document or reader program that started a command interpreter: the child record names its parent, so one record carries the link.</summary>
+    private static bool DocSpawn(Fact f, string parentField, string childField)
+    {
+        if (f.Fields.GetValueOrDefault(childField) is not { Length: > 0 } child || JoinKeys.ToolName(child) is not { } cn || !ScriptHosts.Contains(cn)) return false;   // most rows stop at the cheap child test
+        if (f.Fields.GetValueOrDefault(parentField) is not { Length: > 0 } parent) return false;
+        var pn = parent.AsSpan().IndexOfAny('/', '\\') >= 0 ? JoinKeys.ToolName(parent) : JoinKeys.ToolName(parent.IndexOf(" (", StringComparison.Ordinal) is var at and > 0 ? parent[..at] : parent);   // "Microsoft Word (123) (pid 123)" names the program before its first bracket
+        return pn is not null && DocApps.Contains(pn);
+    }
+
+    private static bool UserOrStaging(string? p) =>
+        IsStagingPath(p) || (p is not null && (p.StartsWith("/home/", StringComparison.Ordinal) || p.StartsWith("/users/", StringComparison.Ordinal) || p.StartsWith("/root/", StringComparison.Ordinal)));
+
     private static string? RecordType(Fact f) => f.Fields.GetValueOrDefault("record_type");
 
     private static bool IsToolRecord(Fact f) => RecordType(f) is "container history" or "anti-forensic tool config";
@@ -784,7 +1135,7 @@ internal static class CorrelationTable
         ["Btrfs Backup Roots / Orphaned Leaves (Deleted)"] = Bulk, ["Podman Deleted File (Whiteout)"] = Bulk,
         ["Podman Upper Layer"] = Bulk, ["Podman Volume Content"] = Bulk, ["Podman Image Baseline"] = Bulk, ["Podman Container Changes"] = Bulk,
         ["Recovered Archives"] = Carved, ["Recovered Databases"] = Carved, ["Recovered Documents"] = Carved, ["Recovered Media"] = Carved,
-        ["Recovered Pictures"] = Carved, ["Carving Summary"] = Diag, ["Carved File Naming"] = "derived naming of a carved object; carries no act time",
+        ["Recovered Pictures"] = Carved, ["Carved File"] = Carved, ["Carving Summary"] = Diag, ["Carved File Naming"] = "derived naming of a carved object; carries no act time",
         ["QuickLook Thumbnail Cache"] = "system thumbnail cache", ["Cache (Metadata)"] = "browser cache bookkeeping written by the browser itself",
         ["Cookies (Metadata)"] = "set by sites automatically as pages load", ["Top Sites"] = "ranking computed by the browser",
         ["Extensions"] = Inventory, ["Browser Wallet Extensions"] = Inventory, ["Recoverability Disclosure"] = Diag, ["Collection Blocked"] = Diag, ["RAM Capture Manifest"] = Diag,
@@ -802,18 +1153,14 @@ internal static class CorrelationTable
         ["Docker Daemon Socket"] = Inventory, ["Docker Volume"] = Inventory, ["Podman Volume"] = Inventory,
         ["Docker Container Log"] = "log output of software running inside a container", ["Podman Container Log"] = "log output of software running inside a container",
         ["Container Log Summary"] = "log output of software running inside a container",
+        ["Package History (dpkg/apt)"] = "package-manager transaction log; names no actor, and the installs a user chose already show in Installed Applications and in the sudo command",
+        ["Package History (dnf/yum)"] = "package-manager transaction log; names no actor, and the installs a user chose already show in Installed Applications and in the sudo command",
+        ["Package History RPMDB"] = State, ["System Log (syslog/messages)"] = "ambient system logging; the user-intent events (logons, sudo, cron) are projected from the auth, journald and audit sources",
+        ["Docker Registry Credentials"] = Inventory,
     };
 
-    /// <summary>Real act sources on macOS and Linux whose projections ship in P5. Counted by the tripwire and disclosed in the footprint.</summary>
-    public static readonly IReadOnlySet<string> Deferred = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "App Usage", "Audit Log (auditd)", "Auth / Logons (wtmpdb/lastlog2)", "Auth / Logons (journald)", "Auth / Logons (wtmp/btmp/utmp)",
-        "Auth/Sudo Log", "Last Login (lastlog)", "Package History (dnf/yum)", "Package History (dpkg/apt)", "Package History RPMDB",
-        "Persistence (rc.local)", "Persistence (XDG autostart)", "Persistence (cron)", "Persistence (systemd units)", "Persistence (On-Disk Catalog)",
-        "Privacy Grants (TCC)", "Recent Items (MRU)", "Recent Files (XBEL)", "SSH Keys/Trust", "Shell Command History",
-        "Download Provenance (Quarantine)", "Downloads Without Source URL", "Unified Logs", "Unified Logs (Lab)", "System Journal (journald)", "System Log (syslog/messages)",
-        "Docker Container", "Podman Container", "Docker Registry Credentials",
-    };
+    /// <summary>Sub-artifacts waiting for a projection. Empty since P5/W2 and kept so a macOS or Linux sub-artifact added without one lands in Unknown, never silently (a test pins it empty).</summary>
+    public static readonly IReadOnlySet<string> Deferred = new HashSet<string>(StringComparer.Ordinal);
 
     public enum Coverage { Projected, NotAnAct, Deferred, Unknown }
 

@@ -988,9 +988,9 @@
     "shows": [
       "The account involved",
       "What happened, such as a login or failed password",
-      "When and from where"
+      "When and from where, and for a login with an SSH key, the key's fingerprint"
     ],
-    "matters": "Shows who accessed the machine and when, including failed attempts."
+    "matters": "Shows who accessed the machine and when, including failed attempts, and which SSH key was used."
   },
   "Auth / Logons (wtmp/btmp/utmp)": {
     "summary": "The traditional Linux records of successful logins, failed logins and current sessions.",
@@ -1333,7 +1333,7 @@
     "summary": "Security events picked out of the Mac's main system log: sign-ins, administrator commands and malware checks.",
     "shows": [
       "Administrator (sudo) commands and the account that ran them",
-      "Remote logins (SSH, Screen Sharing), screen unlocks including Touch ID, and wrong passwords",
+      "Remote logins (SSH, with the key fingerprint for a key login; Screen Sharing), screen unlocks including Touch ID, and wrong passwords",
       "Downloaded files checked by Gatekeeper or XProtect, malware detections and manually installed configuration profiles"
     ],
     "matters": "Shows who used the Mac, what they ran with administrator rights and whether downloaded software was flagged, often with the exact time."

@@ -49,8 +49,13 @@ internal static class BehaviourRules
         "sudo|su|ls|ps|top|kill|netstat|ss|ifconfig|lsof|find|grep|cat|history|last|who|id|" +
         "docker|curl|wget|ssh|scp|passwd|dscl|launchctl|systemctl|crontab|defaults|codesign|spctl";
 
+    public const string RecoveryDeletion = "recovery point deletion";
+
     public static readonly BehaviourRule[] All =
     {
+        new(RecoveryDeletion,   // first, so a command that also matches another rule is named by this one
+            "deletes shadow copies or backups, or turns off boot recovery, which removes the ways to restore files",
+            R(@"vssadmin(\.exe)?\s+delete\s+shadows|wbadmin(\.exe)?\s+delete\s+(catalog|backup|systemstatebackup)|bcdedit(\.exe)?[^\r\n]*recoveryenabled\s+no|wmic(\.exe)?[^\r\n]*shadowcopy\s+delete"), true),
         new("hidden execution",
             "decodes its payload at run time and pipes it to a shell, so the string stored on disk does not name what actually runs",
             R(@"base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b[^\r\n|;]*\||\|\s*base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b"), true),

@@ -976,7 +976,7 @@ Linux) and 0 are unknown. Every row stays ☐ until the tripwire test (P1 test s
 | | Module | Wave | Notes |
 |---|---|---|---|
 | ☐ | `crossplatform.browser` | W1 Windows rows, W2 the rest | P1 tally: 9 projected, 5 not-an-act, 0 deferred. |
-| ☐ | `crossplatform.carving` | W1 Windows rows, W2 the rest | No table row. Its one observed pair, `Carved File`, is a stale name with no emitter. Add it or mark it not-an-act. |
+| ☐ | `crossplatform.carving` | W1 Windows rows, W2 the rest | `Carved File` (893 rows on the Linux sweep) is now listed as not-an-act (carved fragment, no act time) in P5/W2-0. |
 | ☐ | `crossplatform.contentextraction` | W1 Windows rows, W2 the rest | P1 tally: 0 projected, 1 not-an-act. |
 | ☐ | `crossplatform.deletedfiles` | W1 Windows rows, W2 the rest | P1 tally: 1 projected, 3 not-an-act. |
 | ☐ | `crossplatform.encryption` | W1 Windows rows, W2 the rest | P1 tally: 0 projected, 2 not-an-act. |
@@ -984,12 +984,12 @@ Linux) and 0 are unknown. Every row stays ☐ until the tripwire test (P1 test s
 | ☐ | `crossplatform.liveioc` | W1 Windows rows, W2 the rest | P1 tally: 4 projected, 2 not-an-act. |
 | ☐ | `crossplatform.osmetrics` | W1 Windows rows, W2 the rest | P1 tally: 3 projected, 4 not-an-act. USB Device History field names are verified from code only, pending the P2 sweep. |
 | ☐ | `crossplatform.ramacquisition` | W1 Windows rows, W2 the rest | P1 tally: 0 projected, 1 not-an-act. |
-| ☐ | `linux.artifacts` | W2 (P5) | P1 tally: 2 not-an-act, 9 deferred to W2. |
-| ☐ | `linux.artifacts.lab` | W2 (P5) | P1 tally: 3 deferred to W2. |
-| ☐ | `linux.containers` | W2 (P5) | P1 tally: 5 not-an-act, 2 deferred to W2. |
-| ☐ | `linux.containers.lab` | W2 (P5) | P1 tally: 4 not-an-act. `File Hash` is projected only under `crossplatform.filecategory`. W2 must add it or mark it not-an-act. |
-| ☐ | `macos.artifacts` | W2 (P5) | P1 tally: 2 not-an-act, 8 deferred to W2. |
-| ☐ | `macos.artifacts.lab` | W2 (P5) | P1 tally: 2 not-an-act, 1 deferred to W2. |
+| ☑ | `linux.artifacts` | W2 (P5) | P5/W2-0 (2026-10-23): all 9 deferred sources resolved. Projected: Auth / Logons (journald), Auth/Sudo Log, Auth / Logons (wtmp/btmp/utmp), Last Login (lastlog), Auth / Logons (wtmpdb/lastlog2), Shell Command History, Persistence (cron / systemd units / XDG autostart / rc.local), Recent Files (XBEL), SSH Keys/Trust (authorized_keys rows). Not-an-act: Package History (dpkg/apt, dnf/yum, RPMDB), System Log. Accounts are the actor or the file owner, never journald `uid`. Real-host sweep on the Linux VM still pending (one final sweep). |
+| ☑ | `linux.artifacts.lab` | W2 (P5) | P5/W2-0: Audit Log (auditd) projected by `event_type` (elevation, login, cron_session; `login_uid` never read), System Journal (journald) projected for `cron_run_summary` rows only (all other rows are ambient logging). Real-host sweep pending. |
+| ☑ | `linux.containers` | W2 (P5) | P5/W2-0: Docker Container and Podman Container projected (Executed; rootless Podman carries the profile account); Docker Registry Credentials not-an-act. Real-host sweep pending. |
+| ☑ | `linux.containers.lab` | W2 (P5) | P5/W2-0: `File Hash` now projected under this module (FileSeen, matches group), same as under `crossplatform.filecategory`. |
+| ☑ | `macos.artifacts` | W2 (P5) | P5/W2-0: App Usage, Download Provenance (Quarantine), Downloads Without Source URL, Recent Items (MRU), Persistence (On-Disk Catalog), Privacy Grants (TCC), Unified Logs and Shell Command History projected. Downloads carry a file name and no path, so mac chains join by name (a value link). The downloading app is not an account. Real-host Mac run: projections only (no app driving). |
+| ☑ | `macos.artifacts.lab` | W2 (P5) | P5/W2-0: Unified Logs (Lab) projected with the same events as Unified Logs. The logging process owner is the writer, so only events that name the person in the message carry an account. |
 | ☐ | `windows.artifacts` | W1 (P1/P2) | P1 tally: 11 projected, 2 not-an-act, 0 deferred. Field names were checked against the `vm-results/windows` captures. |
 | ☐ | `windows.artifacts.lab` | W1 (P1/P2) | P1 tally: 0 projected, 3 not-an-act. |
 | ☐ | `windows.eventlogs` | W1 (P1/P2) | P1 tally: 4 projected, 2 not-an-act. Log Tampering, Task Events and RDP `user_account`/`data_Address` field names are verified from code only, pending the P2 sweep. |

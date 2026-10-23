@@ -16,6 +16,14 @@ internal static class JoinKeys
 
     public static string? PathKey(ReadOnlySpan<char> path)
     {
+        var k = PathKeyCore(path);
+        return k is not null && k.StartsWith("/private/", StringComparison.Ordinal) && IsPrivateAlias(k) ? k[8..] : k;   // macOS: /private/var, /private/tmp and /private/etc are /var, /tmp and /etc
+    }
+
+    private static bool IsPrivateAlias(string k) => k.AsSpan(9).StartsWith("var/") || k.AsSpan(9).StartsWith("tmp/") || k.AsSpan(9).StartsWith("etc/") || k is "/private/var" or "/private/tmp" or "/private/etc";
+
+    private static string? PathKeyCore(ReadOnlySpan<char> path)
+    {
         if (path.IsWhiteSpace()) return null;
         if (PlainBody(path, out var at, out var len))   // the common spelling (drive or rooted, no dot segments): one pass, one allocation
         {
@@ -110,6 +118,7 @@ internal static class JoinKeys
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
         var c = command.AsSpan().TrimStart();
+        if (c.Length > 1 && c[0] is '-' or '@' or '+' or '!' && c[1] == '/') c = c[1..];   // systemd ExecStart= prefixes
         if (c.StartsWith("\"")) { var q = c[1..].IndexOf('"'); var end = q >= 0 ? q + 1 : -1; return PathKey(end > 1 ? c[1..end] : c[1..]); }
         foreach (var ext in CommandExts)
         {
@@ -120,12 +129,128 @@ internal static class JoinKeys
         return PathKey(sp > 0 ? c[..sp] : c);
     }
 
+    /// <summary>The path of a file:// URL (an XBEL href), percent-decoded and folded like <see cref="PathKey"/>; null for any other scheme.</summary>
+    public static string? FileUrlPath(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        var u = url.AsSpan().Trim();
+        if (!u.StartsWith("file://", StringComparison.OrdinalIgnoreCase)) return null;
+        u = u[7..];
+        var slash = u.IndexOf('/');
+        if (slash < 0) return null;
+        return PathKey(Uri.UnescapeDataString(u[slash..].ToString()));   // file://host/path: the host is dropped
+    }
+
+    private static readonly HashSet<string> ShellWrappers = new(StringComparer.Ordinal)
+    {
+        "sudo", "doas", "nohup", "env", "exec", "time", "nice", "setsid", "bash", "sh", "dash", "zsh", "ksh", "fish", "python", "python3", "perl", "ruby", "node",
+        "chmod", "chown", "source", ".", "xargs", "xattr", "open", "install", "cp", "mv",
+    };
+
+    /// <summary>The first absolute path a shell command line names: its program, or (after a wrapper such as sudo, bash or chmod) the first absolute argument. A bare command, a relative or ~ path, and an environment-built path give null.</summary>
+    public static string? ShellPath(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        var rest = command.AsSpan().Trim();
+        var wrapped = false;
+        for (var n = 0; n < 8 && !rest.IsEmpty; n++)
+        {
+            var cut = rest.IndexOfAny(' ', '\t');
+            var tok = (cut < 0 ? rest : rest[..cut]).Trim('"').Trim('\'');
+            rest = cut < 0 ? default : rest[(cut + 1)..].TrimStart();
+            if (tok.IsEmpty) continue;
+            if (tok[0] == '/') return tok.IndexOfAny("$`*?") >= 0 ? null : PathKey(tok);
+            if (!wrapped && tok.Contains('=') && tok[0] != '-') continue;   // VAR=value prefix
+            if (!wrapped && !ShellWrappers.Contains(tok.ToString())) return null;   // an ordinary bare command names no path
+            wrapped = true;   // after a wrapper the first absolute argument is the target
+        }
+        return null;
+    }
+
+    /// <summary>The command of a crontab entry: the five schedule fields (or one @-keyword) and, in a system crontab, the user field are dropped, then <see cref="ShellPath"/> names its program. Environment lines give null.</summary>
+    public static string? CronCommand(string? entry, bool hasUserField)
+    {
+        if (string.IsNullOrWhiteSpace(entry)) return null;
+        var parts = entry.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        var skip = parts[0].StartsWith('@') ? 1 : 5;
+        if (hasUserField) skip++;
+        if (parts.Length <= skip || (skip >= 5 && !(char.IsDigit(parts[0][0]) || parts[0][0] is '*' or '-' or '/' or ','))) return null;
+        return ShellPath(string.Join(' ', parts.Skip(skip)));
+    }
+
+    /// <summary>The run-as user of a system crontab entry (the field after the schedule); null when the entry has no user field.</summary>
+    public static string? CronUser(string? entry, bool hasUserField)
+    {
+        if (!hasUserField || string.IsNullOrWhiteSpace(entry)) return null;
+        var parts = entry.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        var at = parts[0].StartsWith('@') ? 1 : 5;
+        if (parts.Length <= at + 1 || (at == 5 && !(char.IsDigit(parts[0][0]) || parts[0][0] is '*' or '-' or '/' or ','))) return null;
+        return AccountName(parts[at]);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex SudoUser = new(@"\bUSER=(\S+)", System.Text.RegularExpressions.RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
+    /// <summary>The account a sudo row ran as: the merged row's target, else USER= in its own line.</summary>
+    public static string? SudoTarget(string? elevatedTo, string? rawLine)
+    {
+        if (AccountName(elevatedTo) is { } t) return t;
+        try { return rawLine is not null && SudoUser.Match(rawLine) is { Success: true } m ? AccountName(m.Groups[1].Value.TrimEnd(';')) : null; }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return null; }
+    }
+
+    private static readonly string[] AppExts = { ".app", ".dmg", ".pkg", ".zip", ".exe", ".msi" };
+
+    /// <summary>Lower-case name of an application, file or folder without its folder or package extension, so Foo.dmg, Foo.app and Foo name one thing.</summary>
+    public static string? AppStem(string? value)
+    {
+        var n = FileName(value);
+        if (n is null) return null;
+        foreach (var e in AppExts) if (n.EndsWith(e, StringComparison.Ordinal) && n.Length > e.Length) { n = n[..^e.Length]; break; }
+        return n;
+    }
+
+    /// <summary>For an xattr command that deletes the com.apple.quarantine flag: the <see cref="AppStem"/> of the item it names; null for every other command.</summary>
+    public static string? QuarantineTarget(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command) || !command.Contains("com.apple.quarantine", StringComparison.Ordinal)) return null;
+        var tokens = command.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        var at = Array.FindIndex(tokens, t => t == "xattr" || t.EndsWith("/xattr", StringComparison.Ordinal));
+        if (at < 0 || at > 1) return null;
+        var delete = false;
+        string? target = null;
+        for (var i = at + 1; i < tokens.Length; i++)
+        {
+            var t = tokens[i].Trim('"').Trim('\'');
+            if (t.StartsWith('-')) { delete |= !t.StartsWith("--") && (t.Contains('d') || t.Contains('c')); continue; }
+            if (t != "com.apple.quarantine") target = t;
+        }
+        return delete && target is not null ? AppStem(target.TrimEnd('/')) : null;
+    }
+
+    /// <summary>The PathKey of the folder a path sits in; null for a root-level item.</summary>
+    public static string? ParentDir(string? path)
+    {
+        var k = PathKey(path);
+        var cut = k?.LastIndexOf('/') ?? -1;
+        return cut > 0 ? k![..cut] : null;
+    }
+
+    /// <summary>An SSH key fingerprint as OpenSSH prints it (SHA256: and 43 base64 characters, no padding); the legacy MD5 form and anything else give null.</summary>
+    public static string? Fingerprint(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var t = raw.Trim();
+        if (t.Length != 50 || !t.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase)) return null;
+        for (var i = 7; i < t.Length; i++) if (!(char.IsAsciiLetterOrDigit(t[i]) || t[i] is '+' or '/')) return null;
+        return "SHA256:" + t[7..];
+    }
+
     private static readonly string[] CommandExts = { ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".dll" };
 
     private const int TargetScanChars = 4096, TargetMaxDepth = 4;
     private static readonly char[] TargetBadChars = { '$', '%', '`', '*', '?', '<', '>', '|' };
     private static readonly char[] Seps = { '\\', '/' };
-    private static readonly string[] TargetMarkers = { "outfile", "outputpath", "downloadfile", "urlcache", "transfer", "curl" };
+    private static readonly string[] TargetMarkers = { "outfile", "outputpath", "downloadfile", "urlcache", "transfer", "curl", "wget" };
 
     private static bool HasTargetMarker(ReadOnlySpan<char> s)
     {
@@ -147,15 +272,24 @@ internal static class JoinKeys
     private static string? TargetOf(string text, int depth)
     {
         var t = TargetTokens(text);   // a null entry is a statement boundary (; | & or a line end)
-        bool curl = false, cert = false, bits = false;
+        bool curl = false, cert = false, bits = false, wget = false;
         for (var i = 0; i < t.Count; i++)
         {
             var w = t[i];
-            if (w is null) { curl = cert = bits = false; continue; }
-            curl |= IsTool(w, "curl"); cert |= IsTool(w, "certutil"); bits |= IsTool(w, "bitsadmin");
+            if (w is null) { curl = cert = bits = wget = false; continue; }
+            curl |= IsTool(w, "curl"); cert |= IsTool(w, "certutil"); bits |= IsTool(w, "bitsadmin"); wget |= IsTool(w, "wget");
             string? cand = null;
             if (w.Equals("-outfile", StringComparison.OrdinalIgnoreCase) || w.Equals("-outputpath", StringComparison.OrdinalIgnoreCase) || (curl && (w == "-o" || w == "--output")))
                 cand = i + 1 < t.Count ? t[i + 1] : null;
+            else if (wget && (w is "-O" or "--output-document" || (w.Length > 2 && w[0] == '-' && w[1] != '-' && w[^1] == 'O')))
+                cand = i + 1 < t.Count ? t[i + 1] : null;   // wget -O P, wget -qO P
+            else if (wget && w.StartsWith("--output-document=", StringComparison.Ordinal)) cand = w[18..];
+            else if (wget && w.StartsWith("-O", StringComparison.Ordinal) && w.Length > 2) cand = w[2..];
+            else if ((curl || wget) && w[0] == '>' && !w.StartsWith(">&", StringComparison.Ordinal))   // curl URL > P, wget -qO- URL >P
+            {
+                var r = w.TrimStart('>');
+                cand = r.Length > 0 ? r : i + 1 < t.Count ? t[i + 1] : null;
+            }
             else if (w.StartsWith("-outfile:", StringComparison.OrdinalIgnoreCase) || w.StartsWith("-outputpath:", StringComparison.OrdinalIgnoreCase))
             {
                 var rest = w[(w.IndexOf(':') + 1)..];

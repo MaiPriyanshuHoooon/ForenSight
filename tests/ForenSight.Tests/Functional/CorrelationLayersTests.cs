@@ -51,8 +51,8 @@ public sealed class CorrelationLayersTests
     {
         Assert.Equal(new[] { "Zzz Invented Artifact" }, Unknown(BriefKeys().Append("Zzz Invented Artifact")));
         var deferred = BriefKeys().Count(k => CorrelationTable.StatusOf(k) == CorrelationTable.Coverage.Deferred);
-        Assert.Equal(29, deferred);
-        Assert.Equal(29, CorrelationTable.Deferred.Count);
+        Assert.Equal(0, deferred);
+        Assert.Empty(CorrelationTable.Deferred);
     }
 
     // ---- banned words -----------------------------------------------------------------------------

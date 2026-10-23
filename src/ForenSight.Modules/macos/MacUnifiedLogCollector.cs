@@ -93,6 +93,7 @@ internal static class MacUnifiedLogCollector
     private static readonly Regex ScreenAddr = new(@"Viewer Address:\s*(?<v>\S+)", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex SudoLine = new(@"^\s*(?<user>\S+)\s+:\s+(?<rest>.*)$", RegexOptions.Compiled | RegexOptions.Singleline, RxTimeout);
     private static readonly Regex SshAccepted = new(@"^Accepted (?<m>\S+) for (?<u>\S+) from (?<ip>\S+) port", RegexOptions.Compiled, RxTimeout);
+    private static readonly Regex SshKey = new(@"\bssh2: \S+ (?<fp>SHA256:[A-Za-z0-9+/]{43})(?![A-Za-z0-9+/=])", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex SshFailed = new(@"^Failed (?<m>\S+) for (?:invalid user )?(?<u>\S+) from (?<ip>\S+)", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex SshInvalid = new(@"^Invalid user (?<u>\S*) from (?<ip>\S+)", RegexOptions.Compiled, RxTimeout);
     private static readonly Regex ShortUser = new(@"shortUsername\W+(?<u>[^\s,;|]+)", RegexOptions.Compiled, RxTimeout);
@@ -737,7 +738,11 @@ internal static class MacUnifiedLogCollector
                     return row;
                 case "sshd" or "sshd-session":
                     Match s;
-                    if ((s = SshAccepted.Match(msg)).Success) { row.Event = "SSH Login"; row.Method = s.Groups["m"].Value; }
+                    if ((s = SshAccepted.Match(msg)).Success)
+                    {
+                        row.Event = "SSH Login"; row.Method = s.Groups["m"].Value;
+                        if (row.Method == "publickey" && SshKey.Match(msg) is { Success: true } kf) row.Extra["fingerprint_sha256"] = kf.Groups["fp"].Value;
+                    }
                     else if ((s = SshFailed.Match(msg)).Success) { row.Event = "SSH Login Failed"; row.Method = s.Groups["m"].Value; row.Outcome = "Failure"; }
                     else if ((s = SshInvalid.Match(msg)).Success) { row.Event = "SSH Invalid User"; row.Outcome = "Failure"; }
                     else return null;
