@@ -26,6 +26,8 @@ const FIELD_LABELS = {
   sha256: "Extracted Content SHA-256",
   source_doc_sha256: "Source File SHA-256",
   md5: "MD5",
+  file_modified_utc: "Key File Last Changed",
+  fingerprint_sha256: "Key Fingerprint (SHA-256)",
   extraction_method: "How Text Was Obtained",
   ocr_confidence: "OCR Confidence %",
   content_class: "Content Type",

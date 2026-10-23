@@ -815,7 +815,7 @@ public sealed class CorrelationP2B4Tests
     public void Only_dldel_requires_a_signal_and_the_two_note_steps_are_the_only_skip_notes()
     {
         Assert.Equal(new[] { "COR-DLDEL-01" }, CorrelationTable.Playbooks.Where(p => p.RequireSignal).Select(p => p.Id));
-        Assert.Equal(new[] { "COR-COVER-01", "COR-PWGUESS-01", "COR-REMOTERUN-01", "COR-ACCTABUSE-01" }.OrderBy(x => x), CorrelationTable.Playbooks.Where(p => p.Episodic || p.SharedKey is not null).Select(p => p.Id).OrderBy(x => x));
+        Assert.Equal(new[] { "COR-COVER-01", "COR-PWGUESS-01", "COR-REMOTERUN-01", "COR-ACCTABUSE-01", "COR-ACCTREVIVE-01" }.OrderBy(x => x), CorrelationTable.Playbooks.Where(p => p.Episodic || p.SharedKey is not null).Select(p => p.Id).OrderBy(x => x));
     }
 
     // ---- the Admissible change: undated rows through Value links --------------------------------------
@@ -827,7 +827,12 @@ public sealed class CorrelationP2B4Tests
         foreach (var pb in CorrelationTable.Playbooks)
             for (var s = 1; s < pb.Steps.Length; s++)
                 if (pb.Steps[s].AllowUndated && CorrelationTable.LinkOfStep(pb.Steps[s]) is LinkType.Value) open.Add($"{pb.Id}/{pb.Steps[s].Name}");
-        Assert.Equal(new[] { "COR-COVER-01/Wiper configured", "COR-ENCHIDE-01/Container in the tool's own history", "COR-USBOUT-01/A file of the same name and size in a user folder" }, open.OrderBy(x => x));   // B5 adds the name-and-size step
+        Assert.Equal(new[]
+        {
+            "COR-BROWSERWIPE-01/Deleted history recovered from the same profile", "COR-COVER-01/Wiper configured", "COR-ENCHIDE-01/Container in the tool's own history",
+            "COR-GATEKEEPER-01/App opened or set to start", "COR-GATEKEEPER-01/Downloaded", "COR-ROOTCRON-01/Jumped to root, the account the entry runs as", "COR-USBOUT-01/A file of the same name and size in a user folder",
+            "COR-WALLET-01/Address on a watchlist", "COR-WALLET-01/Program ran",
+        }, open.OrderBy(x => x));   // B5 adds the name-and-size step; W2 adds the browser-profile, Gatekeeper and wallet steps
     }
 
     [Fact]

@@ -708,22 +708,23 @@ internal static class LinuxAuthCollector
             e.Fields.TryGetValue("_PID", out var pid);
             e.Fields.TryGetValue("_UID", out var uid);
             e.Fields.TryGetValue("_HOSTNAME", out var hostname);
-            facts.Add(new Fact(moduleId, SubJournald, FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["event_type"] = eventType,
-                    ["user"] = user,
-                    ["remote"] = remote,
-                    ["detail"] = detail,
-                    ["process"] = EncryptionScan.Sanitize(comm ?? ident),
-                    ["systemd_unit"] = EncryptionScan.Sanitize(unit),
-                    ["pid"] = pid,
-                    ["uid"] = uid,
-                    ["hostname"] = EncryptionScan.Sanitize(hostname),
-                    ["timestamp_utc"] = JournaldCollector.RealtimeUsecToIso(e.RealtimeUsec),
-                    ["raw_line"] = line,
-                    ["source_file"] = file,
-                }));
+            var journalFields = new Dictionary<string, string?>
+            {
+                ["event_type"] = eventType,
+                ["user"] = user,
+                ["remote"] = remote,
+                ["detail"] = detail,
+                ["process"] = EncryptionScan.Sanitize(comm ?? ident),
+                ["systemd_unit"] = EncryptionScan.Sanitize(unit),
+                ["pid"] = pid,
+                ["uid"] = uid,
+                ["hostname"] = EncryptionScan.Sanitize(hostname),
+                ["timestamp_utc"] = JournaldCollector.RealtimeUsecToIso(e.RealtimeUsec),
+                ["raw_line"] = line,
+                ["source_file"] = file,
+            };
+            AddKeyFingerprint(journalFields, eventType, line);
+            facts.Add(new Fact(moduleId, SubJournald, FactClassification.SystemContextMetric, journalFields));
         }
 
         facts = AggregateSudoSessions(facts, out var mergedSessions);
@@ -958,6 +959,16 @@ internal static class LinuxAuthCollector
     // depth alongside LinuxTextLogReader's per-line length cap — see that class for the actual O(n^2)
     // fix). Matches the existing MacOsVolatileStateParsers precedent's TimeSpan.FromSeconds(1).
     private static readonly Regex AcceptedRe = new(@"Accepted (password|publickey|keyboard-interactive/pam) for (\S+) from (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex KeyFingerprintRe = new(@"\bssh2: \S+ (SHA256:[A-Za-z0-9+/]{43})(?![A-Za-z0-9+/=])", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
+    /// <summary>The key fingerprint an "Accepted publickey" line ends with, as `fingerprint_sha256` (the name an authorized_keys row uses); absent on every other line.</summary>
+    internal static void AddKeyFingerprint(Dictionary<string, string?> fields, string? eventType, string line)
+    {
+        if (eventType != "login_success" || !line.Contains("Accepted publickey", StringComparison.Ordinal)) return;
+        try { if (KeyFingerprintRe.Match(line) is { Success: true } m) fields["fingerprint_sha256"] = m.Groups[1].Value; }
+        catch (RegexMatchTimeoutException) { }   // the raw line is kept either way
+    }
+
     private static readonly Regex FailedRe = new(@"Failed password for (invalid user )?(\S+) from (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     // D-J2: sshd logs "Invalid user X from IP port P" on its own (no "Failed password for" prefix)
     // when the connection never reaches a password prompt at all — e.g. publickey-only auth against
@@ -1001,17 +1012,18 @@ internal static class LinuxAuthCollector
 
             var (eventType, user, remote, extra) = ClassifyAuthMessage(line);
 
-            facts.Add(new Fact(moduleId, SubAuthLog, FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["distro_family"] = distroFamily,
-                    ["event_type"] = eventType, // null = "no known pattern matched"; raw_line still preserved
-                    ["user"] = user,
-                    ["remote"] = remote,
-                    ["detail"] = extra,
-                    ["raw_line"] = line,
-                    ["source_file"] = path,
-                }));
+            var authFields = new Dictionary<string, string?>
+            {
+                ["distro_family"] = distroFamily,
+                ["event_type"] = eventType, // null = "no known pattern matched"; raw_line still preserved
+                ["user"] = user,
+                ["remote"] = remote,
+                ["detail"] = extra,
+                ["raw_line"] = line,
+                ["source_file"] = path,
+            };
+            AddKeyFingerprint(authFields, eventType, line);
+            facts.Add(new Fact(moduleId, SubAuthLog, FactClassification.SystemContextMetric, authFields));
         }
         return facts;
     }

@@ -60,7 +60,7 @@ public sealed class CorrelationP2B1Tests
         Assert.Equal(FsSubs.OrderBy(x => x, StringComparer.Ordinal), corr);
         foreach (var kv in CorrelationTable.Projections.Where(kv => Array.IndexOf(FsSubs, kv.Key.Sub) >= 0))
             Assert.All(kv.Value, p => { Assert.True(p.Corroborating); Assert.Equal(Sig.None, p.Sig); });
-        Assert.Equal(29, CorrelationTable.Deferred.Count);
+        Assert.Empty(CorrelationTable.Deferred);
         Assert.Equal(CorrelationTable.Coverage.NotAnAct, CorrelationTable.StatusOf("Spotlight Store"));
         Assert.Equal(CorrelationTable.Coverage.NotAnAct, CorrelationTable.StatusOf("Document Content"));
     }

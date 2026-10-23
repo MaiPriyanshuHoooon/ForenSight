@@ -570,6 +570,422 @@ Per the "one final sweep" rule, all scenarios are seeded and checked in **one** 
 
 ---
 
+## §4a P5 plan: W2 (macOS, Linux and the remaining Windows playbooks)
+
+> Written by the P5 planner (main session, 2026-10-23), from this gateway, PLAN-CORRELATION-P2,
+> the engine code and the real captures. It mirrors PLAN-CORRELATION-P2's depth. **No new Gateway
+> is needed** — every row below is a projection, schema or playbook change inside modules whose
+> gateways are already approved (gateway §"Forensic Relevance Standard"). Field names were checked
+> against the collector code **and** against the real facts named in each table, not from memory.
+>
+> Captures used: Linux `vm-results/linux/verify/full-forensic-sweep-20260920T181215Z/facts.json`;
+> macOS `/Volumes/exFAT/.../macOS_lab_test_04/.../facts.json`, `reports/unified-logs-r2/`,
+> `reports/spotlight-r4/`; Windows `reports/p2-sweep/VM-run2/facts.json`.
+
+**Calls made at plan time (main session, 2026-10-23, under the operator's "recommended option = approval"):**
+- Package History (dpkg/apt, dnf/yum) **and RPMDB** stay not-an-act. No W2 playbook needs them; user installs already surface through Installed Applications and the sudo `apt install` command.
+- COR-DOCPROG ships on macOS as **live-only** (Process Snapshot lineage), with the ceiling disclosed in its rule status.
+- The operator asked for the Linux seeding in the P5 brief, so the main session writes `seed-linux-p5.sh`, adding the three linkable sequences (SSH key then use, root cron in /tmp, download-and-run) on top of `seed-linux-extra.sh`.
+
+### §4a.0 Scope and the one rule that shapes everything
+
+Thirty sub-artifacts are in `CorrelationTable.Deferred` (29) plus `linux.containers.lab :: File Hash`.
+Fourteen playbook rows in §3.4b are marked W2. This plan projects every deferred sub-artifact (or
+marks it not-an-act with a reason) and specs every W2 playbook.
+
+The rule that decides most calls is CLAUDE.md §1b, restated by the operator for Linux auth in this
+very repo: **a filter signal must name the OBJECT or the ACTOR, never the WRITER.** For these
+sources it means, concretely:
+
+- **journald `uid` is the writer** (sshd-session and sudo run as root while authenticating a human).
+  Never key a projection or a filter on it. The account is `user`/`user_account`, which the collector
+  already resolved to the human from the PAM/session line.
+- **auditd `login_uid` (auid) is the actor but is unset during the login it records** (`4294967295`
+  = "not yet assigned", 174 of the AVC/login rows). Never require it to be set. Use `user_account`
+  (the collector already prefers `acct` → resolved name).
+- A path under `/home` or `/Users` is necessary, not sufficient (§1a). Cloud-sync daemon chatter,
+  indexer writes and auto-update under a home are machinery. The projections below only fire on acts
+  (a sudo command, a login, a file opened, a container run), so this is handled by *what* is
+  projected, not by a path filter bolted on after.
+
+### §4a.1 Projections for the 30 deferred sub-artifacts
+
+LinkType is implied by the join slot (`CorrelationTable.LinkOf`): SID/SHA-1 = Identity, Name/NameSize
+= Value, no slot = SideBySide, every other slot = Record. Account form is `sid:` / `name:` / `profile:`
+(read from a path). "Writer" in the Account column means the field was rejected as unsafe per §1b.
+
+**Project as acts (Linux):**
+
+| Sub-artifact (module) | ActKind | Act time / TimeKind | Account (actor/object/writer) | Join keys (Norm) | Item / Process / Detail | Triage | Sig |
+|---|---|---|---|---|---|---|---|
+| `Audit Log (auditd)` (`linux.artifacts.lab`) — one projection per `event_type` via `When` | `elevation`→Command; `login`→LoggedOn; `logout`→(not projected); `cron_session`→Executed | `timestamp_utc` Exact (`session_start` as end) | `name:user_account` — **actor** (`acct`→resolved; the invoking user on elevation). `login_uid`/`uid` **writer**, never read | Path `CommandPath(executable)`; Target `CommandTarget(command_line)`; Endpoint `remote_addr`; Name `ToolName(executable)` | `command_line` / `executable` / Detail `outcome`,`terminal`,`elevations` | Accounts (login) / Execution (elevation) | Command |
+| `Auth / Logons (journald)` (`linux.artifacts`) — projections by `event_type` | `login_success`→LoggedOn; `login_failure`→LogonFailed; `sudo`→Command; `session_opened`/`session_closed` (su)→(see note) | `timestamp_utc` Exact | `name:user` — **actor**. `uid` **writer**, never read | Name `Name(user)`; Endpoint `Endpoint(remote)`; Target `CommandTarget(detail)` for sudo; Name2 `ToolName(elevated_to)` | `detail` (the sudo command) / Detail `session_state`,`elevated_to`,`record_count` | Accounts (logons) / Internet via remote | Command on sudo |
+| `Auth/Sudo Log` (`linux.artifacts`, auth.log text; present only when journald empty) | same shapes as journald above (same `ClassifyAuthMessage`) | `timestamp_utc` Exact | `name:user` — actor | same | same | Accounts | Command |
+| `Auth / Logons (wtmp/btmp/utmp)` (`linux.artifacts`) | `wtmp`→LoggedOn; `btmp`→LogonFailed (via `When` on `source`) | `timestamp_utc` Exact | `name:user` — actor | Name `Name(user)`; Endpoint `Endpoint(remote_ip‖remote_host_or_addr)` | `user` / Detail `tty_line`,`source` | Accounts | — |
+| `Last Login (lastlog)` / `Auth / Logons (wtmpdb/lastlog2)` (`linux.artifacts`) | LoggedOn | `last_login_utc`/`login_utc` Bound | `name:user` — actor | Name `Name(user)`; Endpoint `Endpoint(remote_host_or_addr)` | `user` | Accounts | — |
+| `Shell Command History` (`linux.artifacts`, also macOS) | Command | `timestamp_utc` Exact **when present** (6/23 rows), else Undated (order-only; see §4a.4 N-W2-2) | `profile:source_file` — actor (home owner) | Target `CommandTarget(command)`; Path n/a | `command` / Detail `shell`,`sequence` | Execution | Command |
+| `Persistence (cron)` (`linux.artifacts`) | Persisted | Undated (file mtime not emitted; Bound if added) | `name:owner` ‖ `profile:source_file` — actor | Path `CommandPath(cron-command of entry)` (new Norm, §4a.4) | `entry` / Process cron command / Detail `source_kind` | Execution | UserWritable, Command |
+| `Persistence (systemd units)` (`linux.artifacts`) | Persisted | Undated | none (system scope) | Path `CommandPath(exec_start)` | `unit_name` / `exec_start` / Detail `provenance`,`scope` | Execution | UserWritable, Command |
+| `Persistence (XDG autostart)` (`linux.artifacts`) | Persisted | Undated | `profile:source_file` — actor | Path `CommandPath(exec)` | `name` / `exec` / Detail `autostart_enabled` | Execution | UserWritable, Command |
+| `Persistence (rc.local)` (`linux.artifacts`) | Persisted | Undated | none | Path `CommandPath(entry)` | `entry` | Execution | UserWritable, Command |
+| `Recent Files (XBEL)` (`linux.artifacts`) | Opened | `visited_utc` Exact (`added_utc`,`modified_utc` fallbacks) | `profile:source_file` — actor | Path `Path(file://-stripped href)` (§4a.4 N-W2-1) | `href` / Detail `mime_type` | Execution (user file use) | — |
+| `Docker Container` / `Podman Container` (`linux.containers`) | Executed | `started_at`/`created` Exact | `profile:storage_root` when rootless (actor); else none | Name `ToolName(names‖name‖image_ref)`; Target `CommandTarget(process_args)` | `names`/`name` / Process `image_ref`‖`image` / Detail `process_args`,`running`,`exit_code` | Execution | Catalogue, Command |
+| `linux.containers.lab :: File Hash` | FileSeen | `modified_utc`/`created_utc` Bound | none | Path `Path(path)` | `path` / Detail `md5`,`sha256` | Matches | (flagged via analyzer Hash Match on same path) |
+
+**Project as acts (macOS):**
+
+| Sub-artifact (module) | ActKind | Act time / TimeKind | Account | Join keys (Norm) | Item / Process / Detail | Triage | Sig |
+|---|---|---|---|---|---|---|---|
+| `App Usage` (`macos.artifacts`) | Executed | `start_utc` Exact (`end_utc` as end) | none (knowledgeC carries no user field) | Name `ToolName(app)` | `app` / Detail `vendor`,`duration_seconds`,`interaction` | Execution | — |
+| `Download Provenance (Quarantine)` (`macos.artifacts`) | Downloaded | `quarantined_utc` Exact | `name:responsible_app_name` (the agent, labelled as such) | Name `FileName(file_name)`; Endpoint n/a | `file_name` / Detail `downloaded_from_url`,`domain`,`responsible_app_bundle_id` | Internet | Family |
+| `Downloads Without Source URL` (`macos.artifacts`) | Downloaded | `quarantined_utc` Exact | `name:responsible_app_name` | Name `FileName(file_name)` when present (rare) | `file_name`‖`responsible_app_name` / Detail `arrival_method` | Internet | — |
+| `Recent Items (MRU)` (`macos.artifacts`) | Opened | Undated (no time field) | `profile:source_file` — actor | Path `Path(path)`; Path2 `Path(backing_file)` | `path` / Detail `list`,`disk_image_backed` | Execution (user file use) | — |
+| `Persistence (On-Disk Catalog)` (`macos.artifacts`) | Persisted | Undated | `profile:source_file` — actor (user scope) | Path `CommandPath(program‖program_arguments)`; Name `ToolName(name)` (bundle id) | `name` / `program` / Detail `type`,`scope`,`run_at_load` | Execution | UserWritable, Command, Catalogue |
+| `Unified Logs` / `Unified Logs (Lab)` (`macos.artifacts[.lab]`) — projections by `event` via `When` | `Sudo Command`→Command; `SSH Login`→LoggedOn; `SSH Login Failed`/`Sudo Authentication Failure`→LogonFailed; `Downloaded File Opened …`→Opened; `Console Login`/`Screen Unlocked`→LoggedOn | `event_time` Exact | `name:user_account` — actor (`account_source` discloses "named in message" vs "owner of logging process"); when source is the **logging process owner** on a non-auth event, treat as writer and drop account | Endpoint `Endpoint(remote_address)`; Path `Path(file_path)`; Target `CommandTarget(command)` | `summary` / `command` / Detail `outcome`,`auth_method`,`risk_indicator` | Accounts / Internet / Downloads | Command |
+| `Privacy Grants (TCC)` (`macos.artifacts`) | Persisted | `last_modified_utc` Bound | none (system db) | Name `ToolName(client)` (bundle id) | `client` / Detail `service`,`auth_value` | Execution | — (joins the Gatekeeper playbook only) |
+
+Notes on the macOS set:
+- **Downloads have no on-disk path** on macOS — only `file_name`. So mac dropper/flagged-file chains
+  join by **name**, a Value link capped at Medium, never Identity. This is a disclosed ceiling, not a
+  collection gap; it is stated in each playbook's status.
+- **`Downloads Without Source URL`** is 1,244 rows, mostly `sharingd`/AirDrop machinery with no file
+  name. Projected so its dated rows feed Activity, but almost none carry a join key, so they surface
+  as activity counts, not links. Acceptable.
+- **su session rows** inside `Auth / Logons (journald)` (process `su`) carry `elevated_to` but no
+  command; they are the jump-to-root anchor (§4a.2 COR-ROOTCRON). Project `session_opened`(su) as
+  Command with `elevated_to` in Detail; `session_closed` is not projected (§2c — one act, one row).
+
+**Mark not-an-act (with reason):**
+
+| Sub-artifact | Reason |
+|---|---|
+| `Package History (dpkg/apt)` | package-manager transaction log; the lines name no actor, and the user-facing installs are already carried by `Installed Applications` (with `install_type`) and by the sudo `apt install` command in the auth sources. §2b. |
+| `Package History (dnf/yum)` | same as dpkg/apt. |
+| `Package History RPMDB` | RPM database inventory; point-in-time package state, no act. (If a future need arises, `install_time_utc`+`name` could become an `Installed` Bound projection like Windows `Installed Applications` — not needed for any W2 playbook, so left as not-an-act now.) |
+| `System Log (syslog/messages)` | ambient OS logging (§2); the user-intent events (logons, sudo, cron) are projected from auth/journald/auditd instead. Keying anything here on `pid`/`uid` would be keying on the writer. |
+| `System Journal (journald)` (general rows) | ambient OS logging. **Exception:** the `cron_run_summary` rows (they carry `command`,`account`,`run_count`) ARE projected — Executed, `first_run_utc`/`last_run_utc` as a List, `name:account`, Target `CommandTarget(command)`. Everything else in this sub-artifact is machinery and a `When` filter leaves it unprojected. |
+| `Docker Registry Credentials` | stored-credential inventory; config state, no act. |
+
+**Needs a JoinKeys normaliser change — see §4a.4:**
+- `Recent Files (XBEL)` `href` is a `file://` URL → **N-W2-1** (strip `file://`, then `Path`).
+- `Persistence (cron)` `entry` is `<schedule> [user] <command>` → **N-W2-1** also adds a cron-command
+  extractor so `CommandPath` sees the command, not the schedule.
+- macOS `/private/var`↔`/var` and `/private/tmp`↔`/tmp` firmlink fold in `PathKey` — **N-W2-1**. Shell
+  history and Unified Logs on macOS emit both spellings; without the fold a `/private/tmp/x` download
+  never joins a `/tmp/x` run.
+- Linux paths are case-sensitive while `PathKey` lower-cases. This is accepted: it can only
+  over-merge two files that differ solely in case (rare), never split a real chain. No change.
+
+### §4a.2 The 14 W2 playbooks
+
+Shorthand as in §3.4b/PLAN-CORRELATION-P2 §G: Req/Opt, "Exec rows" = the per-OS execution
+projections above. Severity follows decision 1 (Medium default; High only when a step is already
+High or every required link is an Identity). Each playbook needs an "Other explanations" line (drafted
+below) and a false-positive guard. Fields were checked in the facts named.
+
+**g2 Hiding**
+
+1. **COR-VSSDEL-01 "Recovery points deleted"** (win) — anchor: `Suspicious Command Behaviour`/4688
+   `data_CommandLine`/4104 naming `vssadmin delete shadows`, `wbadmin delete`, `bcdedit … recoveryenabled no`,
+   `wmic shadowcopy delete` → `Volume Shadow Copies` shows none → (opt) `Log Tampering`, same account,
+   side by side. Join: command record, then account (SideBySide). Guard: the command must match a new
+   BehaviourRules "shadow-copy/backup deletion" category (see §4a.3 — not in `BehaviourRules.All`
+   today). **Field reality:** `Volume Shadow Copies` was 0 rows on every P2 capture, and the catalog is
+   empty on real hosts (memory `vss-catalog-is-empty-on-real-hosts`), so step 2 is informational only;
+   the anchor is the command and the finding stands on it alone (MinSteps 1 + RequireSignal on the
+   command). Other explanations: "routine backup rotation or a disk-cleanup script". Severity Medium.
+2. **COR-BROWSERWIPE-01 "Browser history removed"** (all) — `Sites Missing From History` + `Deleted
+   History (Recovered)` in the **same `browser`+`profile`** → (opt) anti-forensic program ran, same
+   account. Join: `profile` (a composite Name key `browser|profile`, new §4a.4 N-W2-3). Both are
+   already projected under `crossplatform.browser` as `Browsed` (Hiding group) — **add the playbook
+   only.** Guard: both sub-artifacts must name the same profile; a profile that has only one of them
+   does not fire (a fresh profile has missing-from-history with no recovery, which is normal). Other
+   explanations: "the browser's own history-expiry, or the user clearing history for privacy".
+   Severity Medium.
+3. **COR-HIDDENVM-01 "Hidden virtual machine"** (all) — `Virtual Machine Apps` (vm inventory row, has
+   `config_path`) → `Virtual Machine Disk Files` (`path`) → (opt) LNK `volume_serial_number` → USB.
+   Join: path prefix (the VM folder), then Vol. Both projected under `crossplatform.filecategory` as
+   FileSeen. Guard: the disk file must sit under or beside the VM config folder (path-prefix match),
+   and a disk on a **removable/external** volume or named "burner"/"staging" raises it; a VM in the
+   default `~/VirtualBox VMs` with no removable media is left at Medium. Other explanations: "ordinary
+   local virtualization for development or testing". Severity Medium.
+
+**g3 Accounts**
+
+4. **COR-ACCTREVIVE-01 "Disabled account brought back"** (win) — 4722 (account enabled) by a human
+   SID → 4624 by that same SID. Join: `data_TargetSid`(4722) = `data_TargetUserSid`(4624), Identity.
+   **Field reality (VM-run2):** 4722 carries `data_TargetSid` and `data_SubjectUserSid`; `Account
+   Changes` already projects `AccountChanged` for 4722/4726 with those keys — **add the playbook; the
+   projection exists.** Guard: the enabler (`data_SubjectUserSid`) must be a human SID (`IsHumanSid`)
+   and differ from the target (reuse `HumanCreator`). Other explanations: "an administrator
+   re-enabling an account for a returning user". Severity **High** (SID identity links).
+5. **COR-EXPLICITCRED-01 "Signed in with someone else's password"** (win) — 4648 explicit credentials
+   (`data_SubjectUserSid` → `data_TargetUserName`) → 4688 process under the target's logon. **Field
+   reality (VM-run2):** 4648 is projected as `ExplicitLogon` with Actor `data_SubjectUserSid` and Name
+   `data_TargetUserName`; 4688 carries `data_SubjectUserSid`/`data_SubjectLogonId`. The clean join is
+   subject→target by **name** then the target's 4688 by SID. Join: Name (4648 target → 4624 target to
+   get the target SID) then SID to 4688; practically, ship it as 4648 → 4688 where 4688
+   `data_SubjectUserName` = 4648 `data_TargetUserName` (Value link, Medium). Guard: subject ≠ target,
+   both human; `data_TargetDomainName` present (the first VM 4648 had an empty target domain — a local
+   SMB loopback; require a resolved target). Other explanations: "runas for legitimate admin work, or
+   a scheduled task started under a service identity". Severity Medium.
+6. **COR-SSHKEY-01 "SSH key planted, then used"** (linux, mac) — `SSH Keys/Trust` `authorized_keys`
+   entry (`fingerprint_sha256`) → auth "Accepted publickey" with the **same key fingerprint**. Join:
+   fingerprint (Identity). **BLOCKED on collection:** the auth side's fingerprint lives only inside
+   `raw_line` ("… ssh2: ED25519 SHA256:JkZs…"); it is not a field. See §4a.3 flag — small collector
+   change. `authorized_keys` side IS collected (`fingerprint_sha256`). Recommendation: **ship partial
+   in P5** — the authorized_keys entry is projected and listed; the "then used" step is marked "not
+   evaluable: auth key fingerprint not captured" until the collector field lands (recommended same
+   session). Other explanations: "the user's own key, added by them for their own access". Severity
+   High if the fingerprint join fires (Identity), else the key presence is a single signal.
+7. **COR-ROOTCRON-01 "Jump to root, then persistence"** (linux) — `Auth / Logons (journald)` sudo `-i`
+   or `su` (elevation) → root cron / systemd unit naming a program in `/tmp`, `/dev/shm` or a home.
+   Join: account (SideBySide, within a window) OR — stronger — the persistence step's `CommandPath` is
+   in `Staging` (which already lists `/tmp/`, `/dev/shm/`). **Field reality:** the VM cron row
+   `*/17 * * * * root /tmp/.systemd-helper 3` and the XDG `exec=/tmp/.systemd-helper` both name a /tmp
+   binary; sudo rows show `sudo -i`-style elevations. Ship it as: anchor = elevation to root (`sudo`
+   with `elevated_to=root`, or `su`), Req step = `Persistence (cron/systemd/XDG/rc.local)` whose
+   `CommandPath` `IsStagingPath`, linked **side by side by account within 24 h** (persistence has no
+   time, so this is account-only between rare kinds — add elevation to the rare set, §4a.4 N-W2-5).
+   Guard: the persistence program must be in a staging path (a root cron calling `/usr/bin/env true`
+   does not fire — it is in the capture and must stay silent). Other explanations: "an administrator
+   installing a legitimate root service". Severity Medium (side by side).
+
+**g4 Internet**
+
+8. **COR-DOCPROG-01 "Document launched a program"** (win; mac live) — `Process Snapshot` lineage /
+   4688 `data_ParentProcessName` = Word/Excel/Outlook/Acrobat/Preview → child shell/script host → (opt)
+   file it wrote, executed. Join: ppid lineage (Record). **Field reality (VM-run2):** 4688 carries
+   `data_ParentProcessName` and `data_NewProcessName`; Process Snapshot carries `ppid`/`parent_process`.
+   The `Parent` key already exists on both projections. Ship it as: anchor = an Exec row whose
+   `Parent`(image) base name is in an office/reader set → this row's child is a shell/script host
+   (`cmd`,`powershell`,`wscript`,`cscript`,`mshta`,`bash`,`sh`,`osascript`). Guard: a document app
+   spawning its own updater or helper (same vendor path) does not fire; require the child to be a
+   generic interpreter. Other explanations: "a document add-in or an office app's own update helper".
+   Severity Medium (High if the child carries a signal).
+
+**g5 Crypto**
+
+9. **COR-WALLET-01 "Crypto wallet in use"** (all) — `Crypto Wallet Apps`/`Browser Wallet Extensions`
+   → app ran (App Usage / Exec rows) → `Crypto Wallet Files`/`Wallet Contents` in that app's data path
+   → (opt) `Crypto Address Watchlist Hit`. Join: app data path prefix; then file path. **Field
+   reality:** `Crypto Wallet Apps` `path` = `~/Library/Application Support/Ledger Live` etc;
+   `Wallet Contents`/`Crypto Wallet Files` `path` = `~/.electrum/wallets/…`, `~/.config/Exodus/…`;
+   `Crypto Address Watchlist Hit` carries `address`,`sourceSubArtifact`. All projected under
+   `crossplatform.filecategory`/`analyzers.keywordhash`. Ship: anchor = Wallet Apps/Files present
+   (FileSeen, Crypto group), Req step = the same app's data-path file (path-prefix link — reuse
+   `Path`), (opt) watchlist hit same path. Guard: wallet files alone are common; require either a
+   `Wallet Contents` row with `has_seed_phrase`/`xpub_count`>0 **or** a watchlist hit, so a dormant
+   installed wallet with no content does not fire (RequireSignal). Other explanations: "ordinary
+   personal cryptocurrency use". Severity Medium (High on a watchlist hit, which is already High).
+
+**g6 Removable**
+
+10. **COR-ARCHIVESTAGE-01 "Data staged in an archive, then moved out"** (all) — archive tool ran
+    (7-Zip/WinRAR/zip/`tar`) → `Archive Contents`/`Archive Encryption` file in a user folder → same
+    archive on USB (LNK serial) or in a Cloud-Sync folder. Join: path / name+size / volume serial.
+    **Field reality:** `Archive Contents` carries `path`,`entries`,`double_extension_count`,
+    `nested_archive_count`; `Cloud-Sync` carries `cloud_root`/`local_path`. Ship: anchor =
+    `Archive Contents`/`Archive Encryption` (FileSeen), Req = the archive `path` is under a `Cloud-Sync`
+    `cloud_root` (path-prefix) **or** a LNK/USB name+size match. Guard: an archive that only ever sat
+    in Downloads with no cloud/USB egress is Medium and says "no egress identified". Other
+    explanations: "a normal backup or a file sent to a colleague". Severity Medium.
+11. **COR-P2PSHARE-01 "Flagged file shared by P2P"** (all) — `P2P Apps` (torrent activity row, has
+    `save_path`,`torrent_name`,`bytes_uploaded`) → files in its `save_path` → `Hash Match` on them.
+    Join: path prefix; hash. **Field reality:** `P2P Apps` torrent rows carry `save_path`
+    (`/home/priyanshu/Downloads/torrents`, `/media/usb-seed`, `/Volumes/EXT-SSD/misc`) and
+    `bytes_uploaded`. Ship: anchor = a `Hash Match`/`Keyword Hit`/`YARA Hit` file whose path is under
+    a P2P `save_path` (path-prefix, reuse `Path` with a prefix match — see §4a.4 N-W2-4). Guard: a P2P
+    app installed but with `bytes_uploaded`=0 and no matched file under its save path does not fire.
+    Other explanations: "the file was downloaded for personal use, not shared". Severity follows the
+    hit (High for a Hash Match).
+12. **COR-CLOUDHIT-01 "Flagged file in a cloud-sync folder"** (all) — `Cloud-Sync` client present
+    (`cloud_root`) → `Hash Match`/`Keyword hit` under that sync root. Join: path prefix. **Field
+    reality:** `Cloud-Sync` carries `cloud_root`/`local_path` (`~/Dropbox`, `~/Library/Mobile
+    Documents/com~apple~CloudDocs`). Ship: anchor = the flagged file; Req = its path is under a
+    `Cloud-Sync` `cloud_root` (path-prefix). Guard: the match must be a Medium+ analyzer hit, never a
+    PII hit on metadata (§A.d). Other explanations: "an innocuous file that happens to live in a synced
+    folder". Severity follows the hit.
+
+**g7 Execution**
+
+13. **COR-SHELLDLRUN-01 "Download-and-run from the shell"** (linux, mac) — `Shell Command History`:
+    `curl`/`wget … -o P` → `chmod +x P` → `P` → cron/systemd/LaunchAgent naming P. Join: path
+    (`CommandTarget` of the download writes P; `chmod +x P` and the bare run name P; persistence names
+    P). **Field reality:** real history has `curl -L -o "X" url`, `wget http://…`, `curl -s http://…/payload.sh | bash`,
+    `chmod +x`. `JoinKeys.CommandTarget` already parses `curl -o/--output`; add `wget -O` and a bare
+    `> P` redirect (§4a.4 N-W2-4 small). Ship: anchor = a history download command whose `CommandTarget`
+    yields P; Req = another history line (or an Exec row) naming P; (opt) persistence naming P.
+    **Ordering:** join on P alone (strong), steps **Unordered/AllowUndated** — the gateway's "history
+    line order" is a refinement, DEFERRED (§4a.4 N-W2-2): the path join catches the pattern without it,
+    and strict ordering needs a new TimeKind that is not worth it until false positives appear. The
+    `| sh` form (no file on disk) cannot link — it stays an L3/Unlinked signal, the honest result.
+    Guard: P must be in a user/staging path. Other explanations: "an admin or developer fetching and
+    running a tool by hand". Severity Medium (High if P carries a hit).
+14. **COR-GATEKEEPER-01 "App opened past Gatekeeper"** (mac) — `Download Provenance (Quarantine)` →
+    `xattr -d com.apple.quarantine`/`spctl` in `Shell Command History` or `Unified Logs` → App Usage /
+    exec → `Persistence (On-Disk Catalog)` naming it → (opt) `Privacy Grants (TCC)` to it. Join: bundle
+    id / app name (no path on quarantine). **Field reality:** real history has
+    `xattr -dr com.apple.quarantine ~/Downloads/ForensicTool.app`; quarantine carries
+    `responsible_app_bundle_id` + `file_name`; Unified Logs has "Downloaded File Opened
+    (Gatekeeper/XProtect check)" with `file_path`; TCC `client` is a bundle id; On-Disk Catalog `name`
+    is a bundle id. Ship: anchor = the `xattr -d …quarantine` history command (its `CommandTarget`/
+    argument names the app path) → Req = App Usage / exec / On-Disk Catalog naming that app (by
+    `ToolName` of the bundle/app name) → (opt) TCC grant to that bundle id. Guard: `xattr -d` on a
+    user-downloaded app, not on an Apple-signed path. Other explanations: "a user deliberately opening
+    a trusted app the first time (Gatekeeper's normal prompt)". Severity Medium.
+
+### §4a.3 Playbooks whose fields are not collected yet
+
+| Playbook | Missing field | Smallest collector change | New Gateway? | Recommendation |
+|---|---|---|---|---|
+| COR-SSHKEY-01 | auth "Accepted publickey" **key fingerprint** (in `raw_line` only) | `LinuxAuthCollector.ClassifyAuthMessage` + `MacUnifiedLogCollector`: capture the trailing `SHA256:…` fingerprint from the Accepted line into a `key_fingerprint` field (regex already matches the line; add one group). | No — a new field in an approved module. | **Build in P5.** Tiny, and it is the only thing between a partial and a full Identity-linked playbook. `authorized_keys` already carries `fingerprint_sha256`. |
+| COR-VSSDEL-01 | a BehaviourRules category for shadow-copy/backup deletion | add one `BehaviourRule` row: `vssadmin\s+delete\s+shadows`, `wbadmin\s+delete`, `bcdedit[^\n]*recoveryenabled\s+no`, `wmic[^\n]*shadowcopy\s+delete`. | No — extends the analyzer. | **Build in P5** (one rule row; it is a cross-cutting signal anyway). |
+| COR-SHELLDLRUN-01 | `wget -O` / `> P` destinations in `CommandTarget` | add `wget` `-O`/`--output-document` and a trailing `> P` redirect to `JoinKeys.CommandTarget`. | No. | **Build in P5** (a few lines; curl/PowerShell/certutil/bitsadmin already covered). |
+| COR-SHELLDLRUN-01 (strict order) | an order-only time kind for shell-history sequence | §4a.4 N-W2-2. | No. | **Defer.** Ship the path-join version; build the order kind only if the path join over-fires on a real sweep. |
+| COR-DOCPROG-01 (mac) | 4688-equivalent parent/child on live macOS | `Process Snapshot` already carries `ppid`/`parent_process`; the office-parent set is the only addition. | No. | **Build in P5** (win from 4688, mac from live Process Snapshot lineage; both fields exist). |
+| COR-GATEKEEPER-01 | TCC `client` as a path | not needed — the bundle-id join suffices; `client`, On-Disk `name` and quarantine `responsible_app_bundle_id` are all bundle ids. | No. | **Build in P5** — no collection change. |
+
+Everything else needs no collection change: the fields the 14 playbooks join on are already emitted
+(verified in the captures named above).
+
+### §4a.4 Engine changes
+
+Keep them minimal and reuse what exists (bursts, `Within`/interval containment, `Distinct`,
+`SharedKey`, `Step.From`, `Unordered`, `AllowUndated`, `WindowMinutes`, `OtherVolume`, multi-serial
+`Vol` all already exist and are reused unchanged).
+
+- **N-W2-1 — POSIX/firmlink path normalisation** (`common/JoinKeys.cs`). (a) In `PathKey`, after the
+  existing folding, strip a leading `/private` so `/private/var`↔`/var` and `/private/tmp`↔`/tmp`
+  join. (b) A `file://` strip for XBEL `href` (new `Norm.FileUrlPath`, or handle in `VolPath`). (c) A
+  cron-command extractor: given a cron `entry`, drop the 5 schedule fields and an optional user field,
+  then `CommandPathKey` the remainder (new `Norm.CronCommand`). Tests: `PathKey("/private/tmp/x") ==
+  PathKey("/tmp/x")`; `CronCommand("*/17 * * * * root /tmp/.systemd-helper 3")` → `/tmp/.systemd-helper`.
+- **N-W2-2 — order-only TimeKind for shell history. DEFERRED.** Not built in P5. The download-and-run
+  playbook ships joining on the parsed path (strong) with `Unordered`+`AllowUndated`. Record the
+  reason in the rule status. Build a `TimeKind.Order` (ordered by `source_file`+`sequence`, never
+  counted, never reference time) only if a real sweep shows the path join over-firing.
+- **N-W2-3 — composite browser-profile key** for COR-BROWSERWIPE-01: a `browser|profile` Name key on
+  the two deleted-history projections (one `Key(JoinKind.Name, Norm.Name, …)` built from both fields,
+  or reuse `AnchorBy`). One line in the projection; no engine change.
+- **N-W2-4 — path-prefix join** for COR-P2PSHARE-01 / COR-CLOUDHIT-01 / COR-ARCHIVESTAGE-01: a step
+  that matches when the candidate's `Path` is **under** the previous step's folder `Path`, not equal.
+  Smallest form: a `Step.PrefixOf` bool checked in `Admissible` (prefix compare on the already-built
+  path keys). Plus the `CommandTarget` `wget -O`/`>` extension (N-W2-3 of §4a.3). Reuse `Path`; no new
+  JoinKind.
+- **N-W2-5 — elevation is a rare kind.** Extend `CorrelationTable.IsRare` so a journald/auditd
+  `elevation`/sudo/`su`-to-root event counts as rare (it already treats anti-forensic runs as rare),
+  so COR-ROOTCRON-01's account-only side-by-side link to a staging-path persistence entry is allowed
+  (§3.4 account-link rule). One predicate.
+- **No new JoinKind** for SSH fingerprint in P5: COR-SSHKEY-01 ships partial (authorized_keys listed;
+  "then used" not evaluable). When the `key_fingerprint` field lands, add `JoinKind.Fingerprint` +
+  `Norm.Fingerprint` (trim, upper-case the `SHA256:` body) — one enum value and one normaliser, no
+  matcher change.
+
+### §4a.5 Cost
+
+Per-fact budget is ~14 µs/fact (P2 laptop baseline, §D). The high-volume W2 sources are journald
+auth (2,776 rows on the Linux sweep), auditd (1,295), App Usage (3,975 on the Unified-Logs mac run),
+Unified Logs, syslog and System Journal. The two biggest — general `System Journal` and
+`System Log` — are **not projected** (not-an-act / `When`-filtered), so they cost one dictionary
+update each in `Observe` and stop. The auth/auditd/App Usage sources are already aggregated per §2c
+(one row per act), so their projected counts are small (hundreds–low thousands). Every projection's
+`When` filter and `EventIds`/`event`-type dispatch keeps candidate lists small **at projection**,
+never in `Finish`. macOS FSEvents (170k rows) stays corroborating-only (§3.1a) — no change. Expected
+added per-fact cost: well under 1 µs averaged; re-measure on the Linux VM sweep and the Mac run
+against ~14 µs/fact, and record any regression as an open item, not a footnote.
+
+### §4a.6 Tests per batch
+
+Reuse `CorrelationKit` and the §6 suite. Per playbook: one positive that fires with the right
+severity and every link type checked; the §6 negatives that apply (steps out of order where ordering
+is claimed; different join values; noise-stamped anchor; account-only link between common kinds — must
+NOT fire; the playbook's own guard, e.g. COR-ROOTCRON a root cron calling `/usr/bin/env true` → no
+finding, COR-WALLET a dormant wallet with no content → no finding, COR-BROWSERWIPE a profile with
+only missing-from-history → no finding). Standing tests stay green: determinism (shuffle → byte
+identical), playbooks-off completeness (every planted chain still surfaces as L2/L3), hub rule, user
+account never bridges, banned words over every new title/explanation, keep-cited through
+`DropSystemNoise`/`ReportBudget`. Tripwire: after P5 the `Deferred` set is **EMPTY**.
+
+**Recommendation on the Deferred enum/const:** keep `Coverage.Deferred` and the `Deferred` set, but
+empty the set, and change the tripwire assertion from `Equal(29, …)` to `Empty(CorrelationTable.Deferred)`.
+Reason: the empty set is the *proof* that W2 is done and the mechanism that catches a future macOS/Linux
+sub-artifact added without a projection (it would land in `Unknown`, not silently). Removing the enum
+value would delete that tripwire and the coverage-fact wording (`subartifacts_deferred_w2`,
+`deferred_w2_facts_seen`, consumed by the report per `report-data-contract.md`); leaving it at 0 is a
+one-line change and keeps the report contract stable. Add a new test that pins `Deferred` empty so a
+re-deferral is a visible, deliberate edit.
+
+### §4a.7 VM seeding and the Mac run
+
+**Linux — `tools/vm-seed/seed-linux-p5.sh` (Ubuntu 26.04 arm64 VM).** The seed *steps* are the
+operator's to write (per the session-6 safety-classifier note); this lists only the evidence targets
+and the jq check each must satisfy, in the style the seed script already follows (`step`/`ok`/`skip`).
+The inode-reuse trap (memory `seed-inode-reuse-invalidates-ground-truth`) applies: **create every
+object first, delete nothing until all creation is done.** Snapshot the VM before seeding; roll back
+after.
+
+| Scenario (playbook) | Evidence that must appear | jq check |
+|---|---|---|
+| SSH key then used (COR-SSHKEY-01) | an `authorized_keys` entry with `fingerprint_sha256` **and** an `Auth / Logons (journald)` `login_success` whose key fingerprint equals it | `jq -e -s '[.[]\|select(.SubArtifact=="Correlated Finding" and .Fields.rule_id=="COR-SSHKEY-01")]\|length>0'` (full after the fingerprint field lands; partial until then) |
+| Jump to root then /tmp cron (COR-ROOTCRON-01) | a journald `sudo` with `elevated_to=root` (or `su`), and a `Persistence (cron)`/systemd/XDG whose command is under `/tmp` or `/dev/shm`, same account window | `rule_id=="COR-ROOTCRON-01"` present; the benign `/usr/bin/env true` root cron produces none |
+| Download-and-run from shell (COR-SHELLDLRUN-01) | `Shell Command History` with `curl -o P`/`wget -O P`, `chmod +x P`, `P`, and cron/systemd naming P | `rule_id=="COR-SHELLDLRUN-01"`; a `curl … \| sh` with no file produces only an Unlinked signal |
+| Password guessing then success (COR-PWGUESS-01, Linux arm) | ≥5 `login_failure` for one user from one addr in 10 min, then a `login_success` same user+addr | rule present; the all-`invalid_user` `nosuchuserN` burst without a matching success produces none |
+| Archive staging then egress (COR-ARCHIVESTAGE-01) | an `Archive Contents` file under a `Cloud-Sync` `cloud_root` (or on a USB save path) | `rule_id=="COR-ARCHIVESTAGE-01"` |
+| Hidden VM (COR-HIDDENVM-01) | a `Virtual Machine Disk Files` row beside a `Virtual Machine Apps` config, ideally on external media | `rule_id=="COR-HIDDENVM-01"` |
+| P2P share of a flagged file (COR-P2PSHARE-01) | a `P2P Apps` torrent row with a `save_path` and a `Hash Match` under it | `rule_id=="COR-P2PSHARE-01"` |
+| Crypto wallet in use (COR-WALLET-01) | `Crypto Wallet Apps` + a `Wallet Contents` with `has_seed_phrase`/`xpub_count` (+ a watchlist hit) | `rule_id=="COR-WALLET-01"` |
+| Browser history removed (COR-BROWSERWIPE-01) | `Sites Missing From History` + `Deleted History (Recovered)` in one profile | `rule_id=="COR-BROWSERWIPE-01"` |
+
+The existing `seed-linux-extra.sh` already lays down most of this (auditd, tor, torrent stores,
+wallets, cloud-sync, journald, sudo); `seed-linux-p5.sh` adds only the pieces a W2 chain needs that
+the earlier scripts do not create as a *linkable sequence* (the SSH-key-then-use pair, the
+root-cron-in-/tmp, the download-and-run history run). Run each check against
+`vm-results/linux/verify/<stamp>/facts.json` after `verify-linux-module.sh full-forensic-sweep --lab`.
+
+**macOS — NO app-driving, NO seeding that opens apps or runs osascript** (memory
+`no-driving-user-apps`). The Mac run verifies against what is already on the real host plus the
+existing lab fixtures. What the Mac run CAN verify with no app-driving, from the captures in hand:
+
+- COR-GATEKEEPER-01, COR-SHELLDLRUN-01 (mac), COR-WALLET-01 — the real history already contains
+  `xattr -dr com.apple.quarantine ~/Downloads/ForensicTool.app`, `curl -L -o …`, and the Electrum/
+  Ledger/Exodus wallet files are on disk. These fire on real data.
+- App Usage, Unified Logs (Sudo/SSH/Gatekeeper), Recent Items, Persistence, TCC — all present on the
+  real host; their **projections** are verified on the real run (counts > 0, dated acts enter
+  Activity).
+
+Which macOS playbooks therefore stay **fixture-only** (synthetic, never proven on a driven app),
+stated plainly: COR-SSHKEY-01 (mac) — needs an inbound SSH with a planted key, which we will not
+stage by driving sshd; COR-DOCPROG-01 (mac live) — needs an office app to spawn a child live, which we
+will not drive. Both ship tested on synthetic fixtures with the ceiling disclosed in the rule status,
+exactly as FSEvents did in P2 (decision 4, session 6). The Real-Host Verification Gate is satisfied
+for the *projections* (run on the real Mac, counts proven) and explicitly NOT claimed for those two
+*playbooks*.
+
+### §4a.8 Batching and agent order (analyzer-dev)
+
+Standing rules (watchdog, foreground test runs with a tool timeout — macOS has no `timeout` command,
+no broad `pkill`, one-line comments, no commits by the dev agent) as in PLAN-CORRELATION-P2 §E.
+
+| Batch | Contents | Engine changes in the batch | Agents |
+|---|---|---|---|
+| **W2-0** | All 30 projections + not-an-act moves; N-W2-1 (POSIX/firmlink/cron normalisers); empty the `Deferred` set + tripwire flip; the small collector fields (SSH `key_fingerprint`, VSS BehaviourRule, `wget -O`/`>` in `CommandTarget`) | N-W2-1, N-W2-5 | analyzer-dev (+ collector-dev for the SSH field, same session) → test-engineer → code-reviewer → security-auditor |
+| **W2-1** | Linux playbooks: COR-ROOTCRON, COR-SHELLDLRUN, COR-SSHKEY (partial), COR-P2PSHARE, COR-CLOUDHIT, COR-ARCHIVESTAGE, COR-BROWSERWIPE | N-W2-3, N-W2-4 | same |
+| **W2-2** | macOS playbooks: COR-GATEKEEPER, COR-WALLET, COR-DOCPROG (mac live), COR-HIDDENVM; and the remaining Windows W2: COR-VSSDEL, COR-ACCTREVIVE, COR-EXPLICITCRED, COR-DOCPROG (win) | — | same |
+
+Order W2-0 → W2-1 → W2-2. Each batch: analyzer-dev → test-engineer → code-reviewer → security-auditor,
+fixes back to the same dev agent. The real-host runs (Linux VM sweep + Mac run) happen once, after
+W2-2 reviews pass, per the one-final-sweep rule.
+
+**Risks.** (1) Base rates for the Linux/mac playbooks are unmeasured — a playbook firing on a clean
+host is an open item logged in the VM-progress docs. (2) macOS Downloads carry no path, so mac chains
+that would be Identity on Windows are Value/Medium here — a disclosed ceiling, not a bug. (3) The
+journald/auditd `uid`/`login_uid` trap (§4a.0) is the single highest-risk mistake; the projections
+above are built to never read those fields, and a test must assert a uid=0 sudo row still projects its
+actor. (4) `System Journal`/`System Log` left unprojected could hide a future high-value event —
+mitigated by the empty-`Deferred` tripwire catching any new sub-artifact, and by the general rows
+being genuine machinery today.
+
 ## 7. In plain English (what I understood, what I researched, how it will work)
 
 **What I understood.** The demo shows what a finding should look like. The hard part is making the tool *find* those chains itself among lakhs of facts, fast, without missing any, and without claiming links it can't prove.

@@ -68,6 +68,7 @@ internal static class LinuxSshCollector
         if (lines is null) return Array.Empty<Fact>();
 
         var facts = new List<Fact>();
+        var modified = FileModified(path);   // one stat per file, not per key
         foreach (var raw in lines.Take(MaxLines))
         {
             var line = raw.Trim();
@@ -84,9 +85,17 @@ internal static class LinuxSshCollector
                     ["fingerprint_sha256"] = Fingerprint(blob),
                     ["comment"] = string.IsNullOrEmpty(comment) ? null : comment,
                     ["source_file"] = path,
+                    ["file_modified_utc"] = modified,
                 }));
         }
         return facts;
+    }
+
+    /// <summary>The last-change time of the key file (metadata only, no read of its content), the nearest thing to when a key was added.</summary>
+    private static string? FileModified(string path)
+    {
+        try { var t = File.GetLastWriteTimeUtc(path); return t.Year > 1970 ? t.ToString("O") : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static IReadOnlyList<Fact> ScanKnownHosts(string moduleId, CollectionContext context, string path)
