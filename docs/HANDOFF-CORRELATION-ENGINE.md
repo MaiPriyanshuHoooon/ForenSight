@@ -998,3 +998,38 @@ Branch `feature/correlation-p5-followups`, pushed.
 
 ### Paste-ready start for the new chat
 > Continue ForenSight correlation work on branch feature/correlation-p5-followups (git pull first). Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 20". Start tools/agent-watchdog.sh 20 first. Order: finish item 9 (analyzer-dev, brief in the handoff) → commit/push → item 11 test-engineer, code-reviewer, security-auditor over the branch → item 12 targeted Mac sweep (give me the command; no Linux sweep, replay the Linux capture instead) → merge --no-ff to main. Commit and push after every finished feature. Big outputs to /Volumes/exFAT. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
+
+## Status in session 21 (2026-10-24): items 9, 11, 12 done; merged to main
+
+- Item 9 verified (see the note above "Remaining order" in session 20).
+- Item 11 gates:
+  - `5ab772b` test-engineer: +50 C# tests and +4 npm tests (pack hardening, posture boundary, conclusions panel). No bugs found.
+  - `3bd5675` + `64a0f26` code-reviewer and security-auditor fix round:
+    - Mac `OwnerPath` MacAlias fold. The C2-origin rule missed `/private/tmp`.
+    - The COR-GATEKEEPER guard now tests the xattr target, not the tool; `/usr/` is narrowed to bin/sbin/libexec.
+    - Pack hardening:
+      - enum comma lists are rejected;
+      - symlinks, FIFOs and non-regular files are rejected through a bounded single read (libc `open` with O_NONBLOCK);
+      - free text containing NeedsEsc chars is rejected;
+      - the file name is cleaned.
+    - Off-host dedupe is ordinal-minimum; the label comes from `VolumeOf` for `/media` and `/run/media`; the provider is matched on the folder name ("megan" is no longer MEGA).
+    - The watchlist disclosure is written once.
+    - Report: `Map.groupBy` removed (it broke Machine Summary on Chrome <117 and Safari <17.4); filter-scroll close and listener leak fixed; a no-ES2023 tripwire test added.
+  - `e59714b` benchmark: COR-POSTURE-01 is exempt from the bridge check, because it is a machine-level rollup.
+  - `d15db06` perf. Correlating 1M facts allocated 231 MB on the branch and 207 MB on main; it now allocates 158 MB. The cause was per-event closures in `MarkJustCreated` (already on main) and in the PathRel index (added on this branch). The Linux replay is byte-identical before and after.
+- Final suite: 5,870 / 0 failed / 2 skipped; benchmarks 2/2; npm 130/130.
+- Item 12, targeted Mac sweep `/Volumes/exFAT/ForenSight-runs/p5-followups/mac-20261023T221243Z/`, 213,876 facts. Headless checks are in `item12/`.
+  - App Usage: 3,783 of 3,817 rows carry `bundle_id`.
+  - Programs: 141, with "957 OS-shipped programs not listed".
+  - COR-POSTURE-01: High, score 19, 7 signals.
+  - Off-host Evidence: 3 rows.
+  - The conclusions panel renders.
+  - No Machine Posture.
+  - No console errors and no network requests.
+- Linux: no sweep, per Priyanshu. The capture replays through the final analyzers (`item9/zz-after.jsonl`).
+- Lesson: the sweep binary must sit on the medium the licence is bound to. A build on exFAT gets SerialMismatch, so build to the Mac disk and write only the output to exFAT.
+- Open, not blocking:
+  - Safari 15.0–15.3 lacks `Object.hasOwn` and `Array.at`, both used in the report.
+  - "Virtual disk not examined" is not an off-host kind.
+  - Optional: add App Usage and Persistence (On-Disk Catalog) to `FrequencyStacker.ExecutionArtifacts`.
+  - Roll the Linux VM back to `pre-p5-seed`.
