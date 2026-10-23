@@ -105,3 +105,34 @@ test("parseFinding carries rule_source", () => {
   assert.equal(parseFinding(finding("COR-7", "X", "Hiding", "High", { rule_source: "hq-pack:rules.json@ab12cd34" })).ruleSource, "hq-pack:rules.json@ab12cd34");
   assert.equal(parseFinding(finding("COR-8", "X", "Hiding", "High")).ruleSource, "");
 });
+
+test("top findings: capped at five, ties broken by id, Unlinked and posture excluded", () => {
+  const facts = [..."FEDCBAG"].map((c) => finding(`COR-${c}`, `R${c}`, "Execution", "High"));
+  facts.push(finding("COR-Z", "COR-UNLINKED-01", "Unlinked", "CriticalIoc"), finding("COR-Y", POSTURE_RULE, "Hiding", "CriticalIoc"));
+  const top = by(buildConclusions({ facts, modules: [] }), "correlated").lines.filter((l) => l.tag === "Top finding");
+  assert.deepEqual(top.map((l) => l.finding), ["COR-A", "COR-B", "COR-C", "COR-D", "COR-E"]);
+});
+
+test("off-host: unknown kind, missing fields and hostile text stay plain strings", () => {
+  const facts = [
+    f("analyzers.correlation", "Off-host Evidence", { item_kind: "mystery", item: "<img src=x onerror=1>", reason: "gone...  " }),
+    f("analyzers.correlation", "Off-host Evidence", {}),
+  ];
+  const lines = by(buildConclusions({ facts, modules: [] }), "offhost").lines;
+  assert.equal(lines[0].text, "A mystery named <img src=x onerror=1> is not on this disk: gone.");
+  assert.equal(lines[0].term, "<img src=x onerror=1>");
+  assert.equal(lines[1].text, "A item named unnamed is not on this disk.");
+  assert.equal(lines[1].term, "Off-host Evidence");
+});
+
+test("posture: a finding with no not_examined and no steps has one line and no note", () => {
+  const p = by(buildConclusions({ facts: [finding("COR-9", POSTURE_RULE, "Hiding", "Medium", { posture_score: "3" })], modules: [] }), "posture");
+  assert.equal(p.lines.length, 1);
+  assert.equal(p.note, null);
+  assert.equal(p.lines[0].tier, "medium");
+});
+
+test("critical FDE with no volume or provider still yields a line naming this machine", () => {
+  const e = by(buildConclusions({ facts: [f("analyzers.encryption", "Active Full-Disk Encryption", {}, "CriticalFde")], modules: [] }), "encryption").lines;
+  assert.match(e[0].text, /Full-disk encryption is active on this machine\./);
+});
