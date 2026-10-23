@@ -873,3 +873,26 @@ Branch `feature/correlation-p5-w2` (WIP commit, pushed). P5 plan = gateway §4a 
 
 ### Paste-ready brief: P5 gap tests (`test-engineer`) and review (`code-reviewer`)
 > Same as session 17's launch: test-engineer adds §6 negatives per W2 playbook, uid/auid trap tests, hostile normaliser input, forensic-integrity for the new SSH file-time field, determinism/playbooks-off/tripwire/banned words, replay over the Linux captures; code-reviewer reviews `git diff main...` against gateway §4a and the dev's deviation list (in the WIP commit message), read-only, must-fix vs follow-up. Then security-auditor on the same diff (footprint: the new `file_modified_utc` read; hostile shell-history/cron/XBEL input through the normalisers).
+
+## Status in session 18 (2026-10-24): P5 (W2) DONE and merged; follow-ups, P4c, P7 next
+
+P5 W2 is merged to main (`ab4e8e5`). Linux sweep `FINAL-20261023T174324Z` and Mac sweep `FINAL-20261023T174718Z` (both under `/Volumes/exFAT/ForenSight-runs/p5/`) are logged and clean. Full suite 5,729 passed / 0 failed / 1 skipped. Dead `HANDOFF-SESSION-*`, `HANDOFF-NOISE-PROGRAMME` and `HANDOFF-x64-RAM-TESTING` docs were deleted (git history keeps them); a few old docs still cite them by name.
+
+**Order the operator set:** (A) P5 follow-ups, (B) P4c column filters, (C) P7 HQ rule pack. Then the C# signing join + 2 Windows YARA items, and P4b.
+
+**(A) P5 follow-ups**
+1. Activity heatmap (`src/report-template/src/modules/correlation-activity.js` ~139-142): drop the long "Silent stretch(es): … No records — the PC was off…" paragraph. The dashed amber ring and the per-day hover (line ~169) already show it; keep those. Also trim the quiet-hours line if it is equally wordy. Rebuild `template.html` (see CLAUDE.md Commands), check on a real Mac report.
+2. PathRel steps (`CorrelationEngine.cs` ~1297, ~1317) hash every entry to 0, so each anchor scans every candidate (quadratic on P2PSHARE, CLOUD x2, HIDDENVM, WALLET). Index by folder `PathKey` or cap and disclose.
+3. COR-GATEKEEPER app-ran branch is dead for unrecognised bundle ids (`MacExecutionUsageCollector.cs:172` emits `FriendlyName`, null for unknown). Emit the raw bundle id or a stem field; build the gateway's "not on an Apple-signed path" guard.
+4. COR-BROWSERWIPE profile key = browser + profile folder name ("Default" collides across users): add the OS account from the path.
+5. Loopback guessing: wtmp/btmp, auditd, macOS Unified Logs still use `Norm.Endpoint`; use `Norm.LoginEndpoint` where it is a login.
+6. COR-DOCPROG interpreter list: add rundll32, regsvr32, certutil, python, perl.
+7. `CronCommand`/`CronUser` repeat the split code (one helper). `Admissible` letting an account-only link reach an undated record (`CorrelationEngine.cs` ~1507): confirm it is needed or restore the strict rule.
+8. `JoinKeys.PathKey` folds `/private/{var,tmp,etc}` on every OS; make it macOS-only.
+9. SSH Keys/Trust brief in `sub-artifact-briefs.json` still omits the key-file change time; add it.
+10. macOS COR-SSHKEY cannot fire until a macOS collector emits authorized_keys: decide whether to build one (needs a gateway check) or leave disclosed.
+
+**Housekeeping:** roll the Linux VM back to snapshot `pre-p5-seed`. Before any release tag, run CI's test filter on the Windows laptop and Linux VM.
+
+### Paste-ready start for the new chat
+> Continue ForenSight correlation work. Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 18" first. Branch from main. Order: (A) the P5 follow-ups, starting with removing the long silent-stretch paragraph from the activity heatmap, (B) P4c column filters, (C) P7 HQ rule pack (check docs/gateways/correlation-engine.md covers it). Start tools/agent-watchdog.sh 20 first. analyzer-dev builds, then test-engineer, code-reviewer, security-auditor. Big outputs to /Volumes/exFAT. One final sweep at the end, Mac sweep command to me. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
