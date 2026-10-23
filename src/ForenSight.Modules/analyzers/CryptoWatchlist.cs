@@ -22,15 +22,20 @@ internal sealed class CryptoWatchlist
 
     private CryptoWatchlist(Dictionary<string, (string, Severity)> addresses) => _addresses = addresses;
 
+    public static readonly CryptoWatchlist None = new(new Dictionary<string, (string, Severity)>());
+
     public bool HasAnyList => _addresses.Count > 0;
     public int Count => _addresses.Count;
 
-    public static CryptoWatchlist Load(AnalysisContext context, string moduleId)
+    public static CryptoWatchlist Load(AnalysisContext context, string moduleId) =>
+        Load(context.SidecarBaseDirectory, context.Footprint, context.SidecarDigests, moduleId);
+
+    public static CryptoWatchlist Load(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId)
     {
         // Case-insensitive because Ethereum addresses are routinely written in all-lowercase as
         // well as EIP-55 mixed case, and the same address in either form is the same address.
         var addresses = new Dictionary<string, (string, Severity)>(StringComparer.OrdinalIgnoreCase);
-        var directory = Path.Combine(context.SidecarBaseDirectory, "crypto-addresses");
+        var directory = Path.Combine(sidecarBaseDirectory, "crypto-addresses");
 
         foreach (var path in SidecarPaths.ListFiles(directory))
         {
@@ -56,13 +61,13 @@ internal sealed class CryptoWatchlist
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                context.Footprint.Record(FootprintKind.Other, moduleId,
+                footprint.Record(FootprintKind.Other, moduleId,
                     $"Crypto watchlist: '{path}' could not be read — {ex.GetType().Name}: {ex.Message}. " +
                     "NO address from this list was matched in this run.");
                 continue;
             }
 
-            SidecarPaths.DisclosureLoad(context, moduleId, "crypto address watchlist", path, loaded);
+            SidecarPaths.DisclosureLoad(footprint, digests, moduleId, "crypto address watchlist", path, loaded);
         }
 
         return new CryptoWatchlist(addresses);

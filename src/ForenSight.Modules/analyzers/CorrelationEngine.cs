@@ -164,6 +164,8 @@ internal sealed class CorrelationEngine
     private const int CorrCap = 6;
     internal int EventCount => _events.Count;
     internal IReadOnlyDictionary<string, string>? PackSources;   // rule id to its HQ pack file, set by Apply
+    internal CryptoWatchlist Watchlist = CryptoWatchlist.None;   // set by Apply; read only by COR-POSTURE-01
+    internal bool PostureOn = true;   // a named built-in rule, so the playbooks-off switch turns it off with the other playbooks
     internal bool MacScan;   // set by Apply from the facts' source modules, never from the host running the analysis
 
     internal CorrelationEngine(IEnumerable<string>? extraCatalogueNames = null, Playbook[]? playbooks = null, IEnumerable<string>? extraRemoteNames = null)
@@ -727,7 +729,8 @@ internal sealed class CorrelationEngine
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary in sidecar; built-in names only.");
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
         var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
-        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
+        var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint, null, CorrelationTable.ModuleId);
+        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
@@ -741,6 +744,7 @@ internal sealed class CorrelationEngine
         }
         output.AddRange(r.Findings);
         output.AddRange(r.Activity);
+        output.AddRange(r.OffHost);
         output.Add(r.Coverage);
         foreach (var line in r.Footprint) footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, line);
         return output;
@@ -776,6 +780,7 @@ internal sealed class CorrelationEngine
     {
         public List<Fact> Findings { get; } = new();
         public List<Fact> Activity { get; } = new();
+        public List<Fact> OffHost { get; } = new();
         public Fact Coverage { get; set; } = null!;
         public Dictionary<int, string> Refs { get; } = new();
         public List<string> Footprint { get; } = new();
@@ -860,6 +865,18 @@ internal sealed class CorrelationEngine
         foreach (var (idx, set) in refs) res.Refs[idx] = string.Join(",", set);
 
         foreach (var f in all) res.Findings.Add(ToFact(f, facts, quiet));
+
+        // COR-POSTURE-01 and the off-host list read the facts directly, not the act events
+        var posture = CorrelationPosture.Evaluate(facts, Watchlist, _moduleRows, PostureOn);
+        if (PostureOn) ruleStatus.Add((CorrelationPosture.RuleId, CorrelationPosture.RuleName, posture.Status, posture.Finding is null ? 0 : 1));
+        if (posture.Finding is not null)
+        {
+            res.Findings.Add(posture.Finding);
+            foreach (var i in posture.Cited)
+                res.Refs[i] = string.Join(",", (res.Refs.TryGetValue(i, out var old) ? old.Split(',') : Array.Empty<string>()).Append(CorrelationPosture.FindingId).Distinct().OrderBy(x => x, StringComparer.Ordinal));
+        }
+        res.OffHost.AddRange(posture.OffHost);
+        res.Footprint.Add($"Correlation off-host evidence: {posture.OffHost.Count:N0} VM, container or cloud-only item(s) whose files this host does not hold, listed as unscored Off-host Evidence rows; they never feed a finding's severity.");
 
         // L4 + L5
         var unlinked = ListUnlinked(cited, out var unlinkedTotal);
@@ -1950,7 +1967,7 @@ internal sealed class CorrelationEngine
     /// <summary>Control characters in record text become visible caret escapes (^M^J, ^I, and U+XXXX in angle brackets for C1), so a value can never forge a line or a column of the lead.</summary>
     private static bool NeedsEsc(char c) => char.IsControl(c) || (c > '\u007f' && char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
-    private static string Esc(string s)
+    internal static string Esc(string s)
     {
         var at = 0;
         while (at < s.Length && !NeedsEsc(s[at])) at++;

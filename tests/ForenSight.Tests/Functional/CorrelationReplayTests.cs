@@ -32,8 +32,9 @@ public sealed class CorrelationReplayTests
     internal static List<Fact> Load(string path)
     {
         var text = File.ReadAllText(path);
-        if (text.AsSpan().TrimStart().StartsWith("[")) return JsonSerializer.Deserialize<List<Fact>>(text, Json)!;
-        return text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => JsonSerializer.Deserialize<Fact>(l, Json)!).ToList();
+        var all = text.AsSpan().TrimStart().StartsWith("[") ? JsonSerializer.Deserialize<List<Fact>>(text, Json)!
+            : text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => JsonSerializer.Deserialize<Fact>(l, Json)!).ToList();
+        return all.Where(f => f.ModuleId != "analyzers.posture").ToList();   // older captures carry the retired Machine Posture fact
     }
 
     private static bool Unseeded(string path)

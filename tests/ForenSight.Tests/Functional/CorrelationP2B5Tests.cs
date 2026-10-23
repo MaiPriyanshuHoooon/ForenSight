@@ -622,7 +622,7 @@ public sealed class CorrelationP2B5Tests
         var pinned = new[]
         {
             "COR-ACCTABUSE-01|High|3 of 4 steps (1 optional)", "COR-CHAIN-01|Medium|2 stages, 2 sources", "COR-COVER-01|Medium|3 of 3 steps (1 optional)", "COR-DLDEL-01|Medium|3 of 5 steps (3 optional)",
-            "COR-DROPPER-01|Medium|5 of 7 steps (2 optional)", "COR-ENCHIDE-01|High|5 of 5 steps (3 optional)", "COR-PWGUESS-01|Medium|2 of 2 steps", "COR-REMOTERUN-01|Medium|3 of 3 steps (1 optional)",
+            "COR-DROPPER-01|Medium|5 of 7 steps (2 optional)", "COR-ENCHIDE-01|High|5 of 5 steps (3 optional)", "COR-POSTURE-01|Medium|2 signal(s), weighted count 5", "COR-PWGUESS-01|Medium|2 of 2 steps", "COR-REMOTERUN-01|Medium|3 of 3 steps (1 optional)",
             "COR-SVCUSER-01|Medium|2 of 3 steps (1 optional)", "COR-TASKUSER-01|Medium|2 of 4 steps (2 optional)",
         };
         string Shape(IEnumerable<Fact> o) => string.Join("\n", Findings(o).Where(f => !f.Fields["rule_id"]!.StartsWith("COR-UNLINKED")).Select(f => f.Fields["rule_id"] + "|" + f.Severity + "|" + f.Fields["completeness"]).OrderBy(x => x, StringComparer.Ordinal));

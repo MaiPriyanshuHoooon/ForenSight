@@ -123,6 +123,7 @@ internal static class CorrelationTable
     public const string FindingSub = "Correlated Finding";
     public const string ActivitySub = "Activity Day";
     public const string CoverageSub = "Correlation Coverage";
+    public const string OffHostSub = "Off-host Evidence";
     public const string Label = "Investigative lead · not an evaluative opinion";
     public const string DeferredW2 = "deferred to W2 (P5)";
     public const int FindingCapPerRule = 50;
@@ -717,7 +718,7 @@ internal static class CorrelationTable
     private static readonly string[] WinArt = { "windows.artifacts", "windows.artifacts.lab" };
     private static readonly string[] WinEvt = { "windows.eventlogs", "windows.eventlogs.lab" };
     private static readonly string[] Analyzers =
-        { "analyzers.keywordhash", "analyzers.liveioc", "analyzers.osartifacts", "analyzers.encryption", "analyzers.posture", "analyzers.carvedname" };
+        { "analyzers.keywordhash", "analyzers.liveioc", "analyzers.osartifacts", "analyzers.encryption", "analyzers.carvedname" };
 
     private static readonly Dictionary<(string Module, string Sub), Projection[]> _projections = BuildProjections();
 
@@ -1041,7 +1042,7 @@ internal static class CorrelationTable
         Add(Analyzers, "Duplicate MAC Address", Fl(Triage.Internet, false, "mac"));
         Add(Analyzers, "Encrypted Container (corroborated by the container tool's own history)", Fl(Triage.Hiding, true, "path", "process_name", "volume") with { Tag = "corroborated" });
         foreach (var sub in new[] { "Active Full-Disk Encryption", "Running Encryptor Process",
-                     "Potential Encrypted Container (heuristic — not confirmable)", "Machine Posture" })
+                     "Potential Encrypted Container (heuristic — not confirmable)" })
             Add(Analyzers, sub, Fl(Triage.Hiding, true, "path", "process_name", "volume"));
         foreach (var sub in new[] { "EFS Encrypted File", "Archive Encryption", "Potential Encrypted Container" })
             Add(Analyzers, sub, Fl(Triage.Hiding));
@@ -1167,6 +1168,7 @@ internal static class CorrelationTable
         ["Package History (dnf/yum)"] = "package-manager transaction log; names no actor, and the installs a user chose already show in Installed Applications and in the sudo command",
         ["Package History RPMDB"] = State, ["System Log (syslog/messages)"] = "ambient system logging; the user-intent events (logons, sudo, cron) are projected from the auth, journald and audit sources",
         ["Docker Registry Credentials"] = Inventory,
+        [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
     };
 
     /// <summary>Sub-artifacts waiting for a projection. Empty since P5/W2 and kept so a macOS or Linux sub-artifact added without one lands in Unknown, never silently (a test pins it empty).</summary>

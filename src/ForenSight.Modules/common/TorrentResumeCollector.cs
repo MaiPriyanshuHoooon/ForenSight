@@ -214,6 +214,9 @@ internal static class TorrentResumeCollector
             ? DateTimeOffset.FromUnixTimeSeconds(seconds.Value).UtcDateTime.ToString("O")
             : null;
 
+    /// <summary>Share ratio the collector emits when bytes went out but none came in.</summary>
+    internal const string UploadedWithNoDownload = "uploaded with no recorded download";
+
     /// <summary>Upload:download ratio. Above 1.0 means more was sent than received — the
     /// distinction between possessing content and distributing it.</summary>
     private static string? Ratio(long? uploaded, long? downloaded)
@@ -223,7 +226,7 @@ internal static class TorrentResumeCollector
         // Nothing downloaded but bytes sent = content seeded from local files. Reporting null here
         // discarded the strongest distribution signal there is, so it gets an explicit sentinel.
         if (downloaded is null or 0)
-            return uploaded > 0 ? ForenSight.Modules.Analyzers.MachinePostureAnalyzer.UploadedWithNoDownload : null;
+            return uploaded > 0 ? UploadedWithNoDownload : null;
         return ((double)uploaded.Value / downloaded.Value).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
     }
 }

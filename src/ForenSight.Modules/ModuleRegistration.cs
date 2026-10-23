@@ -46,9 +46,6 @@ public static class ModuleRegistration
         // Must be an analyzer, not a collector step — the records it needs are stamped system noise
         // and removed AFTER this stage, so this is the only layer that can still see them.
         registry.RegisterAnalyzer(new CarvedNameAnalyzer());
-        // Registered LAST: it correlates the findings the other analyzers and every collector
-        // produced, so it must see a fully populated store.
-        registry.RegisterAnalyzer(new MachinePostureAnalyzer());
         return registry;
     }
 }

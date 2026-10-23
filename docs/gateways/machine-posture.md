@@ -1,5 +1,7 @@
 # Gateway Review — Machine Posture Analyzer
 
+> **SUPERSEDED 2026-10-24 by `docs/gateways/correlation-engine.md` §4c.** `analyzers.posture` is retired. Its machine-wide concealment count is the correlation rule `COR-POSTURE-01`, and its off-host list is the unscored `Off-host Evidence` fact. This review is kept as the history of the weights and the calibration.
+
 > **Type:** Planning.md §0.1 Mandatory Gateway Architectural Gate
 > **Module:** `analyzers.posture` (Machine Posture)
 > **Status:** ✅ APPROVED by user 2026-08-27.

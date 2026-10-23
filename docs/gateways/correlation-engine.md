@@ -1013,6 +1013,8 @@ P7 is in the approved plan (§3.5, §4). This section fixes the file format, whi
 
 ## §4c Machine Posture folded into correlation; Machine Summary conclusions (Priyanshu, 2026-10-24)
 
+**Status: built (item 9, branch `feature/correlation-p5-followups`).** `COR-POSTURE-01` lives in `CorrelationPosture.cs`, called from `CorrelationEngine.Finish`; the playbooks-off switch turns it off with the other built-in rules, and `Off-host Evidence` facts stay on. The report summary section is report-frontend's.
+
 `analyzers.posture` is retired. Correlation's playbooks already cover its individual indicators. Its two unique outputs move here:
 
 1. **Machine-wide concealment rule (`COR-POSTURE-01`):**
