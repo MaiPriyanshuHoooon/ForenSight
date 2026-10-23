@@ -1,0 +1,107 @@
+// Machine Summary conclusions panel: section builders (None found vs Not assessed, ordering, counts, synthetic posture/off-host).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { installDomStub } from "./dom-stub.mjs";
+
+installDomStub();
+globalThis.requestAnimationFrame = () => 0;
+const { buildConclusions } = await import("../src/modules/machine-conclusions.js");
+const { parseFinding } = await import("../src/modules/correlation.js");
+
+const f = (ModuleId, SubArtifact, Fields = {}, Severity = null) => ({ ModuleId, SubArtifact, Fields, Severity, Classification: Severity ? "ThreatAnomaly" : "Observation" });
+const mod = (Id, extra = {}) => ({ Id, DisplayName: Id, IsAnalyzer: false, NotRun: false, IncompleteReason: null, ...extra });
+const finding = (id, rule, group, Severity, extra = {}) => f("analyzers.correlation", "Correlated Finding", { finding_id: id, rule_id: rule, title: `T ${id}`, triage_group: group, steps: "[]", ...extra }, Severity);
+const by = (s, id) => s.find((x) => x.id === id);
+
+test("six sections in the specified order", () => {
+  assert.deepEqual(buildConclusions({ facts: [], modules: [] }).map((s) => s.id), ["encryption", "threats", "correlated", "posture", "offhost", "notexamined"]);
+});
+
+test("empty with no modules is Not assessed; a run module with no facts is None found", () => {
+  const none = buildConclusions({ facts: [], modules: [] });
+  for (const id of ["encryption", "threats", "correlated", "posture", "offhost"]) assert.equal(by(none, id).state, "unassessed", id);
+  assert.equal(by(none, "notexamined").state, "none");
+  const ran = buildConclusions({ facts: [], modules: [mod("crossplatform.encryption"), mod("crossplatform.liveioc")] });
+  assert.equal(by(ran, "encryption").state, "none");
+  assert.equal(by(ran, "threats").state, "none");
+  const failed = buildConclusions({ facts: [], modules: [mod("crossplatform.encryption", { IncompleteReason: "Collection failed" })] });
+  assert.equal(by(failed, "encryption").state, "unassessed");
+});
+
+test("CriticalFde, containers and volume state; CriticalIoc stays a separate Critical line with its own tag", () => {
+  const facts = [
+    f("analyzers.encryption", "Active Full-Disk Encryption", { volume: "/", os_provider: "FileVault" }, "CriticalFde"),
+    f("analyzers.encryption", "Encrypted Container (corroborated by the container tool's own history)", { path: "/a" }, "High"),
+    f("analyzers.encryption", "Potential Encrypted Container (heuristic — not confirmable)", { path: "/b" }, "Medium"),
+    f("crossplatform.encryption", "FDE Volume State", { volume: "/", os_provider: "FileVault", fde_active: "true" }),
+    f("crossplatform.encryption", "FDE Volume State", { volume: "D:", os_provider: "BitLocker", fde_active: "false" }),
+    f("analyzers.liveioc", "C2 Endpoint Match", { remote_address: "203.0.113.5:443", owner_command: "evil" }, "CriticalIoc"),
+    f("analyzers.keywordhash", "YARA Hit", { path: "/x" }, "High"),
+    f("analyzers.keywordhash", "YARA Hit", { path: "/y" }, "High"),
+  ];
+  const s = buildConclusions({ facts, modules: [] });
+  const enc = by(s, "encryption").lines;
+  assert.equal(enc[0].tag, "Full-disk encryption");
+  assert.equal(enc[0].tier, "critical");
+  assert.match(enc[1].text, /2 encrypted containers.*1 confirmed/);
+  assert.equal(enc.filter((l) => l.tag === "Disk encryption state").length, 1, "FileVault state is covered by the Critical line");
+  assert.match(enc.at(-1).text, /BitLocker is off for D:/);
+  const thr = by(s, "threats").lines;
+  assert.equal(thr[0].tag, "Live indicator");
+  assert.equal(thr[0].tier, "critical");
+  assert.match(thr[1].text, /^2 YARA rule matches/);
+});
+
+test("correlated: counts per group, top findings by severity, posture counted but not in the top list", () => {
+  const facts = [
+    finding("COR-1", "A", "Execution", "Medium"), finding("COR-2", "B", "Execution", "High"),
+    finding("COR-3", "C", "Internet", "CriticalIoc"), finding("COR-4", POSTURE_RULE, "Hiding", "High"),
+    finding("COR-5", "COR-UNLINKED-01", "Unlinked", "Low"),
+    f("analyzers.correlation", "Correlation Coverage", { rules: "[]" }),
+  ];
+  const lines = by(buildConclusions({ facts, modules: [] }), "correlated").lines;
+  const groups = lines.filter((l) => l.tag === "Group");
+  assert.deepEqual(groups.map((l) => l.text), ["1 finding in Internet.", "2 findings in Programs run.", "1 finding in Hiding."]);
+  assert.equal(groups.length, 3);
+  const top = lines.filter((l) => l.tag === "Top finding");
+  assert.deepEqual(top.map((l) => l.finding), ["COR-3", "COR-2", "COR-1"]);
+});
+const POSTURE_RULE = "COR-POSTURE-01";
+
+test("posture: severity, score, signals, not_examined as module names; absent finding is None found only when the rule was evaluated", () => {
+  const steps = JSON.stringify([{ step: "Tor installed", item: "tor.exe" }, { step: "Wiper ran" }]);
+  const facts = [finding("COR-9", POSTURE_RULE, "Hiding", "High", { posture_score: "11", steps, not_examined: "crossplatform.a, crossplatform.b" }), f("analyzers.correlation", "Correlation Coverage", { rules: "[]" })];
+  const s = buildConclusions({ facts, modules: [mod("crossplatform.a", { DisplayName: "Module A" })] });
+  const p = by(s, "posture");
+  assert.equal(p.lines[0].tier, "high");
+  assert.match(p.lines[0].text, /score of 11/);
+  assert.equal(p.lines.length, 3);
+  assert.equal(p.lines[1].text, "Tor installed: tor.exe");
+  assert.match(p.note, /Module A, crossplatform\.b/);
+  assert.match(by(s, "notexamined").lines.at(-1).text, /Module A/);
+  const cov = (status) => f("analyzers.correlation", "Correlation Coverage", { rules: JSON.stringify([{ rule_id: POSTURE_RULE, name: "p", status, found: 0 }]) });
+  assert.equal(by(buildConclusions({ facts: [cov("evaluated, no match")], modules: [] }), "posture").state, "none");
+  assert.equal(by(buildConclusions({ facts: [cov("not evaluable: did not run")], modules: [] }), "posture").state, "unassessed");
+});
+
+test("off-host evidence: one line per item, labelled seize or request, unscored", () => {
+  const facts = [f("analyzers.correlation", "Off-host Evidence", { item_kind: "vm", item: "kali.vmdk", location: "E:\\VMs", reason: "disk image is not on this host", source_module: "m", source_sub_artifact: "s", source_path: "p" }), f("analyzers.correlation", "Off-host Evidence", { item_kind: "cloud", item: "Dropbox" })];
+  const o = by(buildConclusions({ facts, modules: [] }), "offhost");
+  assert.equal(o.lines.length, 2);
+  assert.match(o.lines[0].text, /virtual machine named kali\.vmdk at E:\\VMs is not on this disk: disk image/);
+  assert.equal(o.lines[0].tier, null);
+  assert.match(o.note, /Seize or request before leaving/);
+});
+
+test("not examined: failed, not-run and trimmed tables", () => {
+  const modules = [mod("a", { DisplayName: "Alpha", IncompleteReason: "Collection failed — X: boom." }), mod("b", { DisplayName: "Beta", NotRun: true, IncompleteReason: "Not run: not entitled by the current licence." }), mod("c", { IsAnalyzer: true, IncompleteReason: "ignored" })];
+  const lines = by(buildConclusions({ facts: [], modules, truncations: [{ ModuleId: "m", SubArtifact: "Big", Carried: 10, Total: 50 }, { ModuleId: "m", SubArtifact: "Full", Carried: 5, Total: 5 }] }), "notexamined").lines;
+  assert.deepEqual(lines.map((l) => l.tag), ["Failed", "Did not run", "Trimmed"]);
+  assert.match(lines[1].text, /Beta did not run: not entitled/);
+  assert.match(lines[2].text, /1 table trimmed.*40 rows.*Big 10 of 50/);
+});
+
+test("parseFinding carries rule_source", () => {
+  assert.equal(parseFinding(finding("COR-7", "X", "Hiding", "High", { rule_source: "hq-pack:rules.json@ab12cd34" })).ruleSource, "hq-pack:rules.json@ab12cd34");
+  assert.equal(parseFinding(finding("COR-8", "X", "Hiding", "High")).ruleSource, "");
+});

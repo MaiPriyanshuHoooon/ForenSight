@@ -2,6 +2,7 @@ import { el, clear, onDisplayTimezoneChange } from "./dom.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 import { timezoneToggle } from "./facts-table.js";
 import { CORRELATION_MODULE, parseFinding } from "./correlation.js";
+import { buildConclusions, renderConclusions } from "./machine-conclusions.js";
 import { buildPrograms, renderPrograms } from "./correlation-summary.js";
 import { buildEndpoints, renderEndpoints, isListen, progOf } from "./correlation-endpoints.js";
 import { openRecord, closeDrawer, expandInDialog, closeExpanded, goToFinding } from "./correlation-drawer.js";
@@ -36,6 +37,9 @@ export function renderMachineSummary(container, { facts, modules, truncations })
       el("p", { class: "text-[14px] text-text-secondary mt-1" }, "The whole machine, not just the findings, computed from the records in this report.")]),
     timezoneToggle(),
   ]));
+  const conclusionsHost = el("div", {});
+  renderConclusions(conclusionsHost, buildConclusions({ facts, modules, truncations }));
+  container.appendChild(conclusionsHost);
   const filters = el("div", { class: "no-print flex flex-wrap items-center gap-3 mb-4 text-[12px] text-text-muted" });
   const printNote = el("p", { class: "print-only text-[12px] mb-2" });
   const progCard = el("div", { class: "glass-card p-5 cor-fixed" }), epCard = el("div", { class: "glass-card p-5 mt-4" });

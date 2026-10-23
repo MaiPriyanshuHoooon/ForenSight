@@ -1066,3 +1066,22 @@ dialog.cor-overlay::backdrop { background: rgba(0, 0, 0, 0.45); -webkit-backdrop
 /* Print-only blocks never render on screen. Unlayered so it composes with the @media print rule
    above rather than fighting Tailwind Preflight's layered `[hidden]` (see router.js's note). */
 .print-only { display: none; }
+
+/* Machine Summary conclusions panel: solid fill, no blur, six sections in a responsive grid. */
+.mc-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.mc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.mc-sec { border: 1px solid var(--color-border-rest); border-radius: 12px; padding: 12px 14px; background: var(--color-bg-surface); min-width: 0; }
+.mc-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 6px; }
+.mc-num { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--color-glow-blue-light); color: var(--color-glow-blue-light); font-size: 11px; font-weight: 500; }
+.mc-note { font-size: 12px; color: var(--color-warning-amber); margin-bottom: 6px; }
+.mc-empty { font-size: 13px; color: var(--color-text-muted); }
+.mc-unassessed { color: var(--color-warning-amber); }
+.mc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mc-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.mc-sub { padding-left: 14px; }
+.mc-tag { font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase; color: var(--color-text-muted); }
+.mc-nosev { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--color-border-rest); color: var(--color-text-muted); }
+.mc-link { text-align: left; color: var(--color-text-primary); text-decoration: underline; text-decoration-color: var(--color-border-rest); text-underline-offset: 3px; }
+.mc-link:hover, .mc-link:focus-visible { color: var(--color-accent-cyan); text-decoration-color: var(--color-accent-cyan); }
+.mc-more { font-size: 12px; color: var(--color-text-muted); }
+@media print { .mc-panel, .mc-sec { background: #fff !important; box-shadow: none !important; } .mc-sec { break-inside: avoid; } }

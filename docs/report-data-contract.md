@@ -341,6 +341,32 @@ history, so the filter does not apply there, and the card says so.
 
 **Machine Summary page (`#machine-summary`, `correlation-machine.js`), computed in the browser (§3.10).** It sits after
 Correlation in the sidebar and has its own date/account filter (Programs only) and zone switch.
+- *What we concluded about this machine* (`machine-conclusions.js`, opens the page; no new payload section, nothing
+  collected): six sections in order, each a list of plain-language lines (severity badge, tag, linked sentence) built
+  from facts already carried. `buildConclusions({facts, modules, truncations})` is pure; `renderConclusions` uses
+  `textContent` only, a solid fill (no blur) and a 1-column grid at 390px.
+  1. *Encryption*: `analyzers.encryption` facts with Severity `CriticalFde` (labelled "Full-disk encryption", Critical
+     tier), `Encrypted Container*` / `Potential Encrypted Container*` (one count line, confirmed = High), `EFS Encrypted File`
+     and `Encrypted Archive`; plus one state line per `crossplatform.encryption` `FDE Volume State`
+     (`os_provider` BitLocker/FileVault/LUKS, `volume`, `fde_active`) not already covered by a Critical line.
+  2. *Live threats*: facts with Severity `CriticalIoc` (labelled "Live indicator": `Known-Bad Process Image`,
+     `C2 Endpoint Match`), then `YARA Hit`, `Hash Match`, `Hash Match (Conflict)` counts at their highest tier.
+     Critical stays one tier; the tag, not a fifth colour, separates the FDE and IoC classes.
+  3. *Correlated findings*: a count line per `triage_group`, then the top 5 findings by tier (not `COR-UNLINKED-01`,
+     not `COR-POSTURE-01`), each opening that finding on the Correlation page.
+  4. *Concealment posture*: the `Correlated Finding` with `rule_id` `COR-POSTURE-01`: its tier, `posture_score`, and each
+     evidence step as a signal line; `not_examined` (comma-separated module ids, shown by display name) becomes the
+     section note and a "Not examined" line. No finding: "None found" when `Correlation Coverage.rules` holds
+     `COR-POSTURE-01` and its status is not "not evaluable"/"did not run"/"0 rows"; otherwise "Not assessed".
+  5. *Evidence not on this disk* ("Seize or request before leaving"): `analyzers.correlation` /
+     `Off-host Evidence` facts, fields `item_kind` (vm|container|cloud), `item`, `location`, `reason`, `source_module`,
+     `source_sub_artifact`, `source_path`. Unscored, so the badge reads "No score"; a line opens Filter Search on `item`.
+  6. *Not examined*: collector modules in `ModulesRun` with `NotRun` or an `IncompleteReason`, the trimmed tables from
+     `Truncations` (one summary line), and the posture `not_examined` list. Analyzers are skipped (operators do not select them).
+  An empty section reads "None found", or "Not assessed" when no module that answers it ran (no fact from it and no
+  listed run without a failure reason; for 3 to 5, no `analyzers.correlation` fact). It is never blank.
+- A pack finding carries `rule_source` (`hq-pack:<file>@<sha8>`, absent on built-ins); the finding card shows it as
+  "Rule source: HQ pack <file>@<sha8>".
 - *Programs*: one row per program leaf name from every fact carrying FrequencyStacker's `execution_sources` (plus
   `UserAssist`), with `times_seen_in_scan`, `run_count`, the folder, the sources and the latest `*_utc` instant; every
   program is listed, 25 a page. *Signed* is the worst `signature_status` (`Trusted` → signed, `Unsigned`, `Untrusted` →
