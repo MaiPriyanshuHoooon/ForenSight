@@ -24,7 +24,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -123,6 +123,7 @@ internal static class CorrelationTable
     public const string FindingSub = "Correlated Finding";
     public const string ActivitySub = "Activity Day";
     public const string CoverageSub = "Correlation Coverage";
+    public const string OffHostSub = "Off-host Evidence";
     public const string Label = "Investigative lead · not an evaluative opinion";
     public const string DeferredW2 = "deferred to W2 (P5)";
     public const int FindingCapPerRule = 50;
@@ -461,7 +462,7 @@ internal static class CorrelationTable
             new[]
             {
                 new Step("Startup entry runs a program from a temporary folder", new[] { ActKind.Persisted }, e => e.Proj.Tag == "posixpersist" && IsStagingPath(e.Path) && (e.Account is not null || e.User is not null)),
-                new Step("Same account jumped to root", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", null, Optional: true, AllowUndated: true),
+                new Step("Same account jumped to root", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", null, Optional: true),
                 new Step("Jumped to root, the account the entry runs as", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", JoinKind.User, Optional: true, AllowUndated: true, From: 0),
             },
             new[]
@@ -550,7 +551,7 @@ internal static class CorrelationTable
             {
                 "The browser's own history expiry, or the user clearing history for privacy.",
             },
-            Note: "a profile with only one of the two records does not count (a new profile with missing sites and nothing recovered is normal); the profile is matched by browser and profile folder name, so two accounts that both use a profile folder of the same name are not told apart; an anti-forensic program run is not paired: browser records carry no account",
+            Note: "a profile with only one of the two records does not count (a new profile with missing sites and nothing recovered is normal); the profile is matched by browser, profile folder name and the home folder it was read from, so two accounts that both use a profile named Default stay apart (a record with no home folder matches only another without one); an anti-forensic program run is not paired: browser records carry no account",
             AnchorBy: e => e.Name),
 
         new("COR-HIDDENVM-01", "Virtual machine with its disk files", Triage.Hiding,
@@ -568,7 +569,7 @@ internal static class CorrelationTable
         new("COR-GATEKEEPER-01", "App opened past Gatekeeper", Triage.Execution,
             new[]
             {
-                new Step("Quarantine flag removed from an item", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Name is not null),
+                new Step("Quarantine flag removed from an item", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Name is not null && (e.Path?.EndsWith("/xattr", StringComparison.Ordinal) == true || !AppleSignedPath(e.Path))),   // an absolute xattr names the tool, not the target
                 new Step("Downloaded", new[] { ActKind.Downloaded }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true),
                 new Step("App opened or set to start", new[] { ActKind.Executed, ActKind.Persisted }, null, JoinKind.Name, From: 0, AllowUndated: true),
             },
@@ -576,7 +577,7 @@ internal static class CorrelationTable
             {
                 "A user opening a trusted app on purpose the first time (Gatekeeper's normal prompt).",
             },
-            Note: "downloads carry a file name and no path on macOS, so the items are joined by name (a value link, never an identity); the privacy-grant step is not evaluated: a grant names a bundle id and the command names a path; the app-ran branch works only for recognised bundle ids (the App Usage app field is a friendly name, null for an unknown app), so only the On-Disk Catalog branch is reliable"),
+            Note: "downloads carry a file name and no path on macOS, so the items are joined by name (a value link, never an identity); the privacy-grant step is not evaluated: a grant names a bundle id and the command names a path; the app-ran branch joins the App Usage friendly name, or for an unrecognised app the last segment of its bundle id, so it fires only when that segment is the .app's name (com.acme.Tool for Tool.app); an item under an OS folder (/System, /usr, /bin, /sbin) is not an anchor"),
 
         new("COR-WALLET-01", "Crypto wallet in use", Triage.Crypto,
             new[]
@@ -696,6 +697,11 @@ internal static class CorrelationTable
         a is not null && (a.EndsWith("S-1-5-18", StringComparison.OrdinalIgnoreCase) || a.EndsWith("S-1-5-19", StringComparison.OrdinalIgnoreCase)
             || a.EndsWith("S-1-5-20", StringComparison.OrdinalIgnoreCase) || a is "name:system" or "name:local service" or "name:network service" || a.EndsWith("$", StringComparison.Ordinal));   // a machine account ends in $
 
+    /// <summary>A loopback logon against one of these is a service retrying, not a person guessing: machine accounts, the built-in service identities, anonymous logon and the DWM-/UMFD- session accounts.</summary>
+    public static bool NotAPerson(string? account, string? name, string? sid) =>
+        IsServiceAccount(account) || IsServiceAccount(sid) || IsServiceAccount(name is null ? null : "name:" + name)
+        || name is "anonymous logon" || (name is not null && (name.StartsWith("dwm-", StringComparison.Ordinal) || name.StartsWith("umfd-", StringComparison.Ordinal)));
+
     /// <summary>Only the Amcache projection carries a SHA-1 on a file-seen row.</summary>
     private static bool HasHash(ActEvent e) => e.Sha1 is not null;
 
@@ -712,7 +718,7 @@ internal static class CorrelationTable
     private static readonly string[] WinArt = { "windows.artifacts", "windows.artifacts.lab" };
     private static readonly string[] WinEvt = { "windows.eventlogs", "windows.eventlogs.lab" };
     private static readonly string[] Analyzers =
-        { "analyzers.keywordhash", "analyzers.liveioc", "analyzers.osartifacts", "analyzers.encryption", "analyzers.posture", "analyzers.carvedname" };
+        { "analyzers.keywordhash", "analyzers.liveioc", "analyzers.osartifacts", "analyzers.encryption", "analyzers.carvedname" };
 
     private static readonly Dictionary<(string Module, string Sub), Projection[]> _projections = BuildProjections();
 
@@ -764,10 +770,10 @@ internal static class CorrelationTable
         Add(WinEvt, "Logon Events",
             new Projection(ActKind.LoggedOn, TimeKind.Range, F("first_event_utc", "time_created_utc"), Account: F("sid:data_TargetUserSid", "name:data_TargetUserName"),
                 EventIds: F("4624"), Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_TargetUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName"),
-                    K(JoinKind.Endpoint, Norm.Endpoint, "data_IpAddress")),
+                    K(JoinKind.Endpoint, Norm.LoginEndpoint, "data_IpAddress")),
                 Item: F("data_TargetUserName"), Detail: F("Logon type|logon_type|data_LogonType", "From address|data_IpAddress"), Group: Triage.Accounts),
             new Projection(ActKind.LogonFailed, TimeKind.Exact, F("time_created_utc"), Account: F("name:data_TargetUserName"),
-                EventIds: F("4625"), Keys: Ks(K(JoinKind.Name, Norm.Name, "data_TargetUserName"), K(JoinKind.Endpoint, Norm.Endpoint, "data_IpAddress")),
+                EventIds: F("4625"), Keys: Ks(K(JoinKind.Name, Norm.Name, "data_TargetUserName"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "data_IpAddress")),
                 Item: F("data_TargetUserName"), Detail: F("From address|data_IpAddress"), Group: Triage.Accounts),
             new Projection(ActKind.ExplicitLogon, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"),
                 EventIds: F("4648"), Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid"), K(JoinKind.Name, Norm.Name, "data_TargetUserName"), K(JoinKind.User, Norm.Name, "data_TargetUserName")),
@@ -911,8 +917,8 @@ internal static class CorrelationTable
         Add(Br, "Autofill (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_last_used_utc"), Item: F("field_name"), Group: Triage.Internet));
         Add(Br, "Saved Logins (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_created_utc"), Item: F("origin_url"), Group: Triage.Internet));
         Add(Br, "Open Tabs / Sessions", new Projection(ActKind.Browsed, TimeKind.Exact, F("last_accessed_utc"), Item: F("url"), Group: Triage.Internet));
-        Add(Br, "Deleted History (Recovered)", new Projection(ActKind.Browsed, TimeKind.Bound, F("visit_time_utc", "last_visit_utc"), Keys: Ks(K(JoinKind.Name, Norm.BrowserProfile, "browser", "profile")), Item: F("url"), Group: Triage.Hiding, Tag: "recovered"));
-        Add(Br, "Sites Missing From History", new Projection(ActKind.Browsed, Keys: Ks(K(JoinKind.Name, Norm.BrowserProfile, "browser", "profile")), Item: F("host", "url"), Group: Triage.Hiding, Tag: "missing"));
+        Add(Br, "Deleted History (Recovered)", new Projection(ActKind.Browsed, TimeKind.Bound, F("visit_time_utc", "last_visit_utc"), Keys: Ks(K(JoinKind.Name, Norm.BrowserProfile, "browser", "profile", "home_folder")), Item: F("url"), Group: Triage.Hiding, Tag: "recovered"));
+        Add(Br, "Sites Missing From History", new Projection(ActKind.Browsed, Keys: Ks(K(JoinKind.Name, Norm.BrowserProfile, "browser", "profile", "home_folder")), Item: F("host", "url"), Group: Triage.Hiding, Tag: "missing"));
 
         // -- Linux and macOS act sources (P5). The account is the ACTOR or the OBJECT's owner, never the WRITER: journald uid and auditd login_uid are not read (CLAUDE.md 1b).
         string[] Lin = { "linux.artifacts", "linux.artifacts.lab" }, Mac = { "macos.artifacts", "macos.artifacts.lab" }, LinMac = { "linux.artifacts", "linux.artifacts.lab", "macos.artifacts", "macos.artifacts.lab" };
@@ -941,23 +947,23 @@ internal static class CorrelationTable
                 Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "executable"), K(JoinKind.Target, Norm.CommandTarget, "command_line"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_addr"), K(JoinKind.Name, Norm.ToolName, "executable")),
                 Item: F("command_line", "executable"), Process: F("executable"), Detail: F("Outcome|outcome", "Terminal|terminal", "Elevations|elevations"), Sig: Sig.Command, CommandFields: F("command_line"), Tag: "rootelev"),
             new Projection(ActKind.LoggedOn, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user_account"), When: f => EventType(f) == "login" && !AuditFailed(f),
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_addr")),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_addr")),
                 Item: F("user_account"), Detail: F("Outcome|outcome", "Terminal|terminal", "From address|remote_addr"), Group: Triage.Accounts, Tag: "netlogin"),
             new Projection(ActKind.LogonFailed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user_account"), When: f => EventType(f) == "login" && AuditFailed(f),
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_addr")),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_addr")),
                 Item: F("user_account"), Detail: F("Terminal|terminal", "From address|remote_addr"), Group: Triage.Accounts),
             new Projection(ActKind.Executed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user_account"), When: Ev("cron_session"),
                 Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "executable"), K(JoinKind.Target, Norm.CommandTarget, "command_line"), K(JoinKind.Name, Norm.ToolName, "executable")),
                 Item: F("command_line", "executable"), Process: F("executable"), Detail: F("Outcome|outcome")));
         Add(Lin, "Auth / Logons (wtmp/btmp/utmp)",
             new Projection(ActKind.LoggedOn, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => f.Fields.GetValueOrDefault("source") == "wtmp" && f.Fields.GetValueOrDefault("type") == "USER_PROCESS",
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_ip", "remote_host_or_addr")), Item: F("user"), Detail: F("Terminal|tty_line"), Group: Triage.Accounts, Tag: "netlogin"),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_ip", "remote_host_or_addr")), Item: F("user"), Detail: F("Terminal|tty_line"), Group: Triage.Accounts, Tag: "netlogin"),
             new Projection(ActKind.LogonFailed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => f.Fields.GetValueOrDefault("source") == "btmp",
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_ip", "remote_host_or_addr")), Item: F("user"), Detail: F("Terminal|tty_line"), Group: Triage.Accounts));
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_ip", "remote_host_or_addr")), Item: F("user"), Detail: F("Terminal|tty_line"), Group: Triage.Accounts));
         Add(Lin, "Last Login (lastlog)", new Projection(ActKind.LoggedOn, TimeKind.Bound, F("last_login_utc"), Account: F("name:username"),
-            Keys: Ks(K(JoinKind.Name, Norm.Name, "username"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_host")), Item: F("username"), Group: Triage.Accounts));
+            Keys: Ks(K(JoinKind.Name, Norm.Name, "username"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_host")), Item: F("username"), Group: Triage.Accounts));
         Add(Lin, "Auth / Logons (wtmpdb/lastlog2)", new Projection(ActKind.LoggedOn, TimeKind.Bound, F("login_utc", "last_login_utc"), Account: F("name:user"), When: f => f.Fields.GetValueOrDefault("type") != "BOOT_TIME",
-            Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_host_or_addr")), Item: F("user"), Group: Triage.Accounts));
+            Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_host_or_addr")), Item: F("user"), Group: Triage.Accounts));
         Add(LinMac, "Shell Command History", new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), Account: F("profile:source_file"),
             Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "command"), K(JoinKind.Path, Norm.ShellPath, "command"), K(JoinKind.Name, Norm.QuarantineTarget, "command")),
             Item: F("command"), Detail: F("Shell|shell", "Order in history|sequence"), Sig: Sig.Command, CommandFields: F("command"), Tag: "shellhist"));
@@ -983,7 +989,7 @@ internal static class CorrelationTable
         Add(new[] { "linux.containers", "linux.containers.lab" }, "Docker Container", container);
         Add(new[] { "linux.containers", "linux.containers.lab" }, "Podman Container", container);
 
-        Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
+        Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
             EndFields: F("end_utc")));
         Add(Mac, "Download Provenance (Quarantine)", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),   // the downloading app is an agent, not a person: no account
             Item: F("file_name"), Detail: F("Source|downloaded_from_url", "Downloaded by|responsible_app_name"), Group: Triage.Internet, Sig: Sig.Family));
@@ -1001,10 +1007,10 @@ internal static class CorrelationTable
             new Projection(ActKind.Command, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: Event("Sudo Command"),
                 Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "command")), Item: F("command", "summary"), Detail: F("Ran as|run_as", "Outcome|outcome"), Sig: Sig.Command, CommandFields: F("command")),
             new Projection(ActKind.LoggedOn, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: Event("SSH Login"),
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_address"), K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_address"), K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")),
                 Item: F("user_account"), Detail: F("Method|auth_method", "From address|remote_address"), Group: Triage.Accounts, Tag: "netlogin"),
             new Projection(ActKind.LogonFailed, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: f => EventName(f) is "SSH Login Failed" or "SSH Invalid User" or "Sudo Authentication Failure",
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.Endpoint, "remote_address")),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user_account"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote_address")),
                 Item: F("user_account"), Detail: F("Method|auth_method", "From address|remote_address"), Group: Triage.Accounts),
             new Projection(ActKind.Opened, TimeKind.Exact, F("event_time"), When: f => (EventName(f) ?? "").StartsWith("Downloaded File Opened", StringComparison.Ordinal),   // the logging process's owner is the writer: no account
                 Keys: Ks(K(JoinKind.Path, Norm.Path, "file_path")), Item: F("file_path"), Detail: F("Risk|risk_indicator"), Group: Triage.Internet),
@@ -1036,7 +1042,7 @@ internal static class CorrelationTable
         Add(Analyzers, "Duplicate MAC Address", Fl(Triage.Internet, false, "mac"));
         Add(Analyzers, "Encrypted Container (corroborated by the container tool's own history)", Fl(Triage.Hiding, true, "path", "process_name", "volume") with { Tag = "corroborated" });
         foreach (var sub in new[] { "Active Full-Disk Encryption", "Running Encryptor Process",
-                     "Potential Encrypted Container (heuristic — not confirmable)", "Machine Posture" })
+                     "Potential Encrypted Container (heuristic — not confirmable)" })
             Add(Analyzers, sub, Fl(Triage.Hiding, true, "path", "process_name", "volume"));
         foreach (var sub in new[] { "EFS Encrypted File", "Archive Encryption", "Potential Encrypted Container" })
             Add(Analyzers, sub, Fl(Triage.Hiding));
@@ -1095,7 +1101,7 @@ internal static class CorrelationTable
         "winword", "excel", "powerpnt", "outlook", "onenote", "msaccess", "mspub", "visio", "acrord", "acrobat", "foxitreader",
         "microsoft word", "microsoft excel", "microsoft powerpoint", "microsoft outlook", "preview", "pages", "numbers", "keynote", "adobe acrobat", "acrobat reader",
     };
-    private static readonly HashSet<string> ScriptHosts = new(StringComparer.Ordinal) { "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "bash", "sh", "zsh", "osascript" };
+    private static readonly HashSet<string> ScriptHosts = new(StringComparer.Ordinal) { "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "bash", "sh", "zsh", "osascript", "rundll", "regsvr", "certutil", "python", "python3", "perl" };   // ToolName drops a 32/64 suffix, so rundll32 and regsvr32 arrive as rundll and regsvr
 
     /// <summary>A document or reader program that started a command interpreter: the child record names its parent, so one record carries the link.</summary>
     private static bool DocSpawn(Fact f, string parentField, string childField)
@@ -1105,6 +1111,9 @@ internal static class CorrelationTable
         var pn = parent.AsSpan().IndexOfAny('/', '\\') >= 0 ? JoinKeys.ToolName(parent) : JoinKeys.ToolName(parent.IndexOf(" (", StringComparison.Ordinal) is var at and > 0 ? parent[..at] : parent);   // "Microsoft Word (123) (pid 123)" names the program before its first bracket
         return pn is not null && DocApps.Contains(pn);
     }
+
+    private static bool AppleSignedPath(string? p) =>   // the OS's own folders, whose apps Apple signs: clearing a flag there is not a Gatekeeper bypass
+        p is not null && (p.StartsWith("/system/", StringComparison.Ordinal) || p.StartsWith("/usr/bin/", StringComparison.Ordinal) || p.StartsWith("/usr/sbin/", StringComparison.Ordinal) || p.StartsWith("/usr/libexec/", StringComparison.Ordinal) || p.StartsWith("/bin/", StringComparison.Ordinal) || p.StartsWith("/sbin/", StringComparison.Ordinal) || p.StartsWith("/library/apple/", StringComparison.Ordinal));
 
     private static bool UserOrStaging(string? p) =>
         IsStagingPath(p) || (p is not null && (p.StartsWith("/home/", StringComparison.Ordinal) || p.StartsWith("/users/", StringComparison.Ordinal) || p.StartsWith("/root/", StringComparison.Ordinal)));
@@ -1159,6 +1168,7 @@ internal static class CorrelationTable
         ["Package History (dnf/yum)"] = "package-manager transaction log; names no actor, and the installs a user chose already show in Installed Applications and in the sudo command",
         ["Package History RPMDB"] = State, ["System Log (syslog/messages)"] = "ambient system logging; the user-intent events (logons, sudo, cron) are projected from the auth, journald and audit sources",
         ["Docker Registry Credentials"] = Inventory,
+        [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
     };
 
     /// <summary>Sub-artifacts waiting for a projection. Empty since P5/W2 and kept so a macOS or Linux sub-artifact added without one lands in Unknown, never silently (a test pins it empty).</summary>

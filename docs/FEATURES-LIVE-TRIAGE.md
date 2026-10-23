@@ -460,7 +460,7 @@ embedded catalog JSON → OS filter → root resolution → grouped bounded walk
                       → Fact(SubArtifact = category)
                       → CategoryIntelligence: per-category config/state read
                       → [known-bad hashset present?] → File Hash promotion
-                      → store → analyzers.keywordhash / analyzers.posture
+                      → store → analyzers.keywordhash / correlation engine (COR-POSTURE-01)
 ```
 
 ### Per-OS behaviour
@@ -482,7 +482,7 @@ unavailable rather than reporting zero.
   candidate whose path also appears in the recovered container history is promoted Medium→High.
 - **`analyzers.keywordhash`** — category-matched and swept files are hashed and matched; wallet
   addresses in any fact field are checked against `<sidecar>/crypto-addresses/`.
-- **`analyzers.posture`** — correlates this module's findings into one verdict. See §13.
+- **The correlation engine** — `COR-POSTURE-01` counts this module's concealment signals into one finding, and its off-host items become `Off-host Evidence` facts. See §15.
 
 ---
 
@@ -1275,53 +1275,54 @@ same file executing with an open connection is an incident.
 
 ---
 
-## 15. Machine Posture — `analyzers.posture`
+## 15. Machine-wide concealment signals — `COR-POSTURE-01` and Off-host Evidence
 
-> Gateway Review · `docs/gateways/machine-posture.md` · OS-agnostic analyzer
+> Gateway Review · `docs/gateways/correlation-engine.md` §4c (supersedes `docs/gateways/machine-posture.md`) · part of the correlation engine, not a separate analyzer
 
 ### In plain language
 
-One sentence at the top of the report that reads every other finding together.
-
-Each sub-module answers a narrow question, and each answer is individually unremarkable — plenty of
-people run a VPN, plenty run Tor. That is exactly how a report full of true, innocuous facts can
-still fail to state the obvious conclusion. Six of them together is a finding.
+One finding that reads the concealment signals of the whole machine together. Each sub-module answers
+a narrow question, and each answer is individually unremarkable: plenty of people run a VPN, plenty
+run Tor. Six of them together is a lead worth reading as one.
 
 ### Logic and algorithm
 
-1. Scan the collector facts for weighted indicators (Tor with bridges, a wiper set to overwrite
-   free space, a recorded container on absent or remote media, a torrent uploaded in excess of what
-   was taken in, multiple VPN profiles, a wallet, a watchlisted address).
-2. **De-duplicate** so one artifact cannot score twice through a weak and a strong form —
+1. Scan the facts for weighted signals (Tor with bridges, a wiper set to overwrite free space, a
+   recorded container on absent or remote media, a torrent uploaded in excess of what was taken in,
+   multiple VPN profiles, a wallet, a watchlisted address). The weights are the retired analyzer's.
+2. **De-duplicate** so one artifact cannot score twice through a weak and a strong form:
    Tor-with-bridges supersedes Tor-present.
-3. Sum only the **concealment** class. Score ≥9 → High, ≥5 → Medium, else Low.
-4. List every contributing indicator with its evidence, so the verdict can be checked against the
-   underlying facts rather than trusted.
+3. Sum the weights. The finding is **Medium**. It is **High** only when the sum is 9 or more AND a
+   contributing record is already High. It is never Critical.
+4. List every contributing signal as a step with its source record, so the finding can be checked
+   against the underlying facts.
+5. Carry `posture_score`, `posture_signals` and `not_examined` (the modules whose absence left a
+   signal family unexamined: `crossplatform.filecategory`, `crossplatform.encryption`). The rule
+   appears in Correlation Coverage as evaluated, no match, or not evaluable.
 
 ### The calibration that matters
 
-**Off-host evidence is reported in full but never scored.** A VM on an external disk, cloud-only
-files, an unexamined virtual disk — these mean *"the evidence is elsewhere, go and get it"*, not
-*"this person is concealing something"*. An early build scored them and rated an ordinary developer
-Mac "ELEVATED POSTURE" off nothing but iCloud and a VMware entry. A false elevated verdict is wrong
-in the most damaging possible direction for a tool used as evidence, so the two are separate
-classes with their own headings.
+**Off-host evidence is listed but never scored.** A VM whose files are not on this host, a container
+on absent media, and cloud-only content each become one `Off-host Evidence` fact (`item_kind` is `vm`,
+`container` or `cloud`). They mean *"the evidence is elsewhere, go and get it"*, not *"this person is
+concealing something"*. An early build scored them and rated an ordinary developer Mac "ELEVATED
+POSTURE" off nothing but iCloud and a VMware entry.
 
 ### Honesty constraints
 
-- The score is **not a probability and not a measure of guilt** — stated in the fact itself.
-- **A low score is never evidence of innocence.** A module that did not run contributes nothing
-  and cannot lower it, so the verdict describes only what was examined.
-- When nothing qualifies, no fact is emitted and the footprint says explicitly that this is not a
-  clean bill of health.
-- Severity ceiling is **High** — the Critical tiers mean FDE / live-IoC specifically.
+- The weighted count is **not a probability and not a measure of guilt**.
+- **A low score is never evidence of innocence.** A module that did not run contributes nothing, and
+  `not_examined` says so.
+- When no signal exists, no finding is emitted.
+- Severity ceiling is **High**. The Critical tiers mean FDE / live-IoC specifically.
+- The playbooks-off switch turns `COR-POSTURE-01` off with the other built-in rules; Off-host Evidence
+  facts stay.
 
 ### Works with
 
-Everything. It consumes collector facts only, so it needs no target access and adds no reads.
-Because `ScanRunner` gives every analyzer the same collector-fact snapshot and never another
-analyzer's output, the watchlist indicator recomputes its own match rather than reading
-`analyzers.keywordhash`'s findings.
+Every collector and analyzer: it runs inside the correlation stage, after all of them, so it sees the
+collector facts and the analyzers' own findings. The watchlist signal reads the sidecar address list
+itself and also matches the analyzer's watchlist-hit fact.
 
 ---
 

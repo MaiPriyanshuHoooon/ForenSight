@@ -1,7 +1,7 @@
 import { el, slug, fmtDuration } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { statTile, statTileLink, widgetCard, rankedList } from "./widgets.js";
-import { severityMixCounts, severityMixByModule } from "./data.js";
+import { severityMixCounts } from "./data.js";
 import { renderFactsBar, renderFactsSunburst, renderFactsTreemap, renderSeverityStackedBar, renderSeverityDoughnut, renderCategoryDonut } from "./charts.js";
 import { categoricalColorMap } from "./theme.js";
 
@@ -189,8 +189,10 @@ function renderModuleSummaryCharts(container, { module, subArtifacts }) {
     },
   });
 
-  const severityByModule = severityMixByModule(allFacts, [module]);
+  // Tallied from the grouped lists, not by fact.ModuleId: the document split files facts under a module other than their own.
   const severityCounts = severityMixCounts(allFacts);
+  const severityByModule = allFacts.length === 0 ? { moduleLabels: [], seriesByTier: { Low: [], Medium: [], High: [], Critical: [] } }
+    : { moduleLabels: [module.DisplayName], seriesByTier: Object.fromEntries(severityCounts.map(([tier, n]) => [tier, [n]])) };
   const severityCard = chartCard({
     title: "Classification breakdown",
     heightPx: 240,

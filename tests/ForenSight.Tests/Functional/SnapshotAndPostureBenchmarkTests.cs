@@ -7,8 +7,8 @@ using Xunit.Abstractions;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Synthetic benchmark for the two post-collection costs docs/gateways/correlation-engine.md §5 names: the store read-back
-/// (<see cref="EphemeralFactStore.All"/>) and Machine Posture. Small by default (Category=Benchmark so CI excludes it);
+/// Synthetic benchmark for the post-collection cost docs/gateways/correlation-engine.md §5 names: the store read-back
+/// (<see cref="EphemeralFactStore.All"/>) . Small by default (Category=Benchmark so CI excludes it);
 /// FORENSIGHT_BENCH_FACTS=830000 reproduces the macOS Lab volume. Run under Server GC (DOTNET_gcServer=1) to match the CLI.
 /// </summary>
 [Trait("Category", "Benchmark")]
@@ -63,11 +63,6 @@ public sealed class SnapshotAndPostureBenchmarkTests
             _out.WriteLine($"facts.json SHA-256 {written.Sha256} ({written.Bytes:N0} bytes)");
         }
         finally { dir.Delete(recursive: true); }
-
-        var context = new AnalysisContext { Facts = all, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() };
-        sw.Restart();
-        var findings = await new MachinePostureAnalyzer().AnalyzeAsync(context, CancellationToken.None);
-        _out.WriteLine($"Machine Posture: {sw.Elapsed.TotalSeconds:F2} s, {findings.Count} finding(s)");
 
         var held = ResultBytes(store);
         _out.WriteLine($"All() result live heap {held / 1048576.0:F0} MB ({held / (double)count:F0} B/fact)");

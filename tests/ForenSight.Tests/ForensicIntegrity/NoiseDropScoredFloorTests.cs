@@ -10,7 +10,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// rule, an analyzer never writes a severity back onto its source, and every analyzer builds a NEW fact
 /// for its finding — so the stamped COLLECTOR row was always dropped while the finding describing it
 /// survived. Measured on a real Linux sweep: of 900 facts the floor would have saved, 893 came from
-/// analyzers.keywordhash, 6 from analyzers.liveioc, 1 from analyzers.posture, and ZERO from a collector.
+/// analyzers.keywordhash, 6 from analyzers.liveioc, 1 from analyzers.posture (since retired), and ZERO from a collector.
 ///
 /// The fix keys the rescue on path — the only reference a finding carries back to its source, since
 /// `Fact` has no identity field. These pin both halves: a scored path rescues the row that shares it,

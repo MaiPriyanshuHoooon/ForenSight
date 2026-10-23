@@ -1,5 +1,5 @@
 import { el, clear, fmtInstant } from "./dom.js";
-import { SEV_VAR, TIER_RANK, ABSENT, leaf, cardHead, dayIndex, toLocal, shortWhen, pager, maxOf } from "./correlation-ui.js";
+import { SEV_VAR, TIER_RANK, ABSENT, leaf, cardHead, dayIndex, toLocal, shortWhen, pager, maxOf, resizableTable } from "./correlation-ui.js";
 
 // Machine summary (gateway correlation-engine.md §3.10): Programs and Network endpoints, computed here from the module
 // islands the report already carries, plus the Correlation Coverage record and the unlinked-signals listing.
@@ -36,31 +36,66 @@ function instantsOf(fields) {
   return out;
 }
 
-/** One row per program name, from every record carrying FrequencyStacker's execution_sources, plus UserAssist. */
+/** A program's display name: the .app bundle if the path is inside one, else the executable leaf; a bare version leaf ("2.1.209") takes its owning folder. */
+export function programLabel(path) {
+  const p = String(path).trim().replace(/^"|"$/g, "").replace(/\\/g, "/");
+  const app = p.match(/([^/]+\.app)(?:\/|$)/i);
+  if (app) return app[1];
+  const parts = p.split("/").filter(Boolean);
+  let i = parts.length - 1;
+  if (i > 0 && /^v?\d+(\.\d+)+$/.test(parts[i])) { i--; if (i > 0 && /^versions?$/i.test(parts[i])) i--; }
+  return parts[i] ?? "";
+}
+/** Apple- and distro-shipped executable locations: OS machinery, not a person's act (CLAUDE.md §2). */
+const OS_SHIPPED = /^\s*"?\/(System|bin|sbin|usr\/(bin|sbin|libexec)|Library\/Apple)\//;
+const SCORED = new Set(["Medium", "High", "Critical"]);
+const POSIX_ABS = /^\s*"?\//;
+/** Records that name a program without execution_sources (macOS execution evidence FrequencyStacker does not stack). */
+function extraSource(f) {
+  const F = f.Fields;
+  if (f.SubArtifact === "App Usage" && !ABSENT(F.app)) return { name: String(F.app), path: null };
+  if (f.SubArtifact === "Persistence (On-Disk Catalog)") { const t = !ABSENT(F.program) ? F.program : !ABSENT(F.name) ? F.name : null; return t && { name: programLabel(t), path: POSIX_ABS.test(t) ? t : null }; }
+  if (f.SubArtifact === "Shell Command History" && !ABSENT(F.command)) {
+    const tok = String(F.command).trim().split(/\s+/).filter((w) => !/^(sudo|env|nohup|time|exec)$/.test(w))[0];
+    return tok && tok.includes("/") && !tok.startsWith("-") ? { name: programLabel(tok), path: tok } : null;
+  }
+  return null;
+}
+
+/** One row per program name, from every record carrying FrequencyStacker's execution_sources, plus UserAssist and the macOS App Usage / launch-item / shell-path records. */
 export function buildPrograms(facts) {
-  const progs = new Map(), pairs = new Set();
+  const progs = new Map(), pairs = new Set(), stock = new Set();
   const signing = signingIndex(facts);
   for (const f of facts) {
     const F = f.Fields;
-    if (!F || (ABSENT(F.execution_sources) && f.SubArtifact !== "UserAssist")) continue;
-    const path = PATH_FIELDS.map((k) => F[k]).find((v) => !ABSENT(v));
-    const name = leaf(path).toLowerCase();
-    if (!/\.[a-z0-9]{2,4}$/.test(name)) continue;
+    if (!F) continue;
+    const stacked = !ABSENT(F.execution_sources) || f.SubArtifact === "UserAssist";
+    const extra = stacked ? null : extraSource(f);
+    if (!stacked && !extra) continue;
+    let path = extra ? extra.path : PATH_FIELDS.map((k) => F[k]).find((v) => !ABSENT(v));
+    if (!extra && ABSENT(path) && !ABSENT(F.name)) path = F.name; // a launch item with no target is named by its bundle id
+    const label = extra ? extra.name : programLabel(path ?? "");
+    const name = label.toLowerCase().replace(/\.app$/, ""); // Brave Browser.app and the App Usage name "Brave Browser" are one program
+    // Windows names carry an extension; a macOS/Linux executable has none, so an absolute POSIX path also qualifies
+    if (!name || (!extra && !/\.[a-z0-9]{2,4}$/.test(name) && !POSIX_ABS.test(path ?? ""))) continue;
+    // a stock-path row is dropped unless an analyzer scored it Medium or above
+    if (OS_SHIPPED.test(path ?? "") && !SCORED.has(f.Severity)) { stock.add(name); continue; }
     pairs.add(`${f.ModuleId}|${f.SubArtifact}`);
     let p = progs.get(name);
-    if (!p) progs.set(name, (p = { name, path, sources: new Set(), seen: 0, runs: null, sig: null, times: [], folders: new Set(), accounts: new Set(), refs: new Set() }));
+    if (p && /\.app$/i.test(label)) p.label = label;
+    if (!p) progs.set(name, (p = { name, label, path, sources: new Set(), seen: 0, runs: null, sig: null, times: [], folders: new Set(), accounts: new Set(), refs: new Set() }));
     for (const s of String(F.execution_sources ?? f.SubArtifact).split(/,\s*/)) p.sources.add(s);
-    p.seen = Math.max(p.seen, Number(F.times_seen_in_scan) || 1);
+    p.seen = extra ? p.seen + 1 : Math.max(p.seen, Number(F.times_seen_in_scan) || 1);
     if (!ABSENT(F.run_count) && Number.isFinite(+F.run_count)) p.runs = Math.max(p.runs ?? 0, +F.run_count);
     // the record's own verdict, else any fact in the scan that checked the same path or hash; the worst one wins
     for (const v of [sigOf(F.signature_status), ...keysOf(F).map((k) => signing.get(k))]) if (v && (SIG_RANK[v] ?? 0) > (SIG_RANK[p.sig] ?? 0)) p.sig = v;
     for (const t of instantsOf(F)) p.times.push(t); // no spread: a Lab list can hold 100k+ instants
-    const dir = String(path).replace(/[\\/][^\\/]*$/, "");
+    const dir = String(path ?? "").replace(/[\\/][^\\/]*$/, "");
     if (dir && dir !== path) p.folders.add(dir);
     for (const k of ACCOUNT_FIELDS) if (!ABSENT(F[k])) p.accounts.add(String(F[k]));
     if (!ABSENT(F.finding_refs)) for (const r of String(F.finding_refs).split(",")) p.refs.add(r);
   }
-  return { rows: [...progs.values()], pairs };
+  return { rows: [...progs.values()], pairs, osShipped: [...stock].filter((n) => !progs.has(n)).length };
 }
 
 /** AuthenticodeVerifier's verdict as a label; Unreadable and NotApplicable mean the question was not answered. */
@@ -90,7 +125,7 @@ let pgMode = "most", pgUnsigned = false;
 
 export function renderPrograms(card, { programs, truncations, state, findingById, select, refresh }) {
   clear(card);
-  card.appendChild(cardHead("Programs", "Every program the scan saw run or registered to run, how many records name it, whether it is signed, and the folder it ran from. Built from Prefetch, UserAssist, Amcache and every other record that carries an execution-source count."));
+  card.appendChild(cardHead("Programs", "Every program the scan saw run or registered to run, how many records name it, whether it is signed, and the folder it ran from. Built from Prefetch, UserAssist, Amcache and every other record that carries an execution-source count." + (programs.osShipped ? ` ${programs.osShipped.toLocaleString()} OS-shipped programs not listed.` : "")));
   card.appendChild(truncationNote(truncationsFor(truncations, programs.pairs)) ?? el("span"));
   const inRange = (p) => (p.times.length === 0 ? state.r0 <= state.minDay && state.r1 >= state.maxDay : p.times.some((t) => { const d = dayIndex(toLocal(t)); return d >= state.r0 && d <= state.r1; }));
   const onAcct = (p) => state.acct === "all" || p.accounts.has(state.acct);
@@ -114,7 +149,7 @@ export function renderPrograms(card, { programs, truncations, state, findingById
   const body = shown.map((p) => {
     const f = linked(p), dir = [...p.folders][0] ?? "", last = p.times.length ? maxOf(p.times) : null;
     return el("tr", { class: f ? "cor-link" : "", onClick: f ? () => select(f.index) : null, title: f ? `In finding: ${f.title}` : null }, [
-      el("td", {}, [f ? el("span", { class: "cor-dot", style: `background:${SEV_VAR[f.tier]}` }) : null, el("code", {}, p.name)]),
+      el("td", {}, [f ? el("span", { class: "cor-dot", style: `background:${SEV_VAR[f.tier]}` }) : null, el("code", {}, p.label ?? p.name)]),
       el("td", { class: "tabular-nums" }, [el("span", { class: "cor-rbar" }, el("i", { style: `width:${Math.max(4, Math.log10(p.seen + 1) / max * 100)}%` })), p.seen.toLocaleString()]),
       el("td", { class: "tabular-nums" }, p.runs == null ? "—" : p.runs.toLocaleString()),
       el("td", { class: isBad(p) ? "text-warning-amber font-medium" : p.sig ? "text-text-secondary" : "text-text-muted" }, p.sig ?? "not checked"),
@@ -164,9 +199,9 @@ export function renderCoverage(card, coverage) {
   pagedTable(card, "cor-tbl cor-wrap", ["Rule", "Found", "Status"], rows);
 }
 
-/** A table that scrolls inside its fixed-height card, 25 rows a page; print shows every row. */
+/** A table as tall as its rows, 25 rows a page; print shows every row. */
 export function pagedTable(card, cls, headers, rows) {
-  const scroller = el("div", { class: "cor-tscroll" }, el("table", { class: cls }, [el("thead", {}, el("tr", {}, headers.map((h) => el("th", {}, h)))), el("tbody", {}, rows)]));
+  const scroller = el("div", { class: "cor-tscroll" }, resizableTable(cls, el("tr", {}, headers.map((h) => el("th", {}, h))), rows));
   card.appendChild(scroller);
   const controls = pager(rows, scroller);
   if (controls) card.appendChild(controls);

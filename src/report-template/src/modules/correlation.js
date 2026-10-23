@@ -13,7 +13,7 @@ import { renderCoverage, renderUnlinked, NOT_EVALUABLE, parseRules } from "./cor
 
 export const CORRELATION_MODULE = "analyzers.correlation";
 const UNLINKED_RULE = "COR-UNLINKED-01";
-const GROUP_NAME = { Matches: "Scanner matches", Hiding: "Hiding", Accounts: "Accounts", Internet: "Internet", Crypto: "Crypto", Removable: "Removable media", Execution: "Programs run", Unlinked: "Unlinked" };
+export const GROUP_NAME = { Matches: "Scanner matches", Hiding: "Hiding", Accounts: "Accounts", Internet: "Internet", Crypto: "Crypto", Removable: "Removable media", Execution: "Programs run", Unlinked: "Unlinked" };
 const splitLines = (v) => (v ? String(v).split("\n").filter(Boolean) : []);
 
 /** "Checks: 19 rules · 7 found · 10 no match · 2 not evaluable · 200 unlinked signals", from the Coverage fact. */
@@ -37,7 +37,7 @@ export function parseFinding(fact) {
   return {
     fact, id: F.finding_id ?? "", rule: F.rule_id ?? "", title, shortName: title.split(":")[0], group: F.triage_group ?? "",
     tier: severityTier(fact), first: F.first_act_utc, last: F.last_act_utc, accounts: (F.accounts ?? "").split(/;\s*/).filter(Boolean),
-    completeness: F.completeness ?? "", evidence: splitLines(F.evidence), others: splitLines(F.other_explanations), label: F.label ?? "", steps,
+    completeness: F.completeness ?? "", evidence: splitLines(F.evidence), others: splitLines(F.other_explanations), label: F.label ?? "", ruleSource: F.rule_source ?? "", steps,
   };
 }
 
@@ -256,6 +256,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
         el("div", { class: "print-only" }, [el("p", { class: "cor-dlab" }, "Evidence"), ...f.evidence.map((line) => el("p", { class: "cor-evtext" }, line))]),
         ...(f.others.length ? [el("p", { class: "cor-dlab" }, "Other explanations"), ...f.others.map((o) => el("p", { class: "cor-evtext" }, o))] : []),
         el("p", { class: "text-[11px] text-text-muted mt-2" }, `${f.label} · ${f.id}`),
+        f.ruleSource ? el("p", { class: "text-[11px] text-text-muted" }, `Rule source: HQ pack ${f.ruleSource.replace(/^hq-pack:/, "")}`) : null,
       ]));
       list.appendChild(card);
       cards.push({ card, head });

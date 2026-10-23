@@ -167,6 +167,17 @@ test("the endpoints table has one row per connection fact, listening ones includ
   assert.equal(rows.length, conns.length);
 });
 
+test("every correlation table gets a resize handle on all but its last column", () => {
+  const handles = (card) => findAll(card, "span").filter((n) => String(n.className).includes("col-resize-handle")).length;
+  const ep = document.createElement("div");
+  renderEndpoints(ep, { endpoints: buildEndpoints(conns), truncations: [], findingById: new Map(), openRecord() {}, expand() {} });
+  assert.equal(handles(ep), 5);
+  const cov = document.createElement("div");
+  renderCoverage(cov, fact("Correlation Coverage", { rules: JSON.stringify([{ rule_id: "A", name: "a", found: 1, status: "ok" }]) }));
+  assert.equal(handles(cov), 2);
+  assert.equal(findAll(ep, "col").length, 6);
+});
+
 // ---- pagination ---------------------------------------------------------------------------------
 
 const row = () => { const c = new Set(); return { c, classList: { toggle: (n, on) => (on ? c.add(n) : c.delete(n)) } }; };
@@ -237,7 +248,7 @@ test("two-finger touch pinch zooms by the distance ratio; one finger does not", 
 
 // ---- review fixes -------------------------------------------------------------------------------
 
-const textOf = (n) => (n.textContent ?? "") + (n.children ?? []).map(textOf).join("");
+const textOf = (n) => n.textContent ?? ""; // the stub aggregates descendant text
 
 test("Coverage and the Checks line share one not-evaluable rule ('10 rows' is not '0 rows')", () => {
   const rules = [
@@ -321,4 +332,27 @@ test("IPv4-mapped IPv6 addresses resolve to their IPv4 host and place", () => {
   assert.equal(placeOf(hostOf("[::FFFF:127.0.0.1]:80")), "This PC");
   assert.equal(placeOf(hostOf("::ffff:8.8.8.8:53")), "External");
   assert.equal(hostOf("[2001:db8::1]:443"), "2001:db8::1");
+});
+
+test("Mac programs: bundle, bare executable, version leaf and the non-stacked App Usage / launch item / shell path sources", () => {
+  const rows = buildPrograms([
+    fact("Process Snapshot", { image: "/Applications/Claude.app/Contents/MacOS/Claude", execution_sources: "Process Snapshot" }),
+    fact("Process Snapshot", { image: "/sbin/launchd", execution_sources: "Process Snapshot" }),
+    fact("Binary Integrity", { path: "/Users/x/.local/share/claude/versions/2.1.209", execution_sources: "Binary Integrity" }),
+    fact("App Usage", { app: "Visual Studio Code", start_utc: "2026-10-23T17:46:19Z" }),
+    fact("App Usage", { app: "Visual Studio Code", start_utc: "2026-10-23T17:50:19Z" }),
+    fact("Persistence (On-Disk Catalog)", { program: null, name: "com.dropbox.updater" }),
+    fact("Shell Command History", { command: "sudo /opt/tool/run.sh --x" }),
+    fact("Shell Command History", { command: "ls -la" }),
+    fact("Process Snapshot", { image: "/usr/libexec/distnoted", execution_sources: "Process Snapshot" }),
+    fact("Shell Command History", { command: "/usr/bin/env python" }),
+    fact("Process Snapshot", { image: "/usr/local/bin/brewtool", execution_sources: "Process Snapshot" }),
+    fact("Process Snapshot", { image: "/System/Library/odd", execution_sources: "Process Snapshot" }, { Severity: "High" }),
+  ]);
+  assert.equal(rows.osShipped, 3);
+  assert.equal(rows.rows.length, 6);
+  const rows2 = rows.rows;
+  const names = rows2.map((p) => p.label).filter((n) => n !== "odd" && n !== "brewtool").sort();
+  assert.deepEqual(names, ["Claude.app", "Visual Studio Code", "com.dropbox.updater", "run.sh"]);
+  assert.equal(rows2.find((p) => p.label === "Visual Studio Code").seen, 2);
 });

@@ -17,6 +17,11 @@ class FakeNode {
     this.classList = { toggle: () => {}, add: () => {}, remove: () => {} };
   }
 
+  // Row cells and recursive text, for the resizable-table helper.
+  get cells() { return this.children; }
+  get textContent() { return this.children.map((c) => c.textContent ?? "").join(""); }
+  set textContent(v) { this.children = [new FakeTextNode(String(v))]; }
+
   setAttribute(name, value) {
     this.attributes[name] = String(value);
   }

@@ -273,13 +273,13 @@ public sealed class CorrelationP5W2ExtraTests
     [Fact]
     public void PathKey_private_fold_does_not_swallow_lookalikes()
     {
-        Assert.Equal("/privateer/tmp/x", JoinKeys.PathKey("/privateer/tmp/x"));
-        Assert.Equal("/private", JoinKeys.PathKey("/private"));
-        Assert.Equal("/tmp", JoinKeys.PathKey("/private/tmp"));
-        Assert.Equal("/var/x", JoinKeys.PathKey("/PRIVATE/VAR/x"));
-        Assert.Equal("/private/varnish/x", JoinKeys.PathKey("/private/varnish/x"));
-        Assert.Equal("/private/tmpx/y", JoinKeys.PathKey("/private/tmpx/y"));
-        Assert.Equal("/tmp/x", JoinKeys.PathKey("/private/tmp/../tmp/x"));
+        Assert.Equal("/privateer/tmp/x", JoinKeys.MacAlias(JoinKeys.PathKey("/privateer/tmp/x")));
+        Assert.Equal("/private", JoinKeys.MacAlias(JoinKeys.PathKey("/private")));
+        Assert.Equal("/tmp", JoinKeys.MacAlias(JoinKeys.PathKey("/private/tmp")));
+        Assert.Equal("/var/x", JoinKeys.MacAlias(JoinKeys.PathKey("/PRIVATE/VAR/x")));
+        Assert.Equal("/private/varnish/x", JoinKeys.MacAlias(JoinKeys.PathKey("/private/varnish/x")));
+        Assert.Equal("/private/tmpx/y", JoinKeys.MacAlias(JoinKeys.PathKey("/private/tmpx/y")));
+        Assert.Equal("/tmp/x", JoinKeys.MacAlias(JoinKeys.PathKey("/private/tmp/../tmp/x")));
     }
 
     // ---- standing properties over the W2 chains ---------------------------------------------------------------

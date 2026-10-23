@@ -65,7 +65,7 @@ ForenSight registers six analyzers, in order, in `src/ForenSight.Modules/ModuleR
 | `LiveIocAnalyzer` | `analyzers.liveioc` | Known-bad running process or ESTABLISHED C2 socket → `CriticalIoc` |
 | `OsArtifactRiskAnalyzer` | `analyzers.osartifacts` | Scores OS artifacts (persistence in evasion paths, etc.) |
 | `CarvedNameAnalyzer` | `analyzers.carvedname` | Gives carved files their names back from deleted `$MFT` records |
-| `MachinePostureAnalyzer` | `analyzers.posture` | Correlates everything into one "what kind of machine is this?" verdict; registered last |
+| `CorrelationPosture` (inside the correlation engine) | `COR-POSTURE-01` | Counts the machine-wide concealment signals into one finding; replaced the `MachinePostureAnalyzer` analyzer |
 
 ### 1.2 Severity: four tiers, two Critical classes
 
@@ -640,12 +640,13 @@ inside a run, it is exactly a run's first byte, the size fits, and exactly one r
 Otherwise the file stays unnamed. The cluster size is derived from the data (`allocated_bytes / total
 clusters`), never assumed.
 
-`MachinePostureAnalyzer` (registered last) turns many individually innocent facts (Tor installed,
-bridges configured, a free-space wiper, an encrypted container on absent media) into one weighted
-verdict: score ≥ 9 High, ≥ 5 Medium, else Low (`MachinePostureAnalyzer.cs:150`). It separates
-**concealment** (scored) from **off-host evidence** (cloud drives, external VMs: urgent to collect but
-not suspicious, so never scored), and it states which modules did not run, so a low score is not read
-as a clean bill of health.
+`COR-POSTURE-01` (`CorrelationPosture.cs`, run by the correlation engine) turns many individually
+innocent facts (Tor installed, bridges configured, a free-space wiper, an encrypted container on
+absent media) into one weighted finding: Medium by default, High only at a weighted count of 9 or
+more when a contributing record is already High, never Critical. It separates **concealment**
+(scored) from **off-host evidence** (cloud drives, external VMs: urgent to collect but not
+suspicious, so each becomes an unscored `Off-host Evidence` fact), and it states which modules did
+not run (`not_examined`), so a low score is not read as a clean bill of health.
 
 ---
 

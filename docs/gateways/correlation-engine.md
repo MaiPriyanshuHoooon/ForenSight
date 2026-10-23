@@ -986,6 +986,64 @@ actor. (4) `System Journal`/`System Log` left unprojected could hide a future hi
 mitigated by the empty-`Deferred` tripwire catching any new sub-artifact, and by the general rows
 being genuine machinery today.
 
+## §4b P7 plan: HQ rule pack (recommended option, taken as approved 2026-10-24)
+
+P7 is in the approved plan (§3.5, §4). This section fixes the file format, which the plan left open.
+
+- **Where:** `sidecar/correlation/*.json`, listed with `SidecarPaths.ListFiles` (AppleDouble twins skipped). A missing folder means no pack.
+- **What a pack can say:** playbooks as data, mirroring `Playbook`/`Step` minus every `Func`. Steps name existing `ActKind`s and `JoinKind`s and use the existing step flags (`Optional`, `Within`, `WindowMinutes`, `BurstMin`/`BurstWindowMinutes`, `PathRel`, `NoPrior`, …). A `Where` is a declarative predicate on `ActEvent` fields: `equals`, `in`, `contains`, `exists`, numeric `gt`/`lt`, and `regex`. Regexes are compiled `NonBacktracking` with a match timeout. **No code, no expressions, no new projections:** a pack can only combine acts the engine already projects.
+- **What a pack cannot do:**
+  - Change severity: §3.6 still applies, and correlation still never emits Critical.
+  - Shadow a built-in: ids must start `HQ-`, and a duplicate id is rejected.
+  - Disable a built-in rule.
+- **Validation fails closed per file.** A file with any unknown kind, field, operator, step flag or bad regex is rejected whole and disclosed. It never throws and never half-loads.
+- **Caps:**
+  - 64 files.
+  - 256 KB per file.
+  - 50 playbooks per file.
+  - 8 steps per playbook.
+  - A cap breach is a disclosed rejection.
+- **Disclosure:**
+  - The pack loader records its own line per loaded file (name, SHA-256 of the exact bytes parsed, playbook count); it does not use `SidecarPaths.DisclosureLoad`. Files are read once, capped at 256 KB; symbolic links, FIFOs and other non-regular files are rejected. Each rejected file gets a footprint line with the reason.
+  - A pack finding carries `rule_source = "hq-pack:<file>@<sha256-prefix>"` and shows that in the report.
+  - The Coverage fact lists pack rules like built-ins.
+- **Off switch:** whatever disables built-in playbooks also disables packs.
+- **Shipped content:** the build ships no pack. `docs/correlation-hq-pack.md` documents the schema (`sidecar/` is gitignored; operators drop packs into `sidecar/correlation/`) with one commented example. A test fixture pack proves load, fire, reject and disclose.
+- **Verification:** unit tests (valid pack fires on synthetic facts, each rejection path, cap breaches, hostile regex, determinism). Then a pack re-expressing one built-in W1 playbook must give identical findings to the built-in on a real capture replay.
+
+## §4c Machine Posture folded into correlation; Machine Summary conclusions (Priyanshu, 2026-10-24)
+
+**Status: built (item 9, branch `feature/correlation-p5-followups`).** `COR-POSTURE-01` lives in `CorrelationPosture.cs`, called from `CorrelationEngine.Finish`; the playbooks-off switch turns it off with the other built-in rules, and `Off-host Evidence` facts stay on. The report summary section is report-frontend's.
+
+`analyzers.posture` is retired. Correlation's playbooks already cover its individual indicators. Its two unique outputs move here:
+
+1. **Machine-wide concealment rule (`COR-POSTURE-01`):**
+   - Counts concealment indicators across the whole machine, the same weights as `MachinePostureAnalyzer.Specs`: Tor/bridges, wiper/free-space, containers, torrent seeding, VPN, wallet/watchlist.
+   - It is NOT tied to one item; correlation's several-signals rule is.
+   - Severity: §3.6 still applies. Medium by default, High only where posture's old threshold (score ≥ 9) is met AND a constituent is already High. Never Critical.
+   - Lists every contributing signal with its source record, and appears in Coverage.
+   - States what was NOT examined (modules not run), as posture did.
+2. **Off-host evidence:** a VM whose files are not on this host, a container on absent media, and cloud-only content. One unscored `Off-host Evidence` fact per item. It is never folded into severity.
+
+**Machine Summary opens with "What we concluded about this machine".** The report builds it from facts already in the payload, with no new collection. In this order:
+- **Encryption:** active full-disk encryption or a running encryptor (CriticalFde), containers, and BitLocker/FileVault/LUKS state from `analyzers.encryption`.
+- **Live threats:** CriticalIoc hits (a known-bad image running, an ESTABLISHED socket to a known-bad endpoint), plus YARA/hash matches.
+- **Correlated findings:** counts per triage group, with the top findings by severity, each linking to its finding.
+- **Concealment posture:** `COR-POSTURE-01`, with its signals.
+- **Evidence not on this disk:** the off-host list, labelled "seize or request before leaving".
+- **Not examined:** modules that failed, did not run, or were trimmed. This keeps a short list from reading as a clean bill of health.
+
+Each line is a plain-language sentence with its count and a link to the records. Severity colours are UI.md's four tiers only. An empty section says "None found", or "Not assessed" when its source module did not run; never blank.
+
+Removal checklist:
+- Analyzer and its tests.
+- `ModuleRegistration`.
+- `CorrelationTable` signal-source list (`:715`, `:1039`) replaced by the new rule.
+- `TorrentResumeCollector` gets its own constant.
+- `sub-artifact-briefs.json` (+ Off-host Evidence, − Machine Posture).
+- `docs/gateways/machine-posture.md` marked superseded by this section.
+- Docs listed by `grep -rl "Machine Posture" docs`.
+
 ## 7. In plain English (what I understood, what I researched, how it will work)
 
 **What I understood.** The demo shows what a finding should look like. The hard part is making the tool *find* those chains itself among lakhs of facts, fast, without missing any, and without claiming links it can't prove.

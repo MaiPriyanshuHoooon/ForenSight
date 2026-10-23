@@ -37,7 +37,7 @@ public sealed class CorrelationIntegrityTests
     public void Correlation_sources_reference_no_network_file_write_or_process_api()
     {
         var dir = Path.Combine(RepoRoot(), "src", "ForenSight.Modules");
-        var files = new[] { Path.Combine(dir, "analyzers", "CorrelationEngine.cs"), Path.Combine(dir, "analyzers", "CorrelationTable.cs"), Path.Combine(dir, "common", "JoinKeys.cs"), Path.Combine(dir, "analyzers", "AnalysisPostPass.cs") };
+        var files = new[] { Path.Combine(dir, "analyzers", "CorrelationEngine.cs"), Path.Combine(dir, "analyzers", "CorrelationTable.cs"), Path.Combine(dir, "analyzers", "CorrelationPack.cs"), Path.Combine(dir, "common", "JoinKeys.cs"), Path.Combine(dir, "analyzers", "AnalysisPostPass.cs") };
         string[] banned = { "System.Net", "HttpClient", "System.Net.Sockets", "new Socket", "WebRequest", "TcpClient", "UdpClient", "Process.Start", "ProcessStartInfo", "File.Write", "File.Create", "File.Append", "File.Delete", "File.Move", "File.Copy", "Directory.Create", "Directory.Delete", "FileStream", "StreamWriter", "Path.GetTempPath" };
         foreach (var f in files)
         {

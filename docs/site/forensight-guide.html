@@ -517,7 +517,7 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
       <div class="qr-row"><p class="qr-text"><b>Turn &ldquo;FileVault is on&rdquo; into a Critical flag the moment it matters</b> — a deterministic state-to-severity map, never a guess</p><div class="qr-meta"><code class="qr-id">analyzers.encryption</code><span class="pill">analyzer</span></div></div>
       <div class="qr-row"><p class="qr-text"><b>Tell the difference between a bad file sitting on disk and the same file actively running with an open connection</b> — the second is Critical, the first is High</p><div class="qr-meta"><code class="qr-id">analyzers.liveioc</code><span class="pill">analyzer</span></div></div>
       <div class="qr-row"><p class="qr-text"><b>Flag an app that&rsquo;s been handed the keys to the whole machine</b> — Full Disk Access, Accessibility or Screen Recording grants, especially to a command interpreter</p><div class="qr-meta"><code class="qr-id">analyzers.osartifacts</code><span class="pill">analyzer</span></div></div>
-      <div class="qr-row"><p class="qr-text"><b>Read six individually unremarkable findings together as the one conclusion they actually add up to</b> — Tor with bridges, a wiper, an absent container, a torrent uploaded more than downloaded &mdash; correlated, de-duplicated, capped at High</p><div class="qr-meta"><code class="qr-id">analyzers.posture</code><span class="pill">analyzer</span></div></div>
+      <div class="qr-row"><p class="qr-text"><b>Read six individually unremarkable findings together as the one conclusion they actually add up to</b> — Tor with bridges, a wiper, an absent container, a torrent uploaded more than downloaded &mdash; correlated, de-duplicated, capped at High</p><div class="qr-meta"><code class="qr-id">COR-POSTURE-01</code><span class="pill">correlation rule</span></div></div>
   </div>
   <div class="cat-head"><div class="cat-num">·</div><h3>How the evidence holds up in court <span class="q">&mdash; not modules, true of every scan</span></h3></div>
   <div class="qr-list">
@@ -946,14 +946,14 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
     </div>
   </details>
 
-  <details class="mod" data-search="machine posture analyzer concealment tor vpn wallet watchlist">
-    <summary><span class="name">Machine Posture</span><span class="id">analyzers.posture</span><span class="chev">▸</span></summary>
+  <details class="mod" data-search="machine-wide concealment posture correlation rule off-host evidence tor vpn wallet watchlist">
+    <summary><span class="name">Machine-wide concealment (COR-POSTURE-01)</span><span class="id">analyzers.correlation</span><span class="chev">▸</span></summary>
     <div class="body">
       <dl class="refspec">
-        <dt>Reads</dt><dd><ul><li>Every other analyzer&rsquo;s and collector&rsquo;s output &mdash; registered last, deliberately, so it sees a fully populated store</li><li>Weighted concealment indicators: Tor with bridges, a wiper set to overwrite free space, a recorded container on absent media, a torrent uploaded more than downloaded, multiple VPN profiles, a wallet, a watchlisted address</li></ul></dd>
-        <dt>Answers</dt><dd>One sentence reading every other finding together &mdash; six individually unremarkable indicators can add up to a concealment pattern.</dd>
+        <dt>Reads</dt><dd><ul><li>Every collector&rsquo;s and analyzer&rsquo;s output &mdash; it runs inside the correlation stage, after all of them</li><li>Weighted concealment indicators: Tor with bridges, a wiper set to overwrite free space, a recorded container on absent media, a torrent uploaded more than downloaded, multiple VPN profiles, a wallet, a watchlisted address</li></ul></dd>
+        <dt>Answers</dt><dd>One correlation finding reading the concealment signals together &mdash; six individually unremarkable indicators can add up to a concealment pattern.</dd>
         <dt>Requires</dt><dd>No target access, ever &mdash; reads only the ephemeral fact store and local sidecar files.</dd>
-        <dt>Ceilings</dt><dd class="ceilings"><ul><li>Off-host evidence is reported in full but never scored &mdash; a VM on an external disk or cloud-only files mean &ldquo;the evidence is elsewhere&rdquo;, not &ldquo;concealment&rdquo;. An early build scored these and rated an ordinary developer Mac &ldquo;ELEVATED POSTURE&rdquo; off nothing but iCloud and a VMware entry.</li><li>Severity ceiling is High, never Critical. A low score is never evidence of innocence.</li><li>Indicators are de-duplicated so one artefact can&rsquo;t score twice.</li></ul></dd>
+        <dt>Ceilings</dt><dd class="ceilings"><ul><li>Off-host evidence becomes unscored Off-host Evidence facts and is never counted &mdash; a VM on an external disk or cloud-only files mean &ldquo;the evidence is elsewhere&rdquo;, not &ldquo;concealment&rdquo;. An early build scored these and rated an ordinary developer Mac &ldquo;ELEVATED POSTURE&rdquo; off nothing but iCloud and a VMware entry.</li><li>Medium by default; High only at a weighted count of 9 or more when a contributing record is already High; never Critical. A low score is never evidence of innocence.</li><li>Indicators are de-duplicated so one artefact can&rsquo;t score twice.</li></ul></dd>
       </dl>
     </div>
   </details>
@@ -1222,11 +1222,11 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
       <p>This is where three layers stack into one finding. Start with <b>Persistence</b> — a Run key, a scheduled task, a LaunchAgent, a cron entry, whatever the OS offers. On its own, a persistence entry just means something starts automatically. Legitimate software does that constantly.</p>
       <p>What turns it from noise into a lead is <b>where it points</b>. ForenSight's <b>Binary Integrity</b> and extension-mismatch checks flag when a running or referenced binary's actual file header doesn't match its extension or sits somewhere it has no business being — <code>AppData\Roaming\updater.exe</code> masquerading as something benign, or a script hiding under a double extension like <code>invoice.pdf.exe</code>. A persistence entry pointing at a non-standard path is a very different finding than one pointing at <code>Program Files</code>.</p>
       <p>And then the residue on that binary goes through the shared malware pipeline — known-bad hash match, or a YARA hit if it's a variant hashing alone would miss.</p>
-      <p>Individually: a persistence entry, a path anomaly, a hash match. Together, <b>Machine Posture</b> — the analyzer that runs last, after everything else — reads all of it as one correlated signal and surfaces it at the top of the report instead of burying it three modules deep.</p></div>
+      <p>Individually: a persistence entry, a path anomaly, a hash match. Together, the correlation engine — which runs last, after everything else — reads all of it as one correlated signal and surfaces it at the top of the report instead of burying it three modules deep.</p></div>
     <div class="do"><div class="tag">▸ DO</div><ul>
       <li>Click: <code>Persistence</code> entry for the module relevant to your demo OS.</li>
       <li>Click: <code>Malware Detection</code> view — point at a row where the mismatch flag and a hash/YARA hit sit on the same file.</li>
-      <li>Click: <code>Dashboard</code> — point at the Machine Posture summary sentence if your demo data produced one; if it didn't (a clean demo machine legitimately won't), say so and describe what it would read like on a real case rather than faking a screenshot.</li>
+      <li>Click: <code>Dashboard</code> — point at the concealment-signals finding (COR-POSTURE-01) if your demo data produced one; if it didn't (a clean demo machine legitimately won't), say so and describe what it would read like on a real case rather than faking a screenshot.</li>
     </ul></div>
   </div>
 </div>
@@ -1324,7 +1324,7 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
 
   <details class="qa">
     <summary>Does it correlate evidence automatically, or is that on me?</summary>
-    <div class="a"><p>Mostly on you, and said honestly rather than oversold. <b>Machine Posture</b> is the one analyzer that genuinely correlates across modules — it reads concealment-relevant indicators (Tor with bridges, a wiper, an absent-container record, a torrent uploaded more than downloaded, a watchlisted wallet address) and produces one summary verdict, capped at High, never Critical, and explicitly never scoring off-host evidence as concealment. Every other correlation story in this demo — USB-to-LNK-to-Shellbags, the four execution witnesses, deleted-file recovery tiers — is the report's <i>navigation</i> making it fast for a human to check multiple modules side by side in one exhibit, not a push-button cross-artifact inference engine. That's a deliberate choice: an automatic correlation that turns out wrong is far more damaging in this domain than a human-driven one, and one declined feature (browser/Wi-Fi temporal correlation) was rejected specifically because the underlying data couldn't support the inference safely.</p></div>
+    <div class="a"><p>Mostly on you, and said honestly rather than oversold. <b>COR-POSTURE-01</b> is the correlation rule that counts concealment signals across modules — it reads concealment-relevant indicators (Tor with bridges, a wiper, an absent-container record, a torrent uploaded more than downloaded, a watchlisted wallet address) and produces one finding, Medium by default, High only when a contributing record is already High, never Critical, and explicitly never scoring off-host evidence as concealment. Every other correlation story in this demo — USB-to-LNK-to-Shellbags, the four execution witnesses, deleted-file recovery tiers — is the report's <i>navigation</i> making it fast for a human to check multiple modules side by side in one exhibit, not a push-button cross-artifact inference engine. That's a deliberate choice: an automatic correlation that turns out wrong is far more damaging in this domain than a human-driven one, and one declined feature (browser/Wi-Fi temporal correlation) was rejected specifically because the underlying data couldn't support the inference safely.</p></div>
   </details>
 
   <details class="qa">

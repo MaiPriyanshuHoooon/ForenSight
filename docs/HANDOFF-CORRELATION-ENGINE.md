@@ -896,3 +896,140 @@ P5 W2 is merged to main (`ab4e8e5`). Linux sweep `FINAL-20261023T174324Z` and Ma
 
 ### Paste-ready start for the new chat
 > Continue ForenSight correlation work. Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 18" first. Branch from main. Order: (A) the P5 follow-ups, starting with removing the long silent-stretch paragraph from the activity heatmap, (B) P4c column filters, (C) P7 HQ rule pack (check docs/gateways/correlation-engine.md covers it). Start tools/agent-watchdog.sh 20 first. analyzer-dev builds, then test-engineer, code-reviewer, security-auditor. Big outputs to /Volumes/exFAT. One final sweep at the end, Mac sweep command to me. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
+
+## Status in session 19 (2026-10-24): the work list
+
+Branch `feature/correlation-p5-followups`, from main. Nothing has been committed yet. The specs for this session are gateway §4b (P7) and §4c (posture fold and Machine Summary conclusions) in `docs/gateways/correlation-engine.md`. Pipeline: analyzer-dev or report-frontend builds, then test-engineer, then code-reviewer, then security-auditor. Run one final sweep at the end, and give Priyanshu the Mac sweep command.
+
+| # | Item | Owner | Status |
+|---|---|---|---|
+| 1 | A1: heatmap. Silent-stretch paragraph removed, quiet-hours line cut to one sentence | report-frontend | built |
+| 2 | A9: SSH Keys/Trust brief gains the key-file change time | report-frontend | built |
+| 3 | A2–A8: PathRel folder index (replay must give identical findings), Gatekeeper raw bundle id plus Apple-path guard, BROWSERWIPE OS account, LoginEndpoint, DOCPROG interpreters, Cron helper and the `Admissible` call, PathKey `/private` folding macOS-only | analyzer-dev | built (5,754/0). Replay identical except BROWSERWIPE (home folder) and PWGUESS (auditd loopback). The final Mac sweep must show a non-empty `bundle_id` on App Usage |
+| 4 | A10: macOS authorized_keys collector. Not built this round (needs a gateway check); COR-SSHKEY on macOS stays disclosed | — | deferred |
+| 5 | P4c: column filters in the shared facts table (time, number, tick-box and text kinds). Tick boxes and text match on the displayed value | report-frontend | built |
+| 6 | Dashboard charts match the sidebar. Every chart now reads `viewIndex` per (module, sub), with "Sub (Module)" labels where a name repeats. Level-2 severity charts no longer depend on `fact.ModuleId`. 204 numbers checked on the real Windows report | report-frontend | built |
+| 7 | Machine Summary layout. Programs card sized to its rows. Endpoint map uses the full card width (groups in columns), readable text (≥ 11px) instead of being zoomed out, and the table sized to its content. Other cards checked for empty space. Verify on the Mac and Windows reports at 1500px and 390px | report-frontend | built (Programs card 340px on the Mac, was a fixed 560px; map 1:1 with ≥ 11px text; no page scroll at 390px) |
+| 7b | Draggable column resize (`makeColumnsResizable`, as in facts-table) on every Correlation and Machine Summary table: endpoints connections, summary, Programs, findings, Checks | report-frontend | built |
+| 7c | App Usage `bundle_id` brief; Windows 4624/4625 → `LoginEndpoint`, plus a guard: a loopback logon against a machine or service account never anchors (`CorrelationTable.NotAPerson`). Windows replay: one new Medium PWGUESS on the seeded `p2-admin` (6 × `::1` failures, then a type-3 success), a true positive | report-frontend / analyzer-dev | built, committed |
+| 7d | Mac Programs shows only 3 programs, one named "2.1.209" (the Claude version folder, not an app name). Find why Mac execution sources (App Usage, KnowledgeC, …) do not reach Programs, and name each program by its executable or bundle, not its parent folder | report-frontend + analyzer-dev | open (raised by main session) |
+| 8 | P7: HQ rule pack from `sidecar/correlation/*.json` (declarative, no code), SHA-256-disclosed, each bad file rejected whole and disclosed, with caps (gateway §4b) | analyzer-dev | next chat (plan below) |
+| 9 | Retire Machine Posture. Its machine-wide concealment verdict becomes `COR-POSTURE-01`; off-host evidence becomes unscored `Off-host Evidence` facts. Remove the analyzer, its tests, its registration and its uses (gateway §4c checklist) | analyzer-dev | after item 8 |
+| 10 | Machine Summary opens with "What we concluded about this machine": encryption, live threats, correlated findings, concealment posture, evidence not on this disk, not examined. "None found" or "Not assessed", never blank (gateway §4c) | report-frontend | after item 9 |
+| 11 | Gates: test-engineer, then code-reviewer, then security-auditor, over all of the above | — | pending |
+| 12 | Final sweep. Linux VM, then the Mac command for Priyanshu (must confirm a Gatekeeper bundle-id field appears in a real Mac run). Full suite, then commit, push, `--no-ff` merge to main | main session | pending |
+
+**Still queued after this branch:** the C# signing join, the 2 Windows YARA items, and P4b (What changed recently). Roll the Linux VM back to `pre-p5-seed`. Before any release tag, run the CI test filter on the Windows laptop and the Linux VM.
+
+**Harness:** the regen harness is `/Volumes/exFAT/ForenSight-runs/p4-correlation-report/harness/`. After a regen, check the new template is really embedded with `grep -c <new-marker> out/report.html`. `swap.mjs` is the fallback.
+
+### Session 19 end: committed; P7 plan from analyzer-dev
+
+Committed on `feature/correlation-p5-followups` (pushed):
+- `4d6c3e6`: the report side, items 1, 2, 5, 6, 7, 7b and the 7c brief.
+- The C# follow-ups commit: items 3 and 7c. Suite 5,760 passed / 0 failed / 1 skipped.
+
+Not merged yet. The gates (item 11) and the sweep (item 12) still run over the whole branch.
+
+**P7 build plan (analyzer-dev; accepted; build to gateway §4b plus this):**
+- **Code:** `analyzers/CorrelationPack.cs` reads `sidecar/correlation/*.json` through `SidecarPaths.ListFiles`. `Apply` passes the loaded playbooks into `new CorrelationEngine(..., playbooks)`. `playbooksOff` skips packs too.
+- **File shape:** `{"playbooks":[{id, name, group, other_explanations[], note?, shared_key?, episodic?, require_signal?, min_steps?, steps[]}]}`.
+  - Steps use the snake_case `Step` flags.
+  - Code-only members are left out: `AnchorBy`, `AnchorAccount`, `AnchorFinal`, `Pair`, `SkipNote`.
+- **Where:** a list of conditions that are ANDed, each `{field, op, value|values}`.
+  - Ops: equals, in, contains, exists, gt, lt, regex.
+  - Fields: `tag`, `family`, `signal`, `path`, `name`, `account`, `endpoint`, `sha1`, `vol`, `pid`, `sid`, `group`, `actor`, `parent`, `user`, `target`; `traits` (contains); `ticks` and `path_depth` (gt/lt).
+- **Parsing:** `JsonDocument` with a whitelist of property names. Anything unknown rejects the whole file.
+- **Regex:** NonBacktracking with CultureInvariant, at most 256 characters, a 1 s timeout (a timeout counts as no match), compiled at load. An unsupported construct is a load-time rejection.
+- **Validation:** ids start `HQ-` and are unique. Caps: 64 files, 256 KB per file, 50 playbooks, 8 steps. No severity field.
+- **Disclosure:** a footprint line for each rejected file, `DisclosureLoad` for each loaded file, `rule_source = "hq-pack:<file>@<sha8>"`, and pack rules listed in Coverage.
+- **Equivalence proof:** pick a built-in that FIRES on a real replay (HIDDENVM, CLOUDHIT or WALLET on the Linux/Mac captures). Re-express it under an `HQ-` id and diff everything except `finding_id` and `rule_id`.
+- **Tests:** each rejection path, the caps, a hostile regex, determinism, `playbooksOff`, duplicate ids.
+- **Shipped:** `sidecar/correlation/README.md` and no live pack.
+
+**Replay baseline:** the clean `main` clone is at `/Volumes/exFAT/ForenSight-runs/p5-followups/main-base`. Never `git stash` while another agent shares the tree.
+
+### Paste-ready start for the new chat
+> Continue ForenSight correlation work on branch feature/correlation-p5-followups (git pull first). Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 19" (the work list and "Session 19 end"), and gateway §4b/§4c in docs/gateways/correlation-engine.md. Start tools/agent-watchdog.sh 20 first. Order: item 8 P7 (analyzer-dev, plan in the handoff) → item 9 retire Machine Posture → item 10 "What we concluded" panel (report-frontend, after analyzer-dev sends the COR-POSTURE-01 / Off-host Evidence field names) → item 7d Mac Programs → item 11 test-engineer, code-reviewer, security-auditor → item 12 final sweep (Linux VM, Mac command to me) → merge. Commit and push after every finished feature. Big outputs to /Volumes/exFAT. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
+
+## Status in session 20 (2026-10-24): items 8, 7d, 10 done; item 9 WIP
+
+Branch `feature/correlation-p5-followups`, pushed.
+- `757d244` item 7d. Mac Programs is named by its bundle or executable leaf, and Apple-shipped POSIX paths (`/System/`, `/bin/`, `/sbin/`, `/usr/{bin,sbin,libexec}/`, `/Library/Apple/`) are left out unless a record is Medium or above. The number left out is disclosed. Mac: 3 → 141 programs (958 OS-shipped not listed). Windows: 261 → 262. Report-only change. Optional follow-up: add App Usage and Persistence (On-Disk Catalog) to `FrequencyStacker.ExecutionArtifacts`.
+- `4efb86c` item 8, P7 HQ rule pack.
+  - `CorrelationPack.cs`; the schema doc is `docs/correlation-hq-pack.md`, because `sidecar/` is gitignored.
+  - `Fields.rule_source = hq-pack:<file>@<sha8>` is set on pack findings only. The disclosure line reads "Correlation: loaded HQ rule pack …".
+  - Equivalence: HIDDENVM, CLOUDHIT, P2PSHARE and ARCHIVESTAGE re-expressed as a pack give an empty diff on the Linux and Mac captures (`/Volumes/exFAT/ForenSight-runs/p7/`). ARCHIVESTAGE fired nowhere.
+  - Suite 5,802 / 0 failed / 2 skipped.
+- `da8872c` item 10: the "What we concluded about this machine" panel (`machine-conclusions.js`) and the rule-source line on the finding card. npm 125/125. Screenshots are in `/Volumes/exFAT/ForenSight-runs/p5-followups/item10/`.
+- `3ae8f19` **item 9, WIP. Stopped by the session limit just before its full-suite run.**
+  - Built: `CorrelationPosture.cs`, `CorrelationPostureTests.cs`, and the analyzer and its tests deleted.
+  - Edited: ModuleRegistration, CorrelationTable, TorrentResumeCollector, CryptoWatchlist, the briefs json, and the docs.
+  - Off-host fields (report-frontend builds against them): `item_kind` (vm|container|cloud), `item`, `location`, `reason`, `source_module`, `source_sub_artifact`, `source_path`. Posture fields: `posture_score`, `posture_signals`, `not_examined`.
+  - **Not done or not verified:**
+    1. Full suite.
+    2. Rebuild `template.html`, because `sub-artifact-briefs.json` changed and the template was not rebuilt after it.
+    3. Replay comparison of old posture vs new on Linux, Mac and Windows, to `/Volumes/exFAT/ForenSight-runs/p5-followups/item9/`.
+    4. Confirm every §4c checklist line (grep "Machine Posture" and "analyzers.posture" in src, tests and templates).
+    5. Its playbooksOff decision.
+
+**Item 9 verified (session 21).** 3ae8f19 was complete; no code change. Suite 5,799 / 0 failed / 2 skipped. Template rebuild byte-identical. Replay (`/Volumes/exFAT/ForenSight-runs/p5-followups/item9/`): Linux unchanged (Medium 8); Mac High 16→19, 3 Off-host rows (iCloud Drive, two VeraCrypt containers); Windows High 9→12, now High via the High watchlist constituent (§3.6). The watchlist signal now counts `analyzers.keywordhash` hits, because correlation runs after analyzers. Kept. "Virtual disk not examined" is no longer an off-host item, because it is on-host and §4c names only vm|container|cloud. Kept. playbooksOff also turns COR-POSTURE-01 off; Off-host Evidence stays on.
+
+**Remaining order:** finish item 9, then item 11 gates (test-engineer → code-reviewer → security-auditor over `git diff main...`), then item 12, then merge `--no-ff`.
+
+**Item 12 is a targeted Mac sweep only, with no Linux sweep** (Priyanshu, 2026-10-24).
+- Why no Linux sweep: nothing on this branch changed a Linux collector. Instead, replay the Linux capture `/Volumes/exFAT/ForenSight-runs/p5/vmout/FINAL-20261023T174324Z/2026-CF-0042/facts.json` through the new analyzers.
+- Leave out Document Text (30 of the last sweep's 35 min), plus carving, RAM and Deleted Files.
+- Give Priyanshu this command (build first: `dotnet build src/ForenSight.Cli -c Release`):
+  `sudo dotnet run --project src/ForenSight.Cli -c Release --no-build -- scan -m macos.artifacts,macos.artifacts.lab,crossplatform.browser,crossplatform.encryption,crossplatform.liveioc,crossplatform.osmetrics,crossplatform.filecategory --lab --target / --output /Volumes/exFAT/ForenSight-runs/p5-followups/mac-<stamp> --case-number 2026-CF-0042 --license dev-license/license.forensight --sidecar sidecar`
+  Check that the module list parses; analyzers run automatically.
+- Must show:
+  - a non-empty `bundle_id` on App Usage;
+  - Programs at about 141 with the OS-shipped disclosure;
+  - COR-POSTURE-01;
+  - Off-host Evidence;
+  - the conclusions panel;
+  - no Machine Posture module.
+
+**Housekeeping:** roll the Linux VM back to `pre-p5-seed`.
+
+### Paste-ready brief: finish item 9 (`analyzer-dev`, background)
+> On branch feature/correlation-p5-followups (repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight), commit 3ae8f19 is a WIP of item 9 (retire Machine Posture, gateway docs/gateways/correlation-engine.md §4c). The previous agent was stopped just before its full-suite run. Read CLAUDE.md, §4c, and docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 20". Review `git show 3ae8f19` against the §4c checklist and finish anything missing (grep "Machine Posture" and "analyzers.posture" across src, tests and templates; docs keep only historical mentions). Keep the Off-host and posture field names exactly as listed. Rebuild the template (`cd src/report-template && npm run build && cp dist/template.html ../ForenSight.Core/Resources/template.html`). Replay old-vs-new posture on the Linux, Mac and Windows captures named in the handoff, writing to /Volumes/exFAT/ForenSight-runs/p5-followups/item9/, and explain the differences. Run the full suite in the foreground: `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null`. No broad pkill, one-line comments, do not commit. Report the files changed, the replay comparison, the suite line, and your playbooksOff decision.
+
+### Paste-ready start for the new chat
+> Continue ForenSight correlation work on branch feature/correlation-p5-followups (git pull first). Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 20". Start tools/agent-watchdog.sh 20 first. Order: finish item 9 (analyzer-dev, brief in the handoff) → commit/push → item 11 test-engineer, code-reviewer, security-auditor over the branch → item 12 targeted Mac sweep (give me the command; no Linux sweep, replay the Linux capture instead) → merge --no-ff to main. Commit and push after every finished feature. Big outputs to /Volumes/exFAT. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
+
+## Status in session 21 (2026-10-24): items 9, 11, 12 done; merged to main
+
+- Item 9 verified (see the note above "Remaining order" in session 20).
+- Item 11 gates:
+  - `5ab772b` test-engineer: +50 C# tests and +4 npm tests (pack hardening, posture boundary, conclusions panel). No bugs found.
+  - `3bd5675` + `64a0f26` code-reviewer and security-auditor fix round:
+    - Mac `OwnerPath` MacAlias fold. The C2-origin rule missed `/private/tmp`.
+    - The COR-GATEKEEPER guard now tests the xattr target, not the tool; `/usr/` is narrowed to bin/sbin/libexec.
+    - Pack hardening:
+      - enum comma lists are rejected;
+      - symlinks, FIFOs and non-regular files are rejected through a bounded single read (libc `open` with O_NONBLOCK);
+      - free text containing NeedsEsc chars is rejected;
+      - the file name is cleaned.
+    - Off-host dedupe is ordinal-minimum; the label comes from `VolumeOf` for `/media` and `/run/media`; the provider is matched on the folder name ("megan" is no longer MEGA).
+    - The watchlist disclosure is written once.
+    - Report: `Map.groupBy` removed (it broke Machine Summary on Chrome <117 and Safari <17.4); filter-scroll close and listener leak fixed; a no-ES2023 tripwire test added.
+  - `e59714b` benchmark: COR-POSTURE-01 is exempt from the bridge check, because it is a machine-level rollup.
+  - `d15db06` perf. Correlating 1M facts allocated 231 MB on the branch and 207 MB on main; it now allocates 158 MB. The cause was per-event closures in `MarkJustCreated` (already on main) and in the PathRel index (added on this branch). The Linux replay is byte-identical before and after.
+- Final suite: 5,870 / 0 failed / 2 skipped; benchmarks 2/2; npm 130/130.
+- Item 12, targeted Mac sweep `/Volumes/exFAT/ForenSight-runs/p5-followups/mac-20261023T221243Z/`, 213,876 facts. Headless checks are in `item12/`.
+  - App Usage: 3,783 of 3,817 rows carry `bundle_id`.
+  - Programs: 141, with "957 OS-shipped programs not listed".
+  - COR-POSTURE-01: High, score 19, 7 signals.
+  - Off-host Evidence: 3 rows.
+  - The conclusions panel renders.
+  - No Machine Posture.
+  - No console errors and no network requests.
+- Linux: no sweep, per Priyanshu. The capture replays through the final analyzers (`item9/zz-after.jsonl`).
+- Lesson: the sweep binary must sit on the medium the licence is bound to. A build on exFAT gets SerialMismatch, so build to the Mac disk and write only the output to exFAT.
+- Open, not blocking:
+  - Safari 15.0–15.3 lacks `Object.hasOwn` and `Array.at`, both used in the report.
+  - "Virtual disk not examined" is not an off-host kind.
+  - Optional: add App Usage and Persistence (On-Disk Catalog) to `FrequencyStacker.ExecutionArtifacts`.
+  - Roll the Linux VM back to `pre-p5-seed`.

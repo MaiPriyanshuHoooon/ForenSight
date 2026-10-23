@@ -34,7 +34,7 @@ Twelve functional groups spanning 19 collector modules and 4 analyzer modules.
 | F | **Deleted-Data Recovery & Carving** | `crossplatform.deletedfiles`, `crossplatform.carving` |
 | G | **OS-Native Artifact Parsers** | `windows.artifacts(.lab)`, `windows.eventlogs(.lab)`, `macos.artifacts(.lab)`, `linux.artifacts(.lab)`, `linux.containers(.lab)` |
 | H | **Document Content & OCR** | `crossplatform.contentextraction` |
-| I | **Detection, Correlation & Scoring** | `analyzers.keywordhash`, `analyzers.posture` |
+| I | **Detection, Correlation & Scoring** | `analyzers.keywordhash`, `analyzers.correlation` |
 | J | **Reporting, Visualization & Exhibit Integrity** | Report generator, footprint log, integrity view |
 | K | **Search, Filtering & Post-Scan Review** | `triage filter`, `triage search`, content index |
 | L | **Platform, Deployment & Administration** | Registry, templates, CLI, GUI, licensing, sidecar |
@@ -205,7 +205,7 @@ Twelve functional groups spanning 19 collector modules and 4 analyzer modules.
 | Content | Typed entity engine | Structured, traceable entity findings over extracted text with noise suppression and dedicated viewers | Every hit is traceable back to the document and offset that produced it |
 | Content | Zero-analyzer-change design | Emits a `text_content` field; `analyzers.keywordhash` already iterates every string field of every fact | Document *contents* became searchable without one line of analyzer change — the payoff of the collector/analyzer split |
 
-### I. Detection, Correlation & Scoring — `analyzers.keywordhash`, `analyzers.posture`
+### I. Detection, Correlation & Scoring — `analyzers.keywordhash`, `analyzers.correlation`
 
 | Module / Category | Feature Name | Technical Capabilities | Value / Impact |
 |---|---|---|---|
@@ -223,9 +223,9 @@ Twelve functional groups spanning 19 collector modules and 4 analyzer modules.
 | Analysis | Graceful tier disablement | No hashset → no hashing at all. No YARA binary or rules → footprint states how many candidates *would* have been scanned | A missing capability is a disclosed skip, never a throw and never a silent no-op |
 | Analysis | Crypto watchlist | Sanctioned-address watchlist with chain labelling from `<sidecar>/crypto-addresses/` | Links wallet artefacts to designated entities offline |
 | Analysis | Behaviour heuristics | Rule-driven behavioural indicators over collected live-system facts | Flags patterns no single artefact expresses |
-| Analysis | **Machine Posture verdict** | Weighted concealment indicators (Tor with bridges, wiper set to overwrite free space, container on absent media, torrent share ratio, multiple VPN profiles, wallet, watchlisted address), **de-duplicated** so one artefact cannot score twice, summed: ≥9 High, ≥5 Medium | One sentence that reads every finding together — six individually unremarkable facts are a finding |
-| Analysis | Posture calibration | **Off-host evidence is reported in full but never scored** — a VM on an external disk or cloud-only files mean "the evidence is elsewhere", not "this person is concealing something" | An early build rated an ordinary developer Mac "ELEVATED POSTURE" off iCloud and a VMware entry; a false elevated verdict is wrong in the most damaging possible direction |
-| Analysis | Posture honesty constraints | Not a probability and not a measure of guilt; **a low score is never evidence of innocence**; when nothing qualifies, no fact is emitted and the footprint says so explicitly; severity ceiling is High | Keeps a correlation score from being read as a conclusion |
+| Analysis | **Machine-wide concealment rule (`COR-POSTURE-01`)** | Weighted concealment signals across the whole machine (Tor with bridges, wiper set to overwrite free space, container on absent media, torrent share ratio, multiple VPN profiles, wallet, watchlisted address), **de-duplicated** so one artefact cannot score twice. One correlation finding in the Hiding group, Medium by default, High only at a weighted count of 9 or more when a constituent record is already High, never Critical. Lists every signal with its source record, carries `posture_score`, `posture_signals` and `not_examined`, and appears in Correlation Coverage | Reads six individually unremarkable facts together without hiding any of them |
+| Analysis | Off-host Evidence | **An unscored `Off-host Evidence` fact per VM, encrypted container or cloud-only content whose files this host does not hold** (`item_kind`, `item`, `location`, `reason`, `source_module`, `source_sub_artifact`, `source_path`). Never folded into any score | "The evidence is elsewhere, go and get it" is not "this person is concealing something"; an early build rated an ordinary developer Mac "ELEVATED POSTURE" off iCloud and a VMware entry |
+| Analysis | Posture honesty constraints | Not a probability and not a measure of guilt; **a low score is never evidence of innocence**; when no signal exists no finding is emitted; `not_examined` and Coverage name the modules that did not run; severity ceiling is High | Keeps a correlation score from being read as a conclusion |
 | Analysis | Noise classification | Rule-file-driven tagging of stale/noisy rows via a `NoiseClassifierDelegate`; adds two fields, **drops nothing** | Volume reduction that is reversible by a single toggle |
 
 ### J. Reporting, Visualization & Exhibit Integrity

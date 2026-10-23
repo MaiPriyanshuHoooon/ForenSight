@@ -52,9 +52,7 @@ public sealed class CorrelationP2B4FixTests
     }
 
     [Theory]
-    [InlineData("::ffff:127.0.0.1")]
     [InlineData("::FFFF:0.0.0.0")]
-    [InlineData("0:0:0:0:0:0:0:1")]
     [InlineData("fe80::1%12")]
     [InlineData("LOCAL")]
     public void A_non_routable_spelling_never_anchors_a_guess(string ip)

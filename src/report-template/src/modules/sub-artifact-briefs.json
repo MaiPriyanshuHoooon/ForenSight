@@ -20,9 +20,10 @@
     "summary": "The Mac's own record of which applications were in use and when they were in the foreground.",
     "shows": [
       "The application name",
+      "The application's bundle identifier, the Mac's own ID for the app, shown even when the app is not recognised",
       "When it was used and for how long"
     ],
-    "matters": "Helps establish what the user was actively doing on the Mac at a given time."
+    "matters": "Helps establish what the user was actively doing on the Mac at a given time. The bundle identifier still names an app that has no friendly name here."
   },
   "Archive Encryption": {
     "summary": "Compressed archive files (such as ZIP) checked for whether they are password-protected.",
@@ -456,15 +457,6 @@
       "The application that downloaded it"
     ],
     "matters": "Downloaded programs can be how unwanted or malicious software reached the machine."
-  },
-  "Machine Posture": {
-    "summary": "A one-line overall assessment of what kind of machine this appears to be, based on the scan's findings.",
-    "shows": [
-      "The overall verdict",
-      "The indicators behind it",
-      "Evidence likely held elsewhere, such as cloud accounts"
-    ],
-    "matters": "Combines many small findings, such as privacy tools and encryption, into a picture that is easier to act on."
   },
   "Autofill (Metadata)": {
     "summary": "Information the browser remembered from forms the user filled in.",
@@ -1047,10 +1039,10 @@
     "summary": "Keys and trust records used for secure remote logins on Linux.",
     "shows": [
       "The account",
-      "Keys allowed to log in",
+      "Keys allowed to log in, and when the key file was last changed",
       "Remote machines this machine has connected to"
     ],
-    "matters": "Shows who can log in remotely and which other machines this one has accessed."
+    "matters": "Shows who can log in remotely and which other machines this one has accessed. The key file's change time shows the latest moment a key could have been added."
   },
   "Container Log Summary": {
     "summary": "A per-container overview of each log file, and how many of its lines were kept.",
@@ -1466,6 +1458,15 @@
       "96 counts, one for each 15-minute block of the day"
     ],
     "matters": "Gives a picture of when the machine was in use, so unusual hours and quiet stretches can be seen at a glance."
+  },
+  "Off-host Evidence": {
+    "summary": "A virtual machine, encrypted container or cloud account whose files are not on this computer.",
+    "shows": [
+      "What kind of item it is and its name",
+      "Where it is kept, such as a disconnected drive, a network path or a cloud provider",
+      "Why it could not be examined here, and which record named it"
+    ],
+    "matters": "This evidence has to be seized or requested separately before leaving. It is a pointer, not a sign of wrongdoing, and it is never counted in any score."
   },
   "Correlation Coverage": {
     "summary": "A record of which correlation rules ran, which could not, and which parts of the scan were counted.",

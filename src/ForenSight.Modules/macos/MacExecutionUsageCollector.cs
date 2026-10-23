@@ -170,6 +170,7 @@ internal static class MacExecutionUsageCollector
             // displayed directly — see the note above). Unrecognised identifiers stay null rather
             // than guessed.
             ["app"] = BundleIdNames.FriendlyName(s.Value),
+            ["bundle_id"] = s.Value,   // the raw id, so an app outside the friendly-name table still names itself
             ["vendor"] = BundleIdNames.Vendor(s.Value),
             ["start_utc"] = s.Start?.ToString("O"),
             ["end_utc"] = s.End?.ToString("O"),
