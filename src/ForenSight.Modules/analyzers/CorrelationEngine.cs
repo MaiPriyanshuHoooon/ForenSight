@@ -330,7 +330,7 @@ internal sealed class CorrelationEngine
             && !(f.TryGetValue("fieldName", out var pfn) && CorrelationTable.ObjectOrCommandFields.Contains(pfn ?? ""));   // the object itself or a command line inside metadata stays a full signal
         if (endpoint is not null)   // NormEndpoint already drops "-", LOCAL, loopback and link-local; the host's own addresses are not known to the engine
         {
-            if (f.TryGetValue("data_LogonType", out var lt) && lt is "3" or "8" or "10" || proj.Tag == "netlogin") traits |= Traits.NetLogon;   // 8 is network cleartext; a macOS or Linux login that names a remote address is a network login
+            if (f.TryGetValue("data_LogonType", out var lt) && (lt is "3" or "8" or "10") || proj.Tag == "netlogin") traits |= Traits.NetLogon;   // 8 is network cleartext; a macOS or Linux login that names a remote address is a network login
         }
         var ev = new ActEvent
         {
@@ -434,6 +434,9 @@ internal sealed class CorrelationEngine
             return f.TryGetValue(k.Fields[0], out var cu) ? JoinKeys.CronUser(cu, f.TryGetValue(k.Fields[1], out var cf) && cf == "True") : null;
         if (k.Norm == Norm.BrowserProfile)   // Fields = browser, profile folder name: one key per browser profile
             return f.TryGetValue(k.Fields[0], out var br) && f.TryGetValue(k.Fields[1], out var pr) && !string.IsNullOrWhiteSpace(br) && !string.IsNullOrWhiteSpace(pr) ? br.Trim().ToLowerInvariant() + "|" + pr.Trim().ToLowerInvariant() : null;
+        if (k.Norm == Norm.TorrentContent)   // Fields = save path, torrent name: the torrent's own file or folder, never its whole save folder
+            return f.TryGetValue(k.Fields[0], out var sp) && f.TryGetValue(k.Fields[1], out var tn) && !string.IsNullOrWhiteSpace(sp) && !string.IsNullOrWhiteSpace(tn) && tn.Trim() is var tt && tt != ".." && tt != "." && tt.IndexOfAny(new[] { '/', '\\' }) < 0
+                ? JoinKeys.PathKey(sp.TrimEnd('/', '\\') + "/" + tt) : null;
         if (k.Norm == Norm.NameSize)   // Fields = path field, size field
             return f.TryGetValue(k.Fields[0], out var np) && f.TryGetValue(k.Fields[1], out var sz) ? JoinKeys.NameSize(np, sz) : null;
         foreach (var field in k.Fields)
@@ -449,6 +452,7 @@ internal sealed class CorrelationEngine
                 Norm.Sid => Memo(_memoSid, raw, 1),
                 Norm.Name => Memo(_memoName, raw, 2),
                 Norm.Endpoint => Memo(_memoEndpoint, raw, 3),
+                Norm.LoginEndpoint => NormEndpoint(raw, true),
                 Norm.FileName => Memo(_memoFile, raw, 4),
                 Norm.ToolName => Memo(_memoTool, raw, 5),
                 Norm.Fingerprint => JoinKeys.Fingerprint(raw),
@@ -458,6 +462,7 @@ internal sealed class CorrelationEngine
                 Norm.QuarantineTarget => JoinKeys.QuarantineTarget(raw),
                 Norm.AppStem => JoinKeys.AppStem(raw),
                 Norm.RootAlways => "root",
+                Norm.FileOwner => JoinKeys.PathKey(raw) is { } fo ? (fo.StartsWith("/root/", StringComparison.Ordinal) ? "root" : JoinKeys.ProfileOf(fo)) : null,   // the account whose home holds the file
                 Norm.SystemScopeRoot => raw == "system" ? "root" : null,
                 Norm.PidRef => long.TryParse(raw, out var n) && n > 0 ? "pid:" + raw.Trim() : null,
                 _ => raw.Trim(),
@@ -485,7 +490,7 @@ internal sealed class CorrelationEngine
     }
 
     /// <summary>The address without its port; null for unspecified, loopback and link-local addresses, which name nobody.</summary>
-    private static string? NormEndpoint(string raw)
+    private static string? NormEndpoint(string raw, bool keepLoopback = false)
     {
         var s = raw.AsSpan().Trim();
         if (s.StartsWith("[", StringComparison.Ordinal))
@@ -506,6 +511,7 @@ internal sealed class CorrelationEngine
         s.ToLowerInvariant(buf);
         ReadOnlySpan<char> t = buf;
         if (t.StartsWith("::ffff:", StringComparison.Ordinal) && t.Contains('.')) t = t[7..];   // an IPv4-mapped address is the IPv4 address
+        if (keepLoopback && t.StartsWith("127.", StringComparison.Ordinal)) return "loopback";   // a login from this host is a real source for guessing, not noise
         if (t.Length == 0 || t is "-" or "*" or "local" || t.StartsWith("127.", StringComparison.Ordinal) || t.StartsWith("fe8", StringComparison.Ordinal) || t.StartsWith("fe9", StringComparison.Ordinal)
             || t.StartsWith("fea", StringComparison.Ordinal) || t.StartsWith("feb", StringComparison.Ordinal)) return null;   // fe80::/10 is link-local
         var zeros = true;
@@ -513,6 +519,7 @@ internal sealed class CorrelationEngine
         if (zeros) return null;   // unspecified (0.0.0.0, ::, 0:0:0:0:0:0:0:0)
         var loop = t.Length > 1 && t[^1] == '1' && t.Length <= 39;
         if (loop) foreach (var c in t[..^1]) if (c != '0' && c != ':') { loop = false; break; }
+        if (loop && keepLoopback) return "loopback";
         return loop ? null : new string(t);   // ::1 in any spelling is loopback
     }
 
@@ -1379,6 +1386,12 @@ internal sealed class CorrelationEngine
                 StepRec? pick = null;
                 if (key is not null && GetRange(index[s] ??= BuildIndex(p, s), st, key, out var arr, out var lo, out var hi, out var verified))
                 {
+                    if (st.NoPrior)   // the same key already used before the anchor's time means the anchor did not create the access
+                        for (var k = lo; k < hi; k++)
+                        {
+                            var e0 = _events[_byRank[Low(arr[k])]];
+                            if (e0.Orderable && e0.Ticks < src.Ticks && (src.User is null || string.Equals(e0.Name, src.User, StringComparison.OrdinalIgnoreCase)) && (verified || KeyMatches(st, e0, key))) { hi = lo; break; }   // only an earlier sign-in to the file owner's account counts
+                        }
                     for (var k = lo; k < hi; k++)
                     {
                         if (k > lo && arr[k] == arr[k - 1]) continue;   // the same event twice in one hash range: already judged

@@ -144,7 +144,7 @@ internal static class JoinKeys
     private static readonly HashSet<string> ShellWrappers = new(StringComparer.Ordinal)
     {
         "sudo", "doas", "nohup", "env", "exec", "time", "nice", "setsid", "bash", "sh", "dash", "zsh", "ksh", "fish", "python", "python3", "perl", "ruby", "node",
-        "chmod", "chown", "source", ".", "xargs", "xattr", "open", "install", "cp", "mv",
+        "chmod", "chown", "source", ".", "xargs", "xattr", "open",
     };
 
     /// <summary>The first absolute path a shell command line names: its program, or (after a wrapper such as sudo, bash or chmod) the first absolute argument. A bare command, a relative or ~ path, and an environment-built path give null.</summary>

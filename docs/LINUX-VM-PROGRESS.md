@@ -996,3 +996,12 @@ Branch `carving-precision`. Full numbers are in `docs/HANDOFF-SESSION-2026-10-01
 ### 2026-10-07 (evening) — L-USB review fixes (code only, not re-run on the VM)
 - A duplicate sysfs key (two identical no-serial units) no longer crashes the snapshot join; text logs get a new boot id at each `Linux version` banner; the traditional-syslog year comes from the file's LOCAL mtime; the UAS join also requires an unbound candidate attached 0-30 s before; the CancellationToken reaches ReadLogs; ids are `0x0781` style; `device_type` dropped; dead Raw/Origins removed.
 - UNVERIFIED on the VM: these changes have been built but not re-run through `verify-linux-module.sh`.
+
+## P5 (W2) correlation playbooks, final Linux sweep — 2026-10-23
+
+Output `/Volumes/exFAT/ForenSight-runs/p5/vmout/FINAL-20261023T174324Z/2026-CF-0042` (`--lab --no-carve`, Ubuntu 26.04 VM seeded with `seed-linux-p5.sh`): 15,582 facts, 1,030 hits, `deferred_w2_facts_seen=0`.
+
+- **Fired as seeded:** SHELLDLRUN 1, ROOTCRON 5, SSHKEY 1 (`p5-planted@seed` only), HIDDENVM 1, CLOUDHIT 6, WALLET 2, PWGUESS 1 (loopback, 12 failed + 1 accepted), P2PSHARE 1.
+- **Early-sweep bugs, now closed on real data:** SSHKEY no longer fires on the long-standing key; P2PSHARE went 14 -> 1; PWGUESS fires (loopback was dropped by `Norm.Endpoint`).
+- **ROOTCRON note:** the `@reboot ~/Downloads/p5tool` crontab entry fires through the user-writable-folder (Downloads) staging rule, as the seeded implant. The `/tmp` cron, the `/tmp` XDG autostart and the systemd unit also fire. No `/home` autostart or `/root/bin` cron fired.
+- **Unverified:** COR-GATEKEEPER and the macOS half of COR-SSHKEY (Mac sweep is the operator's). Follow-up: PathRel steps scan all candidates per anchor (security audit F3).

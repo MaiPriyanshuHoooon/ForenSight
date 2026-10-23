@@ -68,6 +68,7 @@ internal static class LinuxSshCollector
         if (lines is null) return Array.Empty<Fact>();
 
         var facts = new List<Fact>();
+        var modified = FileModified(path);   // one stat per file, not per key
         foreach (var raw in lines.Take(MaxLines))
         {
             var line = raw.Trim();
@@ -84,7 +85,7 @@ internal static class LinuxSshCollector
                     ["fingerprint_sha256"] = Fingerprint(blob),
                     ["comment"] = string.IsNullOrEmpty(comment) ? null : comment,
                     ["source_file"] = path,
-                    ["file_modified_utc"] = FileModified(path),
+                    ["file_modified_utc"] = modified,
                 }));
         }
         return facts;

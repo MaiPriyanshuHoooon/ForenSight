@@ -24,7 +24,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -92,7 +92,8 @@ internal sealed record Step(
     int From = -1,
     bool OtherVolume = false,
     Func<ActEvent, ActEvent, bool>? Pair = null,
-    PathRel PathRel = PathRel.None)
+    PathRel PathRel = PathRel.None,
+    bool NoPrior = false)
 {
     /// <summary>Same account and the act inside the previous account step's record-defined [start, end].</summary>
     public bool Contain => Within && On is null;
@@ -181,7 +182,7 @@ internal static class CorrelationTable
 
     private static bool IsRare(ActEvent e) => IsRare(e.Kind) || (e.Kind == ActKind.Executed && (e.Family is Family.AntiForensic || IsAnonymityRun(e)))
         || (e.Kind == ActKind.Downloaded && IsAnonymityInstaller(e.Path))
-        || e.Proj.Tag == "rootelev" || (e.Proj.Tag == "posixpersist" && UserOrStaging(e.Path)) || e.Signal == RecoveryDeletionSignal;   // a jump to root, a startup entry in a temporary folder and a recovery-point deletion are rare acts
+        || e.Proj.Tag == "rootelev" || (e.Proj.Tag == "posixpersist" && IsStagingPath(e.Path)) || e.Signal == RecoveryDeletionSignal;   // a jump to root, a startup entry in a temporary folder and a recovery-point deletion are rare acts
 
     private static bool IsRare(ActKind k) => k is ActKind.LogCleared or ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged or ActKind.LogonFailed;
 
@@ -333,7 +334,7 @@ internal static class CorrelationTable
         new("COR-PWGUESS-01", "Repeated failed sign-ins, then success", Triage.Accounts,
             new[]
             {
-                new Step("Signed in from a remote address", new[] { ActKind.LoggedOn }, e => e.Endpoint is not null && (e.Traits & Traits.NetLogon) != 0),
+                new Step("Signed in from a remote or local address", new[] { ActKind.LoggedOn }, e => e.Endpoint is not null && (e.Traits & Traits.NetLogon) != 0),
                 new Step("Failed sign-ins before", new[] { ActKind.LogonFailed }, null, JoinKind.Name, BurstMin: 5, BurstWindowMinutes: 10, BurstRef: 0, Also: JoinKind.Endpoint),
             },
             new[]
@@ -341,6 +342,7 @@ internal static class CorrelationTable
                 "A user who forgot a recently changed password.",
                 "A saved, stale credential in a mapped drive or service retrying.",
                 "An address shared by many people (NAT, VPN gateway, jump host).",
+                "A local tool or service retrying, or an SSH tunnel or port-forward, which appear as 127.0.0.1.",
             },
             SharedKey: JoinKind.Name),
 
@@ -458,7 +460,7 @@ internal static class CorrelationTable
         new("COR-ROOTCRON-01", "Root access and a startup entry in a temporary folder", Triage.Accounts,
             new[]
             {
-                new Step("Startup entry runs a program from a temporary or home folder", new[] { ActKind.Persisted }, e => e.Proj.Tag == "posixpersist" && UserOrStaging(e.Path) && (e.Account is not null || e.User is not null)),
+                new Step("Startup entry runs a program from a temporary folder", new[] { ActKind.Persisted }, e => e.Proj.Tag == "posixpersist" && IsStagingPath(e.Path) && (e.Account is not null || e.User is not null)),
                 new Step("Same account jumped to root", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", null, Optional: true, AllowUndated: true),
                 new Step("Jumped to root, the account the entry runs as", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", JoinKind.User, Optional: true, AllowUndated: true, From: 0),
             },
@@ -489,29 +491,29 @@ internal static class CorrelationTable
             new[]
             {
                 new Step("Key listed in authorized_keys", new[] { ActKind.Persisted }, e => e.Proj.Tag == "authkey"),
-                new Step("Signed in with that key", new[] { ActKind.LoggedOn }, null, JoinKind.Fingerprint,
-                    Pair: (k, l) => k.Ticks > 0 && l.Ticks >= k.Ticks && l.Ticks - k.Ticks <= 30 * TimeSpan.TicksPerDay),
+                new Step("Signed in with that key", new[] { ActKind.LoggedOn }, null, JoinKind.Fingerprint, NoPrior: true,
+                    Pair: (k, l) => k.User is not null && string.Equals(k.User, l.Name, StringComparison.OrdinalIgnoreCase) && k.Ticks > 0 && l.Ticks >= k.Ticks && l.Ticks - k.Ticks <= 30 * TimeSpan.TicksPerDay),
             },
             new[]
             {
                 "The account owner's own key, added by them for their own access.",
                 "A key added by an administrator or a provisioning tool.",
             },
-            Note: "the link is the key fingerprint both records name; the key's time is the last change of its authorized_keys file, so a key counts only when that change is before the sign-in and within 30 days of it; any later edit of the file refreshes the time of every key in it, and an entry with no file time does not anchor",
+            Note: "the link is the key fingerprint both records name, and the sign-in must be to the account whose home holds the authorized_keys file (a sign-in to another account never links, and only earlier sign-ins to that account count as the key being there first); the macOS half cannot fire as no macOS collector emits authorized_keys; the file change time is an mtime its owner can set, so it is a lead and not a provenance time; the key's time is the last change of its authorized_keys file, so a key counts only when that change is before the sign-in and within 30 days of it, and never when the same key already signed in before that change (the key was there first); any later edit of the file refreshes the time of every key in it, and an entry with no file time does not anchor",
             AnchorAccount: true),
 
         new("COR-P2PSHARE-01", "Flagged file in a file-sharing download folder", Triage.Removable,
             new[]
             {
                 new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
-                new Step("Folder a file-sharing program saves to", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "torrent", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
+                new Step("File or folder a file-sharing program shares", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "torrent", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
             },
             new[]
             {
                 "The file was downloaded for personal use and never shared.",
                 "A shared folder that holds unrelated files next to the sharing program's own.",
             },
-            Note: "the link is that the flagged file sits inside a folder a file-sharing program records as its save location; the record does not say the file itself was uploaded"),
+            Note: "the link is that the flagged file is, or sits inside, the file or folder named by an uploading torrent under its save location; a torrent that never uploaded, and other files beside it, do not link; a renamed content folder, or a multi-file torrent without its own subfolder, cannot link"),
 
         new("COR-CLOUDHIT-01", "Flagged file in a cloud-sync folder", Triage.Removable,
             new[]
@@ -574,7 +576,7 @@ internal static class CorrelationTable
             {
                 "A user opening a trusted app on purpose the first time (Gatekeeper's normal prompt).",
             },
-            Note: "downloads carry a file name and no path on macOS, so the items are joined by name (a value link, never an identity); the privacy-grant step is not evaluated: a grant names a bundle id and the command names a path"),
+            Note: "downloads carry a file name and no path on macOS, so the items are joined by name (a value link, never an identity); the privacy-grant step is not evaluated: a grant names a bundle id and the command names a path; the app-ran branch works only for recognised bundle ids (the App Usage app field is a friendly name, null for an unknown app), so only the On-Disk Catalog branch is reliable"),
 
         new("COR-WALLET-01", "Crypto wallet in use", Triage.Crypto,
             new[]
@@ -880,7 +882,7 @@ internal static class CorrelationTable
         Add(Cat, "Messaging Apps", Cp(Triage.Internet));
         Add(Cat, "Gaming Apps", Cp(Triage.Execution));
         Add(Cat, "P2P Apps", Cp(Triage.Removable) with { When = f => RecordType(f) != "torrent activity" },
-            new Projection(ActKind.FileSeen, Keys: Ks(K(JoinKind.Path, Norm.Path, "save_path")), When: f => RecordType(f) == "torrent activity" && long.TryParse(f.Fields.GetValueOrDefault("bytes_uploaded"), out var up) && up > 0,   // a folder is "shared" only when the client uploaded
+            new Projection(ActKind.FileSeen, Keys: Ks(K(JoinKind.Path, Norm.TorrentContent, "save_path", "torrent_name")), When: f => RecordType(f) == "torrent activity" && long.TryParse(f.Fields.GetValueOrDefault("bytes_uploaded"), out var up) && up > 0,   // a folder is "shared" only when the client uploaded
                 Item: F("torrent_name", "save_path"), Detail: F("Uploaded (bytes)|bytes_uploaded"), Group: Triage.Removable, Tag: "torrent"));
         Add(Cat, "Cloud-Sync", Cp(Triage.Removable) with { Keys = Ks(K(JoinKind.Path, Norm.Path, "path", "cloud_root", "local_path")), Tag = "cloudroot" });
         Projection Wl(string tag, params Key[] extra) => Cp(Triage.Crypto) with { Account = F("profile:path"), Tag = tag, Keys = Ks(new[] { K(JoinKind.Path, Norm.Path, "path") }.Concat(extra).ToArray()) };
@@ -918,10 +920,10 @@ internal static class CorrelationTable
         Projection[] Auth() => new[]
         {
             new Projection(ActKind.LoggedOn, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: Ev("login_success"),
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote"), K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote"), K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")),
                 Item: F("user"), Detail: F("Method|detail", "From address|remote"), Group: Triage.Accounts, Tag: "netlogin"),
             new Projection(ActKind.LogonFailed, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: Ev("login_failure"),
-                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.Endpoint, "remote")),
+                Keys: Ks(K(JoinKind.Name, Norm.Name, "user"), K(JoinKind.Endpoint, Norm.LoginEndpoint, "remote")),
                 Item: F("user"), Detail: F("Reason|detail", "From address|remote"), Group: Triage.Accounts),
             new Projection(ActKind.Command, TimeKind.Exact, F("timestamp_utc"), Account: F("name:user"), When: f => EventType(f) == "sudo" && SudoToRoot(f),
                 Keys: Ks(K(JoinKind.Target, Norm.CommandTarget, "detail"), K(JoinKind.User, Norm.SudoTarget, "elevated_to", "raw_line")), Item: F("detail"), Detail: F("Ran as|elevated_to"), Sig: Sig.Command, CommandFields: F("detail"), Tag: "rootelev"),
@@ -973,7 +975,7 @@ internal static class CorrelationTable
         Add(Lin, "Recent Files (XBEL)", new Projection(ActKind.Opened, TimeKind.Exact, F("visited_utc", "modified_utc", "added_utc"), Account: F("profile:source_file"),
             Keys: Ks(K(JoinKind.Path, Norm.FileUrl, "href")), Item: F("href"), Detail: F("File type|mime_type")));
         Add(Lin, "SSH Keys/Trust", new Projection(ActKind.Persisted, TimeKind.Bound, F("file_modified_utc"), Account: F("profile:source_file"), When: f => f.Fields.GetValueOrDefault("artifact") == "authorized_keys",
-            Keys: Ks(K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256")), Item: F("comment", "fingerprint_sha256"), Detail: F("Key type|key_type", "Fingerprint|fingerprint_sha256"), Group: Triage.Accounts, Tag: "authkey"));
+            Keys: Ks(K(JoinKind.Fingerprint, Norm.Fingerprint, "fingerprint_sha256"), K(JoinKind.User, Norm.FileOwner, "source_file")), Item: F("comment", "fingerprint_sha256"), Detail: F("Key type|key_type", "Fingerprint|fingerprint_sha256"), Group: Triage.Accounts, Tag: "authkey"));
         var container = new Projection(ActKind.Executed, TimeKind.Exact, F("state_started_at", "started_at", "created"), Account: F("profile:storage_root"),
             Keys: Ks(K(JoinKind.Name, Norm.ToolName, "names", "name", "image_ref"), K(JoinKind.Target, Norm.CommandTarget, "process_args")),
             Item: F("names", "name", "image_ref"), Process: F("image_ref", "image"), Detail: F("Command|process_args", "Running|running|state_running", "Exit code|exit_code|state_exit_code"),
