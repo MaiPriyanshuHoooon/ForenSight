@@ -57,12 +57,10 @@ internal static class CorrelationPack
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: HQ rule pack folder holds {files.Length} files; only the first {MaxFiles} (by name) are read, the rest are NOT loaded.");
         foreach (var file in files.Take(MaxFiles))
         {
-            var name = Path.GetFileName(file);
+            var name = Clean(Path.GetFileName(file));   // a file name is untrusted text too
             try
             {
-                var info = new FileInfo(file);
-                if (info.Length > MaxFileBytes) throw new PackError($"larger than {MaxFileBytes / 1024} KB");
-                var bytes = File.ReadAllBytes(file);
+                var bytes = ReadBounded(file);
                 var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
                 var source = $"hq-pack:{name}@{hash[..8]}";
                 var pbs = Parse(bytes, ids);
@@ -76,6 +74,26 @@ internal static class CorrelationPack
             }
         }
         return all.Count == 0 ? PackLoad.None : new PackLoad(all.ToArray(), sources);
+    }
+
+    private const int OReadOnlyNonBlock = 0x4 | 0x1000000, LinuxOReadOnlyNonBlock = 0x800 | 0x80000;   // O_NONBLOCK|O_CLOEXEC: opening a FIFO must never wait for a writer
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int OpenFd([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string path, int flags, int mode);
+
+    /// <summary>Reads one regular file once, at most MaxFileBytes: links, FIFOs and oversize files are rejected before any unbounded read.</summary>
+    private static byte[] ReadBounded(string file)
+    {
+        if (new FileInfo(file).LinkTarget is not null) throw new PackError("is a symbolic link");
+        using var h = OperatingSystem.IsWindows()
+            ? File.OpenHandle(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+            : OpenFd(file, OperatingSystem.IsLinux() ? LinuxOReadOnlyNonBlock : OReadOnlyNonBlock, 0) is var fd and >= 0
+                ? new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)fd, true) : throw new IOException("open failed");
+        try { _ = RandomAccess.GetLength(h); } catch (NotSupportedException) { throw new PackError("is not a regular file"); }   // a FIFO or pipe is unseekable
+        var buf = new byte[MaxFileBytes + 1];
+        var n = 0;
+        for (int r; n < buf.Length && (r = RandomAccess.Read(h, buf.AsSpan(n), n)) > 0;) n += r;
+        return n > MaxFileBytes ? throw new PackError($"larger than {MaxFileBytes / 1024} KB") : buf[..n];
     }
 
     /// <summary>Parses one file into playbooks; <paramref name="ids"/> gains the new ids only when the whole file is valid.</summary>
@@ -107,7 +125,7 @@ internal static class CorrelationPack
         var others = d.TryGetValue("other_explanations", out var oe) && oe.ValueKind == JsonValueKind.Array
             ? oe.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString()! : throw new PackError("other_explanations must be strings")).ToArray()
             : throw new PackError($"{id}: 'other_explanations' must be an array");
-        if (others.Length is 0 or > 8 || others.Any(x => x.Length is 0 or > 300)) throw new PackError($"{id}: 1 to 8 other explanations of at most 300 characters");
+        if (others.Length is 0 or > 8 || others.Any(x => x.Length is 0 or > 300 || x.Any(CorrelationEngine.NeedsEsc))) throw new PackError($"{id}: 1 to 8 other explanations of at most 300 characters, without control or formatting characters");
         if (!d.TryGetValue("steps", out var st) || st.ValueKind != JsonValueKind.Array) throw new PackError($"{id}: 'steps' must be an array");
         var n = st.GetArrayLength();
         if (n < 2) throw new PackError($"{id}: a playbook needs at least 2 steps");
@@ -213,6 +231,7 @@ internal static class CorrelationPack
     {
         if (!d.TryGetValue(key, out var v)) return required ? throw new PackError($"missing '{key}'") : null;
         var s = v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        if (s is not null && s.Any(CorrelationEngine.NeedsEsc)) throw new PackError($"'{key}' holds control or formatting characters");
         return s is { Length: > 0 } && s.Length <= max ? s : throw new PackError($"'{key}' must be text of 1 to {max} characters");
     }
 
@@ -226,12 +245,12 @@ internal static class CorrelationPack
         d.TryGetValue(key, out var v) ? ParseEnum<T>(v.ValueKind == JsonValueKind.String ? v.GetString() : null, key) : required ? throw new PackError($"missing '{key}'") : null;
 
     private static T ParseEnum<T>(string? s, string what) where T : struct, Enum =>
-        s is { Length: > 0 } && char.IsLetter(s[0]) && Enum.TryParse<T>(s, true, out var e) ? e : throw new PackError($"'{what}' has an unknown value '{Clean(s ?? "")}'");
+        s is { Length: > 0 } && char.IsLetter(s[0]) && !s.Contains(',') && Enum.TryParse<T>(s, true, out var e) && Enum.IsDefined(e) ? e : throw new PackError($"'{what}' has an unknown value '{Clean(s ?? "")}'");
 
     /// <summary>Untrusted text in a disclosure line: control characters out, length capped.</summary>
     private static string Clean(string s)
     {
-        var t = new string(s.Where(c => !char.IsControl(c)).ToArray());
+        var t = new string(s.Where(c => !CorrelationEngine.NeedsEsc(c)).ToArray());
         return t.Length > 80 ? t[..80] + "…" : t;
     }
 }

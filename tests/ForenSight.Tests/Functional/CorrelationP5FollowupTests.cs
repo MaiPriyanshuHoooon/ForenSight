@@ -66,7 +66,7 @@ public sealed class CorrelationP5FollowupTests
     public void Gatekeeper_an_item_under_an_os_folder_is_not_an_anchor()
     {
         Assert.False(Fires(new[] { Hist("xattr -dr com.apple.quarantine /System/Applications/Foo.app"), Usage("com.acme.Foo", null) }, "COR-GATEKEEPER-01"));
-        Assert.False(Fires(new[] { Hist("xattr -dr com.apple.quarantine /usr/local/Foo.app"), Usage("com.acme.Foo", null) }, "COR-GATEKEEPER-01"));
+        Assert.True(Fires(new[] { Hist("xattr -dr com.apple.quarantine /usr/local/Foo.app"), Usage("com.acme.Foo", null) }, "COR-GATEKEEPER-01"));   // /usr/local is the user's, not Apple's
         Assert.True(Fires(new[] { Hist("xattr -dr com.apple.quarantine /Applications/Foo.app"), Usage("com.acme.Foo", null) }, "COR-GATEKEEPER-01"));
     }
 

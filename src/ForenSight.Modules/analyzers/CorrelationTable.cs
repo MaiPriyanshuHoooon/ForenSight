@@ -569,7 +569,7 @@ internal static class CorrelationTable
         new("COR-GATEKEEPER-01", "App opened past Gatekeeper", Triage.Execution,
             new[]
             {
-                new Step("Quarantine flag removed from an item", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Name is not null && !AppleSignedPath(e.Path)),
+                new Step("Quarantine flag removed from an item", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Name is not null && (e.Path?.EndsWith("/xattr", StringComparison.Ordinal) == true || !AppleSignedPath(e.Path))),   // an absolute xattr names the tool, not the target
                 new Step("Downloaded", new[] { ActKind.Downloaded }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true),
                 new Step("App opened or set to start", new[] { ActKind.Executed, ActKind.Persisted }, null, JoinKind.Name, From: 0, AllowUndated: true),
             },
@@ -1113,7 +1113,7 @@ internal static class CorrelationTable
     }
 
     private static bool AppleSignedPath(string? p) =>   // the OS's own folders, whose apps Apple signs: clearing a flag there is not a Gatekeeper bypass
-        p is not null && (p.StartsWith("/system/", StringComparison.Ordinal) || p.StartsWith("/usr/", StringComparison.Ordinal) || p.StartsWith("/bin/", StringComparison.Ordinal) || p.StartsWith("/sbin/", StringComparison.Ordinal) || p.StartsWith("/library/apple/", StringComparison.Ordinal));
+        p is not null && (p.StartsWith("/system/", StringComparison.Ordinal) || p.StartsWith("/usr/bin/", StringComparison.Ordinal) || p.StartsWith("/usr/sbin/", StringComparison.Ordinal) || p.StartsWith("/usr/libexec/", StringComparison.Ordinal) || p.StartsWith("/bin/", StringComparison.Ordinal) || p.StartsWith("/sbin/", StringComparison.Ordinal) || p.StartsWith("/library/apple/", StringComparison.Ordinal));
 
     private static bool UserOrStaging(string? p) =>
         IsStagingPath(p) || (p is not null && (p.StartsWith("/home/", StringComparison.Ordinal) || p.StartsWith("/users/", StringComparison.Ordinal) || p.StartsWith("/root/", StringComparison.Ordinal)));

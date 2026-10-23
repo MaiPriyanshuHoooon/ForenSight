@@ -341,7 +341,7 @@ internal sealed class CorrelationEngine
         }
         var ev = new ActEvent
         {
-            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? ocp : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
+            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? (MacScan ? JoinKeys.MacAlias(ocp) : ocp) : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
             Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Fingerprint = fingerprint, User = user, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
         };
         if ((proj.Sig & (Sig.Catalogue | Sig.Family)) != 0) ev = ev with { Family = FamilyOf(ev) };   // the family is kept even when a higher-precedence signal masks the catalogue one
@@ -729,7 +729,7 @@ internal sealed class CorrelationEngine
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary in sidecar; built-in names only.");
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
         var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
-        var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint, null, CorrelationTable.ModuleId);
+        var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint.Snapshot().Any(x => x.Detail.Contains("crypto address watchlist", StringComparison.Ordinal)) ? new FootprintLog() : footprint, null, CorrelationTable.ModuleId);   // the keyword analyzer already disclosed it; one line only
         var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
@@ -1965,7 +1965,7 @@ internal sealed class CorrelationEngine
     }
 
     /// <summary>Control characters in record text become visible caret escapes (^M^J, ^I, and U+XXXX in angle brackets for C1), so a value can never forge a line or a column of the lead.</summary>
-    private static bool NeedsEsc(char c) => char.IsControl(c) || (c > '\u007f' && char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
+    internal static bool NeedsEsc(char c) => char.IsControl(c) || (c > '\u007f' && char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     internal static string Esc(string s)
     {

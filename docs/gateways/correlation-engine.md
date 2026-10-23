@@ -1004,7 +1004,7 @@ P7 is in the approved plan (§3.5, §4). This section fixes the file format, whi
   - 8 steps per playbook.
   - A cap breach is a disclosed rejection.
 - **Disclosure:**
-  - Each loaded file goes through `SidecarPaths.DisclosureLoad` (name, SHA-256, playbook count). Each rejected file gets a footprint line with the reason.
+  - The pack loader records its own line per loaded file (name, SHA-256 of the exact bytes parsed, playbook count); it does not use `SidecarPaths.DisclosureLoad`. Files are read once, capped at 256 KB; symbolic links, FIFOs and other non-regular files are rejected. Each rejected file gets a footprint line with the reason.
   - A pack finding carries `rule_source = "hq-pack:<file>@<sha256-prefix>"` and shows that in the report.
   - The Coverage fact lists pack rules like built-ins.
 - **Off switch:** whatever disables built-in playbooks also disables packs.

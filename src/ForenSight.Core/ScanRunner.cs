@@ -1557,7 +1557,7 @@ public static class ScanRunner
         // row: collectors emit Severity = null by hard rule, ThreatAnomaly is set only by analyzers, and
         // no analyzer writes a severity back onto its source — every analyzer builds a NEW fact. Measured
         // on a real sweep: of 900 facts where Scored() held, 893 came from analyzers.keywordhash, 6 from
-        // analyzers.liveioc, 1 from analyzers.posture, and ZERO from any collector. So the floor this
+        // analyzers.liveioc, 1 from analyzers.posture (since retired), and ZERO from any collector. So the floor this
         // method's own disclosure promises had never once saved a row: a known-bad hash or YARA hit kept
         // the FINDING while the row it described — name, timestamps, size, record number — was deleted.
         //

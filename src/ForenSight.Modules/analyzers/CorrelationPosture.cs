@@ -169,9 +169,18 @@ internal static class CorrelationPosture
 
     private static readonly (string Needle, string Name)[] CloudProviders =
     {
-        ("clouddocs", "iCloud Drive"), ("mobile documents", "iCloud Drive"), ("icloud", "iCloud Drive"), ("onedrive", "OneDrive"),
-        ("dropbox", "Dropbox"), ("google drive", "Google Drive"), ("googledrive", "Google Drive"), ("nextcloud", "Nextcloud"), ("pcloud", "pCloud"), ("mega", "MEGA"),
+        ("com~apple~clouddocs", "iCloud Drive"), ("mobile documents", "iCloud Drive"), ("icloud", "iCloud Drive"), ("onedrive", "OneDrive"),
+        ("dropbox", "Dropbox"), ("google drive", "Google Drive"), ("googledrive", "Google Drive"), ("nextcloud", "Nextcloud"), ("pcloud", "pCloud"), ("mega", "MEGA"), ("megasync", "MEGA"),
     };
+
+    /// <summary>The provider whose name starts a whole folder name on the path; "megan" is not MEGA.</summary>
+    private static string? ProviderOf(string root)
+    {
+        foreach (var seg in root.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))
+            foreach (var (n, name) in CloudProviders)
+                if (seg.StartsWith(n, StringComparison.OrdinalIgnoreCase) && (seg.Length == n.Length || !char.IsLetter(seg[n.Length]))) return name;
+        return null;
+    }
 
     private static string Leaf(string? p)
     {
@@ -187,6 +196,8 @@ internal static class CorrelationPosture
         var parts = path.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
         if (path.StartsWith("//") || path.StartsWith(@"\\")) return parts.Length >= 2 ? $@"\\{parts[0]}\{parts[1]}" : path;
         if (path.Length >= 2 && path[1] == ':') return path[..2];
+        if (path.StartsWith('/') && parts.Length >= 3 && parts[0] == "media") return "/media/" + parts[1] + "/" + parts[2];   // /media/<user>/<LABEL>
+        if (path.StartsWith('/') && parts.Length >= 4 && parts[0] == "run" && parts[1] == "media") return "/run/media/" + parts[2] + "/" + parts[3];
         if (parts.Length >= 2 && parts[0] is "Volumes" or "media" or "mnt" && path.StartsWith('/')) return "/" + parts[0] + "/" + parts[1];
         return path;
     }
@@ -207,8 +218,12 @@ internal static class CorrelationPosture
     /// <summary>One fact per VM, container or cloud root whose files this host does not hold; never scored, never cited.</summary>
     private static IReadOnlyList<Fact> OffHostFacts(IReadOnlyList<Fact> facts)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var list = new List<(string Key, Fact Fact)>();
+        var best = new Dictionary<string, (Fact Fact, string Tie)>(StringComparer.Ordinal);
+        void Keep(string key, Fact src, Fact o)   // the ordinal-minimum source wins, so input order never changes the row
+        {
+            var tie = src.ModuleId + "\0" + src.SubArtifact + "\0" + (o.Fields["source_path"] ?? "");
+            if (!best.TryGetValue(key, out var cur) || string.CompareOrdinal(tie, cur.Tie) < 0) best[key] = (o, tie);
+        }
         foreach (var f in facts)
         {
             if (f.ModuleId == CorrelationTable.ModuleId) continue;
@@ -221,10 +236,9 @@ internal static class CorrelationPosture
                     var name = V(f, "vm_name") ?? Leaf(path);
                     var loc = remote ? path : VolumeOf(path);
                     var key = "vm|" + name + "|" + path;
-                    if (seen.Add(key))
-                        list.Add((key, OffHost("vm", name, loc,
-                            $"{V(f, "hypervisor") ?? "The hypervisor"} lists this virtual machine at {path}, {(remote ? "a network path" : "on a volume that is not attached to this host")}, so its disks and snapshots were not examined.",
-                            f, V(f, "registry_source"))));
+                    Keep(key, f, OffHost("vm", name, loc,
+                        $"{V(f, "hypervisor") ?? "The hypervisor"} lists this virtual machine at {path}, {(remote ? "a network path" : "on a volume that is not attached to this host")}, so its disks and snapshots were not examined.",
+                        f, V(f, "registry_source")));
                     break;
                 }
                 case "container history" when V(f, "currently_present") == "False" || V(f, "remote_path") == "True":
@@ -232,26 +246,23 @@ internal static class CorrelationPosture
                     var path = V(f, "volume_path") ?? "";
                     var remote = V(f, "remote_path") == "True";
                     var key = "container|" + path;
-                    if (seen.Add(key))
-                        list.Add((key, OffHost("container", Leaf(path), remote ? path : VolumeOf(path),
-                            $"{V(f, "tool") ?? "The container tool"} recorded this encrypted container at {path}, {(remote ? "a network path" : "on media that is not attached to this host")}, so its contents were not examined.",
-                            f, V(f, "config_source"))));
+                    Keep(key, f, OffHost("container", Leaf(path), remote ? path : VolumeOf(path),
+                        $"{V(f, "tool") ?? "The container tool"} recorded this encrypted container at {path}, {(remote ? "a network path" : "on media that is not attached to this host")}, so its contents were not examined.",
+                        f, V(f, "config_source")));
                     break;
                 }
                 case "cloud-only file census" when long.TryParse(V(f, "cloud_only_files"), out var n) && n > 0:
                 {
                     var root = V(f, "cloud_root") ?? "";
-                    var provider = CloudProviders.FirstOrDefault(p => root.Contains(p.Needle, StringComparison.OrdinalIgnoreCase)).Name;
+                    var provider = ProviderOf(root);
                     var key = "cloud|" + root;
-                    if (seen.Add(key))
-                        list.Add((key, OffHost("cloud", provider ?? Leaf(root), provider is null ? root : $"{provider} ({root})",
-                            $"{n} of {V(f, "files_sampled")} sampled files under {root} exist only in the cloud, with no copy on this disk.",
-                            f, root)));
+                    Keep(key, f, OffHost("cloud", provider ?? Leaf(root), provider is null ? root : $"{provider} ({root})",
+                        $"{n} of {V(f, "files_sampled")} sampled files under {root} exist only in the cloud, with no copy on this disk.",
+                        f, root));
                     break;
                 }
             }
         }
-        list.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
-        return list.Select(x => x.Fact).ToList();
+        return best.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value.Fact).ToList();
     }
 }
