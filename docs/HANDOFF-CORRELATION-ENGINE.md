@@ -951,3 +951,48 @@ Not merged yet. The gates (item 11) and the sweep (item 12) still run over the w
 
 ### Paste-ready start for the new chat
 > Continue ForenSight correlation work on branch feature/correlation-p5-followups (git pull first). Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 19" (the work list and "Session 19 end"), and gateway §4b/§4c in docs/gateways/correlation-engine.md. Start tools/agent-watchdog.sh 20 first. Order: item 8 P7 (analyzer-dev, plan in the handoff) → item 9 retire Machine Posture → item 10 "What we concluded" panel (report-frontend, after analyzer-dev sends the COR-POSTURE-01 / Off-host Evidence field names) → item 7d Mac Programs → item 11 test-engineer, code-reviewer, security-auditor → item 12 final sweep (Linux VM, Mac command to me) → merge. Commit and push after every finished feature. Big outputs to /Volumes/exFAT. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
+
+## Status in session 20 (2026-10-24): items 8, 7d, 10 done; item 9 WIP
+
+Branch `feature/correlation-p5-followups`, pushed.
+- `757d244` item 7d. Mac Programs is named by its bundle or executable leaf, and Apple-shipped POSIX paths (`/System/`, `/bin/`, `/sbin/`, `/usr/{bin,sbin,libexec}/`, `/Library/Apple/`) are left out unless a record is Medium or above. The number left out is disclosed. Mac: 3 → 141 programs (958 OS-shipped not listed). Windows: 261 → 262. Report-only change. Optional follow-up: add App Usage and Persistence (On-Disk Catalog) to `FrequencyStacker.ExecutionArtifacts`.
+- `4efb86c` item 8, P7 HQ rule pack.
+  - `CorrelationPack.cs`; the schema doc is `docs/correlation-hq-pack.md`, because `sidecar/` is gitignored.
+  - `Fields.rule_source = hq-pack:<file>@<sha8>` is set on pack findings only. The disclosure line reads "Correlation: loaded HQ rule pack …".
+  - Equivalence: HIDDENVM, CLOUDHIT, P2PSHARE and ARCHIVESTAGE re-expressed as a pack give an empty diff on the Linux and Mac captures (`/Volumes/exFAT/ForenSight-runs/p7/`). ARCHIVESTAGE fired nowhere.
+  - Suite 5,802 / 0 failed / 2 skipped.
+- `da8872c` item 10: the "What we concluded about this machine" panel (`machine-conclusions.js`) and the rule-source line on the finding card. npm 125/125. Screenshots are in `/Volumes/exFAT/ForenSight-runs/p5-followups/item10/`.
+- `3ae8f19` **item 9, WIP. Stopped by the session limit just before its full-suite run.**
+  - Built: `CorrelationPosture.cs`, `CorrelationPostureTests.cs`, and the analyzer and its tests deleted.
+  - Edited: ModuleRegistration, CorrelationTable, TorrentResumeCollector, CryptoWatchlist, the briefs json, and the docs.
+  - Off-host fields (report-frontend builds against them): `item_kind` (vm|container|cloud), `item`, `location`, `reason`, `source_module`, `source_sub_artifact`, `source_path`. Posture fields: `posture_score`, `posture_signals`, `not_examined`.
+  - **Not done or not verified:**
+    1. Full suite.
+    2. Rebuild `template.html`, because `sub-artifact-briefs.json` changed and the template was not rebuilt after it.
+    3. Replay comparison of old posture vs new on Linux, Mac and Windows, to `/Volumes/exFAT/ForenSight-runs/p5-followups/item9/`.
+    4. Confirm every §4c checklist line (grep "Machine Posture" and "analyzers.posture" in src, tests and templates).
+    5. Its playbooksOff decision.
+
+**Remaining order:** finish item 9, then item 11 gates (test-engineer → code-reviewer → security-auditor over `git diff main...`), then item 12, then merge `--no-ff`.
+
+**Item 12 is a targeted Mac sweep only, with no Linux sweep** (Priyanshu, 2026-10-24).
+- Why no Linux sweep: nothing on this branch changed a Linux collector. Instead, replay the Linux capture `/Volumes/exFAT/ForenSight-runs/p5/vmout/FINAL-20261023T174324Z/2026-CF-0042/facts.json` through the new analyzers.
+- Leave out Document Text (30 of the last sweep's 35 min), plus carving, RAM and Deleted Files.
+- Give Priyanshu this command (build first: `dotnet build src/ForenSight.Cli -c Release`):
+  `sudo dotnet run --project src/ForenSight.Cli -c Release --no-build -- scan -m macos.artifacts,macos.artifacts.lab,crossplatform.browser,crossplatform.encryption,crossplatform.liveioc,crossplatform.osmetrics,crossplatform.filecategory --lab --target / --output /Volumes/exFAT/ForenSight-runs/p5-followups/mac-<stamp> --case-number 2026-CF-0042 --license dev-license/license.forensight --sidecar sidecar`
+  Check that the module list parses; analyzers run automatically.
+- Must show:
+  - a non-empty `bundle_id` on App Usage;
+  - Programs at about 141 with the OS-shipped disclosure;
+  - COR-POSTURE-01;
+  - Off-host Evidence;
+  - the conclusions panel;
+  - no Machine Posture module.
+
+**Housekeeping:** roll the Linux VM back to `pre-p5-seed`.
+
+### Paste-ready brief: finish item 9 (`analyzer-dev`, background)
+> On branch feature/correlation-p5-followups (repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight), commit 3ae8f19 is a WIP of item 9 (retire Machine Posture, gateway docs/gateways/correlation-engine.md §4c). The previous agent was stopped just before its full-suite run. Read CLAUDE.md, §4c, and docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 20". Review `git show 3ae8f19` against the §4c checklist and finish anything missing (grep "Machine Posture" and "analyzers.posture" across src, tests and templates; docs keep only historical mentions). Keep the Off-host and posture field names exactly as listed. Rebuild the template (`cd src/report-template && npm run build && cp dist/template.html ../ForenSight.Core/Resources/template.html`). Replay old-vs-new posture on the Linux, Mac and Windows captures named in the handoff, writing to /Volumes/exFAT/ForenSight-runs/p5-followups/item9/, and explain the differences. Run the full suite in the foreground: `dotnet test tests/ForenSight.Tests -c Release --filter "Category!=Benchmark" < /dev/null`. No broad pkill, one-line comments, do not commit. Report the files changed, the replay comparison, the suite line, and your playbooksOff decision.
+
+### Paste-ready start for the new chat
+> Continue ForenSight correlation work on branch feature/correlation-p5-followups (git pull first). Read docs/HANDOFF-CORRELATION-ENGINE.md "Status in session 20". Start tools/agent-watchdog.sh 20 first. Order: finish item 9 (analyzer-dev, brief in the handoff) → commit/push → item 11 test-engineer, code-reviewer, security-auditor over the branch → item 12 targeted Mac sweep (give me the command; no Linux sweep, replay the Linux capture instead) → merge --no-ff to main. Commit and push after every finished feature. Big outputs to /Volumes/exFAT. Take your recommended option as my approval; bring me only scope calls with no clear recommendation.
