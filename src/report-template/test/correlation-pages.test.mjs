@@ -333,3 +333,26 @@ test("IPv4-mapped IPv6 addresses resolve to their IPv4 host and place", () => {
   assert.equal(placeOf(hostOf("::ffff:8.8.8.8:53")), "External");
   assert.equal(hostOf("[2001:db8::1]:443"), "2001:db8::1");
 });
+
+test("Mac programs: bundle, bare executable, version leaf and the non-stacked App Usage / launch item / shell path sources", () => {
+  const rows = buildPrograms([
+    fact("Process Snapshot", { image: "/Applications/Claude.app/Contents/MacOS/Claude", execution_sources: "Process Snapshot" }),
+    fact("Process Snapshot", { image: "/sbin/launchd", execution_sources: "Process Snapshot" }),
+    fact("Binary Integrity", { path: "/Users/x/.local/share/claude/versions/2.1.209", execution_sources: "Binary Integrity" }),
+    fact("App Usage", { app: "Visual Studio Code", start_utc: "2026-10-23T17:46:19Z" }),
+    fact("App Usage", { app: "Visual Studio Code", start_utc: "2026-10-23T17:50:19Z" }),
+    fact("Persistence (On-Disk Catalog)", { program: null, name: "com.dropbox.updater" }),
+    fact("Shell Command History", { command: "sudo /opt/tool/run.sh --x" }),
+    fact("Shell Command History", { command: "ls -la" }),
+    fact("Process Snapshot", { image: "/usr/libexec/distnoted", execution_sources: "Process Snapshot" }),
+    fact("Shell Command History", { command: "/usr/bin/env python" }),
+    fact("Process Snapshot", { image: "/usr/local/bin/brewtool", execution_sources: "Process Snapshot" }),
+    fact("Process Snapshot", { image: "/System/Library/odd", execution_sources: "Process Snapshot" }, { Severity: "High" }),
+  ]);
+  assert.equal(rows.osShipped, 3);
+  assert.equal(rows.rows.length, 6);
+  const rows2 = rows.rows;
+  const names = rows2.map((p) => p.label).filter((n) => n !== "odd" && n !== "brewtool").sort();
+  assert.deepEqual(names, ["Claude.app", "Visual Studio Code", "com.dropbox.updater", "run.sh"]);
+  assert.equal(rows2.find((p) => p.label === "Visual Studio Code").seen, 2);
+});
