@@ -11,7 +11,6 @@
          it, and the bottom padding keeps the last card off the window edge. -->
     <StackPanel Spacing="20" Margin="0,0,8,24">
       <StackPanel Spacing="6">
-        <SelectableTextBlock Text="Licensing" Classes="sectionHeading" />
         <SelectableTextBlock Text="{Binding GateNotice}" Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left" />
       </StackPanel>
 

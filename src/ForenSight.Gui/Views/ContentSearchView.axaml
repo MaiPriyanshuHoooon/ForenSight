@@ -7,7 +7,6 @@
   <Grid RowDefinitions="Auto,*">
 
     <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
-      <SelectableTextBlock Text="Search index" Classes="sectionHeading" />
       <SelectableTextBlock Classes="body" TextWrapping="Wrap"
                  Text="Search the text a previous scan pulled out of documents and images, without running that scan again. Open the search file saved next to that scan's report — nothing is scanned or changed here." />
     </StackPanel>

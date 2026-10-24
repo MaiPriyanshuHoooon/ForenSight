@@ -298,7 +298,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// Result has its own OpenReport/StartNewScan actions.</summary>
     public bool ShowNextButton => CurrentStep < WizardStep.LiveScan;
 
-    public bool ShowWizardNav => ShowBackButton || ShowNextButton;
+    public bool ShowWizardNav => IsScanSectionActive && (ShowBackButton || ShowNextButton);
 
     // Plain bool convenience properties for the sidebar's "active" state (UI.md §4) — kept as
     // simple C# rather than XAML enum-equality converters, one MainWindow.axaml can bind to
@@ -321,6 +321,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsSearchSectionActive));
         OnPropertyChanged(nameof(IsUpdatesSectionActive));
         OnPropertyChanged(nameof(IsSettingsSectionActive));
+        OnPropertyChanged(nameof(ShowWizardNav));
         OnPropertyChanged(nameof(IsTemplateStepActive));
         OnPropertyChanged(nameof(IsScopeStepActive));
         OnPropertyChanged(nameof(IsModulesStepActive));

@@ -38,6 +38,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     /// <summary>Auto first, then saved presets, then Custom while the operator's own numbers are in play.</summary>
     public ObservableCollection<string> PresetNames { get; } = new();
+    public string PresetHint => _presets.Count == 0
+        ? "No saved presets yet. Set the numbers below and click Save as preset… to keep them on this USB."
+        : $"{_presets.Count} saved preset{(_presets.Count == 1 ? "" : "s")} on this USB — open the list and pick one to load it.";
 
     [ObservableProperty] private string? _selectedPreset = AutoLabel;
     [ObservableProperty] private decimal? _modulesValue;
@@ -158,6 +161,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             PresetNames.Add(CustomLabel);
         SelectedPreset = select;
         _applying = false;
+        OnPropertyChanged(nameof(PresetHint));
     }
 
     private void AfterModeChange()

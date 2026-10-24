@@ -120,9 +120,15 @@ public sealed partial class UpdatesViewModel : ViewModelBase
         ForceRollback = false;
         OnPropertyChanged(nameof(RollbackBelowFloor));
         OnPropertyChanged(nameof(CanRollback));
+        OnPropertyChanged(nameof(HasNoInstalled));
+        OnPropertyChanged(nameof(HasNoRollbackChoices));
+        RollbackCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanAct() => IsAvailable;
+    private bool CanRollbackNow() => IsAvailable && CanRollback;
+    public bool HasNoInstalled => Installed.Count == 0;
+    public bool HasNoRollbackChoices => RollbackChoices.Count == 0;
 
     [RelayCommand(CanExecute = nameof(CanAct))]
     private void RefreshStatus() => Reload();
@@ -157,7 +163,7 @@ public sealed partial class UpdatesViewModel : ViewModelBase
         await RunAsync(() => ToolUpdater.Apply(bundle, _medium));
     }
 
-    [RelayCommand(CanExecute = nameof(CanAct))]
+    [RelayCommand(CanExecute = nameof(CanRollbackNow))]
     private async Task RollbackAsync()
     {
         if (!CanRollback || RollbackTarget is not { } to)

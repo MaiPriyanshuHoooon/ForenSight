@@ -7,7 +7,6 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Spacing="20" Margin="0,0,8,24">
       <StackPanel Spacing="6">
-        <SelectableTextBlock Text="Settings" Classes="sectionHeading" />
         <SelectableTextBlock Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"
                    Text="Nothing here is saved unless you save a preset. Every launch starts in Auto." />
       </StackPanel>
@@ -43,6 +42,7 @@
             <SelectableTextBlock Text="PRESET" Classes="microLabel" />
             <ComboBox ItemsSource="{Binding PresetNames}" SelectedItem="{Binding SelectedPreset}" MinWidth="280" HorizontalAlignment="Left"
                       AutomationProperties.Name="Performance preset" />
+            <SelectableTextBlock Text="{Binding PresetHint}" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
 
           <!-- Auto shows the recommended numbers dimmed; editing either one switches to Custom. -->

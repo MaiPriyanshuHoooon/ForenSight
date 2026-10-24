@@ -7,7 +7,6 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Spacing="20" Margin="0,0,8,24">
       <StackPanel Spacing="6">
-        <SelectableTextBlock Text="Updates" Classes="sectionHeading" />
         <SelectableTextBlock Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"
                    Text="Offline only: a signed update arrives by hand as three files (.zip, .manifest, .manifest.sig). Nothing here uses the network, and nothing runs until you click." />
       </StackPanel>
@@ -47,6 +46,7 @@
             </Grid>
             <StackPanel Spacing="4">
               <SelectableTextBlock Text="INSTALLED VERSIONS" Classes="microLabel" />
+              <SelectableTextBlock Text="(none installed on this medium)" Classes="body" IsVisible="{Binding HasNoInstalled}" />
               <ItemsControl ItemsSource="{Binding Installed}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:InstalledVersionRow">
@@ -100,7 +100,8 @@
             <SelectableTextBlock Text="Roll back" Classes="cardHeading" />
             <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
                        Text="Points ForenSight at another installed version. Nothing is deleted or downloaded; sidecar data and the licence are left as they are." />
-            <ComboBox ItemsSource="{Binding RollbackChoices}" SelectedItem="{Binding RollbackTarget}" MinWidth="220" HorizontalAlignment="Left"
+            <SelectableTextBlock Text="No other version is installed on this medium, so there is nothing to roll back to." Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoRollbackChoices}" />
+            <ComboBox ItemsSource="{Binding RollbackChoices}" IsVisible="{Binding !HasNoRollbackChoices}" SelectedItem="{Binding RollbackTarget}" MinWidth="220" HorizontalAlignment="Left"
                       AutomationProperties.Name="Version to roll back to" />
             <StackPanel Spacing="6" IsVisible="{Binding RollbackBelowFloor}">
               <CheckBox Content="Force rollback below the security floor" IsChecked="{Binding ForceRollback}" />
