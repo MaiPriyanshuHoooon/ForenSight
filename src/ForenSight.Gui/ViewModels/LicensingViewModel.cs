@@ -72,14 +72,21 @@ public sealed partial class LicensingViewModel : ViewModelBase
         var dest = ScanSession.CanonicalLicensePath;
         try
         {
+            var createdHome = false;
             if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(dest), StringComparison.Ordinal))
-                await Task.Run(() =>
+                createdHome = await Task.Run(() =>
                 {
+                    var existed = Directory.Exists(ScanSession.LicenseHome);
                     Directory.CreateDirectory(ScanSession.LicenseHome);
                     File.Copy(sourcePath, dest, overwrite: true);
+                    return !existed;
                 });
             _importedFrom = Path.GetFullPath(sourcePath);
-            ImportStatusMessage = null;
+            // No bundle found means LicenseHome is ~/ForenSight on the machine running the GUI: say so when we just made it.
+            ImportStatusMessage = createdHome
+                ? $"Created {ScanSession.LicenseHome} on THIS computer to hold the licence. Don't do this on a machine " +
+                  "under examination; run ForenSight from its drive instead."
+                : null;
             SetLicensePath(dest);
         }
         catch (Exception ex)

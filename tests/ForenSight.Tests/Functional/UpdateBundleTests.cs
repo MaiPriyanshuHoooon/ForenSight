@@ -92,6 +92,86 @@ public sealed class UpdateBundleTests
     }
 
     [Fact]
+    public void Rollback_to_a_version_whose_files_were_tampered_with_is_refused_and_the_pointer_is_unchanged()
+    {
+        using var temp = new TempDirectory();
+        var medium = Medium(temp);
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.0.0", "0.0.0"), "--medium", medium));
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.1.0", "0.0.0"), "--medium", medium));
+        File.WriteAllText(Path.Combine(medium, "versions", "1.0.0", "forensight"), "swapped binary");
+
+        var implicitTarget = ToolUpdater.Rollback(medium, null, force: false);
+        var namedTarget = ToolUpdater.Rollback(medium, "1.0.0", force: true);
+
+        foreach (var outcome in new[] { implicitTarget, namedTarget })
+        {
+            Assert.False(outcome.Ok);
+            Assert.StartsWith("REFUSED: rollback target 1.0.0 failed verification", outcome.Lines[^1], StringComparison.Ordinal);
+            Assert.Contains("'forensight' no longer matches", outcome.Lines[^1], StringComparison.Ordinal);
+        }
+        Assert.Equal(1, Run("update", "rollback", "--to", "1.0.0", "--medium", medium));
+        Assert.Equal("1.1.0", File.ReadAllText(Path.Combine(medium, "current")).Trim());
+        Assert.Empty(ToolMedium.Disclosures(medium)); // refused before the floor check, so nothing was disclosed either
+    }
+
+    [Fact]
+    public void Rollback_to_a_folder_without_its_signed_manifest_or_under_another_versions_name_is_refused()
+    {
+        using var temp = new TempDirectory();
+        var medium = Medium(temp);
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.0.0", "0.0.0"), "--medium", medium));
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.1.0", "0.0.0"), "--medium", medium));
+
+        // A genuine 1.0.0 relabelled as 9.9.9 carries a valid signature, but for a different version.
+        var relabelled = Directory.CreateDirectory(Path.Combine(medium, "versions", "9.9.9")).FullName;
+        foreach (var file in Directory.GetFiles(Path.Combine(medium, "versions", "1.0.0")))
+            File.Copy(file, Path.Combine(relabelled, Path.GetFileName(file)));
+        var renamed = ToolUpdater.Rollback(medium, "9.9.9", force: false);
+        Assert.False(renamed.Ok);
+        Assert.Contains("is for version 1.0.0, not 9.9.9", renamed.Lines[^1], StringComparison.Ordinal);
+
+        File.Delete(Path.Combine(medium, "versions", "1.0.0", "bundle.manifest"));
+        var unsigned = ToolUpdater.Rollback(medium, "1.0.0", force: true);
+        Assert.False(unsigned.Ok);
+        Assert.Contains("has no installed bundle.manifest", unsigned.Lines[^1], StringComparison.Ordinal);
+        Assert.Equal("1.1.0", File.ReadAllText(Path.Combine(medium, "current")).Trim());
+    }
+
+    [Fact]
+    public void A_forced_rollback_whose_disclosure_cannot_be_written_is_refused_and_the_pointer_is_unchanged()
+    {
+        using var temp = new TempDirectory();
+        var medium = Medium(temp);
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.0.0", "0.0.0"), "--medium", medium));
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.1.0", "1.1.0"), "--medium", medium));
+        // A directory where the log file should be: opening it for append fails on every OS, no chmod or root caveats.
+        Directory.CreateDirectory(Path.Combine(medium, ToolMedium.DisclosureFileName));
+        Assert.False(ToolMedium.RecordDisclosure(medium, "probe"));
+
+        var outcome = ToolUpdater.Rollback(medium, null, force: true);
+
+        Assert.False(outcome.Ok);
+        Assert.StartsWith("REFUSED: the forced-rollback disclosure could not be written to the medium", outcome.Lines[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(outcome.Lines, line => line.StartsWith("DISCLOSED", StringComparison.Ordinal));
+        Assert.Equal("1.1.0", File.ReadAllText(Path.Combine(medium, "current")).Trim());
+    }
+
+    [Fact]
+    public void The_pointer_write_replaces_the_file_and_leaves_no_temp_file_behind()
+    {
+        using var temp = new TempDirectory();
+        var medium = Directory.CreateDirectory(Medium(temp)).FullName;
+        File.WriteAllText(Path.Combine(medium, "current.tmp"), "half-written"); // left by a stick pulled mid-write
+
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.0.0", "0.0.0"), "--medium", medium));
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.1.0", "0.0.0"), "--medium", medium));
+        Assert.Equal(0, Run("update", "rollback", "--to", "1.0.0", "--medium", medium));
+
+        Assert.Equal("1.0.0" + Environment.NewLine, File.ReadAllText(Path.Combine(medium, "current")));
+        Assert.Empty(Directory.GetFiles(medium, "*.tmp"));
+    }
+
+    [Fact]
     public void Version_pointer_state_names_the_installed_version_and_flags_a_mismatch()
     {
         using var temp = new TempDirectory();
@@ -131,7 +211,7 @@ public sealed class UpdateBundleTests
     }
 
     /// <summary>Builds the three sibling files tools/build-bundle.py produces, signed with the dev RELEASE key whose public half the binary embeds (§17.0(a)).</summary>
-    private static string BuildBundle(string dir, string version, string minRollback,
+    internal static string BuildBundle(string dir, string version, string minRollback,
                                       bool tamperManifestAfterSigning = false, string? extraZipEntry = null)
     {
         var stem = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, "dist")).FullName, $"forensight-{version}-test");

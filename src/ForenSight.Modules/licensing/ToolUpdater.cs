@@ -197,6 +197,11 @@ public static class ToolUpdater
                               "it. `--to <version>` names any installed version, including a newer one.");
         }
 
+        // The pointer only ever lands on code that is still exactly what a signed manifest installed.
+        if (VerifyInstalled(medium, target) is { } failure)
+            return Refuse($"REFUSED: rollback target {target} failed verification: {failure}. Rollback never " +
+                          $"points at unverified code; the current version is still {current} and nothing was changed.");
+
         var (floor, floorSource) = RollbackFloor(medium, current);
         if (Compare(target, floor) < 0)
         {
@@ -210,7 +215,11 @@ public static class ToolUpdater
             var detail = $"FORCED ROLLBACK: pointer moved from {current} to {target}, BELOW the signed " +
                          $"min_rollback_version floor of {floor} ({floorSource}), using --force-rollback. The " +
                          "running build therefore predates a release the vendor marked as security-relevant.";
-            ToolMedium.RecordDisclosure(medium, detail);
+            // Fail closed: a forced rollback that leaves no record is the one outcome the floor exists to prevent.
+            if (!ToolMedium.RecordDisclosure(medium, detail))
+                return Refuse($"REFUSED: the forced-rollback disclosure could not be written to the medium " +
+                              $"({Path.Combine(medium, ToolMedium.DisclosureFileName)}). A forced rollback is only " +
+                              "allowed when it is recorded; the current version was not changed.");
             lines.Add($"DISCLOSED : {detail}");
         }
 
@@ -267,6 +276,46 @@ public static class ToolUpdater
         }
     }
 
+    /// <summary>Null when versions/&lt;target&gt; holds its own signed manifest for that version and every listed file matches it; otherwise why not.</summary>
+    private static string? VerifyInstalled(string medium, string target)
+    {
+        var dir = Path.Combine(medium, VersionsDir, target);
+        var manifestPath = Path.Combine(dir, InstalledManifest);
+        var signaturePath = Path.Combine(dir, InstalledSignature);
+        // Only `update apply` creates a version folder and it always writes both, so absence means hand-placed or altered.
+        if (!File.Exists(manifestPath) || !File.Exists(signaturePath))
+            return $"it has no installed {InstalledManifest} and {InstalledSignature}, so its files cannot be checked";
+
+        try
+        {
+            var bytes = File.ReadAllBytes(manifestPath);
+            if (!LicenseService.VerifyReleaseSignature(bytes, File.ReadAllBytes(signaturePath)))
+                return $"its installed {InstalledManifest} did not verify against the embedded release public key";
+            var manifest = JsonSerializer.Deserialize(bytes, ForenSightJsonContext.Default.BundleManifest);
+            if (manifest is null || manifest.Files.Count == 0)
+                return "its signed manifest names no files";
+            // A renamed folder must not borrow a different release's signature and dodge the floor comparison.
+            if (!string.Equals(manifest.BundleVersion, target, StringComparison.Ordinal))
+                return $"its signed manifest is for version {manifest.BundleVersion}, not {target}";
+
+            foreach (var file in manifest.Files)
+            {
+                if (!IsSafeRelativePath(file.Path))
+                    return $"manifest path '{file.Path}' escapes the version folder";
+                var path = Path.Combine(dir, file.Path);
+                if (!File.Exists(path))
+                    return $"'{file.Path}', listed in its signed manifest, is missing";
+                if (!StagedFileMatches(path, file))
+                    return $"'{file.Path}' no longer matches its signed manifest (size or SHA-256 differs)";
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return $"its files could not be read ({ex.GetType().Name}: {ex.Message})";
+        }
+    }
+
     private static List<string> InstalledVersions(string medium)
     {
         var root = Path.Combine(medium, VersionsDir);
@@ -282,10 +331,19 @@ public static class ToolUpdater
 
     private static string? ReadPointer(string medium) => ToolMedium.CurrentVersion(medium);
 
+    /// <summary>Written beside the pointer, flushed, then renamed over it: a pulled stick leaves the old pointer or the new one, never a truncated one.</summary>
     private static void WritePointer(string medium, string version)
     {
         Directory.CreateDirectory(medium);
-        File.WriteAllText(Path.Combine(medium, PointerFile), version + Environment.NewLine);
+        var pointer = Path.Combine(medium, PointerFile);
+        var temp = pointer + ".tmp";
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(version + Environment.NewLine));
+            stream.Flush(flushToDisk: true);
+        }
+        // ponytail: FAT/exFAT do not journal the rename itself, so this narrows the window there rather than closing it; a stale current.tmp is overwritten next time.
+        File.Move(temp, pointer, overwrite: true);
     }
 
     /// <summary>Numeric where both sides parse as a version, ordinal otherwise — a pre-release tag must still order.</summary>

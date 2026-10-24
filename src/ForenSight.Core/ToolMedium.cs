@@ -74,16 +74,18 @@ public static class ToolMedium
     /// <summary>The default --output root. Never inside versions/, so case data survives an update AND a rollback (§4.1a).</summary>
     public static string DefaultCasesDirectory() => Path.Combine(Root(), "cases");
 
-    /// <summary>Appends one timestamped disclosure line to the medium's update log; failure to write is never fatal to the caller.</summary>
-    public static void RecordDisclosure(string root, string detail)
+    /// <summary>Appends one timestamped disclosure line to the medium's update log. Never throws; returns false when the line was not written, so a caller that must not proceed undisclosed can refuse.</summary>
+    public static bool RecordDisclosure(string root, string detail)
     {
         try
         {
             File.AppendAllText(Path.Combine(root, DisclosureFileName),
                 DateTimeOffset.UtcNow.ToString("u", CultureInfo.InvariantCulture) + "  " + detail + Environment.NewLine);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            return false;
         }
     }
 

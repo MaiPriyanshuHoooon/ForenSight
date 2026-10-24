@@ -225,6 +225,27 @@ public sealed class SettingsAndUpdatesTests
     }
 
     [Fact]
+    public async Task A_rollback_to_a_tampered_version_is_shown_as_a_refusal_and_the_pointer_is_unchanged()
+    {
+        using var dir = new TempDirectory();
+        var medium = Path.Combine(dir.Path, "medium");
+        Assert.True(ForenSight.Modules.Licensing.ToolUpdater.Apply(UpdateBundleTests.BuildBundle(dir.Path, "1.0.0", "0.0.0"), medium).Ok);
+        Assert.True(ForenSight.Modules.Licensing.ToolUpdater.Apply(UpdateBundleTests.BuildBundle(dir.Path, "1.1.0", "0.0.0"), medium).Ok);
+        File.WriteAllText(Path.Combine(medium, "versions", "1.0.0", "forensight"), "swapped binary");
+        var vm = new UpdatesViewModel(medium);
+        vm.Reload();
+        Assert.Equal("1.0.0", vm.RollbackTarget);
+
+        await vm.RollbackCommand.ExecuteAsync(null);
+
+        Assert.True(vm.ResultLines[^1].IsRefusal);
+        Assert.Contains("failed verification", vm.ResultLines[^1].Text);
+        Assert.Null(vm.RestartBanner);
+        Assert.Equal("1.1.0", File.ReadAllText(Path.Combine(medium, "current")).Trim());
+        Assert.Empty(Directory.GetFiles(medium, "*.tmp"));
+    }
+
+    [Fact]
     public void Sidebar_has_updates_and_settings_and_each_page_renders()
     {
         Exception? failure = null;
