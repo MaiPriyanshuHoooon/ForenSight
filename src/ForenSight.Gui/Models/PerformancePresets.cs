@@ -44,10 +44,18 @@ public static class PresetStore
     /// <summary>Returns an error message, or null on success. Creates the settings folder here and nowhere else.</summary>
     public static string? Save(string file, IReadOnlyList<PerformancePreset> presets)
     {
+        // Never create the ForenSight folder itself: a missing ~/ForenSight fallback can be the TARGET's home, not the tool medium.
+        var root = Path.GetDirectoryName(Path.GetDirectoryName(file));
+        if (root is null || !Directory.Exists(root))
+            return $"Not saved: {root} does not exist. Presets are only kept in an existing ForenSight folder on the tool medium; " +
+                   "nothing was written to this machine.";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, JsonSerializer.Serialize(presets.ToList(), PresetJsonContext.Default.ListPerformancePreset));
+            // Write beside, then rename over: a yanked stick mid-write leaves the old file intact, not a truncated one.
+            var temp = file + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(presets.ToList(), PresetJsonContext.Default.ListPerformancePreset));
+            File.Move(temp, file, overwrite: true);
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -34,6 +34,20 @@ public static class ToolUpdater
     public static UpdateOutcome Apply(string bundlePath, string medium)
     {
         var lines = new List<string>();
+        try
+        {
+            return ApplyVerified(bundlePath, medium, lines);
+        }
+        catch (InvalidDataException ex)
+        {
+            // A truncated or corrupt zip (central directory, entry header or deflate stream) is a refusal, never a stack trace.
+            lines.Add($"REFUSED: the bundle zip is corrupt or truncated ({ex.Message}). Nothing was extracted.");
+            return new UpdateOutcome(false, lines);
+        }
+    }
+
+    private static UpdateOutcome ApplyVerified(string bundlePath, string medium, List<string> lines)
+    {
         UpdateOutcome Refuse(string line) { lines.Add(line); return new UpdateOutcome(false, lines); }
 
         if (!File.Exists(bundlePath))
@@ -122,13 +136,16 @@ public static class ToolUpdater
                     throw new IOException($"'{file.Path}' resolves outside the version folder.");
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 entries[file.Path.Replace('\\', '/')].ExtractToFile(destination, overwrite: false);
+                // Re-hash the bytes that landed: a zip rewritten after the check above must not install unverified.
+                if (!StagedFileMatches(destination, file))
+                    throw new InvalidDataException($"'{file.Path}' changed between verification and extraction and no longer matches the signed manifest");
             }
 
             File.WriteAllBytes(Path.Combine(staging, InstalledManifest), manifestBytes);
             File.Copy(signaturePath, Path.Combine(staging, InstalledSignature));
             Directory.Move(staging, versionDir);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             TryDelete(staging);
             return Refuse($"REFUSED: extraction failed ({ex.Message}). The staging folder was removed and " +
@@ -285,6 +302,13 @@ public static class ToolUpdater
     private static bool IsSafeRelativePath(string path) =>
         !string.IsNullOrWhiteSpace(path) && !Path.IsPathRooted(path) &&
         !path.Split('/', '\\').Any(segment => segment is ".." or "." || segment.Length == 0);
+
+    private static bool StagedFileMatches(string path, BundleFile file)
+    {
+        using var stream = File.OpenRead(path);
+        return stream.Length == file.Size &&
+               string.Equals(Convert.ToHexString(SHA256.HashData(stream)), file.Sha256, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static byte[] ReadAll(Stream stream)
     {

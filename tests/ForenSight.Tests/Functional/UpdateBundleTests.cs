@@ -53,6 +53,23 @@ public sealed class UpdateBundleTests
     }
 
     [Fact]
+    public void A_truncated_zip_with_a_valid_signature_is_a_clean_refusal_that_installs_nothing()
+    {
+        using var temp = new TempDirectory();
+        var zip = BuildBundle(temp.Path, "1.0.0", "0.0.0");
+        var bytes = File.ReadAllBytes(zip);
+        File.WriteAllBytes(zip, bytes[..(bytes.Length / 2)]); // no end-of-central-directory: ZipFile.OpenRead throws InvalidDataException
+
+        var outcome = ToolUpdater.Apply(zip, Medium(temp));
+
+        Assert.False(outcome.Ok);
+        Assert.StartsWith("REFUSED: the bundle zip is corrupt or truncated", outcome.Lines[^1], StringComparison.Ordinal);
+        Assert.Equal(1, Run("update", "apply", zip, "--medium", Medium(temp)));
+        Assert.False(Directory.Exists(Path.Combine(Medium(temp), "versions")));
+        Assert.False(File.Exists(Path.Combine(Medium(temp), "current")));
+    }
+
+    [Fact]
     public void Rollback_below_the_floor_is_refused_until_forced_and_then_disclosed()
     {
         using var temp = new TempDirectory();

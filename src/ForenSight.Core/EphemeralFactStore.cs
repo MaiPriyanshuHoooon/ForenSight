@@ -166,7 +166,7 @@ public sealed class EphemeralFactStore : IDisposable
     /// is still adding to this store (Gateway #17 live poll) — returns a materialized snapshot, never
     /// a live cursor.
     /// </summary>
-    public IReadOnlyList<Fact> All()
+    public IReadOnlyList<Fact> All(int maxDegree = -1) // -1 = TPL default; ScanRunner passes an operator --workers cap
     {
         var rows = new (string Module, string Sub, FactClassification Class, byte[] Json, Severity? Severity)[AllChunkRows];
         var chunk = new Fact[AllChunkRows];
@@ -198,7 +198,7 @@ public sealed class EphemeralFactStore : IDisposable
                 if (n < ParallelThresholdRows)
                     for (var i = 0; i < n; i++) chunk[i] = ToFact(rows[i], keys, sizes);
                 else
-                    Parallel.For(0, n, i => chunk[i] = ToFact(rows[i], keys, sizes));
+                    Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = maxDegree }, i => chunk[i] = ToFact(rows[i], keys, sizes));
                 for (var i = 0; i < n; i++) results.Add(chunk[i]);
                 Array.Clear(rows, 0, n);
             }

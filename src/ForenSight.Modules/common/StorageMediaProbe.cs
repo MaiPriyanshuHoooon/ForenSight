@@ -16,7 +16,7 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 public static partial class StorageMediaProbe
 {
-    // Exceptions are turned into "undetectable" by ScanRunner.ResolveParallelCapAsync, the one catch site.
+    // Exceptions are turned into "undetectable" by ScanRunner.ProbeMediaAsync, the one catch site.
     public static async Task<(bool? Rotational, string Detail)> ProbeAsync(
         string target, FootprintLog footprint, CancellationToken cancellationToken)
     {

@@ -102,7 +102,17 @@ public sealed partial class UpdatesViewModel : ViewModelBase
     // The status read is a handful of small file reads on the medium; no process, no network.
     public void Reload()
     {
-        var s = ToolUpdater.GetStatus(_medium);
+        UpdateStatus s;
+        try
+        {
+            s = ToolUpdater.GetStatus(_medium);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable or removed medium must not take the UI thread down; say so in the status instead.
+            Current = $"(the tool medium {_medium} could not be read: {ex.Message})";
+            return;
+        }
         RunningBuild = s.RunningBuild;
         Current = s.Current ?? "(none — no 'current' pointer on this medium)";
         FloorText = s.Floor is null ? "—" : $"{s.Floor}  ({s.FloorSource})";
@@ -191,7 +201,7 @@ public sealed partial class UpdatesViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ResultLines.Add(new UpdateLineViewModel($"REFUSED: {ex.GetType().Name} — {ex.Message}. Nothing was installed.", true));
+            ResultLines.Add(new UpdateLineViewModel($"REFUSED: {ex.GetType().Name} — {ex.Message}. The status on this page shows what is on the medium now.", true)); // a failure after the folder move or before the pointer flip has written something
             HasResult = true;
             Reload();
         }

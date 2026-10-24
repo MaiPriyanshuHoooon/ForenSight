@@ -433,19 +433,17 @@ public sealed class ScanRunnerConcurrencyTests
     };
 
     [Fact]
-    public async Task Explicit_flag_wins_and_the_probe_is_never_asked()
+    public void Explicit_flag_wins_over_the_media_type()
     {
-        var asked = false;
-        var (cap, reason) = await ScanRunner.ResolveParallelCapAsync(2, Probe(true, () => asked = true), "/", new FootprintLog(), default);
+        var (cap, reason) = ScanRunner.ResolveParallelCap(2, true, "fixture");
         Assert.Equal(2, cap);
         Assert.Equal("2 (operator --parallel-modules)", reason);
-        Assert.False(asked);
     }
 
     [Fact]
-    public async Task Rotational_target_disk_gets_1()
+    public void Rotational_target_disk_gets_1()
     {
-        var (cap, reason) = await ScanRunner.ResolveParallelCapAsync(null, Probe(true), "/", new FootprintLog(), default);
+        var (cap, reason) = ScanRunner.ResolveParallelCap(null, true, "fixture");
         Assert.Equal(1, cap);
         Assert.StartsWith("1 (auto: target disk is rotational — HDD", reason);
     }
@@ -453,9 +451,9 @@ public sealed class ScanRunnerConcurrencyTests
     [Theory]
     [InlineData(false, "4 (default; target disk reported non-rotational")]
     [InlineData(null, "4 (default; media type undetectable")]
-    public async Task Non_rotational_or_unknown_media_gets_the_default(bool? rotational, string expected)
+    public void Non_rotational_or_unknown_media_gets_the_default(bool? rotational, string expected)
     {
-        var (cap, reason) = await ScanRunner.ResolveParallelCapAsync(null, Probe(rotational), "/", new FootprintLog(), default);
+        var (cap, reason) = ScanRunner.ResolveParallelCap(null, rotational, "fixture");
         Assert.Equal(ScanRunner.DefaultParallelModules, cap);
         Assert.StartsWith(expected, reason);
     }
@@ -464,11 +462,13 @@ public sealed class ScanRunnerConcurrencyTests
     public async Task A_throwing_or_missing_probe_is_undetectable_never_fatal()
     {
         RotationalMediaProbe throwing = (_, _, _) => throw new IOException("sysfs gone");
-        var (cap, reason) = await ScanRunner.ResolveParallelCapAsync(null, throwing, "/", new FootprintLog(), default);
+        var media = await ScanRunner.ProbeMediaAsync(throwing, "/", new FootprintLog(), default);
+        var (cap, reason) = ScanRunner.ResolveParallelCap(null, media.Rotational, media.Detail);
         Assert.Equal(4, cap);
         Assert.Contains("IOException: sysfs gone", reason);
 
-        (cap, reason) = await ScanRunner.ResolveParallelCapAsync(null, null, "/", new FootprintLog(), default);
+        media = await ScanRunner.ProbeMediaAsync(null, "/", new FootprintLog(), default);
+        (cap, reason) = ScanRunner.ResolveParallelCap(null, media.Rotational, media.Detail);
         Assert.Equal(4, cap);
         Assert.Contains("undetectable", reason);
     }

@@ -129,7 +129,7 @@ public static class NoiseClassifier
     /// Null (the default — <c>--since</c> is opt-in) disables recency classification entirely.</param>
     public static IReadOnlyList<Fact> Classify(
         IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
-        string sidecarBaseDirectory, FootprintLog footprint)
+        string sidecarBaseDirectory, FootprintLog footprint, int maxDegree = -1) // -1 = TPL default; the scan passes its --workers cap
     {
         var (ruleSet, source) = LoadRules(sidecarBaseDirectory);
         var applicable = ruleSet.Rules
@@ -152,7 +152,7 @@ public static class NoiseClassifier
         // Each fact's verdict is a pure function of the fact, so verdicts are computed in parallel and
         // tallied below in fact order — identical output to a one-at-a-time loop, on every core.
         var verdicts = new (Fact Result, NoiseKind Kind, string? Key)[facts.Count];
-        Parallel.For(0, facts.Count, i => verdicts[i] = Decide(facts[i], applicable, pathsWithFindings, staleBefore));
+        Parallel.For(0, facts.Count, new ParallelOptions { MaxDegreeOfParallelism = maxDegree }, i => verdicts[i] = Decide(facts[i], applicable, pathsWithFindings, staleBefore));
 
         foreach (var (fact, kind, key) in verdicts)
         {

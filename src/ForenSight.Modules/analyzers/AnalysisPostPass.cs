@@ -20,11 +20,11 @@ public static class AnalysisPostPass
 {
     public static IReadOnlyList<Fact> Apply(
         IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
-        string sidecarBaseDirectory, FootprintLog footprint) =>
+        string sidecarBaseDirectory, FootprintLog footprint, int maxDegree = -1) =>
         Correlate(
             FrequencyStacker.Apply(
                 CarvedNameAnalyzer.MergeIntoCarves(
-                    NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint), footprint),
+                    NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint, maxDegree), footprint),
                 footprint),
             sidecarBaseDirectory, footprint);
 

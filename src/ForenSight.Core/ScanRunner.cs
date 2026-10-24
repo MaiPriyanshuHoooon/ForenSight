@@ -13,7 +13,7 @@ namespace ForenSight.Core;
 /// </summary>
 public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
     IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
-    string sidecarBaseDirectory, FootprintLog footprint);
+    string sidecarBaseDirectory, FootprintLog footprint, int maxDegree); // maxDegree: the run's --workers cap, -1 = TPL default
 
 /// <summary>
 /// Is the disk backing <c>target</c> rotational (an HDD)? True / false / null = could not tell, with a
@@ -494,7 +494,7 @@ public static class ScanRunner
 
             // The ONE full materialisation of the store this run makes; analyzer findings are appended below in store order.
             var stageClock = System.Diagnostics.Stopwatch.StartNew();
-            var collectedFacts = factStore.All();
+            var collectedFacts = factStore.All(workerCap ?? -1);
             footprint.Record(FootprintKind.Other, "scan",
                 $"Fact snapshot (read back from the ephemeral store for analysis and output) — {collectedFacts.Count:N0} fact(s) in {stageClock.Elapsed.TotalSeconds:F1} s.");
             var analyzerFindings = new List<Fact>();
@@ -631,7 +631,7 @@ public static class ScanRunner
             stageClock.Restart();
             allFacts = noiseClassifier is null
                 ? allFacts
-                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint);
+                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint, context.WorkerCap ?? -1);
             if (noiseClassifier is not null)
                 RecordStageTime(footprint, "Noise classification (Gateway #19 layer 2)", allFacts.Count, stageClock);
 
@@ -887,18 +887,6 @@ public static class ScanRunner
     /// <summary>Collectors allowed at once when nothing says otherwise (docs/PLAN-PARALLEL-SCAN.md §10).</summary>
     public const int DefaultParallelModules = 4;
 
-    /// <summary>The cap and its disclosed reason. An explicit request wins; otherwise a rotational target
-    /// disk gets 1 (seeks would thrash) and anything else — including "could not tell" — gets the default.
-    /// Never throws: a probe failure is just an undetectable media type.</summary>
-    public static async Task<(int Cap, string Reason)> ResolveParallelCapAsync(
-        int? requested, RotationalMediaProbe? probe, string target, FootprintLog footprint, CancellationToken cancellationToken)
-    {
-        if (requested is not null)
-            return ResolveParallelCap(requested, null, "");
-        var media = await ProbeMediaAsync(probe, target, footprint, cancellationToken);
-        return ResolveParallelCap(null, media.Rotational, media.Detail);
-    }
-
     /// <summary>Runs the media probe once. No probe, or a throwing one, is an undetectable media type.</summary>
     internal static async Task<(bool? Rotational, string Detail)> ProbeMediaAsync(
         RotationalMediaProbe? probe, string target, FootprintLog footprint, CancellationToken cancellationToken)
@@ -919,6 +907,8 @@ public static class ScanRunner
         }
     }
 
+    /// <summary>The cap and its disclosed reason. An explicit request wins; otherwise a rotational target
+    /// disk gets 1 (seeks would thrash) and anything else — including "could not tell" — gets the default.</summary>
     internal static (int Cap, string Reason) ResolveParallelCap(int? requested, bool? rotational, string mediaDetail)
     {
         if (requested is { } n)
