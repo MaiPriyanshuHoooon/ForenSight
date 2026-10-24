@@ -120,7 +120,8 @@ public sealed class CorrelationPackHardeningTests
         using var d = new TempDirectory();
         Directory.CreateDirectory(Path.Combine(d.Path, "correlation", "dir.json"));
         Write(d, "ok.json", File1(Pb()));
-        Write(d, "we‮ird\n.json", File1(Pb("HQ-Y-01")));
+        // Windows forbids a newline in a file name; the RTL override alone is still hostile there.
+        Write(d, OperatingSystem.IsWindows() ? "we‮ird.json" : "we‮ird\n.json", File1(Pb("HQ-Y-01")));
         var (o, _) = Go(d);
         Assert.Equal(2, Hq(o).Count);
     }

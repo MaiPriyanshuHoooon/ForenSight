@@ -84,7 +84,7 @@ public static class ThumbnailStage
     /// it can never surface as an unobserved-task-exception crash later) and this ONE file is skipped,
     /// disclosed, and the scan moves on.
     /// </summary>
-    private static readonly TimeSpan RenderDeadline = TimeSpan.FromSeconds(10);
+    internal static TimeSpan RenderDeadline = TimeSpan.FromSeconds(10);   // test-raised like MaxTotalEmbeddedBytes; a loaded CI runner can starve the pool past 10 s
 
     /// <summary>
     /// Security-audit gate (Gateway #16 round 2, blocking finding #1): <see cref="Image.Identify(Stream)"/>'s

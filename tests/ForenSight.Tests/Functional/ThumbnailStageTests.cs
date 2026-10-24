@@ -326,7 +326,12 @@ public sealed class ThumbnailStageTests
         // other read-only-pillar test in the repo.
         var before = FileStat.Capture(path);
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        // This test is about timestamps, not speed: a busy CI runner once starved the 10 s render watchdog.
+        var deadline = ThumbnailStage.RenderDeadline;
+        ThumbnailStage.RenderDeadline = TimeSpan.FromSeconds(120);
+        IReadOnlyList<Fact> result;
+        try { result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None); }
+        finally { ThumbnailStage.RenderDeadline = deadline; }
         Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
 
         var after = FileStat.Capture(path);
