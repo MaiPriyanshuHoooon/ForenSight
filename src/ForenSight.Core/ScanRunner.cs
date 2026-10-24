@@ -110,14 +110,15 @@ public static class ScanRunner
         RotationalMediaProbe? rotationalMediaProbe = null,
         CarvePreflight? carvePreflight = null,
         string? displayTimeZone = null,
-        bool saveCaseDatabase = false)
+        bool saveCaseDatabase = false,
+        int? workerThreads = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -196,7 +197,9 @@ public static class ScanRunner
         // IANA zone the report opens in. Null = this machine's own zone; an unknown id is refused before anything is written.
         string? displayTimeZone = null,
         // Export the final fact list as <output>/case.sqlite. Off here so in-process callers opt in; CLI and GUI default it on.
-        bool saveCaseDatabase = false)
+        bool saveCaseDatabase = false,
+        // Worker threads for modules' inner loops. Null = auto (ResolveWorkers); a value also caps core-scaled loops.
+        int? workerThreads = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -354,8 +357,18 @@ public static class ScanRunner
 
         try
         {
-            // How many collectors may run at once, and why — decided once, disclosed once (§3.2).
-            var parallel = await ResolveParallelCapAsync(maxParallelModules, rotationalMediaProbe, target, footprint, cancellationToken);
+            // How many collectors may run at once, and why — decided once, disclosed once (§3.2). One media probe feeds both caps.
+            var media = maxParallelModules is null || workerThreads is null
+                ? await ProbeMediaAsync(rotationalMediaProbe, target, footprint, cancellationToken)
+                : (Rotational: null, Detail: "not probed: both caps were given by the operator");
+            var parallel = ResolveParallelCap(maxParallelModules, media.Rotational, media.Detail);
+            var workers = ResolveWorkers(workerThreads, media.Rotational, media.Detail);
+            int? workerCap = workerThreads is null ? null : workers.Cap;
+            footprint.Record(FootprintKind.Other, "scan",
+                $"Worker threads: {workers.Reason}. File hashing, YARA lanes (yr -p and the per-file loop) and $MFT deleted-file " +
+                "content hashing each use up to this many threads inside one module. Loops that already scale with the core count " +
+                "(content extraction, file categories, journald, unified logs, Authenticode, $MFT record parsing, PII matching) keep " +
+                "their own formula unless --workers is given, in which case they are capped at it. What a module collects does not depend on this.");
             footprint.Record(FootprintKind.Other, "scan",
                 $"Parallel module collection: cap = {parallel.Reason}. Up to that many collector modules run at the same " +
                 "time; two whole-volume walks never overlap, two bulk writers to the output folder never overlap, and a " +
@@ -381,6 +394,7 @@ public static class ScanRunner
                 {
                     ScanMemo = analysisMemo, Facts = Array.Empty<Fact>(), LabMode = labMode, Progress = progress, Footprint = footprint,
                     SidecarBaseDirectory = sidecar, SidecarDigests = sidecarDigests, ScratchDirectory = scratchRoot,
+                    Workers = workers.Cap, WorkerCap = workerCap, WorkerThreads = workers,
                 };
                 foreach (var analyzer in analyzers)
                 {
@@ -436,6 +450,9 @@ public static class ScanRunner
                 RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
                 RecoverMemorySwapFilesOptIn = recoverMemorySwapFiles,
                 ParallelModules = parallel,
+                Workers = workers.Cap,
+                WorkerCap = workerCap,
+                WorkerThreads = workers,
             };
 
             progress.SetPhase("Initialization");
@@ -508,6 +525,9 @@ public static class ScanRunner
                     SidecarBaseDirectory = sidecar,
                     SidecarDigests = sidecarDigests,
                     ScratchDirectory = scratchRoot,
+                    Workers = workers.Cap,
+                    WorkerCap = workerCap,
+                    WorkerThreads = workers,
                 };
                 foreach (var analyzer in analyzers)
                 {
@@ -873,18 +893,21 @@ public static class ScanRunner
     public static async Task<(int Cap, string Reason)> ResolveParallelCapAsync(
         int? requested, RotationalMediaProbe? probe, string target, FootprintLog footprint, CancellationToken cancellationToken)
     {
-        if (requested is { } n)
-        {
-            var cap = Math.Max(1, n);
-            return (cap, $"{cap} (operator --parallel-modules)");
-        }
-        if (probe is null)
-            return (DefaultParallelModules, $"{DefaultParallelModules} (default; media type undetectable: no media probe was supplied)");
+        if (requested is not null)
+            return ResolveParallelCap(requested, null, "");
+        var media = await ProbeMediaAsync(probe, target, footprint, cancellationToken);
+        return ResolveParallelCap(null, media.Rotational, media.Detail);
+    }
 
-        (bool? Rotational, string Detail) media;
+    /// <summary>Runs the media probe once. No probe, or a throwing one, is an undetectable media type.</summary>
+    internal static async Task<(bool? Rotational, string Detail)> ProbeMediaAsync(
+        RotationalMediaProbe? probe, string target, FootprintLog footprint, CancellationToken cancellationToken)
+    {
+        if (probe is null)
+            return (null, "no media probe was supplied");
         try
         {
-            media = await probe(target, footprint, cancellationToken);
+            return await probe(target, footprint, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -892,14 +915,39 @@ public static class ScanRunner
         }
         catch (Exception ex)
         {
-            media = (null, $"{ex.GetType().Name}: {ex.Message}");
+            return (null, $"{ex.GetType().Name}: {ex.Message}");
         }
-        return media.Rotational switch
+    }
+
+    internal static (int Cap, string Reason) ResolveParallelCap(int? requested, bool? rotational, string mediaDetail)
+    {
+        if (requested is { } n)
         {
-            true => (1, $"1 (auto: target disk is rotational — HDD; {media.Detail})"),
-            false => (DefaultParallelModules, $"{DefaultParallelModules} (default; target disk reported non-rotational — {media.Detail})"),
-            null => (DefaultParallelModules, $"{DefaultParallelModules} (default; media type undetectable: {media.Detail})"),
+            var cap = Math.Max(1, n);
+            return (cap, $"{cap} (operator --parallel-modules)");
+        }
+        return rotational switch
+        {
+            true => (1, $"1 (auto: target disk is rotational — HDD; {mediaDetail})"),
+            false => (DefaultParallelModules, $"{DefaultParallelModules} (default; target disk reported non-rotational — {mediaDetail})"),
+            null => (DefaultParallelModules, $"{DefaultParallelModules} (default; media type undetectable: {mediaDetail})"),
         };
+    }
+
+    /// <summary>Worker threads per module's inner loops: an explicit request (clamped 1..64) wins; a rotational
+    /// target gets 2 (more readers only add seeks); otherwise one fewer than the logical cores, 1..16.</summary>
+    public static (int Cap, string Reason) ResolveWorkers(int? requested, bool? rotational, string mediaDetail)
+    {
+        if (requested is { } n)
+        {
+            var cap = Math.Clamp(n, 1, 64);
+            return (cap, $"{cap} (operator --workers)");
+        }
+        if (rotational == true)
+            return (2, $"2 (auto: target disk is rotational — HDD; {mediaDetail})");
+        var cores = Environment.ProcessorCount;
+        var auto = Math.Clamp(cores - 1, 1, 16);
+        return (auto, $"{auto} (auto: {cores} logical cores)");
     }
 
     /// <summary>Stable re-sort of the store's completion-ordered facts into registry order (collectors,

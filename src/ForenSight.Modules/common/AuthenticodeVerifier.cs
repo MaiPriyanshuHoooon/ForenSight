@@ -244,11 +244,11 @@ public static class AuthenticodeVerifier
     /// <summary>Verify one file. Never throws: a hostile or missing path degrades to a status.</summary>
     // Verifies distinct paths in parallel into the cache; WinVerifyTrust is thread-safe and each call
     // hashes the whole binary, so serial verification of a few thousand Amcache paths took ~45 s.
-    public static void Prewarm(IEnumerable<string?> filePaths, CancellationToken ct)
+    public static void Prewarm(IEnumerable<string?> filePaths, int maxDegree, CancellationToken ct)
     {
         var distinct = filePaths.Where(p => !string.IsNullOrWhiteSpace(p) && !Cache.ContainsKey(p!))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        Parallel.ForEach(distinct, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount },
+        Parallel.ForEach(distinct, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = maxDegree },
             p => Verify(p));
     }
 

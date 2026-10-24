@@ -143,7 +143,7 @@ internal static class MacUnifiedLogCollector
 
         var users = LoadUsers(UsersDir, context, moduleId, sub);
         // --parallel-modules bounds modules, not children, and other modules run alongside this one (§13.4).
-        var cap = PassCap(passes.Length, Environment.ProcessorCount);
+        var cap = context.CapWorkers(PassCap(passes.Length, Environment.ProcessorCount));
         using var gate = new SemaphoreSlim(cap);
         var results = await Task.WhenAll(passes.Select(p => RunPassAsync(moduleId, context, ct, sub, p, users, gate)));
 

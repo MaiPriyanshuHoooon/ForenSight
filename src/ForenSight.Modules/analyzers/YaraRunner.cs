@@ -41,8 +41,6 @@ internal readonly record struct YaraScanResult(IReadOnlyList<YaraHit> Hits, IRea
 /// </summary>
 internal static class YaraRunner
 {
-    // Concurrent yara-x children per scan; each is a short single-file process.
-    private const int YaraLanes = 4;
     internal static TimeSpan PerFileTimeout = TimeSpan.FromSeconds(30);   // test seam
 
     /// <summary>A rules compile: the .yarc path, the compiler's exit code and stderr, or the spawn failure that stopped it.</summary>
@@ -79,7 +77,8 @@ internal static class YaraRunner
         FootprintLog footprint,
         CancellationToken ct,
         string scratchDirectory,
-        bool useScanList = false)
+        bool useScanList = false,
+        int lanes = 4) // concurrent yara-x children, and the --scan-list -p thread count (AnalysisContext.Workers)
     {
         // ---- one compile, then one invocation PER FILE ------------------------------------
         // yara-x's CLI is `yr scan <RULES_PATH>... <TARGET_PATH>`: every positional except the
@@ -103,20 +102,20 @@ internal static class YaraRunner
                 return new YaraScanResult(Array.Empty<YaraHit>(), new HashSet<string>());
             }
 
-            // Four lanes, each its own child; outputs land by candidate index so hit order equals the serial loop's.
+            // `lanes` lanes, each its own child; outputs land by candidate index so hit order equals the serial loop's.
             var outputs = new string?[candidatePaths.Count];
             var wall = System.Diagnostics.Stopwatch.StartNew();
             // useScanList: ONE yara-x process scans every candidate (the per-process cost of loading the compiled rules is paid once, not per file);
             // whatever it leaves without a result line goes through the per-file loop below, so the scanned/not-scanned verdict per file is the loop's.
             var pending = useScanList
-                ? await ScanListAsync(yaraBinaryPath, compile, candidatePaths, outputs, moduleId, footprint, ct, scratchDirectory)
+                ? await ScanListAsync(yaraBinaryPath, compile, candidatePaths, outputs, moduleId, footprint, ct, scratchDirectory, lanes)
                 : Enumerable.Range(0, candidatePaths.Count).ToList();
             var batched = candidatePaths.Count - pending.Count;
             try
             {
                 await Parallel.ForEachAsync(
                     pending,
-                    new ParallelOptions { MaxDegreeOfParallelism = YaraLanes, CancellationToken = ct },
+                    new ParallelOptions { MaxDegreeOfParallelism = lanes, CancellationToken = ct },
                     async (i, token) =>
                     {
                         try
@@ -153,9 +152,9 @@ internal static class YaraRunner
                 }
                 footprint.Record(FootprintKind.Other, moduleId, useScanList
                     ? $"YARA timing: {scanned.Count} of {candidatePaths.Count} candidate file(s) scanned in {wall.Elapsed.TotalSeconds:0.0}s wall-clock, {hits.Count} rule hit(s): " +
-                      $"{batched} through one yara-x process (--scan-list, {YaraLanes} threads), {pending.Count} re-run one yara-x child each " +
+                      $"{batched} through one yara-x process (--scan-list, {lanes} threads), {pending.Count} re-run one yara-x child each " +
                       "(unreadable, missing, timed out or newline-in-path files have no result line in the batch)."
-                    : $"YARA timing: {scanned.Count} of {candidatePaths.Count} candidate file(s) scanned across {YaraLanes} parallel lane(s) " +
+                    : $"YARA timing: {scanned.Count} of {candidatePaths.Count} candidate file(s) scanned across {lanes} parallel lane(s) " +
                       $"(one yara-x child per file) in {wall.Elapsed.TotalSeconds:0.0}s wall-clock, {hits.Count} rule hit(s).");
             }
 
@@ -181,7 +180,7 @@ internal static class YaraRunner
     /// out) are left unscanned and disclosed; returns the indices that still need a per-file scan.</summary>
     private static async Task<List<int>> ScanListAsync(
         string yaraBinaryPath, YaraCompiled compile, IReadOnlyList<string> paths, string?[] outputs,
-        string moduleId, FootprintLog footprint, CancellationToken ct, string scratchDirectory)
+        string moduleId, FootprintLog footprint, CancellationToken ct, string scratchDirectory, int lanes)
     {
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         var batch = new List<int>();
@@ -231,7 +230,7 @@ internal static class YaraRunner
             {
                 var (_, _, err) = await ProcessRunner.RunAsync(
                     yaraBinaryPath,
-                    new List<string> { "scan", "-C", "-m", "--scan-list", "-p", YaraLanes.ToString(), "-a", Math.Max(1, (int)Math.Ceiling(PerFileTimeout.TotalSeconds)).ToString(),
+                    new List<string> { "scan", "-C", "-m", "--scan-list", "-p", lanes.ToString(System.Globalization.CultureInfo.InvariantCulture), "-a", Math.Max(1, (int)Math.Ceiling(PerFileTimeout.TotalSeconds)).ToString(),
                         "--output-format=ndjson", compile.CompiledPath, "--", listFile },
                     moduleId, "YARA", footprint, idle.Token, tempDirectory: scratchDirectory, stdoutLineSink: Sink,
                     cancelReason: () => ct.IsCancellationRequested ? null : $"the YARA --scan-list inactivity watchdog fired (no result line for {IdleLimit.TotalSeconds:0}s)");

@@ -70,7 +70,7 @@ Forensic Relevance pass or measured against the parallel scheduler.
 
 | Standard | What a module must do | Reference |
 |---|---|---|
-| Parallel scan | Declare `LoadFor` (`ModuleLoad.VolumeScan` / `BulkOutput` / `VolatileFirst`) correctly. Parallelise CPU-bound inner work (record parsing, hashing, per-pid probes) where it is measured to help. | `docs/PLAN-PARALLEL-SCAN.md`, `ICollectorModule.cs` |
+| Parallel scan | Declare `LoadFor` (`ModuleLoad.VolumeScan` / `BulkOutput` / `VolatileFirst`) correctly. Parallelise CPU-bound inner work (record parsing, hashing, per-pid probes) where it is measured to help. Inner loops take their degree from `context.Workers` (fixed-width pools) or `context.CapWorkers(formula)` (core-scaled pools) — never a bare constant or raw `Environment.ProcessorCount`, so `--workers` / the GUI Settings page reach them. | `docs/PLAN-PARALLEL-SCAN.md`, `ICollectorModule.cs` |
 | Performance | Stream, don't buffer. Read each store once. No per-row re-reads or child-process spawns in a loop. Measure the module's tier time on the real host and compare it with the last timing baseline (`reports/lab-timing*`). A regression is an open item, not a footnote. | `docs/HANDOFF-SCAN-PIPELINE-PERF.md` |
 | Noise reduction | Apply the Forensic Relevance Standard below, §1 to §4, per sub-artifact. Record it as a row in `docs/MODULE-INTELLIGENCE-PASS.md`. | `docs/NOISE-REDUCTION-PLAYBOOK.md` |
 | "About this artifact" brief | Every sub-artifact name the module emits needs an entry (`summary` / `shows` / `matters`, in plain language). Then rebuild `template.html`. | `src/report-template/src/modules/sub-artifact-briefs.json` |

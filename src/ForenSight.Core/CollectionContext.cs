@@ -306,4 +306,17 @@ public sealed record CollectionContext
     /// <summary>How many collectors this run allowed at once and why (e.g. "1 (auto: target disk is
     /// rotational — HDD)"). Null outside ScanRunner; <see cref="ScanSettings.Describe"/> reports it.</summary>
     public (int Cap, string Reason)? ParallelModules { get; init; }
+
+    /// <summary>Worker threads for a module's inner CPU/IO loops (hashing, YARA lanes). ScanRunner sets the resolved
+    /// value; contexts built outside it keep the old fixed default of up to 4.</summary>
+    public int Workers { get; init; } = Math.Clamp(Environment.ProcessorCount, 1, 4);
+
+    /// <summary>The operator's explicit --workers value only; null = auto, so core-scaled loops keep their own formula.</summary>
+    public int? WorkerCap { get; init; }
+
+    /// <summary>The worker count this run used and why, for the report. Null outside ScanRunner.</summary>
+    public (int Cap, string Reason)? WorkerThreads { get; init; }
+
+    /// <summary>A core-scaled loop's own degree, lowered to the operator's --workers when one was given.</summary>
+    public int CapWorkers(int formula) => WorkerCap is { } c ? Math.Min(formula, c) : formula;
 }

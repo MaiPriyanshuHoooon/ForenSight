@@ -332,7 +332,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var slots = new FieldMatch?[itemCount];
                 Parallel.ForEach(
                     System.Collections.Concurrent.Partitioner.Create(schedule, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering),
-                    new ParallelOptions { CancellationToken = cancellationToken }, k =>
+                    new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = context.WorkerCap ?? -1 }, k =>
                 {
                     var fieldName = itemField[k];
                     var value = itemValue[k];
@@ -712,7 +712,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         // ScanCompiledAsync invokes yara-x per file over the compiled rules, because its CLI takes
                         // exactly one target path, so batching argv here would be wrong (see YaraRunner).
                         var scanResult = await YaraRunner.ScanCompiledAsync(
-                            yaraBinary, rulesFile, prep.Compiled, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory, useScanList: true);
+                            yaraBinary, rulesFile, prep.Compiled, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory, useScanList: true, lanes: context.Workers);
                         var postClock = System.Diagnostics.Stopwatch.StartNew();
                         var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
                         var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));

@@ -263,7 +263,7 @@ internal static class JournaldCollector
         // Each file is read and parsed on its own core (pure: bytes in, entries out); results are merged
         // below strictly in file order, so output and footprint order do not depend on scheduling.
         // Batches of one file per core, so memory stays bounded and the entry cap still stops further reads.
-        int batch = Math.Max(1, Environment.ProcessorCount);
+        int batch = context.CapWorkers(Math.Max(1, Environment.ProcessorCount));
         var parsed = new (JournaldParser.ParseResult? Result, string? Error)[files.Count];
         for (int start = 0; start < files.Count && !capHit; start += batch)
         {

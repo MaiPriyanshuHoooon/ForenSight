@@ -805,7 +805,7 @@ internal static class LinuxDeletedCollector
             }
             visited += level.Count;
             var next = new List<string>();
-            Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Environment.ProcessorCount * 2) }, dir =>
+            Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = context.CapWorkers(Math.Max(4, Environment.ProcessorCount * 2)) }, dir =>
             {
                 bool hit = TryGetDirInode(dir, out var ino) && wanted.Contains(ino);
                 List<string> children;

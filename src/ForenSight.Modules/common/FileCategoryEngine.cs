@@ -192,7 +192,7 @@ internal static class FileCategoryEngine
         // group rather than once per module.
         var completedTargets = 0;
         var ownPaths = OwnRunPaths.For(context);
-        await Parallel.ForEachAsync(targets, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount },
+        await Parallel.ForEachAsync(targets, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = context.CapWorkers(Environment.ProcessorCount) },
             (target, token) =>
             {
                 context.Progress.SetActivity(

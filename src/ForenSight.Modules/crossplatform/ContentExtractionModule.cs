@@ -203,7 +203,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                 // showed the app itself using little CPU and under 500MB, because the load was in
                 // the tesseract CHILDREN, not in this process. Costs a fraction of throughput on a
                 // multi-core host and buys a responsive scan screen.
-                new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1), CancellationToken = cancellationToken },
+                new ParallelOptions { MaxDegreeOfParallelism = context.CapWorkers(Math.Max(1, Environment.ProcessorCount - 1)), CancellationToken = cancellationToken },
                 async (path, ct) =>
                 {
                     // Per-file containment (task requirement): a hostile/corrupt document must

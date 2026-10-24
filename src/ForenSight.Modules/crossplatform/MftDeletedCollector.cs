@@ -149,7 +149,7 @@ internal static class MftDeletedCollector
     /// benchmark can drive this walk directly against a synthetic volume and read the exact
     /// read/parse/hash split back out — see <see cref="MftWalkStats"/>. <paramref name="openHashWorkerStream"/>
     /// is optional too: when supplied, content hashing (see <see cref="RunPendingHashes"/> inline
-    /// below) opens up to 4 extra independent handles from it for BOUNDED PARALLEL hashing; when null,
+    /// below) opens up to context.Workers extra independent handles from it for BOUNDED PARALLEL hashing; when null,
     /// hashing runs fully sequential on <paramref name="vol"/> itself (the safe default — this is what
     /// every existing test and the synthetic-volume equivalence tests use).</summary>
     internal static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts,
@@ -308,7 +308,7 @@ internal static class MftDeletedCollector
             }
         }
 
-        // Hash every deferred non-resident record's content in a BOUNDED-PARALLEL batch (degree 4 when
+        // Hash every deferred non-resident record's content in a BOUNDED-PARALLEL batch (degree context.Workers when
         // openHashWorkerStream is available, otherwise fully sequential on `vol` — see the class-level
         // doc), then apply each result back onto its ORIGINAL fact by index, so `facts`' order never
         // changes and stays deterministic regardless of hashing order. Called from BOTH exits below —
@@ -322,8 +322,7 @@ internal static class MftDeletedCollector
             var results = new (string Sha256, string Md5, long Bytes)?[pendingHashes.Count];
             var zeroed = new bool[pendingHashes.Count];
             var partial = new bool[pendingHashes.Count];
-            const int MaxHashDegree = 4;
-            var degree = openHashWorkerStream is not null ? Math.Min(MaxHashDegree, pendingHashes.Count) : 1;
+            var degree = openHashWorkerStream is not null ? Math.Min(context.Workers, pendingHashes.Count) : 1;
             using (var pool = new ThreadLocal<Stream>(() => openHashWorkerStream?.Invoke() ?? vol, trackAllValues: true))
             {
                 try
@@ -384,7 +383,7 @@ internal static class MftDeletedCollector
             var runByteStart = startLcn * bytesPerCluster;
             var runByteLen = lengthClusters * bytesPerCluster;
             if (!ScanRunChunked(vol, runByteStart, runByteLen, recordSize, ChunkReadBytes, ct,
-                    ref scanned, facts, ApplyParsedRecord, stats, recordScanCap, factCap))
+                    ref scanned, facts, ApplyParsedRecord, stats, recordScanCap, factCap, context.WorkerCap ?? -1))
             {
                 capTripped = true;
                 break; // cap reached: still hash, resolve paths and strip transient markers below
@@ -474,7 +473,7 @@ internal static class MftDeletedCollector
     internal static bool ScanRunChunked(Stream vol, long runByteStart, long runByteLen, int recordSize,
         long chunkBytes, CancellationToken ct, ref long scanned, List<Fact> facts,
         Action<MftRecord, long> applyRecord, MftWalkStats? stats = null,
-        long recordScanCap = RecordScanCap, int factCap = FactCap)
+        long recordScanCap = RecordScanCap, int factCap = FactCap, int parseDegree = -1) // -1 = TPL default; an operator --workers caps it
     {
         chunkBytes = Math.Max(chunkBytes, recordSize); // a chunk must fit at least one record
         byte[]? carry = null; // a record's leading bytes read in the PREVIOUS chunk, completed by this one
@@ -548,7 +547,7 @@ internal static class MftDeletedCollector
                 pos += recordSize;
             }
 
-            ApplyChunkSlots(slotBuffers, slotOffsets, slotNumbers, recordSize, stats, applyRecord);
+            ApplyChunkSlots(slotBuffers, slotOffsets, slotNumbers, recordSize, stats, applyRecord, parseDegree);
             if (capHit)
                 return false;
 
@@ -567,7 +566,7 @@ internal static class MftDeletedCollector
     /// completion case, and any tiny test chunk): the synchronization overhead would outweigh parsing
     /// one record.</summary>
     private static void ApplyChunkSlots(List<byte[]> buffers, List<int> offsets, List<long> numbers,
-        int recordSize, MftWalkStats? stats, Action<MftRecord, long> applyRecord)
+        int recordSize, MftWalkStats? stats, Action<MftRecord, long> applyRecord, int parseDegree)
     {
         var count = buffers.Count;
         if (count == 0)
@@ -580,7 +579,7 @@ internal static class MftDeletedCollector
         }
         else
         {
-            Parallel.For(0, count, i => parsed[i] = ParseRecord(buffers[i].AsSpan(offsets[i], recordSize), numbers[i]));
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = parseDegree }, i => parsed[i] = ParseRecord(buffers[i].AsSpan(offsets[i], recordSize), numbers[i]));
         }
         if (stats is not null)
             stats.ParseElapsed += Stopwatch.GetElapsedTime(parseStart);

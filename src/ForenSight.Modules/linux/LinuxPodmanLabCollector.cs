@@ -196,7 +196,7 @@ internal static class LinuxPodmanLabCollector
         var fhLower = 0L;
         var fhEmpty = 0L;
         var scaffold = 0L;
-        await Parallel.ForEachAsync(entries, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount }, (path, _) =>
+        await Parallel.ForEachAsync(entries, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = context.CapWorkers(Environment.ProcessorCount) }, (path, _) =>
         {
             var r = ClassifyLayerEntry(moduleId, layerId, isUpper, diffDir, mountDestinations, path, facts, candidates);
             if (r.ImageBaselineSuppressed) Interlocked.Increment(ref suppressed);

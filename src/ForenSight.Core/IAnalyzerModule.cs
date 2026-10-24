@@ -44,6 +44,19 @@ public sealed class AnalysisContext
     /// <summary>This run's scratch root on the output media (<see cref="CollectionContext.ScratchRootFor"/>). ScanRunner
     /// always sets it; null only in in-process test harnesses.</summary>
     public string? ScratchDirectory { get; init; }
+
+    /// <summary>Worker threads for a module's inner CPU/IO loops (hashing, YARA lanes). ScanRunner sets the resolved
+    /// value; contexts built outside it keep the old fixed default of up to 4.</summary>
+    public int Workers { get; init; } = Math.Clamp(Environment.ProcessorCount, 1, 4);
+
+    /// <summary>The operator's explicit --workers value only; null = auto, so core-scaled loops keep their own formula.</summary>
+    public int? WorkerCap { get; init; }
+
+    /// <summary>The worker count this run used and why, for the report. Null outside ScanRunner.</summary>
+    public (int Cap, string Reason)? WorkerThreads { get; init; }
+
+    /// <summary>A core-scaled loop's own degree, lowered to the operator's --workers when one was given.</summary>
+    public int CapWorkers(int formula) => WorkerCap is { } c ? Math.Min(formula, c) : formula;
 }
 
 /// <summary>

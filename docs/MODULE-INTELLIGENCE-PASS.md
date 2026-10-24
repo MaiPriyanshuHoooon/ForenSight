@@ -1021,3 +1021,13 @@ the report. Run it for every change before marking a row ☑.
 - macOS: attached rows no longer use Finder DateLastSeen or the fseventsd-uuid birth as last_connected; physical_device only with a serial; lead devices keyed per USB node; IOUSBHostDevice children behind hubs/docks walked. Host run with no drive attached (9 detached rows); the attached-drive path still needs a re-run with the T7 plugged in.
 - Linux: review fixes built, not re-run on the VM.
 - Full Disk Access: probe opens TCC.db directly (no File.Exists gate), operator home via getpwnam, MacDeletedCollector reuses the shared probe.
+
+## Cross-cutting: worker threads (`--workers`, GUI Settings) — 2026-10-24
+
+Inner parallel loops now take their degree from `context.Workers` / `context.CapWorkers(...)`.
+Converted: FileHashProvider, YaraRunner (`yr -p` + per-file loop), MftDeletedCollector (hash + record
+parse), ContentExtractionModule, FileCategoryEngine, AuthenticodeVerifier (via Amcache/Shimcache),
+MacUnifiedLogCollector, JournaldCollector, LinuxDeletedCollector, LinuxPodmanLabCollector,
+KeywordHashAnalyzer PII pass. Left on purpose: NoiseClassifier and EphemeralFactStore (Core, no
+context), ImageHasher (fixed pair). Any new module with an inner parallel loop must use the context —
+a bare constant or raw `Environment.ProcessorCount` is a defect. Real-host timing: pending the final sweep.

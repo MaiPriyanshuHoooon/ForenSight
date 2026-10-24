@@ -42,7 +42,7 @@ internal static class AmcacheShimcacheCollector
         if (inventoryRoot is not null)
         {
             AuthenticodeVerifier.Prewarm(inventoryRoot.SubKeys.Take(FactCap).Select(e =>
-                e.Values.FirstOrDefault(v => v.ValueName.Equals("LowerCaseLongPath", StringComparison.OrdinalIgnoreCase))?.ValueData), ct);
+                e.Values.FirstOrDefault(v => v.ValueName.Equals("LowerCaseLongPath", StringComparison.OrdinalIgnoreCase))?.ValueData), context.CapWorkers(Environment.ProcessorCount), ct);
             foreach (var entry in inventoryRoot.SubKeys)
             {
                 ct.ThrowIfCancellationRequested();
@@ -212,7 +212,7 @@ internal static class AmcacheShimcacheCollector
         }
 
         var facts = new List<Fact>(Math.Min(entries.Count, FactCap));
-        AuthenticodeVerifier.Prewarm(entries.Take(FactCap).Select(e => e.Path), ct);
+        AuthenticodeVerifier.Prewarm(entries.Take(FactCap).Select(e => e.Path), context.CapWorkers(Environment.ProcessorCount), ct);
         foreach (var entry in entries.Take(FactCap))
         {
             ct.ThrowIfCancellationRequested();

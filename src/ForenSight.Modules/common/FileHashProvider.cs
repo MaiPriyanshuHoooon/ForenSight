@@ -28,7 +28,6 @@ internal static class FileHashProvider
     private const long MaxHashBytes = 500L * 1024 * 1024;
 
     private const int HashBatch = 64;
-    private static readonly int HashParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4);
 
     /// <summary>
     /// Computes MD5 and SHA256 in a single streamed pass for the candidates that clear the
@@ -104,7 +103,7 @@ internal static class FileHashProvider
         void Flush()
         {
             var hashed = new (string Md5, string Sha256)?[pending.Count];
-            Parallel.For(0, pending.Count, new ParallelOptions { MaxDegreeOfParallelism = HashParallelism }, i =>
+            Parallel.For(0, pending.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Workers }, i =>
             {
                 try { hashed[i] = TryHashFile(pending[i].Path, ct); }
                 catch (OperationCanceledException) { } // rethrown once, below, not wrapped in an AggregateException

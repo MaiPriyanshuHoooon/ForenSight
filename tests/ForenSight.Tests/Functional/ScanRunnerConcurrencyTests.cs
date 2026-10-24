@@ -73,9 +73,10 @@ public sealed class ScanRunnerConcurrencyTests
         public Run() => Directory.CreateDirectory(Target);
 
         public Task<ScanRunResult> Go(IReadOnlyList<ICollectorModule> modules, int? cap = null,
-            ModuleSkipControl? skip = null, CancellationToken token = default) =>
+            ModuleSkipControl? skip = null, CancellationToken token = default, int? workers = null, RotationalMediaProbe? probe = null) =>
             ScanRunner.RunAsync(modules, Array.Empty<IAnalyzerModule>(), Target, Output, labMode: false, Progress, Footprint,
-                token, licenseGate: UnenforcedLicenseGate.Instance, skipControl: skip, maxParallelModules: cap);
+                token, licenseGate: UnenforcedLicenseGate.Instance, skipControl: skip, maxParallelModules: cap,
+                workerThreads: workers, rotationalMediaProbe: probe);
 
         public void Dispose() => _scratch.Dispose();
     }
@@ -490,6 +491,73 @@ public sealed class ScanRunnerConcurrencyTests
         using var run = new Run();
         var result = await run.Go(new ICollectorModule[] { new Fake("t.solo") }, cap: 3);
         Assert.Single(result.FootprintEntries, e => e.Detail.Contains("OWN child processes", StringComparison.Ordinal));
+    }
+
+    // ---- worker threads ---------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(8, 8)]
+    [InlineData(0, 1)]
+    [InlineData(99, 64)]
+    public void Explicit_workers_are_clamped_to_1_through_64(int requested, int expected)
+    {
+        var (cap, reason) = ScanRunner.ResolveWorkers(requested, rotational: true, "fixture");
+        Assert.Equal(expected, cap);
+        Assert.Equal($"{expected} (operator --workers)", reason);
+    }
+
+    [Fact]
+    public void A_rotational_target_gets_2_workers_and_anything_else_cores_minus_one()
+    {
+        var (cap, reason) = ScanRunner.ResolveWorkers(null, true, "fixture");
+        Assert.Equal(2, cap);
+        Assert.Equal("2 (auto: target disk is rotational — HDD; fixture)", reason);
+
+        var auto = Math.Clamp(Environment.ProcessorCount - 1, 1, 16);
+        foreach (var rotational in new bool?[] { false, null })
+            Assert.Equal((auto, $"{auto} (auto: {Environment.ProcessorCount} logical cores)"), ScanRunner.ResolveWorkers(null, rotational, "fixture"));
+    }
+
+    [Fact]
+    public void CapWorkers_lowers_a_formula_only_when_the_operator_gave_a_value()
+    {
+        var ctx = new CollectionContext { TargetPath = "/", OutputDirectory = "/", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() };
+        Assert.Equal(Math.Clamp(Environment.ProcessorCount, 1, 4), ctx.Workers);
+        Assert.Equal(32, ctx.CapWorkers(32));
+        Assert.Equal(3, (ctx with { WorkerCap = 3 }).CapWorkers(32));
+        Assert.Equal(2, (ctx with { WorkerCap = 3 }).CapWorkers(2));
+        var analysis = new AnalysisContext { Facts = Array.Empty<Fact>(), Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), WorkerCap = 5 };
+        Assert.Equal(5, analysis.CapWorkers(16));
+    }
+
+    [Fact]
+    public async Task One_media_probe_feeds_both_caps_and_workers_reach_every_module_context()
+    {
+        using var run = new Run();
+        var calls = 0;
+        var seen = new ConcurrentBag<(int Workers, int? Cap)>();
+        Body capture = (self, ctx, _) => { seen.Add((ctx.Workers, ctx.WorkerCap)); return Task.FromResult<IReadOnlyList<Fact>>(new[] { One(self.Id) }); };
+        var result = await run.Go(new ICollectorModule[] { new Fake("t.a", body: capture), new Fake("t.b", body: capture) },
+            probe: Probe(true, () => calls++));
+
+        Assert.Equal(1, calls);
+        Assert.All(seen, s => Assert.Equal((2, (int?)null), s));
+        Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Parallel module collection: cap = 1 (auto: target disk is rotational", StringComparison.Ordinal));
+        Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Worker threads: 2 (auto: target disk is rotational", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_operator_worker_count_is_the_cap_and_is_reported()
+    {
+        using var run = new Run();
+        var seen = new ConcurrentBag<(int Workers, int? Cap)>();
+        Body capture = (self, ctx, _) => { seen.Add((ctx.Workers, ctx.WorkerCap)); return Task.FromResult<IReadOnlyList<Fact>>(new[] { One(self.Id) }); };
+        var result = await run.Go(new ICollectorModule[] { new Fake("t.a", body: capture) }, cap: 1, workers: 3);
+
+        Assert.Equal((3, (int?)3), Assert.Single(seen));
+        Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Worker threads: 3 (operator --workers)", StringComparison.Ordinal));
+        var setting = Assert.Single(result.Metadata.Settings!, s => s.Name == "Worker threads");
+        Assert.Contains("3 (operator --workers)", setting.Note);
     }
 
     // ---- review fixes ---------------------------------------------------------------------------

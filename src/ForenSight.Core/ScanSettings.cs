@@ -188,6 +188,14 @@ public static class ScanSettings
                     $"Collector modules ran one at a time, in registry order — cap {parallel.Reason}; {ram}."));
         }
 
+        if (context.WorkerThreads is { } workers)
+            settings.Add(On("Worker threads",
+                $"Up to {workers.Cap} threads inside one module for file hashing, YARA and $MFT deleted-file hashing — {workers.Reason}. " +
+                (context.WorkerCap is null
+                    ? "Loops that already scale with the core count kept their own formula."
+                    : $"Loops that scale with the core count were also capped at {workers.Cap}.") +
+                " What each module collects does not depend on this."));
+
         return settings;
     }
 }
