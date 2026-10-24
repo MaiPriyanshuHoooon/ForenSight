@@ -374,7 +374,8 @@ public sealed class SqliteDeletedRecordsDecoderTests
         var outcome = SqliteDeletedRecords.Scan(dbPath, CancellationToken.None);
         sw.Stop();
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"cell-pointer flood took {sw.Elapsed} — MaxCellPointersPerPage/MaxRecordColumns caps may have regressed.");
+        // ~0.1 s alone on an M1, 3.2 s on a loaded osx-x64 runner; an uncapped regression costs minutes, so 20 s still catches it.
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), $"cell-pointer flood took {sw.Elapsed} — MaxCellPointersPerPage/MaxRecordColumns caps may have regressed.");
         Assert.Null(outcome.FailureReason);
     }
 
