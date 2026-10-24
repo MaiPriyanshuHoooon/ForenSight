@@ -80,6 +80,19 @@ public sealed class ContentExtractionSweepOrderTests : IDisposable
     }
 
     [Fact]
+    public void A_home_that_is_not_the_process_users_yields_only_roots_under_it()
+    {
+        var home = Path.Combine(_root, "other-user");
+        Directory.CreateDirectory(Path.Combine(home, "Documents"));
+        Directory.CreateDirectory(Path.Combine(home, "Desktop"));
+
+        var roots = ForenSight.Modules.Common.DocumentRoots.Resolve(home);
+
+        Assert.NotEmpty(roots);
+        Assert.All(roots, r => Assert.StartsWith(home, r, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void A_target_that_holds_no_home_is_walked_exactly_as_given()
     {
         var target = Path.Combine(_root, "evidence");

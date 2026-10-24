@@ -96,6 +96,16 @@ internal static class DocumentRoots
         return false;
     }
 
+    private static bool IsProcessUserHome(string home)
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(profile) || string.IsNullOrWhiteSpace(home))
+            return false;
+        var cmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(home)), cmp);
+    }
+
     /// <summary>
     /// The document roots to sweep under <paramref name="home"/>, in the order an investigator
     /// cares about them (most recently acquired material first). Only roots that exist are returned.
@@ -119,9 +129,11 @@ internal static class DocumentRoots
         // resolves correctly there and home/"Pictures" would not — but it is added in that name's
         // own slot rather than ahead of everything, which used to push Documents in front of
         // Downloads regardless of what this list said.
+        var processIsHome = IsProcessUserHome(home);
         foreach (var name in HomeRelativeRoots)
         {
-            if (Redirectable.TryGetValue(name, out var special))
+            // Special folders answer for the PROCESS user, so they are only valid when that user's home is the targeted one.
+            if (processIsHome && Redirectable.TryGetValue(name, out var special))
                 Add(Environment.GetFolderPath(special));
             Add(Path.Combine(home, name));
         }
