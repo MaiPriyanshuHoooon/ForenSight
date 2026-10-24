@@ -111,7 +111,7 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
         {
             var entries = Directory.GetFileSystemEntries(dir).Select(Path.GetFileName).ToList();
             Assert.Equal(core, entries.Where(core.Contains).ToHashSet());
-            Assert.All(entries.Where(e => !core.Contains(e)), e => Assert.Matches(@"^minidump-.+\.dmp(\.(md5|sha256))?$", e!));
+            Assert.All(entries.Where(e => !core.Contains(e)), e => Assert.Matches(@"^(minidump-.+\.dmp(\.(md5|sha256))?|hashes)$", e!)); // hashes/ holds the image's digest row when one was taken
         }
     }
 }

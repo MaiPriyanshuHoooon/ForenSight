@@ -109,6 +109,8 @@ hidden silently.
 
 Every run ends by writing `SHA256SUMS.txt` in the output folder: the SHA-256 of every other file in it (`report.html`, `facts.json`, `footprint.json`, `case.sqlite`, carved and extracted files), sorted by path, not listing itself. Entries it cannot hash or does not enter (links, pipes/sockets/devices, other mounted devices) are listed as `UNREADABLE  <path>  (<reason>)` lines; `shasum -c` reports them as improperly formatted lines. A manifest that cannot be written is a warning on stderr, never a failed scan. Verify a folder with `shasum -a 256 -c SHA256SUMS.txt` (macOS) or `sha256sum -c SHA256SUMS.txt` (Linux), run from inside it.
 
+Before the manifest, the run writes a `hashes/` folder: one `hashes/<module-id>.csv` per module that hashed at least one object during the scan, plus a `README.txt`. Each row is one object and its digests — columns `Sub-Artifact`, `Object Hashed`, `File Path`, `File Size (bytes)`, `MD5`, `SHA-256`, `Record / Container`, plus `SHA-1` on `windows.artifacts.csv` (the Amcache SHA-1 Windows recorded over the first 31,457,280 bytes of a file, labelled as not computed by ForenSight) and `Known-Bad Match` on the carving and hash-match analyzer files. It is built from the final fact list (the same facts as `facts.json`), so nothing on the target is read again to write it. Digests that are not ForenSight's own hash of a file or byte object (SSH key fingerprints, the YARA ruleset digest) are left out and counted in the footprint. A run that hashed nothing writes no `hashes/` folder. `SHA256SUMS.txt` lists every file in it.
+
 ### Content index
 
 | Option | Description |

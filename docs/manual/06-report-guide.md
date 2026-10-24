@@ -134,6 +134,32 @@ sha256sum -c SHA256SUMS.txt       # Linux
 
 On Windows, compare `Get-FileHash -Algorithm SHA256 <file>` with that file's line.
 
+### Per-module hashes (`hashes/`)
+
+The output folder also holds `hashes/`, one CSV per module that hashed something during the scan
+(`hashes/crossplatform.filecategory.csv`, `hashes/crossplatform.deletedfiles.csv`, and so on), and a
+short `README.txt`. These files are not part of `report.html`. Open them in a spreadsheet or with
+`grep` to look up a file's hash.
+
+| Column | Meaning |
+|---|---|
+| Sub-Artifact | The report section the row came from |
+| Object Hashed | What the digest covers: a target file read at its path, a source document, an email attachment, a deleted file body recovered from the volume, or a file this run wrote into the output folder (carved body, RAM image, page/hibernation copy) |
+| File Path | Where the object is. For a file this run wrote, the path it was written to |
+| File Size (bytes) | Bytes hashed, where the module recorded it |
+| MD5, SHA-256 | The digests, lowercase hex. Some objects carry only SHA-256 |
+| SHA-1 | Only in `windows.artifacts.csv`: the SHA-1 Windows recorded in Amcache over the first 31,457,280 bytes of the file. ForenSight did not compute it, so MD5 and SHA-256 are empty on those rows |
+| Record / Container | What locates a row the path alone does not: the `$MFT` record of a deleted file, the message an attachment came from, the module a hash match came from, the source of an exported copy |
+| Known-Bad Match | The hashset that matched (carving and hash-match analyzer files only) |
+
+Each object is one row per module; the same file can appear in more than one module's CSV. Apart from
+the Amcache SHA-1, these are ForenSight's own reads during the scan, with the access-time posture the footprint log discloses.
+They are **not** an image or volume hash, and a live file that changed afterwards hashes differently.
+Digests that do not describe a file or byte object are left out, and the footprint log counts them
+per sub-artifact. A cell that starts with `=`, `+`, `-`, `@`, tab or CR has a leading `'` so a
+spreadsheet shows it rather than running it. `report.html` is written before the manifest and cannot
+carry its own hash; its SHA-256, and that of every CSV in `hashes/`, is in `SHA256SUMS.txt`.
+
 ### Time zone
 
 The report opens in the zone chosen at scan time, for example `Asia/Kolkata (UTC+05:30)`. Every

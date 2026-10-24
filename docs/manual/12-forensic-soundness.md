@@ -109,7 +109,7 @@ declines it.
 
 The last write of every run is **`SHA256SUMS.txt`** in the output folder. Anything it cannot hash, or deliberately does not enter (a link, a pipe, another mounted device), is an `UNREADABLE  <path>  (<reason>)` line rather than a silent omission. Files whose SHA-256 the run computed while writing them (`facts.json`, carved bodies, RAM images, page/hibernation exports) are listed from that digest when the byte count still matches, so large files are not read twice; `shasum -c` re-reads every file anyway. It holds the SHA-256 of
 every other file there (`report.html`, `facts.json`, `footprint.json`, `case.sqlite`, carved and
-extracted files), sorted by path. It does not list itself. Each file is hashed as a stream after it is
+extracted files), sorted by path. It does not list itself. The `hashes/` folder of per-module object hashes is written before it, from digests already on the facts (no second read of the target), so the manifest lists those CSV files too. Each file is hashed as a stream after it is
 final. A reviewer verifies the whole folder with one command, run from inside it:
 
 ```bash

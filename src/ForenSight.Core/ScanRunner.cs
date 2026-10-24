@@ -752,6 +752,22 @@ public static class ScanRunner
                     "Case database NOT exported for this run (declined by the operator): no case.sqlite was written. facts.json remains the complete record.");
             }
 
+            // hashes/<module>.csv from the same final list as facts.json; before footprint.json and the manifest, so both cover it.
+            stageClock.Restart();
+            try
+            {
+                var hashOutcome = HashExport.Write(output, allFacts, cancellationToken);
+                RecordStageTime(footprint, $"Per-module hash export ({HashExport.FolderName}/, {hashOutcome.RowsByModule.Values.Sum():N0} row(s))", allFacts.Count, stageClock);
+                footprint.Record(FootprintKind.Other, "report", HashExport.Describe(hashOutcome));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                footprint.Record(FootprintKind.Other, "report",
+                    $"{HashExport.FolderName}/ export FAILED — {ex.GetType().Name}: {ex.Message}. This run deleted the CSV files it had created, " +
+                    "best effort, so a partial set is not read as the whole one; any file left in that folder is incomplete and must not be " +
+                    "relied on. The scan continued; facts.json still carries every digest.");
+            }
+
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
             stageClock.Restart();
             var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
