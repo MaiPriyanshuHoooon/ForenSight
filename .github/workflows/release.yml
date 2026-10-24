@@ -144,14 +144,21 @@ jobs:
           # blame-hang turns a hang into a named test and a dump instead of a silent stall.
           # The failures are re-printed at the end, where a log tail can reach them: with ~4,700 passing
           # lines in between, a failure from early in the run is otherwise hard to find.
+          # Watchdog off Windows: a test host that never exits after its last test (blame-hang cannot see that) is
+          # killed at 20 min, so the step fails with its log instead of stalling. Output goes to a file, not a pipe,
+          # so a stray child holding the pipe open cannot keep the step alive either.
+          wd() { if [ "$RUNNER_OS" = "Windows" ]; then "$@"; else perl -e 'alarm shift; exec @ARGV' 1200 "$@"; fi; }
           set +e
-          dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true&Category!=Benchmark" \
-            --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 5m 2>&1 | tee test-output.log
-          status=${PIPESTATUS[0]}
+          wd dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true&Category!=Benchmark" \
+            --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none > test-output.log 2>&1
+          status=$?
           set -e
+          cat test-output.log
           if [ "$status" -ne 0 ]; then
             echo "=== FAILED TESTS ==="
             grep -E -A40 '^\s+Failed ' test-output.log | head -400
+            echo "=== LAST 80 LINES (exit $status; 142 = watchdog fired) ==="
+            tail -80 test-output.log
             exit "$status"
           fi
           echo "::notice::excluded $(dotnet test tests/ForenSight.Tests -c Release --no-build \

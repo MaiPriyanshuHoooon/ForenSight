@@ -211,21 +211,6 @@ public sealed class ApfsHdiutilFixtureTests
 
         private static Task RunAsync(string exe, params string[] args) => RunCapturingAsync(exe, args);
 
-        private static async Task<string> RunCapturingAsync(string exe, params string[] args)
-        {
-            var psi = new System.Diagnostics.ProcessStartInfo(exe)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = System.Diagnostics.Process.Start(psi)!;
-            var stdout = await p.StandardOutput.ReadToEndAsync();
-            var stderr = await p.StandardError.ReadToEndAsync();
-            await p.WaitForExitAsync();
-            if (p.ExitCode != 0)
-                throw new InvalidOperationException($"{exe} {string.Join(' ', args)} failed (exit {p.ExitCode}): {stderr}");
-            return stdout;
-        }
+        private static Task<string> RunCapturingAsync(string exe, params string[] args) => TestProcess.RunAsync(exe, args);
     }
 }

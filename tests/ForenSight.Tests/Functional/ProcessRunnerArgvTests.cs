@@ -72,7 +72,8 @@ public sealed class ProcessRunnerArgvTests
 
         var footprint = new FootprintLog();
         using var cts = new CancellationTokenSource();
-        var runTask = InvokeRunAsync("/bin/sleep", new[] { "30" }, "test.module", "cancel-kill", footprint, cts.Token);
+        // 120 s, not 30: on a starved CI pool this test's own continuation once ran after a 30 s child had exited.
+        var runTask = InvokeRunAsync("/bin/sleep", new[] { "120" }, "test.module", "cancel-kill", footprint, cts.Token);
 
         await Task.Delay(200); // let the child actually start before we cancel it
         var pid = Assert.Single(footprint.Snapshot().Where(e => e.Detail.Contains("spawned")));

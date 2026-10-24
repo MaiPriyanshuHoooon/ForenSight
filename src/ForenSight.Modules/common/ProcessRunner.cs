@@ -98,9 +98,11 @@ internal static class ProcessRunner
         // Reads get their own source: a timeout/cancel that lands after the child already exited only bounds the pipe drain (DrainGrace), so a finished run is never reported as killed.
         using var readsCts = new CancellationTokenSource();
         void OnCap() { capExceeded = true; readsCts.Cancel(); timeoutCts.Cancel(); }
+        // Sampled when the cancel fires, not when its continuation runs: a starved pool can delay that past a natural exit.
+        var exitedWhenCancelled = false;
         using var stopReads = timeoutCts.Token.Register(() =>
         {
-            try { if (proc.HasExited) { readsCts.CancelAfter(DrainGrace); return; } }
+            try { if (proc.HasExited) { exitedWhenCancelled = true; readsCts.CancelAfter(DrainGrace); return; } }
             catch (InvalidOperationException) { /* not started or disposed: stop the reads */ }
             readsCts.Cancel();
         });
@@ -115,7 +117,7 @@ internal static class ProcessRunner
         try
         {
             try { await proc.WaitForExitAsync(timeoutCts.Token); }
-            catch (OperationCanceledException) when (!capExceeded && proc.HasExited) { /* exited as the timer fired: a finished run, its pipes drain under DrainGrace */ }
+            catch (OperationCanceledException) when (!capExceeded && exitedWhenCancelled) { /* exited as the timer fired: a finished run, its pipes drain under DrainGrace */ }
             var stdOut = await stdOutTask;
             var stdErr = await stdErrTask;
             await stdinTask;
