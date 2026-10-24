@@ -111,11 +111,15 @@ public sealed class ScanSession
 
     public string? TemplateId { get; set; }
 
-    /// <summary>Test-only override of <see cref="ScanRunner.RunAsync"/>'s <c>maxParallelModules</c> —
-    /// null (every real wizard path) leaves the auto rotational-media probe in charge, exactly as
-    /// before parallel collection existed. Not surfaced anywhere in the UI; it exists so a GUI-level
-    /// test can force a deterministic cap instead of depending on the test host's disk type.</summary>
+    /// <summary>Operator-chosen modules-at-once from Settings, threaded to <see cref="ScanRunner.RunAsync"/>'s
+    /// <c>maxParallelModules</c>. Null = Auto: the rotational-media probe decides (4, or 1 on an HDD).</summary>
     public int? MaxParallelModules { get; set; }
+
+    /// <summary>Operator-chosen worker threads from Settings (<c>workerThreads</c>). Null = Auto (cores - 1, or 2 on an HDD).</summary>
+    public int? WorkerThreads { get; set; }
+
+    /// <summary>Operator-chosen reference-data folder from Settings (<c>sidecarBaseDirectory</c>). Null = the default resolution.</summary>
+    public string? SidecarPath { get; set; }
 
     /// <summary>Opt-in §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror of
     /// the CLI <c>--capture-ram</c> flag, threaded to <see cref="ScanRunner.RunAsync"/>.</summary>
@@ -216,6 +220,8 @@ public sealed class ScanSession
         SaveCaseDatabase = true;
         TemplateId = null;
         MaxParallelModules = null;
+        WorkerThreads = null;
+        SidecarPath = null;
         CaptureRam = false;
         ContentExtraction = false;
         CarveUnallocated = false;

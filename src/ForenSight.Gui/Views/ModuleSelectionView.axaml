@@ -133,6 +133,7 @@
       <!-- Reference-data readout. A stick missing its keyword lists or hash sets scans perfectly
            happily and says so only in footprint.json, which nobody reads before starting. -->
       <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding PerformanceSummary}" Classes="caption" TextWrapping="Wrap" />
 
       <!-- Elevation readout, shown in BOTH directions. Same reasoning as the reference-data line
            above: an unelevated scan finishes clean and reports root-gated artifacts as empty, which

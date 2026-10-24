@@ -35,6 +35,18 @@ public partial class MainWindow : Window
             vm.GoToSearchCommand.Execute(null);
     }
 
+    private void OnUpdatesTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.GoToUpdatesCommand.Execute(null);
+    }
+
+    private void OnSettingsTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.GoToSettingsCommand.Execute(null);
+    }
+
     // UI.md §1a: session-only theme choice, applied to the live Application and written nowhere.
     private void OnThemeTapped(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

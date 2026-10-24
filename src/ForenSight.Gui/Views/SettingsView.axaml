@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             x:Class="ForenSight.Gui.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="20" Margin="0,0,8,24">
+      <StackPanel Spacing="6">
+        <SelectableTextBlock Text="Settings" Classes="sectionHeading" />
+        <SelectableTextBlock Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"
+                   Text="Nothing here is saved unless you save a preset. Every launch starts in Auto." />
+      </StackPanel>
+
+      <!-- This machine: read once at startup, no process spawn, no file write. -->
+      <Border Classes="glassCard" Padding="20">
+        <StackPanel Spacing="14">
+          <SelectableTextBlock Text="This machine" Classes="cardHeading" />
+          <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="24">
+            <StackPanel Grid.Column="0" Spacing="4">
+              <SelectableTextBlock Text="LOGICAL CORES" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding Cores}" Classes="cardHeading" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+              <SelectableTextBlock Text="MEMORY" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding RamText}" Classes="cardHeading" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="4">
+              <SelectableTextBlock Text="SYSTEM" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding OsText}" Classes="cardHeading" TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
+          <SelectableTextBlock Text="{Binding DiskNote}" Classes="caption" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <!-- Performance -->
+      <Border Classes="glassCard" Padding="20">
+        <StackPanel Spacing="14">
+          <SelectableTextBlock Text="Performance" Classes="cardHeading" />
+
+          <StackPanel Spacing="6">
+            <SelectableTextBlock Text="PRESET" Classes="microLabel" />
+            <ComboBox ItemsSource="{Binding PresetNames}" SelectedItem="{Binding SelectedPreset}" MinWidth="280" HorizontalAlignment="Left"
+                      AutomationProperties.Name="Performance preset" />
+          </StackPanel>
+
+          <!-- Auto shows the recommended numbers dimmed; editing either one switches to Custom. -->
+          <StackPanel Orientation="Horizontal" Spacing="24">
+            <StackPanel Spacing="6">
+              <SelectableTextBlock Text="MODULES AT ONCE (1–16)" Classes="microLabel" />
+              <NumericUpDown Value="{Binding ModulesValue}" Minimum="1" Maximum="16" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
+                             AutomationProperties.Name="Modules at once" />
+            </StackPanel>
+            <StackPanel Spacing="6">
+              <SelectableTextBlock Text="WORKER THREADS (1–64)" Classes="microLabel" />
+              <NumericUpDown Value="{Binding WorkersValue}" Minimum="1" Maximum="64" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
+                             AutomationProperties.Name="Worker threads" />
+            </StackPanel>
+          </StackPanel>
+
+          <SelectableTextBlock Text="{Binding AutoReason}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding IsAuto}" />
+          <SelectableTextBlock Text="{Binding HelpText}" Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" />
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="cyanAction" Content="Save as preset…" Command="{Binding BeginSavePresetCommand}" />
+            <Button Classes="ghost" Content="Delete preset" Command="{Binding DeletePresetCommand}" />
+            <Button Classes="ghost" Content="Reset to Auto" Command="{Binding ResetToAutoCommand}" />
+          </StackPanel>
+
+          <!-- Inline name box — no dialog infrastructure. -->
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsSavingPreset}">
+            <TextBox Text="{Binding NewPresetName}" Watermark="Preset name, e.g. HQ Workstation" Width="280"
+                     AutomationProperties.Name="Preset name" />
+            <Button Classes="cyanAction" Content="Save" Command="{Binding ConfirmSavePresetCommand}" />
+            <Button Classes="ghost" Content="Cancel" Command="{Binding CancelSavePresetCommand}" />
+          </StackPanel>
+
+          <Border Classes="toast" IsVisible="{Binding PresetsMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+            <SelectableTextBlock Text="{Binding PresetsMessage}" Classes="body" TextWrapping="Wrap" />
+          </Border>
+
+          <StackPanel Spacing="4">
+            <SelectableTextBlock Text="PRESETS ARE SAVED IN" Classes="microLabel" />
+            <SelectableTextBlock Text="{Binding PresetsFilePath}" Classes="mono body" TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Reference data (sidecar): the GUI version of the CLI sidecar option. -->
+      <Border Classes="glassCard" Padding="20">
+        <StackPanel Spacing="14">
+          <SelectableTextBlock Text="Reference data (sidecar)" Classes="cardHeading" />
+          <StackPanel Spacing="4">
+            <SelectableTextBlock Text="FOLDER IN USE" Classes="microLabel" />
+            <SelectableTextBlock Text="{Binding ResolvedSidecar}" Classes="mono body" TextWrapping="Wrap" />
+          </StackPanel>
+          <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="cyanAction" Content="Choose folder…" Click="OnChooseSidecarClicked" />
+            <Button Classes="ghost" Content="Use default" Command="{Binding UseDefaultSidecarCommand}" IsEnabled="{Binding HasCustomSidecar}" />
+          </StackPanel>
+          <Border Classes="toast" IsVisible="{Binding SidecarNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+            <SelectableTextBlock Text="{Binding SidecarNotice}" Classes="body" TextWrapping="Wrap" />
+          </Border>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

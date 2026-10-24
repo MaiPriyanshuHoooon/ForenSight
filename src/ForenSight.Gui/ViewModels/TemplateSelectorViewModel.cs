@@ -38,7 +38,7 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
     /// template" is a real, always-selectable catalog entry rather than a null special case
     /// downstream in <see cref="ModuleSelectionViewModel"/>. Unfiltered — <see cref="FilteredTemplates"/>
     /// is what the card list actually binds to.</summary>
-    public IReadOnlyList<ScanTemplateCardViewModel> Templates { get; }
+    public IReadOnlyList<ScanTemplateCardViewModel> Templates { get; private set; }
 
     [ObservableProperty]
     private ScanTemplateCardViewModel _selected;
@@ -117,13 +117,7 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
 
     public TemplateSelectorViewModel()
     {
-        var catalog = TemplateResolver.LoadAll(AppContext.BaseDirectory, ScanTemplateCatalogSource.ReadEmbeddedJson());
-        var cards = catalog.Select(t => new ScanTemplateCardViewModel { Template = t }).ToList();
-        cards.Add(new ScanTemplateCardViewModel
-        {
-            Template = new ScanTemplate("custom", "Custom / Manual Selection", new List<string>(), false, new Dictionary<string, bool>(), new List<string>()),
-        });
-        Templates = cards;
+        Templates = BuildCards(SidecarBase.Resolve());
 
         // "custom" (no modules, no flags) is the default BECAUSE the Template step no longer renders
         // named-template cards: mode is the only choice there, and the operator picks modules
@@ -133,6 +127,28 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
         _selected = Templates.FirstOrDefault(t => string.Equals(t.Template.Id, "custom", StringComparison.OrdinalIgnoreCase))
             ?? Templates[0];
         _selected.IsSelected = true;
+    }
+
+    // Catalog from the effective sidecar (embedded default + any override there), plus the synthetic Custom card.
+    private static List<ScanTemplateCardViewModel> BuildCards(string sidecarBase)
+    {
+        var catalog = TemplateResolver.LoadAll(sidecarBase, ScanTemplateCatalogSource.ReadEmbeddedJson());
+        var cards = catalog.Select(t => new ScanTemplateCardViewModel { Template = t }).ToList();
+        cards.Add(new ScanTemplateCardViewModel
+        {
+            Template = new ScanTemplate("custom", "Custom / Manual Selection", new List<string>(), false, new Dictionary<string, bool>(), new List<string>()),
+        });
+        return cards;
+    }
+
+    /// <summary>Re-reads the template list when the sidecar folder changes, keeping the current selection by id.</summary>
+    public void ReloadTemplates(string sidecarBase)
+    {
+        var id = Selected.Template.Id;
+        Templates = BuildCards(sidecarBase);
+        Select(Templates.FirstOrDefault(t => t.Template.Id == id) ?? Templates.First(t => t.Template.Id == "custom"));
+        OnPropertyChanged(nameof(Templates));
+        OnPropertyChanged(nameof(FilteredTemplates));
     }
 
     [RelayCommand]

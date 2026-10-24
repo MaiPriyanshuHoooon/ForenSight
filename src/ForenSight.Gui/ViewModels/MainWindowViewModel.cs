@@ -25,6 +25,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public LiveScanViewModel LiveScanStep { get; }
     public ResultHandoffViewModel ResultStep { get; }
     public LicensingViewModel Licensing { get; }
+    public SettingsViewModel Settings { get; } = new();
+    public UpdatesViewModel Updates { get; } = new();
 
     /// <summary>The "open a saved index and search it" application mode. Not a wizard step: it runs
     /// with NO scan in progress, so it's a standalone sidebar section beside Scan/Licensing.</summary>
@@ -114,6 +116,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ResultStep = new ResultHandoffViewModel(_session);
         Licensing = new LicensingViewModel(_session);
 
+        // One effective sidecar and performance setting feeds the template list, the Modules screen and the scan.
+        _syncedSidecar = Settings.ResolvedSidecar;
+        Settings.EffectiveChanged += SyncSettings;
+        SyncSettings();
+
         LiveScanStep.Completed += () =>
         {
             ResultStep.Refresh();
@@ -150,11 +157,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 if (!LiveScanStep.IsRunning)
                     ClearNotice();
                 OnPropertyChanged(nameof(IsScanRunning));
+                Updates.IsScanRunning = LiveScanStep.IsRunning;
                 RefreshNavigationState();
             }
         };
 
         _currentStepViewModel = TemplateStep;
+    }
+
+    private string? _syncedSidecar;
+
+    private void SyncSettings()
+    {
+        ModuleStep.PerformanceSummary = Settings.PerformanceSummary;
+        var sidecar = Settings.ResolvedSidecar;
+        if (sidecar == _syncedSidecar)
+            return;
+        _syncedSidecar = sidecar;
+        ModuleStep.SidecarSummary = Settings.SidecarSummary;
+        TemplateStep.ReloadTemplates(sidecar);
     }
 
     private void RefreshNavigationState()
@@ -248,6 +269,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.HideUnknownLocationDeleted = ModuleStep.HideUnknownLocationDeleted;
             _session.IndexPassphrase = ModuleStep.EffectiveIndexPassphrase;
             _session.IndexLicenceBound = ModuleStep.WantsLicenceBoundIndex;
+            _session.MaxParallelModules = Settings.EffectiveParallelModules;
+            _session.WorkerThreads = Settings.EffectiveWorkers;
+            _session.SidecarPath = Settings.SidecarPath;
             _session.Analyzers = _registry.Analyzers;
             LiveScanStep.Start();
         }
@@ -282,6 +306,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public bool IsScanSectionActive => CurrentSection == AppSection.Scan;
     public bool IsLicensingSectionActive => CurrentSection == AppSection.Licensing;
     public bool IsSearchSectionActive => CurrentSection == AppSection.Search;
+    public bool IsUpdatesSectionActive => CurrentSection == AppSection.Updates;
+    public bool IsSettingsSectionActive => CurrentSection == AppSection.Settings;
     public bool IsTemplateStepActive => IsScanSectionActive && CurrentStep == WizardStep.Template;
     public bool IsScopeStepActive => IsScanSectionActive && CurrentStep == WizardStep.Scope;
     public bool IsModulesStepActive => IsScanSectionActive && CurrentStep == WizardStep.Modules;
@@ -293,6 +319,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsScanSectionActive));
         OnPropertyChanged(nameof(IsLicensingSectionActive));
         OnPropertyChanged(nameof(IsSearchSectionActive));
+        OnPropertyChanged(nameof(IsUpdatesSectionActive));
+        OnPropertyChanged(nameof(IsSettingsSectionActive));
         OnPropertyChanged(nameof(IsTemplateStepActive));
         OnPropertyChanged(nameof(IsScopeStepActive));
         OnPropertyChanged(nameof(IsModulesStepActive));
@@ -321,6 +349,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     [RelayCommand]
     private void GoToSearch() => CurrentSection = AppSection.Search;
+
+    [RelayCommand]
+    private void GoToUpdates()
+    {
+        CurrentSection = AppSection.Updates;
+        Updates.Reload(); // status is read when the page is opened, never at startup
+    }
+
+    [RelayCommand]
+    private void GoToSettings() => CurrentSection = AppSection.Settings;
 
     /// <summary>Called once by the shell on window close so the search screen's decrypted scratch
     /// copy (Gateway #10 §7) is wiped even if the operator never clicked "Close index", and the

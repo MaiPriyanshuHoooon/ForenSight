@@ -565,6 +565,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     // Same carve pre-flight as the CLI: refuse before --output exists if it sits on the carve surface.
                     carvePreflight: ForenSight.Modules.Crossplatform.CarvingModule.PreflightAsync,
                     maxParallelModules: _session.MaxParallelModules,
+                    workerThreads: _session.WorkerThreads,
+                    sidecarBaseDirectory: _session.SidecarPath,
                     hashAll: _session.HashAll,
                     hashScopeRoots: _session.HashScopeRoots,
                     contentScopeRoots: _session.ContentScopeRoots,

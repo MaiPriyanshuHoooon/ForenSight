@@ -1,0 +1,133 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             x:Class="ForenSight.Gui.Views.UpdatesView"
+             x:DataType="vm:UpdatesViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="20" Margin="0,0,8,24">
+      <StackPanel Spacing="6">
+        <SelectableTextBlock Text="Updates" Classes="sectionHeading" />
+        <SelectableTextBlock Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"
+                   Text="Offline only: a signed update arrives by hand as three files (.zip, .manifest, .manifest.sig). Nothing here uses the network, and nothing runs until you click." />
+      </StackPanel>
+
+      <!-- Why the page is dead during a scan; sits outside the disabled block so it stays readable. -->
+      <Border Classes="toast" IsVisible="{Binding IsScanRunning}">
+        <SelectableTextBlock Text="{Binding DisabledReason}" Classes="body" TextWrapping="Wrap" />
+      </Border>
+
+      <StackPanel Spacing="20" IsEnabled="{Binding IsAvailable}">
+
+        <Border Classes="glassCard" Padding="20" IsVisible="{Binding RestartBanner, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                BorderBrush="{DynamicResource AccentCyanBrush}">
+          <SelectableTextBlock Text="{Binding RestartBanner}" Classes="cardHeading" Foreground="{DynamicResource AccentCyanBrush}" TextWrapping="Wrap" />
+        </Border>
+
+        <!-- Status -->
+        <Border Classes="glassCard" Padding="20">
+          <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="*,Auto">
+              <SelectableTextBlock Grid.Column="0" Text="Status" Classes="cardHeading" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="ghost" Content="Refresh" Command="{Binding RefreshStatusCommand}" />
+            </Grid>
+            <StackPanel Spacing="4">
+              <SelectableTextBlock Text="TOOL MEDIUM" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding MediumPath}" Classes="mono body" TextWrapping="Wrap" />
+            </StackPanel>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <SelectableTextBlock Text="RUNNING BUILD" Classes="microLabel" />
+                <SelectableTextBlock Text="{Binding RunningBuild}" Classes="mono body" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <SelectableTextBlock Text="CURRENT (POINTER)" Classes="microLabel" />
+                <SelectableTextBlock Text="{Binding Current}" Classes="mono body" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+            <StackPanel Spacing="4">
+              <SelectableTextBlock Text="INSTALLED VERSIONS" Classes="microLabel" />
+              <ItemsControl ItemsSource="{Binding Installed}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:InstalledVersionRow">
+                    <SelectableTextBlock Text="{Binding Label}" Classes="mono body" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <SelectableTextBlock Text="ROLLBACK FLOOR" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding FloorText}" Classes="body" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Spacing="4" IsVisible="{Binding HasDisclosures}">
+              <SelectableTextBlock Text="FORCED-ROLLBACK DISCLOSURES ON THIS MEDIUM" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding DisclosuresText}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource HighRoseBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- Install -->
+        <Border Classes="glassCard" Padding="20">
+          <StackPanel Spacing="14">
+            <SelectableTextBlock Text="Install an update bundle" Classes="cardHeading" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="cyanAction" Content="Install update bundle…" Click="OnChooseBundleClicked" />
+            </StackPanel>
+            <StackPanel Spacing="6" IsVisible="{Binding HasBundle}">
+              <SelectableTextBlock Text="{Binding BundlePath}" Classes="mono body" TextWrapping="Wrap" />
+              <SelectableTextBlock Text="{Binding BundleCheckText}" Classes="caption" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="cyanAction" Content="Install…" Command="{Binding BeginInstallCommand}" IsEnabled="{Binding CanInstall}" />
+              </StackPanel>
+            </StackPanel>
+            <Border Classes="toast" IsVisible="{Binding IsConfirmingInstall}">
+              <StackPanel Spacing="8">
+                <SelectableTextBlock Text="Confirm install" FontWeight="SemiBold" />
+                <SelectableTextBlock Text="{Binding ConfirmWillWrite}" Classes="body" TextWrapping="Wrap" />
+                <SelectableTextBlock Text="{Binding ConfirmNeverTouched}" Classes="body" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Classes="cyanAction" Content="Confirm install" Command="{Binding InstallCommand}" />
+                  <Button Classes="ghost" Content="Cancel" Command="{Binding CancelInstallCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- Rollback -->
+        <Border Classes="glassCard" Padding="20">
+          <StackPanel Spacing="14">
+            <SelectableTextBlock Text="Roll back" Classes="cardHeading" />
+            <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
+                       Text="Points ForenSight at another installed version. Nothing is deleted or downloaded; sidecar data and the licence are left as they are." />
+            <ComboBox ItemsSource="{Binding RollbackChoices}" SelectedItem="{Binding RollbackTarget}" MinWidth="220" HorizontalAlignment="Left"
+                      AutomationProperties.Name="Version to roll back to" />
+            <StackPanel Spacing="6" IsVisible="{Binding RollbackBelowFloor}">
+              <CheckBox Content="Force rollback below the security floor" IsChecked="{Binding ForceRollback}" />
+              <SelectableTextBlock Text="{x:Static vm:UpdatesViewModel.ForceWarning}" Classes="caption" TextWrapping="Wrap"
+                         Foreground="{DynamicResource HighRoseBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Button Classes="cyanAction" Content="Roll back" Command="{Binding RollbackCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- Result lines; the refusal is rose, the same refusal tone as elsewhere. -->
+        <Border Classes="glassCard" Padding="20" IsVisible="{Binding HasResult}">
+          <ItemsControl ItemsSource="{Binding ResultLines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:UpdateLineViewModel">
+                <Panel>
+                  <SelectableTextBlock Text="{Binding Text}" Classes="mono body" TextWrapping="Wrap" IsVisible="{Binding !IsRefusal}" />
+                  <SelectableTextBlock Text="{Binding Text}" Classes="mono body" TextWrapping="Wrap" IsVisible="{Binding IsRefusal}"
+                             FontWeight="SemiBold" Foreground="{DynamicResource HighRoseBrush}" />
+                </Panel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

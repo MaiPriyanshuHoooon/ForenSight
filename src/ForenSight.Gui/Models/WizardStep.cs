@@ -19,4 +19,6 @@ public enum AppSection
     Scan,
     Licensing,
     Search,
+    Updates,
+    Settings,
 }

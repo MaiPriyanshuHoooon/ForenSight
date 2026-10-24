@@ -272,7 +272,7 @@ public static class ToolUpdater
     }
 
     /// <summary>Numeric where both sides parse as a version, ordinal otherwise — a pre-release tag must still order.</summary>
-    private static int Compare(string? a, string? b) =>
+    public static int Compare(string? a, string? b) =>
         Version.TryParse(a, out var va) && Version.TryParse(b, out var vb)
             ? va.CompareTo(vb)
             : string.CompareOrdinal(a, b);

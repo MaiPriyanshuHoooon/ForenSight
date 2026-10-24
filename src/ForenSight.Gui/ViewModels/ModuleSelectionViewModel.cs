@@ -363,7 +363,12 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// <summary>What operator-supplied reference data actually resolved beside the program, shown on
     /// this screen so a stick missing its keyword lists or hash sets is caught BEFORE the scan
     /// rather than inferred afterwards from a report with no hits.</summary>
-    public string SidecarSummary { get; } = SidecarStatus.Describe(SidecarBase.Resolve());
+    [ObservableProperty]
+    private string _sidecarSummary = SidecarStatus.Describe(SidecarBase.Resolve());
+
+    /// <summary>Read-only echo of the Settings performance choice ("Performance: Auto (4 modules · N workers) — change in Settings").</summary>
+    [ObservableProperty]
+    private string _performanceSummary = "";
 
     /// <summary>Whether this process is running elevated, and what an unelevated one silently gives
     /// up. ForenSight is an elevated-only tool, but on macOS nothing stops it starting unprivileged —

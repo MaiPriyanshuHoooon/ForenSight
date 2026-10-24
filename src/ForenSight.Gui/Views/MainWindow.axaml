@@ -145,9 +145,21 @@
 
             <!-- Collapse affordance — icon-only chevron, never a text "Collapse" button
                  (UI.md §4/§10, hard rule). -->
-            <Button Grid.Row="1" Classes="iconChevron" Content="{Binding SidebarToggleGlyph}"
-                    Command="{Binding ToggleSidebarCommand}" HorizontalAlignment="Right"
-                    ToolTip.Tip="Collapse sidebar" />
+            <!-- Updates + Settings pinned to the bottom, beside the chevron. Hidden with the rest of the nav when
+                 the rail is collapsed (the rail carries only the chevron, as before). -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Bottom" IsVisible="{Binding !IsSidebarCollapsed}">
+                <Border Classes="navItem" Classes.active="{Binding IsUpdatesSectionActive}" Tapped="OnUpdatesTapped">
+                  <TextBlock Text="Updates" Classes="cardHeading" />
+                </Border>
+                <Border Classes="navItem" Classes.active="{Binding IsSettingsSectionActive}" Tapped="OnSettingsTapped">
+                  <TextBlock Text="Settings" Classes="cardHeading" />
+                </Border>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="iconChevron" Content="{Binding SidebarToggleGlyph}"
+                      Command="{Binding ToggleSidebarCommand}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                      ToolTip.Tip="Collapse sidebar" />
+            </Grid>
           </Grid>
         </Panel>
 
@@ -181,6 +193,13 @@
                  MainWindowViewModel via this outer Panel, not on ContentSearchView itself. -->
             <Panel IsVisible="{Binding IsSearchSectionActive}">
               <views:ContentSearchView DataContext="{Binding Search}" />
+            </Panel>
+            <!-- Same wrapping reasoning: both views override their DataContext. -->
+            <Panel IsVisible="{Binding IsUpdatesSectionActive}">
+              <views:UpdatesView DataContext="{Binding Updates}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsSettingsSectionActive}">
+              <views:SettingsView DataContext="{Binding Settings}" />
             </Panel>
           </Grid>
 
