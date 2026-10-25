@@ -36,6 +36,20 @@ Keyword/Hash: 10 file(s) were unresolved by the hash tiers and would have been Y
 
 Neither is "found nothing".
 
+### macOS: a path under `/AppTranslocation/` anywhere in the GUI
+
+A freshly downloaded build is unsigned and carries Apple's quarantine flag, so Gatekeeper launches
+`ForenSight.app` from a hidden read-only copy under
+`/private/var/folders/…/T/AppTranslocation/<id>/d/ForenSight.app`, not from your drive. That copy
+holds the app alone: `license.forensight`, `sidecar/` and `cases/` are not beside it. You get
+"No reference data found" for the sidecar and, on 0.9.9, a licence refusal of `SerialUnreadable`
+with a fingerprint of `UNREADABLE (via macOS df)`. Quit ForenSight, clear the flag once per download,
+and relaunch:
+
+```bash
+xattr -dr com.apple.quarantine /Volumes/<drive>/ForenSight
+```
+
 ---
 
 ## 10.2 Permissions

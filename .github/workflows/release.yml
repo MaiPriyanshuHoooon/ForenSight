@@ -416,6 +416,10 @@ jobs:
             **Unsigned internal candidate (Phase 0).** No Authenticode, no Developer ID, no
             notarization — macOS will quarantine a copy from a browser or USB, and Windows
             SmartScreen will warn on first run. See docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §3.3.1.
+            **On macOS, after unzipping onto the drive and before the first launch, run
+            `xattr -dr com.apple.quarantine /Volumes/<drive>/ForenSight`.** Otherwise macOS runs the app
+            from a hidden copy under `/AppTranslocation/` that cannot see your licence or `sidecar/`
+            (docs/manual/10-troubleshooting.md §10.1).
 
             **The sidecar is NOT included.** No hashsets, YARA rules/binary, OCR tesseract/tessdata,
             OUI or acquirers — they are multi-GB and three of them must be provisioned on the target
