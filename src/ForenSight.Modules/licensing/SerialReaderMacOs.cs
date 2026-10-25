@@ -44,16 +44,16 @@ internal static class SerialReaderMacOs
     public static async Task<SerialReadResult> ReadAsync(string toolDir, FootprintLog footprint, CancellationToken ct)
     {
         string? wholeDisk = null;
-        try
+        var dfOut = await RunDfAsync(toolDir, footprint, ct);
+        if (dfOut is not null)
         {
-            var (dfExit, dfOut, _) = await ProcessRunner.RunAsync(
-                DfPath, new[] { toolDir }, "licensing", "Device Serial", footprint, ct, Timeout);
-            if (dfExit == 0)
-                wholeDisk = ParseWholeDiskFromDf(dfOut);
-        }
-        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // df failed — there is nothing to bind to without it; the hard fail below says so.
+            wholeDisk = ParseWholeDiskFromDf(dfOut);
+            // An unsigned, quarantined .app is run by Gatekeeper from an App Translocation nullfs mirror, whose
+            // df "Filesystem" is the ORIGINAL bundle path, not a /dev node. Follow that one hop to the real
+            // location, where the bytes actually live; any other non-device mount stays a hard fail below.
+            if (wholeDisk is null && ParseTranslocationSource(dfOut) is { } original
+                && await RunDfAsync(original, footprint, ct) is { } originalDf)
+                wholeDisk = ParseWholeDiskFromDf(originalDf);
         }
 
         if (wholeDisk is null)
@@ -93,6 +93,45 @@ internal static class SerialReaderMacOs
             $"'{wholeDisk}' holds the tool binary but publishes no hardware serial in the IO Registry (a cheap " +
             "flash controller or a USB bridge that hides it). No other disk's serial is substituted — that silent " +
             "degrade to a weaker anchor is the defect this reader was rewritten to remove (hard fail).");
+    }
+
+    // One absolute-path arg-array df spawn; null on failure — there is nothing to bind to without it, the caller hard-fails.
+    private static async Task<string?> RunDfAsync(string path, FootprintLog footprint, CancellationToken ct)
+    {
+        try
+        {
+            var (exit, o, _) = await ProcessRunner.RunAsync(
+                DfPath, new[] { path }, "licensing", "Device Serial", footprint, ct, Timeout);
+            return exit == 0 ? o : null;
+        }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    // macOS df data row: <filesystem> <512-blocks> <used> <avail> <capacity%> [<iused> <ifree> <%iused>] <mounted on>.
+    // The filesystem column of a translocation mirror is a path that may itself contain spaces, hence the anchored numbers.
+    private static readonly System.Text.RegularExpressions.Regex DfRow = new(
+        @"^(?<src>/.+?)\s+\d+\s+\d+\s+\d+\s+\d+%(?:\s+\d+\s+\d+\s+\d+%)?\s+(?<mnt>/.*)$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>The original bundle path behind an App Translocation mount, or null when df's row is not one.
+    /// Only a mount whose mount point is an <c>/AppTranslocation/</c> directory qualifies, and only a plain
+    /// absolute path source (never a device or another mirror). Public for fixture tests.</summary>
+    internal static string? ParseTranslocationSource(string dfOutput)
+    {
+        foreach (var line in dfOutput.Split('\n'))
+        {
+            var m = DfRow.Match(line.TrimEnd('\r', ' '));
+            if (!m.Success || !m.Groups["mnt"].Value.Contains("/AppTranslocation/", StringComparison.Ordinal))
+                continue;
+            var src = m.Groups["src"].Value.Trim();
+            if (src.StartsWith("/dev/", StringComparison.Ordinal) || src.Contains("/AppTranslocation/", StringComparison.Ordinal))
+                return null;
+            return src;
+        }
+        return null;
     }
 
     // One absolute-path arg-array ioreg spawn; null on failure, "" when no node of the class exists (exit 0, no output).

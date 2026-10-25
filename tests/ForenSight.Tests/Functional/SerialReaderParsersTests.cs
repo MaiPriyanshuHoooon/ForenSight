@@ -21,6 +21,29 @@ public sealed class SerialReaderParsersTests
         Assert.Equal("disk3", SerialReaderMacOs.ParseWholeDiskFromDf(df));
     }
 
+    /// <summary>A quarantined unsigned .app launched from an exFAT stick runs from a Gatekeeper App
+    /// Translocation nullfs mirror: df's filesystem column is the original bundle path, so there is no
+    /// /dev node to bind to (the "UNREADABLE (via macOS df)" refusal on 0.9.9) until that path is followed.</summary>
+    [Fact]
+    public void MacOs_translocated_bundle_resolves_to_its_original_path_with_spaces_and_inode_columns()
+    {
+        const string df = "Filesystem                                512-blocks      Used Available Capacity iused ifree %iused  Mounted on\n" +
+                          "/Volumes/exFAT/ForenSight 0.9.9/ForenSight.app  250000000 100000000 150000000    41%       1     0  100%   " +
+                          "/private/var/folders/xy/abc123/T/AppTranslocation/0A1B2C3D-0000-1111-2222-333344445555\n";
+        Assert.Null(SerialReaderMacOs.ParseWholeDiskFromDf(df));
+        Assert.Equal("/Volumes/exFAT/ForenSight 0.9.9/ForenSight.app", SerialReaderMacOs.ParseTranslocationSource(df));
+    }
+
+    [Theory]
+    // A device-backed mount is never treated as a mirror, even at a path that mentions AppTranslocation.
+    [InlineData("/dev/disk4s1  250000000 100000000 150000000    41%    /private/var/folders/x/T/AppTranslocation/ID\n")]
+    // A non-device source that is NOT a translocation mirror (e.g. a network or other nullfs mount) stays a hard fail.
+    [InlineData("/Users/x/share  250000000 100000000 150000000    41%    /Volumes/share\n")]
+    // A mirror of a mirror is refused rather than chased.
+    [InlineData("/private/var/folders/x/T/AppTranslocation/A/d/F.app  1 1 1 1%  /private/var/folders/x/T/AppTranslocation/B\n")]
+    public void MacOs_only_a_plain_translocation_mirror_is_followed(string df) =>
+        Assert.Null(SerialReaderMacOs.ParseTranslocationSource(df));
+
     /// <summary>Shape taken from a real `ioreg -a -l -r -c IOUSBHostDevice` on this Mac (Samsung PSSD
     /// T7, 2026-08-16): the serial sits on the USB device node and the BSD names hang several levels
     /// below it — including the APFS synthesised container (disk6), which is what the old
