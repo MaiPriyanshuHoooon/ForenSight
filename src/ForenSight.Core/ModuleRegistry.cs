@@ -47,10 +47,10 @@ public sealed class ModuleRegistry
     /// Later filtering by license tier and live-vs-offline target hangs off this same
     /// method — add parameters here so the seam stays in one place, never in the UI.
     /// </summary>
-    public IReadOnlyList<ICollectorModule> ForHost(HostOs? os = null)
+    public IReadOnlyList<ICollectorModule> ForHost(HostOs? os = null, TargetKind targetKind = TargetKind.Computer)
     {
         var target = os ?? HostOsDetector.Current;
-        return _modules.Where(m => m.SupportedOs.Contains(target)).ToArray();
+        return _modules.Where(m => m.SupportedOs.Contains(target) && m.TargetKind == targetKind).ToArray();
     }
 
     /// <summary>
@@ -62,12 +62,12 @@ public sealed class ModuleRegistry
     /// <see cref="UnenforcedLicenseGate.Instance"/> on purpose (its <see cref="IModuleEntitlement.Allows"/>
     /// returns true), making that intent visible and greppable.
     /// </summary>
-    public IReadOnlyList<ICollectorModule> ForHost(HostOs? os, IModuleEntitlement entitlement)
+    public IReadOnlyList<ICollectorModule> ForHost(HostOs? os, IModuleEntitlement entitlement, TargetKind targetKind = TargetKind.Computer)
     {
         ArgumentNullException.ThrowIfNull(entitlement,
             "A licence entitlement is required. Pass a verified entitlement, or UnenforcedLicenseGate.Instance " +
             "for the in-process test harness — a null entitlement fails closed.");
-        return ForHost(os).Where(m => entitlement.Allows(m.Id)).ToArray();
+        return ForHost(os, targetKind).Where(m => entitlement.Allows(m.Id)).ToArray();
     }
 
     /// <summary>Find a module by exact (case-insensitive) id, or null.</summary>

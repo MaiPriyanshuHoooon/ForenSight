@@ -1,0 +1,130 @@
+# Common fields — one vocabulary for laptop and phone facts
+
+**Status:** adopted 2026-10-26 with Gateways #26 (Android) and #27 (iPhone).
+
+ForenSight has **one** `Fact` schema (`src/ForenSight.Core/Fact.cs`): `ModuleId`, `SubArtifact`,
+`Classification`, `Fields`, `Severity`. A phone scan emits exactly that shape, so every analyzer,
+`facts.json`, `case.sqlite`, the correlation engine and the report work unchanged.
+
+What a single schema does **not** give for free is *the same names for the same thing*. This document
+is that contract. When a concept exists on more than one platform, it uses the sub-artifact name and the
+field names below, on every platform. A later AI or cross-case layer can then ask *"every message to
++91 98xxx 44102, on the laptop and the phone"* as one query over `sub_artifact = 'Messages' AND
+counterpart = …`, instead of one query per collector.
+
+## Rules
+
+1. **Names are `snake_case`**, plain English, no OS field names (CLAUDE.md §4A). Times end in `_utc`
+   and hold ISO-8601 UTC (`2026-10-25T21:14:03Z`). Durations end in `_seconds`. Sizes end in `_bytes`.
+2. **Reuse before you invent.** A sub-artifact that already exists on the laptop keeps its laptop name
+   on the phone: `Installed Applications` (not "Installed Apps"), `Browsing History` (not "Browser
+   History"). The gateway catalogues used the short names; this document overrides them.
+3. **A field that means the same thing has the same name**, even when the source calls it something
+   else (`ZSERVICE_PROVIDER`, `CallLog.Calls.TYPE`, `chat.service_name` all become `app` / `direction`).
+4. **Decode, don't echo** (§4A/§4B). `direction` is a word, never an Android `TYPE` integer; Core Data
+   seconds-since-2001 become `_utc` instants. Where the raw value matters for verification, it may ride
+   along as `raw_*` (e.g. `raw_type`), never instead of the decoded value.
+5. **Provenance on every phone fact:** `source` names the path that produced the row —
+   `collector app` (the Kotlin agent), `adb` (the per-artifact ADB fallback, Gateway #26 §4), or
+   `encrypted backup` (iPhone). An investigator can always say *how* a row was read.
+6. **Collectors never score.** A `risk_indicator` is a decoded fact ("Sideloaded + can read SMS"),
+   never a severity.
+
+## The evidence source (one per scan)
+
+Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `evidence_source` table in
+`case.sqlite`. Same shape for every scan (`src/ForenSight.Core/EvidenceSource.cs`).
+
+| Field | Computer | Android phone | iPhone |
+|---|---|---|---|
+| `kind` | `Computer` | `AndroidPhone` | `iPhone` |
+| `model` | host name | "Samsung Galaxy A54 5G" | "iPhone 13" |
+| `manufacturer` | — | samsung | Apple |
+| `os_version` | OS description | "Android 14" | "iOS 18.1" |
+| `identifier` | machine name | ADB serial | UDID |
+| `connected_via` | "Live host" | "USB (ADB)" / "ADB + Collector app v1.0" | "USB (encrypted backup)" |
+| `extraction_type` | "Live triage" / "Lab" | "Logical" | "Logical" |
+
+## Shared sub-artifacts
+
+### `Device` — not an act (context)
+
+`model`, `manufacturer`, `os_version`, `serial`, `identifier`, `device_name`, `build_fingerprint`,
+`security_patch`, `phone_number`, `imei`, `sim_operator`, `timezone`, `connected_via`, `extraction_type`,
+`source`.
+
+`os_version` and `model` here are what `EvidenceSource.EnrichFrom` reads to fill the report header.
+
+### `Messages` — act: message sent / received (Exact)
+
+| Field | Meaning |
+|---|---|
+| `timestamp_utc` | When the message was sent (outgoing) or received (incoming). |
+| `direction` | `incoming` · `outgoing` · `draft` · `failed` · `queued` |
+| `counterpart` | The other party's address exactly as stored: phone number, e-mail, short code ("VK-HDFCBK"). |
+| `counterpart_name` | Contact name for `counterpart`, when the address book has one. |
+| `body` | The text. Never truncated in `facts.json`. |
+| `app` | `SMS` · `MMS` · `iMessage` · `RCS` · later `WhatsApp`… |
+| `thread_id` | Conversation id — the report groups bubbles by it. |
+| `read` | `true` / `false`. |
+| `read_utc` | When it was read, where the platform records it. |
+| `attachment_count`, `attachment_names`, `attachment_sha256` | MMS parts / iMessage attachments; hashes `;`-separated in part order. |
+| `record_count` | Rows merged into this one (an MMS and its parts are one act, §2c). |
+| `source` | Provenance (rule 5). |
+
+### `Call Log` — act: call (Exact)
+
+`timestamp_utc`, `direction` (`incoming` · `outgoing` · `missed` · `rejected` · `blocked` ·
+`voicemail`), `counterpart`, `counterpart_name`, `duration_seconds`, `answered` (`true`/`false`),
+`app` (`Phone`, `FaceTime`, `WhatsApp`, … — the VoIP provider where the platform records it),
+`sim_slot`, `source`.
+
+### `Contacts` — not an act; join keys phone / e-mail
+
+`name`, `phone_numbers` (`;`-separated, as stored), `emails` (`;`-separated), `organisation`,
+`account_type` (`com.google`, `com.whatsapp` — shows which apps sync this contact), `times_contacted`,
+`last_contacted_utc`, `source`.
+
+### `Installed Applications` — act: application installed (Exact on Android, Bound on iPhone)
+
+Laptop collectors already emit this sub-artifact; phones use the same name and these fields:
+`application` (display label), `package` (Android package / iOS bundle id), `version`, `installed_on`
+(UTC), `last_update_utc`, `installer` (`Play Store`, `ADB / sideloaded`, `App Store`, an OEM store…),
+`install_type` (`user` / `preinstalled`), `granted_permissions`, `risk_indicator`, `source`.
+
+### `Browsing History` — act: page visited (Exact)
+
+Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_utc`, `visit_count`,
+`browser`, plus `record_count` when identical reloads were merged (§2c), `source`.
+
+### `Accounts` — not an act; join key e-mail / phone
+
+`account_name`, `account_type` (`com.google`, `com.whatsapp`, `com.samsung.android.mobileservice`…),
+`application`, `source`.
+
+### `Calendar` — act: event (Range)
+
+`title`, `start_utc`, `end_utc`, `location`, `attendees`, `account_name`, `source`.
+
+### `App Usage` — act: application used (Range)
+
+`application`, `package`, `start_utc`, `end_utc`, `duration_seconds`, `source`.
+
+### `Media` — act: photo / video taken (Exact)
+
+`path`, `file_name`, `size_bytes`, `mime_type`, `taken_utc`, `modified_utc`, `camera`, `gps_latitude`,
+`gps_longitude`, `sha256` (Phase 3), `source`.
+
+### `Bluetooth Devices` — not an act
+
+`name`, `address`, `device_type`, `source`.
+
+### `Crash Logs` — not an act
+
+`process`, `timestamp_utc`, `crash_type`, `file_name`, `source`.
+
+## Adding a field
+
+Add it here first, in the same commit as the collector that emits it. If two platforms already emit the
+concept under different names, rename one — a vocabulary with synonyms is the failure this file exists
+to prevent.

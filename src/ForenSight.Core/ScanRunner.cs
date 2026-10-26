@@ -111,14 +111,16 @@ public static class ScanRunner
         CarvePreflight? carvePreflight = null,
         string? displayTimeZone = null,
         bool saveCaseDatabase = false,
-        int? workerThreads = null)
+        int? workerThreads = null,
+        DeviceTarget? device = null,
+        EvidenceSource? evidenceSource = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -199,10 +201,26 @@ public static class ScanRunner
         // Export the final fact list as <output>/case.sqlite. Off here so in-process callers opt in; CLI and GUI default it on.
         bool saveCaseDatabase = false,
         // Worker threads for modules' inner loops. Null = auto (ResolveWorkers); a value also caps core-scaled loops.
-        int? workerThreads = null)
+        int? workerThreads = null,
+        // The phone this run reads (Gateways #26/#27); null = a computer scan, exactly as before. When set, the target is
+        // the device's CLI spelling and every module must read that kind of device.
+        DeviceTarget? device = null,
+        // What the report header describes. Null = derived: this computer, or the phone enriched from its Device fact.
+        EvidenceSource? evidenceSource = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
+
+        var targetKind = device?.Kind ?? TargetKind.Computer;
+        if (modules.FirstOrDefault(m => m.TargetKind != targetKind) is { } mismatched)
+            throw new ArgumentException(
+                $"Module '{mismatched.Id}' reads a {mismatched.TargetKind}, but this run's target is a {targetKind}. " +
+                "A phone scan runs only phone modules, and a computer scan only computer modules.", nameof(modules));
+        if (device is not null)
+        {
+            target = device.ToString();
+            rotationalMediaProbe = null; // the phone is not a disk on this host; nothing to probe
+        }
 
         var systemZone = displayTimeZone is null ? DisplayTimeZone.SystemZone() : null;
         var zone = systemZone?.Id ?? DisplayTimeZone.Normalize(displayTimeZone)
@@ -453,6 +471,7 @@ public static class ScanRunner
                 Workers = workers.Cap,
                 WorkerCap = workerCap,
                 WorkerThreads = workers,
+                Device = device,
             };
 
             progress.SetPhase("Initialization");
@@ -611,6 +630,13 @@ public static class ScanRunner
             // bodies the drop removed, so index.db never lists a carved body that is no longer in carved/.
             var indexSnapshot = allFacts;
 
+            // The evidence this report describes, enriched from the phone's own Device fact (model, OS) when a phone was read.
+            metadata = metadata with
+            {
+                EvidenceSource = (evidenceSource ?? (device is null ? EvidenceSource.ForComputer(labMode) : EvidenceSource.ForDevice(device)))
+                    .EnrichFrom(allFacts),
+            };
+
             // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
             // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
             // and BEFORE facts.json/report.html are serialized, so the embedded base64 previews ride the
@@ -741,7 +767,7 @@ public static class ScanRunner
             if (saveCaseDatabase)
             {
                 stageClock.Restart();
-                var dbBytes = TryExportCaseDatabase(Path.Combine(output, CaseDatabaseFileName), allFacts, footprint);
+                var dbBytes = TryExportCaseDatabase(Path.Combine(output, CaseDatabaseFileName), allFacts, footprint, metadata.EvidenceSource);
                 RecordStageTime(footprint, $"Case database export ({CaseDatabaseFileName}, {(dbBytes?.ToString("N0", CultureInfo.InvariantCulture) ?? "not written")} bytes)", allFacts.Count, stageClock);
                 if (dbBytes is { } written)
                     metadata = metadata with { CaseDatabaseFile = CaseDatabaseFileName, CaseDatabaseBytes = written };
@@ -1425,7 +1451,7 @@ public static class ScanRunner
     }
 
     /// <summary>Exports case.sqlite and discloses the outcome; returns its size, or null when not written. Never throws (cancellation aside).</summary>
-    internal static long? TryExportCaseDatabase(string dbPath, IReadOnlyList<Fact> facts, FootprintLog footprint)
+    internal static long? TryExportCaseDatabase(string dbPath, IReadOnlyList<Fact> facts, FootprintLog footprint, EvidenceSource? evidenceSource = null)
     {
         if (File.Exists(dbPath))
         {
@@ -1436,7 +1462,7 @@ public static class ScanRunner
         }
         try
         {
-            var bytes = EphemeralFactStore.ExportCaseDatabase(dbPath, facts);
+            var bytes = EphemeralFactStore.ExportCaseDatabase(dbPath, facts, evidenceSource);
             footprint.Record(FootprintKind.Other, "report",
                 $"Case database written: '{dbPath}' ({bytes:N0} bytes, {facts.Count:N0} fact row(s) in table 'facts' — " +
                 "the same facts as facts.json, after system-noise removal). It is a SQLite copy of this run's final fact " +

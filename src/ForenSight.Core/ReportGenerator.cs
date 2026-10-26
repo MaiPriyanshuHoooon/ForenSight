@@ -99,7 +99,10 @@ public sealed record ScanMetadata(
     string? CaseDatabaseFile = null,
     long CaseDatabaseBytes = 0,
     /// File name of the SHA-256 manifest written beside the report after every other output file; null when none.
-    string? HashManifestFile = null);
+    string? HashManifestFile = null,
+    /// What this report describes: the computer, or a phone read over USB (Gateways #26/#27). The same
+    /// shape for both, so the report's header card and any later cross-case query read one record.
+    EvidenceSource? EvidenceSource = null);
 
 /// <summary>
 /// The boot island: everything the report shell needs before a single fact is decoded — the

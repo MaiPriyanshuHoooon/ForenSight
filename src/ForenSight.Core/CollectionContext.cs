@@ -11,6 +11,14 @@ public sealed record CollectionContext
     /// <c>Environment.GetFolderPath</c>, never hardcoded absolute paths (§3).</summary>
     public required string TargetPath { get; init; }
 
+    /// <summary>The phone this run reads (Gateways #26/#27), or null for a computer scan. When set,
+    /// <see cref="TargetPath"/> is its CLI spelling (<c>android:&lt;serial&gt;</c>) and only modules whose
+    /// <see cref="ICollectorModule.TargetKind"/> matches run.</summary>
+    public DeviceTarget? Device { get; init; }
+
+    /// <summary>What this run reads — <see cref="TargetKind.Computer"/> unless <see cref="Device"/> is set.</summary>
+    public TargetKind TargetKind => Device?.Kind ?? TargetKind.Computer;
+
     /// <summary>The report output directory — the ONLY location a collector may write to.</summary>
     public required string OutputDirectory { get; init; }
 

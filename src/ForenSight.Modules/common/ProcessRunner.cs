@@ -43,7 +43,8 @@ internal static class ProcessRunner
         ReadOnlyMemory<byte> stdinBytes = default,
         string? tempDirectory = null,
         Action<string>? stdoutLineSink = null,
-        Func<string?>? cancelReason = null)
+        Func<string?>? cancelReason = null,
+        IReadOnlySet<int>? secretArgIndexes = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -84,7 +85,7 @@ internal static class ProcessRunner
         footprint.Record(
             FootprintKind.CliChild,
             moduleId,
-            $"{subArtifact}: spawned '{fileName} {string.Join(' ', args)}' (pid {proc.Id})");
+            $"{subArtifact}: spawned '{fileName} {string.Join(' ', args.Select((a, i) => secretArgIndexes?.Contains(i) == true ? "<redacted>" : a))}' (pid {proc.Id})");
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (timeout is { } t)

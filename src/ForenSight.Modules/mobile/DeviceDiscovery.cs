@@ -1,0 +1,136 @@
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+using ForenSight.Modules.Mobile.Android;
+using ForenSight.Modules.Mobile.Ios;
+
+namespace ForenSight.Modules.Mobile;
+
+/// <summary>
+/// Lists the phones on this computer's USB bus for <c>triage devices</c> and the GUI Scope step
+/// ("Connected phone"). Read-only toward the phone: <c>adb devices -l</c> and <c>getprop</c> for
+/// Android, <c>idevice_id -l</c> and <c>ideviceinfo</c> for iPhone. Neither starts a pairing — an
+/// untrusted iPhone is reported as such, it is never asked to trust this computer from here.
+/// </summary>
+public static class DeviceDiscovery
+{
+    public const string ModuleId = "mobile.discovery";
+
+    /// <summary>The phones found, plus one sentence per tool that could not run (a missing tool is
+    /// never reported as "no phones").</summary>
+    public sealed record Result(IReadOnlyList<ConnectedDevice> Devices, IReadOnlyList<string> Notes);
+
+    public static async Task<Result> ListAsync(string sidecarBase, FootprintLog footprint, CancellationToken ct)
+    {
+        var devices = new List<ConnectedDevice>();
+        var notes = new List<string>();
+        await ListAndroidAsync(sidecarBase, footprint, devices, notes, ct);
+        await ListIosAsync(sidecarBase, footprint, devices, notes, ct);
+        return new Result(devices, notes);
+    }
+
+    /// <summary>One device's discovery record, for a scan that was given its id directly.</summary>
+    public static async Task<ConnectedDevice?> FindAsync(string sidecarBase, DeviceTarget target, FootprintLog footprint, CancellationToken ct)
+    {
+        var result = await ListAsync(sidecarBase, footprint, ct);
+        return result.Devices.FirstOrDefault(d => d.Target == target);
+    }
+
+    private static async Task ListAndroidAsync(string sidecarBase, FootprintLog footprint, List<ConnectedDevice> devices, List<string> notes, CancellationToken ct)
+    {
+        var adb = AdbClient.Create(sidecarBase, serial: null, footprint, ModuleId);
+        if (adb is null)
+        {
+            notes.Add("Android: " + MobileTools.Missing("adb", MobileTools.AdbFolder));
+            return;
+        }
+        try
+        {
+            var (exit, stdout, stderr) = await adb.RunAsync("Device discovery", new[] { "devices", "-l" }, ct, TimeSpan.FromSeconds(30));
+            if (exit != 0)
+            {
+                notes.Add($"Android: 'adb devices' failed (exit {exit}): {AdbClient.Trim(stderr)}");
+                return;
+            }
+            foreach (var line in AdbText.ParseDevices(stdout))
+            {
+                if (!DeviceTarget.IsSafeIdentifier(line.Serial))
+                {
+                    notes.Add($"Android: skipped a device whose serial is not a plain identifier ('{line.Serial}').");
+                    continue;
+                }
+                var (state, ready, action) = AdbText.DescribeState(line.State);
+                string? model = line.Props.TryGetValue("model", out var m) ? m.Replace('_', ' ') : null;
+                string? maker = null, os = null;
+                if (ready)
+                {
+                    var device = AdbClient.Create(sidecarBase, line.Serial, footprint, ModuleId)!;
+                    if (await device.ShellAsync("Device discovery", ct, "getprop") is { } props)
+                    {
+                        var map = AdbText.ParseGetprop(props);
+                        model = AdbText.ModelName(map) ?? model;
+                        maker = map.GetValueOrDefault("ro.product.manufacturer");
+                        os = AdbText.OsVersion(map);
+                    }
+                }
+                devices.Add(new ConnectedDevice(new DeviceTarget(TargetKind.AndroidDevice, line.Serial),
+                    model, maker, os, state, ready, action, "USB (ADB)"));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            notes.Add($"Android: discovery failed — {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private static async Task ListIosAsync(string sidecarBase, FootprintLog footprint, List<ConnectedDevice> devices, List<string> notes, CancellationToken ct)
+    {
+        var idevice = IdeviceClient.Create(sidecarBase, udid: null, footprint, ModuleId);
+        if (idevice is null)
+        {
+            notes.Add("iPhone: " + MobileTools.Missing("idevice_id", MobileTools.LibimobiledeviceFolder));
+            return;
+        }
+        try
+        {
+            var (exit, stdout, stderr) = await idevice.RunAsync("idevice_id", "Device discovery", new[] { "-l" }, ct, TimeSpan.FromSeconds(30));
+            if (exit != 0)
+            {
+                notes.Add($"iPhone: 'idevice_id -l' failed (exit {exit}): {AdbClient.Trim(stderr)}. " +
+                          "On Windows this needs Apple Mobile Device Support; on Linux the usbmuxd service.");
+                return;
+            }
+            foreach (var udid in IdeviceText.ParseUdids(stdout))
+            {
+                if (!DeviceTarget.IsSafeIdentifier(udid))
+                {
+                    notes.Add($"iPhone: skipped a device whose UDID is not a plain identifier ('{udid}').");
+                    continue;
+                }
+                var target = new DeviceTarget(TargetKind.IosDevice, udid);
+                var client = IdeviceClient.Create(sidecarBase, udid, footprint, ModuleId)!;
+                var (infoExit, info, infoErr) = await client.RunAsync("ideviceinfo", "Device discovery", Array.Empty<string>(), ct, TimeSpan.FromSeconds(30));
+                if (infoExit == 0)
+                {
+                    var map = IdeviceText.ParseInfo(info);
+                    devices.Add(new ConnectedDevice(target,
+                        IdeviceText.ModelName(map.GetValueOrDefault("ProductType")), "Apple",
+                        map.TryGetValue("ProductVersion", out var v) ? "iOS " + v : null,
+                        "Ready, trusted", true, null, "USB (lockdown)"));
+                    continue;
+                }
+                // Not trusted (or locked): the simple query needs no pairing and still names the phone.
+                var (state, action) = IdeviceText.DescribeLockdownError(infoErr + info);
+                var (simpleExit, simple, _) = await client.RunAsync("ideviceinfo", "Device discovery", new[] { "-s" }, ct, TimeSpan.FromSeconds(30));
+                var basic = simpleExit == 0 ? IdeviceText.ParseInfo(simple) : new Dictionary<string, string>();
+                devices.Add(new ConnectedDevice(target,
+                    IdeviceText.ModelName(basic.GetValueOrDefault("ProductType")), "Apple",
+                    basic.TryGetValue("ProductVersion", out var sv) ? "iOS " + sv : null,
+                    state, false, action, "USB (lockdown)"));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            notes.Add($"iPhone: discovery failed — {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+}

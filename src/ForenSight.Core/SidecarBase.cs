@@ -25,7 +25,7 @@ public static class SidecarBase
     private static readonly string[] Datasets =
     {
         "keywords", "keywords-regex", "hashsets", "yara", "yara-rules", "ocr", "oui",
-        "crypto-addresses", "acquirers", "ioc", "encryption", "geoip", "templates",
+        "crypto-addresses", "acquirers", "ioc", "encryption", "geoip", "templates", "mobile",
     };
 
     /// <summary>Resolves the sidecar base for a run. <paramref name="explicitPath"/> (the CLI's

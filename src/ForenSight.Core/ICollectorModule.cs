@@ -30,6 +30,11 @@ public interface ICollectorModule
     /// </summary>
     bool LabOnly => false;
 
+    /// <summary>What this module reads: the computer (every module before phone triage), or a phone
+    /// over USB (Gateways #26/#27). The registry filters on it the way it filters on
+    /// <see cref="SupportedOs"/>, so a computer run never offers a phone module and vice versa.</summary>
+    TargetKind TargetKind => TargetKind.Computer;
+
     /// <summary>
     /// The id of another module that collects EVERYTHING this one does, and more — so when both are
     /// selected for the same run, this one is redundant and <see cref="ScanRunner"/> skips it.

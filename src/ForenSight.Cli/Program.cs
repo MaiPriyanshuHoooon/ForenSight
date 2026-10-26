@@ -28,9 +28,46 @@ listCommand.SetAction(_ =>
     Console.WriteLine($"{modules.Count} module(s):");
     foreach (var m in modules)
         Console.WriteLine($"  {m.Id,-28} {m.DisplayName}  [{string.Join(",", m.SupportedOs)}]");
+    foreach (var kind in new[] { TargetKind.AndroidDevice, TargetKind.IosDevice })
+    {
+        var phone = registry.ForHost(host, kind);
+        if (phone.Count == 0)
+            continue;
+        Console.WriteLine($"Phone modules ({kind}; scan with --device):");
+        foreach (var m in phone)
+            Console.WriteLine($"  {m.Id,-28} {m.DisplayName}");
+    }
     return 0;
 });
 root.Subcommands.Add(listCommand);
+
+// ---- triage devices -------------------------------------------------------------------
+// Lists phones on the USB bus (Gateways #26/#27). Read-only toward the phone and the host: adb devices /
+// getprop and idevice_id / ideviceinfo, nothing else. Never starts a pairing.
+var devicesSidecarOption = new Option<string?>("--sidecar") { Description = "Sidecar base holding mobile/adb and mobile/libimobiledevice. Default: auto-resolved like 'scan'." };
+var devicesCommand = new Command("devices", "List phones connected over USB (Android via adb, iPhone via libimobiledevice).");
+devicesCommand.Options.Add(devicesSidecarOption);
+devicesCommand.SetAction(async (parseResult, cancellationToken) =>
+{
+    var footprint = new FootprintLog();
+    var result = await ForenSight.Modules.Mobile.DeviceDiscovery.ListAsync(
+        SidecarBase.Resolve(parseResult.GetValue(devicesSidecarOption)), footprint, cancellationToken);
+    foreach (var note in result.Notes)
+        Console.Error.WriteLine($"Note: {note}");
+    if (result.Devices.Count == 0)
+    {
+        Console.WriteLine("(no phones found)");
+        return 0;
+    }
+    Console.WriteLine($"{result.Devices.Count} phone(s):");
+    foreach (var d in result.Devices)
+    {
+        Console.WriteLine($"  {d.Target,-36} {d.Model ?? "(unknown model)"} · {d.OsVersion ?? "(unknown OS)"} · {d.ConnectedVia}");
+        Console.WriteLine($"  {"",-36} {(d.Ready ? "READY" : "NOT READY")}: {d.State}{(d.Action is null ? "" : " — " + d.Action)}");
+    }
+    return 0;
+});
+root.Subcommands.Add(devicesCommand);
 
 // ---- triage verify-raw-dev -------------------------------------------------------------
 // DEV/LAB verification, not a collection surface: the Real-Host Verification Gate's oracle for the
@@ -91,7 +128,14 @@ var templateOption = new Option<string?>("--template")
                   "entitled by the current licence or isn't supported on this host is skipped " +
                   "and disclosed, never a hard failure of the whole run.",
 };
-var targetOption = new Option<string>("--target", "-t") { Description = "Target path/volume to read (read-only).", Required = true };
+var targetOption = new Option<string?>("--target", "-t") { Description = "Target path/volume to read (read-only). Required for a computer scan; omit it with --device." };
+var deviceOption = new Option<string?>("--device")
+{
+    Description = "Scan a phone connected over USB instead of this computer: android:<serial> or ios:<udid>, " +
+                  "exactly as 'triage devices' prints it (Gateways #26/#27). Mutually exclusive with --target and " +
+                  "--template; '-m all' then means every phone module for that platform. The scan changes the phone " +
+                  "in the disclosed ways listed in the report's Scan Integrity view.",
+};
 // Ship plan §4.1a: defaults to <medium root>/cases so an operator need not invent a location, and so
 // case data sits beside sidecar/ rather than inside versions/, surviving both an update and a rollback.
 var outputOption = new Option<string>("--output", "-o")
@@ -465,6 +509,7 @@ var scanCommand = new Command("scan", "Run a module against a target and write c
 scanCommand.Options.Add(moduleOption);
 scanCommand.Options.Add(templateOption);
 scanCommand.Options.Add(targetOption);
+scanCommand.Options.Add(deviceOption);
 scanCommand.Options.Add(outputOption);
 scanCommand.Options.Add(labOption);
 scanCommand.Options.Add(sidecarOption);
@@ -512,7 +557,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
     {
         var moduleSpec = parseResult.GetValue(moduleOption);
         var templateArg = parseResult.GetValue(templateOption);
-        var target = parseResult.GetValue(targetOption)!;
+        var target = parseResult.GetValue(targetOption);
+        var deviceSpec = parseResult.GetValue(deviceOption);
         var output = parseResult.GetValue(outputOption)!;
         var lab = parseResult.GetValue(labOption);
         var sidecar = parseResult.GetValue(sidecarOption);
@@ -597,12 +643,41 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             return 1;
         }
 
+        // Exactly one evidence source: a path/volume on this computer, or a phone on the USB bus.
+        DeviceTarget? device = null;
+        if (!string.IsNullOrWhiteSpace(deviceSpec))
+        {
+            if (!string.IsNullOrWhiteSpace(target))
+            {
+                Console.Error.WriteLine("--device and --target are mutually exclusive — a scan reads this computer or a phone, not both.");
+                return 1;
+            }
+            if (hasTemplate)
+            {
+                Console.Error.WriteLine("--template selects computer modules; with --device use -m all or -m mobile.<platform>.");
+                return 1;
+            }
+            device = DeviceTarget.TryParse(deviceSpec, out var deviceError);
+            if (device is null)
+            {
+                Console.Error.WriteLine($"--device: {deviceError}");
+                return 1;
+            }
+            target = device.ToString();
+        }
+        else if (string.IsNullOrWhiteSpace(target))
+        {
+            Console.Error.WriteLine("Supply --target <path/volume> for this computer, or --device android:<serial>|ios:<udid> for a phone.");
+            return 1;
+        }
+        var targetKind = device?.Kind ?? TargetKind.Computer;
+
         var footprint = new FootprintLog();
 
         // Launch-time licence gate (docs/gateways/licensing.md §7 Q7, LOCKED strict): verify BEFORE any
         // module resolves/executes. Any failure ⇒ refuse the whole run — zero feature access, no
         // degraded free tier. The same gate is passed to ScanRunner for the Q8 per-dispatch re-check.
-        var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(license, footprint, cancellationToken, scanTargetPath: target);
+        var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(license, footprint, cancellationToken, scanTargetPath: device is null ? target : null);
         var decision = gate.Decision;
         if (!decision.IsValid)
         {
@@ -616,7 +691,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             (decision.ClockRollbackSuspected ? " [CLOCK ROLLBACK SUSPECTED — see report]" : ""));
 
         // Probed only after the licence passes, so a refused run touches nothing on the host.
-        var fdaDenied = FullDiskAccess.Check() == FullDiskAccessStatus.Denied;
+        // A phone scan reads nothing on this computer's disks, so macOS Full Disk Access is irrelevant to it.
+        var fdaDenied = device is null && FullDiskAccess.Check() == FullDiskAccessStatus.Denied;
         FullDiskAccess.DrainInto(footprint);
         if (fdaDenied)
         {
@@ -689,7 +765,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         }
         else if (string.Equals(moduleSpec, "all", StringComparison.OrdinalIgnoreCase))
         {
-            modules = registry.ForHost(HostOsDetector.Current, decision).ToList();
+            modules = registry.ForHost(HostOsDetector.Current, decision, targetKind).ToList();
         }
         else
         {
@@ -701,6 +777,13 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
                 if (m is null)
                 {
                     Console.Error.WriteLine($"Unknown module '{id}'. Run 'list-modules' to see available ids.");
+                    return 1;
+                }
+                if (m.TargetKind != targetKind)
+                {
+                    Console.Error.WriteLine(targetKind == TargetKind.Computer
+                        ? $"Module '{m.Id}' reads a phone; pass --device android:<serial>|ios:<udid> (see 'triage devices')."
+                        : $"Module '{m.Id}' does not read this kind of device ({targetKind}). Run 'triage list-modules --device {device}'.");
                     return 1;
                 }
                 // A comma-list may name the same collector twice ('a,a' or 'A,a') — dedupe on the
@@ -818,6 +901,29 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
                 "nothing. RAM capture is unaffected: volatile memory cannot be collected after the fact.");
         }
 
+        // A phone is looked up once before the scan so the report header names it even if collection
+        // fails; a phone that is not attached and ready is refused here rather than producing an empty report.
+        EvidenceSource? evidenceSource = null;
+        if (device is not null)
+        {
+            var found = await ForenSight.Modules.Mobile.DeviceDiscovery.FindAsync(SidecarBase.Resolve(sidecar), device, footprint, cancellationToken);
+            if (found is null)
+            {
+                Console.Error.WriteLine($"Device {device} is not connected (or its tools are missing). Run 'triage devices' to list what is attached.");
+                return 1;
+            }
+            if (!found.Ready)
+            {
+                Console.Error.WriteLine($"Device {device} is not ready: {found.State}." + (found.Action is null ? "" : $" {found.Action}, then run the scan again."));
+                return 1;
+            }
+            evidenceSource = EvidenceSource.ForDevice(device) with
+            {
+                Model = found.Model, Manufacturer = found.Manufacturer, OsVersion = found.OsVersion,
+            };
+            Console.Error.WriteLine($"Device: {found.Model ?? "(unknown model)"} · {found.OsVersion ?? "(unknown OS)"} · {device}");
+        }
+
         // Shared with ForenSight.Gui — the actual scan execution lives in ForenSight.Core.ScanRunner,
         // not here, so there is exactly one implementation of "collect, analyze, persist facts,
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
@@ -847,7 +953,9 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             carvePreflight: ForenSight.Modules.Crossplatform.CarvingModule.PreflightAsync,
             displayTimeZone: timezone,
             saveCaseDatabase: saveCaseDatabase,
-            workerThreads: workerThreads);
+            workerThreads: workerThreads,
+            device: device,
+            evidenceSource: evidenceSource);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

@@ -304,14 +304,43 @@ public sealed class EphemeralFactStore : IDisposable
     }
 
     /// <summary>Writes facts to a NEW SQLite file with this schema and returns its size; not a page copy, since the working store still holds dropped noise rows.</summary>
-    public static long ExportCaseDatabase(string path, IEnumerable<Fact> facts)
+    public static long ExportCaseDatabase(string path, IEnumerable<Fact> facts, EvidenceSource? evidenceSource = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         // Pooling off so the handle closes on Dispose (the file is hashed next); in-memory journal leaves no sidecar file.
         var builder = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false };
         using (var store = new EphemeralFactStore(builder.ToString(), "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF;\n"))
+        {
             store.AddRange(facts);
+            if (evidenceSource is not null)
+                store.WriteEvidenceSource(evidenceSource);
+        }
         return new FileInfo(path).Length;
+    }
+
+    /// <summary>case.sqlite's one-row <c>evidence_source</c> table: what this scan read (docs/schema/common-fields.md).</summary>
+    private void WriteEvidenceSource(EvidenceSource source)
+    {
+        lock (_gate)
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText =
+                """
+                CREATE TABLE evidence_source (
+                    kind TEXT NOT NULL, model TEXT NULL, manufacturer TEXT NULL, os_version TEXT NULL,
+                    identifier TEXT NULL, connected_via TEXT NULL, extraction_type TEXT NOT NULL
+                );
+                INSERT INTO evidence_source VALUES ($kind, $model, $manufacturer, $os, $id, $via, $extraction);
+                """;
+            cmd.Parameters.AddWithValue("$kind", source.Kind.ToString());
+            cmd.Parameters.AddWithValue("$model", (object?)source.Model ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$manufacturer", (object?)source.Manufacturer ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$os", (object?)source.OsVersion ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$id", (object?)source.Identifier ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$via", (object?)source.ConnectedVia ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$extraction", source.ExtractionType);
+            cmd.ExecuteNonQuery();
+        }
     }
 
     public void Dispose()
