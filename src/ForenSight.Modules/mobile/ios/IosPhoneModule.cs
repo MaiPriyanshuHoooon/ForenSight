@@ -24,7 +24,8 @@ public sealed class IosPhoneModule : ICollectorModule
     public TargetKind TargetKind => TargetKind.IosDevice;
     public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.BulkOutput; // a full backup is gigabytes into --output
 
-    private static readonly TimeSpan BackupTimeout = TimeSpan.FromHours(4);
+    /// <summary>How long one backup may run. Settable only as a test seam (a fake phone that never answers).</summary>
+    internal static TimeSpan BackupTimeout { get; set; } = TimeSpan.FromHours(4);
 
     /// <summary>The databases Phase 2 parses: (domain, relative path, what, parser).</summary>
     private static readonly (string Domain, string Path, string Name, Func<string, string, List<Fact>> Parse)[] Databases =
@@ -60,7 +61,9 @@ public sealed class IosPhoneModule : ICollectorModule
 
         // 1. Identity (lockdown). Needs the phone to trust this computer.
         progress.SetActivity("iPhone: reading device identity");
-        var (infoExit, infoOut, infoErr) = await idevice.RunAsync("ideviceinfo", "Device", Array.Empty<string>(), cancellationToken);
+        if (await TryRunAsync(context, "reading the device identity", () =>
+                idevice.RunAsync("ideviceinfo", "Device", Array.Empty<string>(), cancellationToken), cancellationToken) is not var (infoExit, infoOut, infoErr))
+            return Array.Empty<Fact>();
         if (infoExit != 0)
         {
             var (state, action) = IdeviceText.DescribeLockdownError(infoErr + infoOut);
@@ -74,20 +77,33 @@ public sealed class IosPhoneModule : ICollectorModule
         if (idevice.Tool("ideviceinstaller") is not null)
         {
             progress.SetActivity("iPhone: listing apps");
-            var (appsExit, appsOut, appsErr) = await idevice.RunAsync("ideviceinstaller", "Installed Applications", new[] { "-l" }, cancellationToken);
-            if (appsExit == 0)
-                facts.AddRange(IosParsers.InstalledApps(Id, appsOut));
-            else
-                Disclose(context, $"iPhone: 'ideviceinstaller -l' failed (exit {appsExit}): {Trim(appsErr)}");
+            if (await TryRunAsync(context, "listing apps", () =>
+                    idevice.RunAsync("ideviceinstaller", "Installed Applications", new[] { "-l" }, cancellationToken), cancellationToken) is var (appsExit, appsOut, appsErr))
+            {
+                if (appsExit == 0)
+                    facts.AddRange(IosParsers.InstalledApps(Id, appsOut));
+                else
+                    Disclose(context, $"iPhone: 'ideviceinstaller -l' failed (exit {appsExit}): {Trim(appsErr)}");
+            }
         }
         else
             Disclose(context, "iPhone: " + MobileTools.Missing("ideviceinstaller", MobileTools.LibimobiledeviceFolder));
 
         // 3. The encrypted backup, then the databases inside it.
-        facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, cancellationToken));
+        // A timeout, an over-long output or a tool that would not start costs only that step: identity and apps
+        // already collected survive, and the crash reports are still copied.
+        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, cancellationToken)); }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
+        }
 
         // 4. Crash and diagnostic reports, copied with -k so they stay on the phone.
-        facts.AddRange(await CrashReportsAsync(context, idevice, phoneFolder, cancellationToken));
+        try { facts.AddRange(await CrashReportsAsync(context, idevice, phoneFolder, cancellationToken)); }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Disclose(context, $"iPhone: copying crash reports failed — {ex.GetType().Name}: {ex.Message}.");
+        }
 
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
         Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book. " +
@@ -285,6 +301,18 @@ public sealed class IosPhoneModule : ICollectorModule
     {
         const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
         return "FS-" + new string(RandomNumberGenerator.GetItems<char>(alphabet, 24));
+    }
+
+    /// <summary>Runs one tool step; a timeout or other non-cancel failure is disclosed and returns null.</summary>
+    private async Task<(int ExitCode, string StdOut, string StdErr)?> TryRunAsync(CollectionContext context, string step,
+        Func<Task<(int ExitCode, string StdOut, string StdErr)>> run, CancellationToken ct)
+    {
+        try { return await run(); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Disclose(context, $"iPhone: {step} failed — {ex.GetType().Name}: {ex.Message}.");
+            return null;
+        }
     }
 
     private static string Trim(string s) => s.Length <= 300 ? s.Trim() : s[..300].Trim() + "…";

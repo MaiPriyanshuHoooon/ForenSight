@@ -140,7 +140,8 @@ internal sealed class FakeAdb : IDisposable
     }
 }
 
-/// <summary>Tests that set the process-wide <c>CollectorSession.PinnedApkSha256Override</c> run one at a time.</summary>
+/// <summary>Tests that set process-wide phone test seams (<c>CollectorSession.PinnedApkSha256Override</c>,
+/// <c>IosPhoneModule.BackupTimeout</c>) run one at a time.</summary>
 [Xunit.CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class CollectorApkPin
 {

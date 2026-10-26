@@ -65,14 +65,18 @@ public sealed class AndroidPhoneModule : ICollectorModule
     {
         var progress = context.Progress;
         progress.SetActivity("Android: checking the phone");
-        var (stateExit, state, _) = await adb.RunAsync("Device", new[] { "get-state" }, cancellationToken, TimeSpan.FromSeconds(30));
+        if (await TryAsync(context, "adb get-state", () => adb.RunAsync("Device", new[] { "get-state" }, cancellationToken, TimeSpan.FromSeconds(30)),
+                cancellationToken) is not var (stateExit, state, _))
+            return Array.Empty<Fact>();
         if (stateExit != 0 || state.Trim() != "device")
         {
             Disclose(context, $"Android Phone: {device} is not ready (adb get-state: '{state.Trim()}'). Unlock it and accept the USB debugging prompt. Nothing was collected.");
             return Array.Empty<Fact>();
         }
         // The cable is the trust boundary (Gateway #26 §5): a serial that adb reaches over the network is refused.
-        var (listExit, listing, _) = await adb.RunAsync("Device", new[] { "devices", "-l" }, cancellationToken, TimeSpan.FromSeconds(30));
+        var listed = await TryAsync(context, "adb devices -l", () => adb.RunAsync("Device", new[] { "devices", "-l" }, cancellationToken, TimeSpan.FromSeconds(30)),
+            cancellationToken);
+        var (listExit, listing, _) = listed ?? (-1, "", "");
         var line = listExit == 0 ? AdbText.ParseDevices(listing).FirstOrDefault(l => l.Serial == device.Identifier) : null;
         if (line is null || AdbText.Transport(line, OperatingSystem.IsWindows()) != AdbText.AdbTransport.Usb)
         {
@@ -82,11 +86,12 @@ public sealed class AndroidPhoneModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        var props = AdbText.ParseGetprop(await adb.ShellAsync("Device", cancellationToken, "getprop") ?? "");
+        // Identity steps that time out cost only their own fields: the scan carries on with what it has.
+        var props = AdbText.ParseGetprop(await TryShellAsync(context, adb, cancellationToken, "getprop") ?? "");
         var deviceFields = AdbSystemCollectors.DeviceFields(props, device.Identifier);
-        var offset = AdbSystemCollectors.ParseOffset(await adb.ShellAsync("Device", cancellationToken, "date", "+%z"));
+        var offset = AdbSystemCollectors.ParseOffset(await TryShellAsync(context, adb, cancellationToken, "date", "+%z"));
         var zone = AdbSystemCollectors.FindZone(deviceFields["timezone"]);
-        var airplane = AdbSystemCollectors.AirplaneOn(await adb.ShellAsync("Device", cancellationToken, "settings", "get", "global", "airplane_mode_on"));
+        var airplane = AdbSystemCollectors.AirplaneOn(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "global", "airplane_mode_on"));
         deviceFields["airplane_mode"] = airplane is { } a ? PhoneFacts.Bool(a) : null;
         if (airplane == false)
             Disclose(context, "Android Phone: WARNING — airplane mode is OFF. The phone can receive messages, calls and remote-wipe commands " +
@@ -319,6 +324,27 @@ public sealed class AndroidPhoneModule : ICollectorModule
         if (agent.MalformedLines > 0 || agent.UnknownTypes.Count > 0)
             Disclose(context, $"Android Phone: {agent.MalformedLines:N0} malformed line(s) and {agent.UnknownTypes.Values.Sum():N0} record(s) of an unknown type " +
                 $"({string.Join(", ", agent.UnknownTypes.Keys)}) in the app's stream were not turned into facts; they remain in the saved raw stream.");
+    }
+
+    private async Task<(int ExitCode, string StdOut, string StdErr)?> TryAsync(CollectionContext context, string step,
+        Func<Task<(int ExitCode, string StdOut, string StdErr)>> run, CancellationToken ct)
+    {
+        try { return await run(); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Disclose(context, $"Android Phone: '{step}' failed — {ex.GetType().Name}: {ex.Message}.");
+            return null;
+        }
+    }
+
+    private async Task<string?> TryShellAsync(CollectionContext context, AdbClient adb, CancellationToken ct, params string[] tokens)
+    {
+        try { return await adb.ShellAsync("Device", ct, tokens); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Disclose(context, $"Android Phone: 'adb shell {string.Join(' ', tokens)}' failed — {ex.GetType().Name}: {ex.Message}. Its device fields are empty.");
+            return null;
+        }
     }
 
     private void Disclose(CollectionContext context, string detail) => context.Footprint.Record(FootprintKind.Other, Id, detail);

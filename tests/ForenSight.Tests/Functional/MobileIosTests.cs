@@ -8,6 +8,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>iPhone triage (Gateway #27): the decryptor against a backup the test encrypts itself, the database
 /// parsers, and the module against fake libimobiledevice tools. Pipeline proof only — unverified on hardware.</summary>
+[Collection(CollectorApkPin.Name)]
 public sealed class MobileIosTests
 {
     private const string Password = "test-password-1";
@@ -179,7 +180,9 @@ internal sealed class FakeIdevice : IDisposable
 
     /// <param name="encryptionOnHangs">'idevicebackup2 encryption on' accepts the password and then never returns.</param>
     /// <param name="trusted">Whether this computer holds a pairing record the phone accepts ('idevicepair validate').</param>
-    public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false, bool trusted = true)
+    /// <param name="backupHangs">'idevicebackup2 backup' never returns (a step timeout or a stuck phone).</param>
+    public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false, bool trusted = true,
+        bool backupHangs = false)
     {
         Sidecar = Path.Combine(root, "sidecar");
         var tools = Path.Combine(Sidecar, "mobile", "libimobiledevice", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -212,6 +215,7 @@ internal sealed class FakeIdevice : IDisposable
               *"encryption on"*) shift 4; printf '%s' "$1" > '{pwFile}'; {(encryptionOnHangs ? "sleep 60;" : "")} echo 'Backup encryption has been enabled successfully.';;
               *"encryption off"*) echo 'Backup encryption has been disabled successfully.';;
               *"backup --full"*)
+                 {(backupHangs ? "sleep 60; exit 1" : ":")}
                  for last; do :; done
                  [ -f '{pwFile}' ] || exit 1
                  '{prepared}.sh' "$(cat '{pwFile}')" "$last/{udid}" || exit 1

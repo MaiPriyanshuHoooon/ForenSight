@@ -267,4 +267,47 @@ public sealed class MobileSafetyTests
             CollectorSession.PinnedApkSha256Override = null;
         }
     }
+
+    [Fact]
+    public async Task A_backup_that_times_out_keeps_identity_apps_and_crash_reports_and_turns_encryption_off()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const string udid = "00008110-001A2B3C4D5E";
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false, udid, backupHangs: true);
+        var footprint = new FootprintLog();
+        var context = new CollectionContext
+        {
+            TargetPath = "ios:" + udid, OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = footprint,
+            SidecarBaseDirectory = fake.Sidecar, Device = new DeviceTarget(TargetKind.IosDevice, udid),
+        };
+        IosPhoneModule.BackupTimeout = TimeSpan.FromSeconds(2);
+        try
+        {
+            var facts = await new IosPhoneModule().CollectAsync(context, CancellationToken.None);
+            Assert.Single(facts, f => f.SubArtifact == "Device");
+            Assert.Single(facts, f => f.SubArtifact == "Installed Applications");
+            Assert.Single(facts, f => f.SubArtifact == "Crash Logs");
+            var log = Log(footprint);
+            Assert.Contains("backup step failed — TimeoutException", log);
+            Assert.Contains("turned OFF again", log);
+        }
+        finally
+        {
+            IosPhoneModule.BackupTimeout = TimeSpan.FromHours(4);
+        }
+    }
+
+    [Fact]
+    public async Task An_android_identity_step_that_fails_does_not_lose_the_scan()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var responses = Ready.Concat(new[] { ("dumpsys account", "    Account {name=raj.k@gmail.com, type=com.google}\n") }).ToArray();
+        using var fake = new FakeAdb(dir.Path, responses, agentLines: null, failing: new[] { "shell getprop" });
+        var footprint = new FootprintLog();
+        var facts = await new AndroidPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
+        Assert.Single(facts, f => f.SubArtifact == "Device");
+        Assert.Single(facts, f => f.SubArtifact == "Accounts"); // the fallback still ran
+    }
 }
