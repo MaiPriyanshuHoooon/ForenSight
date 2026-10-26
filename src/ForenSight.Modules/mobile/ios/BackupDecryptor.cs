@@ -25,6 +25,10 @@ internal sealed class BackupDecryptor
 {
     private const int WrapPasscode = 2;
 
+    /// <summary>Upper bound on either PBKDF2 round count. iOS uses 10,000,000 (DPIC) and 10,000 (ITER); a keybag is
+    /// read from the case folder and is never trusted to ask for a stretch that would run for days.</summary>
+    internal const long MaxIterations = 50_000_000;
+
     private readonly Dictionary<uint, byte[]> _classKeys;
 
     private BackupDecryptor(Dictionary<uint, byte[]> classKeys) => _classKeys = classKeys;
@@ -43,11 +47,12 @@ internal sealed class BackupDecryptor
             while (pos + 8 <= blob.Length)
             {
                 var tag = System.Text.Encoding.ASCII.GetString(blob, pos, 4);
-                var len = (int)BinaryPrimitives.ReadUInt32BigEndian(blob.AsSpan(pos + 4, 4));
-                if (len < 0 || pos + 8 + len > blob.Length)
+                // long arithmetic: a length near 4 GiB must not wrap round to a small or negative int.
+                long len = BinaryPrimitives.ReadUInt32BigEndian(blob.AsSpan(pos + 4, 4));
+                if (pos + 8L + len > blob.Length)
                     throw new InvalidDataException("Malformed backup keybag (TLV runs past the end).");
-                var value = blob.AsSpan(pos + 8, len).ToArray();
-                pos += 8 + len;
+                var value = blob.AsSpan(pos + 8, (int)len).ToArray();
+                pos += 8 + (int)len;
 
                 // The first UUID is the keybag's own; every later UUID opens a class-key entry.
                 if (tag == "UUID" && bag.Attributes.ContainsKey("UUID"))
@@ -69,6 +74,17 @@ internal sealed class BackupDecryptor
 
         public uint IntAttr(string tag) =>
             Attributes.TryGetValue(tag, out var v) ? ToUInt(v) : throw new InvalidDataException($"Backup keybag has no {tag}.");
+
+        /// <summary>A PBKDF2 round count, 1 … <see cref="MaxIterations"/>; anything else is a malformed keybag.</summary>
+        public int Iterations(string tag)
+        {
+            if (!Attributes.TryGetValue(tag, out var v))
+                throw new InvalidDataException($"Backup keybag has no {tag}.");
+            var n = v.Length is > 0 and <= 8 ? v.Aggregate(0UL, (acc, b) => (acc << 8) | b) : ulong.MaxValue;
+            if (n is 0 or > MaxIterations)
+                throw new InvalidDataException($"Backup keybag asks for {tag} = {n} PBKDF2 rounds (allowed 1 … {MaxIterations:N0}).");
+            return (int)n;
+        }
     }
 
     /// <summary>Unlocks the keybag with the backup password. Throws <see cref="CryptographicException"/>
@@ -78,10 +94,18 @@ internal sealed class BackupDecryptor
         var bag = Keybag.Parse(keybagBlob);
         var pw = System.Text.Encoding.UTF8.GetBytes(password);
         byte[] stage1 = pw;
-        if (bag.Attributes.TryGetValue("DPSL", out var dpsl))
-            stage1 = Rfc2898DeriveBytes.Pbkdf2(pw, dpsl, (int)bag.IntAttr("DPIC"), HashAlgorithmName.SHA256, 32);
-        var passcodeKey = Rfc2898DeriveBytes.Pbkdf2(stage1, bag.Attributes.GetValueOrDefault("SALT")
-            ?? throw new InvalidDataException("Backup keybag has no SALT."), (int)bag.IntAttr("ITER"), HashAlgorithmName.SHA1, 32);
+        byte[] passcodeKey;
+        try
+        {
+            if (bag.Attributes.TryGetValue("DPSL", out var dpsl))
+                stage1 = Rfc2898DeriveBytes.Pbkdf2(pw, dpsl, bag.Iterations("DPIC"), HashAlgorithmName.SHA256, 32);
+            passcodeKey = Rfc2898DeriveBytes.Pbkdf2(stage1, bag.Attributes.GetValueOrDefault("SALT")
+                ?? throw new InvalidDataException("Backup keybag has no SALT."), bag.Iterations("ITER"), HashAlgorithmName.SHA1, 32);
+        }
+        catch (ArgumentException ex) // an empty or oversized salt: a malformed keybag, never a wrong password
+        {
+            throw new InvalidDataException("Malformed backup keybag: " + ex.Message, ex);
+        }
 
         var keys = new Dictionary<uint, byte[]>();
         foreach (var (cls, entry) in bag.Classes)
@@ -106,6 +130,7 @@ internal sealed class BackupDecryptor
         var cls = protectionClass ?? BinaryPrimitives.ReadUInt32LittleEndian(classPrefixedWrappedKey.AsSpan(0, 4));
         if (!_classKeys.TryGetValue(cls, out var classKey))
             throw new InvalidDataException($"No class key for protection class {cls}.");
+        RequireAesKey(classKey);
         return AesKeyWrap.Unwrap(classKey, classPrefixedWrappedKey.AsSpan(4).ToArray());
     }
 
@@ -115,6 +140,7 @@ internal sealed class BackupDecryptor
     {
         if (cipherText.Length % 16 != 0)
             throw new InvalidDataException("Encrypted backup data is not a whole number of AES blocks.");
+        RequireAesKey(key);
         using var aes = Aes.Create();
         aes.Key = key;
         var plain = aes.DecryptCbc(cipherText, new byte[16], PaddingMode.None);
@@ -161,6 +187,14 @@ internal sealed class BackupDecryptor
         if (wrapped is null)
             return encrypted;
         return DecryptCbc(UnwrapKey(wrapped, cls), encrypted, size);
+    }
+
+    /// <summary>A key unwrapped from evidence can have any multiple-of-8 length; only an AES size may reach Aes.Key
+    /// (anything else would surface as a CryptographicException and be misread as a wrong password).</summary>
+    private static void RequireAesKey(byte[] key)
+    {
+        if (key.Length is not (16 or 24 or 32))
+            throw new InvalidDataException($"Backup key is {key.Length} bytes, not an AES key size.");
     }
 
     private static uint ToUInt(byte[] v) => v.Length switch

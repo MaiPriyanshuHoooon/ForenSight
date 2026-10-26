@@ -53,9 +53,16 @@ internal sealed class IosBackup
             throw new InvalidOperationException("The backup is encrypted and no password was supplied.");
         var keybag = plist.GetValueOrDefault("BackupKeyBag") as byte[] ?? throw new InvalidDataException("Manifest.plist has no BackupKeyBag.");
         var manifestKey = plist.GetValueOrDefault("ManifestKey") as byte[] ?? throw new InvalidDataException("Manifest.plist has no ManifestKey.");
-        var decryptor = BackupDecryptor.Unlock(keybag, password);
+        var decryptor = BackupDecryptor.Unlock(keybag, password); // CryptographicException here = wrong password
         var plainDb = Path.Combine(scratchDir, "Manifest.db");
-        File.WriteAllBytes(plainDb, decryptor.DecryptManifestDb(manifestKey, File.ReadAllBytes(manifestDb)));
+        byte[] plain;
+        try { plain = decryptor.DecryptManifestDb(manifestKey, File.ReadAllBytes(manifestDb)); }
+        catch (System.Security.Cryptography.CryptographicException ex)
+        {
+            // The password already opened the keybag, so a failure past it is damage, not a wrong password.
+            throw new InvalidDataException("Manifest.db could not be decrypted although the password opened the keybag: " + ex.Message, ex);
+        }
+        File.WriteAllBytes(plainDb, plain);
         return new IosBackup(backupDir, scratchDir, decryptor, plainDb, lockdown, apps);
     }
 

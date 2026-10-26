@@ -229,8 +229,9 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, "iPhone: the backup could not be decrypted — the password is wrong. Nothing inside it was parsed.");
             return facts;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // The backup is evidence written by the phone: any malformed input degrades to a disclosure, never a lost module.
             Disclose(context, $"iPhone: the backup could not be opened — {ex.GetType().Name}: {ex.Message}");
             return facts;
         }

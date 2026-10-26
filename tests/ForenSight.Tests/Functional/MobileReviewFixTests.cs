@@ -1,5 +1,7 @@
 using ForenSight.Modules.Common;
 using ForenSight.Modules.Mobile.Ios;
+using System.Buffers.Binary;
+using System.Text;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -41,5 +43,81 @@ public sealed class MobileReviewFixTests
         var undated = rows["Telegram-2025-10-25-093000.ips"];
         Assert.Null(undated["timestamp_utc"]);
         Assert.Equal("2025-10-25T09:30:00", undated["timestamp_local"]);
+    }
+
+    private static byte[] Keybag(params (string Tag, byte[] Value)[] tlvs)
+    {
+        using var ms = new MemoryStream();
+        foreach (var (tag, value) in tlvs)
+        {
+            ms.Write(Encoding.ASCII.GetBytes(tag));
+            var len = new byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(len, (uint)value.Length);
+            ms.Write(len);
+            ms.Write(value);
+        }
+        return ms.ToArray();
+    }
+
+    private static byte[] BE(uint v) { var b = new byte[4]; BinaryPrimitives.WriteUInt32BigEndian(b, v); return b; }
+
+    [Fact]
+    public void A_keybag_length_near_4_GiB_is_malformed_not_an_overflow()
+    {
+        var blob = Encoding.ASCII.GetBytes("SALT").Concat(BE(0xFFFFFFF8)).Concat(new byte[16]).ToArray();
+        Assert.Throws<InvalidDataException>(() => BackupDecryptor.Keybag.Parse(blob));
+    }
+
+    [Theory]
+    [InlineData("ITER", 0u)]
+    [InlineData("ITER", 50_000_001u)]
+    [InlineData("DPIC", 0xFFFFFFFFu)]   // (int) of this was negative: an ArgumentOutOfRangeException before
+    public void A_keybag_asking_for_absurd_pbkdf2_rounds_is_malformed(string tag, uint rounds)
+    {
+        var blob = Keybag(("UUID", new byte[16]), ("SALT", new byte[20]), ("DPSL", new byte[20]),
+            ("ITER", BE(tag == "ITER" ? rounds : 1)), ("DPIC", BE(tag == "DPIC" ? rounds : 1)));
+        var ex = Assert.Throws<InvalidDataException>(() => BackupDecryptor.Unlock(blob, "pw"));
+        Assert.Contains(tag, ex.Message);
+    }
+
+    [Fact]
+    public void A_keybag_with_an_empty_salt_is_malformed_not_a_wrong_password()
+    {
+        var blob = Keybag(("UUID", new byte[16]), ("SALT", Array.Empty<byte>()), ("ITER", BE(1)));
+        Assert.Throws<InvalidDataException>(() => BackupDecryptor.Unlock(blob, "pw"));
+    }
+
+    [Fact]
+    public void A_damaged_backup_is_disclosed_and_parsing_goes_on()
+    {
+        using var dir = new TempDirectory();
+        var backup = Path.Combine(dir.Path, "backup");
+        IosBackupFixture.Build(backup, "pw");
+        // Corrupt the keybag inside Manifest.plist so it asks for 2^32-1 rounds: the module must disclose, not throw.
+        var plistPath = Path.Combine(backup, "Manifest.plist");
+        var plist = File.ReadAllText(plistPath);
+        var m = System.Text.RegularExpressions.Regex.Match(plist, "<key>BackupKeyBag</key><data>([^<]+)</data>");
+        var bytes = Convert.FromBase64String(m.Groups[1].Value);
+        var at = IndexOf(bytes, Encoding.ASCII.GetBytes("DPIC"));
+        Assert.True(at > 0);
+        BE(0xFFFFFFFF).CopyTo(bytes, at + 8);
+        File.WriteAllText(plistPath, plist.Replace(m.Groups[1].Value, Convert.ToBase64String(bytes)));
+
+        var footprint = new ForenSight.Core.FootprintLog();
+        var context = new ForenSight.Core.CollectionContext
+        {
+            TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ForenSight.Core.ProgressBroadcaster(), Footprint = footprint,
+        };
+        var facts = new IosPhoneModule().ParseBackup(context, backup, "pw");
+        Assert.Empty(facts);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("could not be opened") && e.Detail.Contains("DPIC"));
+    }
+
+    private static int IndexOf(byte[] hay, byte[] needle)
+    {
+        for (var i = 0; i + needle.Length <= hay.Length; i++)
+            if (hay.AsSpan(i, needle.Length).SequenceEqual(needle))
+                return i;
+        return -1;
     }
 }
