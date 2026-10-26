@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Mobile.Android;
 
 /// <summary>
 /// The Collector app's lifecycle on the phone (Gateway #26 §5, android-collector/PROTOCOL.md):
-/// verify the pinned APK → <c>install -r -g</c> → app-ops grant for usage stats → <c>forward</c> →
+/// verify the pinned APK → <c>pm path</c> (refuse if already present) → <c>install -g</c> → app-ops grant for usage stats → <c>forward</c> →
 /// <c>am start</c> with a nonce → read the NDJSON stream → ALWAYS remove the forward, force-stop and
 /// uninstall in a <c>finally</c>. The raw stream is saved into the case folder with its SHA-256, so every
 /// fact is traceable to the bytes the phone sent.
@@ -74,19 +74,35 @@ internal sealed class CollectorSession
             return null;
         }
 
+        // Never touch a copy this run did not put there: if the package is already present (an earlier
+        // run's uninstall failed, or someone else installed it), it is not ours to replace or remove.
+        var before = await ProbeInstalledAsync(ct);
+        if (before != false)
+        {
+            Refusal = before == true
+                ? $"{Package} is ALREADY INSTALLED on the phone (not by this run) — ForenSight never replaces or removes a package it did not install. " +
+                  $"If it is left over from an earlier ForenSight run, remove it with 'adb uninstall {Package}' and scan again"
+                : $"whether {Package} is already installed could not be checked ('pm path' failed), so the app was not installed";
+            return null;
+        }
+
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var socketName = "forensight-" + nonce;
         int? port = null;
+        // installAttempted is set BEFORE 'adb install' runs: a timeout or cancel mid-install can still leave
+        // the package on the phone, and only a probe afterwards can tell. installed = the install reported Success.
+        var installAttempted = false;
         var installed = false;
         try
         {
             Footprint($"Installing the ForenSight Collector app ({Package}, SHA-256 {actual}) with runtime permissions granted (-g). " +
                       "The phone's package manager records this install and the uninstall that follows.");
-            var (exit, stdout, stderr) = await _adb.RunAsync("Collector app", new[] { "install", "-r", "-g", apk }, ct, TimeSpan.FromMinutes(3));
+            installAttempted = true;
+            // No -r: if a copy appeared since the probe above, the install fails rather than replacing it.
+            var (exit, stdout, stderr) = await _adb.RunAsync("Collector app", new[] { "install", "-g", apk }, ct, TimeSpan.FromMinutes(3));
             if (exit != 0 || !stdout.Contains("Success", StringComparison.Ordinal))
             {
                 Refusal = $"'adb install' failed (exit {exit}): {AdbClient.Trim(stderr.Length > 0 ? stderr : stdout)} — Play Protect or an OEM policy may have blocked it";
-                installed = await IsInstalledAsync(ct); // a half-finished install still gets removed below
                 return null;
             }
             installed = true;
@@ -126,15 +142,32 @@ internal sealed class CollectorSession
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             if (port is { } fp)
                 await TryAsync(() => _adb.RunAsync("Collector app cleanup", new[] { "forward", "--remove", "tcp:" + fp }, cleanup.Token));
-            if (installed)
-            {
-                await TryAsync(() => _adb.ShellAsync("Collector app cleanup", cleanup.Token, "am", "force-stop", Package));
-                var removed = await TryAsync(() => _adb.RunAsync("Collector app cleanup", new[] { "uninstall", Package }, cleanup.Token));
-                Footprint(removed is { ExitCode: 0 } r && r.StdOut.Contains("Success", StringComparison.Ordinal)
-                    ? $"Uninstalled the Collector app ({Package}) from the phone."
-                    : $"UNINSTALL NOT CONFIRMED: the Collector app ({Package}) may still be installed on the phone. Remove it with 'adb uninstall {Package}' or from Settings → Apps.");
-            }
+            if (installAttempted)
+                await RemoveAsync(installed, cleanup.Token);
         }
+    }
+
+    /// <summary>Uninstalls the copy this run installed. When the install did not report Success (failed, timed
+    /// out, cancelled) the phone is probed first: a half-finished install is removed, an absent one is left alone.</summary>
+    private async Task RemoveAsync(bool installed, CancellationToken ct)
+    {
+        var present = installed ? true : await ProbeInstalledAsync(ct);
+        if (present == false)
+        {
+            Footprint($"The Collector app install did not complete; 'pm path' confirms {Package} is not on the phone, so there was nothing to remove.");
+            return;
+        }
+        if (present is null)
+        {
+            Footprint($"UNINSTALL NOT CONFIRMED: the Collector app install was interrupted and whether {Package} reached the phone could not be checked. " +
+                      $"Check with 'adb shell pm path {Package}' and remove it with 'adb uninstall {Package}' or from Settings → Apps.");
+            return;
+        }
+        await TryAsync(() => _adb.ShellAsync("Collector app cleanup", ct, "am", "force-stop", Package));
+        var removed = await TryAsync(() => _adb.RunAsync("Collector app cleanup", new[] { "uninstall", Package }, ct));
+        Footprint(removed is { ExitCode: 0 } r && r.StdOut.Contains("Success", StringComparison.Ordinal)
+            ? $"Uninstalled the Collector app ({Package}) from the phone."
+            : $"UNINSTALL NOT CONFIRMED: the Collector app ({Package}) may still be installed on the phone. Remove it with 'adb uninstall {Package}' or from Settings → Apps.");
     }
 
     private async Task ReadStreamAsync(int port, AgentStreamParser parser, string streamPath, CancellationToken ct)
@@ -179,13 +212,29 @@ internal sealed class CollectorSession
                   (parser.Ended ? "The stream ended normally." : "The stream ended WITHOUT the app's end record — the collection may be partial."));
     }
 
-    private async Task<bool> IsInstalledAsync(CancellationToken ct) =>
-        await _adb.ShellAsync("Collector app", ct, "pm", "path", Package) is { } o && o.Contains("package:", StringComparison.Ordinal);
+    /// <summary><c>pm path</c>: true = installed, false = not installed (exit 1, nothing printed), null = could not tell
+    /// (adb error, timeout, a refused shell).</summary>
+    private async Task<bool?> ProbeInstalledAsync(CancellationToken ct)
+    {
+        var probe = await TryAsync(() => _adb.RunAsync("Collector app", new[] { "shell", "pm", "path", Package }, ct, TimeSpan.FromSeconds(30)));
+        if (probe is not { } r)
+            return null;
+        if (r.StdOut.Contains("package:", StringComparison.Ordinal))
+            return true;
+        return r.ExitCode is 0 or 1 && r.StdOut.Trim().Length == 0 && r.StdErr.Trim().Length == 0 ? false : null;
+    }
 
-    private static async Task<T?> TryAsync<T>(Func<Task<T>> f)
+    /// <summary>Null on any failure — cleanup must never throw past the finally that runs it.</summary>
+    private static async Task<T?> TryAsync<T>(Func<Task<T>> f) where T : struct
     {
         try { return await f(); }
-        catch (Exception) { return default; }
+        catch (Exception) { return null; }
+    }
+
+    private static async Task TryAsync(Func<Task> f)
+    {
+        try { await f(); }
+        catch (Exception) { /* the uninstall result below is what gets disclosed */ }
     }
 
     private void Footprint(string detail) => _context.Footprint.Record(FootprintKind.Other, _moduleId, detail);

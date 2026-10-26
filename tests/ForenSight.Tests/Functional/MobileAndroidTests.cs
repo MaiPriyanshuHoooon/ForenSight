@@ -6,6 +6,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>Android phone triage (Gateway #26) against synthetic agent records and a fake adb. Proves the
 /// pipeline, not the phone: the module stays "unverified on hardware" until real phones are run.</summary>
+[Collection(CollectorApkPin.Name)]
 public sealed class MobileAndroidTests
 {
     private const string Nonce = "abc123";
@@ -252,7 +253,7 @@ public sealed class MobileAndroidTests
             Assert.Contains("1 of 2 package(s) removed", log);
 
             Assert.DoesNotContain(fake.Calls, c => c.Contains("content query")); // no fallback needed
-            Assert.Contains(fake.Calls, c => c.Contains("install -r -g"));
+            Assert.Contains(fake.Calls, c => c.Contains("install -g"));
             Assert.Contains(fake.Calls, c => c.Contains("uninstall app.forensight.collector"));
             Assert.Contains(fake.Calls, c => c.Contains("forward --remove"));
             Assert.Contains("Uninstalled the Collector app", log);
@@ -285,7 +286,7 @@ public sealed class MobileAndroidTests
         var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
 
         Assert.Contains("no pinned SHA-256", log);
-        Assert.DoesNotContain(fake.Calls, c => c.Contains("install -r -g")); // an unpinned agent is never installed
+        Assert.DoesNotContain(fake.Calls, c => c.Contains("install -g")); // an unpinned agent is never installed
         var sms = Assert.Single(facts, f => f.SubArtifact == "Messages").Fields;
         Assert.Equal(("outgoing", "adb", "Sending now. Same id na?"), (sms["direction"], sms["source"], sms["body"]));
         var call = Assert.Single(facts, f => f.SubArtifact == "Call Log").Fields;

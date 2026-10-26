@@ -148,26 +148,36 @@ public sealed class IosPhoneModule : ICollectorModule
         {
             password = NewPassword();
             temporary = true;
-            // Recorded BEFORE it is set (Gateway #27 §8): if anything below is interrupted, the case still holds it.
-            var pwPath = Path.Combine(phoneFolder, TemporaryPasswordFile);
-            await File.WriteAllTextAsync(pwPath, password + "\n", ct);
-            Disclose(context, $"iPhone: a temporary backup password was generated and written to '{pwPath}' before it was set on the phone. " +
-                "It also decrypts the backup kept in this case folder. (The password is not repeated in this log.)");
-            var (onExit, onOut, onErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "encryption", "on", password }, ct,
-                TimeSpan.FromMinutes(5), secretArgIndexes: new HashSet<int> { 2 });
-            if (onExit != 0)
-            {
-                Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {Trim(onErr.Length > 0 ? onErr : onOut)}. " +
-                    "An unencrypted backup lacks calls and Safari history, so no backup was taken. The phone may have asked for its passcode.");
-                return facts;
-            }
-            Disclose(context, "Changes made to this iPhone (Gateway #27 §8): backup encryption was turned ON with the temporary password; " +
-                "it is turned off again at the end of the scan. The phone's backup service logs both.");
         }
 
-        var backupRoot = Path.Combine(phoneFolder, "ios-backup");
+        var pwPath = Path.Combine(phoneFolder, TemporaryPasswordFile);
+        // maybeOn: 'encryption on' was STARTED. Set before the call, so a timeout or cancel in the middle of it
+        // still runs 'encryption off' below — the phone may have accepted the password before the call returned.
+        var maybeOn = false;
+        var onRefused = false;
         try
         {
+            if (temporary)
+            {
+                // Recorded BEFORE it is set (Gateway #27 §8): if anything below is interrupted, the case still holds it.
+                await File.WriteAllTextAsync(pwPath, password + "\n", ct);
+                Disclose(context, $"iPhone: a temporary backup password was generated and written to '{pwPath}' before it was set on the phone. " +
+                    "It also decrypts the backup kept in this case folder. (The password is not repeated in this log.)");
+                maybeOn = true;
+                var (onExit, onOut, onErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "encryption", "on", password }, ct,
+                    TimeSpan.FromMinutes(5), secretArgIndexes: new HashSet<int> { 2 });
+                if (onExit != 0)
+                {
+                    onRefused = true;
+                    Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {Trim(onErr.Length > 0 ? onErr : onOut)}. " +
+                        "An unencrypted backup lacks calls and Safari history, so no backup was taken. The phone may have asked for its passcode.");
+                    return facts;
+                }
+                Disclose(context, "Changes made to this iPhone (Gateway #27 §8): backup encryption was turned ON with the temporary password; " +
+                    "it is turned off again at the end of the scan. The phone's backup service logs both.");
+            }
+
+            var backupRoot = Path.Combine(phoneFolder, "ios-backup");
             Directory.CreateDirectory(backupRoot);
             context.Progress.SetActivity("iPhone: encrypted backup (this can take a long time)");
             var (bExit, _, bErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
@@ -183,7 +193,7 @@ public sealed class IosPhoneModule : ICollectorModule
         }
         finally
         {
-            if (temporary)
+            if (maybeOn)
             {
                 using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(5));
                 (int ExitCode, string StdOut, string StdErr)? off = null;
@@ -195,9 +205,12 @@ public sealed class IosPhoneModule : ICollectorModule
                 catch (Exception) { /* disclosed below */ }
                 Disclose(context, off is { ExitCode: 0 }
                     ? "iPhone: backup encryption was turned OFF again; the temporary password is no longer set on the phone."
-                    : $"iPhone: TEMPORARY BACKUP PASSWORD STILL SET — turning backup encryption off did not succeed. The phone still carries the " +
-                      $"temporary password recorded in '{Path.Combine(phoneFolder, TemporaryPasswordFile)}'; the owner or lab can remove it in " +
-                      "Finder/iTunes (uncheck \"Encrypt local backup\") or with 'idevicebackup2 encryption off <password>'.");
+                    : onRefused
+                        ? "iPhone: the phone refused 'encryption on', and 'encryption off' did not confirm either, so the temporary password is " +
+                          $"PROBABLY NOT set. If the phone's backups now ask for a password, it is the one recorded in '{pwPath}'."
+                        : $"iPhone: TEMPORARY BACKUP PASSWORD STILL SET — turning backup encryption off did not succeed. The phone still carries the " +
+                          $"temporary password recorded in '{pwPath}'; the owner or lab can remove it in " +
+                          "Finder/iTunes (uncheck \"Encrypt local backup\") or with 'idevicebackup2 encryption off <password>'.");
             }
         }
         return facts;

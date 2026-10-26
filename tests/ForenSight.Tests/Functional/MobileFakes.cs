@@ -25,7 +25,10 @@ internal sealed class FakeAdb : IDisposable
 
     /// <param name="responses">argv substring → stdout to print (first match wins, checked in order).</param>
     /// <param name="agentLines">Lines the fake Collector app streams after its hello; null = no agent (forward fails).</param>
-    public FakeAdb(string root, IReadOnlyList<(string Match, string Output)> responses, IReadOnlyList<string>? agentLines, bool withApk = true)
+    /// <param name="preinstalled">The Collector package is already on the "phone" before the run starts.</param>
+    /// <param name="installHangs">'adb install' puts the package on the phone and then never returns.</param>
+    public FakeAdb(string root, IReadOnlyList<(string Match, string Output)> responses, IReadOnlyList<string>? agentLines, bool withApk = true,
+        bool preinstalled = false, bool installHangs = false)
     {
         Sidecar = Path.Combine(root, "sidecar");
         var toolDir = Path.Combine(Sidecar, "mobile", "adb", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -52,8 +55,14 @@ internal sealed class FakeAdb : IDisposable
         sb.Append($"printf '%s\\n' \"$*\" >> '{CallsLog}'\n");
         sb.Append("case \"$*\" in\n");
         // The Collector app lifecycle, answered generically.
-        sb.Append("  *\"install -r -g\"*) echo 'Performing Streamed Install'; echo Success; exit 0;;\n");
-        sb.Append("  *\"uninstall app.forensight.collector\"*) echo Success; exit 0;;\n");
+        // The package's presence is a marker file, so install / pm path / uninstall agree with each other.
+        if (preinstalled)
+            File.WriteAllText(InstalledMarker, "");
+        sb.Append($"  *\"pm path app.forensight.collector\"*) [ -f '{InstalledMarker}' ] || exit 1; echo package:/data/app/~~x/app.forensight.collector/base.apk; exit 0;;\n");
+        sb.Append(installHangs
+            ? $"  *\" install -g\"*) touch '{InstalledMarker}'; sleep 60; exit 0;;\n"
+            : $"  *\" install -g\"*) touch '{InstalledMarker}'; echo 'Performing Streamed Install'; echo Success; exit 0;;\n");
+        sb.Append($"  *\"uninstall app.forensight.collector\"*) rm -f '{InstalledMarker}'; echo Success; exit 0;;\n");
         sb.Append(agentLines is null
             ? "  *\"forward tcp:0\"*) echo 'error: cannot bind' >&2; exit 1;;\n"
             : $"  *\"forward tcp:0\"*) echo {Port}; exit 0;;\n");
@@ -72,6 +81,11 @@ internal sealed class FakeAdb : IDisposable
     }
 
     public string? ApkSha256 { get; }
+
+    public string InstalledMarker => Path.Combine(Dir, "installed");
+
+    /// <summary>Whether the Collector package is on the fake phone right now.</summary>
+    public bool CollectorInstalled => File.Exists(InstalledMarker);
 
     public string[] Calls => File.Exists(CallsLog) ? File.ReadAllLines(CallsLog) : Array.Empty<string>();
 
@@ -97,4 +111,11 @@ internal sealed class FakeAdb : IDisposable
         _listener?.Stop();
         try { _server?.Wait(TimeSpan.FromSeconds(5)); } catch (AggregateException) { }
     }
+}
+
+/// <summary>Tests that set the process-wide <c>CollectorSession.PinnedApkSha256Override</c> run one at a time.</summary>
+[Xunit.CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class CollectorApkPin
+{
+    public const string Name = "Collector APK pin";
 }

@@ -177,7 +177,8 @@ internal sealed class FakeIdevice : IDisposable
     private readonly string _dir;
     public string CallsLog => Path.Combine(_dir, "calls.log");
 
-    public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E")
+    /// <param name="encryptionOnHangs">'idevicebackup2 encryption on' accepts the password and then never returns.</param>
+    public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false)
     {
         Sidecar = Path.Combine(root, "sidecar");
         var tools = Path.Combine(Sidecar, "mobile", "libimobiledevice", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -204,7 +205,7 @@ internal sealed class FakeIdevice : IDisposable
             """);
         Write(tools, "idevicebackup2", log + $"""
             case "$*" in
-              *"encryption on"*) shift 4; printf '%s' "$1" > '{pwFile}'; echo 'Backup encryption has been enabled successfully.';;
+              *"encryption on"*) shift 4; printf '%s' "$1" > '{pwFile}'; {(encryptionOnHangs ? "sleep 60;" : "")} echo 'Backup encryption has been enabled successfully.';;
               *"encryption off"*) echo 'Backup encryption has been disabled successfully.';;
               *"backup --full"*)
                  for last; do :; done
@@ -245,6 +246,8 @@ internal sealed class FakeIdevice : IDisposable
             try { await Task.Delay(20, _stop.Token); } catch (OperationCanceledException) { }
         }
     }
+
+    public string PasswordSetFile => _pwFile;
 
     public string[] Calls => File.Exists(CallsLog) ? File.ReadAllLines(CallsLog) : Array.Empty<string>();
 
