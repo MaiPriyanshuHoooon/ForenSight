@@ -105,4 +105,69 @@ public sealed class MobileSafetyTests
         Assert.Contains(fake.Calls, c => c.Contains("encryption off"));
         Assert.Contains("turned OFF again", Log(footprint));
     }
+
+    [Fact]
+    public async Task Every_adb_spawn_has_mdns_off_and_the_server_is_stopped_at_the_end()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeAdb(dir.Path, Ready, agentLines: null);
+        var footprint = new FootprintLog();
+        await new AndroidPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
+
+        Assert.NotEmpty(fake.Environments);
+        Assert.All(fake.Environments, e => Assert.Equal("ADB_MDNS=0 ADB_MDNS_AUTO_CONNECT=0", e));
+        Assert.Equal("kill-server", fake.Calls[^1]);
+        var log = Log(footprint);
+        Assert.Contains("127.0.0.1:5037", log);
+        Assert.Contains("adbkey", log);
+        Assert.Contains("stopped with 'adb kill-server'", log);
+    }
+
+    [Fact]
+    public async Task Discovery_records_the_host_footprint_and_stops_the_adb_server()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeAdb(dir.Path, Ready, agentLines: null, withApk: false);
+        var footprint = new FootprintLog();
+        var result = await ForenSight.Modules.Mobile.DeviceDiscovery.ListAsync(fake.Sidecar, footprint, CancellationToken.None);
+        Assert.Single(result.Devices);
+        Assert.Contains(fake.Calls, c => c == "kill-server");
+        Assert.Contains("127.0.0.1:5037", Log(footprint));
+    }
+
+    [Fact]
+    public async Task A_phone_on_network_adb_is_refused_by_discovery_and_by_the_module()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const string wifi = "192.168.1.20:5555";
+        using var dir = new TempDirectory();
+        using var fake = new FakeAdb(dir.Path, Ready, agentLines: null, serial: wifi, devicesProps: "product:a54x model:SM_A546E device:a54x transport_id:2");
+
+        var found = Assert.Single((await ForenSight.Modules.Mobile.DeviceDiscovery.ListAsync(fake.Sidecar, new FootprintLog(), CancellationToken.None)).Devices);
+        Assert.False(found.Ready);
+        Assert.Equal("Network (ADB over TCP)", found.ConnectedVia);
+        Assert.DoesNotContain(fake.Calls, c => c.Contains("getprop")); // not even identity is read over the network
+
+        var footprint = new FootprintLog();
+        var context = Context(fake, Path.Combine(dir.Path, "out"), footprint) with { Device = new DeviceTarget(TargetKind.AndroidDevice, wifi) };
+        var facts = await new AndroidPhoneModule().CollectAsync(context, CancellationToken.None);
+        Assert.Empty(facts);
+        Assert.Contains("USB cable only", Log(footprint));
+        Assert.DoesNotContain(fake.Calls, c => c.Contains("getprop") || c.Contains("install") || c.Contains("content query"));
+    }
+
+    [Theory]
+    [InlineData("R58N91XYZAB", "usb:1-1 model:x", false, "Usb")]
+    [InlineData("R58N91XYZAB", "model:x transport_id:1", true, "Usb")]      // Windows adb never prints usb:
+    [InlineData("R58N91XYZAB", "model:x transport_id:1", false, "Network")] // elsewhere, no usb: means no cable
+    [InlineData("10.0.0.5:5555", "model:x", true, "Network")]
+    [InlineData("adb-R58N91XYZAB-AbCd._adb-tls-connect._tcp", "model:x", true, "Network")]
+    [InlineData("emulator-5554", "model:x", true, "Network")]
+    public void Adb_transport_is_usb_only_when_the_cable_is_evident(string serial, string props, bool windows, string expected)
+    {
+        var line = Assert.Single(AdbText.ParseDevices($"List of devices attached\n{serial} device {props}\n"));
+        Assert.Equal(expected, AdbText.Transport(line, windows).ToString());
+    }
 }

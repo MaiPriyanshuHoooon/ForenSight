@@ -38,6 +38,18 @@ internal sealed class IdeviceClient
             : new IdeviceClient(sidecarBase, udid, footprint, moduleId);
     }
 
+    /// <summary>What libimobiledevice leaves on the EXAMINER's computer, worded for the footprint log.</summary>
+    public static string HostFootprint()
+    {
+        var records = OperatingSystem.IsWindows()
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Apple", "Lockdown")
+            : OperatingSystem.IsMacOS() ? "/var/db/lockdown" : "/var/lib/lockdown";
+        return "libimobiledevice on this computer (disclosed by design, Gateway #27 §8): when an iPhone trusts this computer, a pairing " +
+               $"record for it (<UDID>.plist, holding the pairing keys and the phone's escrow keybag) is kept in '{records}' by usbmuxd " +
+               "(Apple Mobile Device Support on Windows); it stays after the scan, and anyone holding it can pair with that phone again " +
+               "while the phone keeps trusting this computer. Discovery itself never creates one: it does not ask the phone to trust.";
+    }
+
     /// <summary>The resolved path of one tool, or null (disclosed by the caller).</summary>
     public (string Path, string Origin)? Tool(string tool) =>
         MobileTools.Resolve(_sidecarBase, MobileTools.LibimobiledeviceFolder, tool);

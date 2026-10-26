@@ -38,6 +38,27 @@ internal static class AdbText
         return list;
     }
 
+    /// <summary>How adb reaches a device. Only <see cref="AdbTransport.Usb"/> is read (Gateway #26 §5: the cable is the
+    /// trust boundary); a phone on Wi-Fi/network adb, an emulator or an mDNS-discovered device is refused.</summary>
+    public enum AdbTransport { Usb, Network }
+
+    /// <summary><c>usb:</c> (the USB device path) marks a cable on Linux and macOS. Windows adb never prints it, so
+    /// there a device counts as USB unless its serial has a network shape (<c>host:port</c>, an mDNS
+    /// <c>._adb-tls-</c> name) or is an emulator.</summary>
+    public static AdbTransport Transport(DeviceLine line, bool windows)
+    {
+        var s = line.Serial;
+        if (s.Contains(':') || s.Contains("._adb-tls-", StringComparison.Ordinal) || s.StartsWith("emulator-", StringComparison.Ordinal))
+            return AdbTransport.Network;
+        if (line.Props.ContainsKey("usb"))
+            return AdbTransport.Usb;
+        return windows ? AdbTransport.Usb : AdbTransport.Network;
+    }
+
+    public const string NetworkRefusal =
+        "Connected over the network (Wi-Fi / TCP adb), not USB — ForenSight reads phones over a USB cable only. " +
+        "Turn off wireless debugging, connect the phone with a cable, and refresh";
+
     /// <summary><c>getprop</c> output: <c>[ro.product.model]: [SM-A546E]</c> per line.</summary>
     public static IReadOnlyDictionary<string, string> ParseGetprop(string text)
     {

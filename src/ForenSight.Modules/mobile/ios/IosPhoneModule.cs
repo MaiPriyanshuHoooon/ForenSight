@@ -51,6 +51,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, "iPhone: " + MobileTools.Missing("idevice_id", MobileTools.LibimobiledeviceFolder));
             return Array.Empty<Fact>();
         }
+        Disclose(context, IdeviceClient.HostFootprint());
 
         var facts = new List<Fact>();
         var progress = context.Progress;

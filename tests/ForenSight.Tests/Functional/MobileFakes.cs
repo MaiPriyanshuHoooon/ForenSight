@@ -17,6 +17,7 @@ internal sealed class FakeAdb : IDisposable
     public string Sidecar { get; }
     public string Dir { get; }
     public string CallsLog => Path.Combine(Dir, "calls.log");
+    public string EnvLog => Path.Combine(Dir, "env.log");
     public string NonceFile => Path.Combine(Dir, "nonce");
     private readonly TcpListener? _listener;
     private readonly Task? _server;
@@ -28,7 +29,7 @@ internal sealed class FakeAdb : IDisposable
     /// <param name="preinstalled">The Collector package is already on the "phone" before the run starts.</param>
     /// <param name="installHangs">'adb install' puts the package on the phone and then never returns.</param>
     public FakeAdb(string root, IReadOnlyList<(string Match, string Output)> responses, IReadOnlyList<string>? agentLines, bool withApk = true,
-        bool preinstalled = false, bool installHangs = false)
+        bool preinstalled = false, bool installHangs = false, string serial = "R58N91XYZAB", string devicesProps = "usb:1-1 product:a54xnsxx model:SM_A546E device:a54x transport_id:1")
     {
         Sidecar = Path.Combine(root, "sidecar");
         var toolDir = Path.Combine(Sidecar, "mobile", "adb", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -53,6 +54,7 @@ internal sealed class FakeAdb : IDisposable
 
         var sb = new StringBuilder("#!/bin/sh\n");
         sb.Append($"printf '%s\\n' \"$*\" >> '{CallsLog}'\n");
+        sb.Append($"printf 'ADB_MDNS=%s ADB_MDNS_AUTO_CONNECT=%s\\n' \"$ADB_MDNS\" \"$ADB_MDNS_AUTO_CONNECT\" >> '{EnvLog}'\n");
         sb.Append("case \"$*\" in\n");
         // The Collector app lifecycle, answered generically.
         // The package's presence is a marker file, so install / pm path / uninstall agree with each other.
@@ -73,6 +75,7 @@ internal sealed class FakeAdb : IDisposable
             File.WriteAllText(file, output);
             sb.Append($"  *\"{match}\"*) cat '{file}'; exit 0;;\n");
         }
+        sb.Append($"  *\"devices -l\"*) printf 'List of devices attached\\n%s device %s\\n\\n' '{serial}' '{devicesProps}'; exit 0;;\n");
         sb.Append("  *) exit 0;;\n");
         sb.Append("esac\n");
         var script = Path.Combine(toolDir, "adb");
@@ -86,6 +89,9 @@ internal sealed class FakeAdb : IDisposable
 
     /// <summary>Whether the Collector package is on the fake phone right now.</summary>
     public bool CollectorInstalled => File.Exists(InstalledMarker);
+
+    /// <summary>The mDNS environment each adb spawn saw, one line per spawn.</summary>
+    public string[] Environments => File.Exists(EnvLog) ? File.ReadAllLines(EnvLog) : Array.Empty<string>();
 
     public string[] Calls => File.Exists(CallsLog) ? File.ReadAllLines(CallsLog) : Array.Empty<string>();
 

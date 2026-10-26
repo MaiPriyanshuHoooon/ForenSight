@@ -59,6 +59,9 @@ public static class DeviceDiscovery
                     continue;
                 }
                 var (state, ready, action) = AdbText.DescribeState(line.State);
+                var network = AdbText.Transport(line, OperatingSystem.IsWindows()) == AdbText.AdbTransport.Network;
+                if (network)
+                    (state, ready, action) = ("Network adb (refused)", false, AdbText.NetworkRefusal);
                 string? model = line.Props.TryGetValue("model", out var m) ? m.Replace('_', ' ') : null;
                 string? maker = null, os = null;
                 if (ready)
@@ -73,12 +76,17 @@ public static class DeviceDiscovery
                     }
                 }
                 devices.Add(new ConnectedDevice(new DeviceTarget(TargetKind.AndroidDevice, line.Serial),
-                    model, maker, os, state, ready, action, "USB (ADB)"));
+                    model, maker, os, state, ready, action, network ? "Network (ADB over TCP)" : "USB (ADB)"));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             notes.Add($"Android: discovery failed — {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            footprint.Record(FootprintKind.Other, ModuleId, AdbClient.HostFootprint());
+            await adb.StopServerAsync();
         }
     }
 
@@ -99,6 +107,7 @@ public static class DeviceDiscovery
                           "On Windows this needs Apple Mobile Device Support; on Linux the usbmuxd service.");
                 return;
             }
+            footprint.Record(FootprintKind.Other, ModuleId, IdeviceClient.HostFootprint());
             foreach (var udid in IdeviceText.ParseUdids(stdout))
             {
                 if (!DeviceTarget.IsSafeIdentifier(udid))

@@ -55,16 +55,21 @@ devicesCommand.SetAction(async (parseResult, cancellationToken) =>
     foreach (var note in result.Notes)
         Console.Error.WriteLine($"Note: {note}");
     if (result.Devices.Count == 0)
-    {
         Console.WriteLine("(no phones found)");
-        return 0;
-    }
-    Console.WriteLine($"{result.Devices.Count} phone(s):");
-    foreach (var d in result.Devices)
+    else
     {
-        Console.WriteLine($"  {d.Target,-36} {d.Model ?? "(unknown model)"} · {d.OsVersion ?? "(unknown OS)"} · {d.ConnectedVia}");
-        Console.WriteLine($"  {"",-36} {(d.Ready ? "READY" : "NOT READY")}: {d.State}{(d.Action is null ? "" : " — " + d.Action)}");
+        Console.WriteLine($"{result.Devices.Count} phone(s):");
+        foreach (var d in result.Devices)
+        {
+            Console.WriteLine($"  {d.Target,-36} {d.Model ?? "(unknown model)"} · {d.OsVersion ?? "(unknown OS)"} · {d.ConnectedVia}");
+            Console.WriteLine($"  {"",-36} {(d.Ready ? "READY" : "NOT READY")}: {d.State}{(d.Action is null ? "" : " — " + d.Action)}");
+        }
     }
+    // No report folder exists for this command, so its footprint (every adb / idevice* spawn, and what those
+    // tools leave on this computer) is printed instead of being discarded.
+    Console.Error.WriteLine("Footprint of this command:");
+    foreach (var entry in footprint.Snapshot())
+        Console.Error.WriteLine($"  [{entry.Kind}] {entry.Detail}");
     return 0;
 });
 root.Subcommands.Add(devicesCommand);

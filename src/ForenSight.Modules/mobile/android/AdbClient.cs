@@ -19,6 +19,14 @@ internal sealed partial class AdbClient
     public const string Folder = MobileTools.AdbFolder;
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(60);
 
+    /// <summary>Every adb spawn runs with mDNS discovery off, so a scan never multicasts on the examiner's network
+    /// or auto-connects to a phone that is not on the cable. (A server the operator started earlier keeps its own settings.)</summary>
+    internal static readonly IReadOnlyDictionary<string, string> QuietEnvironment = new Dictionary<string, string>
+    {
+        ["ADB_MDNS"] = "0",
+        ["ADB_MDNS_AUTO_CONNECT"] = "0",
+    };
+
     private readonly FootprintLog _footprint;
     private readonly string _moduleId;
 
@@ -58,7 +66,44 @@ internal sealed partial class AdbClient
         }
         argv.AddRange(args);
         return ProcessRunner.RunAsync(AdbPath, argv, _moduleId, subArtifact, _footprint, ct,
-            timeout ?? DefaultTimeout, stdoutLineSink: stdoutLineSink);
+            timeout ?? DefaultTimeout, environment: QuietEnvironment, stdoutLineSink: stdoutLineSink);
+    }
+
+    /// <summary><c>adb kill-server</c>: stops the host-side server adb started, so nothing keeps listening on
+    /// 127.0.0.1:5037 after ForenSight is done. Never throws (it runs from cleanup paths).</summary>
+    public async Task StopServerAsync()
+    {
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            var (exit, _, stderr) = await ProcessRunner.RunAsync(AdbPath, new[] { "kill-server" }, _moduleId, "adb server", _footprint, cleanup.Token,
+                TimeSpan.FromSeconds(30), environment: QuietEnvironment);
+            _footprint.Record(FootprintKind.Other, _moduleId, exit == 0
+                ? "adb server on this computer (127.0.0.1:5037) stopped with 'adb kill-server'."
+                : $"'adb kill-server' exited {exit}: {Trim(stderr)} — the adb server may still be running on 127.0.0.1:5037.");
+        }
+        catch (Exception ex)
+        {
+            _footprint.Record(FootprintKind.Other, _moduleId,
+                $"'adb kill-server' failed ({ex.GetType().Name}) — the adb server may still be running on 127.0.0.1:5037.");
+        }
+    }
+
+    /// <summary>What running adb leaves on the EXAMINER's computer (not the phone), worded for the footprint log.</summary>
+    public static string HostFootprint()
+    {
+        var home = Environment.GetEnvironmentVariable("ANDROID_USER_HOME") is { Length: > 0 } androidHome
+            ? androidHome
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android");
+        var key = Path.Combine(home, "adbkey");
+        var log = OperatingSystem.IsWindows()
+            ? Path.Combine(Path.GetTempPath(), "adb.log")
+            : Path.Combine(Path.GetTempPath(), "adb.<uid>.log");
+        return "adb on this computer (disclosed by design, Gateway #26 §8): it runs a server bound to 127.0.0.1:5037 (loopback only) while " +
+               "ForenSight uses it, stopped with 'adb kill-server' at the end; it keeps this computer's ADB key pair at " +
+               $"'{key}' and '{key}.pub' ({(File.Exists(key) ? "already present" : "created on first use")}) — the public half is what the phone " +
+               $"stores when USB debugging is allowed; and it writes its own log to '{log}'. mDNS discovery is turned off (ADB_MDNS=0) for every " +
+               "adb ForenSight starts, so nothing is multicast on the network.";
     }
 
     /// <summary>Runs <c>adb shell</c> with constant / pre-checked tokens; returns stdout, or null on a

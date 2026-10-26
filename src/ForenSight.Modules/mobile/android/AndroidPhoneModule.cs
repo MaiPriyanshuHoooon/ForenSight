@@ -50,13 +50,35 @@ public sealed class AndroidPhoneModule : ICollectorModule
             return Array.Empty<Fact>();
         }
         Disclose(context, $"Android Phone: using adb at '{adb.AdbPath}' (from {adb.Origin}).");
+        Disclose(context, AdbClient.HostFootprint());
+        try
+        {
+            return await CollectFromAsync(context, device, adb, cancellationToken);
+        }
+        finally
+        {
+            await adb.StopServerAsync();
+        }
+    }
 
+    private async Task<IReadOnlyList<Fact>> CollectFromAsync(CollectionContext context, DeviceTarget device, AdbClient adb, CancellationToken cancellationToken)
+    {
         var progress = context.Progress;
         progress.SetActivity("Android: checking the phone");
         var (stateExit, state, _) = await adb.RunAsync("Device", new[] { "get-state" }, cancellationToken, TimeSpan.FromSeconds(30));
         if (stateExit != 0 || state.Trim() != "device")
         {
             Disclose(context, $"Android Phone: {device} is not ready (adb get-state: '{state.Trim()}'). Unlock it and accept the USB debugging prompt. Nothing was collected.");
+            return Array.Empty<Fact>();
+        }
+        // The cable is the trust boundary (Gateway #26 §5): a serial that adb reaches over the network is refused.
+        var (listExit, listing, _) = await adb.RunAsync("Device", new[] { "devices", "-l" }, cancellationToken, TimeSpan.FromSeconds(30));
+        var line = listExit == 0 ? AdbText.ParseDevices(listing).FirstOrDefault(l => l.Serial == device.Identifier) : null;
+        if (line is null || AdbText.Transport(line, OperatingSystem.IsWindows()) != AdbText.AdbTransport.Usb)
+        {
+            Disclose(context, line is null
+                ? $"Android Phone: {device} is not in 'adb devices -l', so whether it is on a USB cable cannot be confirmed. Nothing was collected."
+                : $"Android Phone: {device} — {AdbText.NetworkRefusal}. Nothing was collected.");
             return Array.Empty<Fact>();
         }
 
