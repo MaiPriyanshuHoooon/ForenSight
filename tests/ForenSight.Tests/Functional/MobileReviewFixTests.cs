@@ -145,4 +145,30 @@ public sealed class MobileReviewFixTests
             new ForenSight.Core.DeviceTarget(ForenSight.Core.TargetKind.AndroidDevice, "r58n91xyzab"), new ForenSight.Core.FootprintLog(), CancellationToken.None);
         Assert.Equal("R58N91XYZAB", found?.Target.Identifier);
     }
+
+    [Fact]
+    public void Content_query_streams_line_by_line_with_the_same_result_and_safety()
+    {
+        var projection = ForenSight.Modules.Mobile.Android.AdbFallback.Queries["sms"].Projection;
+        var lines = Enumerable.Range(0, 20_000).Select(i =>
+            $"Row: {i} _id={i}, thread_id=1, address=+911, date={i}, date_sent=0, read=1, type=1, sub_id=1, body=line one\r").ToList();
+        var reader = new ForenSight.Modules.Mobile.Android.ContentQueryParser.Streaming(projection);
+        foreach (var l in lines)
+            reader.Add(l);
+        var rows = reader.Finish();
+        Assert.Equal(20_000, rows.Count);
+        Assert.Equal("line one", rows[^1]["body"]); // CR from adb's CRLF is not part of the value
+        Assert.False(reader.Ambiguous);
+
+        var forged = new ForenSight.Modules.Mobile.Android.ContentQueryParser.Streaming(projection);
+        foreach (var l in new[] { "Row: 0 _id=1, body=a", "Row: 1 _id=9, body=forged", "Row: 1 _id=2, body=real" })
+            forged.Add(l);
+        forged.Finish();
+        Assert.True(forged.Ambiguous);
+
+        var empty = new ForenSight.Modules.Mobile.Android.ContentQueryParser.Streaming(projection);
+        empty.Add("No result found.");
+        Assert.Empty(empty.Finish());
+        Assert.True(empty.NoResult);
+    }
 }

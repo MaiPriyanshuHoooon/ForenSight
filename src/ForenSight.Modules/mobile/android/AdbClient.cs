@@ -121,6 +121,21 @@ internal sealed partial class AdbClient
         return null;
     }
 
+    /// <summary>Like <see cref="ShellAsync"/> but streams stdout line by line to <paramref name="sink"/> (no capture,
+    /// so no capture cap) for outputs that grow with the phone — a provider with years of messages. Returns the
+    /// exit code; a non-zero exit is disclosed like <see cref="ShellAsync"/>.</summary>
+    public async Task<int> ShellStreamAsync(string subArtifact, Action<string> sink, TimeSpan timeout, CancellationToken ct, params string[] tokens)
+    {
+        foreach (var t in tokens)
+            if (!IsSafeShellToken(t))
+                throw new ArgumentException($"Refusing to pass '{t}' to the phone's shell.", nameof(tokens));
+        var (exit, _, stderr) = await RunAsync(subArtifact, new[] { "shell" }.Concat(tokens).ToArray(), ct, timeout, stdoutLineSink: sink);
+        if (exit != 0)
+            _footprint.Record(FootprintKind.Other, _moduleId,
+                $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {Trim(stderr)}");
+        return exit;
+    }
+
     /// <summary>Letters, digits and <c>._:/=,+%-</c> only — no spaces, quotes, globs, <c>;</c>, <c>|</c>, <c>$</c> or
     /// backticks, so a token cannot become a second command on the phone.</summary>
     public static bool IsSafeShellToken(string token) => SafeToken().IsMatch(token);

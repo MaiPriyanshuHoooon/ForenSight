@@ -23,6 +23,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
     public TargetKind TargetKind => TargetKind.AndroidDevice;
 
+    /// <summary>A provider read over adb streams for as long as this (years of SMS on a slow phone), not the 60 s default.</summary>
+    private static readonly TimeSpan ContentQueryTimeout = TimeSpan.FromMinutes(30);
+
     /// <summary>Artifacts the ADB fallback can read when the app could not.</summary>
     private static readonly string[] FallbackArtifacts = { "sms", "calls", "contacts", "calendar", "apps", "accounts", "bluetooth" };
 
@@ -205,17 +208,19 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 default:
                 {
                     var (uri, projection) = AdbFallback.Queries[artifact];
-                    var text = await adb.ShellAsync(artifact, ct, "content", "query", "--uri", uri, "--projection", string.Join(':', projection));
-                    if (text is null)
+                    var reader = new ContentQueryParser.Streaming(projection);
+                    var exit = await adb.ShellStreamAsync(artifact, reader.Add, ContentQueryTimeout, ct,
+                        "content", "query", "--uri", uri, "--projection", string.Join(':', projection));
+                    var rows = reader.Finish();
+                    if (exit != 0)
                         return "the phone refused this provider to the adb shell user";
-                    var rows = ContentQueryParser.Parse(text, projection, out var ambiguous);
-                    if (ambiguous)
+                    if (reader.Ambiguous)
                         return "NOT COLLECTED — adb's row numbering broke sequence, which means a stored value (an SMS body, a name) " +
                                "contains a line that imitates a new row. The output cannot be split without risking a fabricated row, " +
                                "so none of it was used. This artifact needs the Collector app";
                     foreach (var line in AdbFallback.ToAgentLines(artifact, rows))
                         fallback.Accept(line);
-                    return rows.Count == 0 && text.Contains("No result found", StringComparison.Ordinal) ? "the provider returned no rows" : null;
+                    return rows.Count == 0 && reader.NoResult ? "the provider returned no rows" : null;
                 }
             }
         }

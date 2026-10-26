@@ -20,34 +20,63 @@ internal static class ContentQueryParser
 
     public static List<Dictionary<string, string?>> Parse(string text, IReadOnlyList<string> projection, out bool ambiguous)
     {
-        var rows = new List<Dictionary<string, string?>>();
-        var current = new System.Text.StringBuilder();
-        var inRow = false;
-        var next = 0L;
-        ambiguous = false;
-        foreach (var rawLine in text.Replace("\r\n", "\n").Split('\n'))
+        var reader = new Streaming(projection);
+        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+            reader.Add(line);
+        var rows = reader.Finish();
+        ambiguous = reader.Ambiguous;
+        return rows;
+    }
+
+    /// <summary>The same parser fed one line at a time, so a large provider streams through
+    /// <c>stdoutLineSink</c> instead of being captured whole (and hitting the process capture cap).</summary>
+    public sealed class Streaming
+    {
+        private readonly IReadOnlyList<string> _projection;
+        private readonly List<Dictionary<string, string?>> _rows = new();
+        private readonly System.Text.StringBuilder _current = new();
+        private bool _inRow;
+        private long _next;
+
+        public Streaming(IReadOnlyList<string> projection) => _projection = projection;
+
+        public bool Ambiguous { get; private set; }
+
+        /// <summary>adb's own "No result found." line was seen: the provider answered and is empty.</summary>
+        public bool NoResult { get; private set; }
+
+        public void Add(string rawLine)
         {
+            rawLine = rawLine.TrimEnd('\r');
+            if (!_inRow && rawLine.StartsWith("No result found", StringComparison.Ordinal))
+                NoResult = true;
             if (IsRowStart(rawLine, out var index, out var rest))
             {
-                if (index == next)
+                if (index == _next)
                 {
-                    if (inRow)
-                        rows.Add(ParseRow(current.ToString(), projection));
-                    current.Clear().Append(rest);
-                    inRow = true;
-                    next++;
-                    continue;
+                    if (_inRow)
+                        _rows.Add(ParseRow(_current.ToString(), _projection));
+                    _current.Clear().Append(rest);
+                    _inRow = true;
+                    _next++;
+                    return;
                 }
                 // Out of sequence: either a value that contains "Row: N " or a repeat of an index a
                 // value already claimed. Either way the split cannot be trusted.
-                ambiguous = true;
+                Ambiguous = true;
             }
-            if (inRow)
-                current.Append('\n').Append(rawLine);
+            if (_inRow)
+                _current.Append('\n').Append(rawLine);
         }
-        if (inRow)
-            rows.Add(ParseRow(current.ToString().TrimEnd('\n'), projection));
-        return rows;
+
+        public List<Dictionary<string, string?>> Finish()
+        {
+            if (_inRow)
+                _rows.Add(ParseRow(_current.ToString().TrimEnd('\n'), _projection));
+            _inRow = false;
+            _current.Clear();
+            return _rows;
+        }
     }
 
     private static bool IsRowStart(string line, out long index, out string rest)
