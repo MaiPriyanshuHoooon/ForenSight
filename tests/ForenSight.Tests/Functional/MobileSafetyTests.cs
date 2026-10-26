@@ -205,4 +205,66 @@ public sealed class MobileSafetyTests
     {
         Assert.Equal(state, ForenSight.Modules.Mobile.Ios.IdeviceText.DescribeLockdownError(stderr).State);
     }
+
+    [Fact]
+    public async Task The_stream_needs_the_hosts_secret_is_saved_byte_exact_and_caps_line_length()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var agentLines = new[]
+        {
+            """{"t":"account","name":"raj.k@gmail.com","type":"com.google"}""" + "\r",          // raw CRLF must survive into the saved stream
+            "{\"t\":\"sms\",\"id\":1,\"body\":\"" + new string('x', CollectorSession.MaxLineBytes) + "\"}", // longer than the host reads
+            """{"t":"account","name":"+919876544102","type":"com.whatsapp"}""",
+            """{"t":"done","artifact":"accounts","count":2}""",
+            """{"t":"end"}""",
+        };
+        using var fake = new FakeAdb(dir.Path, Ready, agentLines);
+        CollectorSession.PinnedApkSha256Override = fake.ApkSha256;
+        try
+        {
+            var footprint = new FootprintLog();
+            var output = Path.Combine(dir.Path, "out");
+            var facts = await new AndroidPhoneModule().CollectAsync(Context(fake, output, footprint), CancellationToken.None);
+            var log = Log(footprint);
+
+            // The secret crossed only the forwarded connection; 'am start' carried its hash.
+            Assert.True(fake.SecretMatched);
+            var amStart = Assert.Single(fake.Calls, c => c.Contains("am start"));
+            Assert.Contains("--es auth ", amStart);
+            Assert.DoesNotContain(fake.ReceivedSecret!, amStart);
+            Assert.DoesNotContain(fake.ReceivedSecret!, log);
+
+            Assert.Equal(2, facts.Count(f => f.SubArtifact == "Accounts")); // the line after the oversized one still parses
+            Assert.Contains("longer than 16 MiB were not parsed", log);
+
+            var saved = File.ReadAllBytes(Path.Combine(output, "phone", "collector-stream.ndjson"));
+            Assert.Contains("com.google\"}\r\n", System.Text.Encoding.UTF8.GetString(saved));
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(saved)).ToLowerInvariant();
+            Assert.Contains($"SHA-256 {hash}", log);
+        }
+        finally
+        {
+            CollectorSession.PinnedApkSha256Override = null;
+        }
+    }
+
+    [Fact]
+    public async Task A_refused_usage_stats_grant_is_disclosed()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeAdb(dir.Path, Ready, agentLines: new[] { """{"t":"end"}""" }, failing: new[] { "appops set" });
+        CollectorSession.PinnedApkSha256Override = fake.ApkSha256;
+        try
+        {
+            var footprint = new FootprintLog();
+            await new AndroidPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
+            Assert.Contains("usage-stats app-op could NOT be granted", Log(footprint));
+        }
+        finally
+        {
+            CollectorSession.PinnedApkSha256Override = null;
+        }
+    }
 }

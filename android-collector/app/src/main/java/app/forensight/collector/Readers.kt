@@ -97,11 +97,11 @@ class Readers(private val ctx: Context, private val out: Ndjson) {
     private fun mms(): Int = query(Telephony.Mms.CONTENT_URI) { c ->
         val id = c.long("_id") ?: return@query
         val addresses = org.json.JSONArray()
-        query(Uri.parse("content://mms/$id/addr")) { a ->
+        query(Uri.parse("content://mms/$id/addr"), required = false) { a ->
             addresses.put(org.json.JSONObject().put("address", a.str("address")).put("type", a.long("type")))
         }
         val parts = org.json.JSONArray()
-        query(Uri.parse("content://mms/part"), "${Telephony.Mms.Part.MSG_ID} = ?", arrayOf(id.toString())) { p ->
+        query(Uri.parse("content://mms/part"), "${Telephony.Mms.Part.MSG_ID} = ?", arrayOf(id.toString()), required = false) { p ->
             val partId = p.long("_id")
             val ct = p.str(Telephony.Mms.Part.CONTENT_TYPE)
             val part = org.json.JSONObject()
@@ -183,7 +183,7 @@ class Readers(private val ctx: Context, private val out: Ndjson) {
     private fun calendar(): Int = query(CalendarContract.Events.CONTENT_URI) { c ->
         val id = c.long("_id")
         val attendees = mutableListOf<String?>()
-        if (id != null) query(CalendarContract.Attendees.CONTENT_URI, "${CalendarContract.Attendees.EVENT_ID} = ?", arrayOf(id.toString())) { a ->
+        if (id != null) query(CalendarContract.Attendees.CONTENT_URI, "${CalendarContract.Attendees.EVENT_ID} = ?", arrayOf(id.toString()), required = false) { a ->
             attendees += a.str(CalendarContract.Attendees.ATTENDEE_EMAIL) ?: a.str(CalendarContract.Attendees.ATTENDEE_NAME)
         }
         out.write("calendar") {
@@ -303,10 +303,18 @@ class Readers(private val ctx: Context, private val out: Ndjson) {
 
     // ---- helpers ---------------------------------------------------------------------------------
 
-    /** Iterates a provider read-only; returns the row count. A SecurityException propagates to the reader's `error` record. */
-    private fun query(uri: Uri, selection: String? = null, args: Array<String>? = null, row: (Cursor) -> Unit): Int {
+    /**
+     * Iterates a provider read-only; returns the row count. A SecurityException propagates to the reader's `error`
+     * record. A NULL cursor (the provider refused or does not exist on this OEM build) also throws, so the reader
+     * reports `error` and the host runs its ADB fallback — it must never look like an empty provider (`done`, 0).
+     * Nested look-ups (an MMS's parts, an event's attendees) pass `required = false`: a missing sub-table leaves
+     * that one row incomplete rather than failing the whole artifact.
+     */
+    private fun query(uri: Uri, selection: String? = null, args: Array<String>? = null, required: Boolean = true, row: (Cursor) -> Unit): Int {
+        val cursor = resolver.query(uri, null, selection, args, null)
+            ?: if (required) throw IllegalStateException("the provider returned no cursor for $uri") else return 0
         var n = 0
-        resolver.query(uri, null, selection, args, null)?.use { c ->
+        cursor.use { c ->
             while (c.moveToNext()) {
                 row(c)
                 n++

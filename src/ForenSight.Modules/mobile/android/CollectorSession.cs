@@ -31,6 +31,10 @@ internal sealed class CollectorSession
     internal static string? PinnedApkSha256Override { get; set; }
 
     private static readonly TimeSpan ConnectWindow = TimeSpan.FromSeconds(20);
+
+    /// <summary>Longest NDJSON line read from the phone. A hostile or broken stream cannot make the host buffer
+    /// more than this per line; a longer line is counted as malformed (its bytes stay in the saved raw stream).</summary>
+    internal const int MaxLineBytes = 16 * 1024 * 1024;
     private static readonly TimeSpan StreamTimeout = TimeSpan.FromMinutes(30);
 
     private readonly AdbClient _adb;
@@ -88,6 +92,10 @@ internal sealed class CollectorSession
 
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var socketName = "forensight-" + nonce;
+        // The secret authenticates THIS host to the app (PROTOCOL.md §Transport): it travels only inside the
+        // forwarded connection, while 'am start' — whose arguments other processes may see — carries its hash.
+        var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var auth = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(secret))).ToLowerInvariant();
         int? port = null;
         // installAttempted is set BEFORE 'adb install' runs: a timeout or cancel mid-install can still leave
         // the package on the phone, and only a probe afterwards can tell. installed = the install reported Success.
@@ -107,7 +115,9 @@ internal sealed class CollectorSession
             }
             installed = true;
 
-            await _adb.ShellAsync("Collector app", ct, "appops", "set", Package, "GET_USAGE_STATS", "allow");
+            if (await _adb.ShellAsync("Collector app", ct, "appops", "set", Package, "GET_USAGE_STATS", "allow") is null)
+                Footprint("The usage-stats app-op could NOT be granted to the Collector app ('appops set' failed), so App Usage will be " +
+                          "reported by the app as an error or as empty. An empty App Usage from this run is not evidence of no app use.");
 
             (exit, stdout, stderr) = await _adb.RunAsync("Collector app", new[] { "forward", "tcp:0", "localabstract:" + socketName }, ct);
             if (exit != 0 || !int.TryParse(stdout.Trim(), out var p) || p is <= 0 or > 65535)
@@ -119,7 +129,7 @@ internal sealed class CollectorSession
             Footprint($"adb forwarded 127.0.0.1:{p} (this computer, loopback only) to the app's abstract socket '{socketName}' on the phone over USB. " +
                       "No network interface is used; the app has no INTERNET permission.");
 
-            if (await _adb.ShellAsync("Collector app", ct, "am", "start", "-W", "-n", Activity, "--es", "nonce", nonce) is null)
+            if (await _adb.ShellAsync("Collector app", ct, "am", "start", "-W", "-n", Activity, "--es", "nonce", nonce, "--es", "auth", auth) is null)
             {
                 Refusal = "the Collector app could not be started ('am start' failed)";
                 return null;
@@ -128,7 +138,7 @@ internal sealed class CollectorSession
             var parser = new AgentStreamParser(_moduleId, nonce);
             Directory.CreateDirectory(phoneFolder);
             StreamPath = Path.Combine(phoneFolder, "collector-stream.ndjson");
-            await ReadStreamAsync(p, parser, StreamPath, ct);
+            await ReadStreamAsync(p, parser, StreamPath, secret, ct);
             if (!parser.HelloOk)
             {
                 Refusal = "the Collector app's stream was refused: " + (parser.HelloProblem ?? "no data arrived");
@@ -170,14 +180,16 @@ internal sealed class CollectorSession
             : $"UNINSTALL NOT CONFIRMED: the Collector app ({Package}) may still be installed on the phone. Remove it with 'adb uninstall {Package}' or from Settings → Apps.");
     }
 
-    private async Task ReadStreamAsync(int port, AgentStreamParser parser, string streamPath, CancellationToken ct)
+    private async Task ReadStreamAsync(int port, AgentStreamParser parser, string streamPath, string secret, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(StreamTimeout);
         await using var raw = new FileStream(streamPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        // The RAW bytes the phone sent are what is saved and hashed (a tee), never lines re-encoded by this host.
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        long lines = 0;
+        long lines = 0, bytes = 0;
         var deadline = DateTime.UtcNow + ConnectWindow;
+        var hello = Encoding.ASCII.GetBytes(secret + "\n");
         // adb accepts the forward at once but closes it while the app's server socket does not exist yet,
         // so an immediately-empty connection is retried until the app is listening.
         while (true)
@@ -189,27 +201,76 @@ internal sealed class CollectorSession
                 await Task.Delay(500, timeout.Token);
                 continue;
             }
-            using var reader = new StreamReader(client.GetStream(), new UTF8Encoding(false));
-            string? line;
+            var stream = client.GetStream();
             var any = false;
-            while ((line = await reader.ReadLineAsync(timeout.Token)) is not null)
+            try
             {
-                any = true;
-                var bytes = Encoding.UTF8.GetBytes(line + "\n");
-                sha.AppendData(bytes);
-                await raw.WriteAsync(bytes, timeout.Token);
-                lines++;
-                if (!parser.Accept(line) || parser.Ended)
-                    break;
+                await stream.WriteAsync(hello, timeout.Token);
+                var buffer = new byte[64 * 1024];
+                var line = new MemoryStream();
+                var oversized = false;
+                var stop = false;
+                int n;
+                while (!stop && (n = await stream.ReadAsync(buffer, timeout.Token)) > 0)
+                {
+                    any = true;
+                    sha.AppendData(buffer, 0, n);
+                    await raw.WriteAsync(buffer.AsMemory(0, n), timeout.Token);
+                    bytes += n;
+                    var start = 0;
+                    for (var i = 0; i < n && !stop; i++)
+                    {
+                        if (buffer[i] != (byte)'\n')
+                            continue;
+                        Append(line, buffer, start, i - start, ref oversized);
+                        start = i + 1;
+                        stop = !Feed(line, ref oversized);
+                        lines++;
+                    }
+                    if (!stop)
+                        Append(line, buffer, start, n - start, ref oversized);
+                }
+                if (!stop && (line.Length > 0 || oversized))
+                {
+                    Feed(line, ref oversized); // a last line with no newline is still a line
+                    lines++;
+                }
             }
+            catch (IOException) when (!any && DateTime.UtcNow < deadline) { /* closed before the app listened: retry */ }
             if (any || DateTime.UtcNow > deadline)
                 break;
             await Task.Delay(500, timeout.Token);
         }
         await raw.FlushAsync(timeout.Token);
         StreamSha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
-        Footprint($"Collector app stream saved to '{streamPath}' ({lines:N0} line(s), SHA-256 {StreamSha256}). " +
-                  (parser.Ended ? "The stream ended normally." : "The stream ended WITHOUT the app's end record — the collection may be partial."));
+        Footprint($"Collector app stream saved to '{streamPath}' exactly as received ({bytes:N0} byte(s), {lines:N0} line(s), SHA-256 {StreamSha256}). " +
+                  (parser.Ended ? "The stream ended normally." : "The stream ended WITHOUT the app's end record — the collection may be partial.") +
+                  (parser.OversizedLines > 0 ? $" {parser.OversizedLines:N0} line(s) longer than {MaxLineBytes / (1024 * 1024)} MiB were not parsed." : ""));
+
+        bool Feed(MemoryStream pending, ref bool tooLong)
+        {
+            var ok = tooLong
+                ? parser.AcceptOversized()
+                : parser.Accept(Encoding.UTF8.GetString(pending.GetBuffer(), 0, (int)pending.Length));
+            pending.SetLength(0);
+            tooLong = false;
+            return ok && !parser.Ended;
+        }
+    }
+
+    /// <summary>Adds bytes to the pending line unless that would cross <see cref="MaxLineBytes"/>; past it the line
+    /// is only marked oversized and its bytes are dropped (they are already in the raw file).</summary>
+    private static void Append(MemoryStream line, byte[] buffer, int offset, int count, ref bool oversized)
+    {
+        if (count <= 0 || oversized)
+            return;
+        if (line.Length + count > MaxLineBytes)
+        {
+            oversized = true;
+            line.SetLength(0);
+            return;
+        }
+        line.Write(buffer, offset, count);
     }
 
     /// <summary><c>pm path</c>: true = installed, false = not installed (exit 1, nothing printed), null = could not tell

@@ -2,35 +2,64 @@ package app.forensight.collector
 
 import android.app.Activity
 import android.net.LocalServerSocket
+import android.net.LocalSocket
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
+import java.security.MessageDigest
 
 /**
  * The ForenSight Collector agent (Gateway #26, android-collector/PROTOCOL.md).
  *
- * Started by the host with a nonce. Opens the abstract socket `forensight-<nonce>`, accepts EXACTLY ONE
- * connection (the one adb forwards from the examiner's computer), streams every artifact as NDJSON, then
- * closes and finishes. It writes nothing to the phone's storage and holds no INTERNET permission.
+ * Started by the host with a nonce and `auth` = SHA-256 of a secret. Opens the abstract socket
+ * `forensight-<nonce>` and streams to the FIRST connection that (a) comes from adbd (peer uid 2000, shell) and
+ * (b) sends the secret as its first line; any other connection is closed unanswered (at most [MAX_ATTEMPTS]).
+ * Then it streams every artifact as NDJSON, closes and finishes. It writes nothing to the phone's storage and
+ * holds no INTERNET permission.
  */
 class CollectorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val nonce = intent.getStringExtra("nonce")
-        if (nonce == null || !NONCE.matches(nonce)) {
+        val auth = intent.getStringExtra("auth")
+        if (nonce == null || !NONCE.matches(nonce) || auth == null || !AUTH.matches(auth)) {
             finish() // not started by the host: do nothing at all
             return
         }
-        Thread({ serve(nonce) }, "forensight-collector").start()
+        Thread({ serve(nonce, auth) }, "forensight-collector").start()
     }
 
-    private fun serve(nonce: String) {
+    /** True when [socket] is adbd's forward carrying the host's secret (PROTOCOL.md §Transport). */
+    private fun authenticate(socket: LocalSocket, auth: String): Boolean {
+        if (socket.peerCredentials.uid != Process.SHELL_UID) return false
+        val input = socket.inputStream
+        val line = java.io.ByteArrayOutputStream()
+        while (line.size() <= SECRET_LINE_MAX) {
+            val b = input.read()
+            if (b < 0) return false
+            if (b == '\n'.code) break
+            line.write(b)
+        }
+        if (line.size() > SECRET_LINE_MAX) return false
+        val digest = MessageDigest.getInstance("SHA-256").digest(line.toByteArray())
+        val expected = auth.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        return MessageDigest.isEqual(digest, expected)
+    }
+
+    private fun serve(nonce: String, auth: String) {
         try {
             LocalServerSocket("forensight-$nonce").use { server ->
-                server.accept().use { socket ->
-                    val out = Ndjson(BufferedWriter(OutputStreamWriter(socket.outputStream, Charsets.UTF_8), 64 * 1024))
+                var socket: LocalSocket? = null
+                for (attempt in 1..MAX_ATTEMPTS) {
+                    val candidate = server.accept()
+                    if (authenticate(candidate, auth)) { socket = candidate; break }
+                    candidate.close() // not the host: nothing is said to it
+                }
+                (socket ?: return).use { conn ->
+                    val out = Ndjson(BufferedWriter(OutputStreamWriter(conn.outputStream, Charsets.UTF_8), 64 * 1024))
                     out.write("hello") {
                         put("nonce", nonce)
                         put("protocol", PROTOCOL)
@@ -62,8 +91,11 @@ class CollectorActivity : Activity() {
     }
 
     companion object {
-        const val PROTOCOL = 1
+        const val PROTOCOL = 2
         const val AGENT_VERSION = "1.0"
         private val NONCE = Regex("^[0-9a-f]{32}$")
+        private val AUTH = Regex("^[0-9a-f]{64}$")
+        private const val MAX_ATTEMPTS = 5
+        private const val SECRET_LINE_MAX = 128
     }
 }

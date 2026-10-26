@@ -1,4 +1,4 @@
-# ForenSight Collector ⇄ host stream protocol (v1)
+# ForenSight Collector ⇄ host stream protocol (v2)
 
 The contract between the Kotlin agent (`android-collector/`) and the C# host
 (`src/ForenSight.Modules/mobile/android/AgentStreamParser.cs`). Gateway #26 §5. Change both sides in
@@ -6,15 +6,22 @@ the same commit and bump `protocol` when a change is not backward compatible.
 
 ## Transport
 
-1. The host picks a random 128-bit **nonce** (32 hex chars) and installs the APK with `adb install -g`.
+1. The host picks a random 128-bit **nonce** (32 hex chars) and a random 256-bit **secret** (64 hex chars),
+   and installs the APK with `adb install -g` (never `-r`: a package already present is refused, not replaced).
 2. The host runs `adb forward tcp:0 localabstract:forensight-<nonce>`; adb prints the local port it chose.
 3. The host starts the agent:
-   `adb shell am start -W -n app.forensight.collector/.CollectorActivity --es nonce <nonce>`.
-4. The agent opens a `LocalServerSocket("forensight-<nonce>")`, accepts **exactly one** connection, streams,
-   closes the socket and finishes the activity. It never writes collected data to phone storage and has
-   **no INTERNET permission**.
-5. The host connects to `127.0.0.1:<port>`, reads until EOF or the `end` record, then — always, in a
-   `finally` — removes the forward, force-stops and uninstalls the package.
+   `adb shell am start -W -n app.forensight.collector/.CollectorActivity --es nonce <nonce> --es auth <sha256(secret)>`.
+   Only the secret's SHA-256 (lower-case hex of the ASCII secret) appears in `am start`, whose arguments other
+   processes and logs may see; the secret itself travels only inside the forwarded connection.
+4. The agent opens a `LocalServerSocket("forensight-<nonce>")` and accepts connections until one **authenticates**:
+   its peer uid is 2000 (shell — adbd's forward) AND its first line (≤ 128 bytes, `\n`-terminated) hashes to
+   `auth`. Any other connection is closed without a word; after 5 failed attempts the agent gives up. It streams
+   to the authenticated connection only, closes the socket and finishes the activity. It never writes collected
+   data to phone storage and has **no INTERNET permission**.
+5. The host connects to `127.0.0.1:<port>`, sends `<secret>\n`, then reads until EOF or the `end` record. It saves
+   the bytes exactly as received (and their SHA-256), caps each line at 16 MiB (a longer line is counted as
+   malformed, not parsed), and — always, in a `finally` — removes the forward, force-stops and uninstalls the
+   package it installed.
 
 ## Encoding
 
@@ -27,7 +34,7 @@ never dropped silently.
 
 | `t` | Members | Notes |
 |---|---|---|
-| `hello` | `nonce`, `protocol` (=1), `agent_version`, `sdk` (int), `package` | **Must be the first line.** The host refuses the stream if `nonce` does not echo its own. |
+| `hello` | `nonce`, `protocol` (=2), `agent_version`, `sdk` (int), `package` | **Must be the first line.** The host refuses the stream if `nonce` does not echo its own. |
 | `device` | `manufacturer`, `model`, `brand`, `device`, `android_version`, `sdk`, `security_patch`, `build_fingerprint`, `timezone`, `device_name`, `sim_operator`, `phone_numbers` (array) | One record. |
 | `sms` | `id`, `thread_id`, `address`, `date`, `date_sent`, `type` (Telephony `MESSAGE_TYPE_*`), `read` (0/1), `seen`, `body`, `sub_id`, `service_center` | One per row of `content://sms`. |
 | `mms` | `id`, `thread_id`, `date_s`, `date_sent_s`, `msg_box`, `read`, `subject`, `addresses` (array of `{address, type}`; type 137=FROM, 151=TO, 130=CC), `parts` (array of `{seq, ct, name, text, size, sha256}`) | One record per MMS with every part merged (Gateway #26 §7: one MMS = one row). `sha256` is computed on the phone while streaming the part; the bytes themselves are not sent in v1. |
@@ -39,9 +46,15 @@ never dropped silently.
 | `media` | `id`, `path`, `name`, `size`, `mime`, `taken`, `modified_s`, `width`, `height`, `lat`, `lon`, `bucket` | MediaStore listing only (Phase 1). |
 | `bluetooth` | `name`, `address`, `type`, `bond_state` | Bonded devices. |
 | `account` | `name`, `type` | `AccountManager.getAccounts()`. |
-| `error` | `artifact`, `message` | A reader failed (e.g. `SecurityException`). The host runs the ADB fallback for that artifact where one exists. |
+| `error` | `artifact`, `message` | A reader failed (e.g. `SecurityException`, or the provider returned no cursor). The host runs the ADB fallback for that artifact where one exists. |
 | `done` | `artifact`, `count` | A reader finished. An artifact with no `done` is treated as failed. |
 | `end` | `counts` (object) | Last line. |
 
 Artifact names used by `error` / `done`: `device`, `sms`, `mms`, `calls`, `contacts`, `calendar`,
 `apps`, `usage`, `media`, `bluetooth`, `accounts`.
+
+## Version history
+
+- **v2** — the host authenticates to the agent with a secret (`auth` extra = its SHA-256); a null provider
+  cursor is an `error`, never an empty `done`.
+- **v1** — first version.

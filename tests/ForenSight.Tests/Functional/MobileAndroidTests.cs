@@ -14,7 +14,7 @@ public sealed class MobileAndroidTests
     private static AgentStreamParser Parse(params string[] lines)
     {
         var p = new AgentStreamParser("mobile.android", Nonce);
-        Assert.True(p.Accept($"{{\"t\":\"hello\",\"nonce\":\"{Nonce}\",\"protocol\":1,\"agent_version\":\"1.0\"}}"));
+        Assert.True(p.Accept($"{{\"t\":\"hello\",\"nonce\":\"{Nonce}\",\"protocol\":{AgentStreamParser.Protocol},\"agent_version\":\"1.0\"}}"));
         foreach (var l in lines)
             p.Accept(l);
         return p;
@@ -68,7 +68,7 @@ public sealed class MobileAndroidTests
     public void An_agent_speaking_another_protocol_is_refused()
     {
         var p = new AgentStreamParser("mobile.android", Nonce);
-        Assert.False(p.Accept($"{{\"t\":\"hello\",\"nonce\":\"{Nonce}\",\"protocol\":2}}"));
+        Assert.False(p.Accept($"{{\"t\":\"hello\",\"nonce\":\"{Nonce}\",\"protocol\":1}}"));
         Assert.Contains("protocol", p.HelloProblem);
     }
 

@@ -22,7 +22,7 @@ internal sealed class AgentStreamParser
     private readonly string _source;
 
     /// <summary>The stream protocol this host speaks (android-collector/PROTOCOL.md).</summary>
-    public const int Protocol = 1;
+    public const int Protocol = 2;
 
     /// <param name="source">Provenance stamped on every fact (common-fields rule 5).</param>
     public AgentStreamParser(string moduleId, string nonce, string source = Source)
@@ -55,6 +55,21 @@ internal sealed class AgentStreamParser
 
     /// <summary><paramref name="Launcher"/> is null when it could not be determined (never "false" by default).</summary>
     public sealed record AppRecord(string Package, string? Label, bool System, bool? Launcher);
+
+    /// <summary>Lines longer than the host's cap (<see cref="CollectorSession"/>): counted as malformed, never parsed.</summary>
+    public int OversizedLines { get; private set; }
+
+    /// <summary>Records a line the host dropped for exceeding its length cap. Returns false (abandon the stream)
+    /// when it was the first line — the hello can never be that long.</summary>
+    public bool AcceptOversized()
+    {
+        OversizedLines++;
+        MalformedLines++;
+        if (HelloOk)
+            return true;
+        HelloProblem = "the first line was longer than any hello and was not read";
+        return false;
+    }
 
     /// <summary>Feeds one line. Returns false once the stream must be abandoned (the hello failed).</summary>
     public bool Accept(string line)
