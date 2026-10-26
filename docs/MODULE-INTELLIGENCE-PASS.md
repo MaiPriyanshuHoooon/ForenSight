@@ -812,6 +812,30 @@ hash, filtered instead by path scope and record identity (`ServicingArtifactFilt
 
 ---
 
+## Phones — `mobile.android` (Gateway #26) and `mobile.ios` (Gateway #27)
+
+Built 2026-10-26 with the Standard applied from the first line, so this is a record of the rules in the
+code, not a back-fill. **Every row is ◐: the rules are built and unit-tested against fakes, but the
+Real-Host Verification Gate (≥2 Android OEMs, 1 iPhone, counts in `docs/MOBILE-DEVICE-PROGRESS.md`)
+has not been run.** No phone sweep exists to measure removal counts against yet; the footprint log
+discloses every rule's count per scan, so the first real sweep will show any rule that removes nothing.
+
+| | Sub-artifact | Module | Rule / intelligence |
+|---|---|---|---|
+| ◐ | Messages | both | **Never filtered.** One MMS with all its parts = one row (`record_count`, attachment names + SHA-256 merged). Direction decoded from Android `type` / iOS `is_from_me`. Counterpart named from the phone's own address book. A group (multi-address, iMessage `chat…`) gets no single-person join key. |
+| ◐ | Call Log | both | **Never filtered.** Direction decoded (in/out/missed/rejected/blocked), `answered`, the calling app from the phone account / `ZSERVICE_PROVIDER` (WhatsApp vs carrier). |
+| ◐ | Contacts | both | **Never filtered.** Android's per-field data rows merged into one row per contact; `account_type` shows which apps sync the contact. |
+| ◐ | Calendar | android | Unfiltered (events are the owner's). |
+| ◐ | Installed Applications | android | §2b ported: keep user installs and preinstalled apps with a launcher entry; remove preinstalled packages with none (a refused launcher query keeps them all, never drops). `Risk Indicator` = sideloaded + reach (SMS, accessibility, notifications, mic, background location). ForenSight's own Collector app is removed (it describes the examiner). Correlation: Exact for user installs, Bound for preinstalled. |
+| ◐ | Installed Applications | ios | installation_proxy's user list only — Apple's own apps never appear. Bound. |
+| ◐ | App Usage | android | Foreground slices of the firmware's own launcher, keyboard and System UI removed — exact package list AND the package manager says SYSTEM, never a name match (a sideloaded look-alike stays). The Collector app's own slices removed. |
+| ◐ | Accounts, Bluetooth Devices | android | Unfiltered inventory (not acts). |
+| ◐ | Media | android | Listing only (Phase 1). Unfiltered; hashing is Phase 3. |
+| ◐ | Browsing History | ios | Safari visits, unfiltered. |
+| ◐ | Crash Logs | ios | Not an act. Time from the report header with its zone; a file-name date is `timestamp_local`, never UTC. |
+| ◐ | Device | both | One row: getprop + the app's record (Android), lockdown (iOS). Android also records airplane mode and warns when it is off. |
+| — | System Log | android | Raw `logcat -d` saved to the case folder with its SHA-256; not parsed into facts until Phase 5. |
+
 ## Phase 1 audit — findings against the real host
 
 Profiled from `vm-results/linux/full-lab-sweep-report.html` (fill rate, distinct values and top
