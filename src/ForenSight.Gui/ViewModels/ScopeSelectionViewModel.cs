@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ForenSight.Core;
+using ForenSight.Modules.Mobile;
 
 namespace ForenSight.Gui.ViewModels;
 
@@ -62,7 +63,131 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _selectAll;
 
-    public bool IsValid => Drives.Any(d => d.IsSelected);
+    public bool IsValid => IsPhone ? SelectedPhone is { Ready: true } : Drives.Any(d => d.IsSelected);
+
+    // ---- Evidence source: this computer, or a phone on the USB cable (Gateways #26/#27) ----------
+
+    /// <summary>True when the operator is examining a connected phone rather than this computer.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsValid), nameof(IsComputer), nameof(Subtitle))]
+    private bool _isPhone;
+
+    public bool IsComputer => !IsPhone;
+
+    public string Subtitle => IsPhone
+        ? "Phones are read over the USB cable; nothing else on this laptop changes."
+        : "The operating system is detected for you. Choose which disks to scan.";
+
+    /// <summary>Phones on the USB bus, from the same discovery `triage devices` uses.</summary>
+    public ObservableCollection<PhoneItem> Phones { get; } = new();
+
+    [ObservableProperty]
+    private bool _isRefreshingPhones;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDiscoveryNote))]
+    private string _discoveryNote = "";
+
+    public bool HasDiscoveryNote => DiscoveryNote.Length > 0;
+
+    public string PhonesHeading => $"CONNECTED PHONES · {Phones.Count} FOUND";
+
+    public PhoneItem? SelectedPhone => Phones.FirstOrDefault(p => p.IsSelected);
+
+    public bool SelectedIsIphone => SelectedPhone?.Device.Target.Kind == TargetKind.IosDevice;
+
+    /// <summary>The three things to confirm on the phone, worded for the selected platform.</summary>
+    public IReadOnlyList<string> Checklist => SelectedIsIphone
+        ? new[] { "iPhone unlocked", "Airplane mode on", "\"Trust this computer\" tapped" }
+        : new[] { "Phone unlocked", "Airplane mode on", "\"Allow USB debugging\" accepted" };
+
+    /// <summary>What the scan changes on the phone — disclosed here before it happens and in the report after.</summary>
+    public IReadOnlyList<string> PhoneChanges => SelectedIsIphone
+        ? new[]
+        {
+            "Pairs this laptop with the iPhone (the \"Trust\" record stays on the phone)",
+            "If the iPhone has no backup password: sets a temporary one for the backup, saved in the case folder, then removes it",
+            "Copies crash reports without deleting them from the phone",
+        }
+        : new[]
+        {
+            "Installs the ForenSight Collector app, then removes it when the scan ends",
+            "This laptop's USB-debugging key stays saved on the phone",
+            "Nothing is written to the phone's storage; data streams straight to the case folder",
+        };
+
+    /// <summary>The iPhone owner's EXISTING backup password, only when the phone already has one. Memory only.</summary>
+    [ObservableProperty]
+    private string _iosBackupPassword = "";
+
+    [RelayCommand]
+    private void ChooseComputer() => IsPhone = false;
+
+    [RelayCommand]
+    private async Task ChoosePhoneAsync()
+    {
+        IsPhone = true;
+        if (Phones.Count == 0)
+            await RefreshPhonesAsync();
+    }
+
+    /// <summary>Lists phones (adb devices / idevice_id). Read-only toward the phone; never starts a pairing.</summary>
+    [RelayCommand]
+    private async Task RefreshPhonesAsync()
+    {
+        if (IsRefreshingPhones)
+            return;
+        IsRefreshingPhones = true;
+        try
+        {
+            var previous = SelectedPhone?.Device.Target;
+            var result = await Task.Run(() => DeviceDiscovery.ListAsync(SidecarBase.Resolve(SidecarPath), new FootprintLog(), CancellationToken.None));
+            Phones.Clear();
+            foreach (var device in result.Devices)
+            {
+                var item = new PhoneItem(device);
+                item.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName != nameof(PhoneItem.IsSelected))
+                        return;
+                    if (item.IsSelected)
+                        foreach (var other in Phones.Where(p => p != item))
+                            other.IsSelected = false;
+                    OnPhoneSelectionChanged();
+                };
+                Phones.Add(item);
+            }
+            // Keep the operator's choice across a refresh; otherwise pre-select the only ready phone.
+            var keep = Phones.FirstOrDefault(p => p.Device.Target == previous) ?? (Phones.Count(p => p.Ready) == 1 ? Phones.First(p => p.Ready) : null);
+            if (keep is not null)
+                keep.IsSelected = true;
+            DiscoveryNote = result.Devices.Count == 0 && result.Notes.Count == 0
+                ? "No phone found. Connect it with a data cable, unlock it, and press Refresh."
+                : string.Join("\n", result.Notes);
+        }
+        catch (Exception ex)
+        {
+            DiscoveryNote = $"Phone discovery failed: {ex.Message}";
+        }
+        finally
+        {
+            IsRefreshingPhones = false;
+            OnPropertyChanged(nameof(PhonesHeading));
+            OnPhoneSelectionChanged();
+        }
+    }
+
+    /// <summary>Set by the shell from Settings so discovery looks in the same sidecar the scan will use.</summary>
+    public string? SidecarPath { get; set; }
+
+    private void OnPhoneSelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedPhone));
+        OnPropertyChanged(nameof(SelectedIsIphone));
+        OnPropertyChanged(nameof(Checklist));
+        OnPropertyChanged(nameof(PhoneChanges));
+        OnPropertyChanged(nameof(IsValid));
+    }
 
     /// <summary>OS-internal mount prefixes, checked at RUNTIME against the detected host OS.
     /// These are OS constants (never user paths), so they are matched literally rather than
@@ -239,6 +364,25 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
 
     /// <summary>The roots of every ticked volume — what the Modules step offers folder choices from.</summary>
     public IReadOnlyList<string> SelectedRoots => Drives.Where(d => d.IsSelected).Select(d => d.RootPath).ToList();
+}
+
+/// <summary>One phone on the USB bus, as the Scope step lists it (mockup-gui-scope.png).</summary>
+public sealed partial class PhoneItem(ConnectedDevice device) : ObservableObject
+{
+    public ConnectedDevice Device { get; } = device;
+    public string Title => Device.Model ?? (Device.Target.Kind == TargetKind.IosDevice ? "iPhone" : "Android phone");
+    public string Detail => string.Join(" · ", new[]
+    {
+        Device.OsVersion,
+        (Device.Target.Kind == TargetKind.IosDevice ? "UDID " : "serial ") + Device.Target.Identifier,
+        "USB",
+    }.Where(s => !string.IsNullOrEmpty(s)));
+    public string Glyph => Device.Target.Kind == TargetKind.IosDevice ? "" : "🤖";
+    public bool Ready => Device.Ready;
+    public string StatusText => Device.Ready ? "● " + Device.State : Device.Action ?? Device.State;
+
+    [ObservableProperty]
+    private bool _isSelected;
 }
 
 /// <summary>One folder a folder-walking module may be narrowed to.</summary>

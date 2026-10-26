@@ -506,7 +506,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             // Reading the medium's serial takes several seconds on Windows; say so rather than show a blank screen.
             progress.SetPhase("Verifying licence");
             var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(
-                licensePath, footprint, token, scanTargetPath: target);
+                licensePath, footprint, token, scanTargetPath: _session.Device is null ? target : null);
             if (!gate.Decision.IsValid)
             {
                 Dispatcher.UIThread.Post(() =>
@@ -588,7 +588,10 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     externalIp: _session.ExternalIp,
                     templateId: _session.TemplateId,
                     displayTimeZone: _session.DisplayTimeZone,
-                    saveCaseDatabase: _session.SaveCaseDatabase),
+                    saveCaseDatabase: _session.SaveCaseDatabase,
+                    device: _session.Device,
+                    evidenceSource: _session.EvidenceSource,
+                    iosBackupPassword: _session.IosBackupPassword),
                 token);
             _session.Result = result;
             if (result.HashManifestError is { } manifestError)

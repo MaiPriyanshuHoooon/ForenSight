@@ -220,7 +220,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private void ApplyForwardTransition(WizardStep target)
     {
         if (target == WizardStep.Scope)
+        {
             ScopeStep.IsLabMode = TemplateStep.IsLabMode;
+            ScopeStep.SidecarPath = _session.SidecarPath;
+        }
 
         if (target == WizardStep.Modules)
         {
@@ -230,12 +233,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ModuleStep.SetLabMode(TemplateStep.IsLabMode);
             ModuleStep.ApplyTemplate(TemplateStep.Selected.Template);
             ModuleStep.SetScanRoots(ScopeStep.SelectedRoots);
+            // After the template: a phone run shows the phone modules instead (templates select computer modules).
+            ModuleStep.SetTargetKind(ScopeStep.IsPhone && ScopeStep.SelectedPhone is { } phone ? phone.Device.Target.Kind : TargetKind.Computer);
         }
 
         if (target == WizardStep.LiveScan)
         {
             _session.LabMode = TemplateStep.IsLabMode;
-            _session.TargetPath = ScopeStep.PrimaryTargetPath ?? Environment.CurrentDirectory;
+            var phoneTarget = ScopeStep.IsPhone ? ScopeStep.SelectedPhone?.Device : null;
+            _session.Device = phoneTarget?.Target;
+            _session.EvidenceSource = phoneTarget is null ? null : EvidenceSource.ForDevice(phoneTarget.Target) with
+            {
+                Model = phoneTarget.Model, Manufacturer = phoneTarget.Manufacturer, OsVersion = phoneTarget.OsVersion,
+            };
+            _session.IosBackupPassword = phoneTarget?.Target.Kind == TargetKind.IosDevice && ScopeStep.IosBackupPassword.Length > 0
+                ? ScopeStep.IosBackupPassword : null;
+            _session.TargetPath = phoneTarget?.Target.ToString() ?? ScopeStep.PrimaryTargetPath ?? Environment.CurrentDirectory;
             _session.OutputDirectory = TemplateStep.OutputDirectory;
             _session.SelectedModules = ModuleStep.SelectedModules;
             _session.CaseNumber = TemplateStep.CaseNumber;

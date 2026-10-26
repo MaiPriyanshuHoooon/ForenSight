@@ -95,6 +95,15 @@ public sealed class ScanSession
 
     public bool LabMode { get; set; }
     public string TargetPath { get; set; } = "";
+
+    /// <summary>The phone being examined (Gateways #26/#27), or null for this computer.</summary>
+    public DeviceTarget? Device { get; set; }
+
+    /// <summary>What discovery saw of that phone (model, OS) — the report header's starting point.</summary>
+    public EvidenceSource? EvidenceSource { get; set; }
+
+    /// <summary>An iPhone owner's existing backup password. Memory only; cleared on Reset.</summary>
+    public string? IosBackupPassword { get; set; }
     public string OutputDirectory { get; set; } = "";
     public IReadOnlyList<ICollectorModule> SelectedModules { get; set; } = Array.Empty<ICollectorModule>();
 
@@ -213,6 +222,9 @@ public sealed class ScanSession
     {
         LabMode = false;
         TargetPath = "";
+        Device = null;
+        EvidenceSource = null;
+        IosBackupPassword = null;
         OutputDirectory = "";
         SelectedModules = Array.Empty<ICollectorModule>();
         CaseNumber = "";

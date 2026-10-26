@@ -20,4 +20,23 @@ public partial class ScopeSelectionView : UserControl
     // it bubbling to the row handler above, which would flip it straight back (reading as "the
     // checkbox doesn't respond"). Same guard ModuleSelectionView uses.
     private void OnCheckBoxTapped(object? sender, TappedEventArgs e) => e.Handled = true;
+
+    private void OnComputerTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is ScopeSelectionViewModel vm)
+            vm.ChooseComputerCommand.Execute(null);
+    }
+
+    private void OnPhoneTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is ScopeSelectionViewModel vm)
+            vm.ChoosePhoneCommand.Execute(null);
+    }
+
+    // One phone at a time: selecting a card selects it (the VM clears the others).
+    private void OnPhoneCardTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Border { DataContext: PhoneItem item })
+            item.IsSelected = true;
+    }
 }

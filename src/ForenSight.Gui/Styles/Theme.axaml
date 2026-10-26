@@ -676,6 +676,14 @@
   <Style Selector=":is(TextBlock).pillBad">
     <Setter Property="Foreground" Value="{DynamicResource HighRoseBrush}" />
   </Style>
+  <!-- Waiting on the operator (a phone that needs "Allow"/"Trust"): an action, not a failure, so the
+       amber cost tokens rather than rose. -->
+  <Style Selector="Border.statusPill.pending">
+    <Setter Property="Background" Value="{DynamicResource AmberWash18Brush}" />
+  </Style>
+  <Style Selector=":is(TextBlock).pillPending">
+    <Setter Property="Foreground" Value="{DynamicResource WarningAmberBrush}" />
+  </Style>
 
   <!-- ==================== Search index screen (Gateway #10) ============================== -->
   <!-- Matched-term highlight inside a search hit's snippet() text — cyan accent, not a severity

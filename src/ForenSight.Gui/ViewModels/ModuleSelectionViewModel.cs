@@ -608,33 +608,22 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// <see cref="ResetForNewScan"/>.</summary>
     private string? _lastAppliedTemplateId;
 
+    /// <summary>Every module row for each target kind, built once. <see cref="Modules"/> shows the rows for
+    /// the kind the Scope step chose (this computer, or a phone) — the registry decides what each kind
+    /// offers, this VM never hardcodes it.</summary>
+    private readonly Dictionary<TargetKind, List<ModuleToggleItem>> _itemsByKind = new();
+
+    /// <summary>What the Scope step chose to examine.</summary>
+    public TargetKind TargetKind { get; private set; } = TargetKind.Computer;
+
+    public bool IsPhoneTarget => TargetKind != TargetKind.Computer;
+
     public ModuleSelectionViewModel(ModuleRegistry registry)
     {
-        foreach (var module in registry.ForHost())
-        {
-            var item = new ModuleToggleItem
-            {
-                Module = module,
-                Folders = module.Id switch
-                {
-                    "crossplatform.contentextraction" => DocumentScope,
-                    "crossplatform.deletedfiles" => DeletedScope,
-                    _ => null,
-                },
-            };
-            foreach (var option in OptionsFor(module.Id))
-                item.Options.Add(option);
-            item.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName != nameof(ModuleToggleItem.IsEnabled))
-                    return;
-                OnPropertyChanged(nameof(IsValid));
-                OnPropertyChanged(nameof(SelectedModules));
-                OnPropertyChanged(nameof(AllVisibleSelected));
-                OnPropertyChanged(nameof(SelectAllLabel));
-            };
+        foreach (var kind in new[] { TargetKind.Computer, TargetKind.AndroidDevice, TargetKind.IosDevice })
+            _itemsByKind[kind] = registry.ForHost(null, kind).Select(CreateItem).ToList();
+        foreach (var item in _itemsByKind[TargetKind.Computer])
             Modules.Add(item);
-        }
 
         MalwareOptions = new[]
         {
@@ -646,6 +635,54 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
 
         if (Modules.Count == 1)
             Modules[0].IsEnabled = true;
+    }
+
+    private ModuleToggleItem CreateItem(ICollectorModule module)
+    {
+        var item = new ModuleToggleItem
+        {
+            Module = module,
+            Folders = module.Id switch
+            {
+                "crossplatform.contentextraction" => DocumentScope,
+                "crossplatform.deletedfiles" => DeletedScope,
+                _ => null,
+            },
+        };
+        foreach (var option in OptionsFor(module.Id))
+            item.Options.Add(option);
+        item.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ModuleToggleItem.IsEnabled))
+                return;
+            OnPropertyChanged(nameof(IsValid));
+            OnPropertyChanged(nameof(SelectedModules));
+            OnPropertyChanged(nameof(AllVisibleSelected));
+            OnPropertyChanged(nameof(SelectAllLabel));
+        };
+        return item;
+    }
+
+    /// <summary>Called by the shell after the Scope step: shows the modules for what is being examined.
+    /// Choosing a phone ticks every phone module (there are only a few, and a phone is connected for a
+    /// limited time); the computer rows keep whatever the template and the operator chose.</summary>
+    public void SetTargetKind(TargetKind kind)
+    {
+        if (kind == TargetKind)
+            return;
+        TargetKind = kind;
+        Modules.Clear();
+        foreach (var item in _itemsByKind[kind])
+        {
+            Modules.Add(item);
+            if (kind != TargetKind.Computer)
+                item.IsEnabled = true;
+        }
+        RefreshGrouping();
+        OnPropertyChanged(nameof(IsPhoneTarget));
+        OnPropertyChanged(nameof(IsValid));
+        OnPropertyChanged(nameof(SelectedModules));
+        RefreshOptions();
     }
 
     /// <summary>Every option row this VM owns, across every module — the list to re-read after

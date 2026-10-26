@@ -10,10 +10,123 @@
     <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
     <StackPanel Spacing="20" Margin="0,0,0,24">
       <StackPanel Spacing="4">
-        <SelectableTextBlock Text="OS &amp; scope" Classes="sectionHeading" />
-        <SelectableTextBlock Text="The operating system is detected for you. Choose which disks to scan." Classes="body" />
+        <SelectableTextBlock Text="What are you examining?" Classes="sectionHeading" />
+        <SelectableTextBlock Text="{Binding Subtitle}" Classes="body" />
       </StackPanel>
 
+      <!-- Evidence source (Gateways #26/#27, docs/mobile/mockup-gui-scope.png): this computer or a phone
+           on the USB cable. Same whole-card selection affordance as the Live/Lab mode cards. -->
+      <StackPanel Spacing="6">
+        <SelectableTextBlock Text="EVIDENCE SOURCE" Classes="microLabel" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsComputer}"
+                  Width="220" Padding="18,14" Cursor="Hand" Tapped="OnComputerTapped">
+            <StackPanel Spacing="4">
+              <TextBlock Text="💻  This computer" Classes="cardHeading" />
+              <TextBlock Text="Disks of the machine ForenSight runs on." Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsPhone}"
+                  Width="220" Padding="18,14" Cursor="Hand" Tapped="OnPhoneTapped">
+            <StackPanel Spacing="4">
+              <TextBlock Text="📱  Connected phone" Classes="cardHeading" />
+              <TextBlock Text="An unlocked Android or iPhone on USB." Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border Classes="glassCard" Width="220" Padding="18,14" Opacity="0.5">
+            <StackPanel Spacing="4">
+              <TextBlock Text="🗂  Imported extraction" Classes="cardHeading" />
+              <TextBlock Text="Later — needs its own gateway." Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+
+      <!-- ===================== Connected phone ===================== -->
+      <StackPanel Spacing="16" IsVisible="{Binding IsPhone}">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <SelectableTextBlock Grid.Column="0" Text="{Binding PhonesHeading}" Classes="microLabel" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="ghost" Content="⟳ Refresh" Command="{Binding RefreshPhonesCommand}"
+                    IsEnabled="{Binding !IsRefreshingPhones}" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Phones}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PhoneItem">
+                <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}"
+                        Padding="14,12" Cursor="Hand" Tapped="OnPhoneCardTapped">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Grid.Column="0" Width="38" Height="38" CornerRadius="8" Background="{DynamicResource AccentWash15Brush}">
+                      <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="{Binding Title}" Classes="cardHeading" />
+                      <TextBlock Text="{Binding Detail}" Classes="mono caption" />
+                    </StackPanel>
+                    <Border Grid.Column="2" Classes="statusPill" Classes.active="{Binding Ready}" Classes.pending="{Binding !Ready}"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding StatusText}" Classes="caption" Classes.pillOk="{Binding Ready}" Classes.pillPending="{Binding !Ready}" />
+                    </Border>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <SelectableTextBlock Text="{Binding DiscoveryNote}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasDiscoveryNote}" />
+        </StackPanel>
+
+        <Border Classes="glassCard" Padding="16" IsVisible="{Binding SelectedPhone, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <StackPanel Spacing="8">
+            <SelectableTextBlock Text="BEFORE YOU SCAN" Classes="microLabel" />
+            <ItemsControl ItemsSource="{Binding Checklist}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="32" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="✓" Classes="pillOk" />
+                    <TextBlock Text="{Binding}" Classes="body" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- Disclosed BEFORE it happens (amber rail = a cost to the evidence, same token as slowCost),
+             and again in the report's Scan Integrity view. -->
+        <Border Classes="glassCard" Padding="16" BorderBrush="{DynamicResource WarningAmberBrush}" BorderThickness="3,0,0,0"
+                IsVisible="{Binding SelectedPhone, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <StackPanel Spacing="6">
+            <SelectableTextBlock Text="THIS SCAN WILL CHANGE THE PHONE (ALL DISCLOSED IN THE REPORT)" Classes="microLabel" />
+            <ItemsControl ItemsSource="{Binding PhoneChanges}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding StringFormat='•  {0}'}" Classes="body" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <StackPanel Spacing="6" IsVisible="{Binding SelectedIsIphone}">
+          <SelectableTextBlock Text="EXISTING BACKUP PASSWORD (ONLY IF THIS IPHONE ALREADY HAS ONE)" Classes="microLabel" />
+          <TextBox Text="{Binding IosBackupPassword}" PasswordChar="●" Width="360" HorizontalAlignment="Left"
+                   Watermark="Leave empty if the owner never set one" />
+          <SelectableTextBlock Text="Kept in memory for this scan only; never written to the report or logs. Without it, a phone that already encrypts its backups gives device info, apps and crash reports only." Classes="caption" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- ===================== This computer ===================== -->
+      <StackPanel Spacing="20" IsVisible="{Binding IsComputer}">
       <!-- Detected OS: locked cyan badge, not editable (registry does the OS filtering). -->
       <Border Classes="glassCard" Padding="16" HorizontalAlignment="Left">
         <StackPanel Orientation="Horizontal" Spacing="12">
@@ -61,6 +174,7 @@
                 Command="{Binding ToggleShowAllVolumesCommand}"
                 IsVisible="{Binding HasSecondaryVolumes}"
                 HorizontalAlignment="Left" />
+      </StackPanel>
       </StackPanel>
 
     </StackPanel>
