@@ -69,7 +69,7 @@ function collectedCount(rawIndex, viewIndex, moduleId, sub) {
  * built before a single facts island is decoded. `rawIndex` is the same shape pre-document-split,
  * carrying `completeCount` (CLAUDE.md dashboard fix) — badges lead with what was COLLECTED, not just
  * what this exhibit carries, exactly like the Dashboard's headline tile. */
-export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
+export function renderSidebar(container, { modules, viewIndex, rawIndex, phone = false }) {
   container.classList.add("flex", "flex-col", "overflow-hidden");
 
   const nav = el("nav", { class: "flex-1 overflow-y-auto py-3 space-y-1 min-h-0", "aria-label": "Report sections" });
@@ -138,11 +138,14 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
     class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
     dataset: { role: "view-link", view: "correlation" },
   }, [el("span", { class: "nav-label" }, "Correlation")]));
-  nav.appendChild(el("a", {
-    href: "#machine-summary",
-    class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
-    dataset: { role: "view-link", view: "machine-summary" },
-  }, [el("span", { class: "nav-label" }, "Machine Summary")]));
+  // A phone report swaps the Machine Summary for the Device summary and the Communications view.
+  const summaryLinks = phone ? [["device", "Device"], ["communications", "Communications"]] : [["machine-summary", "Machine Summary"]];
+  for (const [view, label] of summaryLinks)
+    nav.appendChild(el("a", {
+      href: `#${view}`,
+      class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
+      dataset: { role: "view-link", view },
+    }, [el("span", { class: "nav-label" }, label)]));
   nav.appendChild(sectionDivider());
 
   // --- Modules: a real nav entry (label navigates to the overview view; its

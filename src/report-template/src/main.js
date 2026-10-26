@@ -12,6 +12,7 @@ import { renderCriticalHits } from "./modules/critical-hits.js";
 import { renderMalwareDetection } from "./modules/malware-detection.js";
 import { renderCorrelation } from "./modules/correlation.js";
 import { renderMachineSummary } from "./modules/correlation-machine.js";
+import { isPhoneReport, renderDeviceSummary, renderCommunications } from "./modules/phone.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { isCarvedRecoverySubArtifact, renderCarvedFilesView } from "./modules/carved-files.js";
 import { initRouter } from "./modules/router.js";
@@ -105,10 +106,24 @@ function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf
   contentPane.appendChild(correlationView);
   lazyViews.register("correlation", () => renderCorrelation(correlationView, { facts: readAllFacts(), modules, truncations, scanMetadata }), whenAll);
 
-  // Machine Summary: Programs and Network endpoints for the whole machine, right after Correlation.
-  const machineView = el("section", { id: "view-machine-summary", class: "view" });
-  contentPane.appendChild(machineView);
-  lazyViews.register("machine-summary", () => renderMachineSummary(machineView, { facts: readAllFacts(), modules, truncations }), whenAll);
+  if (isPhoneReport(scanMetadata)) {
+    // A phone has no machine summary; the Device summary and the Communications view take its place
+    // (Gateways #26/#27, docs/mobile/mockup-report-communications.png).
+    viewIds.delete("machine-summary");
+    viewIds.add("device");
+    viewIds.add("communications");
+    const deviceView = el("section", { id: "view-device", class: "view" });
+    contentPane.appendChild(deviceView);
+    lazyViews.register("device", () => renderDeviceSummary(deviceView, { scanMetadata, facts: readAllFacts() }), whenAll);
+    const commsView = el("section", { id: "view-communications", class: "view" });
+    contentPane.appendChild(commsView);
+    lazyViews.register("communications", () => renderCommunications(commsView, { facts: readAllFacts() }), whenAll);
+  } else {
+    // Machine Summary: Programs and Network endpoints for the whole machine, right after Correlation.
+    const machineView = el("section", { id: "view-machine-summary", class: "view" });
+    contentPane.appendChild(machineView);
+    lazyViews.register("machine-summary", () => renderMachineSummary(machineView, { facts: readAllFacts(), modules, truncations }), whenAll);
+  }
 
   // Level 1b — Modules overview: module tiles, then every module's summary
   // charts stacked below. Sits right after Dashboard in DOM/print order,
@@ -420,7 +435,7 @@ async function renderReport(root, shell) {
     elevationCount,
   });
 
-  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex, rawIndex });
+  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex, rawIndex, phone: isPhoneReport(scanMetadata) });
 
   // View-switching, not scroll anchors (§4): the router shows exactly one
   // `.view` and keeps the sidebar's active-link styling in sync. #hash deep

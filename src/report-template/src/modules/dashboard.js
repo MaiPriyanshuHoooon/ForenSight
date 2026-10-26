@@ -4,6 +4,7 @@ import { statTile, statTileLink, widgetCard, rankedList } from "./widgets.js";
 import { severityMixCounts } from "./data.js";
 import { renderFactsBar, renderFactsSunburst, renderFactsTreemap, renderSeverityStackedBar, renderSeverityDoughnut, renderCategoryDonut } from "./charts.js";
 import { categoricalColorMap } from "./theme.js";
+import { isPhoneReport, deviceCard } from "./phone.js";
 
 function scanStatHeader(meta) {
   const elapsedMs = new Date(meta.ScanEndUtc).getTime() - new Date(meta.ScanStartUtc).getTime();
@@ -52,6 +53,8 @@ export function renderDashboard(container, { scanMetadata, summary, footprintCou
     )
   );
 
+  // A phone report leads with the device card: what was examined, and how (Gateways #26/#27).
+  if (isPhoneReport(scanMetadata)) container.appendChild(deviceCard(scanMetadata));
   container.appendChild(scanStatHeader(scanMetadata ?? {}));
 
   // Lead with what the scan COLLECTED (facts.json's complete, untrimmed count), not what this HTML

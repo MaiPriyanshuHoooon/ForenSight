@@ -1,3 +1,4 @@
+import { isPhoneReport } from "./phone.js";
 import { el, fmtDateTimeUtc, fmtInstantZone, hasDisplayZone } from "./dom.js";
 // Inlined as a base64 data: URI by the singlefile build — the report must open from a USB stick
 // with no network and no sibling files, so an <img src="logo.png"> would be a broken image on the
@@ -146,7 +147,9 @@ export function renderTopbar(container, { scanMetadata, loadPayload, factCount, 
     el("div", { id: "topbar-actions", class: "flex items-center gap-4 shrink-0" }, [
       el("div", { class: "hidden md:flex items-center gap-5 text-[12px]" }, [
         ...(meta.CaseNumber ? [el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Case"), el("span", { class: "mono text-text-primary" }, meta.CaseNumber)])] : []),
-        el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Host"), el("span", { class: "mono text-text-primary" }, meta.HostOs ?? "—")]),
+        isPhoneReport(meta)
+          ? el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Device"), el("span", { class: "mono text-text-primary" }, meta.EvidenceSource.Model ?? meta.EvidenceSource.Identifier ?? "—")])
+          : el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Host"), el("span", { class: "mono text-text-primary" }, meta.HostOs ?? "—")]),
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Scan"), el("span", { class: "mono text-text-primary" }, hasDisplayZone() ? fmtInstantZone(meta.ScanStartUtc) : fmtDateTimeUtc(meta.ScanStartUtc))]),
       ]),
       themeToggle(),

@@ -17,13 +17,13 @@
     "matters": "Can reveal files that were deleted after the snapshot was taken, including ones a user may have tried to remove."
   },
   "App Usage": {
-    "summary": "The Mac's own record of which applications were in use and when they were in the foreground.",
+    "summary": "The device's own record of which applications were in use and when they were in the foreground (a Mac or a phone).",
     "shows": [
       "The application name",
-      "The application's bundle identifier, the Mac's own ID for the app, shown even when the app is not recognised",
+      "Its identifier (bundle ID or package name), shown even when the app is not recognised",
       "When it was used and for how long"
     ],
-    "matters": "Helps establish what the user was actively doing on the Mac at a given time. The bundle identifier still names an app that has no friendly name here."
+    "matters": "Helps establish what the user was actively doing at a given time. The identifier still names an app that has no friendly name here."
   },
   "Archive Encryption": {
     "summary": "Compressed archive files (such as ZIP) checked for whether they are password-protected.",
@@ -475,7 +475,7 @@
     "matters": "Shows sites the user deliberately chose to return to."
   },
   "Browsing History": {
-    "summary": "Websites visited in each browser on the machine.",
+    "summary": "Websites visited in each browser on the computer or phone.",
     "shows": [
       "The web address and page title",
       "When it was visited and how often",
@@ -860,11 +860,11 @@
     "matters": "Uniquely identifies the device for the case record."
   },
   "Installed Applications": {
-    "summary": "Software installed on the machine by the user, plus included applications a person can open.",
+    "summary": "Software installed on the computer or phone by the user, plus included applications a person can open.",
     "shows": [
       "The application name and version",
-      "Where it is installed",
-      "When it was installed, where known"
+      "Where it is installed, or its package / bundle ID on a phone",
+      "When it was installed and who installed it (app store, sideloaded), where known"
     ],
     "matters": "Shows what software was available to the user, including tools relevant to the case."
   },
@@ -1475,5 +1475,84 @@
       "How many kinds of records were counted, left out as not an action, or not yet covered"
     ],
     "matters": "Tells the investigator whether an empty result means nothing was found or the needed records were never collected."
+  },
+  "Accounts": {
+    "summary": "Accounts signed in on the phone, such as Google, WhatsApp or Samsung.",
+    "shows": [
+      "The account name (often an e-mail address or phone number)",
+      "Which app or service it belongs to"
+    ],
+    "matters": "Identifies the owner's online identities, which can be followed up with the service provider."
+  },
+  "Bluetooth Devices": {
+    "summary": "Bluetooth devices the phone has been paired with.",
+    "shows": [
+      "The device name and hardware address",
+      "Its Bluetooth type"
+    ],
+    "matters": "Links the phone to other devices — a car, headphones, a watch or another phone — that may be evidence themselves."
+  },
+  "Calendar": {
+    "summary": "Events in the phone's calendars.",
+    "shows": [
+      "The event title, start and end",
+      "Where it takes place and who was invited",
+      "Which account the calendar belongs to"
+    ],
+    "matters": "Shows planned meetings and appointments, and who else was expected to be there."
+  },
+  "Call Log": {
+    "summary": "The phone's record of calls made, received, missed or rejected, including internet calls such as WhatsApp or FaceTime where the phone records them.",
+    "shows": [
+      "When the call happened and its direction",
+      "The number and contact name",
+      "How long it lasted and which app carried it"
+    ],
+    "matters": "Shows who the owner was in contact with and when, including calls no message thread mentions."
+  },
+  "Contacts": {
+    "summary": "The phone's address book.",
+    "shows": [
+      "The person's name and organisation",
+      "Their phone numbers and e-mail addresses",
+      "Which accounts the contact syncs with (for example WhatsApp or Google)"
+    ],
+    "matters": "Puts names to the numbers in messages and calls. A contact synced by WhatsApp or Telegram shows the person uses that app."
+  },
+  "Crash Logs": {
+    "summary": "Crash and diagnostic reports copied from the iPhone. They stay on the phone; only copies are taken.",
+    "shows": [
+      "Which app or process crashed",
+      "When it happened",
+      "The report file name in the case folder"
+    ],
+    "matters": "Shows apps that were present and running at a given time, even if they have since been removed."
+  },
+  "Device": {
+    "summary": "The phone's identity and settings, as reported by the phone itself.",
+    "shows": [
+      "Model, manufacturer and operating-system version",
+      "Serial number or UDID, and the phone number where available",
+      "Time zone, security patch level and how it was connected"
+    ],
+    "matters": "Identifies exactly which phone this report describes and how it was read."
+  },
+  "Media": {
+    "summary": "A list of the photos and videos stored on the phone. The files themselves are not copied in this phase.",
+    "shows": [
+      "The file name, folder and size",
+      "When it was taken, and the camera's location where recorded",
+      "The album it belongs to"
+    ],
+    "matters": "Shows when and where pictures were taken, and points to files worth copying for review."
+  },
+  "Messages": {
+    "summary": "Text messages on the phone — SMS, MMS and iMessage — sent, received, drafted or failed.",
+    "shows": [
+      "When it was sent or received, and in which direction",
+      "The other party's number or address, and their name from the phone's contacts",
+      "The message text, the app (SMS, MMS, iMessage) and any attachment names"
+    ],
+    "matters": "Records what the owner said and to whom. The Communications view shows the same messages as conversations, with keyword and PII hits highlighted."
   }
 }
