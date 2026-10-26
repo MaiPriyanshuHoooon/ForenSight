@@ -144,7 +144,7 @@ internal sealed partial class AdbClient
     /// ever puts back into a shell command.</summary>
     public static bool IsPackageName(string? name) => name is not null && PackageName().IsMatch(name);
 
-    internal static string Trim(string s) => s.Length <= 300 ? s.Trim() : s[..300].Trim() + "…";
+    internal static string Trim(string s) => MobileTools.Trim(s);
 
     [GeneratedRegex(@"^[A-Za-z0-9._:/=,+%\-]{1,256}$")]
     private static partial Regex SafeToken();

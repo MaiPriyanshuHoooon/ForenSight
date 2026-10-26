@@ -193,4 +193,17 @@ public sealed class MobileReviewFixTests
         Assert.False(packages.Single(p => p.Package == "com.spy.app").System);
         Assert.True(packages.Single(p => p.Package == "com.android.overlay").System);
     }
+
+    [Theory]
+    [InlineData("user", "Exact")]
+    [InlineData("preinstalled", "Bound")]
+    [InlineData("preinstalled (updated)", "Bound")]
+    public void Android_install_time_is_a_persons_act_only_for_a_user_install(string installType, string timeKind)
+    {
+        var fact = ForenSight.Modules.Mobile.PhoneFacts.Make("mobile.android", "Installed Applications",
+            new Dictionary<string, string?> { ["package"] = "com.x", ["installed_on"] = "2026-01-02T04:41:12Z", ["install_type"] = installType });
+        var projections = ForenSight.Modules.Analyzers.CorrelationTable.Projections[("mobile.android", "Installed Applications")];
+        var applied = Assert.Single(projections, p => p.When is null || p.When(fact));
+        Assert.Equal(timeKind, applied.Time.ToString());
+    }
 }

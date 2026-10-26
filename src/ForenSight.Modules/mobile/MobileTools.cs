@@ -55,6 +55,9 @@ public static class MobileTools
         return null;
     }
 
+    /// <summary>A tool's stderr/stdout cut to 300 characters for a footprint line.</summary>
+    internal static string Trim(string s) => s.Length <= 300 ? s.Trim() : s[..300].Trim() + "…";
+
     /// <summary>The operator-facing sentence for a tool that could not be found.</summary>
     public static string Missing(string tool, string folder) =>
         $"'{tool}' was not found on the tool medium (sidecar/mobile/{folder}/{Rid}/) or on this computer's PATH, " +

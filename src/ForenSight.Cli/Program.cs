@@ -815,7 +815,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
                 {
                     Console.Error.WriteLine(targetKind == TargetKind.Computer
                         ? $"Module '{m.Id}' reads a phone; pass --device android:<serial>|ios:<udid> (see 'triage devices')."
-                        : $"Module '{m.Id}' does not read this kind of device ({targetKind}). Run 'triage list-modules --device {device}'.");
+                        : $"Module '{m.Id}' does not read this kind of device ({targetKind}). For a phone, pass '-m all' to run the " +
+                          "module that matches it (mobile.android or mobile.ios); 'triage devices' lists what is attached.");
                     return 1;
                 }
                 // A comma-list may name the same collector twice ('a,a' or 'A,a') — dedupe on the

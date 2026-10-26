@@ -998,8 +998,13 @@ internal static class CorrelationTable
             Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"));
         Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
             Detail: F("Direction|direction", "Duration (s)|duration_seconds", "App|app"), Group: Triage.Internet, Tag: "call"));
-        Add(new[] { "mobile.android" }, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Exact, F("installed_on"),
-            Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator")));
+        // A user install's firstInstallTime is the moment the person installed it (Exact). A preinstalled package's is the
+        // factory image or the first boot, so it only bounds when the app existed (Bound), never a person's act.
+        Add(new[] { "mobile.android" }, "Installed Applications",
+            new Projection(ActKind.Installed, TimeKind.Exact, F("installed_on"), When: f => f.Fields.GetValueOrDefault("install_type") == "user",
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator")),
+            new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"), When: f => f.Fields.GetValueOrDefault("install_type") != "user",
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator")));
         Add(new[] { "mobile.ios" }, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"),
             Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package")));
         Add(Ph, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")),

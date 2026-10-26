@@ -121,8 +121,10 @@ public sealed record EvidenceSource(
 
     /// <summary>
     /// Fills the gaps from the phone's own <c>Device</c> fact (common-fields vocabulary: <c>model</c>,
-    /// <c>manufacturer</c>, <c>os_version</c>, <c>connected_via</c>). Values the caller already supplied
-    /// win; the fact never overwrites them. A computer source is returned unchanged.
+    /// <c>manufacturer</c>, <c>os_version</c>, <c>connected_via</c>). For model, manufacturer and OS version the
+    /// values the caller already supplied (discovery) win. <c>connected_via</c> is the exception: the FACT wins,
+    /// because only the module knows how the phone was actually read ("ADB + Collector app v1.0" vs "USB (ADB)").
+    /// A computer source is returned unchanged.
     /// </summary>
     public EvidenceSource EnrichFrom(IEnumerable<Fact> facts)
     {

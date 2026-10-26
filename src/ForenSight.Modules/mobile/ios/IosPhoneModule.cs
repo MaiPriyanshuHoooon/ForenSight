@@ -343,7 +343,7 @@ public sealed class IosPhoneModule : ICollectorModule
         }
     }
 
-    private static string Trim(string s) => s.Length <= 300 ? s.Trim() : s[..300].Trim() + "…";
+    private static string Trim(string s) => MobileTools.Trim(s);
 
     private void Disclose(CollectionContext context, string detail) => context.Footprint.Record(FootprintKind.Other, Id, detail);
 }
