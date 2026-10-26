@@ -68,6 +68,8 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 | `thread_id` | Conversation id — the report groups bubbles by it. |
 | `read` | `true` / `false`. |
 | `read_utc` | When it was read, where the platform records it. |
+| `chat_name` | A group conversation's name (iMessage group), kept apart from `counterpart_name`. |
+| `subscription_id` | The phone's subscription id for the SIM that carried it (Android); not a slot number. |
 | `attachment_count`, `attachment_names`, `attachment_sha256` | MMS parts / iMessage attachments; hashes `;`-separated in part order. |
 | `record_count` | Rows merged into this one (an MMS and its parts are one act, §2c). |
 | `source` | Provenance (rule 5). |
@@ -77,7 +79,7 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 `timestamp_utc`, `direction` (`incoming` · `outgoing` · `missed` · `rejected` · `blocked` ·
 `voicemail`), `counterpart`, `counterpart_name`, `duration_seconds`, `answered` (`true`/`false`),
 `app` (`Phone`, `FaceTime`, `WhatsApp`, … — the VoIP provider where the platform records it),
-`sim_slot`, `source`.
+`subscription_id` (the phone's subscription id for the SIM that carried it — not a slot number), `source`.
 
 ### `Contacts` — not an act; join keys phone / e-mail
 

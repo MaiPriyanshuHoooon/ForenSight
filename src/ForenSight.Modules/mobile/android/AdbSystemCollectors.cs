@@ -148,7 +148,8 @@ internal static class AdbSystemCollectors
     }
 
     /// <summary>Packages from dumpsys → agent <c>app</c> records, so the agent's mapping and noise rule apply.</summary>
-    public static IEnumerable<string> PackagesToAgentLines(IEnumerable<DumpsysPackage> packages, IReadOnlySet<string> launchable, TimeZoneInfo? zone, TimeSpan? offset) =>
+    /// <param name="launchable">Null when the launcher query was refused: no app is then marked either way.</param>
+    public static IEnumerable<string> PackagesToAgentLines(IEnumerable<DumpsysPackage> packages, IReadOnlySet<string>? launchable, TimeZoneInfo? zone, TimeSpan? offset) =>
         packages.Select(p => AdbFallback.Line("app", w =>
         {
             w.WriteString("package", p.Package);
@@ -158,7 +159,8 @@ internal static class AdbSystemCollectors
             if (p.Installer is not null) w.WriteString("installer", p.Installer);
             w.WriteBoolean("system", p.System);
             w.WriteBoolean("updated_system", p.UpdatedSystem);
-            w.WriteBoolean("launcher", launchable.Contains(p.Package));
+            if (launchable is not null)
+                w.WriteBoolean("launcher", launchable.Contains(p.Package));
             w.WriteStartArray("granted_permissions");
             foreach (var g in p.Granted)
                 w.WriteStringValue(g);

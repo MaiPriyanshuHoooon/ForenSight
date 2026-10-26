@@ -12,37 +12,52 @@ namespace ForenSight.Modules.Mobile.Android;
 /// </summary>
 internal static class ContentQueryParser
 {
-    public static List<Dictionary<string, string?>> Parse(string text, IReadOnlyList<string> projection)
+    /// <summary>Parses the rows. A <c>Row:</c> line opens a row ONLY when N is exactly the next index; any other
+    /// is text inside a value. A value can still forge the NEXT index (a crafted SMS body containing
+    /// "\nRow: 5 …"), but then the genuine row 5 that follows arrives out of sequence, so
+    /// <paramref name="ambiguous"/> is set and the caller must not trust ANY row of this output.</summary>
+    public static List<Dictionary<string, string?>> Parse(string text, IReadOnlyList<string> projection) => Parse(text, projection, out _);
+
+    public static List<Dictionary<string, string?>> Parse(string text, IReadOnlyList<string> projection, out bool ambiguous)
     {
         var rows = new List<Dictionary<string, string?>>();
         var current = new System.Text.StringBuilder();
         var inRow = false;
+        var next = 0L;
+        ambiguous = false;
         foreach (var rawLine in text.Replace("\r\n", "\n").Split('\n'))
         {
-            if (IsRowStart(rawLine, out var rest))
+            if (IsRowStart(rawLine, out var index, out var rest))
             {
-                if (inRow)
-                    rows.Add(ParseRow(current.ToString(), projection));
-                current.Clear().Append(rest);
-                inRow = true;
+                if (index == next)
+                {
+                    if (inRow)
+                        rows.Add(ParseRow(current.ToString(), projection));
+                    current.Clear().Append(rest);
+                    inRow = true;
+                    next++;
+                    continue;
+                }
+                // Out of sequence: either a value that contains "Row: N " or a repeat of an index a
+                // value already claimed. Either way the split cannot be trusted.
+                ambiguous = true;
             }
-            else if (inRow)
-            {
+            if (inRow)
                 current.Append('\n').Append(rawLine);
-            }
         }
         if (inRow)
             rows.Add(ParseRow(current.ToString().TrimEnd('\n'), projection));
         return rows;
     }
 
-    private static bool IsRowStart(string line, out string rest)
+    private static bool IsRowStart(string line, out long index, out string rest)
     {
         rest = "";
+        index = -1;
         if (!line.StartsWith("Row: ", StringComparison.Ordinal))
             return false;
         var space = line.IndexOf(' ', 5);
-        if (space < 0 || !line.AsSpan(5, space - 5).ToString().All(char.IsAsciiDigit))
+        if (space < 0 || !long.TryParse(line.AsSpan(5, space - 5), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out index))
             return false;
         rest = line[(space + 1)..];
         return true;

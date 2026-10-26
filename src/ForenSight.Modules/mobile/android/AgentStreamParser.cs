@@ -21,13 +21,22 @@ internal sealed class AgentStreamParser
     private readonly string _nonce;
     private readonly string _source;
 
-    /// <param name="source">Provenance stamped on every fact (common-fields rule 5): the agent, or <c>adb</c>
-    /// when <see cref="AdbFallback"/> feeds provider rows through the same mappings.</param>
+    /// <summary>The stream protocol this host speaks (android-collector/PROTOCOL.md).</summary>
+    public const int Protocol = 1;
+
+    /// <param name="source">Provenance stamped on every fact (common-fields rule 5).</param>
     public AgentStreamParser(string moduleId, string nonce, string source = Source)
     {
         _moduleId = moduleId;
         _nonce = nonce;
         _source = source;
+    }
+
+    /// <summary>A parser for records the HOST built (<see cref="AdbFallback"/>): no agent, so no hello to check.</summary>
+    public static AgentStreamParser ForFallback(string moduleId)
+    {
+        var p = new AgentStreamParser(moduleId, "", AdbFallback.Source) { HelloOk = true };
+        return p;
     }
 
     public List<Fact> Facts { get; } = new();
@@ -41,10 +50,11 @@ internal sealed class AgentStreamParser
     public bool Ended { get; private set; }
     public int MalformedLines { get; private set; }
     public Dictionary<string, int> UnknownTypes { get; } = new(StringComparer.Ordinal);
-    /// <summary>The raw <c>app</c> records, kept for the noise rule's launcher / IME lookups.</summary>
-    public List<AppRecord> Apps { get; } = new();
+    /// <summary>The <c>app</c> records by package, for usage labels and the noise rules.</summary>
+    public Dictionary<string, AppRecord> Apps { get; } = new(StringComparer.Ordinal);
 
-    public sealed record AppRecord(string Package, string? Label, bool System, bool Launcher);
+    /// <summary><paramref name="Launcher"/> is null when it could not be determined (never "false" by default).</summary>
+    public sealed record AppRecord(string Package, string? Label, bool System, bool? Launcher);
 
     /// <summary>Feeds one line. Returns false once the stream must be abandoned (the hello failed).</summary>
     public bool Accept(string line)
@@ -77,6 +87,11 @@ internal sealed class AgentStreamParser
                 if (Str(o, "nonce") != _nonce)
                 {
                     HelloProblem = "the agent did not echo this scan's nonce — the socket was answered by something other than the app this scan started";
+                    return false;
+                }
+                if (Long(o, "protocol") != Protocol)
+                {
+                    HelloProblem = $"the agent speaks stream protocol {Str(o, "protocol") ?? "(none)"}, this build reads protocol {Protocol}";
                     return false;
                 }
                 HelloOk = true;
@@ -162,7 +177,7 @@ internal sealed class AgentStreamParser
             ["thread_id"] = Long(o, "thread_id")?.ToString(CultureInfo.InvariantCulture),
             ["read"] = Long(o, "read") is { } r ? PhoneFacts.Bool(r != 0) : null,
             ["sent_by_sender_utc"] = direction == "incoming" ? PhoneFacts.FromUnixMs(Long(o, "date_sent")) : null,
-            ["sim_slot"] = Long(o, "sub_id")?.ToString(CultureInfo.InvariantCulture),
+            ["subscription_id"] = Str(o, "sub_id"),
             ["raw_type"] = type?.ToString(CultureInfo.InvariantCulture),
             ["record_id"] = Long(o, "id")?.ToString(CultureInfo.InvariantCulture),
         });
@@ -271,7 +286,7 @@ internal sealed class AgentStreamParser
             ["duration_seconds"] = duration?.ToString(CultureInfo.InvariantCulture),
             ["answered"] = PhoneFacts.Bool(duration > 0 && direction is "incoming" or "outgoing"),
             ["app"] = CallApp(Str(o, "phone_account")),
-            ["sim_slot"] = Long(o, "sub_id")?.ToString(CultureInfo.InvariantCulture),
+            ["subscription_id"] = Str(o, "sub_id"),
             ["location"] = Str(o, "geocoded_location"),
             ["raw_type"] = type?.ToString(CultureInfo.InvariantCulture),
             ["record_id"] = Long(o, "id")?.ToString(CultureInfo.InvariantCulture),
@@ -310,9 +325,9 @@ internal sealed class AgentStreamParser
     {
         var pkg = Str(o, "package") ?? "";
         var system = Bool(o, "system") ?? false;
-        var launcher = Bool(o, "launcher") ?? false;
+        var launcher = Bool(o, "launcher");
         var label = Str(o, "label");
-        Apps.Add(new AppRecord(pkg, label, system, launcher));
+        Apps[pkg] = new AppRecord(pkg, label, system, launcher);
         var installer = Str(o, "installer");
         var granted = Strs(o, "granted_permissions");
         return Make(PhoneFacts.InstalledApplications, new()
@@ -324,7 +339,7 @@ internal sealed class AgentStreamParser
             ["last_update_utc"] = PhoneFacts.FromUnixMs(Long(o, "last_update")),
             ["installer"] = AndroidApps.InstallerName(installer, system),
             ["install_type"] = system ? (Bool(o, "updated_system") == true ? "preinstalled (updated)" : "preinstalled") : "user",
-            ["launchable"] = PhoneFacts.Bool(launcher),
+            ["launchable"] = launcher is { } l ? PhoneFacts.Bool(l) : null,
             ["enabled"] = Bool(o, "enabled") is { } en ? PhoneFacts.Bool(en) : null,
             ["granted_permissions"] = AndroidApps.DangerousSummary(granted),
             ["risk_indicator"] = AndroidApps.RiskIndicator(installer, system, granted),
@@ -338,7 +353,7 @@ internal sealed class AgentStreamParser
         var pkg = Str(o, "package");
         return Make(PhoneFacts.AppUsage, new()
         {
-            ["application"] = pkg is null ? null : Apps.FirstOrDefault(a => a.Package == pkg)?.Label ?? pkg,
+            ["application"] = pkg is null ? null : Apps.GetValueOrDefault(pkg)?.Label ?? pkg,
             ["package"] = pkg,
             ["start_utc"] = PhoneFacts.FromUnixMs(begin),
             ["end_utc"] = PhoneFacts.FromUnixMs(end),

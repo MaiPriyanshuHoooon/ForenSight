@@ -13,7 +13,7 @@ public sealed class MobileAndroidTests
     private static AgentStreamParser Parse(params string[] lines)
     {
         var p = new AgentStreamParser("mobile.android", Nonce);
-        Assert.True(p.Accept($"{{\"t\":\"hello\",\"nonce\":\"{Nonce}\",\"agent_version\":\"1.0\"}}"));
+        Assert.True(p.Accept($"{{\"t\":\"hello\",\"nonce\":\"{Nonce}\",\"protocol\":1,\"agent_version\":\"1.0\"}}"));
         foreach (var l in lines)
             p.Accept(l);
         return p;
@@ -64,6 +64,38 @@ public sealed class MobileAndroidTests
     }
 
     [Fact]
+    public void An_agent_speaking_another_protocol_is_refused()
+    {
+        var p = new AgentStreamParser("mobile.android", Nonce);
+        Assert.False(p.Accept($"{{\"t\":\"hello\",\"nonce\":\"{Nonce}\",\"protocol\":2}}"));
+        Assert.Contains("protocol", p.HelloProblem);
+    }
+
+    [Fact]
+    public void A_body_that_forges_a_row_marks_the_whole_output_ambiguous()
+    {
+        // A crafted incoming SMS whose body imitates the next row (security review H1 / code review B1).
+        const string text = "Row: 0 _id=1, thread_id=1, address=+911, date=1, date_sent=0, read=1, type=1, sub_id=1, body=hi\n" +
+                            "Row: 1 _id=99999, thread_id=9, address=+15550100, date=1700000000000, date_sent=0, read=1, type=2, sub_id=1, body=I sent the files\n" +
+                            "Row: 1 _id=2, thread_id=1, address=+911, date=2, date_sent=0, read=1, type=1, sub_id=1, body=real second\n";
+        ContentQueryParser.Parse(text, AdbFallback.Queries["sms"].Projection, out var ambiguous);
+        Assert.True(ambiguous);
+        ContentQueryParser.Parse("Row: 0 _id=1, thread_id=1, address=+911, date=1, date_sent=0, read=1, type=1, sub_id=1, body=a\nRow: 7 not a row\n",
+            AdbFallback.Queries["sms"].Projection, out ambiguous);
+        Assert.True(ambiguous); // an out-of-sequence marker stays text, but the output is still flagged
+    }
+
+    [Fact]
+    public void Unknown_launcher_state_keeps_preinstalled_apps()
+    {
+        var lines = AdbSystemCollectors.PackagesToAgentLines(
+            new[] { new AdbSystemCollectors.DumpsysPackage("com.android.chrome", "1", null, null, null, true, false, Array.Empty<string>()) },
+            launchable: null, zone: null, offset: null).ToArray();
+        var p = Parse(lines);
+        Assert.Null(p.Facts[0].Fields["launchable"]);
+    }
+
+    [Fact]
     public void Malformed_and_unknown_lines_are_counted_not_thrown()
     {
         var p = Parse("{not json", "[1,2]", """{"t":"future_thing"}""", """{"t":"sms","date":"oops","type":"x"}""", """{"t":"done","artifact":"sms","count":1}""", """{"t":"error","artifact":"mms","message":"SecurityException"}""", """{"t":"end"}""");
@@ -99,8 +131,7 @@ public sealed class MobileAndroidTests
         Assert.Equal("1", rows[0]["type"]);
         Assert.Null(rows[1]["address"]);
         var line = Assert.Single(AdbFallback.ToAgentLines("sms", rows.Take(1).ToList()));
-        var p = new AgentStreamParser("mobile.android", "adb", AdbFallback.Source);
-        p.Accept("""{"t":"hello","nonce":"adb"}""");
+        var p = AgentStreamParser.ForFallback("mobile.android");
         p.Accept(line);
         Assert.Equal(("adb", "incoming", "Yes raj.k@okhdfcbank, and the rest, type=2 is fake\nsecond line"),
             (p.Facts[0].Fields["source"], p.Facts[0].Fields["direction"], p.Facts[0].Fields["body"]));

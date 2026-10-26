@@ -76,8 +76,10 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var session = new CollectorSession(adb, context, Id);
         AgentStreamParser? agent = null;
         try { agent = await session.RunAsync(phoneFolder, cancellationToken); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
+            // Includes the session's own stream timeout (an OperationCanceledException from its linked token):
+            // that is an agent failure, so the ADB fallback below still runs.
             Disclose(context, $"Android Phone: the Collector app failed — {ex.GetType().Name}: {ex.Message}.");
         }
         if (agent is null)
@@ -89,8 +91,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var provenance = new List<string>();
 
         // 2. The ADB fallback, per artifact the app did not deliver.
-        var fallback = new AgentStreamParser(Id, "adb", AdbFallback.Source);
-        fallback.Accept("{\"t\":\"hello\",\"nonce\":\"adb\"}");
+        var fallback = AgentStreamParser.ForFallback(Id);
         foreach (var artifact in FallbackArtifacts)
         {
             if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
@@ -98,6 +99,10 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
                 continue;
             }
+            // A reader that streamed some rows and then failed leaves partial rows; the fallback re-reads the
+            // whole provider, so the partial copy is removed first (one act, one row).
+            if (agent is not null)
+                facts.RemoveAll(f => ArtifactOf(f) == artifact);
             progress.SetActivity($"Android: {artifact} via ADB");
             var before = fallback.Facts.Count;
             var note = await RunFallbackAsync(adb, artifact, fallback, zone, offset, cancellationToken);
@@ -127,7 +132,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));
 
         // 4. Noise rules (Gateway #26 §7), removed at collection and disclosed with counts.
-        facts = ApplyNoiseRules(context, facts, agent?.Apps.Concat(fallback.Apps) ?? fallback.Apps);
+        facts = ApplyNoiseRules(context, facts, (agent?.Apps.Values ?? Enumerable.Empty<AgentStreamParser.AppRecord>()).Concat(fallback.Apps.Values));
 
         // 5. Name the other party from the phone's own address book.
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
@@ -164,9 +169,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
                     var launcher = await adb.ShellAsync("Installed Applications", ct, "cmd", "package", "query-activities", "--brief",
                         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER");
                     foreach (var line in AdbSystemCollectors.PackagesToAgentLines(AdbSystemCollectors.ParsePackages(packages),
-                                 AdbSystemCollectors.ParseLauncherPackages(launcher ?? ""), zone, offset))
+                                 launcher is null ? null : AdbSystemCollectors.ParseLauncherPackages(launcher), zone, offset))
                         fallback.Accept(line);
-                    return (launcher is null ? "launcher list unavailable, so preinstalled apps could not be told apart; " : "") +
+                    return (launcher is null ? "launcher list unavailable, so every preinstalled app was KEPT rather than filtered; " : "") +
                            "labels are package names (ADB cannot read app labels)" +
                            (zone is null ? "; install times converted with the phone's current UTC offset" : "");
                 }
@@ -176,7 +181,11 @@ public sealed class AndroidPhoneModule : ICollectorModule
                     var text = await adb.ShellAsync(artifact, ct, "content", "query", "--uri", uri, "--projection", string.Join(':', projection));
                     if (text is null)
                         return "the phone refused this provider to the adb shell user";
-                    var rows = ContentQueryParser.Parse(text, projection);
+                    var rows = ContentQueryParser.Parse(text, projection, out var ambiguous);
+                    if (ambiguous)
+                        return "NOT COLLECTED — adb's row numbering broke sequence, which means a stored value (an SMS body, a name) " +
+                               "contains a line that imitates a new row. The output cannot be split without risking a fabricated row, " +
+                               "so none of it was used. This artifact needs the Collector app";
                     foreach (var line in AdbFallback.ToAgentLines(artifact, rows))
                         fallback.Accept(line);
                     return rows.Count == 0 && text.Contains("No result found", StringComparison.Ordinal) ? "the provider returned no rows" : null;
@@ -188,6 +197,19 @@ public sealed class AndroidPhoneModule : ICollectorModule
             return $"failed — {ex.GetType().Name}: {ex.Message}";
         }
     }
+
+    /// <summary>The PROTOCOL.md artifact a fact came from (sms vs mms share the Messages sub-artifact).</summary>
+    private static string? ArtifactOf(Fact f) => f.SubArtifact switch
+    {
+        PhoneFacts.Messages => f.Fields.GetValueOrDefault("app") == "MMS" ? "mms" : "sms",
+        PhoneFacts.CallLog => "calls",
+        PhoneFacts.Contacts => "contacts",
+        PhoneFacts.Calendar => "calendar",
+        PhoneFacts.InstalledApplications => "apps",
+        PhoneFacts.Accounts => "accounts",
+        PhoneFacts.BluetoothDevices => "bluetooth",
+        _ => null,
+    };
 
     private static string? FeedOrNote(AgentStreamParser parser, string? text, Func<string, IEnumerable<string>> toLines)
     {
@@ -212,7 +234,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             {
                 appsTotal++;
                 if (f.Fields.GetValueOrDefault("install_type")?.StartsWith("preinstalled", StringComparison.Ordinal) == true
-                    && f.Fields.GetValueOrDefault("launchable") != "true")
+                    && f.Fields.GetValueOrDefault("launchable") == "false") // unknown (launcher query refused) is kept
                 {
                     appsDropped++;
                     continue;
