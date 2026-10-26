@@ -94,7 +94,10 @@ internal sealed partial class AdbClient
     {
         var home = Environment.GetEnvironmentVariable("ANDROID_USER_HOME") is { Length: > 0 } androidHome
             ? androidHome
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android");
+            // DoNotVerify: without it a home folder that does not exist yet comes back as "" and the disclosure would
+            // name a RELATIVE path. Never empty: an unresolvable profile is named as '~'.
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify) is { Length: > 0 } profile
+                ? profile : "~", ".android");
         var key = Path.Combine(home, "adbkey");
         var log = OperatingSystem.IsWindows()
             ? Path.Combine(Path.GetTempPath(), "adb.log")

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -43,7 +45,130 @@ public sealed class MobileCliTests
         Assert.False(Directory.Exists(output));
     }
 
-    internal static async Task<(int Exit, string StdOut, string StdErr)> RunCliAsync(params string[] args)
+    // ---- step 7: a whole phone scan, out of process ------------------------------------------------
+
+    private const string Serial = "R58N91XYZAB";
+    private const string Udid = "00008110-001A2B3C4D5E";
+
+    /// <summary>Runs 'triage scan --device … -m all' and returns the case folder (the parent of facts.json).</summary>
+    private static async Task<(string CaseFolder, string StdOut, string StdErr)> ScanAsync(string root, string device, string sidecar)
+    {
+        var license = await ForenSight.Tests.ForensicIntegrity.DevLicense.IssueAsync(Path.Combine(root, "test.forensight"));
+        var (exit, stdout, stderr) = await RunCliAsync(new Dictionary<string, string> { ["HOME"] = Path.Combine(root, "examiner-home") },
+            "scan", "--device", device, "-m", "all", "--output", Path.Combine(root, "out"), "--case-number", "TEST-CASE-0001",
+            "--license", license, "--sidecar", sidecar);
+        Assert.True(exit == 0, $"exit {exit}\n{stdout}\n{stderr}");
+        var factsPath = stdout.Split('\n').Select(l => l.Trim()).Single(l => l.EndsWith("facts.json", StringComparison.Ordinal));
+        return (Path.GetDirectoryName(factsPath)!, stdout, stderr);
+    }
+
+    private static List<(string Sub, Dictionary<string, string?> Fields)> Facts(string caseFolder)
+    {
+        // facts.json is one fact per line.
+        return File.ReadLines(Path.Combine(caseFolder, "facts.json")).Where(l => l.Trim().Length > 0).Select(l =>
+        {
+            using var f = JsonDocument.Parse(l);
+            return (f.RootElement.GetProperty("SubArtifact").GetString()!,
+                f.RootElement.GetProperty("Fields").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.ToString()));
+        }).ToList();
+    }
+
+    /// <summary>The report's embedded EvidenceSource (the device card's data), read the way the report test does.</summary>
+    private static JsonElement ReportEvidenceSource(string caseFolder)
+    {
+        var shell = JsonDocument.Parse(ReportIsland.ShellJson(File.ReadAllText(Path.Combine(caseFolder, "report.html"))));
+        return shell.RootElement.GetProperty("ScanMetadata").GetProperty("EvidenceSource").Clone();
+    }
+
+    private static Dictionary<string, string?> EvidenceSourceRow(string caseFolder)
+    {
+        using var conn = new SqliteConnection($"Data Source={Path.Combine(caseFolder, "case.sqlite")};Mode=ReadOnly;Pooling=False");
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM evidence_source";
+        using var r = cmd.ExecuteReader();
+        Assert.True(r.Read());
+        return Enumerable.Range(0, r.FieldCount).ToDictionary(r.GetName, i => r.IsDBNull(i) ? null : Convert.ToString(r.GetValue(i)));
+    }
+
+    [Fact]
+    public async Task Android_scan_end_to_end_takes_the_adb_fallback_and_writes_every_output()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeAdb(dir.Path, new[]
+        {
+            ("get-state", "device\n"),
+            ("shell getprop", "[ro.product.manufacturer]: [samsung]\n[ro.product.model]: [SM-A546E]\n[ro.product.marketname]: [Galaxy A54 5G]\n[ro.build.version.release]: [14]\n[persist.sys.timezone]: [Asia/Kolkata]\n"),
+            ("shell date", "+0530\n"),
+            ("airplane_mode_on", "1\n"),
+            ("content://sms", "Row: 0 _id=1, thread_id=3, address=+919876544102, date=1761426840000, date_sent=0, read=1, type=2, sub_id=1, body=Sending now. Same id na?\n"),
+            ("content://call_log/calls", "Row: 0 _id=1, number=+919876544102, date=1761431460000, duration=252, type=2, subscription_id=1, subscription_component_name=com.android.phone/x, name=NULL\n"),
+            ("dumpsys account", "    Account {name=raj.k@gmail.com, type=com.google}\n"),
+            ("logcat -d", "10-26 14:00:00.000 UTC 1 1 I test: hello\n"),
+        }, agentLines: null);
+
+        var (caseFolder, _, _) = await ScanAsync(dir.Path, "android:" + Serial, fake.Sidecar);
+
+        var facts = Facts(caseFolder);
+        Assert.Equal("Galaxy A54 5G", facts.Single(f => f.Sub == "Device").Fields["model"]);
+        var sms = facts.Single(f => f.Sub == "Messages").Fields;
+        Assert.Equal(("outgoing", "adb"), (sms["direction"], sms["source"]));
+        Assert.Single(facts, f => f.Sub == "Call Log");
+        var card = ReportEvidenceSource(caseFolder);
+        Assert.Equal(("AndroidPhone", "Galaxy A54 5G", Serial), (card.GetProperty("Kind").GetString(), card.GetProperty("Model").GetString(), card.GetProperty("Identifier").GetString()));
+
+        var source = EvidenceSourceRow(caseFolder);
+        Assert.Contains(source, kv => kv.Value == Serial);
+        Assert.Contains(source, kv => kv.Value == "Galaxy A54 5G");
+        Assert.Contains(source, kv => kv.Value == "USB (ADB)");
+
+        var footprint = File.ReadAllText(Path.Combine(caseFolder, "footprint.json"));
+        Assert.Contains("UNVERIFIED ON HARDWARE", footprint);
+        Assert.Contains("127.0.0.1:5037", footprint);
+        Assert.Contains("no pinned SHA-256", footprint);           // this build ships no APK pin: ADB fallback, disclosed
+        // The adbkey path is the examiner's HOME, absolute even when that folder does not exist yet (it was '.android/adbkey').
+        Assert.Contains(Path.Combine(dir.Path, "examiner-home", ".android", "adbkey"), footprint);
+        Assert.DoesNotContain(fake.Calls, c => c.Contains(" install "));
+        Assert.Equal("kill-server", fake.Calls[^1]);
+        Assert.True(File.Exists(Path.Combine(caseFolder, "phone", "logcat.txt")));
+    }
+
+    [Fact]
+    public async Task Iphone_scan_end_to_end_backs_up_decrypts_and_restores_encryption()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false, Udid);
+
+        var (caseFolder, _, _) = await ScanAsync(dir.Path, "ios:" + Udid, fake.Sidecar);
+
+        var facts = Facts(caseFolder);
+        Assert.Equal("iPhone 13", facts.Single(f => f.Sub == "Device").Fields["model"]);
+        Assert.Equal(2, facts.Count(f => f.Sub == "Messages"));
+        Assert.Contains(facts, f => f.Sub == "Call Log");
+        Assert.Contains(facts, f => f.Sub == "Browsing History");
+        var card = ReportEvidenceSource(caseFolder);
+        Assert.Equal(("iPhone 13", Udid), (card.GetProperty("Model").GetString(), card.GetProperty("Identifier").GetString()));
+
+        var source = EvidenceSourceRow(caseFolder);
+        Assert.Contains(source, kv => kv.Value == Udid);
+        Assert.Contains(source, kv => kv.Value == "iPhone 13");
+
+        var footprint = File.ReadAllText(Path.Combine(caseFolder, "footprint.json"));
+        Assert.Contains("UNVERIFIED ON HARDWARE", footprint);
+        Assert.Contains("turned OFF again", footprint);
+        Assert.Contains("pairing", footprint);                    // libimobiledevice's host-side record is disclosed
+        var password = File.ReadAllText(Path.Combine(caseFolder, "phone", ForenSight.Modules.Mobile.Ios.IosPhoneModule.TemporaryPasswordFile)).Trim();
+        Assert.DoesNotContain(password, footprint);
+        Assert.DoesNotContain(password, File.ReadAllText(Path.Combine(caseFolder, "report.html")));
+        Assert.Contains(fake.Calls, c => c.Contains("encryption off"));
+    }
+
+    internal static Task<(int Exit, string StdOut, string StdErr)> RunCliAsync(params string[] args) =>
+        RunCliAsync(new Dictionary<string, string>(), args);
+
+    internal static async Task<(int Exit, string StdOut, string StdErr)> RunCliAsync(IReadOnlyDictionary<string, string> env, params string[] args)
     {
         var dll = FindTriageDll();
         var psi = new ProcessStartInfo("dotnet")
@@ -56,6 +181,8 @@ public sealed class MobileCliTests
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
         // The fakes are found in the sidecar; a real adb/idevice* on this PATH must never be reached instead.
         psi.Environment["PATH"] = "/usr/bin:/bin";
+        foreach (var (k, v) in env)
+            psi.Environment[k] = v;
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var so = proc.StandardOutput.ReadToEndAsync(cts.Token);

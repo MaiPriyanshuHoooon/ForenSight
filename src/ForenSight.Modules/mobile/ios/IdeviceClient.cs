@@ -42,7 +42,7 @@ internal sealed class IdeviceClient
     public static string HostFootprint()
     {
         var records = OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Apple", "Lockdown")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Apple", "Lockdown")
             : OperatingSystem.IsMacOS() ? "/var/db/lockdown" : "/var/lib/lockdown";
         return "libimobiledevice on this computer (disclosed by design, Gateway #27 §8): when an iPhone trusts this computer, a pairing " +
                $"record for it (<UDID>.plist, holding the pairing keys and the phone's escrow keybag) is kept in '{records}' by usbmuxd " +
