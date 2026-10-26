@@ -1,7 +1,9 @@
 # Gateway #26: Android phone triage (agent APK over ADB)
 
-> **Status: PROPOSED 2026-10-26. Awaiting operator approval.** No implementation code before approval
-> (CLAUDE.md Gateway Rule).
+> **Status: APPROVED 2026-10-26** (operator), as written: Option B (agent APK + ADB, with a per-artifact ADB fallback), the Phase 1 catalogue in §6 and the read-only
+> exception for phone targets in §8.
+> Every phone collector stays "unverified on hardware" until the Real-Host Verification Gate is run on
+> real phones (`docs/MOBILE-DEVICE-PROGRESS.md`).
 >
 > **Decisions already taken by the operator and their senior, not reopened here:**
 > - The agent-APK route.

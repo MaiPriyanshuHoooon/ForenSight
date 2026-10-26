@@ -1,7 +1,9 @@
 # Gateway #27: iPhone triage (encrypted backup over USB)
 
-> **Status: PROPOSED 2026-10-26. Awaiting operator approval.** No implementation code before approval
-> (CLAUDE.md Gateway Rule).
+> **Status: APPROVED 2026-10-26** (operator), as written: Option A (encrypted backup with a temporary password when none is set), the Phase 2 catalogue in
+> §6 and the read-only exception for iPhone targets in §8.
+> Every phone collector stays "unverified on hardware" until the Real-Host Verification Gate is run on
+> real phones (`docs/MOBILE-DEVICE-PROGRESS.md`).
 >
 > **Operator decisions not reopened here:**
 > - Basics first, app data later.
