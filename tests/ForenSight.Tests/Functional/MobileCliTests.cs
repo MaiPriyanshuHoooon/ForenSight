@@ -27,6 +27,22 @@ public sealed class MobileCliTests
         Assert.Contains(fake.Calls, c => c == "kill-server");
     }
 
+    [Fact]
+    public async Task A_computer_module_named_for_a_phone_points_at_all_and_devices()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var license = await ForenSight.Tests.ForensicIntegrity.DevLicense.IssueAsync(Path.Combine(dir.Path, "test.forensight"));
+        var output = Path.Combine(dir.Path, "out");
+        var (exit, _, stderr) = await RunCliAsync("scan", "--device", "android:R58N91XYZAB", "-m", "linux.artifacts",
+            "--output", output, "--case-number", "TEST-CASE-0001", "--license", license);
+        Assert.NotEqual(0, exit);
+        Assert.Contains("'-m all'", stderr);
+        Assert.Contains("triage devices", stderr);
+        Assert.DoesNotContain("list-modules --device", stderr); // the old hint named a command that does not take --device
+        Assert.False(Directory.Exists(output));
+    }
+
     internal static async Task<(int Exit, string StdOut, string StdErr)> RunCliAsync(params string[] args)
     {
         var dll = FindTriageDll();
