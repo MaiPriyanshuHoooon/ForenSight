@@ -95,3 +95,13 @@ production-release-provisioning.json
 # in Debug builds, and a Release publish carrying them is refused. PRODUCTION bundles stay ignored.
 !tests/ForenSight.Tests/Resources/dev-provisioning.json
 !tests/ForenSight.Tests/Resources/dev-release-provisioning.json
+
+# Phone triage: Android agent build outputs and signing material, phone sidecar binaries
+android-collector/.gradle/
+android-collector/build/
+android-collector/app/build/
+android-collector/local.properties
+*.jks
+*.keystore
+*.apk
+sidecar/mobile/
