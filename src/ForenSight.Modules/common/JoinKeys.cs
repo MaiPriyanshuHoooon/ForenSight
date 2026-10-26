@@ -16,6 +16,21 @@ internal static class JoinKeys
 
     public static string? PathKey(ReadOnlySpan<char> path) => PathKeyCore(path);
 
+    /// <summary>The other party of a message or call (docs/schema/common-fields.md <c>counterpart</c>): an e-mail folded
+    /// to lower case, or the last ten digits of a phone number, so "+91 98765 44102" and "09876544102" are one
+    /// person. Null for a short code ("VK-HDFCBK") or anything with fewer than six digits — not an identity.</summary>
+    public static string? Counterpart(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address))
+            return null;
+        if (address.Contains('@'))
+            return address.Trim().ToLowerInvariant();
+        var digits = new string(address.Where(char.IsAsciiDigit).ToArray());
+        if (digits.Length < 6)
+            return null;
+        return digits.Length > 10 ? digits[^10..] : digits;
+    }
+
     /// <summary>A macOS-only fold of a PathKey: /private/var, /private/tmp and /private/etc are /var, /tmp and /etc; Linux and Windows keep /private as an ordinary folder.</summary>
     public static string? MacAlias(string? k) => k is not null && k.StartsWith("/private/", StringComparison.Ordinal) && IsPrivateAlias(k) ? k[8..] : k;
 

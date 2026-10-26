@@ -1,0 +1,427 @@
+using System.Globalization;
+using System.Text.Json;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Mobile.Android;
+
+/// <summary>
+/// Turns the Collector app's NDJSON stream (android-collector/PROTOCOL.md) into facts in the shared
+/// vocabulary (docs/schema/common-fields.md). Pure: no adb, no I/O — so every mapping is unit-tested
+/// against synthetic lines. Decodes Android's integers into words (§4A): an SMS <c>type</c> of 2 is
+/// "outgoing", a call <c>type</c> of 3 is "missed".
+///
+/// The stream comes FROM the phone, which is evidence: every member is optional, a malformed line is
+/// counted and disclosed, never thrown.
+/// </summary>
+internal sealed class AgentStreamParser
+{
+    public const string Source = "collector app";
+
+    private readonly string _moduleId;
+    private readonly string _nonce;
+    private readonly string _source;
+
+    /// <param name="source">Provenance stamped on every fact (common-fields rule 5): the agent, or <c>adb</c>
+    /// when <see cref="AdbFallback"/> feeds provider rows through the same mappings.</param>
+    public AgentStreamParser(string moduleId, string nonce, string source = Source)
+    {
+        _moduleId = moduleId;
+        _nonce = nonce;
+        _source = source;
+    }
+
+    public List<Fact> Facts { get; } = new();
+    /// <summary>Artifacts the agent finished (<c>done</c>), with their counts.</summary>
+    public Dictionary<string, long> Done { get; } = new(StringComparer.Ordinal);
+    /// <summary>Artifacts the agent reported as failed (<c>error</c>), with the agent's message.</summary>
+    public Dictionary<string, string> Errors { get; } = new(StringComparer.Ordinal);
+    public bool HelloOk { get; private set; }
+    public string? HelloProblem { get; private set; }
+    public string? AgentVersion { get; private set; }
+    public bool Ended { get; private set; }
+    public int MalformedLines { get; private set; }
+    public Dictionary<string, int> UnknownTypes { get; } = new(StringComparer.Ordinal);
+    /// <summary>The raw <c>app</c> records, kept for the noise rule's launcher / IME lookups.</summary>
+    public List<AppRecord> Apps { get; } = new();
+
+    public sealed record AppRecord(string Package, string? Label, bool System, bool Launcher);
+
+    /// <summary>Feeds one line. Returns false once the stream must be abandoned (the hello failed).</summary>
+    public bool Accept(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return true;
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(line); }
+        catch (JsonException)
+        {
+            MalformedLines++;
+            return HelloOk;
+        }
+        using (doc)
+        {
+            var o = doc.RootElement;
+            if (o.ValueKind != JsonValueKind.Object)
+            {
+                MalformedLines++;
+                return HelloOk;
+            }
+            var t = Str(o, "t");
+            if (!HelloOk)
+            {
+                if (t != "hello")
+                {
+                    HelloProblem = "the first line was not the agent's hello";
+                    return false;
+                }
+                if (Str(o, "nonce") != _nonce)
+                {
+                    HelloProblem = "the agent did not echo this scan's nonce — the socket was answered by something other than the app this scan started";
+                    return false;
+                }
+                HelloOk = true;
+                AgentVersion = Str(o, "agent_version");
+                return true;
+            }
+            switch (t)
+            {
+                case "device": Facts.Add(Device(o)); break;
+                case "sms": Facts.Add(Sms(o)); break;
+                case "mms": Facts.Add(Mms(o)); break;
+                case "call": Facts.Add(Call(o)); break;
+                case "contact": Facts.Add(Contact(o)); break;
+                case "calendar": Facts.Add(CalendarEvent(o)); break;
+                case "app": Facts.Add(App(o)); break;
+                case "usage": Facts.Add(Usage(o)); break;
+                case "media": Facts.Add(MediaItem(o)); break;
+                case "bluetooth": Facts.Add(Bluetooth(o)); break;
+                case "account": Facts.Add(Account(o)); break;
+                case "done": Done[Str(o, "artifact") ?? "?"] = Long(o, "count") ?? 0; break;
+                case "error": Errors[Str(o, "artifact") ?? "?"] = Str(o, "message") ?? "(no message)"; break;
+                case "end": Ended = true; break;
+                default:
+                    var key = t ?? "(none)";
+                    UnknownTypes[key] = UnknownTypes.GetValueOrDefault(key) + 1;
+                    break;
+            }
+            return true;
+        }
+    }
+
+    // ---- records -----------------------------------------------------------------------------------
+
+    private Fact Device(JsonElement o) => Make(PhoneFacts.Device, new()
+    {
+        ["model"] = JoinModel(Str(o, "manufacturer"), Str(o, "model")),
+        ["manufacturer"] = Str(o, "manufacturer"),
+        ["os_version"] = Str(o, "android_version") is { } v ? "Android " + v : null,
+        ["sdk_level"] = Long(o, "sdk")?.ToString(CultureInfo.InvariantCulture),
+        ["security_patch"] = Str(o, "security_patch"),
+        ["build_fingerprint"] = Str(o, "build_fingerprint"),
+        ["device_name"] = Str(o, "device_name"),
+        ["timezone"] = Str(o, "timezone"),
+        ["sim_operator"] = Str(o, "sim_operator"),
+        ["phone_number"] = PhoneFacts.Join(Strs(o, "phone_numbers")),
+    });
+
+    internal static string? JoinModel(string? maker, string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model))
+            return maker;
+        if (string.IsNullOrWhiteSpace(maker) || model.StartsWith(maker, StringComparison.OrdinalIgnoreCase))
+            return model;
+        return maker + " " + model;
+    }
+
+    /// <summary>Telephony.TextBasedSmsColumns.MESSAGE_TYPE_* → common-fields direction.</summary>
+    public static string SmsDirection(long? type) => type switch
+    {
+        1 => "incoming",
+        2 => "outgoing",
+        3 => "draft",
+        4 => "queued",   // outbox
+        5 => "failed",
+        6 => "queued",
+        _ => "unknown",
+    };
+
+    private Fact Sms(JsonElement o)
+    {
+        var type = Long(o, "type");
+        var direction = SmsDirection(type);
+        // Received: date is when the phone got it; sent: date is when it was sent. date_sent is the
+        // sender's clock and is kept beside it, never instead of it.
+        return Make(PhoneFacts.Messages, new()
+        {
+            ["timestamp_utc"] = PhoneFacts.FromUnixMs(Long(o, "date")),
+            ["direction"] = direction,
+            ["counterpart"] = Str(o, "address"),
+            ["counterpart_name"] = null,
+            ["body"] = Str(o, "body"),
+            ["app"] = "SMS",
+            ["thread_id"] = Long(o, "thread_id")?.ToString(CultureInfo.InvariantCulture),
+            ["read"] = Long(o, "read") is { } r ? PhoneFacts.Bool(r != 0) : null,
+            ["sent_by_sender_utc"] = direction == "incoming" ? PhoneFacts.FromUnixMs(Long(o, "date_sent")) : null,
+            ["sim_slot"] = Long(o, "sub_id")?.ToString(CultureInfo.InvariantCulture),
+            ["raw_type"] = type?.ToString(CultureInfo.InvariantCulture),
+            ["record_id"] = Long(o, "id")?.ToString(CultureInfo.InvariantCulture),
+        });
+    }
+
+    private Fact Mms(JsonElement o)
+    {
+        var box = Long(o, "msg_box");
+        var direction = SmsDirection(box);
+        // PduHeaders: 137 = FROM, 151 = TO, 130 = CC, 129 = BCC. Incoming → the FROM address is the
+        // counterpart; outgoing → every TO/CC address ("insert-address-token" is the phone itself).
+        var addresses = new List<(string Address, long Type)>();
+        if (o.TryGetProperty("addresses", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (var a in arr.EnumerateArray())
+                if (Str(a, "address") is { } addr && addr != "insert-address-token")
+                    addresses.Add((addr, Long(a, "type") ?? 0));
+        var counterpart = direction == "incoming"
+            ? addresses.Where(a => a.Type == 137).Select(a => a.Address).FirstOrDefault()
+            : PhoneFacts.Join(addresses.Where(a => a.Type is 151 or 130 or 129).Select(a => a.Address));
+        counterpart ??= PhoneFacts.Join(addresses.Select(a => a.Address));
+
+        var texts = new List<string>();
+        var names = new List<string?>();
+        var hashes = new List<string?>();
+        var parts = 0;
+        if (o.TryGetProperty("parts", out var ps) && ps.ValueKind == JsonValueKind.Array)
+            foreach (var p in ps.EnumerateArray())
+            {
+                parts++;
+                var ct = Str(p, "ct") ?? "";
+                if (ct == "application/smil")
+                    continue; // layout description, not content
+                if (ct.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase) && Str(p, "text") is { } text)
+                {
+                    texts.Add(text);
+                    continue;
+                }
+                names.Add(Str(p, "name") ?? ct);
+                hashes.Add(Str(p, "sha256"));
+            }
+        var subject = Str(o, "subject");
+        var body = string.Join("\n", texts);
+        return Make(PhoneFacts.Messages, new()
+        {
+            ["timestamp_utc"] = PhoneFacts.FromUnixSeconds(Long(o, "date_s")),
+            ["direction"] = direction,
+            ["counterpart"] = counterpart,
+            ["counterpart_name"] = null,
+            ["body"] = subject is { Length: > 0 } && body.Length > 0 ? subject + "\n" + body : (body.Length > 0 ? body : subject),
+            ["app"] = "MMS",
+            ["thread_id"] = Long(o, "thread_id")?.ToString(CultureInfo.InvariantCulture),
+            ["read"] = Long(o, "read") is { } r ? PhoneFacts.Bool(r != 0) : null,
+            ["attachment_count"] = names.Count.ToString(CultureInfo.InvariantCulture),
+            ["attachment_names"] = PhoneFacts.Join(names),
+            ["attachment_sha256"] = hashes.Count > 0 ? string.Join(";", hashes.Select(h => h ?? "-")) : null,
+            ["record_count"] = (1 + parts).ToString(CultureInfo.InvariantCulture),
+            ["raw_type"] = box?.ToString(CultureInfo.InvariantCulture),
+            ["record_id"] = Long(o, "id")?.ToString(CultureInfo.InvariantCulture),
+        });
+    }
+
+    /// <summary>CallLog.Calls.*_TYPE → common-fields direction.</summary>
+    public static string CallDirection(long? type) => type switch
+    {
+        1 => "incoming",
+        2 => "outgoing",
+        3 => "missed",
+        4 => "voicemail",
+        5 => "rejected",
+        6 => "blocked",
+        7 => "incoming", // ANSWERED_EXTERNALLY_TYPE: answered on another device
+        _ => "unknown",
+    };
+
+    /// <summary>The app that carried a call, from its PhoneAccount component ("com.whatsapp/…" → WhatsApp).</summary>
+    public static string CallApp(string? phoneAccount)
+    {
+        if (string.IsNullOrWhiteSpace(phoneAccount))
+            return "Phone";
+        var pkg = phoneAccount.Split('/')[0];
+        return pkg switch
+        {
+            "com.android.phone" or "com.android.server.telecom" or "com.samsung.android.incallui" or "com.google.android.dialer" => "Phone",
+            "com.whatsapp" or "com.whatsapp.w4b" => "WhatsApp",
+            "org.telegram.messenger" => "Telegram",
+            "org.thoughtcrime.securesms" => "Signal",
+            "com.google.android.apps.tachyon" => "Google Meet (Duo)",
+            "com.skype.raider" => "Skype",
+            "com.viber.voip" => "Viber",
+            "com.facebook.orca" => "Messenger",
+            _ => pkg.StartsWith("com.android", StringComparison.Ordinal) ? "Phone" : pkg,
+        };
+    }
+
+    private Fact Call(JsonElement o)
+    {
+        var type = Long(o, "type");
+        var direction = CallDirection(type);
+        var duration = Long(o, "duration_s");
+        return Make(PhoneFacts.CallLog, new()
+        {
+            ["timestamp_utc"] = PhoneFacts.FromUnixMs(Long(o, "date")),
+            ["direction"] = direction,
+            ["counterpart"] = Str(o, "number") is { Length: > 0 } n ? n : "(withheld)",
+            ["counterpart_name"] = Str(o, "name"),
+            ["duration_seconds"] = duration?.ToString(CultureInfo.InvariantCulture),
+            ["answered"] = PhoneFacts.Bool(duration > 0 && direction is "incoming" or "outgoing"),
+            ["app"] = CallApp(Str(o, "phone_account")),
+            ["sim_slot"] = Long(o, "sub_id")?.ToString(CultureInfo.InvariantCulture),
+            ["location"] = Str(o, "geocoded_location"),
+            ["raw_type"] = type?.ToString(CultureInfo.InvariantCulture),
+            ["record_id"] = Long(o, "id")?.ToString(CultureInfo.InvariantCulture),
+        });
+    }
+
+    private Fact Contact(JsonElement o) => Make(PhoneFacts.Contacts, new()
+    {
+        ["name"] = Str(o, "name"),
+        ["phone_numbers"] = PhoneFacts.Join(Strs(o, "numbers")),
+        ["emails"] = PhoneFacts.Join(Strs(o, "emails")),
+        ["organisation"] = Str(o, "organisation"),
+        ["account_type"] = PhoneFacts.Join(Strs(o, "account_types")),
+        ["times_contacted"] = Long(o, "times_contacted") is { } tc && tc > 0 ? tc.ToString(CultureInfo.InvariantCulture) : null,
+        ["last_contacted_utc"] = PhoneFacts.FromUnixMs(Long(o, "last_contacted")),
+        ["starred"] = Long(o, "starred") is { } s ? PhoneFacts.Bool(s != 0) : null,
+        ["record_id"] = Long(o, "id")?.ToString(CultureInfo.InvariantCulture),
+    });
+
+    private Fact CalendarEvent(JsonElement o) => Make(PhoneFacts.Calendar, new()
+    {
+        ["title"] = Str(o, "title"),
+        ["start_utc"] = PhoneFacts.FromUnixMs(Long(o, "dtstart")),
+        ["end_utc"] = PhoneFacts.FromUnixMs(Long(o, "dtend")),
+        ["all_day"] = Long(o, "all_day") is { } ad ? PhoneFacts.Bool(ad != 0) : null,
+        ["location"] = Str(o, "location"),
+        ["description"] = Str(o, "description"),
+        ["organizer"] = Str(o, "organizer"),
+        ["attendees"] = PhoneFacts.Join(Strs(o, "attendees")),
+        ["account_name"] = Str(o, "account_name"),
+        ["account_type"] = Str(o, "account_type"),
+        ["deleted"] = Long(o, "deleted") is 1 ? "true" : null,
+    });
+
+    private Fact App(JsonElement o)
+    {
+        var pkg = Str(o, "package") ?? "";
+        var system = Bool(o, "system") ?? false;
+        var launcher = Bool(o, "launcher") ?? false;
+        var label = Str(o, "label");
+        Apps.Add(new AppRecord(pkg, label, system, launcher));
+        var installer = Str(o, "installer");
+        var granted = Strs(o, "granted_permissions");
+        return Make(PhoneFacts.InstalledApplications, new()
+        {
+            ["application"] = label ?? pkg,
+            ["package"] = pkg,
+            ["version"] = Str(o, "version_name"),
+            ["installed_on"] = PhoneFacts.FromUnixMs(Long(o, "first_install")),
+            ["last_update_utc"] = PhoneFacts.FromUnixMs(Long(o, "last_update")),
+            ["installer"] = AndroidApps.InstallerName(installer, system),
+            ["install_type"] = system ? (Bool(o, "updated_system") == true ? "preinstalled (updated)" : "preinstalled") : "user",
+            ["launchable"] = PhoneFacts.Bool(launcher),
+            ["enabled"] = Bool(o, "enabled") is { } en ? PhoneFacts.Bool(en) : null,
+            ["granted_permissions"] = AndroidApps.DangerousSummary(granted),
+            ["risk_indicator"] = AndroidApps.RiskIndicator(installer, system, granted),
+        });
+    }
+
+    private Fact Usage(JsonElement o)
+    {
+        var begin = Long(o, "begin");
+        var end = Long(o, "end");
+        var pkg = Str(o, "package");
+        return Make(PhoneFacts.AppUsage, new()
+        {
+            ["application"] = pkg is null ? null : Apps.FirstOrDefault(a => a.Package == pkg)?.Label ?? pkg,
+            ["package"] = pkg,
+            ["start_utc"] = PhoneFacts.FromUnixMs(begin),
+            ["end_utc"] = PhoneFacts.FromUnixMs(end),
+            ["duration_seconds"] = begin is { } b && end is { } e && e >= b ? ((e - b) / 1000).ToString(CultureInfo.InvariantCulture) : null,
+        });
+    }
+
+    private Fact MediaItem(JsonElement o)
+    {
+        double? lat = Double(o, "lat"), lon = Double(o, "lon");
+        var hasGps = lat is { } la && lon is { } lo && (la != 0 || lo != 0);
+        return Make(PhoneFacts.Media, new()
+        {
+            ["path"] = Str(o, "path"),
+            ["file_name"] = Str(o, "name"),
+            ["size_bytes"] = Long(o, "size")?.ToString(CultureInfo.InvariantCulture),
+            ["mime_type"] = Str(o, "mime"),
+            ["taken_utc"] = PhoneFacts.FromUnixMs(Long(o, "taken")),
+            ["modified_utc"] = PhoneFacts.FromUnixSeconds(Long(o, "modified_s")),
+            ["dimensions"] = Long(o, "width") is { } w && w > 0 && Long(o, "height") is { } h && h > 0 ? $"{w}x{h}" : null,
+            ["gps_latitude"] = hasGps ? lat!.Value.ToString("0.######", CultureInfo.InvariantCulture) : null,
+            ["gps_longitude"] = hasGps ? lon!.Value.ToString("0.######", CultureInfo.InvariantCulture) : null,
+            ["album"] = Str(o, "bucket"),
+        });
+    }
+
+    private Fact Bluetooth(JsonElement o) => Make(PhoneFacts.BluetoothDevices, new()
+    {
+        ["name"] = Str(o, "name"),
+        ["address"] = Str(o, "address"),
+        ["device_type"] = Long(o, "type") switch { 1 => "Classic", 2 => "Low Energy", 3 => "Dual mode", _ => Str(o, "type") },
+    });
+
+    private Fact Account(JsonElement o) => Make(PhoneFacts.Accounts, new()
+    {
+        ["account_name"] = Str(o, "name"),
+        ["account_type"] = Str(o, "type"),
+        ["application"] = AndroidApps.AccountApp(Str(o, "type")),
+    });
+
+    private Fact Make(string sub, Dictionary<string, string?> fields)
+    {
+        fields["source"] = _source;
+        return PhoneFacts.Make(_moduleId, sub, fields);
+    }
+
+    // ---- JSON helpers (every member optional, any wrong type → null) --------------------------------
+
+    internal static string? Str(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) ? v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => null,
+        } : null;
+
+    internal static long? Long(JsonElement o, string name)
+    {
+        if (!o.TryGetProperty(name, out var v))
+            return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n))
+            return n;
+        if (v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+            return n;
+        return null;
+    }
+
+    private static double? Double(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : null;
+
+    private static bool? Bool(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) ? v.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Number => v.TryGetInt64(out var n) ? n != 0 : null,
+            _ => null,
+        } : null;
+
+    internal static IEnumerable<string?> Strs(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null).ToArray()
+            : Array.Empty<string?>();
+}

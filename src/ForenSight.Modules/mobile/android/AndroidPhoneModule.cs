@@ -1,0 +1,281 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Mobile.Android;
+
+/// <summary>
+/// Gateway #26 (APPROVED 2026-10-26): an unlocked Android phone over USB. The Collector app is the
+/// primary reader (content providers, streamed over a socket, nothing written to phone storage); ADB is
+/// the per-artifact fallback; every row says which path produced it (<c>source</c>).
+///
+/// UNVERIFIED ON HARDWARE. Every path here is exercised in CI against a fake <c>adb</c> replaying recorded
+/// output, which proves the pipeline, not the phone. The Real-Host Verification Gate (≥2 real phones,
+/// different OEMs, counts in docs/MOBILE-DEVICE-PROGRESS.md) has not been run. A scan discloses this.
+/// </summary>
+public sealed class AndroidPhoneModule : ICollectorModule
+{
+    public const string ModuleId = "mobile.android";
+
+    public string Id => ModuleId;
+    public string DisplayName => "Android Phone";
+    public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+    public TargetKind TargetKind => TargetKind.AndroidDevice;
+
+    /// <summary>Artifacts the ADB fallback can read when the app could not.</summary>
+    private static readonly string[] FallbackArtifacts = { "sms", "calls", "contacts", "calendar", "apps", "accounts", "bluetooth" };
+
+    /// <summary>Artifacts only the app can read.</summary>
+    private static readonly (string Artifact, string Name)[] AppOnly = { ("mms", "MMS messages"), ("usage", "App Usage"), ("media", "Media listing") };
+
+    public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+    {
+        if (context.Device is not { Kind: TargetKind.AndroidDevice } device)
+        {
+            Disclose(context, "Android Phone: this run's target is not an Android phone, so nothing was collected.");
+            return Array.Empty<Fact>();
+        }
+        Disclose(context, "Android Phone: UNVERIFIED ON HARDWARE — this collector has been tested only against a recorded (fake) adb, " +
+            "not yet on real phones (Gateway #26 §8 Real-Host Verification Gate). Treat an empty or partial result with that in mind.");
+        Disclose(context, "Changes made to this phone (Gateway #26 §8, disclosed by design): USB debugging was enabled by the operator; this " +
+            "computer's ADB key is stored on the phone; the ForenSight Collector app is installed with runtime permissions granted and is " +
+            "uninstalled at the end (the package manager logs both); the usage-stats app-op is granted to it. ForenSight writes nothing to the " +
+            "phone's storage: collected data streams to this case folder.");
+
+        var adb = AdbClient.Create(context.SidecarBaseDirectory, device.Identifier, context.Footprint, Id);
+        if (adb is null)
+        {
+            Disclose(context, "Android Phone: " + MobileTools.Missing("adb", MobileTools.AdbFolder));
+            return Array.Empty<Fact>();
+        }
+        Disclose(context, $"Android Phone: using adb at '{adb.AdbPath}' (from {adb.Origin}).");
+
+        var progress = context.Progress;
+        progress.SetActivity("Android: checking the phone");
+        var (stateExit, state, _) = await adb.RunAsync("Device", new[] { "get-state" }, cancellationToken, TimeSpan.FromSeconds(30));
+        if (stateExit != 0 || state.Trim() != "device")
+        {
+            Disclose(context, $"Android Phone: {device} is not ready (adb get-state: '{state.Trim()}'). Unlock it and accept the USB debugging prompt. Nothing was collected.");
+            return Array.Empty<Fact>();
+        }
+
+        var props = AdbText.ParseGetprop(await adb.ShellAsync("Device", cancellationToken, "getprop") ?? "");
+        var deviceFields = AdbSystemCollectors.DeviceFields(props, device.Identifier);
+        var offset = AdbSystemCollectors.ParseOffset(await adb.ShellAsync("Device", cancellationToken, "date", "+%z"));
+        var zone = AdbSystemCollectors.FindZone(deviceFields["timezone"]);
+        var airplane = AdbSystemCollectors.AirplaneOn(await adb.ShellAsync("Device", cancellationToken, "settings", "get", "global", "airplane_mode_on"));
+        deviceFields["airplane_mode"] = airplane is { } a ? PhoneFacts.Bool(a) : null;
+        if (airplane == false)
+            Disclose(context, "Android Phone: WARNING — airplane mode is OFF. The phone can receive messages, calls and remote-wipe commands " +
+                "while it is being examined (Gateway #26 §8 recommends airplane mode; this is a warning, not a refusal).");
+
+        // 1. The Collector app.
+        var phoneFolder = Path.Combine(context.OutputDirectory, "phone");
+        progress.SetActivity("Android: running the Collector app");
+        var session = new CollectorSession(adb, context, Id);
+        AgentStreamParser? agent = null;
+        try { agent = await session.RunAsync(phoneFolder, cancellationToken); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"Android Phone: the Collector app failed — {ex.GetType().Name}: {ex.Message}.");
+        }
+        if (agent is null)
+            Disclose(context, $"Android Phone: the Collector app did not run ({session.Refusal ?? "see above"}). Every artifact below falls back to ADB.");
+        else
+            DiscloseAgent(context, agent);
+
+        var facts = new List<Fact>(agent?.Facts ?? new List<Fact>());
+        var provenance = new List<string>();
+
+        // 2. The ADB fallback, per artifact the app did not deliver.
+        var fallback = new AgentStreamParser(Id, "adb", AdbFallback.Source);
+        fallback.Accept("{\"t\":\"hello\",\"nonce\":\"adb\"}");
+        foreach (var artifact in FallbackArtifacts)
+        {
+            if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
+            {
+                provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
+                continue;
+            }
+            progress.SetActivity($"Android: {artifact} via ADB");
+            var before = fallback.Facts.Count;
+            var note = await RunFallbackAsync(adb, artifact, fallback, zone, offset, cancellationToken);
+            provenance.Add($"{artifact}: {fallback.Facts.Count - before:N0} via ADB fallback" + (note is null ? "" : $" ({note})"));
+        }
+        foreach (var (artifact, name) in AppOnly)
+        {
+            if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
+                provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
+            else
+                provenance.Add($"{artifact}: NOT COLLECTED — {name} can only be read by the Collector app" +
+                    (agent?.Errors.GetValueOrDefault(artifact) is { } err ? $", which reported: {err}" : ", which did not run"));
+        }
+        facts.AddRange(fallback.Facts);
+
+        // 3. One Device row: getprop, completed by the app's own record.
+        var agentDevice = facts.FirstOrDefault(f => f.SubArtifact == PhoneFacts.Device);
+        if (agentDevice is not null)
+        {
+            facts.Remove(agentDevice);
+            foreach (var (k, v) in agentDevice.Fields)
+                if (v is not null && (!deviceFields.TryGetValue(k, out var mine) || mine is null))
+                    deviceFields[k] = v;
+        }
+        deviceFields["connected_via"] = agent is null ? "USB (ADB)" : $"ADB + Collector app v{agent.AgentVersion ?? "?"}";
+        deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
+        facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));
+
+        // 4. Noise rules (Gateway #26 §7), removed at collection and disclosed with counts.
+        facts = ApplyNoiseRules(context, facts, agent?.Apps.Concat(fallback.Apps) ?? fallback.Apps);
+
+        // 5. Name the other party from the phone's own address book.
+        var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
+
+        // 6. Raw logcat into the case folder only (Phase 1: no facts from it).
+        progress.SetActivity("Android: saving logcat");
+        await CaptureLogcatAsync(context, adb, phoneFolder, cancellationToken);
+
+        Disclose(context, "Android Phone: what was collected and how — " + string.Join("; ", provenance) +
+            $". {named:N0} message/call row(s) were given a contact name from the phone's address book.");
+        Disclose(context, "Android Phone coverage note: WhatsApp, Telegram, Instagram and Signal chat databases, browser history and every " +
+            "other app's private files are NOT readable at the logical level — Android's app sandbox blocks every non-root reader, the " +
+            "Collector app included. Their absence here is a limit of the method, not evidence that they are empty.");
+        progress.ReportItems(facts.Count);
+        return facts;
+    }
+
+    private async Task<string?> RunFallbackAsync(AdbClient adb, string artifact, AgentStreamParser fallback,
+        TimeZoneInfo? zone, TimeSpan? offset, CancellationToken ct)
+    {
+        try
+        {
+            switch (artifact)
+            {
+                case "accounts":
+                    return FeedOrNote(fallback, await adb.ShellAsync("Accounts", ct, "dumpsys", "account"), AdbFallback.AccountsToAgentLines);
+                case "bluetooth":
+                    return FeedOrNote(fallback, await adb.ShellAsync("Bluetooth Devices", ct, "dumpsys", "bluetooth_manager"), AdbFallback.BluetoothToAgentLines);
+                case "apps":
+                {
+                    var packages = await adb.ShellAsync("Installed Applications", ct, "dumpsys", "package", "packages");
+                    if (packages is null)
+                        return "dumpsys package was refused";
+                    var launcher = await adb.ShellAsync("Installed Applications", ct, "cmd", "package", "query-activities", "--brief",
+                        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER");
+                    foreach (var line in AdbSystemCollectors.PackagesToAgentLines(AdbSystemCollectors.ParsePackages(packages),
+                                 AdbSystemCollectors.ParseLauncherPackages(launcher ?? ""), zone, offset))
+                        fallback.Accept(line);
+                    return (launcher is null ? "launcher list unavailable, so preinstalled apps could not be told apart; " : "") +
+                           "labels are package names (ADB cannot read app labels)" +
+                           (zone is null ? "; install times converted with the phone's current UTC offset" : "");
+                }
+                default:
+                {
+                    var (uri, projection) = AdbFallback.Queries[artifact];
+                    var text = await adb.ShellAsync(artifact, ct, "content", "query", "--uri", uri, "--projection", string.Join(':', projection));
+                    if (text is null)
+                        return "the phone refused this provider to the adb shell user";
+                    var rows = ContentQueryParser.Parse(text, projection);
+                    foreach (var line in AdbFallback.ToAgentLines(artifact, rows))
+                        fallback.Accept(line);
+                    return rows.Count == 0 && text.Contains("No result found", StringComparison.Ordinal) ? "the provider returned no rows" : null;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"failed — {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    private static string? FeedOrNote(AgentStreamParser parser, string? text, Func<string, IEnumerable<string>> toLines)
+    {
+        if (text is null)
+            return "dumpsys was refused";
+        foreach (var line in toLines(text))
+            parser.Accept(line);
+        return null;
+    }
+
+    /// <summary>Installed Applications: keep user installs and preinstalled apps a person can launch; drop the
+    /// rest (§2b ported). App Usage: drop launcher, System UI and keyboard foreground slices (machinery).</summary>
+    private List<Fact> ApplyNoiseRules(CollectionContext context, List<Fact> facts, IEnumerable<AgentStreamParser.AppRecord> apps)
+    {
+        var appList = apps.ToList();
+        var homes = appList.Where(a => a.Package.Contains("launcher", StringComparison.OrdinalIgnoreCase)).Select(a => a.Package).ToHashSet(StringComparer.Ordinal);
+        int appsDropped = 0, usageDropped = 0, appsTotal = 0, usageTotal = 0;
+        var kept = new List<Fact>(facts.Count);
+        foreach (var f in facts)
+        {
+            if (f.SubArtifact == PhoneFacts.InstalledApplications)
+            {
+                appsTotal++;
+                if (f.Fields.GetValueOrDefault("install_type")?.StartsWith("preinstalled", StringComparison.Ordinal) == true
+                    && f.Fields.GetValueOrDefault("launchable") != "true")
+                {
+                    appsDropped++;
+                    continue;
+                }
+            }
+            else if (f.SubArtifact == PhoneFacts.AppUsage)
+            {
+                usageTotal++;
+                if (AndroidApps.IsMachineryForeground(f.Fields.GetValueOrDefault("package"), homes))
+                {
+                    usageDropped++;
+                    continue;
+                }
+            }
+            kept.Add(f);
+        }
+        Disclose(context, $"Android Phone noise rules (Gateway #26 §7): Installed Applications — {appsDropped:N0} of {appsTotal:N0} package(s) removed " +
+            "as preinstalled system packages with no launcher entry (libraries, services, overlays: nothing a person opens); user-installed apps and " +
+            $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice(s) removed as the home " +
+            "screen, System UI or keyboard coming to the front between real app switches. Messages, calls and contacts are never filtered.");
+        return kept;
+    }
+
+    private async Task CaptureLogcatAsync(CollectionContext context, AdbClient adb, string phoneFolder, CancellationToken ct)
+    {
+        try
+        {
+            Directory.CreateDirectory(phoneFolder);
+            var path = Path.Combine(phoneFolder, "logcat.txt");
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long lines = 0;
+            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            {
+                var (exit, _, stderr) = await adb.RunAsync("System Log", new[] { "logcat", "-d", "-v", "threadtime", "-v", "UTC", "-v", "year" }, ct, TimeSpan.FromMinutes(2),
+                    stdoutLineSink: line =>
+                    {
+                        var bytes = Encoding.UTF8.GetBytes(line + "\n");
+                        sha.AppendData(bytes);
+                        file.Write(bytes);
+                        lines++;
+                    });
+                if (exit != 0)
+                    Disclose(context, $"Android Phone: logcat exited {exit}: {AdbClient.Trim(stderr)}");
+            }
+            Disclose(context, $"Android Phone: the phone's current log buffer (logcat -d, read-only, the buffer is not cleared) was saved to '{path}' " +
+                $"({lines.ToString("N0", CultureInfo.InvariantCulture)} line(s), SHA-256 {Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant()}). " +
+                "Phase 1 keeps it as a raw capture only; it is not parsed into facts.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"Android Phone: logcat could not be saved — {ex.GetType().Name}: {ex.Message}.");
+        }
+    }
+
+    private void DiscloseAgent(CollectionContext context, AgentStreamParser agent)
+    {
+        if (agent.Errors.Count > 0)
+            Disclose(context, "Android Phone: the Collector app reported reader errors — " +
+                string.Join("; ", agent.Errors.Select(e => $"{e.Key}: {e.Value}")) + ". Those artifacts take the ADB fallback where one exists.");
+        if (agent.MalformedLines > 0 || agent.UnknownTypes.Count > 0)
+            Disclose(context, $"Android Phone: {agent.MalformedLines:N0} malformed line(s) and {agent.UnknownTypes.Values.Sum():N0} record(s) of an unknown type " +
+                $"({string.Join(", ", agent.UnknownTypes.Keys)}) in the app's stream were not turned into facts; they remain in the saved raw stream.");
+    }
+
+    private void Disclose(CollectionContext context, string detail) => context.Footprint.Record(FootprintKind.Other, Id, detail);
+}

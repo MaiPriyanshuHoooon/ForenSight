@@ -13,6 +13,8 @@ internal enum ActKind
     Downloaded, Executed, FileSeen, Persisted, Installed, Connected, Listening, LoggedOn, LogonFailed,
     ExplicitLogon, Session, AccountCreated, AccountChanged, GroupChanged, LogCleared, ContainerMounted,
     Opened, DeviceConnected, Deleted, Command, Browsed, Flagged,
+    // Phone triage (Gateways #26/#27): a message or call with another person, a calendar entry, a photo taken.
+    Communicated, Scheduled, Captured,
 }
 
 /// <summary>The seven stages a generic chain is read in (gateway §3.5).</summary>
@@ -24,7 +26,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -989,6 +991,25 @@ internal static class CorrelationTable
         Add(new[] { "linux.containers", "linux.containers.lab" }, "Docker Container", container);
         Add(new[] { "linux.containers", "linux.containers.lab" }, "Podman Container", container);
 
+        // -- Phones (Gateways #26/#27). Field names are the shared vocabulary (docs/schema/common-fields.md), so one row serves both platforms.
+        string[] Ph = { "mobile.android", "mobile.ios" };
+        var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"));
+        Add(Ph, "Messages", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
+            Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"));
+        Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
+            Detail: F("Direction|direction", "Duration (s)|duration_seconds", "App|app"), Group: Triage.Internet, Tag: "call"));
+        Add(new[] { "mobile.android" }, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Exact, F("installed_on"),
+            Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator")));
+        Add(new[] { "mobile.ios" }, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"),
+            Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package")));
+        Add(Ph, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")),
+            Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc")));
+        Add(Ph, "Calendar", new Projection(ActKind.Scheduled, TimeKind.Range, F("start_utc"), Item: F("title"), Detail: F("Location|location", "Attendees|attendees"),
+            EndFields: F("end_utc"), Group: Triage.Internet));
+        Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
+            Item: F("path", "file_name"), Detail: F("Camera|camera", "Size (bytes)|size_bytes"), Group: Triage.Matches));
+        Add(new[] { "mobile.ios" }, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Item: F("url"), Group: Triage.Internet));
+
         Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
             EndFields: F("end_utc")));
         Add(Mac, "Download Provenance (Quarantine)", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),   // the downloading app is an agent, not a person: no account
@@ -1169,6 +1190,8 @@ internal static class CorrelationTable
         ["Package History RPMDB"] = State, ["System Log (syslog/messages)"] = "ambient system logging; the user-intent events (logons, sudo, cron) are projected from the auth, journald and audit sources",
         ["Docker Registry Credentials"] = Inventory,
         [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
+        ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
+        ["Accounts"] = Inventory, ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
     };
 
     /// <summary>Sub-artifacts waiting for a projection. Empty since P5/W2 and kept so a macOS or Linux sub-artifact added without one lands in Unknown, never silently (a test pins it empty).</summary>

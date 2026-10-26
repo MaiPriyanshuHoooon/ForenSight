@@ -462,6 +462,7 @@ internal sealed class CorrelationEngine
                 Norm.Endpoint => Memo(_memoEndpoint, raw, 3),
                 Norm.LoginEndpoint => NormEndpoint(raw, true),
                 Norm.FileName => Memo(_memoFile, raw, 4),
+                Norm.Counterpart => JoinKeys.Counterpart(raw),
                 Norm.ToolName => Memo(_memoTool, raw, 5),
                 Norm.Fingerprint => JoinKeys.Fingerprint(raw),
                 Norm.FileUrl => JoinKeys.FileUrlPath(raw),

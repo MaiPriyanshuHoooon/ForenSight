@@ -1,0 +1,79 @@
+namespace ForenSight.Modules.Mobile.Android;
+
+/// <summary>
+/// Parses <c>adb shell content query --uri … --projection a:b:c</c> output — the per-artifact ADB fallback
+/// (Gateway #26 §4 Option A) used when the Collector app cannot read a provider.
+///
+/// The format is ambiguous by construction: <c>Row: 0 _id=1, address=+91…, body=hi, how are you</c>. A
+/// value can itself contain <c>", key="</c>, and a body can span lines. Two rules make it exact enough:
+/// the caller asks for the projection in a FIXED order with the single free-text column LAST, and the
+/// parser splits only on the separator for the NEXT expected column, so a comma inside the body never
+/// starts a new field. Lines that do not open with <c>Row: N </c> continue the previous row's last value.
+/// </summary>
+internal static class ContentQueryParser
+{
+    public static List<Dictionary<string, string?>> Parse(string text, IReadOnlyList<string> projection)
+    {
+        var rows = new List<Dictionary<string, string?>>();
+        var current = new System.Text.StringBuilder();
+        var inRow = false;
+        foreach (var rawLine in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (IsRowStart(rawLine, out var rest))
+            {
+                if (inRow)
+                    rows.Add(ParseRow(current.ToString(), projection));
+                current.Clear().Append(rest);
+                inRow = true;
+            }
+            else if (inRow)
+            {
+                current.Append('\n').Append(rawLine);
+            }
+        }
+        if (inRow)
+            rows.Add(ParseRow(current.ToString().TrimEnd('\n'), projection));
+        return rows;
+    }
+
+    private static bool IsRowStart(string line, out string rest)
+    {
+        rest = "";
+        if (!line.StartsWith("Row: ", StringComparison.Ordinal))
+            return false;
+        var space = line.IndexOf(' ', 5);
+        if (space < 0 || !line.AsSpan(5, space - 5).ToString().All(char.IsAsciiDigit))
+            return false;
+        rest = line[(space + 1)..];
+        return true;
+    }
+
+    private static Dictionary<string, string?> ParseRow(string row, IReadOnlyList<string> projection)
+    {
+        var map = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var pos = 0;
+        for (var i = 0; i < projection.Count; i++)
+        {
+            var key = projection[i] + "=";
+            if (!row.AsSpan(pos).StartsWith(key, StringComparison.Ordinal))
+                break; // shape changed (provider ignored the projection) — keep what parsed
+            pos += key.Length;
+            int end;
+            if (i == projection.Count - 1)
+                end = row.Length;
+            else
+            {
+                end = row.IndexOf(", " + projection[i + 1] + "=", pos, StringComparison.Ordinal);
+                if (end < 0)
+                    end = row.Length;
+            }
+            var value = row[pos..end];
+            map[projection[i]] = value == "NULL" ? null : value;
+            pos = Math.Min(row.Length, end + 2);
+        }
+        return map;
+    }
+
+    public static long? Long(IReadOnlyDictionary<string, string?> row, string key) =>
+        row.TryGetValue(key, out var v) && long.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+}

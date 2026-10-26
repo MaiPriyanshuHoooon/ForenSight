@@ -3,6 +3,7 @@ using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Crossplatform;
 using ForenSight.Modules.Linux;
 using ForenSight.Modules.MacOS;
+using ForenSight.Modules.Mobile.Android;
 using ForenSight.Modules.Windows;
 
 namespace ForenSight.Modules;
@@ -38,6 +39,8 @@ public static class ModuleRegistration
         registry.Register(new LinuxArtifactsLabModule());
         registry.Register(new LinuxContainersModule());
         registry.Register(new LinuxContainersLabModule());
+        // Phone triage (Gateways #26/#27): offered only for a --device target, never in a computer run.
+        registry.Register(new AndroidPhoneModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         registry.RegisterAnalyzer(new LiveIocAnalyzer());

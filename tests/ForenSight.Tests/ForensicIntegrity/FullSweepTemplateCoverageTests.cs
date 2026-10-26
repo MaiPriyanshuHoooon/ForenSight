@@ -35,9 +35,11 @@ public sealed class FullSweepTemplateCoverageTests
     [Fact]
     public void Full_forensic_sweep_requests_every_registered_collector()
     {
+        // Templates select computer modules; phone modules run only with --device (Gateways #26/#27).
         var registered = new ModuleRegistry()
             .RegisterDefaults()
             .All
+            .Where(m => m.TargetKind == TargetKind.Computer)
             .Select(m => m.Id)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 

@@ -1,0 +1,100 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Fake phone tools for the sandbox (no phone, no Android SDK, no libimobiledevice). Each fake is a
+/// POSIX shell script placed where <c>MobileTools.Resolve</c> looks for the real one
+/// (<c>&lt;sidecar&gt;/mobile/adb/&lt;rid&gt;/adb</c>), replaying recorded output per command and logging
+/// every argv it was given to <c>calls.log</c>, so a test can assert exactly what touched the "phone".
+/// Unix-only (the real tools are native binaries; a .cmd stand-in would not be found as adb.exe).
+/// </summary>
+internal sealed class FakeAdb : IDisposable
+{
+    public string Sidecar { get; }
+    public string Dir { get; }
+    public string CallsLog => Path.Combine(Dir, "calls.log");
+    public string NonceFile => Path.Combine(Dir, "nonce");
+    private readonly TcpListener? _listener;
+    private readonly Task? _server;
+
+    public int Port { get; }
+
+    /// <param name="responses">argv substring → stdout to print (first match wins, checked in order).</param>
+    /// <param name="agentLines">Lines the fake Collector app streams after its hello; null = no agent (forward fails).</param>
+    public FakeAdb(string root, IReadOnlyList<(string Match, string Output)> responses, IReadOnlyList<string>? agentLines, bool withApk = true)
+    {
+        Sidecar = Path.Combine(root, "sidecar");
+        var toolDir = Path.Combine(Sidecar, "mobile", "adb", ForenSight.Modules.Mobile.MobileTools.Rid);
+        Directory.CreateDirectory(toolDir);
+        Dir = Path.Combine(root, "fake-adb");
+        Directory.CreateDirectory(Dir);
+
+        if (withApk)
+        {
+            var apk = Path.Combine(Sidecar, "mobile", "forensight-collector.apk");
+            File.WriteAllBytes(apk, Encoding.ASCII.GetBytes("fake apk for tests"));
+            ApkSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(apk))).ToLowerInvariant();
+        }
+
+        if (agentLines is not null)
+        {
+            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _server = Task.Run(() => ServeAsync(agentLines));
+        }
+
+        var sb = new StringBuilder("#!/bin/sh\n");
+        sb.Append($"printf '%s\\n' \"$*\" >> '{CallsLog}'\n");
+        sb.Append("case \"$*\" in\n");
+        // The Collector app lifecycle, answered generically.
+        sb.Append("  *\"install -r -g\"*) echo 'Performing Streamed Install'; echo Success; exit 0;;\n");
+        sb.Append("  *\"uninstall app.forensight.collector\"*) echo Success; exit 0;;\n");
+        sb.Append(agentLines is null
+            ? "  *\"forward tcp:0\"*) echo 'error: cannot bind' >&2; exit 1;;\n"
+            : $"  *\"forward tcp:0\"*) echo {Port}; exit 0;;\n");
+        sb.Append($"  *\"am start\"*) n=$(echo \"$*\" | sed 's/.*--es nonce //'); printf '%s' \"$n\" > '{NonceFile}'; echo 'Status: ok'; exit 0;;\n");
+        foreach (var (match, output) in responses)
+        {
+            var file = Path.Combine(Dir, "out-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllText(file, output);
+            sb.Append($"  *\"{match}\"*) cat '{file}'; exit 0;;\n");
+        }
+        sb.Append("  *) exit 0;;\n");
+        sb.Append("esac\n");
+        var script = Path.Combine(toolDir, "adb");
+        File.WriteAllText(script, sb.ToString());
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    public string? ApkSha256 { get; }
+
+    public string[] Calls => File.Exists(CallsLog) ? File.ReadAllLines(CallsLog) : Array.Empty<string>();
+
+    private async Task ServeAsync(IReadOnlyList<string> lines)
+    {
+        try
+        {
+            using var client = await _listener!.AcceptTcpClientAsync();
+            for (var i = 0; i < 200 && !File.Exists(NonceFile); i++)
+                await Task.Delay(50);
+            var nonce = File.Exists(NonceFile) ? File.ReadAllText(NonceFile).Trim() : "";
+            await using var w = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { NewLine = "\n" };
+            await w.WriteLineAsync($"{{\"t\":\"hello\",\"nonce\":\"{nonce}\",\"protocol\":1,\"agent_version\":\"1.0\",\"sdk\":34}}");
+            foreach (var l in lines)
+                await w.WriteLineAsync(l);
+            await w.FlushAsync();
+        }
+        catch (Exception) { /* the test asserts on what the host saw */ }
+    }
+
+    public void Dispose()
+    {
+        _listener?.Stop();
+        try { _server?.Wait(TimeSpan.FromSeconds(5)); } catch (AggregateException) { }
+    }
+}

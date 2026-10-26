@@ -76,7 +76,7 @@ internal sealed partial class AdbClient
         return null;
     }
 
-    /// <summary>Letters, digits and <c>._:/=,-</c> only — no spaces, quotes, globs, <c>;</c>, <c>|</c>, <c>$</c> or
+    /// <summary>Letters, digits and <c>._:/=,+%-</c> only — no spaces, quotes, globs, <c>;</c>, <c>|</c>, <c>$</c> or
     /// backticks, so a token cannot become a second command on the phone.</summary>
     public static bool IsSafeShellToken(string token) => SafeToken().IsMatch(token);
 
@@ -86,7 +86,7 @@ internal sealed partial class AdbClient
 
     internal static string Trim(string s) => s.Length <= 300 ? s.Trim() : s[..300].Trim() + "…";
 
-    [GeneratedRegex(@"^[A-Za-z0-9._:/=,\-]{1,256}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9._:/=,+%\-]{1,256}$")]
     private static partial Regex SafeToken();
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")]
