@@ -7,7 +7,8 @@ namespace ForenSight.Modules.Mobile.Android;
 
 /// <summary>
 /// Gateway #26 (APPROVED 2026-10-26): an unlocked Android phone over USB. The Collector app is the
-/// primary reader (content providers, streamed over a socket, nothing written to phone storage); ADB is
+/// primary reader (content providers, streamed over a socket; installing it writes the app itself to the phone, the collected
+/// data never is); ADB is
 /// the per-artifact fallback; every row says which path produced it (<c>source</c>).
 ///
 /// UNVERIFIED ON HARDWARE. Every path here is exercised in CI against a fake <c>adb</c> replaying recorded
@@ -42,9 +43,11 @@ public sealed class AndroidPhoneModule : ICollectorModule
         Disclose(context, "Android Phone: UNVERIFIED ON HARDWARE — this collector has been tested only against a recorded (fake) adb, " +
             "not yet on real phones (Gateway #26 §8 Real-Host Verification Gate). Treat an empty or partial result with that in mind.");
         Disclose(context, "Changes made to this phone (Gateway #26 §8, disclosed by design): USB debugging was enabled by the operator; this " +
-            "computer's ADB key is stored on the phone; the ForenSight Collector app is installed with runtime permissions granted and is " +
-            "uninstalled at the end (the package manager logs both); the usage-stats app-op is granted to it. ForenSight writes nothing to the " +
-            "phone's storage: collected data streams to this case folder.");
+            "computer's ADB public key is stored on the phone. When the Collector app runs, installing it WRITES to the phone: its APK and " +
+            "compiled code under /data/app and /data/dalvik-cache (or the app's oat folder), the package manager's records (packages.xml / " +
+            "package-restrictions), the runtime-permission grants (-g) and the usage-stats app-op; uninstalling it at the end removes the " +
+            "package but the package manager and system logs keep a record of both the install and the removal, and freed storage is not " +
+            "wiped. The collected DATA is never written to the phone: it streams over USB straight into this case folder.");
 
         var adb = AdbClient.Create(context.SidecarBaseDirectory, device.Identifier, context.Footprint, Id);
         if (adb is null)
@@ -257,10 +260,18 @@ public sealed class AndroidPhoneModule : ICollectorModule
     private List<Fact> ApplyNoiseRules(CollectionContext context, List<Fact> facts, IEnumerable<AgentStreamParser.AppRecord> apps)
     {
         var systemPackages = apps.Where(a => a.System).Select(a => a.Package).ToHashSet(StringComparer.Ordinal);
-        int appsDropped = 0, usageDropped = 0, appsTotal = 0, usageTotal = 0;
+        int appsDropped = 0, usageDropped = 0, appsTotal = 0, usageTotal = 0, ownRows = 0;
         var kept = new List<Fact>(facts.Count);
         foreach (var f in facts)
         {
+            // ForenSight's own Collector app is on the phone only because this scan put it there: its install and
+            // usage rows describe the examiner, not the owner.
+            if (f.SubArtifact is PhoneFacts.InstalledApplications or PhoneFacts.AppUsage
+                && f.Fields.GetValueOrDefault("package") == CollectorSession.Package)
+            {
+                ownRows++;
+                continue;
+            }
             if (f.SubArtifact == PhoneFacts.InstalledApplications)
             {
                 appsTotal++;
@@ -286,7 +297,8 @@ public sealed class AndroidPhoneModule : ICollectorModule
             "as preinstalled system packages with no launcher entry (libraries, services, overlays: nothing a person opens); user-installed apps and " +
             $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice(s) removed as the " +
             "firmware's own home screen, System UI or keyboard coming to the front between real app switches (named packages that the phone " +
-            "also reports as SYSTEM; an installed app is never removed for its name). Messages, calls and contacts are never filtered.");
+            "also reports as SYSTEM; an installed app is never removed for its name). Messages, calls and contacts are never filtered." +
+            (ownRows > 0 ? $" {ownRows:N0} row(s) about ForenSight's own Collector app ({CollectorSession.Package}), present only because this scan installed it, were removed." : ""));
         return kept;
     }
 

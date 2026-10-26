@@ -111,9 +111,9 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         }
         : new[]
         {
-            "Installs the ForenSight Collector app, then removes it when the scan ends",
+            "Installs the ForenSight Collector app (its files and permission records are written to the phone), then removes it when the scan ends; the phone keeps a log of both",
             "This laptop's USB-debugging key stays saved on the phone",
-            "Nothing is written to the phone's storage; data streams straight to the case folder",
+            "The collected data itself is never written to the phone; it streams straight to the case folder",
         };
 
     /// <summary>The iPhone owner's EXISTING backup password, only when the phone already has one. Memory only.</summary>

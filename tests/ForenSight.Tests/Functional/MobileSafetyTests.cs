@@ -310,4 +310,36 @@ public sealed class MobileSafetyTests
         Assert.Single(facts, f => f.SubArtifact == "Device");
         Assert.Single(facts, f => f.SubArtifact == "Accounts"); // the fallback still ran
     }
+
+    [Fact]
+    public async Task The_collector_apps_own_rows_are_removed_and_its_writes_are_disclosed()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var agentLines = new[]
+        {
+            """{"t":"app","package":"app.forensight.collector","label":"ForenSight Collector","installer":"com.android.shell","system":false,"launcher":true}""",
+            """{"t":"app","package":"com.whatsapp","label":"WhatsApp","installer":"com.android.vending","system":false,"launcher":true}""",
+            """{"t":"usage","package":"app.forensight.collector","begin":1761426840000,"end":1761426841000}""",
+            """{"t":"done","artifact":"apps","count":2}""",
+            """{"t":"end"}""",
+        };
+        using var fake = new FakeAdb(dir.Path, Ready, agentLines);
+        CollectorSession.PinnedApkSha256Override = fake.ApkSha256;
+        try
+        {
+            var footprint = new FootprintLog();
+            var facts = await new AndroidPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
+            Assert.Equal(new[] { "com.whatsapp" }, facts.Where(f => f.SubArtifact == "Installed Applications").Select(f => f.Fields["package"]));
+            Assert.DoesNotContain(facts, f => f.SubArtifact == "App Usage");
+            var log = Log(footprint);
+            Assert.Contains("2 row(s) about ForenSight's own Collector app", log);
+            Assert.Contains("installing it WRITES to the phone", log);
+            Assert.DoesNotContain("ForenSight writes nothing to the phone", log);
+        }
+        finally
+        {
+            CollectorSession.PinnedApkSha256Override = null;
+        }
+    }
 }
