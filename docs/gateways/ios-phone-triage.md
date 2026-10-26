@@ -1,0 +1,152 @@
+# Gateway #27: iPhone triage (encrypted backup over USB)
+
+> **Status: PROPOSED 2026-10-26. Awaiting operator approval.** No implementation code before approval
+> (CLAUDE.md Gateway Rule).
+>
+> **Operator decisions not reopened here:**
+> - Basics first, app data later.
+> - Phone triage scope.
+> - C# only: ALEAPP/iLEAPP are used as reference, not shipped.
+>
+> Background, diagrams and the "syslog" explanation are in
+> `docs/mobile/ForenSight-Phone-Triage-Architecture.pdf` §6.
+
+## 1. The gap
+
+There is no way to read an iPhone today. A seized, unlocked iPhone must yield, on scene:
+- device identity;
+- iMessage/SMS;
+- calls, including WhatsApp/FaceTime VoIP calls with duration;
+- contacts;
+- Safari history;
+- installed apps;
+- later, WhatsApp chats and media hashing.
+
+All of it lands in the same report and analyzers as the computer and Android scans.
+
+## 2. Tier-one tools
+
+| Tool | iOS approach | What we take |
+|---|---|---|
+| **Magnet OUTRIDER 4.0+** | Logical scans of **decrypted and encrypted backups**: iMessage, SMS, MMS media, contacts, calls, browser history, third-party apps. | The backup route and the artifact list. Encrypted backups are first-class. |
+| **Cellebrite / Magnet AXIOM / Elcomsoft** | Advanced logical = iTunes-protocol backup **with a known password set by the tool**, plus AFC media and crash logs/sysdiagnose. | The temporary-password pattern. Crash logs and sysdiagnose as extra sources. |
+| **GrayKey / checkm8 FFS** | Exploit-based full file system. | Out of scope for triage. |
+
+## 3. Open-source baseline
+
+| Project | Licence (as reported) | Use |
+|---|---|---|
+| libimobiledevice (`ideviceinfo`, `idevicebackup2`, `ideviceinstaller`, `idevicecrashreport`, `idevicesyslog`, `idevice_id`) | LGPL-2.1 | **Shipped unchanged as separate sidecar programs** per OS. |
+| iphone_backup_decrypt (jsharkey13) | MIT | **Port to C#** (keybag, PBKDF2, AES key unwrap, per-file AES). Attribution in THIRD-PARTY-NOTICES. |
+| iLEAPP | MIT | Database paths, SQL and field meanings for `sms.db`, `CallHistory.storedata`, AddressBook, Safari, WhatsApp. Port logic. |
+| MVT (Amnesty) | custom, restrictive | Reference for backup records only; never copied. |
+| go-ios | check | Fallback toolkit if a libimobiledevice build is a problem. |
+
+## 4. Options
+
+| | **A. Encrypted backup with temporary password (recommended)** | B. Unencrypted backup | C. AFC + lockdown only |
+|---|---|---|---|
+| Data | Everything in B, **plus call history, Safari history, Wi-Fi, Health, keychain** (Apple: these are encrypted-backup only) | Messages, contacts, notes, app data; **no calls, no Safari history** | Device info, apps, photos only |
+| Phone change | Backup password set, then removed (or the owner's existing one used) | none beyond pairing | none beyond pairing |
+| Work | + C# decryptor (~300 lines, port) | parse only | small |
+| Verdict | **Recommended** | Rejected: loses calls, the core artifact | Fallback when no backup is possible |
+
+## 5. Architecture
+
+```
+ForenSight (C#)                    libimobiledevice sidecar            iPhone
+ DeviceDiscovery ── idevice_id -l / ideviceinfo ───────────────▶ lockdownd (paired? trusted?)
+ IdeviceClient:
+   ideviceinfo (identity), ideviceinstaller -l (apps)
+   idevicebackup2 encryption on <temp>   (only if no password is set; temp recorded in the case FIRST)
+   idevicebackup2 backup --full <case>/ios-backup
+   finally: idevicebackup2 encryption off <temp>
+   idevicecrashreport -k -e <case>/crash   (‑k = keep; never delete from the phone)
+ BackupDecryptor  → Manifest.db → per-file AES → in-memory/case-scratch plaintext
+ Parsers → Facts → existing analyzers, correlation, report
+```
+
+- **Module id:** `mobile.ios`. Registered once; entitlement in the registry.
+- **CLI:** `triage scan --device ios:<udid>`. The GUI gets "Connected phone" on Scope, and a
+  password prompt when the owner's backup password is needed.
+- **Host prerequisites:**
+  - Windows: Apple Mobile Device Support (iTunes or Apple Devices) for usbmuxd.
+  - macOS: native.
+  - Linux: the `usbmuxd` package.
+  - A preflight check explains anything missing. Missing is disclosed, never silently empty.
+- **Spawns:** only through `ProcessRunner` (arg arrays, timeouts, footprint).
+- **Passwords:** never passed in a shell string. Passwords appear only in the in-memory case
+  record, never in logs.
+- **Decrypted plaintext stays in the case folder's scratch area** (the operator's chosen output),
+  never on the target. It is wiped or kept per the case setting.
+
+## 6. Artifact catalogue
+
+### Phase 2: iPhone basics
+
+Field names are shared with Android (`docs/schema/common-fields.md`).
+
+| Sub-artifact | Backup source (domain / path) | Key fields | Correlation projection |
+|---|---|---|---|
+| `Device` | lockdown | model, product_type, ios_version, serial, udid, phone_number, imei (if exposed), device_name, timezone | not-an-act |
+| `Installed Apps` | installation_proxy + backup `Info.plist` | bundle_id, name, version, install_utc (where known), container | act: app installed (Bound) |
+| `Messages` | HomeDomain `Library/SMS/sms.db` | timestamp_utc, direction, counterpart, body, service (iMessage/SMS), thread_id, read_utc, attachments (+sha256) | act: message, Exact; keys: phone/email, UPI, wallet, URL |
+| `Call Log` | HomeDomain `Library/CallHistoryDB/CallHistory.storedata` (`ZCALLRECORD`) | timestamp_utc, direction, counterpart, duration_seconds, **app** (`ZSERVICE_PROVIDER`: Phone / FaceTime / WhatsApp / …), answered | act: call, Exact; key: phone |
+| `Contacts` | HomeDomain `Library/AddressBook/AddressBook.sqlitedb` | name, numbers, emails, organisation | not-an-act; join keys |
+| `Browser History` | HomeDomain `Library/Safari/History.db` | url, title, visit_utc, visit_count | act: page visited, Exact; key: URL/domain |
+| `Crash Logs` | crashreportcopymobile (`-k`) | process, timestamp_utc, type | not-an-act (Phase 5 curation) |
+
+**Time conversion:** Core Data timestamps (seconds since 2001-01-01) are converted with the existing
+`EpochTime` helper. A unit test pins the conversion.
+
+### Later phases
+
+These are within this family.
+
+- **Phase 3:** camera roll listing and hashing through AFC.
+- **Phase 4:** WhatsApp `ChatStorage.sqlite` (`AppDomainGroup-group.net.whatsapp.WhatsApp.shared`,
+  `ZWAMESSAGE`), Notes, Wi-Fi.
+- **Phase 5:** sysdiagnose / unified logs (operator triggers it on the phone; pulled with
+  `idevicecrashreport -k`), curated like `MacUnifiedLogCollector`.
+
+## 7. Noise and relevance
+
+- **Messages and calls:** no filtering; every row is a person's act.
+- **Installed Apps:** user apps only. Apple system apps are excluded unless used, i.e. they appear in
+  usage data.
+- **Browser History:** one row per visit. Frequent identical reloads are aggregated with a
+  `record_count` (§2c).
+
+## 8. Forensic integrity and disclosed ceilings
+
+- **Changes made to the phone:**
+  - The pairing record ("Trust").
+  - The backup-encryption toggle when no owner password exists, set and then removed.
+  - Backup-service logs on the device.
+  - The phone may ask for its passcode to change backup encryption.
+  - All of this is disclosed in Scan Integrity.
+- **Interrupted backup:** the temporary password is written to the case record **before** it is set.
+  If removal fails, the report states that the phone still carries it, and gives the password so the
+  owner/lab can remove it.
+- **Owner's existing backup password unknown:** no backup. Device info, apps and AFC media still run.
+  The report says "encrypted backup, password required".
+- **Crash reports:** always `-k`. A unit test asserts the flag, because the default deletes them from
+  the phone.
+- **Ceilings:**
+  - Locked or untrusted phone: out of scope.
+  - Signal: none (excluded from backups).
+  - Telegram/Instagram: limited, to be tested.
+  - Live syslog has no history.
+- **Real-Host Verification Gate:**
+  - Unverified until a run on a real iPhone with seeded messages and calls. Counts are recorded in
+    `docs/MOBILE-DEVICE-PROGRESS.md`.
+  - CI uses fake `idevice*` programs replaying recorded output.
+  - The decryptor is tested against a backup encrypted by the test itself.
+
+## 9. Questions for approval
+
+1. Approve Option A (encrypted backup with a temporary password when none is set)?
+2. Approve the Phase 2 catalogue in §6?
+3. Approve the read-only exception in §8 for iPhone targets?
+
+Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
