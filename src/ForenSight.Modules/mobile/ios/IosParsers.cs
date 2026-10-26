@@ -324,17 +324,76 @@ internal static class IosParsers
                 continue;
             var stem = Path.GetFileNameWithoutExtension(name);
             var m = System.Text.RegularExpressions.Regex.Match(stem, @"^(?<p>.+?)[-_](?<d>\d{4}-\d{2}-\d{2}-\d{6})");
-            DateTime ts = default;
-            var dated = m.Success && DateTime.TryParseExact(m.Groups["d"].Value, "yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out ts);
+            // The file name's date is the PHONE'S LOCAL time with no zone, so it is never a UTC instant. The report's own
+            // header carries the zone: the .ips JSON first line ("timestamp": "2025-10-25 21:14:00.00 +0530") or a
+            // "Date/Time:" line in the text body. Only those become timestamp_utc; otherwise the name's date is
+            // kept as timestamp_local.
+            var (when, process) = ReadCrashHeader(file);
             facts.Add(Make(moduleId, PhoneFacts.CrashLogs, new()
             {
-                ["process"] = m.Success ? m.Groups["p"].Value : stem,
-                ["timestamp_utc"] = dated ? PhoneFacts.Utc(new DateTimeOffset(ts, TimeSpan.Zero)) : null,
+                ["process"] = process ?? (m.Success ? m.Groups["p"].Value : stem),
+                ["timestamp_utc"] = when is { } w ? PhoneFacts.Utc(w) : null,
+                ["timestamp_local"] = when is null && m.Success && DateTime.TryParseExact(m.Groups["d"].Value, "yyyy-MM-dd-HHmmss",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var local) ? local.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) : null,
                 ["crash_type"] = ext switch { ".panic" => "kernel panic", ".ips" => "diagnostic report", _ => ext.TrimStart('.') },
                 ["file_name"] = Path.GetRelativePath(folder, file),
             }));
         }
         return facts;
+    }
+
+    /// <summary>The crash time WITH its UTC offset, and the process name, from a report's own header. Reads at most
+    /// the first 64 KiB: a report is evidence from the phone and is never trusted to be small.</summary>
+    internal static (DateTimeOffset? When, string? Process) ReadCrashHeader(string file)
+    {
+        string head;
+        try
+        {
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var buf = new byte[(int)Math.Min(fs.Length, 64 * 1024)];
+            fs.ReadExactly(buf);
+            head = Encoding.UTF8.GetString(buf);
+        }
+        catch (IOException) { return (null, null); }
+        catch (UnauthorizedAccessException) { return (null, null); }
+
+        string? process = null;
+        var firstLine = head.Split('\n', 2)[0].Trim();
+        if (firstLine.StartsWith('{'))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(firstLine);
+                var root = doc.RootElement;
+                if (root.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    process = Prop(root, "app_name") ?? Prop(root, "name");
+                    if (ParseCrashTime(Prop(root, "timestamp")) is { } t)
+                        return (t, process);
+                }
+            }
+            catch (System.Text.Json.JsonException) { /* not a JSON header: try the text form */ }
+        }
+        foreach (var line in head.Split('\n'))
+            if (line.StartsWith("Date/Time:", StringComparison.Ordinal) && ParseCrashTime(line["Date/Time:".Length..]) is { } t)
+                return (t, process);
+        return (null, process);
+
+        static string? Prop(System.Text.Json.JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
+    }
+
+    /// <summary>"2025-10-25 21:14:00.00 +0530" (fraction optional). Without an offset it is not an instant: null.</summary>
+    private static DateTimeOffset? ParseCrashTime(string? text)
+    {
+        var mt = text is null ? System.Text.RegularExpressions.Match.Empty
+            : System.Text.RegularExpressions.Regex.Match(text.Trim(), @"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\.\d+)? ([+-])(\d{2}):?(\d{2})$");
+        if (!mt.Success || !DateTime.TryParseExact(mt.Groups[1].Value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            return null;
+        var offset = new TimeSpan(int.Parse(mt.Groups[3].Value, CultureInfo.InvariantCulture), int.Parse(mt.Groups[4].Value, CultureInfo.InvariantCulture), 0);
+        if (offset > TimeSpan.FromHours(14))
+            return null;
+        return new DateTimeOffset(local, mt.Groups[2].Value == "-" ? -offset : offset);
     }
 
     // ---- helpers ------------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 namespace ForenSight.Modules.Mobile.Ios;
 
 /// <summary>Parsers for libimobiledevice's text output.</summary>
-internal static class IdeviceText
+internal static partial class IdeviceText
 {
     /// <summary><c>idevice_id -l</c>: one UDID per line.</summary>
     public static IReadOnlyList<string> ParseUdids(string text) =>
@@ -24,20 +24,25 @@ internal static class IdeviceText
         return map;
     }
 
-    /// <summary>Why lockdownd refused, worded for an operator (from ideviceinfo's stderr).</summary>
+    /// <summary>Why lockdownd (or <c>idevicepair validate</c>) refused, worded for an operator. Error codes are
+    /// matched only in their parenthesised form — <c>(-19)</c> — because a bare "-17" also occurs inside UDIDs.</summary>
     public static (string State, string Action) DescribeLockdownError(string stderr)
     {
         var s = stderr.ToLowerInvariant();
-        if (s.Contains("pairing dialog") || s.Contains("pairing_dialog") || s.Contains("-19"))
+        var code = LockdownCode().Match(s) is { Success: true } m ? int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : (int?)null;
+        if (code == -19 || s.Contains("pairing dialog") || s.Contains("pairing_dialog") || s.Contains("accept the trust dialog"))
             return ("Waiting for \"Trust\"", "Unlock the iPhone and tap \"Trust\"");
-        if (s.Contains("password protected") || s.Contains("-17") || s.Contains("passcode"))
+        if (code == -17 || s.Contains("password protected") || s.Contains("passcode is set"))
             return ("Locked", "Unlock the iPhone with its passcode");
-        if (s.Contains("user denied") || s.Contains("-18"))
+        if (code == -18 || s.Contains("user denied") || s.Contains("denied the trust dialog"))
             return ("Trust was refused", "Unplug, replug, and tap \"Trust\" on the iPhone");
-        if (s.Contains("invalid hostid") || s.Contains("-21") || s.Contains("not paired"))
+        if (code == -21 || s.Contains("invalid hostid") || s.Contains("invalid host id") || s.Contains("not paired"))
             return ("Not trusted by this computer", "Unlock the iPhone and tap \"Trust\"");
         return ("Not reachable", "Unlock the iPhone and tap \"Trust\"");
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\((-\d{1,3})\)")]
+    private static partial System.Text.RegularExpressions.Regex LockdownCode();
 
     /// <summary>"iPhone14,5" → "iPhone 13". Unknown identifiers are returned unchanged, which is still
     /// exact — Apple's own identifier — just less friendly.</summary>

@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Mobile;
 /// <summary>
 /// Lists the phones on this computer's USB bus for <c>triage devices</c> and the GUI Scope step
 /// ("Connected phone"). Read-only toward the phone: <c>adb devices -l</c> and <c>getprop</c> for
-/// Android, <c>idevice_id -l</c> and <c>ideviceinfo</c> for iPhone. Neither starts a pairing — an
+/// Android, <c>idevice_id -l</c>, <c>idevicepair validate</c> and <c>ideviceinfo</c> for iPhone. Neither starts a pairing — an
 /// untrusted iPhone is reported as such, it is never asked to trust this computer from here.
 /// </summary>
 public static class DeviceDiscovery
@@ -117,18 +117,37 @@ public static class DeviceDiscovery
                 }
                 var target = new DeviceTarget(TargetKind.IosDevice, udid);
                 var client = IdeviceClient.Create(sidecarBase, udid, footprint, ModuleId)!;
-                var (infoExit, info, infoErr) = await client.RunAsync("ideviceinfo", "Device discovery", Array.Empty<string>(), ct, TimeSpan.FromSeconds(30));
-                if (infoExit == 0)
+                // Plain 'ideviceinfo' starts a lockdown session, which on an iPhone with no pairing record pops the
+                // "Trust This Computer?" dialog. Discovery must never do that, so trust is checked first with
+                // 'idevicepair validate' (uses an existing record, never pairs) and an untrusted phone is only named
+                // with 'ideviceinfo -s' (no session).
+                string state, action;
+                if (client.Tool("idevicepair") is null)
                 {
-                    var map = IdeviceText.ParseInfo(info);
-                    devices.Add(new ConnectedDevice(target,
-                        IdeviceText.ModelName(map.GetValueOrDefault("ProductType")), "Apple",
-                        map.TryGetValue("ProductVersion", out var v) ? "iOS " + v : null,
-                        "Ready, trusted", true, null, "USB (lockdown)"));
-                    continue;
+                    notes.Add("iPhone: " + MobileTools.Missing("idevicepair", MobileTools.LibimobiledeviceFolder) +
+                              " Without it trust cannot be checked without prompting the phone, so iPhones are listed as not ready.");
+                    (state, action) = ("Trust not checked (idevicepair missing)", "Put idevicepair on the tool medium, then refresh");
                 }
-                // Not trusted (or locked): the simple query needs no pairing and still names the phone.
-                var (state, action) = IdeviceText.DescribeLockdownError(infoErr + info);
+                else
+                {
+                    var (pairExit, pairOut, pairErr) = await client.RunAsync("idevicepair", "Device discovery", new[] { "validate" }, ct, TimeSpan.FromSeconds(30));
+                    if (pairExit == 0)
+                    {
+                        var (infoExit, info, infoErr) = await client.RunAsync("ideviceinfo", "Device discovery", Array.Empty<string>(), ct, TimeSpan.FromSeconds(30));
+                        if (infoExit == 0)
+                        {
+                            var map = IdeviceText.ParseInfo(info);
+                            devices.Add(new ConnectedDevice(target,
+                                IdeviceText.ModelName(map.GetValueOrDefault("ProductType")), "Apple",
+                                map.TryGetValue("ProductVersion", out var v) ? "iOS " + v : null,
+                                "Ready, trusted", true, null, "USB (lockdown)"));
+                            continue;
+                        }
+                        (state, action) = IdeviceText.DescribeLockdownError(infoErr + info);
+                    }
+                    else
+                        (state, action) = IdeviceText.DescribeLockdownError(pairErr + pairOut);
+                }
                 var (simpleExit, simple, _) = await client.RunAsync("ideviceinfo", "Device discovery", new[] { "-s" }, ct, TimeSpan.FromSeconds(30));
                 var basic = simpleExit == 0 ? IdeviceText.ParseInfo(simple) : new Dictionary<string, string>();
                 devices.Add(new ConnectedDevice(target,

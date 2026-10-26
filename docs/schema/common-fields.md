@@ -123,7 +123,11 @@ Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_ut
 
 ### `Crash Logs` — not an act
 
-`process`, `timestamp_utc`, `crash_type`, `file_name`, `source`.
+`process`, `timestamp_utc`, `timestamp_local`, `crash_type`, `file_name`, `source`.
+
+`timestamp_utc` comes only from the report's own header, which carries the zone (an iOS `.ips` JSON first
+line, or a `Date/Time:` line). A date taken from the FILE NAME is the phone's local time with no zone, so it
+goes in `timestamp_local` (`yyyy-MM-ddTHH:mm:ss`, no `Z`) and `timestamp_utc` stays empty.
 
 ## Adding a field
 

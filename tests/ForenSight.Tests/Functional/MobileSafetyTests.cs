@@ -170,4 +170,39 @@ public sealed class MobileSafetyTests
         var line = Assert.Single(AdbText.ParseDevices($"List of devices attached\n{serial} device {props}\n"));
         Assert.Equal(expected, AdbText.Transport(line, windows).ToString());
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Iphone_discovery_checks_trust_without_ever_starting_a_lockdown_session_on_an_untrusted_phone(bool trusted)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const string udid = "00008110-001A2B3C4D5E";
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false, udid, trusted: trusted);
+
+        var phone = Assert.Single((await ForenSight.Modules.Mobile.DeviceDiscovery.ListAsync(fake.Sidecar, new FootprintLog(), CancellationToken.None)).Devices);
+
+        Assert.Contains(fake.Calls, c => c == $"idevicepair -u {udid} validate");
+        Assert.Equal("iPhone 13", phone.Model); // named either way
+        if (trusted)
+            Assert.True(phone.Ready);
+        else
+        {
+            Assert.False(phone.Ready);
+            Assert.Equal("Not trusted by this computer", phone.State);
+            // Only the session-less query may reach an untrusted phone: plain ideviceinfo would pop "Trust".
+            Assert.All(fake.Calls.Where(c => c.StartsWith("ideviceinfo", StringComparison.Ordinal)), c => Assert.EndsWith(" -s", c));
+        }
+    }
+
+    [Theory]
+    [InlineData("ERROR: Could not connect to lockdownd on device 00008110-17AB0019: Invalid HostID (-21)", "Not trusted by this computer")]
+    [InlineData("ERROR: Could not connect to lockdownd: Password protected (-17)", "Locked")]
+    [InlineData("ERROR: Could not connect to lockdownd: Pairing dialog response pending (-19)", "Waiting for \"Trust\"")]
+    [InlineData("No device found with udid 00008110-0019-0018-0017.", "Not reachable")]
+    public void Lockdown_errors_match_codes_only_in_parentheses(string stderr, string state)
+    {
+        Assert.Equal(state, ForenSight.Modules.Mobile.Ios.IdeviceText.DescribeLockdownError(stderr).State);
+    }
 }

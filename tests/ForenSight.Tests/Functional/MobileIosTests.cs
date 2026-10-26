@@ -178,7 +178,8 @@ internal sealed class FakeIdevice : IDisposable
     public string CallsLog => Path.Combine(_dir, "calls.log");
 
     /// <param name="encryptionOnHangs">'idevicebackup2 encryption on' accepts the password and then never returns.</param>
-    public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false)
+    /// <param name="trusted">Whether this computer holds a pairing record the phone accepts ('idevicepair validate').</param>
+    public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false, bool trusted = true)
     {
         Sidecar = Path.Combine(root, "sidecar");
         var tools = Path.Combine(Sidecar, "mobile", "libimobiledevice", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -197,6 +198,9 @@ internal sealed class FakeIdevice : IDisposable
             esac
 
             """);
+        Write(tools, "idevicepair", log + (trusted
+            ? $"echo 'SUCCESS: Validated pairing with device {udid}'\n"
+            : $"echo 'ERROR: Device {udid} is not paired with this host' >&2; exit 1\n"));
         Write(tools, "ideviceinstaller", log + "printf 'CFBundleIdentifier, CFBundleShortVersionString, CFBundleDisplayName\\nnet.whatsapp.WhatsApp, \"24.20.1\", \"WhatsApp\"\\n'\n");
         Write(tools, "idevicecrashreport", log + """
             for last; do :; done
