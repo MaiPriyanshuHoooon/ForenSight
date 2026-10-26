@@ -16,6 +16,11 @@ public sealed record CollectionContext
     /// <see cref="ICollectorModule.TargetKind"/> matches run.</summary>
     public DeviceTarget? Device { get; init; }
 
+    /// <summary>The iPhone owner's existing backup password, when the phone already has one (Gateway #27 §8).
+    /// Held in memory only; never logged, never written to the footprint or the report. Null = none known,
+    /// in which case a phone that already encrypts its backups is not backed up and that is disclosed.</summary>
+    public string? IosBackupPassword { get; init; }
+
     /// <summary>What this run reads — <see cref="TargetKind.Computer"/> unless <see cref="Device"/> is set.</summary>
     public TargetKind TargetKind => Device?.Kind ?? TargetKind.Computer;
 

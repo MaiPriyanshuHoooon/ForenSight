@@ -657,6 +657,23 @@ exact bytes, which is what an examiner challenging an OCR-derived hit would ask 
 See §2.7. `avml` / `avml-aarch64` = **Microsoft AVML v0.20.0, MIT**. `forenram_x64.exe` /
 `forenram_arm64.exe` = first-party, built from `native/winram/`.
 
+### 5.6 Phone triage tools (Gateways #26 / #27) — NOT YET ON THE SIDECAR
+
+Not shipped yet; listed so they are not forgotten when they are. **UNVERIFIED** until the binaries are
+placed and their licence files read.
+
+| Component | Path on the medium | Licence (as reported) | Notes |
+|---|---|---|---|
+| Android SDK Platform-Tools `adb` | `sidecar/mobile/adb/<rid>/` | Android SDK licence terms — **redistribution must be checked before shipping** | Started as a child process, unmodified. |
+| libimobiledevice tools (`idevice_id`, `ideviceinfo`, `ideviceinstaller`, `idevicebackup2`, `idevicecrashreport`) and their libraries | `sidecar/mobile/libimobiledevice/<rid>/` | LGPL-2.1 | Shipped unchanged as separate programs, with their source offer. |
+| ForenSight Collector APK | `sidecar/mobile/forensight-collector.apk` | first-party (`android-collector/`) | SHA-256 pinned in `CollectorSession.PinnedApkSha256`. |
+
+**Ported algorithm (not shipped code):** `src/ForenSight.Modules/mobile/ios/BackupDecryptor.cs` is a C#
+port of the backup-decryption method implemented by **iphone_backup_decrypt** (jsharkey13, **MIT**),
+which itself follows Apple's published iOS Security Guide. No Python code is shipped. iLEAPP (**MIT**) and
+ALEAPP (**MIT**) were consulted only for database paths, table/column names and field meanings; no code
+from either is included.
+
 ---
 
 ## 6. The HTML report and the desktop GUI

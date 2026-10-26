@@ -1,0 +1,278 @@
+using System.Security.Cryptography;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Mobile.Ios;
+
+/// <summary>
+/// Gateway #27 (APPROVED 2026-10-26): an unlocked, trusted iPhone over USB, read through an ENCRYPTED
+/// backup — the only backup that carries call history and Safari history. When the phone has no backup
+/// password, a temporary one is recorded in the case folder FIRST, set, and removed after the backup;
+/// when the owner's password is known it is used and nothing on the phone changes.
+///
+/// UNVERIFIED ON HARDWARE. CI runs it against fake idevice* programs and a backup the tests encrypt
+/// themselves; the Real-Host Verification Gate (a real iPhone with seeded messages and calls, counts in
+/// docs/MOBILE-DEVICE-PROGRESS.md) has not been run. A scan discloses this.
+/// </summary>
+public sealed class IosPhoneModule : ICollectorModule
+{
+    public const string ModuleId = "mobile.ios";
+    public const string TemporaryPasswordFile = "ios-temporary-backup-password.txt";
+
+    public string Id => ModuleId;
+    public string DisplayName => "iPhone";
+    public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+    public TargetKind TargetKind => TargetKind.IosDevice;
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.BulkOutput; // a full backup is gigabytes into --output
+
+    private static readonly TimeSpan BackupTimeout = TimeSpan.FromHours(4);
+
+    /// <summary>The databases Phase 2 parses: (domain, relative path, what, parser).</summary>
+    private static readonly (string Domain, string Path, string Name, Func<string, string, List<Fact>> Parse)[] Databases =
+    {
+        ("HomeDomain", "Library/SMS/sms.db", "Messages (sms.db)", IosParsers.Messages),
+        ("HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", "Call Log (CallHistory.storedata)", IosParsers.Calls),
+        ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", "Contacts (AddressBook.sqlitedb)", IosParsers.Contacts),
+        ("HomeDomain", "Library/Safari/History.db", "Browsing History (Safari History.db)", IosParsers.SafariHistory),
+    };
+
+    public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+    {
+        if (context.Device is not { Kind: TargetKind.IosDevice } device)
+        {
+            Disclose(context, "iPhone: this run's target is not an iPhone, so nothing was collected.");
+            return Array.Empty<Fact>();
+        }
+        Disclose(context, "iPhone: UNVERIFIED ON HARDWARE — this collector has been tested only against recorded (fake) libimobiledevice " +
+            "tools and a test-encrypted backup, not yet on a real iPhone (Gateway #27 §8 Real-Host Verification Gate).");
+
+        var idevice = IdeviceClient.Create(context.SidecarBaseDirectory, device.Identifier, context.Footprint, Id);
+        if (idevice is null)
+        {
+            Disclose(context, "iPhone: " + MobileTools.Missing("idevice_id", MobileTools.LibimobiledeviceFolder));
+            return Array.Empty<Fact>();
+        }
+
+        var facts = new List<Fact>();
+        var progress = context.Progress;
+        var phoneFolder = Path.Combine(context.OutputDirectory, "phone");
+        Directory.CreateDirectory(phoneFolder);
+
+        // 1. Identity (lockdown). Needs the phone to trust this computer.
+        progress.SetActivity("iPhone: reading device identity");
+        var (infoExit, infoOut, infoErr) = await idevice.RunAsync("ideviceinfo", "Device", Array.Empty<string>(), cancellationToken);
+        if (infoExit != 0)
+        {
+            var (state, action) = IdeviceText.DescribeLockdownError(infoErr + infoOut);
+            Disclose(context, $"iPhone: {device} is not ready ({state}). {action}, then scan again. Nothing was collected.");
+            return Array.Empty<Fact>();
+        }
+        var info = IdeviceText.ParseInfo(infoOut);
+        facts.Add(DeviceFact(info, device));
+
+        // 2. Installed (user) apps — Apple's own apps are not listed by installation_proxy's user list (§7).
+        if (idevice.Tool("ideviceinstaller") is not null)
+        {
+            progress.SetActivity("iPhone: listing apps");
+            var (appsExit, appsOut, appsErr) = await idevice.RunAsync("ideviceinstaller", "Installed Applications", new[] { "-l" }, cancellationToken);
+            if (appsExit == 0)
+                facts.AddRange(IosParsers.InstalledApps(Id, appsOut));
+            else
+                Disclose(context, $"iPhone: 'ideviceinstaller -l' failed (exit {appsExit}): {Trim(appsErr)}");
+        }
+        else
+            Disclose(context, "iPhone: " + MobileTools.Missing("ideviceinstaller", MobileTools.LibimobiledeviceFolder));
+
+        // 3. The encrypted backup, then the databases inside it.
+        facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, cancellationToken));
+
+        // 4. Crash and diagnostic reports, copied with -k so they stay on the phone.
+        facts.AddRange(await CrashReportsAsync(context, idevice, phoneFolder, cancellationToken));
+
+        var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
+        Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book. " +
+            "Coverage note: Signal stores nothing in backups; Telegram and Instagram hold little; app chats (WhatsApp) are Phase 4. " +
+            "Their absence here is a limit of the method, not evidence that they are empty.");
+        progress.ReportItems(facts.Count);
+        return facts;
+    }
+
+    private Fact DeviceFact(IReadOnlyDictionary<string, string> info, DeviceTarget device)
+    {
+        string? G(string k) => info.TryGetValue(k, out var v) && v.Length > 0 ? v : null;
+        return PhoneFacts.Make(Id, PhoneFacts.Device, new Dictionary<string, string?>
+        {
+            ["model"] = IdeviceText.ModelName(G("ProductType")),
+            ["manufacturer"] = "Apple",
+            ["os_version"] = G("ProductVersion") is { } v ? "iOS " + v : null,
+            ["build_version"] = G("BuildVersion"),
+            ["product_type"] = G("ProductType"),
+            ["serial"] = G("SerialNumber"),
+            ["identifier"] = device.Identifier,
+            ["device_name"] = G("DeviceName"),
+            ["phone_number"] = G("PhoneNumber"),
+            ["imei"] = G("InternationalMobileEquipmentIdentity"),
+            ["timezone"] = G("TimeZone"),
+            ["connected_via"] = "USB (encrypted backup)",
+            ["extraction_type"] = "Logical",
+            ["source"] = "lockdown",
+        });
+    }
+
+    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        if (idevice.Tool("idevicebackup2") is null)
+        {
+            Disclose(context, "iPhone: " + MobileTools.Missing("idevicebackup2", MobileTools.LibimobiledeviceFolder) + " Messages, calls, contacts and Safari history were not collected.");
+            return facts;
+        }
+
+        var (_, willEncryptOut, _) = await idevice.RunAsync("ideviceinfo", "Backup", new[] { "-q", "com.apple.mobile.backup", "-k", "WillEncrypt" }, ct);
+        var ownerHasPassword = willEncryptOut.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+        string password;
+        var temporary = false;
+        if (ownerHasPassword)
+        {
+            if (context.IosBackupPassword is not { Length: > 0 } owner)
+            {
+                Disclose(context, "iPhone: ENCRYPTED BACKUP, PASSWORD REQUIRED — this iPhone already protects its backups with the owner's " +
+                    "password, which was not supplied (--ios-backup-password-file). No backup was taken, so messages, calls, contacts and " +
+                    "Safari history were NOT collected. Device identity, apps and crash reports were.");
+                return facts;
+            }
+            password = owner;
+            Disclose(context, "iPhone: the phone already encrypts its backups; the owner's password supplied by the operator was used. " +
+                "The phone's backup settings were not changed.");
+        }
+        else
+        {
+            password = NewPassword();
+            temporary = true;
+            // Recorded BEFORE it is set (Gateway #27 §8): if anything below is interrupted, the case still holds it.
+            var pwPath = Path.Combine(phoneFolder, TemporaryPasswordFile);
+            await File.WriteAllTextAsync(pwPath, password + "\n", ct);
+            Disclose(context, $"iPhone: a temporary backup password was generated and written to '{pwPath}' before it was set on the phone. " +
+                "It also decrypts the backup kept in this case folder. (The password is not repeated in this log.)");
+            var (onExit, onOut, onErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "encryption", "on", password }, ct,
+                TimeSpan.FromMinutes(5), secretArgIndexes: new HashSet<int> { 2 });
+            if (onExit != 0)
+            {
+                Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {Trim(onErr.Length > 0 ? onErr : onOut)}. " +
+                    "An unencrypted backup lacks calls and Safari history, so no backup was taken. The phone may have asked for its passcode.");
+                return facts;
+            }
+            Disclose(context, "Changes made to this iPhone (Gateway #27 §8): backup encryption was turned ON with the temporary password; " +
+                "it is turned off again at the end of the scan. The phone's backup service logs both.");
+        }
+
+        var backupRoot = Path.Combine(phoneFolder, "ios-backup");
+        try
+        {
+            Directory.CreateDirectory(backupRoot);
+            context.Progress.SetActivity("iPhone: encrypted backup (this can take a long time)");
+            var (bExit, _, bErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
+                stdoutLineSink: line => { if (line.Contains('%')) context.Progress.SetActivity("iPhone backup: " + line.Trim()); });
+            var backupDir = Path.Combine(backupRoot, device.Identifier);
+            if (bExit != 0 || !File.Exists(Path.Combine(backupDir, "Manifest.plist")))
+            {
+                Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {Trim(bErr)}. Messages, calls, contacts and Safari history were not collected.");
+                return facts;
+            }
+            Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
+            facts.AddRange(ParseBackup(context, backupDir, password));
+        }
+        finally
+        {
+            if (temporary)
+            {
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+                (int ExitCode, string StdOut, string StdErr)? off = null;
+                try
+                {
+                    off = await idevice.RunAsync("idevicebackup2", "Backup cleanup", new[] { "encryption", "off", password }, cleanup.Token,
+                        TimeSpan.FromMinutes(5), secretArgIndexes: new HashSet<int> { 2 });
+                }
+                catch (Exception) { /* disclosed below */ }
+                Disclose(context, off is { ExitCode: 0 }
+                    ? "iPhone: backup encryption was turned OFF again; the temporary password is no longer set on the phone."
+                    : $"iPhone: TEMPORARY BACKUP PASSWORD STILL SET — turning backup encryption off did not succeed. The phone still carries the " +
+                      $"temporary password recorded in '{Path.Combine(phoneFolder, TemporaryPasswordFile)}'; the owner or lab can remove it in " +
+                      "Finder/iTunes (uncheck \"Encrypt local backup\") or with 'idevicebackup2 encryption off <password>'.");
+            }
+        }
+        return facts;
+    }
+
+    /// <summary>Decrypts the backup into the run's scratch folder (purged at run end) and parses each database.</summary>
+    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password)
+    {
+        var facts = new List<Fact>();
+        var scratch = context.NewScratchPath("ios-backup");
+        IosBackup backup;
+        try { backup = IosBackup.Open(backupDir, password, scratch); }
+        catch (CryptographicException)
+        {
+            Disclose(context, "iPhone: the backup could not be decrypted — the password is wrong. Nothing inside it was parsed.");
+            return facts;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            Disclose(context, $"iPhone: the backup could not be opened — {ex.GetType().Name}: {ex.Message}");
+            return facts;
+        }
+        Disclose(context, $"iPhone: backup opened ({(backup.Encrypted ? "encrypted; decrypted copies of the databases below exist only in this run's scratch folder and are deleted when the run ends" : "NOT encrypted")}).");
+
+        var counts = new List<string>();
+        foreach (var (domain, path, name, parse) in Databases)
+        {
+            try
+            {
+                var plain = backup.Extract(domain, path);
+                if (plain is null)
+                {
+                    counts.Add($"{name}: not in the backup");
+                    continue;
+                }
+                var rows = parse(Id, plain);
+                facts.AddRange(rows);
+                counts.Add($"{name}: {rows.Count:N0}");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                counts.Add($"{name}: FAILED — {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        Disclose(context, "iPhone backup contents parsed — " + string.Join("; ", counts) + ".");
+        return facts;
+    }
+
+    private async Task<List<Fact>> CrashReportsAsync(CollectionContext context, IdeviceClient idevice, string phoneFolder, CancellationToken ct)
+    {
+        if (idevice.Tool("idevicecrashreport") is null)
+        {
+            Disclose(context, "iPhone: " + MobileTools.Missing("idevicecrashreport", MobileTools.LibimobiledeviceFolder));
+            return new List<Fact>();
+        }
+        var folder = Path.Combine(phoneFolder, "crash-reports");
+        Directory.CreateDirectory(folder);
+        context.Progress.SetActivity("iPhone: copying crash reports");
+        // -k KEEPS the reports on the phone (the default MOVES them off it, deleting evidence); -e extracts.
+        var (exit, _, err) = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10));
+        if (exit != 0)
+            Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {Trim(err)}");
+        return IosParsers.CrashLogs(Id, folder);
+    }
+
+    /// <summary>Pinned by a test: <c>-k</c> must always be present.</summary>
+    internal static string[] CrashReportArgs(string folder) => new[] { "-k", "-e", folder };
+
+    private static string NewPassword()
+    {
+        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+        return "FS-" + new string(RandomNumberGenerator.GetItems<char>(alphabet, 24));
+    }
+
+    private static string Trim(string s) => s.Length <= 300 ? s.Trim() : s[..300].Trim() + "…";
+
+    private void Disclose(CollectionContext context, string detail) => context.Footprint.Record(FootprintKind.Other, Id, detail);
+}

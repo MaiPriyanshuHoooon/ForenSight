@@ -113,14 +113,15 @@ public static class ScanRunner
         bool saveCaseDatabase = false,
         int? workerThreads = null,
         DeviceTarget? device = null,
-        EvidenceSource? evidenceSource = null)
+        EvidenceSource? evidenceSource = null,
+        string? iosBackupPassword = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -206,7 +207,9 @@ public static class ScanRunner
         // the device's CLI spelling and every module must read that kind of device.
         DeviceTarget? device = null,
         // What the report header describes. Null = derived: this computer, or the phone enriched from its Device fact.
-        EvidenceSource? evidenceSource = null)
+        EvidenceSource? evidenceSource = null,
+        // An iPhone owner's existing backup password (memory only, never logged). Null = none known.
+        string? iosBackupPassword = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -472,6 +475,7 @@ public static class ScanRunner
                 WorkerCap = workerCap,
                 WorkerThreads = workers,
                 Device = device,
+                IosBackupPassword = iosBackupPassword,
             };
 
             progress.SetPhase("Initialization");

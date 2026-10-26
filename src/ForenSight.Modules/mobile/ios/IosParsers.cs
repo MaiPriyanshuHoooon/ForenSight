@@ -1,0 +1,379 @@
+using System.Globalization;
+using System.Text;
+using ForenSight.Core;
+using Microsoft.Data.Sqlite;
+
+namespace ForenSight.Modules.Mobile.Ios;
+
+/// <summary>
+/// iPhone backup databases → facts in the shared vocabulary (docs/schema/common-fields.md). Table and
+/// column names follow Apple's schemas as documented by iLEAPP (MIT; consulted, not copied). Each parser
+/// opens a decrypted SCRATCH copy read-only and tolerates a missing column (schemas drift across iOS
+/// versions) by degrading that field to null rather than failing the artifact.
+/// </summary>
+internal static class IosParsers
+{
+    public const string Source = "encrypted backup";
+
+    // ---- Messages: HomeDomain Library/SMS/sms.db ---------------------------------------------------
+
+    public static List<Fact> Messages(string moduleId, string smsDb)
+    {
+        using var conn = IosBackup.OpenReadOnly(smsDb);
+        var cols = Columns(conn, "message");
+        string Col(string c, string fallback = "NULL") => cols.Contains(c) ? "m." + c : fallback;
+        var attachments = AttachmentsByMessage(conn);
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT m.ROWID, {Col("text")}, {Col("attributedBody")}, {Col("date")}, {Col("date_read")}, {Col("is_from_me", "0")},
+                   {Col("service")}, {Col("is_read", "NULL")}, h.id, c.chat_identifier, c.ROWID, c.display_name
+            FROM message m
+            LEFT JOIN handle h ON h.ROWID = m.handle_id
+            LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+            LEFT JOIN chat c ON c.ROWID = cmj.chat_id
+            ORDER BY m.ROWID
+            """;
+        using var r = cmd.ExecuteReader();
+        long? lastId = null;
+        while (r.Read())
+        {
+            var id = r.GetInt64(0);
+            if (id == lastId)
+                continue; // a message in two chats (rare) is one act
+            lastId = id;
+            var body = Str(r, 1) ?? AttributedBodyText(r.IsDBNull(2) ? null : r.GetValue(2) as byte[]);
+            var fromMe = Long(r, 5) == 1;
+            attachments.TryGetValue(id, out var atts);
+            facts.Add(Make(moduleId, PhoneFacts.Messages, new()
+            {
+                ["timestamp_utc"] = PhoneFacts.FromAppleTime(Double(r, 3)),
+                ["direction"] = fromMe ? "outgoing" : "incoming",
+                ["counterpart"] = Str(r, 8) ?? Str(r, 9),
+                ["counterpart_name"] = null,
+                ["chat_name"] = Str(r, 11) is { Length: > 0 } groupName ? groupName : null,
+                ["body"] = body,
+                ["app"] = Str(r, 6) ?? "SMS",
+                ["thread_id"] = Long(r, 10)?.ToString(CultureInfo.InvariantCulture),
+                ["read"] = Long(r, 7) is { } read ? PhoneFacts.Bool(read != 0) : null,
+                ["read_utc"] = PhoneFacts.FromAppleTime(Double(r, 4)),
+                ["attachment_count"] = atts is null ? null : atts.Count.ToString(CultureInfo.InvariantCulture),
+                ["attachment_names"] = atts is null ? null : PhoneFacts.Join(atts),
+                ["record_id"] = id.ToString(CultureInfo.InvariantCulture),
+            }));
+        }
+        return facts;
+    }
+
+    private static Dictionary<long, List<string?>> AttachmentsByMessage(SqliteConnection conn)
+    {
+        var map = new Dictionary<long, List<string?>>();
+        if (!Tables(conn).Contains("message_attachment_join") || !Tables(conn).Contains("attachment"))
+            return map;
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT maj.message_id, a.transfer_name, a.filename FROM message_attachment_join maj JOIN attachment a ON a.ROWID = maj.attachment_id";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var id = r.GetInt64(0);
+            if (!map.TryGetValue(id, out var list))
+                map[id] = list = new List<string?>();
+            list.Add(Str(r, 1) ?? Path.GetFileName(Str(r, 2)));
+        }
+        return map;
+    }
+
+    /// <summary>iOS 16+ often leaves <c>text</c> NULL and keeps the words in <c>attributedBody</c>, an
+    /// NSArchiver typedstream. The plain string follows the class name <c>NSString</c>: skip to the
+    /// <c>+</c> marker, read a length (one byte, or 0x81 + two little-endian bytes, or 0x82 + four), then
+    /// that many UTF-8 bytes.</summary>
+    public static string? AttributedBodyText(byte[]? blob)
+    {
+        if (blob is null)
+            return null;
+        var at = blob.AsSpan().IndexOf("NSString"u8);
+        if (at < 0)
+            return null;
+        var plus = blob.AsSpan(at).IndexOf((byte)'+');
+        if (plus < 0 || plus > 16)
+            return null;
+        var p = at + plus + 1;
+        if (p >= blob.Length)
+            return null;
+        int len;
+        if (blob[p] == 0x81 && p + 2 < blob.Length) { len = blob[p + 1] | (blob[p + 2] << 8); p += 3; }
+        else if (blob[p] == 0x82 && p + 4 < blob.Length) { len = (int)BitConverter.ToUInt32(blob, p + 1); p += 5; }
+        else { len = blob[p]; p += 1; }
+        if (len <= 0 || p + len > blob.Length)
+            return null;
+        return Encoding.UTF8.GetString(blob, p, len);
+    }
+
+    // ---- Call Log: HomeDomain Library/CallHistoryDB/CallHistory.storedata ---------------------------
+
+    public static string CallApp(string? provider) => provider switch
+    {
+        null or "" or "com.apple.Telephony" => "Phone",
+        "com.apple.FaceTime" => "FaceTime",
+        "net.whatsapp.WhatsApp" => "WhatsApp",
+        "ph.telegra.Telegraph" => "Telegram",
+        "org.whispersystems.signal" => "Signal",
+        "com.skype.skype" => "Skype",
+        "com.viber" => "Viber",
+        "com.facebook.Messenger" => "Messenger",
+        _ => provider,
+    };
+
+    public static List<Fact> Calls(string moduleId, string callHistory)
+    {
+        using var conn = IosBackup.OpenReadOnly(callHistory);
+        var cols = Columns(conn, "ZCALLRECORD");
+        string Col(string c) => cols.Contains(c) ? c : "NULL";
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT Z_PK, {Col("ZDATE")}, {Col("ZDURATION")}, {Col("ZORIGINATED")}, {Col("ZANSWERED")}, {Col("ZADDRESS")}, {Col("ZSERVICE_PROVIDER")}, {Col("ZNAME")}, {Col("ZLOCATION")} FROM ZCALLRECORD ORDER BY ZDATE";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var originated = Long(r, 3) == 1;
+            var answered = Long(r, 4) == 1;
+            var duration = Double(r, 2);
+            // ZADDRESS is TEXT on some iOS versions and a BLOB of UTF-8 bytes on others.
+            var address = r.IsDBNull(5) ? null : r.GetValue(5) switch
+            {
+                byte[] b => Encoding.UTF8.GetString(b).TrimEnd('\0'),
+                var v => Convert.ToString(v, CultureInfo.InvariantCulture),
+            };
+            facts.Add(Make(moduleId, PhoneFacts.CallLog, new()
+            {
+                ["timestamp_utc"] = PhoneFacts.FromAppleTime(Double(r, 1)),
+                ["direction"] = originated ? "outgoing" : answered ? "incoming" : "missed",
+                ["counterpart"] = string.IsNullOrWhiteSpace(address) ? "(withheld)" : address,
+                ["counterpart_name"] = Str(r, 7),
+                ["duration_seconds"] = duration is { } d ? ((long)Math.Round(d)).ToString(CultureInfo.InvariantCulture) : null,
+                ["answered"] = PhoneFacts.Bool(answered || (originated && duration > 0)),
+                ["app"] = CallApp(Str(r, 6)),
+                ["location"] = Str(r, 8),
+                ["record_id"] = r.GetInt64(0).ToString(CultureInfo.InvariantCulture),
+            }));
+        }
+        return facts;
+    }
+
+    // ---- Contacts: HomeDomain Library/AddressBook/AddressBook.sqlitedb ------------------------------
+
+    public static List<Fact> Contacts(string moduleId, string addressBook)
+    {
+        using var conn = IosBackup.OpenReadOnly(addressBook);
+        var values = new Dictionary<long, (List<string?> Phones, List<string?> Emails)>();
+        using (var cmd = conn.CreateCommand())
+        {
+            // property 3 = phone number, 4 = e-mail (kABPersonPhoneProperty / kABPersonEmailProperty).
+            cmd.CommandText = "SELECT record_id, property, value FROM ABMultiValue WHERE property IN (3, 4)";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var id = r.GetInt64(0);
+                if (!values.TryGetValue(id, out var v))
+                    values[id] = v = (new List<string?>(), new List<string?>());
+                (Long(r, 1) == 3 ? v.Phones : v.Emails).Add(Str(r, 2));
+            }
+        }
+        var facts = new List<Fact>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT ROWID, First, Middle, Last, Organization, Nickname FROM ABPerson";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var id = r.GetInt64(0);
+                values.TryGetValue(id, out var v);
+                var name = string.Join(' ', new[] { Str(r, 1), Str(r, 2), Str(r, 3) }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                facts.Add(Make(moduleId, PhoneFacts.Contacts, new()
+                {
+                    ["name"] = name.Length > 0 ? name : Str(r, 5) ?? Str(r, 4),
+                    ["phone_numbers"] = PhoneFacts.Join(v.Phones),
+                    ["emails"] = PhoneFacts.Join(v.Emails),
+                    ["organisation"] = Str(r, 4),
+                    ["record_id"] = id.ToString(CultureInfo.InvariantCulture),
+                }));
+            }
+        }
+        return facts;
+    }
+
+    // ---- Browsing History: HomeDomain Library/Safari/History.db -------------------------------------
+
+    /// <summary>One row per visit; consecutive visits to the same URL within a minute are one act (§2c), with
+    /// <c>record_count</c> saying how many visits were merged.</summary>
+    public static List<Fact> SafariHistory(string moduleId, string historyDb)
+    {
+        using var conn = IosBackup.OpenReadOnly(historyDb);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT i.url, v.title, v.visit_time, i.visit_count
+            FROM history_visits v JOIN history_items i ON i.id = v.history_item
+            ORDER BY v.visit_time
+            """;
+        using var r = cmd.ExecuteReader();
+        var facts = new List<Fact>();
+        string? lastUrl = null;
+        double lastTime = double.MinValue;
+        Dictionary<string, string?>? last = null;
+        while (r.Read())
+        {
+            var url = Str(r, 0);
+            var t = Double(r, 2) ?? 0;
+            if (last is not null && url == lastUrl && t - lastTime <= 60)
+            {
+                last["record_count"] = (int.Parse(last["record_count"]!, CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
+                lastTime = t;
+                continue;
+            }
+            last = new Dictionary<string, string?>
+            {
+                ["url"] = url,
+                ["title"] = Str(r, 1),
+                ["visit_time_utc"] = PhoneFacts.FromAppleTime(t),
+                ["visit_count"] = Long(r, 3)?.ToString(CultureInfo.InvariantCulture),
+                ["browser"] = "Safari",
+                ["record_count"] = "1",
+            };
+            facts.Add(Make(moduleId, PhoneFacts.BrowsingHistory, last));
+            lastUrl = url;
+            lastTime = t;
+        }
+        return facts;
+    }
+
+    // ---- ideviceinstaller -l ------------------------------------------------------------------------
+
+    /// <summary><c>ideviceinstaller -l</c> (user apps): a CSV header then <c>com.foo, "1.2", "Name"</c> lines;
+    /// older builds print <c>com.foo - Name 1.2</c>.</summary>
+    public static List<Fact> InstalledApps(string moduleId, string text)
+    {
+        var facts = new List<Fact>();
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith("CFBundleIdentifier", StringComparison.Ordinal) || line.StartsWith("Total:", StringComparison.Ordinal))
+                continue;
+            string bundle;
+            string? version = null, name = null;
+            var comma = line.IndexOf(',');
+            if (comma > 0)
+            {
+                bundle = line[..comma].Trim();
+                var rest = SplitQuoted(line[(comma + 1)..]);
+                version = rest.ElementAtOrDefault(0);
+                name = rest.ElementAtOrDefault(1);
+            }
+            else if (line.IndexOf(" - ", StringComparison.Ordinal) is var dash and > 0)
+            {
+                bundle = line[..dash].Trim();
+                var tail = line[(dash + 3)..].Trim();
+                var space = tail.LastIndexOf(' ');
+                (name, version) = space > 0 ? (tail[..space], tail[(space + 1)..]) : (tail, null);
+            }
+            else
+                continue;
+            if (!bundle.Contains('.') || bundle.Contains(' '))
+                continue;
+            facts.Add(Make(moduleId, PhoneFacts.InstalledApplications, new()
+            {
+                ["application"] = string.IsNullOrWhiteSpace(name) ? bundle : name,
+                ["package"] = bundle,
+                ["version"] = version,
+                ["installed_on"] = null, // installation_proxy does not expose it; Bound in the correlation table
+                ["installer"] = "App Store or developer install",
+                ["install_type"] = "user",
+            }));
+        }
+        return facts;
+    }
+
+    private static List<string> SplitQuoted(string s)
+    {
+        var list = new List<string>();
+        var sb = new StringBuilder();
+        var inQuote = false;
+        foreach (var c in s)
+        {
+            if (c == '"') { inQuote = !inQuote; continue; }
+            if (c == ',' && !inQuote) { list.Add(sb.ToString().Trim()); sb.Clear(); continue; }
+            sb.Append(c);
+        }
+        list.Add(sb.ToString().Trim());
+        return list;
+    }
+
+    // ---- crash reports ------------------------------------------------------------------------------
+
+    /// <summary>Crash/diagnostic reports copied with <c>idevicecrashreport -k</c>: one row per report file
+    /// ("WhatsApp-2026-10-25-211400.ips" → process WhatsApp).</summary>
+    public static List<Fact> CrashLogs(string moduleId, string folder)
+    {
+        var facts = new List<Fact>();
+        if (!Directory.Exists(folder))
+            return facts;
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(file);
+            var ext = Path.GetExtension(name).ToLowerInvariant();
+            if (ext is not (".ips" or ".crash" or ".panic" or ".synced"))
+                continue;
+            var stem = Path.GetFileNameWithoutExtension(name);
+            var m = System.Text.RegularExpressions.Regex.Match(stem, @"^(?<p>.+?)[-_](?<d>\d{4}-\d{2}-\d{2}-\d{6})");
+            DateTime ts = default;
+            var dated = m.Success && DateTime.TryParseExact(m.Groups["d"].Value, "yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out ts);
+            facts.Add(Make(moduleId, PhoneFacts.CrashLogs, new()
+            {
+                ["process"] = m.Success ? m.Groups["p"].Value : stem,
+                ["timestamp_utc"] = dated ? PhoneFacts.Utc(new DateTimeOffset(ts, TimeSpan.Zero)) : null,
+                ["crash_type"] = ext switch { ".panic" => "kernel panic", ".ips" => "diagnostic report", _ => ext.TrimStart('.') },
+                ["file_name"] = Path.GetRelativePath(folder, file),
+            }));
+        }
+        return facts;
+    }
+
+    // ---- helpers ------------------------------------------------------------------------------------
+
+    private static Fact Make(string moduleId, string sub, Dictionary<string, string?> fields)
+    {
+        fields["source"] = Source;
+        return PhoneFacts.Make(moduleId, sub, fields);
+    }
+
+    internal static HashSet<string> Columns(SqliteConnection conn, string table)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT name FROM pragma_table_info($t)";
+        cmd.Parameters.AddWithValue("$t", table);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            set.Add(r.GetString(0));
+        return set;
+    }
+
+    private static HashSet<string> Tables(SqliteConnection conn)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            set.Add(r.GetString(0));
+        return set;
+    }
+
+    private static string? Str(SqliteDataReader r, int i) =>
+        r.IsDBNull(i) ? null : r.GetValue(i) switch { byte[] b => Encoding.UTF8.GetString(b), var v => Convert.ToString(v, CultureInfo.InvariantCulture) };
+
+    private static long? Long(SqliteDataReader r, int i) =>
+        r.IsDBNull(i) ? null : r.GetValue(i) switch { long l => l, double d => (long)d, string s when long.TryParse(s, out var l) => l, _ => null };
+
+    private static double? Double(SqliteDataReader r, int i) =>
+        r.IsDBNull(i) ? null : r.GetValue(i) switch { long l => l, double d => d, string s when double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d, _ => null };
+}

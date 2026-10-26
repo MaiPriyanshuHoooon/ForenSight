@@ -16,13 +16,19 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class BinaryPlist
 {
+    /// <summary>An NSKeyedArchiver object reference (bplist type 0x8), returned only when the caller opts in
+    /// with <c>decodeUids</c> — the iPhone backup's Manifest.db file records are keyed archives.</summary>
+    public readonly record struct Uid(long Value);
+
     private static bool LooksLikeXml(byte[] data)
     {
         var probe = Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 64)).TrimStart();
         return probe.StartsWith("<?xml", StringComparison.Ordinal) || probe.StartsWith("<plist", StringComparison.Ordinal);
     }
 
-    public static object? Parse(byte[] data)
+    public static object? Parse(byte[] data) => Parse(data, decodeUids: false);
+
+    public static object? Parse(byte[] data, bool decodeUids)
     {
         // Apple ships BOTH plist encodings and the same filename can be either — Safari's
         // Downloads/Bookmarks/TopSites are binary, while its AppExtensions/WebExtensions
@@ -65,11 +71,11 @@ internal static class BinaryPlist
             offsetTable[i] = ReadBigEndianUInt(data.AsSpan((int)pos, offsetIntSize));
         }
 
-        var reader = new Reader(data, offsetTable, objectRefSize);
+        var reader = new Reader(data, offsetTable, objectRefSize, decodeUids);
         return reader.ReadObject((int)topObject, depth: 0);
     }
 
-    private sealed class Reader(byte[] data, long[] offsetTable, int objectRefSize)
+    private sealed class Reader(byte[] data, long[] offsetTable, int objectRefSize, bool decodeUids)
     {
         // Guards against a maliciously self-referential object graph turning parsing into
         // unbounded recursion — untrusted-input defense per §0.2.
@@ -153,8 +159,14 @@ internal static class BinaryPlist
                         var bytes = data.AsSpan((int)dataStart, (int)byteLen).ToArray();
                         return Encoding.BigEndianUnicode.GetString(bytes);
                     }
-                case 0x8: // UID — not needed by any in-scope artifact
-                    return null;
+                case 0x8: // UID — null unless the caller decodes keyed archives
+                    {
+                        if (!decodeUids)
+                            return null;
+                        var len = lowNibble + 1;
+                        RequireRange(offset + 1, len, data.Length);
+                        return new Uid(ReadBigEndianUInt(data.AsSpan((int)offset + 1, len)));
+                    }
                 case 0xA: // array
                 case 0xC: // set (treated the same as an array — order-insensitive but harmless here)
                     {

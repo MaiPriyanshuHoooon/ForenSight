@@ -129,6 +129,12 @@ var templateOption = new Option<string?>("--template")
                   "and disclosed, never a hard failure of the whole run.",
 };
 var targetOption = new Option<string?>("--target", "-t") { Description = "Target path/volume to read (read-only). Required for a computer scan; omit it with --device." };
+var iosBackupPasswordFileOption = new Option<string?>("--ios-backup-password-file")
+{
+    Description = "iPhone only: a file whose first line is the owner's EXISTING backup password, for a phone that already " +
+                  "encrypts its backups. Read into memory only; never logged. Without it such a phone is not backed up " +
+                  "(device info, apps and crash logs still run) and the report says a password is required.",
+};
 var deviceOption = new Option<string?>("--device")
 {
     Description = "Scan a phone connected over USB instead of this computer: android:<serial> or ios:<udid>, " +
@@ -510,6 +516,7 @@ scanCommand.Options.Add(moduleOption);
 scanCommand.Options.Add(templateOption);
 scanCommand.Options.Add(targetOption);
 scanCommand.Options.Add(deviceOption);
+scanCommand.Options.Add(iosBackupPasswordFileOption);
 scanCommand.Options.Add(outputOption);
 scanCommand.Options.Add(labOption);
 scanCommand.Options.Add(sidecarOption);
@@ -671,6 +678,26 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             return 1;
         }
         var targetKind = device?.Kind ?? TargetKind.Computer;
+        string? iosBackupPassword = null;
+        if (parseResult.GetValue(iosBackupPasswordFileOption) is { } pwFile)
+        {
+            if (device?.Kind != TargetKind.IosDevice)
+            {
+                Console.Error.WriteLine("--ios-backup-password-file applies only to --device ios:<udid>.");
+                return 1;
+            }
+            try { iosBackupPassword = File.ReadLines(pwFile).FirstOrDefault()?.TrimEnd('\r'); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"--ios-backup-password-file: cannot read '{pwFile}': {ex.Message}");
+                return 1;
+            }
+            if (string.IsNullOrEmpty(iosBackupPassword))
+            {
+                Console.Error.WriteLine("--ios-backup-password-file: the file's first line is empty.");
+                return 1;
+            }
+        }
 
         var footprint = new FootprintLog();
 
@@ -955,7 +982,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             saveCaseDatabase: saveCaseDatabase,
             workerThreads: workerThreads,
             device: device,
-            evidenceSource: evidenceSource);
+            evidenceSource: evidenceSource,
+            iosBackupPassword: iosBackupPassword);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");
