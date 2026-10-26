@@ -363,7 +363,11 @@ These apply to every module, always — treat violations as bugs regardless of w
     - It runs only when the operator opts in (`context.ExternalIpOptIn`).
     - It is disclosed in the footprint, and it degrades to zero facts when the machine is offline.
     - The operator kept it on 2026-10-09.
-    - Don't add a second exception without the operator's explicit say-so. Any no-socket integrity test must allow for this opt-in path, not quietly drop it.
+    - Don't add a further exception without the operator's explicit say-so. Any no-socket integrity test must allow for this opt-in path, not quietly drop it.
+  - **The second exception: the Android Collector app's adb forward** (`CollectorSession`, Gateway #26, approved by the operator 2026-10-26).
+    - The host connects to `127.0.0.1:<port>` — the local end of `adb forward`, which carries the bytes over the USB cable to the app's abstract socket. Loopback only: no network interface, no remote host, and the app holds no INTERNET permission.
+    - It runs only in a `--device android:<serial>` scan, is disclosed in the footprint with the port, and is authenticated (a per-run secret; `android-collector/PROTOCOL.md` v2).
+    - Any no-socket integrity test must allow exactly this loopback path for `mobile.android`, not quietly drop it.
   - **At HQ — an explicit, operator-clicked "Check for Updates" is allowed**, and only that. This is what Magnet OUTRIDER does (Manage → Check for Updates on an internet-connected HQ workstation, then refresh the field USB from it), and it is the reason customers actually receive fixes instead of staying on the build they were first shipped.
 
   The rule that keeps both true: **the updater is a separate code path that never runs during a scan, never runs automatically, and never runs without the operator asking.** No background timer, no startup ping, no "phone home on launch". If `triage scan` is running, nothing in the process is allowed to touch the network. A test asserting the scan path opens no socket belongs in the forensic-integrity suite. The offline bundle path (§Part 1 of `docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md`) remains fully supported for labs that forbid network access on every machine — the online check is a convenience, never the only route.
