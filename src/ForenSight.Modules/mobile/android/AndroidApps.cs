@@ -84,18 +84,27 @@ internal static class AndroidApps
     };
 
     /// <summary>Foreground slices that are machinery, not use (Gateway #26 §7): the System UI, keyboards and
-    /// home-screen launchers come to the front around every real app switch.</summary>
-    public static bool IsMachineryForeground(string? package, IReadOnlySet<string> launcherHomes)
+    /// home-screen launchers come to the front around every real app switch.
+    ///
+    /// A package name is chosen by whoever built the app, so a name alone never removes a row: a sideloaded
+    /// "com.evil.launcher" must stay visible. A slice is machinery only when its package is on the exact list
+    /// below AND the phone's package manager says it is a SYSTEM package (part of the firmware image).</summary>
+    public static bool IsMachineryForeground(string? package, IReadOnlySet<string> systemPackages)
     {
         if (string.IsNullOrEmpty(package))
             return true;
-        if (launcherHomes.Contains(package))
-            return true;
-        return package is "com.android.systemui" or "android" or "com.android.settings.intelligence"
-               || package.Contains(".launcher", StringComparison.Ordinal)
-               || package.Contains("inputmethod", StringComparison.Ordinal)
-               || package is "com.samsung.android.honeyboard" or "com.touchtype.swiftkey" or "com.miui.home"
-                   or "com.google.android.apps.nexuslauncher" or "com.sec.android.app.launcher" or "com.oppo.launcher"
-                   or "com.android.launcher3" or "com.google.android.permissioncontroller";
+        return MachineryPackages.Contains(package) && systemPackages.Contains(package);
     }
+
+    private static readonly HashSet<string> MachineryPackages = new(StringComparer.Ordinal)
+    {
+        "android", "com.android.systemui", "com.android.settings.intelligence", "com.google.android.permissioncontroller",
+        // home-screen launchers
+        "com.android.launcher3", "com.google.android.apps.nexuslauncher", "com.sec.android.app.launcher", "com.miui.home",
+        "com.oppo.launcher", "com.huawei.android.launcher", "net.oneplus.launcher", "com.motorola.launcher3", "com.coloros.launcher",
+        "com.vivo.launcher", "com.bbk.launcher2", "com.realme.launcher", "com.transsion.hilauncher", "com.nothing.launcher",
+        // keyboards as shipped in the firmware
+        "com.google.android.inputmethod.latin", "com.samsung.android.honeyboard", "com.touchtype.swiftkey",
+        "com.android.inputmethod.latin", "com.baidu.input_mi", "com.sohu.inputmethod.sogou.xiaomi",
+    };
 }

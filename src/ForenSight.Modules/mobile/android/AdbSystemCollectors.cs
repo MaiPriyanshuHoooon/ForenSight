@@ -46,14 +46,18 @@ internal static class AdbSystemCollectors
         var inPackages = false;
         string? pkg = null, version = null, first = null, last = null, installer = null;
         bool system = false, updated = false;
+        var flagLines = 0;
         var granted = new List<string>();
 
         void Flush()
         {
             if (pkg is not null)
-                list.Add(new DumpsysPackage(pkg, version, first, last, installer, system, updated, granted.ToArray()));
+                // A block carries ONE flags= line. More than one means a value (a versionName is chosen by the app's
+                // author) smuggled a line into dumpsys's text, so the block's system flag cannot be trusted: not system.
+                list.Add(new DumpsysPackage(pkg, version, first, last, installer, system && flagLines == 1, updated && flagLines == 1, granted.ToArray()));
             pkg = version = first = last = installer = null;
             system = updated = false;
+            flagLines = 0;
             granted.Clear();
         }
 
@@ -84,6 +88,7 @@ internal static class AdbSystemCollectors
             else if (t.StartsWith("installerPackageName=", StringComparison.Ordinal)) installer = t[21..];
             else if (t.StartsWith("flags=[", StringComparison.Ordinal))
             {
+                flagLines++;
                 var flags = t[7..].TrimEnd(']').Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 system |= flags.Contains("SYSTEM");
                 updated |= flags.Contains("UPDATED_SYSTEM_APP");

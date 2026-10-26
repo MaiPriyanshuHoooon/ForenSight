@@ -171,4 +171,26 @@ public sealed class MobileReviewFixTests
         Assert.Empty(empty.Finish());
         Assert.True(empty.NoResult);
     }
+
+    [Fact]
+    public void App_usage_noise_never_removes_a_package_for_its_name_alone()
+    {
+        var system = new HashSet<string> { "com.sec.android.app.launcher", "com.evil.launcher" };
+        Assert.True(ForenSight.Modules.Mobile.Android.AndroidApps.IsMachineryForeground("com.sec.android.app.launcher", system));
+        // On the list, but the phone does not say it is part of the firmware: a look-alike, kept.
+        Assert.False(ForenSight.Modules.Mobile.Android.AndroidApps.IsMachineryForeground("com.sec.android.app.launcher", new HashSet<string>()));
+        // "launcher" / "inputmethod" in a name is not enough, even for a system package.
+        Assert.False(ForenSight.Modules.Mobile.Android.AndroidApps.IsMachineryForeground("com.evil.launcher", system));
+        Assert.False(ForenSight.Modules.Mobile.Android.AndroidApps.IsMachineryForeground("com.spy.inputmethod.keys", system));
+    }
+
+    [Fact]
+    public void A_versionName_that_injects_a_flags_line_does_not_make_a_package_system()
+    {
+        const string dumpsys = "Packages:\n  Package [com.spy.app] (1):\n    versionName=1.0\n    flags=[ SYSTEM HAS_CODE ]\n    flags=[ HAS_CODE ]\n" +
+                               "  Package [com.android.overlay] (2):\n    versionName=1\n    flags=[ SYSTEM HAS_CODE ]\n";
+        var packages = ForenSight.Modules.Mobile.Android.AdbSystemCollectors.ParsePackages(dumpsys);
+        Assert.False(packages.Single(p => p.Package == "com.spy.app").System);
+        Assert.True(packages.Single(p => p.Package == "com.android.overlay").System);
+    }
 }

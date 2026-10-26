@@ -256,8 +256,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
     /// rest (§2b ported). App Usage: drop launcher, System UI and keyboard foreground slices (machinery).</summary>
     private List<Fact> ApplyNoiseRules(CollectionContext context, List<Fact> facts, IEnumerable<AgentStreamParser.AppRecord> apps)
     {
-        var appList = apps.ToList();
-        var homes = appList.Where(a => a.Package.Contains("launcher", StringComparison.OrdinalIgnoreCase)).Select(a => a.Package).ToHashSet(StringComparer.Ordinal);
+        var systemPackages = apps.Where(a => a.System).Select(a => a.Package).ToHashSet(StringComparer.Ordinal);
         int appsDropped = 0, usageDropped = 0, appsTotal = 0, usageTotal = 0;
         var kept = new List<Fact>(facts.Count);
         foreach (var f in facts)
@@ -275,7 +274,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             else if (f.SubArtifact == PhoneFacts.AppUsage)
             {
                 usageTotal++;
-                if (AndroidApps.IsMachineryForeground(f.Fields.GetValueOrDefault("package"), homes))
+                if (AndroidApps.IsMachineryForeground(f.Fields.GetValueOrDefault("package"), systemPackages))
                 {
                     usageDropped++;
                     continue;
@@ -285,8 +284,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
         }
         Disclose(context, $"Android Phone noise rules (Gateway #26 §7): Installed Applications — {appsDropped:N0} of {appsTotal:N0} package(s) removed " +
             "as preinstalled system packages with no launcher entry (libraries, services, overlays: nothing a person opens); user-installed apps and " +
-            $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice(s) removed as the home " +
-            "screen, System UI or keyboard coming to the front between real app switches. Messages, calls and contacts are never filtered.");
+            $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice(s) removed as the " +
+            "firmware's own home screen, System UI or keyboard coming to the front between real app switches (named packages that the phone " +
+            "also reports as SYSTEM; an installed app is never removed for its name). Messages, calls and contacts are never filtered.");
         return kept;
     }
 

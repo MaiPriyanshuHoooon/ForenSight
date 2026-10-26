@@ -231,6 +231,7 @@ public sealed class MobileAndroidTests
             """{"t":"sms","id":1,"thread_id":3,"address":"+919876544102","date":1761426840000,"type":1,"read":1,"body":"Yes raj.k@okhdfcbank"}""",
             """{"t":"app","package":"com.android.overlay.x","system":true,"launcher":false}""",
             """{"t":"app","package":"org.mozilla.firefox","label":"Firefox","system":true,"launcher":true}""",
+            """{"t":"app","package":"com.sec.android.app.launcher","system":true,"launcher":false}""",
             """{"t":"usage","package":"com.sec.android.app.launcher","begin":1761426840000,"end":1761426841000}""",
             """{"t":"usage","package":"org.mozilla.firefox","begin":1761426841000,"end":1761426901000}""",
         }.Concat(new[] { "device", "sms", "mms", "calls", "contacts", "calendar", "apps", "usage", "media", "bluetooth", "accounts" }
@@ -250,7 +251,7 @@ public sealed class MobileAndroidTests
             // Noise: the system package with no launcher entry goes, Firefox (preinstalled but launchable) stays.
             Assert.Equal(new[] { "Firefox" }, facts.Where(f => f.SubArtifact == "Installed Applications").Select(f => f.Fields["application"]));
             Assert.Equal(new[] { "org.mozilla.firefox" }, facts.Where(f => f.SubArtifact == "App Usage").Select(f => f.Fields["package"]));
-            Assert.Contains("1 of 2 package(s) removed", log);
+            Assert.Contains("2 of 3 package(s) removed", log);
 
             Assert.DoesNotContain(fake.Calls, c => c.Contains("content query")); // no fallback needed
             Assert.Contains(fake.Calls, c => c.Contains("install -g"));
