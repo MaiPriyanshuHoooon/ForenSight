@@ -59,7 +59,7 @@ public static class DeviceDiscovery
             {
                 if (!DeviceTarget.IsSafeIdentifier(line.Serial))
                 {
-                    notes.Add($"Android: skipped a device whose serial is not a plain identifier ('{line.Serial}').");
+                    notes.Add($"Android: skipped a device whose serial is not a plain identifier ('{Printable(line.Serial)}').");
                     continue;
                 }
                 var (state, ready, action) = AdbText.DescribeState(line.State);
@@ -116,7 +116,7 @@ public static class DeviceDiscovery
             {
                 if (!DeviceTarget.IsSafeIdentifier(udid))
                 {
-                    notes.Add($"iPhone: skipped a device whose UDID is not a plain identifier ('{udid}').");
+                    notes.Add($"iPhone: skipped a device whose UDID is not a plain identifier ('{Printable(udid)}').");
                     continue;
                 }
                 var target = new DeviceTarget(TargetKind.IosDevice, udid);
@@ -164,5 +164,13 @@ public static class DeviceDiscovery
         {
             notes.Add($"iPhone: discovery failed — {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>A device-supplied id made safe to print: control characters (a terminal escape sequence in a
+    /// USB serial number) become '?', and it is cut at 80 characters.</summary>
+    internal static string Printable(string s)
+    {
+        var clean = new string(s.Select(c => char.IsControl(c) ? '?' : c).ToArray());
+        return clean.Length <= 80 ? clean : clean[..80] + "…";
     }
 }

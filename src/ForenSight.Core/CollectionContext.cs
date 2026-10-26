@@ -19,7 +19,7 @@ public sealed record CollectionContext
     /// <summary>The iPhone owner's existing backup password, when the phone already has one (Gateway #27 §8).
     /// Held in memory only; never logged, never written to the footprint or the report. Null = none known,
     /// in which case a phone that already encrypts its backups is not backed up and that is disclosed.</summary>
-    public string? IosBackupPassword { get; init; }
+    public RedactedSecret? IosBackupPassword { get; init; }
 
     /// <summary>What this run reads — <see cref="TargetKind.Computer"/> unless <see cref="Device"/> is set.</summary>
     public TargetKind TargetKind => Device?.Kind ?? TargetKind.Computer;
@@ -332,4 +332,16 @@ public sealed record CollectionContext
 
     /// <summary>A core-scaled loop's own degree, lowered to the operator's --workers when one was given.</summary>
     public int CapWorkers(int formula) => WorkerCap is { } c ? Math.Min(formula, c) : formula;
+}
+
+/// <summary>A secret carried through a record. Its <see cref="ToString"/> is <c>&lt;redacted&gt;</c>, so a record's
+/// generated ToString (a log line, an exception message, a debugger tooltip) can never print it.</summary>
+public sealed class RedactedSecret
+{
+    public RedactedSecret(string value) => Value = value;
+
+    /// <summary>The secret itself. Read it only where it is used, never to log or display it.</summary>
+    public string Value { get; }
+
+    public override string ToString() => "<redacted>";
 }

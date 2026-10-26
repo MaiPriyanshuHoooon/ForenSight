@@ -475,7 +475,7 @@ public static class ScanRunner
                 WorkerCap = workerCap,
                 WorkerThreads = workers,
                 Device = device,
-                IosBackupPassword = iosBackupPassword,
+                IosBackupPassword = iosBackupPassword is null ? null : new RedactedSecret(iosBackupPassword),
             };
 
             progress.SetPhase("Initialization");

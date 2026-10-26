@@ -98,7 +98,8 @@ internal sealed class IosBackup
         return target;
     }
 
-    /// <summary>Read-only connection with no pooling, so the handle closes and the scratch copy can be purged.</summary>
+    /// <summary>Read-only connection with no pooling (so the handle closes and the scratch copy can be purged) and
+    /// <c>trusted_schema</c> off. Every phone database is opened through here.</summary>
     public static SqliteConnection OpenReadOnly(string path)
     {
         var conn = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -106,6 +107,13 @@ internal sealed class IosBackup
             DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
         }.ToString());
         conn.Open();
+        // The databases come from the phone: no view or trigger in them may call an application-defined or
+        // side-effecting function (SQLite's own defence against a hostile schema).
+        using (var pragma = conn.CreateCommand())
+        {
+            pragma.CommandText = "PRAGMA trusted_schema = OFF;";
+            pragma.ExecuteNonQuery();
+        }
         return conn;
     }
 }

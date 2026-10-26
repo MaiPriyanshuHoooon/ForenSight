@@ -342,4 +342,64 @@ public sealed class MobileSafetyTests
             CollectorSession.PinnedApkSha256Override = null;
         }
     }
+
+    [Fact]
+    public async Task The_temporary_password_file_is_private_and_argv_exposure_is_disclosed()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const string udid = "00008110-001A2B3C4D5E";
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false, udid);
+        var footprint = new FootprintLog();
+        var output = Path.Combine(dir.Path, "out");
+        var context = new CollectionContext
+        {
+            TargetPath = "ios:" + udid, OutputDirectory = output, Progress = new ProgressBroadcaster(), Footprint = footprint,
+            SidecarBaseDirectory = fake.Sidecar, Device = new DeviceTarget(TargetKind.IosDevice, udid),
+        };
+        await new IosPhoneModule().CollectAsync(context, CancellationToken.None);
+        var pw = Path.Combine(output, "phone", IosPhoneModule.TemporaryPasswordFile);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(pw));
+        var log = Log(footprint);
+        Assert.Contains("process list", log);
+        Assert.Contains("not overwritten", log); // decrypted scratch copies are deleted, not wiped
+    }
+
+    [Fact]
+    public void A_backup_password_never_prints_through_the_context_record()
+    {
+        var context = new CollectionContext
+        {
+            TargetPath = "ios:x", OutputDirectory = "/tmp/x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+            IosBackupPassword = new RedactedSecret("hunter2-owner-secret"),
+        };
+        Assert.DoesNotContain("hunter2", context.ToString());
+        Assert.Contains("<redacted>", context.ToString());
+        Assert.Equal("hunter2-owner-secret", context.IosBackupPassword!.Value);
+    }
+
+    [Fact]
+    public void Phone_databases_open_with_trusted_schema_off()
+    {
+        using var dir = new TempDirectory();
+        var db = Path.Combine(dir.Path, "x.db");
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "CREATE TABLE t (a)";
+            cmd.ExecuteNonQuery();
+        }
+        using var conn = IosBackup.OpenReadOnly(db);
+        using var q = conn.CreateCommand();
+        q.CommandText = "PRAGMA trusted_schema";
+        Assert.Equal(0L, q.ExecuteScalar());
+    }
+
+    [Fact]
+    public void Device_ids_are_made_printable_before_they_reach_a_terminal()
+    {
+        Assert.Equal("R58?[31mX", ForenSight.Modules.Mobile.DeviceDiscovery.Printable("R58\u001b[31mX"));
+        Assert.Equal(81, ForenSight.Modules.Mobile.DeviceDiscovery.Printable(new string('a', 200)).Length);
+    }
 }

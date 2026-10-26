@@ -150,7 +150,7 @@ public sealed class IosPhoneModule : ICollectorModule
         var temporary = false;
         if (ownerHasPassword)
         {
-            if (context.IosBackupPassword is not { Length: > 0 } owner)
+            if (context.IosBackupPassword?.Value is not { Length: > 0 } owner)
             {
                 Disclose(context, "iPhone: ENCRYPTED BACKUP, PASSWORD REQUIRED — this iPhone already protects its backups with the owner's " +
                     "password, which was not supplied (--ios-backup-password-file). No backup was taken, so messages, calls, contacts and " +
@@ -177,9 +177,12 @@ public sealed class IosPhoneModule : ICollectorModule
             if (temporary)
             {
                 // Recorded BEFORE it is set (Gateway #27 §8): if anything below is interrupted, the case still holds it.
-                await File.WriteAllTextAsync(pwPath, password + "\n", ct);
-                Disclose(context, $"iPhone: a temporary backup password was generated and written to '{pwPath}' before it was set on the phone. " +
-                    "It also decrypts the backup kept in this case folder. (The password is not repeated in this log.)");
+                await WritePrivateAsync(pwPath, password + "\n", ct);
+                Disclose(context, $"iPhone: a temporary backup password was generated and written to '{pwPath}' (readable by this user only) before " +
+                    "it was set on the phone. It also decrypts the backup kept in this case folder. (The password is not repeated in this log.)");
+                Disclose(context, "iPhone: idevicebackup2 takes the backup password as a command-line argument, so while 'encryption on' and " +
+                    "'encryption off' run (seconds), other users signed in to THIS computer could read it in the process list. Use a " +
+                    "single-user examiner account.");
                 maybeOn = true;
                 var (onExit, onOut, onErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "encryption", "on", password }, ct,
                     TimeSpan.FromMinutes(5), secretArgIndexes: new HashSet<int> { 2 });
@@ -251,7 +254,8 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: the backup could not be opened — {ex.GetType().Name}: {ex.Message}");
             return facts;
         }
-        Disclose(context, $"iPhone: backup opened ({(backup.Encrypted ? "encrypted; decrypted copies of the databases below exist only in this run's scratch folder and are deleted when the run ends" : "NOT encrypted")}).");
+        Disclose(context, $"iPhone: backup opened ({(backup.Encrypted ? "encrypted; decrypted copies of the databases below exist only in this run's scratch folder and are deleted when the run ends — " +
+            "deleted, not overwritten, so until the space is reused they may be recoverable from this computer's disk" : "NOT encrypted")}).");
 
         var counts = new List<string>();
         foreach (var (domain, path, name, parse) in Databases)
@@ -292,6 +296,16 @@ public sealed class IosPhoneModule : ICollectorModule
         if (exit != 0)
             Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {Trim(err)}");
         return IosParsers.CrashLogs(Id, folder);
+    }
+
+    /// <summary>Writes a secret file that only this user can read (0600 on macOS/Linux; on Windows the case folder's ACL applies).</summary>
+    internal static async Task WritePrivateAsync(string path, string text, CancellationToken ct)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        await using var file = new FileStream(path, options);
+        await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text), ct);
     }
 
     /// <summary>The folder idevicebackup2 actually wrote: the one named after the UDID (any case) that holds
