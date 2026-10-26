@@ -206,4 +206,44 @@ public sealed class MobileReviewFixTests
         var applied = Assert.Single(projections, p => p.When is null || p.When(fact));
         Assert.Equal(timeKind, applied.Time.ToString());
     }
+
+    [Fact]
+    public void An_attributed_body_length_near_4_GiB_is_refused_not_an_overflow()
+    {
+        var blob = "xxNSString\x01+"u8.ToArray().Concat(new byte[] { 0x82, 0xF0, 0xFF, 0xFF, 0x7F }).Concat("hello"u8.ToArray()).ToArray();
+        Assert.Null(IosParsers.AttributedBodyText(blob)); // was: p + len wrapped negative, then GetString threw
+    }
+
+    [Fact]
+    public void A_phone_database_view_is_refused_and_a_runaway_query_is_interrupted()
+    {
+        using var dir = new TempDirectory();
+        var db = Path.Combine(dir.Path, "sms.db");
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            // 'message' is a view over a CTE that never ends.
+            cmd.CommandText = "CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT); CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, chat_identifier TEXT, display_name TEXT); " +
+                              "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER); " +
+                              "CREATE VIEW message AS WITH RECURSIVE n(ROWID) AS (SELECT 1 UNION ALL SELECT ROWID + 1 FROM n) SELECT ROWID, NULL AS handle_id FROM n;";
+            cmd.ExecuteNonQuery();
+        }
+        var ex = Assert.Throws<InvalidDataException>(() => IosParsers.Messages("mobile.ios", db));
+        Assert.Contains("view", ex.Message);
+
+        // Defence in depth: even a query the table check would not catch is stopped by the time budget.
+        using var conn = IosBackup.OpenReadOnly(db, budget: TimeSpan.FromMilliseconds(200));
+        using var q = conn.CreateCommand();
+        q.CommandText = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => q.ExecuteScalar());
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void Phone_strings_printed_by_the_cli_are_sanitised()
+    {
+        Assert.Equal("Pixel ?[2J8", ForenSight.Modules.Mobile.DeviceDiscovery.Printable("Pixel \u001b[2J8"));
+    }
 }

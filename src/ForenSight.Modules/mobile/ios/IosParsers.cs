@@ -20,6 +20,7 @@ internal static class IosParsers
     public static List<Fact> Messages(string moduleId, string smsDb)
     {
         using var conn = IosBackup.OpenReadOnly(smsDb);
+        RequireTables(conn, "message", "handle", "chat_message_join", "chat");
         var cols = Columns(conn, "message");
         string Col(string c, string fallback = "NULL") => cols.Contains(c) ? "m." + c : fallback;
         var attachments = AttachmentsByMessage(conn);
@@ -100,13 +101,15 @@ internal static class IosParsers
         var p = at + plus + 1;
         if (p >= blob.Length)
             return null;
-        int len;
+        long len;
         if (blob[p] == 0x81 && p + 2 < blob.Length) { len = blob[p + 1] | (blob[p + 2] << 8); p += 3; }
-        else if (blob[p] == 0x82 && p + 4 < blob.Length) { len = (int)BitConverter.ToUInt32(blob, p + 1); p += 5; }
+        else if (blob[p] == 0x82 && p + 4 < blob.Length) { len = BitConverter.ToUInt32(blob, p + 1); p += 5; }
         else { len = blob[p]; p += 1; }
+        // long: a 0x82 length near 4 GiB must not wrap round and pass the bounds check (one crafted message
+        // would otherwise throw and lose every Messages row).
         if (len <= 0 || p + len > blob.Length)
             return null;
-        return Encoding.UTF8.GetString(blob, p, len);
+        return Encoding.UTF8.GetString(blob, p, (int)len);
     }
 
     // ---- Call Log: HomeDomain Library/CallHistoryDB/CallHistory.storedata ---------------------------
@@ -127,6 +130,7 @@ internal static class IosParsers
     public static List<Fact> Calls(string moduleId, string callHistory)
     {
         using var conn = IosBackup.OpenReadOnly(callHistory);
+        RequireTables(conn, "ZCALLRECORD");
         var cols = Columns(conn, "ZCALLRECORD");
         string Col(string c) => cols.Contains(c) ? c : "NULL";
         var facts = new List<Fact>();
@@ -165,6 +169,7 @@ internal static class IosParsers
     public static List<Fact> Contacts(string moduleId, string addressBook)
     {
         using var conn = IosBackup.OpenReadOnly(addressBook);
+        RequireTables(conn, "ABPerson", "ABMultiValue");
         var values = new Dictionary<long, (List<string?> Phones, List<string?> Emails)>();
         using (var cmd = conn.CreateCommand())
         {
@@ -209,6 +214,7 @@ internal static class IosParsers
     public static List<Fact> SafariHistory(string moduleId, string historyDb)
     {
         using var conn = IosBackup.OpenReadOnly(historyDb);
+        RequireTables(conn, "history_visits", "history_items");
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT i.url, v.title, v.visit_time, i.visit_count
@@ -414,6 +420,16 @@ internal static class IosParsers
         while (r.Read())
             set.Add(r.GetString(0));
         return set;
+    }
+
+    /// <summary>Every name a parser reads FROM must be a real table. A view in a phone database could hide any
+    /// query behind an innocent name (including one that never ends), so it is refused, not read.</summary>
+    internal static void RequireTables(SqliteConnection conn, params string[] names)
+    {
+        var tables = Tables(conn);
+        foreach (var name in names)
+            if (!tables.Contains(name))
+                throw new InvalidDataException($"'{name}' is not a table in this database (missing, or a view — refused).");
     }
 
     private static HashSet<string> Tables(SqliteConnection conn)

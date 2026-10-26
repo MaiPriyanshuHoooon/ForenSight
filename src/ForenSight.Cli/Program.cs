@@ -61,7 +61,7 @@ devicesCommand.SetAction(async (parseResult, cancellationToken) =>
         Console.WriteLine($"{result.Devices.Count} phone(s):");
         foreach (var d in result.Devices)
         {
-            Console.WriteLine($"  {d.Target,-36} {d.Model ?? "(unknown model)"} · {d.OsVersion ?? "(unknown OS)"} · {d.ConnectedVia}");
+            Console.WriteLine($"  {d.Target,-36} {P(d.Model) ?? "(unknown model)"} · {P(d.OsVersion) ?? "(unknown OS)"} · {d.ConnectedVia}");
             Console.WriteLine($"  {"",-36} {(d.Ready ? "READY" : "NOT READY")}: {d.State}{(d.Action is null ? "" : " — " + d.Action)}");
         }
     }
@@ -69,7 +69,7 @@ devicesCommand.SetAction(async (parseResult, cancellationToken) =>
     // tools leave on this computer) is printed instead of being discarded.
     Console.Error.WriteLine("Footprint of this command:");
     foreach (var entry in footprint.Snapshot())
-        Console.Error.WriteLine($"  [{entry.Kind}] {entry.Detail}");
+        Console.Error.WriteLine($"  [{entry.Kind}] {entry.Detail.Replace('\n', ' ').Replace('\r', ' ')}".Select(c => char.IsControl(c) ? '?' : c).ToArray());
     return 0;
 });
 root.Subcommands.Add(devicesCommand);
@@ -955,7 +955,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             {
                 Model = found.Model, Manufacturer = found.Manufacturer, OsVersion = found.OsVersion,
             };
-            Console.Error.WriteLine($"Device: {found.Model ?? "(unknown model)"} · {found.OsVersion ?? "(unknown OS)"} · {device}");
+            Console.Error.WriteLine($"Device: {P(found.Model) ?? "(unknown model)"} · {P(found.OsVersion) ?? "(unknown OS)"} · {device}");
         }
 
         // Shared with ForenSight.Gui — the actual scan execution lives in ForenSight.Core.ScanRunner,
@@ -1605,3 +1605,6 @@ root.Subcommands.Add(filterCommand);
 // unwinds inside 2s. 30s is chosen to cover writing a large footprint log to slow evidence media.
 return await root.Parse(args).InvokeAsync(
     new InvocationConfiguration { ProcessTerminationTimeout = TimeSpan.FromSeconds(30) });
+
+// Phone-supplied strings (getprop / ideviceinfo values) are sanitised before they reach the operator's terminal.
+static string? P(string? value) => value is null ? null : ForenSight.Modules.Mobile.DeviceDiscovery.Printable(value);

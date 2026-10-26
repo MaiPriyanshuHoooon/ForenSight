@@ -94,4 +94,27 @@ public sealed class ScopePhoneTests
         vm.SetTargetKind(TargetKind.Computer);
         Assert.DoesNotContain(vm.Modules, m => m.Id.StartsWith("mobile.", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void The_iphone_owner_password_is_wiped_from_the_scope_step_once_handed_to_the_scan()
+    {
+        Run(() =>
+        {
+            var main = new MainWindowViewModel();
+            main.ScopeStep.IsPhone = true;
+            var iphone = new PhoneItem(new ConnectedDevice(new DeviceTarget(TargetKind.IosDevice, "00008110-001A2B3C4D5E"),
+                "iPhone 13", "Apple", "iOS 18.1", "Ready, trusted", true, null, "USB (lockdown)"));
+            main.ScopeStep.Phones.Add(iphone);
+            iphone.IsSelected = true;
+            main.ScopeStep.IosBackupPassword = "owner-secret-1234";
+
+            main.CaptureScanSettings();
+
+            var session = (ForenSight.Gui.Models.ScanSession)typeof(MainWindowViewModel)
+                .GetField("_session", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main)!;
+            Assert.Equal("owner-secret-1234", session.IosBackupPassword); // handed to this scan …
+            Assert.Equal("", main.ScopeStep.IosBackupPassword);           // … and kept nowhere else
+            return Task.CompletedTask;
+        });
+    }
 }

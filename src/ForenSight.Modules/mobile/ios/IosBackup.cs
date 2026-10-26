@@ -98,15 +98,27 @@ internal sealed class IosBackup
         return target;
     }
 
+    /// <summary>The longest any one phone database may be read for. A real sms.db of years of messages reads in seconds.</summary>
+    internal static TimeSpan QueryBudget { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Read-only connection with no pooling (so the handle closes and the scratch copy can be purged) and
-    /// <c>trusted_schema</c> off. Every phone database is opened through here.</summary>
-    public static SqliteConnection OpenReadOnly(string path)
+    /// <c>trusted_schema</c> off. Every phone database is opened through here.
+    ///
+    /// A phone database is hostile input: pure SQL (a recursive CTE behind a view) can run forever, and
+    /// <c>trusted_schema</c> does not stop it. So every statement on the connection runs under a time budget
+    /// enforced by SQLite's progress handler; past it, or once <paramref name="ct"/> fires, SQLite interrupts
+    /// the statement and the read fails (disclosed per database), never the scan.</summary>
+    public static SqliteConnection OpenReadOnly(string path, CancellationToken ct = default, TimeSpan? budget = null)
     {
         var conn = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
         }.ToString());
         conn.Open();
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        var limit = budget ?? QueryBudget;
+        SQLitePCL.raw.sqlite3_progress_handler(conn.Handle, 10_000,
+            _ => deadline.Elapsed > limit || ct.IsCancellationRequested ? 1 : 0, null);
         // The databases come from the phone: no view or trigger in them may call an application-defined or
         // side-effecting function (SQLite's own defence against a hostile schema).
         using (var pragma = conn.CreateCommand())

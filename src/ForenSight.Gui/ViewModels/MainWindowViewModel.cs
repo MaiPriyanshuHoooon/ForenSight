@@ -129,6 +129,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ResultStep.StartNewScanRequested += () =>
         {
             _session.Reset();
+            ScopeStep.IosBackupPassword = "";
             _furthestStep = WizardStep.Template;
             TemplateStep.SetMode(false); // back to the Live default; also re-filters the card list
             // "custom" specifically, never FilteredTemplates.First() — that would resolve to
@@ -239,6 +240,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (target == WizardStep.LiveScan)
         {
+            CaptureScanSettings();
+            LiveScanStep.Start();
+        }
+    }
+
+    /// <summary>Copies every wizard choice into the scan session (and wipes the iPhone password from the Scope step
+    /// once copied). Separate from starting the scan so a test can check the hand-over alone.</summary>
+    internal void CaptureScanSettings()
+    {
+        {
             _session.LabMode = TemplateStep.IsLabMode;
             var phoneTarget = ScopeStep.IsPhone ? ScopeStep.SelectedPhone?.Device : null;
             _session.Device = phoneTarget?.Target;
@@ -248,6 +259,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             };
             _session.IosBackupPassword = phoneTarget?.Target.Kind == TargetKind.IosDevice && ScopeStep.IosBackupPassword.Length > 0
                 ? ScopeStep.IosBackupPassword : null;
+            // The owner's password lives in exactly one place for exactly one scan: the Scope field is wiped as soon
+            // as it is handed over, so it is not kept for the rest of the process or applied to the next iPhone.
+            ScopeStep.IosBackupPassword = "";
             _session.TargetPath = phoneTarget?.Target.ToString() ?? ScopeStep.PrimaryTargetPath ?? Environment.CurrentDirectory;
             _session.OutputDirectory = TemplateStep.OutputDirectory;
             _session.SelectedModules = ModuleStep.SelectedModules;
@@ -286,7 +300,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.WorkerThreads = Settings.EffectiveWorkers;
             _session.SidecarPath = Settings.SidecarPath;
             _session.Analyzers = _registry.Analyzers;
-            LiveScanStep.Start();
         }
     }
 

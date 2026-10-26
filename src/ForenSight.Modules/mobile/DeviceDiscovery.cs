@@ -166,9 +166,10 @@ public static class DeviceDiscovery
         }
     }
 
-    /// <summary>A device-supplied id made safe to print: control characters (a terminal escape sequence in a
-    /// USB serial number) become '?', and it is cut at 80 characters.</summary>
-    internal static string Printable(string s)
+    /// <summary>A device-supplied value (serial, model, OS version) made safe to print on a terminal: control
+    /// characters (an escape sequence planted in a rooted phone's getprop) become '?', and it is cut at 80
+    /// characters. Every phone-supplied string the CLI prints goes through here.</summary>
+    public static string Printable(string s)
     {
         var clean = new string(s.Select(c => char.IsControl(c) ? '?' : c).ToArray());
         return clean.Length <= 80 ? clean : clean[..80] + "…";
