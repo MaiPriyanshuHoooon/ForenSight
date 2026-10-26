@@ -1,5 +1,50 @@
 # Phone triage (Android + iPhone): GUI, report, schema, branch plan
 
+## Handoff prompt for the new chat (paste this as the first message)
+
+```
+Continue the ForenSight phone-triage build on branch `feature/mobile-triage` (already pushed).
+Check it out and work and push only there.
+
+Read first:
+- CLAUDE.md
+- docs/mobile/PLAN.md (the full plan)
+- docs/gateways/android-phone-triage.md (Gateway #26)
+- docs/gateways/ios-phone-triage.md (Gateway #27)
+- docs/mobile/mockup-gui-scope.png and docs/mobile/mockup-report-communications.png
+  (the approved UI look)
+
+Decisions already made (do not re-ask):
+- I APPROVE Gateway #26 and #27 as written: Option B (Kotlin agent APK + ADB, with a per-artifact
+  ADB fallback) for Android; Option A (encrypted backup with a temporary password) for iPhone;
+  the Phase 1/2 catalogues; and the read-only exception for phone targets. Change both docs'
+  status lines to APPROVED 2026-10-26 in your first commit.
+- C# only in the shipped product. ALEAPP/iLEAPP are reference only. Never copy GPL code.
+- One Fact schema for laptop and phone. Add an EvidenceSource to ScanMetadata and a shared
+  field vocabulary in docs/schema/common-fields.md (for future AI features).
+- Phone data feeds the existing analyzers and the correlation engine through CorrelationTable
+  projections. Add a phone "Device summary" in place of the machine summary.
+
+Build in this order, committing and pushing after each step:
+1. Core: EvidenceSource, the common-fields doc, the device target kind, `triage devices`, and
+   `triage scan --device android:<serial>|ios:<udid>`.
+2. Android C#: AdbClient (via ProcessRunner), CollectorSession, ADB system collectors, parsers.
+3. android-collector/: Kotlin APK source. It can't be compiled in the cloud; my local Claude
+   builds it.
+4. iOS C#: IdeviceClient, BackupDecryptor (C# port of the MIT iphone_backup_decrypt),
+   ManifestDb, and parsers for sms.db, CallHistory, AddressBook and Safari.
+5. GUI: Scope step "Connected phone" (as in the mockup).
+6. Report: device card and Communications view; rebuild template.html.
+7. Tests with a fake adb and fake idevice* programs, so a full CLI scan and report runs in the
+   sandbox.
+
+Sandbox notes:
+- The .NET SDK here is old. To build locally, change UsbDeviceCorrelator.cs line 361
+  `Split(['#','\\'], ...)` to `Split(new[]{'#','\\'}, ...)`, and NEVER commit that change.
+- Phones can't be tested here. Mark every phone collector "unverified on hardware"; my local
+  Claude tests on real phones and merges.
+```
+
 ## Context
 The user (new to phone development) wants ForenSight to triage Android phones and iPhones, so that
 they and their senior can deliver a phone version. Already agreed in this conversation:
