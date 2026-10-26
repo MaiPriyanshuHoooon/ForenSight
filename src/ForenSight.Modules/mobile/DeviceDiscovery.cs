@@ -28,11 +28,15 @@ public static class DeviceDiscovery
         return new Result(devices, notes);
     }
 
-    /// <summary>One device's discovery record, for a scan that was given its id directly.</summary>
+    /// <summary>One device's discovery record, for a scan that was given its id directly. The id is matched without
+    /// regard to case (an operator types a UDID in lower case, idevice_id prints upper, or the reverse); the caller
+    /// then continues with the DISCOVERED target, whose spelling is the one the tools answer to.</summary>
     public static async Task<ConnectedDevice?> FindAsync(string sidecarBase, DeviceTarget target, FootprintLog footprint, CancellationToken ct)
     {
         var result = await ListAsync(sidecarBase, footprint, ct);
-        return result.Devices.FirstOrDefault(d => d.Target == target);
+        return result.Devices.FirstOrDefault(d => d.Target == target)
+               ?? result.Devices.FirstOrDefault(d => d.Target.Kind == target.Kind
+                                                     && string.Equals(d.Target.Identifier, target.Identifier, StringComparison.OrdinalIgnoreCase));
     }
 
     private static async Task ListAndroidAsync(string sidecarBase, FootprintLog footprint, List<ConnectedDevice> devices, List<string> notes, CancellationToken ct)

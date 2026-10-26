@@ -120,4 +120,29 @@ public sealed class MobileReviewFixTests
                 return i;
         return -1;
     }
+
+    [Fact]
+    public void The_backup_folder_is_the_one_idevicebackup2_wrote_whatever_its_case()
+    {
+        using var dir = new TempDirectory();
+        var written = Path.Combine(dir.Path, "00008110-001A2B3C4D5E");
+        Directory.CreateDirectory(written);
+        File.WriteAllText(Path.Combine(written, "Manifest.plist"), "<plist/>");
+        Directory.CreateDirectory(Path.Combine(dir.Path, "Snapshot")); // no manifest: never chosen
+
+        Assert.Equal(written, IosPhoneModule.FindBackupDir(dir.Path, "00008110-001a2b3c4d5e"));
+        Assert.Equal(written, IosPhoneModule.FindBackupDir(dir.Path, "something-else")); // the only real backup
+        Assert.Null(IosPhoneModule.FindBackupDir(Path.Combine(dir.Path, "missing"), "x"));
+    }
+
+    [Fact]
+    public async Task A_device_id_typed_in_another_case_finds_the_phone_under_the_tools_spelling()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeAdb(dir.Path, Array.Empty<(string, string)>(), agentLines: null, withApk: false);
+        var found = await ForenSight.Modules.Mobile.DeviceDiscovery.FindAsync(fake.Sidecar,
+            new ForenSight.Core.DeviceTarget(ForenSight.Core.TargetKind.AndroidDevice, "r58n91xyzab"), new ForenSight.Core.FootprintLog(), CancellationToken.None);
+        Assert.Equal("R58N91XYZAB", found?.Target.Identifier);
+    }
 }

@@ -199,8 +199,8 @@ public sealed class IosPhoneModule : ICollectorModule
             context.Progress.SetActivity("iPhone: encrypted backup (this can take a long time)");
             var (bExit, _, bErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
                 stdoutLineSink: line => { if (line.Contains('%')) context.Progress.SetActivity("iPhone backup: " + line.Trim()); });
-            var backupDir = Path.Combine(backupRoot, device.Identifier);
-            if (bExit != 0 || !File.Exists(Path.Combine(backupDir, "Manifest.plist")))
+            var backupDir = FindBackupDir(backupRoot, device.Identifier);
+            if (bExit != 0 || backupDir is null)
             {
                 Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {Trim(bErr)}. Messages, calls, contacts and Safari history were not collected.");
                 return facts;
@@ -292,6 +292,20 @@ public sealed class IosPhoneModule : ICollectorModule
         if (exit != 0)
             Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {Trim(err)}");
         return IosParsers.CrashLogs(Id, folder);
+    }
+
+    /// <summary>The folder idevicebackup2 actually wrote: the one named after the UDID (any case) that holds
+    /// Manifest.plist, else the only sub-folder that does. Null when none or several candidates exist.</summary>
+    internal static string? FindBackupDir(string backupRoot, string udid)
+    {
+        if (!Directory.Exists(backupRoot))
+            return null;
+        var withManifest = Directory.EnumerateDirectories(backupRoot)
+            .Where(d => File.Exists(Path.Combine(d, "Manifest.plist")))
+            .ToList();
+        return withManifest.FirstOrDefault(d => Path.GetFileName(d) == udid)
+               ?? withManifest.FirstOrDefault(d => string.Equals(Path.GetFileName(d), udid, StringComparison.OrdinalIgnoreCase))
+               ?? (withManifest.Count == 1 ? withManifest[0] : null);
     }
 
     /// <summary>Pinned by a test: <c>-k</c> must always be present.</summary>

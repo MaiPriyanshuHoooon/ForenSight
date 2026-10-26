@@ -949,6 +949,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
                 Console.Error.WriteLine($"Device {device} is not ready: {found.State}." + (found.Action is null ? "" : $" {found.Action}, then run the scan again."));
                 return 1;
             }
+            device = found.Target; // the tools' own spelling of the id (it may differ in case from what was typed)
             evidenceSource = EvidenceSource.ForDevice(device) with
             {
                 Model = found.Model, Manufacturer = found.Manufacturer, OsVersion = found.OsVersion,
