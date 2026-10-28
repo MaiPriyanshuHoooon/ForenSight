@@ -1,3 +1,4 @@
+import { fmtInstant } from "./dom.js";
 /**
  * Plain-language column headers and decoded cell values (CLAUDE.md §4A).
  *
@@ -143,7 +144,21 @@ export function fieldLabelFor(key, convertedInstant = false) {
  *  Returns the value unchanged when there is no decoding for it. */
 export function fieldValueFor(key, value) {
   if (value == null || value === "") return value;
+  if (JSON_LISTS[key] && String(value).startsWith("[")) return jsonList(JSON_LISTS[key], value);
   const map = VALUE_LABELS[key];
   if (!map) return value;
   return map[String(value).toLowerCase()] ?? value;
+}
+
+// The correlation engine stores its finding steps and coverage rules as JSON arrays; shown as numbered lines.
+const JSON_LISTS = {
+  steps: (x) => x.step && [x.step, fmtInstant(x.act_utc), x.item, x.account].filter(Boolean).join(" · "),
+  rules: (x) => x.rule_id && `${x.rule_id} ${x.name ?? ""}: ${x.status ?? ""}${x.found ? ` (${x.found} found)` : ""}`,
+};
+
+function jsonList(line, value) {
+  let list;
+  try { list = JSON.parse(value); } catch { return value; }
+  const lines = Array.isArray(list) ? list.map((x) => (x && typeof x === "object" ? line(x) : null)) : [];
+  return lines.length && lines.every(Boolean) ? lines.map((t, i) => `${i + 1}. ${t}`).join("\n") : value;
 }
