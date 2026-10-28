@@ -533,6 +533,7 @@ internal sealed class CorrelationEngine
                 Norm.Payee => PhoneKeys.PayeeNumber(raw),
                 Norm.PayeeSelf => PhoneKeys.MobileNumber(raw),
                 Norm.PayId => PhoneKeys.PaymentId(raw),
+                Norm.Sender => PhoneKeys.SenderId(raw),
                 Norm.ToolName => Memo(_memoTool, raw, 5),
                 Norm.Fingerprint => JoinKeys.Fingerprint(raw),
                 Norm.FileUrl => JoinKeys.FileUrlPath(raw),

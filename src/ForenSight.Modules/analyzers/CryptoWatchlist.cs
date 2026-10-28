@@ -73,6 +73,13 @@ internal sealed class CryptoWatchlist
         return new CryptoWatchlist(addresses);
     }
 
+    /// <summary>Adds wallets from the phone watchlist file (typed lines), as a High list named after that file.</summary>
+    public void AddWallets(IEnumerable<(string Address, string Label)> wallets)
+    {
+        foreach (var (address, label) in wallets)
+            _addresses[address] = (label.Length > 0 ? label : PhoneWatchlist.FileName, Severity.High);
+    }
+
     /// <summary>The list and severity an address is on, or null when it is not on any.</summary>
     public (string ListName, Severity Severity)? Match(string address) =>
         _addresses.TryGetValue(address.Trim(), out var entry) ? entry : null;

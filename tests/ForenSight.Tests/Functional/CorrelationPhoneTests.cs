@@ -58,6 +58,17 @@ public class CorrelationPhoneTests
     }
 
     [Fact]
+    public void Ph1_login_alert_from_the_same_sender_after_the_code_is_an_optional_step_and_another_sender_is_not()
+    {
+        var same = OtpScenario().Append(Msg("incoming", "VK-HDFCBK", "New login to your account from a new device", T(10, 20)));
+        Assert.Contains("sign-in alert", Assert.Single(Rule(same, "COR-PH1-01")).Fields["steps"]);
+        var other = OtpScenario().Append(Msg("incoming", "AX-OTHERB", "New login to your account from a new device", T(10, 20)));
+        Assert.DoesNotContain("sign-in alert", Assert.Single(Rule(other, "COR-PH1-01")).Fields["steps"]);
+        var alone = new[] { Msg("incoming", "VK-HDFCBK", "482913 is your OTP", T(10, 0)), Msg("incoming", "VK-HDFCBK", "New login to your account", T(10, 20)) };
+        Assert.Empty(Rule(alone, "COR-PH1-01"));
+    }
+
+    [Fact]
     public void Ph1_incoming_without_otp_wording_is_not_a_code()
     {
         var f = new[] { Msg("incoming", "+91 90000 11111", "your order 482913 shipped", T(10, 0)), Msg("outgoing", "+91 98111 22233", "482913", T(10, 5)) };

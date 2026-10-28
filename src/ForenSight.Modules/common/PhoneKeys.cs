@@ -122,6 +122,10 @@ internal static class PhoneKeys
         return null;
     }
 
+    /// <summary>A sender ID such as VK-HDFCBK, folded to lower case; null for a number or an e-mail.</summary>
+    public static string? SenderId(string? counterpart) =>
+        counterpart is { Length: >= 3 } c && !c.Contains('@') && c.Any(char.IsLetter) ? c.Trim().ToLowerInvariant() : null;
+
     /// <summary>A counterpart that is an Indian mobile number, in the same ten-digit form as <see cref="PayeeNumber"/>.</summary>
     public static string? MobileNumber(string? counterpart) =>
         JoinKeys.Counterpart(counterpart) is { Length: 10 } c && c[0] is >= '6' and <= '9' && char.IsAsciiDigit(c[9]) && !c.Contains('@') ? c : null;

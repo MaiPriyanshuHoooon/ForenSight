@@ -82,7 +82,9 @@ public sealed class IosPhoneModule : ICollectorModule
             return Array.Empty<Fact>();
         }
         var info = IdeviceText.ParseInfo(infoOut);
-        facts.Add(DeviceFact(info, device));
+        var deviceFact = DeviceFact(info, device);
+        facts.Add(deviceFact);
+        var posture = new Dictionary<string, string?>();
 
         // 2. Installed (user) apps — Apple's own apps are not listed by installation_proxy's user list (§7).
         if (idevice.Tool("ideviceinstaller") is not null)
@@ -106,11 +108,20 @@ public sealed class IosPhoneModule : ICollectorModule
         // 3. The encrypted backup, then the databases inside it.
         // A timeout, an over-long output or a tool that would not start costs only that step: identity and apps
         // already collected survive, and the crash reports are still copied.
-        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, cancellationToken)); }
+        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), cancellationToken)); }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
         }
+
+        // Posture comes from the backup only; without one the Device row says so instead of saying nothing.
+        if (posture.Count == 0)
+        {
+            var apps = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "");
+            posture["jailbreak_indicators"] = IosPosture.Jailbreak(apps) ?? "none of the known jailbreak apps found (installed-app list only; no backup was read)";
+            posture["mdm_profiles"] = "not reachable (needs the decrypted backup, which was not read)";
+        }
+        facts[facts.IndexOf(deviceFact)] = deviceFact with { Fields = new Dictionary<string, string?>(deviceFact.Fields.Concat(posture)) };
 
         // 4. Crash and diagnostic reports, copied with -k so they stay on the phone.
         try { facts.AddRange(await CrashReportsAsync(context, idevice, phoneFolder, cancellationToken)); }
@@ -149,7 +160,7 @@ public sealed class IosPhoneModule : ICollectorModule
         });
     }
 
-    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, CancellationToken ct)
+    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, CancellationToken ct)
     {
         var facts = new List<Fact>();
         if (idevice.Tool("idevicebackup2") is null)
@@ -271,7 +282,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 return facts;
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
-            facts.AddRange(ParseBackup(context, backupDir, password));
+            facts.AddRange(ParseBackup(context, backupDir, password, posture, installedIds));
         }
         finally
         {
@@ -312,7 +323,7 @@ public sealed class IosPhoneModule : ICollectorModule
     }
 
     /// <summary>Decrypts the backup into the run's scratch folder (purged at run end) and parses each database.</summary>
-    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password)
+    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password, Dictionary<string, string?>? posture = null, IReadOnlyList<string>? installedIds = null)
     {
         var facts = new List<Fact>();
         var scratch = context.NewScratchPath("ios-backup");
@@ -350,6 +361,19 @@ public sealed class IosPhoneModule : ICollectorModule
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 counts.Add($"{name}: FAILED — {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        if (posture is not null)
+        {
+            try
+            {
+                foreach (var (k, v) in IosPosture.Read(backup, installedIds ?? Array.Empty<string>()))
+                    posture[k] = v;
+                Disclose(context, $"iPhone posture from the backup — jailbreak apps: {posture["jailbreak_indicators"]}; configuration profiles: {posture["mdm_profiles"]!.Split('\n')[0]}.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Disclose(context, $"iPhone: device posture could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
             }
         }
         Disclose(context, "iPhone backup contents parsed — " + string.Join("; ", counts) + ".");

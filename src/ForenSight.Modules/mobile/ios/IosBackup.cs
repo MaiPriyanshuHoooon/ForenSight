@@ -66,6 +66,22 @@ internal sealed class IosBackup
         return new IosBackup(backupDir, scratchDir, decryptor, plainDb, lockdown, apps);
     }
 
+    /// <summary>Relative paths of the files in <paramref name="domain"/> under <paramref name="prefix"/> (names only, nothing is decrypted).</summary>
+    public List<string> List(string domain, string prefix)
+    {
+        var list = new List<string>();
+        using var conn = OpenReadOnly(_manifestDbPath);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT relativePath FROM Files WHERE domain = $d AND flags = 1 AND substr(relativePath, 1, $n) = $p ORDER BY relativePath";
+        cmd.Parameters.AddWithValue("$d", domain);
+        cmd.Parameters.AddWithValue("$p", prefix);
+        cmd.Parameters.AddWithValue("$n", prefix.Length);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(r.GetString(0));
+        return list;
+    }
+
     /// <summary>A decrypted copy of <paramref name="domain"/>/<paramref name="relativePath"/>, or null when the
     /// backup does not hold it.</summary>
     public string? Extract(string domain, string relativePath)

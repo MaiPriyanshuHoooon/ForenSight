@@ -282,6 +282,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
             using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
             var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
+            var isPhoneScan = context.Facts.Any(f => f.ModuleId.StartsWith("mobile.", StringComparison.Ordinal));
+            var phoneWatch = isPhoneScan ? PhoneWatchlist.Load(context, Id) : new PhoneWatchlist();
+            var stalkerware = isPhoneScan ? StalkerwareList.Load(context, Id) : new StalkerwareList();
+            cryptoWatchlist.AddWallets(phoneWatch.Wallets);
+            var attachmentHashes = 0;
+            var attachmentHits = 0;
+            var phoneWatchHits = 0;
+            var stalkerwareHits = 0;
             hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
             timings.Add($"hashsets+crypto {phase.Elapsed.TotalSeconds:0.00}s");
 
@@ -458,6 +466,25 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     }
                 }
 
+                // ---- phone plain checks: attachment hashes, watchlist, stalkerware (single-record signals) ----
+                if (fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal))
+                {
+                    if (hashMatcher.HasAnySets && fact.SubArtifact == "Messages"
+                        && fact.Fields.TryGetValue("attachment_sha256", out var attSha) && !string.IsNullOrEmpty(attSha))
+                    {
+                        foreach (var sha in attSha.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            attachmentHashes++;
+                            var r = hashMatcher.Match(sha);
+                            if (r.Outcome == HashMatchOutcome.Suppressed) suppressedCount++;
+                            else if (r.Outcome == HashMatchOutcome.KnownBad) { attachmentHits++; findings.Add(BuildAttachmentHashFinding(fact, sha, r)); }
+                        }
+                    }
+                    if (phoneWatch.HasScannable)
+                        foreach (var m in phoneWatch.MatchFact(fact)) { phoneWatchHits++; findings.Add(phoneWatch.BuildHit(Id, fact, m)); }
+                    if (stalkerware.Check(Id, fact) is { } sw) { stalkerwareHits++; findings.Add(sw); }
+                }
+
                 // ---- hash matching: known-good suppression checked before known-bad (§4A); both
                 // algorithms are evaluated (A2) so a sha256 known-bad can never silently override an
                 // md5 known-good (or vice versa) without the conflict surfacing. ---------------------
@@ -584,6 +611,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             ? "not checked (address published by the collector, not shape-matched here)"
                             : hit.ChecksumValid.ToString(),
                         ["sourceRecoveredFrom"] = RecoveredProvenance(source),
+                        ["summary"] = source.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) ? "In contact with a watchlisted crypto wallet" : null,
                     },
                     match.Value.Severity));
             }
@@ -600,6 +628,20 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                       $"{distinctAddresses.Count} distinct address(es) found in this scan; {watchlistHits} matched. " +
                       "Matching is exact and offline — no address was submitted to any network or blockchain service, " +
                       "so no balance, transaction history or clustering information is implied by a hit here.");
+            }
+
+            if (isPhoneScan)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id, hashMatcher.HasAnySets
+                    ? $"Phone attachment hashes: {attachmentHashes:N0} message-attachment SHA-256(s) checked against the loaded hashsets; {attachmentHits} known-bad."
+                    : "Phone attachment hashes: NOT RUN - no hashset is loaded on the sidecar, so message attachments were not checked. Zero hits means 'not checked'.");
+                context.Footprint.Record(FootprintKind.Other, Id, phoneWatch.Present
+                    ? $"Phone watchlist: {phoneWatch.Count:N0} entr{(phoneWatch.Count == 1 ? "y" : "ies")} loaded ({phoneWatch.Rejected} malformed line(s) ignored); {phoneWatchHits} phone-fact match(es). Exact, offline match - no number was looked up anywhere."
+                    : $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} is absent. Zero watchlist hits means 'not checked', NOT 'checked and clean'.");
+                context.Footprint.Record(FootprintKind.Other, Id, stalkerware.Present
+                    ? $"Stalkerware list: {stalkerware.Entries} families, {stalkerware.PackageCount:N0} package name(s) loaded; {stalkerwareHits} installed app(s) matched. " +
+                      $"The file's {stalkerware.Certificates:N0} certificate hash(es) were NOT matched - the phone collector does not record app signing certificates."
+                    : $"Stalkerware list: NOT RUN - <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} (Echap ioc.yaml, operator-supplied, never fetched) is absent. Zero hits means 'not checked'.");
             }
 
             foreach (var ((sub, field), n) in phoneIdentifierSkipped.OrderBy(k => k.Key))
@@ -1012,6 +1054,23 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["conflictNote"] = verdict.Note,
             },
             verdict.Severity ?? Severity.High);
+
+    private Fact BuildAttachmentHashFinding(Fact source, string sha256, HashMatchResult r) =>
+        new(Id, "Hash Match", FactClassification.ThreatAnomaly,
+            new Dictionary<string, string?>
+            {
+                ["sourceModuleId"] = source.ModuleId,
+                ["sourceSubArtifact"] = source.SubArtifact,
+                ["matchKind"] = "hash",
+                ["listOrSet"] = r.SetName,
+                ["sha256"] = sha256,
+                ["record_id"] = source.Fields.GetValueOrDefault("record_id"),
+                ["direction"] = source.Fields.GetValueOrDefault("direction"),
+                ["counterpart"] = source.Fields.GetValueOrDefault("counterpart"),
+                ["timestamp_utc"] = source.Fields.GetValueOrDefault("timestamp_utc"),
+                ["summary"] = "A message attachment matches a known-bad hash",
+            },
+            r.Severity ?? Severity.High);
 
     private Fact BuildYaraFinding(YaraHit hit)
     {

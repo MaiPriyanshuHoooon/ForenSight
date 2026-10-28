@@ -26,7 +26,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User, Code, Url, Payee }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId, Sender }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -669,13 +669,15 @@ internal static class CorrelationTable
                 new Step("Same code sent on within 30 minutes", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Outgoing), JoinKind.Code, Pair: CodePassedOn),
                 new Step("Call with that person before it", new[] { ActKind.Communicated }, e => e.Proj.Tag == "call" && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0, JoinKind.Name, Optional: true, Unordered: true,
                     Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks < a.Ticks),
+                new Step("New sign-in alert from the same sender after the code", new[] { ActKind.Communicated }, e => e.Proj.Tag == "msgalert" && e.User is not null, JoinKind.User, Optional: true, Unordered: true, From: 0,
+                    Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks > a.Ticks),
             },
             new[]
             {
                 "A code shared with family on purpose.",
                 "A code for an account two people share.",
             },
-            Note: "SMS and iMessage only (WhatsApp bodies are not collected); the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts",
+            Note: "SMS and iMessage only (WhatsApp bodies are not collected); a new-login or password-changed message from the same sender ID after the code is shown as an optional step; the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts",
             Rate: s => s[2] is not null && (s[1]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
             Checked: (0, "code messages received", "sent on", null)),
 
@@ -1101,11 +1103,12 @@ internal static class CorrelationTable
         // -- Phones (Gateways #26/#27). Field names are the shared vocabulary (docs/schema/common-fields.md), so one row serves both platforms.
         string[] Ph = { "mobile.android", "mobile.ios" };
         var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), K(JoinKind.Payee, Norm.PayeeSelf, "counterpart"));   // the payee slot carries the number itself so a payment message can name it
-        Projection Body(string tag, Func<Fact, bool> when, Key key) => new(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), key),
+        Projection Body(string tag, Func<Fact, bool> when, params Key[] key) => new(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(new[] { K(JoinKind.Name, Norm.Counterpart, "counterpart") }.Concat(key).ToArray()),
             When: when, Item: F("counterpart_name", "counterpart"), Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: tag, NoCount: true);
         Add(Ph, "Messages", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
             Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"),
-            Body("msgcode", f => HasBody(f) && Dir(f) is "incoming" or "outgoing", K(JoinKind.Code, Norm.Code, "body", "direction")),
+            Body("msgcode", f => HasBody(f) && Dir(f) is "incoming" or "outgoing", K(JoinKind.Code, Norm.Code, "body", "direction"), K(JoinKind.User, Norm.Sender, "counterpart")),
+            Body("msgalert", f => HasBody(f) && Dir(f) == "incoming" && AlertWords.Any(w => f.Fields["body"]!.Contains(w, StringComparison.OrdinalIgnoreCase)), K(JoinKind.User, Norm.Sender, "counterpart")),
             Body("msgurl", f => HasBody(f) && Dir(f) == "incoming" && (f.Fields["body"]!.Contains("http", StringComparison.OrdinalIgnoreCase) || f.Fields["body"]!.Contains("www.", StringComparison.OrdinalIgnoreCase)), K(JoinKind.Url, Norm.Url, "body")),
             Body("payment", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.Payee, "body")),
             Body("payid", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.PayId, "body")));
@@ -1220,6 +1223,8 @@ internal static class CorrelationTable
             rest = rest[(cut + 1)..];
         }
     }
+
+    private static readonly string[] AlertWords = { "new login", "new device", "signed in", "sign-in", "sign in to", "logged in", "login from", "password changed", "password was changed" };
 
     private static bool HasBody(Fact f) => f.Fields.TryGetValue("body", out var b) && !string.IsNullOrEmpty(b);
     private static string? Dir(Fact f) => f.Fields.GetValueOrDefault("direction");
