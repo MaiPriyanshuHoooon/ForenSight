@@ -33,8 +33,15 @@ class CollectorActivity : Activity() {
     }
 
     /** True when [socket] is adbd's forward carrying the host's secret (PROTOCOL.md §Transport). */
-    private fun authenticate(socket: LocalSocket, auth: String): Boolean {
+    private fun authenticate(socket: LocalSocket, auth: String): Boolean = try {
+        checkSecret(socket, auth)
+    } catch (_: java.io.IOException) {
+        false // includes the read timeout: a connection that stays silent loses its turn
+    }
+
+    private fun checkSecret(socket: LocalSocket, auth: String): Boolean {
         if (socket.peerCredentials.uid != Process.SHELL_UID) return false
+        socket.soTimeout = SECRET_TIMEOUT_MS // a silent connection must not hold the only listener forever
         val input = socket.inputStream
         val line = java.io.ByteArrayOutputStream()
         while (line.size() <= SECRET_LINE_MAX) {
@@ -46,7 +53,9 @@ class CollectorActivity : Activity() {
         if (line.size() > SECRET_LINE_MAX) return false
         val digest = MessageDigest.getInstance("SHA-256").digest(line.toByteArray())
         val expected = auth.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        return MessageDigest.isEqual(digest, expected)
+        if (!MessageDigest.isEqual(digest, expected)) return false
+        socket.soTimeout = 0 // authenticated: the host sends nothing more, and writes are not bounded by it
+        return true
     }
 
     private fun serve(nonce: String, auth: String) {
@@ -97,5 +106,6 @@ class CollectorActivity : Activity() {
         private val AUTH = Regex("^[0-9a-f]{64}$")
         private const val MAX_ATTEMPTS = 5
         private const val SECRET_LINE_MAX = 128
+        private const val SECRET_TIMEOUT_MS = 5_000
     }
 }

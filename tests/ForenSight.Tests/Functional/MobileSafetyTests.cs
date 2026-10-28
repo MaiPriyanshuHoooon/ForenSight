@@ -122,6 +122,22 @@ public sealed class MobileSafetyTests
         Assert.Contains("127.0.0.1:5037", log);
         Assert.Contains("adbkey", log);
         Assert.Contains("stopped with 'adb kill-server'", log);
+        Assert.Contains("ANY program or user signed in to this computer can connect to 127.0.0.1:5037", log);
+    }
+
+    [Fact]
+    public void The_collector_app_bounds_how_long_a_connection_may_stay_silent_before_its_secret()
+    {
+        // Source tripwire: the Kotlin is not compiled in CI. Without the timeout, one silent connection to the forward
+        // holds the app's only listener until the host's own stream timeout (30 min).
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ForenSight.sln"))) dir = dir.Parent;
+        var kt = File.ReadAllText(Path.Combine(dir!.FullName, "android-collector/app/src/main/java/app/forensight/collector/CollectorActivity.kt"));
+        var check = kt[kt.IndexOf("private fun checkSecret", StringComparison.Ordinal)..];
+        Assert.True(check.IndexOf("socket.soTimeout = SECRET_TIMEOUT_MS", StringComparison.Ordinal) is var set and >= 0
+                    && set < check.IndexOf("input.read()", StringComparison.Ordinal), "the read timeout must be set before the first read");
+        Assert.Matches(@"SECRET_TIMEOUT_MS = [1-9]_?\d{3}\b", kt);
+        Assert.Contains("catch (_: java.io.IOException)", kt);
     }
 
     [Fact]

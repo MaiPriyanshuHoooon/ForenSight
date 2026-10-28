@@ -15,7 +15,8 @@ the same commit and bump `protocol` when a change is not backward compatible.
    processes and logs may see; the secret itself travels only inside the forwarded connection.
 4. The agent opens a `LocalServerSocket("forensight-<nonce>")` and accepts connections until one **authenticates**:
    its peer uid is 2000 (shell — adbd's forward) AND its first line (≤ 128 bytes, `\n`-terminated) hashes to
-   `auth`. Any other connection is closed without a word; after 5 failed attempts the agent gives up. It streams
+   `auth`. Any other connection is closed without a word; a connection that sends no secret line within 5 s is
+   closed too (read timeout), and after 5 failed attempts the agent gives up. It streams
    to the authenticated connection only, closes the socket and finishes the activity. It never writes collected
    data to phone storage and has **no INTERNET permission**.
 5. The host connects to `127.0.0.1:<port>`, sends `<secret>\n`, then reads until EOF or the `end` record. It saves

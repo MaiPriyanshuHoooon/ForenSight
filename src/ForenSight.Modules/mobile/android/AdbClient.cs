@@ -131,7 +131,9 @@ internal sealed partial class AdbClient
                "ForenSight uses it, stopped with 'adb kill-server' at the end; it keeps this computer's ADB key pair at " +
                $"'{key}' and '{key}.pub' ({keyState}) — the public half is what the phone " +
                $"stores when USB debugging is allowed; and it writes its own log to '{log}'. mDNS discovery is turned off (ADB_MDNS=0) for every " +
-               "adb ForenSight starts, so nothing is multicast on the network.";
+               "adb ForenSight starts, so nothing is multicast on the network. While that server runs, ANY program or user signed in to this " +
+               "computer can connect to 127.0.0.1:5037 and drive the connected phone (adb has no per-user check on the computer's side); " +
+               "use a single-user examiner account and run nothing else during a phone scan.";
     }
 
     /// <summary>Runs <c>adb shell</c> with constant / pre-checked tokens; returns stdout, or null on a
