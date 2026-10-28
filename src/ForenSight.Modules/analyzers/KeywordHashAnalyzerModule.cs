@@ -208,7 +208,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     private static readonly HashSet<PiiKind> CredentialKinds = new()
     {
         PiiKind.PrivateKeyBlock, PiiKind.CloudAccessKey, PiiKind.ApiKeySecret,
-        PiiKind.DatabaseCredential, PiiKind.Jwt, PiiKind.SeedPhrase, PiiKind.PaymentGatewayKey,
+        PiiKind.DatabaseCredential, PiiKind.Jwt, PiiKind.PaymentGatewayKey,   // SeedPhrase is not here: BIP-39 has a checksum, so it follows the checksum rule in SeverityFor
     };
 
     private const string YaraPrepKey = "keywordhash.yaraprep";
@@ -1006,7 +1006,27 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 "downstream.");
     }
 
-    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity) =>
+    // A seed phrase is a spendable secret: show first and last word only, in the value and in the snippet.
+    internal static string MaskSeedPhrase(string phrase)
+    {
+        var w = phrase.Split(MnemonicWhitespace, StringSplitOptions.RemoveEmptyEntries);
+        return w.Length < 2 ? "****" : $"{w[0]} … {w[^1]} ({w.Length} words, middle withheld)";
+    }
+    private static readonly char[] MnemonicWhitespace = { ' ', '\t', '\r', '\n' };
+
+    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity)
+    {
+        if (hit.Kind == PiiKind.SeedPhrase)
+        {
+            var masked = MaskSeedPhrase(hit.MatchedValue);
+            var fits = hit.Offset >= 0 && hit.Offset + hit.MatchedValue.Length <= sourceText.Length;
+            var redacted = fits ? sourceText.Remove(hit.Offset, hit.MatchedValue.Length).Insert(hit.Offset, masked) : masked;
+            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity);
+        }
+        return BuildPiiFindingCore(source, fieldName, hit, sourceText, severity);
+    }
+
+    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -1178,7 +1198,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (!hit.ChecksumValid) return Severity.Low; // never dropped — still reported, just deprioritized
             return HasProximityContext(hit, sourceText) ? Severity.High : Severity.Medium;
         }
-        return hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium;
+        return hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium; // a seed phrase without a valid BIP-39 checksum stays Medium
     }
 
     // Field names that carry the artifact's own filesystem path, most authoritative first. "path"

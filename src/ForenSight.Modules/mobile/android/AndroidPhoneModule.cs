@@ -163,6 +163,15 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 if (v is not null && (!deviceFields.TryGetValue(k, out var mine) || mine is null))
                     deviceFields[k] = v;
         }
+        // Posture: props + the package list already collected + one read of the policy service.
+        var devicePackages = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList();
+        deviceFields["root_indicators"] = AdbSystemCollectors.RootIndicators(props, devicePackages.Count == 0 ? null : devicePackages);
+        var (deviceOwner, profileOwner) = AdbSystemCollectors.ParseDevicePolicy(await TryShellAsync(context, adb, cancellationToken, "dumpsys", "device_policy"));
+        deviceFields["device_owner"] = deviceOwner;
+        deviceFields["profile_owner"] = profileOwner;
+        if (deviceOwner is null)
+            Disclose(context, "Android Phone: 'dumpsys device_policy' was refused or unreadable, so device-owner / work-profile (MDM) status is unknown. " +
+                "That parser is written against documented output and is UNVERIFIED on hardware.");
         deviceFields["connected_via"] = agent is null ? "USB (ADB)" : $"ADB + Collector app v{agent.AgentVersion ?? "?"}";
         deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
         facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));

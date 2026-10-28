@@ -33,6 +33,78 @@ internal static class AdbSystemCollectors
         };
     }
 
+    // Curated, not exhaustive: a root manager installed under a random package name (Magisk "hide") is not found.
+    private static readonly Dictionary<string, string> RootManagers = new(StringComparer.Ordinal)
+    {
+        ["com.topjohnwu.magisk"] = "Magisk",
+        ["me.weishu.kernelsu"] = "KernelSU",
+        ["com.rifsxd.ksunext"] = "KernelSU Next",
+        ["me.bmax.apatch"] = "APatch",
+        ["eu.chainfire.supersu"] = "SuperSU",
+        ["com.koushikdutta.superuser"] = "Superuser",
+        ["com.noshufou.android.su"] = "Superuser (ChainsDD)",
+        ["com.thirdparty.superuser"] = "Superuser (third party)",
+    };
+
+    /// <summary>Decoded root/unlock signs from getprop and the installed-package list only (no su, no file probing). Null when
+    /// getprop gave nothing; otherwise the signs joined by newlines, or "none found". <paramref name="packages"/> is null
+    /// when no package list was collected, which is disclosed in the text.</summary>
+    public static string? RootIndicators(IReadOnlyDictionary<string, string> props, IEnumerable<string>? packages)
+    {
+        if (props.Count == 0)
+            return null;
+        string? P(string k) => props.TryGetValue(k, out var v) && v.Length > 0 ? v : null;
+        var signs = new List<string>();
+        if (packages is not null)
+            signs.AddRange(packages.Where(RootManagers.ContainsKey).Distinct().OrderBy(x => x, StringComparer.Ordinal).Select(x => $"root manager installed: {RootManagers[x]} ({x})"));
+        if (P("ro.debuggable") == "1") signs.Add("ro.debuggable=1 (debuggable build)");
+        if (P("ro.secure") == "0") signs.Add("ro.secure=0 (adb runs as root)");
+        if (P("ro.build.tags") is { } tags && tags.Contains("test-keys", StringComparison.Ordinal)) signs.Add("build signed with test-keys");
+        if (P("ro.boot.verifiedbootstate") == "orange") signs.Add("bootloader unlocked (verified boot state orange)");
+        if (signs.Count == 0)
+            return packages is null ? "none found in system properties (the app list was not collected)" : "none found";
+        return string.Join("\n", signs);
+    }
+
+    /// <summary>Device owner and profile owners from <c>dumpsys device_policy</c>. Null fields mean the dump did not look like
+    /// the policy service's. Written against documented output (Android 9-15), not yet seen on hardware.</summary>
+    public static (string? DeviceOwner, string? ProfileOwner) ParseDevicePolicy(string? text)
+    {
+        if (text is null || !text.Contains("Device Policy Manager state", StringComparison.Ordinal))
+            return (null, null);
+        var owners = new List<string>();
+        var profiles = new List<string>();
+        string? kind = null, label = null, pkg = null;
+        var orgOwned = false;
+        void Flush()
+        {
+            if (kind is not null && pkg is not null)
+                (kind == "device" ? owners : profiles).Add(pkg + (kind == "device" ? "" : $" ({label})") + (orgOwned ? " [organisation-owned]" : ""));
+            kind = label = pkg = null;
+            orgOwned = false;
+        }
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var t = line.Trim();
+            var indent = line.Length - line.TrimStart().Length;
+            if (t == "Device Owner:") { Flush(); kind = "device"; continue; }
+            if (t.StartsWith("Profile Owner (", StringComparison.Ordinal) && t.EndsWith("):", StringComparison.Ordinal)) { Flush(); kind = "profile"; label = t[15..^2]; continue; }
+            if (kind is null)
+                continue;
+            if (t.Length > 0 && indent <= 2) { Flush(); continue; } // a sibling section ends the block
+            if (t.StartsWith("package=", StringComparison.Ordinal)) pkg = t[8..];
+            else if (t.StartsWith("admin=ComponentInfo{", StringComparison.Ordinal) && pkg is null)
+            {
+                var inner = t[20..].TrimEnd('}');
+                pkg = inner.Split('/')[0];
+            }
+            else if (t == "isOrganizationOwnedDevice=true") orgOwned = true;
+        }
+        Flush();
+        return (owners.Count == 0 ? "none set" : string.Join("; ", owners), profiles.Count == 0 ? "none set" : string.Join("; ", profiles));
+    }
+
     /// <summary>One package from <c>dumpsys package packages</c>.</summary>
     public sealed record DumpsysPackage(
         string Package, string? VersionName, string? FirstInstall, string? LastUpdate, string? Installer,

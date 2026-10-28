@@ -3,7 +3,7 @@
 // Machine Summary, and the Communications view — conversation threads as chat bubbles beside a call
 // log. Every value comes from facts in the shared vocabulary (docs/schema/common-fields.md), so the
 // same code reads an Android and an iPhone report.
-import { el, clear, fmtInstant } from "./dom.js";
+import { el, clear, fmtInstant, slug } from "./dom.js";
 import { statTile } from "./widgets.js";
 
 const PHONE_KINDS = new Set(["AndroidPhone", "iPhone"]);
@@ -178,14 +178,7 @@ function bubble(m, hits) {
   ]);
 }
 
-function fmtDurationSeconds(s) {
-  const n = Number(s);
-  if (!Number.isFinite(n) || n <= 0) return "—";
-  const m = Math.floor(n / 60);
-  return m > 0 ? `${m} min ${String(Math.round(n % 60)).padStart(2, "0")} s` : `${Math.round(n)} s`;
-}
-
-/** The Communications view: stat tiles, conversations beside the open thread, then the call log. */
+/** The Communications view: stat tiles, conversations beside the open thread, then a link to the Call Log page. */
 export function renderCommunications(container, { facts }) {
   clear(container);
   const phoneFacts = facts.filter((f) => isPhoneModule(f.ModuleId));
@@ -210,8 +203,9 @@ export function renderCommunications(container, { facts }) {
   );
 
   const threads = groupThreads(messages);
-  const threadPane = el("div", { class: "glass-card p-4 min-h-[320px]" });
-  const listPane = el("div", { class: "glass-card p-3 max-h-[640px] overflow-y-auto" });
+  // Both panes share one fixed height and scroll inside it, so the thread never outgrows the list.
+  const threadPane = el("div", { class: "glass-card p-4 min-h-[320px] lg:h-[640px] lg:overflow-y-auto" });
+  const listPane = el("div", { class: "glass-card p-3 max-h-[640px] lg:h-[640px] overflow-y-auto" });
   let selected = null;
 
   function showThread(t) {
@@ -260,29 +254,8 @@ export function renderCommunications(container, { facts }) {
   container.appendChild(el("div", { class: "grid grid-cols-1 lg:grid-cols-[minmax(240px,1fr)_2fr] gap-4 mb-5" }, [listPane, threadPane]));
   if (threads.length > 0) showThread(threads[0]);
 
-  // Call log, newest first. The complete, searchable table is the "Call Log" sub-artifact view.
-  const ts = (c) => Date.parse(c.Fields?.timestamp_utc ?? "") || 0;
-  const shown = [...calls].sort((a, b) => ts(b) - ts(a)).slice(0, 50);
-  const th = (t) => el("th", { class: "text-left text-[11px] uppercase tracking-[0.5px] text-text-muted font-medium py-2 pr-4" }, t);
-  const td = (v, cls = "") => el("td", { class: `py-2 pr-4 text-[13px] text-text-primary ${cls}` }, v);
-  container.appendChild(
-    el("div", { class: "glass-card p-4" }, [
-      el("p", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted mb-2" },
-        calls.length > shown.length ? `Call log · latest ${shown.length} of ${calls.length.toLocaleString()} (all of them are in the Call Log view)` : `Call log · ${calls.length}`),
-      el("table", { class: "w-full" }, [
-        el("thead", {}, [el("tr", { class: "border-b border-border-rest" }, [th("Time"), th("Direction"), th("Number / contact"), th("Duration"), th("App")])]),
-        el("tbody", {}, shown.map((c) => {
-          const f = c.Fields ?? {};
-          return el("tr", { class: "border-b border-border-rest/50" }, [
-            td(fmtInstant(f.timestamp_utc) || "—", "mono"),
-            td((f.direction ?? "").replace(/^./, (x) => x.toUpperCase())),
-            td(f.counterpart_name ? `${f.counterpart_name} (${f.counterpart})` : f.counterpart ?? "—"),
-            td(fmtDurationSeconds(f.duration_seconds)),
-            td(f.app && f.app !== "Phone" ? el("span", { class: "text-[11px] px-2 py-0.5 rounded-md bg-success-emerald/15 text-success-emerald" }, f.app) : f.app ?? "—"),
-          ]);
-        })),
-      ]),
-    ])
-  );
+  // The calls themselves live in the Call Log module page; a link avoids a second, partial copy here.
+  if (calls.length)
+    container.appendChild(el("a", { class: "filter-chip", href: `#sub-${slug(calls[0].ModuleId)}-${slug("Call Log")}` }, `All ${calls.length.toLocaleString()} calls → Call Log`));
   return selected;
 }

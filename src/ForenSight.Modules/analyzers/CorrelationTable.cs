@@ -739,6 +739,10 @@ internal static class CorrelationTable
             "Ordinary personal cryptocurrency use.",
             "installed then used, joined by package; the app being present says nothing about holdings; an install with no usage, and every iPhone install, is an unlinked signal"),
 
+        AppFamily("COR-PH23-01", "Wipe tool installed, then used", Triage.Hiding, Family.AntiForensic, "wipe-tool",
+            "Freeing storage or selling the phone.",
+            "secure-delete and file-shredder apps; installed then used, joined by package; an install with no usage, and every iPhone install, is an unlinked signal"),
+
         AppFamily("COR-PH9-01", "Hidden-vault app installed, then used", Triage.Hiding, Family.Vault, "hidden-vault",
             "A privacy habit for personal photos.",
             "calculator-vault and photo-hider apps; installed then used, joined by package; an install with no usage, and every iPhone install, is an unlinked signal"),
@@ -1353,6 +1357,7 @@ internal static class CorrelationTable
         (Family.Anonymity, new[] { "org.torproject.android", "org.torproject.torbrowser", "org.torproject.torbrowser_alpha", "org.torproject.orbot", "com.miketigas.OnionBrowser" }),
         (Family.Crypto, new[] { "io.metamask", "com.wallet.crypto.trustapp", "exodusmovement.exodus", "org.toshi",
             "io.metamask.MetaMask", "com.sixdays.trust", "exodus-movement.exodus", "org.toshi.distribution", "app.phantom" }),
+        (Family.AntiForensic, new[] { "com.cbinnovations.androideraser", "com.ekyoulabs.zerofill", "com.summersoft.datashredder", "com.alshibraini.secureshred" }),
         (Family.Vault, new[] { "com.enchantedcloud.photovault", "com.kii.safe", "com.macymind.calculatorlock",
             "net.newsoftwares.NSVault", "com.keepsafe.KeepSafe", "com.smartanuj.hideitpro", "com.nq.vault" }),
     };

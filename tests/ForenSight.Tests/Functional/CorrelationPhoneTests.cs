@@ -176,6 +176,7 @@ public class CorrelationPhoneTests
     [InlineData("COR-PH7-01", "org.torproject.android")]
     [InlineData("COR-PH8-01", "io.metamask")]
     [InlineData("COR-PH9-01", "com.kii.safe")]
+    [InlineData("COR-PH23-01", "com.cbinnovations.androideraser")]
     public void App_families_fire_on_a_catalogue_package_and_not_on_others(string rule, string pkg)
     {
         Assert.Single(Rule(new[] { App(pkg, T(9, 0)), Use(pkg, T(10, 0)) }, rule));
