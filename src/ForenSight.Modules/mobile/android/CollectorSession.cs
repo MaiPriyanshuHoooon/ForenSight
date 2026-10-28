@@ -35,7 +35,7 @@ internal sealed class CollectorSession
     /// <summary>Longest NDJSON line read from the phone. A hostile or broken stream cannot make the host buffer
     /// more than this per line; a longer line is counted as malformed (its bytes stay in the saved raw stream).</summary>
     internal const int MaxLineBytes = 16 * 1024 * 1024;
-    private static readonly TimeSpan StreamTimeout = TimeSpan.FromMinutes(30);
+    internal static TimeSpan StreamTimeout { get; set; } = TimeSpan.FromMinutes(30); // settable only as a test seam
 
     private readonly AdbClient _adb;
     private readonly CollectionContext _context;
@@ -188,10 +188,13 @@ internal sealed class CollectorSession
         // The RAW bytes the phone sent are what is saved and hashed (a tee), never lines re-encoded by this host.
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long lines = 0, bytes = 0;
+        string? interrupted = null;
         var deadline = DateTime.UtcNow + ConnectWindow;
         var hello = Encoding.ASCII.GetBytes(secret + "\n");
         // adb accepts the forward at once but closes it while the app's server socket does not exist yet,
         // so an immediately-empty connection is retried until the app is listening.
+        try
+        {
         while (true)
         {
             using var client = new TcpClient(AddressFamily.InterNetwork);
@@ -237,15 +240,28 @@ internal sealed class CollectorSession
                 }
             }
             catch (IOException) when (!any && DateTime.UtcNow < deadline) { /* closed before the app listened: retry */ }
+            // Once data has arrived, a timeout or a dropped socket is the END of the stream, not a loss: every artifact the
+            // app finished before it is kept (an unfinished one takes the ADB fallback). The unfinished last line is not parsed.
+            catch (Exception ex) when (any && !ct.IsCancellationRequested && ex is IOException or SocketException or OperationCanceledException)
+            {
+                interrupted = ex is OperationCanceledException ? $"the stream timeout ({StreamTimeout})" : $"{ex.GetType().Name}: {ex.Message}";
+            }
             if (any || DateTime.UtcNow > deadline)
                 break;
             await Task.Delay(500, timeout.Token);
         }
-        await raw.FlushAsync(timeout.Token);
-        StreamSha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
-        Footprint($"Collector app stream saved to '{streamPath}' exactly as received ({bytes:N0} byte(s), {lines:N0} line(s), SHA-256 {StreamSha256}). " +
-                  (parser.Ended ? "The stream ended normally." : "The stream ended WITHOUT the app's end record — the collection may be partial.") +
-                  (parser.OversizedLines > 0 ? $" {parser.OversizedLines:N0} line(s) longer than {MaxLineBytes / (1024 * 1024)} MiB were not parsed." : ""));
+        }
+        finally
+        {
+            // Always: whatever arrived is on disk, hashed and disclosed, even when the read threw.
+            try { await raw.FlushAsync(CancellationToken.None); }
+            catch (IOException) { /* the size and hash below still describe what was written */ }
+            StreamSha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+            Footprint($"Collector app stream saved to '{streamPath}' exactly as received ({bytes:N0} byte(s), {lines:N0} line(s), SHA-256 {StreamSha256}). " +
+                      (parser.Ended ? "The stream ended normally." : "The stream ended WITHOUT the app's end record — the collection may be partial.") +
+                      (interrupted is null ? "" : $" It was cut off by {interrupted}; artifacts the app had finished are kept, the rest take the ADB fallback.") +
+                      (parser.OversizedLines > 0 ? $" {parser.OversizedLines:N0} line(s) longer than {MaxLineBytes / (1024 * 1024)} MiB were not parsed." : ""));
+        }
 
         bool Feed(MemoryStream pending, ref bool tooLong)
         {

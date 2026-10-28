@@ -322,4 +322,41 @@ public sealed class MobileAndroidTests
             CollectorSession.PinnedApkSha256Override = null;
         }
     }
+
+    [Theory]
+    [InlineData("reset")]
+    [InlineData("stall")]
+    public async Task A_stream_cut_off_midway_keeps_every_artifact_the_app_finished(string streamEnd)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var agentLines = new[]
+        {
+            """{"t":"sms","id":1,"thread_id":3,"address":"+919876544102","date":1761426840000,"type":1,"read":1,"body":"Yes raj.k@okhdfcbank"}""",
+            """{"t":"done","artifact":"sms","count":1}""",
+            """{"t":"usage","package":"org.mozilla.firefox","begin":1761426841000,"end":1761426901000}""",
+        };
+        using var fake = new FakeAdb(dir.Path, SystemResponses, agentLines, streamEnd: streamEnd);
+        CollectorSession.PinnedApkSha256Override = fake.ApkSha256;
+        var savedTimeout = CollectorSession.StreamTimeout;
+        CollectorSession.StreamTimeout = TimeSpan.FromSeconds(3);
+        try
+        {
+            var (facts, footprint) = await RunModuleAsync(fake, Path.Combine(dir.Path, "out"));
+            var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
+
+            var sms = Assert.Single(facts, f => f.SubArtifact == "Messages").Fields;   // was: everything streamed was thrown away
+            Assert.Equal("collector app", sms["source"]);
+            Assert.Contains("It was cut off by", log);
+            Assert.Matches("SHA-256 [0-9a-f]{64}", log);                                // the raw stream is still hashed
+            Assert.Contains("usage: PARTIAL — 1 row(s)", log);                            // unfinished, no fallback: labelled, not "NOT COLLECTED"
+            Assert.Matches("calls: [0-9]+ via ADB fallback", log);                       // unfinished with a fallback: re-read by ADB
+            Assert.Contains(fake.Calls, c => c.Contains("uninstall app.forensight.collector"));
+        }
+        finally
+        {
+            CollectorSession.PinnedApkSha256Override = null;
+            CollectorSession.StreamTimeout = savedTimeout;
+        }
+    }
 }

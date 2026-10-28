@@ -145,6 +145,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
         {
             if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
                 provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
+            else if (facts.Count(f => ArtifactOf(f) == artifact) is var partial and > 0)
+                provenance.Add($"{artifact}: PARTIAL — {partial:N0} row(s) arrived before the Collector app stopped; {name} has no ADB fallback, " +
+                    "so the list is INCOMPLETE" + (agent?.Errors.GetValueOrDefault(artifact) is { } perr ? $" (the app reported: {perr})" : ""));
             else
                 provenance.Add($"{artifact}: NOT COLLECTED — {name} can only be read by the Collector app" +
                     (agent?.Errors.GetValueOrDefault(artifact) is { } err ? $", which reported: {err}" : ", which did not run"));
@@ -259,6 +262,8 @@ public sealed class AndroidPhoneModule : ICollectorModule
         PhoneFacts.InstalledApplications => "apps",
         PhoneFacts.Accounts => "accounts",
         PhoneFacts.BluetoothDevices => "bluetooth",
+        PhoneFacts.AppUsage => "usage",
+        PhoneFacts.Media => "media",
         _ => null,
     };
 

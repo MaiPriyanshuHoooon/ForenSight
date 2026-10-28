@@ -34,8 +34,9 @@ internal sealed class FakeAdb : IDisposable
     /// <param name="preinstalled">The Collector package is already on the "phone" before the run starts.</param>
     /// <param name="failing">argv substrings that exit 1 (checked before everything else).</param>
     /// <param name="installHangs">'adb install' puts the package on the phone and then never returns.</param>
+    /// <param name="streamEnd">After the lines: null closes normally, "reset" drops the socket (RST), "stall" keeps it open, silent.</param>
     public FakeAdb(string root, IReadOnlyList<(string Match, string Output)> responses, IReadOnlyList<string>? agentLines, bool withApk = true,
-        bool preinstalled = false, bool installHangs = false, IReadOnlyList<string>? failing = null, string serial = "R58N91XYZAB", string devicesProps = "usb:1-1 product:a54xnsxx model:SM_A546E device:a54x transport_id:1")
+        bool preinstalled = false, bool installHangs = false, IReadOnlyList<string>? failing = null, string? streamEnd = null, string serial = "R58N91XYZAB", string devicesProps = "usb:1-1 product:a54xnsxx model:SM_A546E device:a54x transport_id:1")
     {
         Sidecar = Path.Combine(root, "sidecar");
         var toolDir = Path.Combine(Sidecar, "mobile", "adb", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -55,7 +56,7 @@ internal sealed class FakeAdb : IDisposable
             _listener = new TcpListener(IPAddress.Loopback, 0);
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _server = Task.Run(() => ServeAsync(agentLines));
+            _server = Task.Run(() => ServeAsync(agentLines, streamEnd));
         }
 
         var sb = new StringBuilder("#!/bin/sh\n");
@@ -105,7 +106,7 @@ internal sealed class FakeAdb : IDisposable
 
     public string[] Calls => File.Exists(CallsLog) ? File.ReadAllLines(CallsLog) : Array.Empty<string>();
 
-    private async Task ServeAsync(IReadOnlyList<string> lines)
+    private async Task ServeAsync(IReadOnlyList<string> lines, string? streamEnd)
     {
         try
         {
@@ -129,6 +130,15 @@ internal sealed class FakeAdb : IDisposable
             foreach (var l in lines)
                 await w.WriteLineAsync(l);
             await w.FlushAsync();
+            if (streamEnd == "reset")
+            {
+                await w.WriteAsync("{\"t\":\"sms\",\"id\":9"); // a half-written record, then the connection drops
+                await w.FlushAsync();
+                client.Client.LingerState = new LingerOption(true, 0); // close = RST, a socket error on the host's read
+                client.Client.Close();
+            }
+            else if (streamEnd == "stall")
+                await Task.Delay(TimeSpan.FromSeconds(20)); // the app hangs: the host's stream timeout must end it
         }
         catch (Exception) { /* the test asserts on what the host saw */ }
     }
