@@ -129,6 +129,7 @@ internal static class IosParsers
         "com.skype.skype" => "Skype",
         "com.viber" => "Viber",
         "com.facebook.Messenger" => "Messenger",
+        "com.burbn.instagram" => "Instagram",
         var other => other!,
     };
 

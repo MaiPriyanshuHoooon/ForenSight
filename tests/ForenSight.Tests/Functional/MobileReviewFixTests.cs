@@ -362,6 +362,7 @@ public sealed class MobileReviewFixTests
     [InlineData(null, "Phone")]
     [InlineData("ABCDE12345.com.unknown.voip", "com.unknown.voip")]
     [InlineData("com.example.voip", "com.example.voip")]
+    [InlineData("MH9GU9K5PX.com.burbn.instagram", "Instagram")]               // real iPhone 15 Pro
     public void An_iphone_call_provider_is_named_without_its_team_id(string? provider, string expected)
     {
         Assert.Equal(expected, IosParsers.CallApp(provider));
