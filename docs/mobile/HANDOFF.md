@@ -17,7 +17,7 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
 | RFU plan `docs/mobile/RFU-PLAN.md` | ✅ **approved by the operator 2026-10-29** (build e then d) |
 | RFU b) Android field trust: pm list -s/-3, partial streams kept, 5 s secret timeout | ✅ `f63eea2` `5909ba8` `f03ca45` |
 | RFU c) **iPhone** Real-Host Verification Gate | ✅ iPhone 15 Pro, iOS 26.3.1, run 5, operator-checked. See `docs/MOBILE-DEVICE-PROGRESS.md` |
-| RFU c) Android: APK build + sign + pin, then ≥2 Android makers | ⬜ the tools are installed; the APK is not built yet; the operator brings the phones when asked |
+| RFU c) Android: APK build + sign + pin, then ≥2 Android makers | 🟨 APK built, signed and pinned (`a3b3e71`, SHA-256 `07c31b89…`); keystore in `keys/` (gitignored); never run on a phone yet |
 | RFU e) architecture, d) general artifacts, f) demo polish | ⬜ |
 | Item 26: re-seal PRODUCTION entitlements.bin with mobile.android/mobile.ios | ⬜ release ceremony |
 
@@ -26,7 +26,7 @@ versions not verified" (`IosPhoneModule.VerificationNote`). **Android stays UNVE
 
 ## Next tasks, in order
 
-1. **iMessage gap (waiting on the operator).** The real `sms.db` holds 1,327 messages, all SMS. It has
+1. ✅ **Done 2026-10-29: no gap.** The operator has never sent an iMessage, and the Swiggy SMS chat they named is in `sms.db` and in the scan. Original note: **iMessage gap.** The real `sms.db` holds 1,327 messages, all SMS. It has
    2 iMessage chats with 0 messages each, and the oldest message is dated 2026-01-11. "Messages in
    iCloud" is ON (kvtable carries CloudKit change tokens, and there are 24 `sync_deleted_messages`).
    The operator says the phone shows blue-bubble chats. They were asked for one blue-bubble chat (who
@@ -38,7 +38,7 @@ versions not verified" (`IosPhoneModule.VerificationNote`). **Android stays UNVE
      `.git/info/exclude`. Run it with `FS_PROBE_BACKUP` and `FS_PROBE_PW` set; the paths are below.
    - Also worth parsing later: the `recoverable_message_part` / `deleted_messages` tables ("Recently
      Deleted"). They are empty on this phone.
-2. **Android APK.** Run `sdkmanager "platforms;android-34" "build-tools;34.0.0"`. Create a keystore at
+2. ✅ **Done 2026-10-29** (`87d62aa`, `a3b3e71`). The keystore and its password are in `keys/` in the repo, gitignored. The only compile error was `--` in a manifest XML comment. Original steps: **Android APK.** Run `sdkmanager "platforms;android-34" "build-tools;34.0.0"`. Create a keystore at
    `~/ForenSight-keys/forensight-lab.jks` (outside the repo). Then `cd android-collector && gradle wrapper
    --gradle-version 8.7 && ./gradlew assembleRelease`, then `apksigner`. Copy the result to
    `sidecar/mobile/forensight-collector.apk` and set `CollectorSession.PinnedApkSha256` in the SAME
@@ -48,7 +48,7 @@ versions not verified" (`IosPhoneModule.VerificationNote`). **Android stays UNVE
    - The sidebar "Correlated findings" shows each finding's `steps` field as raw JSON. Render it as a
      readable list (step, time, item, account). This is in `src/report-template`; rebuild
      `template.html` and copy it into Core/Resources.
-   - Quiet hours are computed in UTC (`quiet_hours_note … UTC+00:00`) for a phone whose zone is
+   - ✅ (`11eef6f`) Quiet hours were computed in UTC (`quiet_hours_note … UTC+00:00`) for a phone whose zone is
      Asia/Kolkata. Use the device's time zone.
 4. **Phone playbooks.** The correlation page was empty for the iPhone: 3,571 dated acts, 0 linked
    findings, because every playbook is a computer playbook (the rules say "not evaluable: windows.* did
