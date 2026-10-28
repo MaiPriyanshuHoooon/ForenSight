@@ -16,6 +16,9 @@ internal static class PhoneKeys
     private static readonly Regex Digits = new(@"\b\d{4,8}\b", O, T);
     private static readonly Regex Link = new(@"\b(?:https?://|www\.)[^\s<>""'\)\]]+", O, T);
     private static readonly Regex Payee = new(@"(?:\bto\b|\bpaid\b)[^\d@\n]{0,25}?(?:\+?91[ -]?)?\b([6-9]\d{9})\b", O, T);
+    private static readonly Regex PayVpa = new(@"(?:\bto\b|\bpaid\b)[^\n@]{0,25}?\b([a-z0-9][a-z0-9._\-]{1,40}@[a-z]{2,15})\b(?!\.[a-z])", O, T);
+    private static readonly Regex AnyVpa = new(@"\b([a-z0-9][a-z0-9._\-]{1,40}@[a-z]{2,15})\b(?!\.[a-z])", O, T);
+    private static readonly Regex Wallet = new(@"\b(0x[0-9a-fA-F]{40}|bc1[a-z0-9]{25,60}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\b", RegexOptions.Compiled | RegexOptions.CultureInvariant, T);
     private static readonly string[] DebitWords = { "debited", "paid", "sent", "transferred", "payment", "txn" };
     private static readonly string[] AmountMarks = { "rs", "rs.", "inr", "₹", "$", "usd", "amount", "amt" };
 
@@ -80,7 +83,7 @@ internal static class PhoneKeys
         catch (RegexMatchTimeoutException) { return null; }
     }
 
-    /// <summary>The Indian mobile number a debit message pays ("to 98xxxxxxxx", "to VPA 98xxxxxxxx@ybl"), as the last ten digits; null when the body is not a payment.</summary>
+    /// <summary>The payee a debit message names: the Indian mobile number ("to 98xxxxxxxx", "to VPA 98xxxxxxxx@ybl", last ten digits), else the exact UPI id, else a checksum-valid wallet address; null when the body is not a payment or an OTP.</summary>
     public static string? PayeeNumber(string? body)
     {
         if (string.IsNullOrEmpty(body)) return null;
@@ -88,8 +91,35 @@ internal static class PhoneKeys
         var debit = false;
         foreach (var w in DebitWords) if (body.Contains(w, StringComparison.OrdinalIgnoreCase)) { debit = true; break; }
         if (!debit) return null;
-        try { return !CodeWording.IsMatch(body) && Payee.Match(body) is { Success: true } m ? m.Groups[1].Value : null; }
+        try
+        {
+            if (CodeWording.IsMatch(body)) return null;
+            if (Payee.Match(body) is { Success: true } m) return m.Groups[1].Value;
+            if (PayVpa.Match(body) is { Success: true } v) return VpaKey(v.Groups[1].Value);
+            return WalletIn(body);
+        }
         catch (RegexMatchTimeoutException) { return null; }
+    }
+
+    /// <summary>A payment id an ordinary message hands over ("pay me on raj@ybl", a wallet address): the number inside a VPA, else the VPA, else a valid wallet.</summary>
+    public static string? PaymentId(string? body)
+    {
+        if (string.IsNullOrEmpty(body)) return null;
+        if (body.Length > MaxBody) body = body[..MaxBody];
+        try { return AnyVpa.Match(body) is { Success: true } v ? VpaKey(v.Groups[1].Value) : WalletIn(body); }
+        catch (RegexMatchTimeoutException) { return null; }
+    }
+
+    private static string VpaKey(string vpa) => vpa.Split('@')[0] is { Length: 10 } l && l[0] is >= '6' and <= '9' && l.All(char.IsAsciiDigit) ? l : vpa.ToLowerInvariant();
+
+    private static string? WalletIn(string body)
+    {
+        foreach (Match m in Wallet.Matches(body))
+        {
+            var a = m.Value;
+            if (a.StartsWith("0x", StringComparison.Ordinal) ? Analyzers.Checksums.Eip55(a) : a.StartsWith("bc1", StringComparison.Ordinal) ? Analyzers.Checksums.Bech32Checksum(a) : Analyzers.Checksums.Base58CheckBitcoin(a)) return a;
+        }
+        return null;
     }
 
     /// <summary>A counterpart that is an Indian mobile number, in the same ten-digit form as <see cref="PayeeNumber"/>.</summary>

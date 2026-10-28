@@ -100,6 +100,25 @@ public class CorrelationPhoneTests
     }
 
     [Fact]
+    public void Ph6_upi_id_a_stranger_sent_then_paid_links_and_a_different_id_does_not()
+    {
+        Fact Pay(string id) => Msg("incoming", "VK-HDFCBK", $"Rs 900.00 debited from A/c XX1234 and credited to VPA {id} (UPI Ref 2)", T(9, 30));
+        var ask = Msg("incoming", "+91 90000 11111", "send the fee to scam.fee@okaxis now", T(9, 0));
+        Assert.Equal(Severity.High, Assert.Single(Rule(new[] { ask, Pay("scam.fee@okaxis") }, "COR-PH6-01")).Severity);
+        Assert.Empty(Rule(new[] { ask, Pay("other.person@okaxis") }, "COR-PH6-01"));
+    }
+
+    [Fact]
+    public void Ph6_checksum_valid_wallet_a_stranger_sent_then_paid_links()
+    {
+        const string w = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa";
+        var ask = Msg("incoming", "+91 90000 11111", $"send usdt to {w}", T(9, 0));
+        var pay = Msg("incoming", "EXCHG", $"Withdrawal sent to {w} completed. payment ref 7", T(9, 30));
+        Assert.Single(Rule(new[] { ask, pay }, "COR-PH6-01"));
+        Assert.Empty(Rule(new[] { Msg("incoming", "+91 90000 11111", "send usdt to 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", T(9, 0)), pay }, "COR-PH6-01"));
+    }
+
+    [Fact]
     public void Ph6_otp_message_naming_a_number_is_not_a_payment()
     {
         var f = new[] { CallTo("+91 98111 22233", T(9, 0), "incoming"), Msg("incoming", "VK-HDFCBK", "OTP for payment of Rs 500 to 9811122233 is 482913", T(9, 30)) };

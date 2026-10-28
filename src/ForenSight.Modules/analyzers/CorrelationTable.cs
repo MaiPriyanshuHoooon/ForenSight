@@ -26,7 +26,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User, Code, Url, Payee }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -718,14 +718,14 @@ internal static class CorrelationTable
         new("COR-PH6-01", "Paid the person who called", Triage.Accounts,
             new[]
             {
-                new Step("Call or message with a number", new[] { ActKind.Communicated }, e => (e.Proj.Tag is "call" or "message") && e.Token is not null && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0),
-                new Step("Bank or UPI message paying that number", new[] { ActKind.Communicated }, e => e.Proj.Tag == "payment" && e.Token is not null, JoinKind.Payee),
+                new Step("Call or message with a number, or a payment id it sent", new[] { ActKind.Communicated }, e => (e.Proj.Tag is "call" or "message" or "payid") && e.Token is not null && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0),
+                new Step("Bank or UPI message paying that number or id", new[] { ActKind.Communicated }, e => e.Proj.Tag == "payment" && e.Token is not null, JoinKind.Payee),
             },
             new[]
             {
                 "Paying a friend, family member or a delivery or service person the owner phoned.",
             },
-            Note: "the payee number named in a debit message equals an earlier counterpart's number; High when that number is not in Contacts; a payment to a UPI id that holds no phone number is not read",
+            Note: "the payee named in a debit message (a 10-digit mobile number, an exact UPI id, or a checksum-valid wallet address) equals an earlier counterpart's number, or a UPI id or wallet that counterpart sent in a message; High when that person is not in Contacts; call length and app are shown as detail, never scored; an OTP message is never a payment",
             Rate: s => (s[0]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
             Checked: (1, "debit messages naming a payee number", "name an earlier contact", null)),
 
@@ -1107,7 +1107,8 @@ internal static class CorrelationTable
             Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"),
             Body("msgcode", f => HasBody(f) && Dir(f) is "incoming" or "outgoing", K(JoinKind.Code, Norm.Code, "body", "direction")),
             Body("msgurl", f => HasBody(f) && Dir(f) == "incoming" && (f.Fields["body"]!.Contains("http", StringComparison.OrdinalIgnoreCase) || f.Fields["body"]!.Contains("www.", StringComparison.OrdinalIgnoreCase)), K(JoinKind.Url, Norm.Url, "body")),
-            Body("payment", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.Payee, "body")));
+            Body("payment", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.Payee, "body")),
+            Body("payid", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.PayId, "body")));
         Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
             Detail: F("Direction|direction", "Duration (s)|duration_seconds", "App|app"), Group: Triage.Internet, Tag: "call"));
         // A user install's firstInstallTime is the moment the person installed it (Exact). A preinstalled package's is the
