@@ -49,4 +49,51 @@ Field notes:
 - **Throughput:** about 1.6 GB/min average over USB 2, which is close to the USB 2 ceiling. A USB 3
   cable is the next variable.
 
-### Run 2 — pending
+### Runs 2–4 — 2026-10-28/29, cases 2026-CF-0102 to 0104
+
+- **Run 2:** cancelled by the operator to change cables (SIGINT). Cancelling ran the cleanup:
+  `encryption off` succeeded and the password was not left on the phone. Apps and crash reports were
+  still collected (320 facts), which confirms the `list --user` fix on hardware.
+- **Runs 3 and 4:** the backup failed within 1 s of `encryption on` with `Could not perform backup
+  protocol version exchange, error code -1`. The new stdout capture showed the reason. Cause: the phone
+  was still showing its passcode prompt. A replug did not help. Fixed in `29948ff`, which retries a
+  refused start for up to 3 min. Cleanup succeeded both times.
+- **Cable test:** a USB 3 cable through the operator's USB-C adapter still linked the iPhone at
+  480 Mb/s and pulled the SSD down to 480 Mb/s too. Run 5 therefore used the original cable for the
+  phone and the USB 3 cable for the SSD (10 Gb/s).
+
+### Run 5 — 2026-10-29 00:08–00:56 IST, case 2026-CF-0105, USB 2, commit `29948ff` — ✅ COMPLETE
+
+| Stage | Time |
+|---|---|
+| Identity + app list | 10 s |
+| Encrypted backup: 45 GB real data (≈76 GB on the exFAT SSD), complete, `Manifest.db` written | 36 min 15 s (avg 21 MB/s ≈ 1.25 GB/min; peak ≈ 43 MB/s on large files = USB 2 ceiling) |
+| Decrypt + parse sms.db, CallHistory, AddressBook, Safari | **8 s** |
+| `encryption off` (first try) + crash reports | 7 s |
+| Analysis + report.html | seconds |
+| SHA256SUMS.txt over 246,146 files | ≈ 11 min (sequential), now parallel (`c8d6c81`, 2.6× measured on this backup) |
+| **Total** | **47 min 18 s** |
+
+Counts: Messages 1,327 · Call Log 2,009 · Contacts 362 · Browsing History 235 (after grouping) ·
+Installed Applications 75 · Crash Logs 244 · Device 1. 546 message/call rows named from the phone's
+address book.
+
+**Operator check against the phone (2026-10-29): MATCH.** Checked items:
+- the 5 latest calls: time, direction, contact, duration, and a WhatsApp call;
+- the 5 latest SMS: time and text;
+- 2 Safari entries.
+
+Found and fixed:
+- WhatsApp and Instagram calls carried an Apple Team ID prefix (`UKFA9XBX6K.net.whatsapp.WhatsApp`).
+  Fixed in `2d04a48` and `406b01e`.
+
+Open questions from run 5:
+- All 1,327 messages are SMS (0 iMessage, 0 attachments), and the oldest is 2026-01-11, while calls go
+  back to 2024-04-13. To confirm with the operator: iMessage use, the "Keep Messages" setting, and
+  Messages in iCloud.
+- Phone storage: `TotalDataAvailable` (89 GB) includes purgeable space; `AmountDataAvailable` is 3.2 GB.
+  The 45 GB backup is complete: app binaries, iOS and system data, and iCloud-only photos are not part
+  of any local backup.
+
+Kept: the case folder 2026-CF-0105 (including the encrypted backup and its temporary password file)
+stays on `/Volumes/exFAT` as the operator's reference backup for later phases.
