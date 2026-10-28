@@ -89,8 +89,11 @@ Found and fixed:
 
 Open questions from run 5:
 - All 1,327 messages are SMS (0 iMessage, 0 attachments), and the oldest is 2026-01-11, while calls go
-  back to 2024-04-13. To confirm with the operator: iMessage use, the "Keep Messages" setting, and
-  Messages in iCloud.
+  back to 2024-04-13. **Resolved 2026-10-29:** the operator has never sent an iMessage, so the two empty
+  iMessage chats are correct. Spot check: the operator's Swiggy chat (latest 2026-10-28 20:38:18 IST,
+  record 7017, SMS sender ID `SWIGGY-S`) is in `sms.db` and in the scan. iMessage rows are covered by
+  the synthetic fixture (including `attributedBody`-only text) but **not yet seen on hardware**.
+  Still open: the "Keep Messages" setting, which may explain the 2026-01-11 floor.
 - Phone storage: `TotalDataAvailable` (89 GB) includes purgeable space; `AmountDataAvailable` is 3.2 GB.
   The 45 GB backup is complete: app binaries, iOS and system data, and iCloud-only photos are not part
   of any local backup.

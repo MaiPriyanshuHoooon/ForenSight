@@ -309,6 +309,17 @@ public sealed class CorrelationLayersTests
         Assert.Contains("UTC-14:00", Coverage(Run(facts)).Fields["quiet_hours_note"]!);
     }
 
+    [Fact]
+    public void Quiet_hours_use_the_phones_time_zone()
+    {
+        var facts = new List<Fact> { new("mobile.ios", "Device", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["timezone"] = "Asia/Kolkata" }) };
+        var day = new DateTime(2026, 10, 5, 0, 0, 0, DateTimeKind.Utc);
+        for (var h = 0; h < 24; h++)
+            for (var i = 0; i < (h < 12 ? 20 : 0); i++)
+                facts.Add(Bam($"{Dom}-1001", Z(day.AddHours(h).AddMinutes(i)), $@"C:\Program Files\Neutral\tool_{i % 7}.exe"));
+        Assert.Contains("UTC+05:30", Coverage(Run(facts)).Fields["quiet_hours_note"]!);
+    }
+
     private static int ParseOffset(string tz)
     {
         var neg = tz.Contains('-');

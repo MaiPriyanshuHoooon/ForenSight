@@ -5,6 +5,8 @@ using System.Text.RegularExpressions;
 using System.Text.Json;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
+using ForenSight.Modules.Mobile;
+using ForenSight.Modules.Mobile.Android;
 
 namespace ForenSight.Modules.Analyzers;
 
@@ -214,6 +216,12 @@ internal sealed class CorrelationEngine
         {
             var minutes = ParseOffsetMinutes(tz);
             if (!_tzSeen || minutes < _tzMinutes) { _tzMinutes = minutes; _tzSeen = true; }   // smallest offset wins: order-free
+        }
+        else if (fact.SubArtifact == PhoneFacts.Device && fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal)
+                 && AdbSystemCollectors.FindZone(f.GetValueOrDefault("timezone")) is { } zone)
+        {
+            var minutes = (int)zone.GetUtcOffset(DateTime.UtcNow).TotalMinutes;   // ponytail: today's offset; per-act DST offsets if a DST-zone phone needs it
+            if (!_tzSeen || minutes < _tzMinutes) { _tzMinutes = minutes; _tzSeen = true; }
         }
         if (projections is null) return;
 
