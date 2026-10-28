@@ -141,6 +141,24 @@ public sealed class MobileSafetyTests
     }
 
     [Fact]
+    public void The_pinned_apk_hash_matches_the_medium_apk_and_the_manifest_asks_for_no_network()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ForenSight.sln"))) dir = dir.Parent;
+        Assert.Matches("^[0-9a-f]{64}$", CollectorSession.PinnedApkSha256);
+        // The APK is gitignored (sidecar/mobile/), so the hash check runs only where it has been built.
+        var apk = Path.Combine(dir!.FullName, "sidecar", "mobile", CollectorSession.ApkFileName);
+        if (File.Exists(apk))
+            Assert.Equal(CollectorSession.PinnedApkSha256,
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(apk))).ToLowerInvariant());
+        var manifest = File.ReadAllText(Path.Combine(dir.FullName, "android-collector/app/src/main/AndroidManifest.xml"));
+        Assert.DoesNotContain("android.permission.INTERNET\"", manifest);
+        // "--" inside an XML comment is invalid and failed the first real build.
+        Assert.All(System.Text.RegularExpressions.Regex.Matches(manifest, "<!--(.*?)-->", System.Text.RegularExpressions.RegexOptions.Singleline),
+            m => Assert.DoesNotContain("--", m.Groups[1].Value));
+    }
+
+    [Fact]
     public async Task Discovery_records_the_host_footprint_and_stops_the_adb_server()
     {
         if (OperatingSystem.IsWindows()) return;

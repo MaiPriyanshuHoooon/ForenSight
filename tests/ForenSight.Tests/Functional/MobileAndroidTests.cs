@@ -285,7 +285,11 @@ public sealed class MobileAndroidTests
             ("list packages -3", "package:com.whatsapp\n"),
         }).ToArray();
         using var fake = new FakeAdb(dir.Path, responses, agentLines: null);
-        var (facts, footprint) = await RunModuleAsync(fake, Path.Combine(dir.Path, "out"));
+        CollectorSession.PinnedApkSha256Override = ""; // the shipped build is pinned; exercise the unpinned path
+        (IReadOnlyList<Fact> Facts, FootprintLog Footprint) run;
+        try { run = await RunModuleAsync(fake, Path.Combine(dir.Path, "out")); }
+        finally { CollectorSession.PinnedApkSha256Override = null; }
+        var (facts, footprint) = run;
         var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
 
         Assert.Contains("no pinned SHA-256", log);

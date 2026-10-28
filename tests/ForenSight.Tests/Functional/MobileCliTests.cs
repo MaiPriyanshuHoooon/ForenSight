@@ -126,7 +126,7 @@ public sealed class MobileCliTests
         var footprint = File.ReadAllText(Path.Combine(caseFolder, "footprint.json"));
         Assert.Contains("UNVERIFIED ON HARDWARE", footprint);
         Assert.Contains("127.0.0.1:5037", footprint);
-        Assert.Contains("no pinned SHA-256", footprint);           // this build ships no APK pin: ADB fallback, disclosed
+        Assert.Contains("not the pinned", footprint);              // the fake APK is not the pinned build: ADB fallback, disclosed
         // The adbkey path is the examiner's HOME, absolute even when that folder does not exist yet (it was '.android/adbkey').
         Assert.Contains(Path.Combine(dir.Path, "examiner-home", ".android", "adbkey"), footprint);
         Assert.DoesNotContain(fake.Calls, c => c.Contains(" install "));

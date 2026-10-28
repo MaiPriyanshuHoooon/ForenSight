@@ -22,10 +22,9 @@ internal sealed class CollectorSession
     public const string Activity = Package + "/.CollectorActivity";
     public const string ApkFileName = "forensight-collector.apk";
 
-    /// <summary>SHA-256 of the released forensight-collector.apk. EMPTY until the APK is built and signed
-    /// (it cannot be built in the cloud sandbox) — while empty, the agent is refused and every artifact
-    /// takes the ADB fallback, disclosed. Set this in the same commit that ships the APK.</summary>
-    public const string PinnedApkSha256 = "";
+    /// <summary>SHA-256 of the released, lab-signed forensight-collector.apk (android-collector/README.md). An empty
+    /// pin refuses the agent; a medium APK that does not match is a hard refusal. Change it only with a rebuilt APK.</summary>
+    public const string PinnedApkSha256 = "07c31b8908bbdd75c3acd8d96306fa277b798706333e2348a492306f525e2a19";
 
     /// <summary>Test seam: a fake APK's hash. Never set by a shipped entry point.</summary>
     internal static string? PinnedApkSha256Override { get; set; }
