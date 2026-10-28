@@ -1,5 +1,54 @@
 # Phone playbooks — design (operator APPROVED 2026-10-29: PH-1..PH-3, PH-5..PH-6, the app families and the PII fix; PH-4 waits for the Android run)
 
+## FINAL phone set (operator APPROVED 2026-10-29, after the over-engineering review)
+
+An independent review found the 53-row catalogue below padded. About 8 rows are real two-record
+correlations. The rest are single-record signals, annotations on another finding, normal life, or
+time-only links in disguise. **The approved set is 8 playbooks.** The catalogue further down is kept only
+as the record of what was considered. The verdicts below supersede it.
+
+| # | Playbook | Absorbs | Status |
+|---|---|---|---|
+| 1 | PH-1 One-time code passed on | PH-32 (new login after the code) as an optional step | built (`02aac5f`); PH-32 step to add |
+| 2 | PH-2 Sideloaded app with takeover access | PH-35 heuristics, PH-48 APK from a message, PH-49 SMS sent by an app (optional steps, field adds gated on the Android run) | built; steps to add |
+| 3 | App family installed → used: remote control, anonymity, crypto wallet (no exchanges), vault, wipe tool | PH-3, PH-7, PH-8, PH-9, PH-23. Reported as **1 playbook × 5 families**; a new family is a catalogue entry, not a new playbook | built; wipe-tool ids to add |
+| 4 | PH-5 Link in a message opened | PH-18 removed-history entry, PH-30 eSIM-scam link (its new-SIM step dropped: time-only) | built |
+| 5 | PH-6 Paid the person who contacted you: payee = number, **UPI id** or **wallet address** | PH-25, PH-26, PH-27, PH-39 (call duration and app as step detail, no scam labels) | built (number only); widen |
+| 6 | PH-11 Flagged media received and passed on | PH-10 as step 0, PH-42 as the recipient count | needs the hash-set analyzer to read `attachment_sha256` |
+| 7 | PH-17 App used, then removed: catalogue families only, via `AnchorFinal` (no new step type) | — | to build |
+| 8 | PH-31 Someone's code used to take over their account | — | to build; check on Android that the account name is the number |
+
+- **Pending:** PH-4 call forwarding (expect a cut after the Android run).
+- **Deferred:** PH-12, PH-36 (first in the app-parser backlog), PH-43, PH-46 (cross-device gateway).
+
+**Not playbooks, but worth building as plain checks:**
+- the hash-set analyzer over message attachment hashes;
+- the watchlist analyzer extended to numbers, UPI ids, wallets and IMEIs;
+- BIP-39 seed phrase as a PII pattern;
+- the Echap stalkerware list as a single-record signal;
+- root/jailbreak and MDM as device posture.
+
+**Engine: phone items join the generic safety net.** `ActEvent.HasItem` counted only paths, hashes,
+volumes, endpoints and pids, so phones had no Layer 2–3 safety net. Package and counterpart become items,
+with the hub cap on high-degree counterparts.
+
+**Cut engine additions:**
+- bank-account mask, BSSID, ICCID, Bluetooth, volume-UUID and sender-ID join kinds;
+- the "record missing" step type;
+- the full bank-SMS amount parser;
+- scam-type labels;
+- side-by-side links on a phone (one owner reduces them to pure time proximity).
+
+The case-input file survives only as a numbers / UPI / wallet / IMEI watchlist.
+
+**Cut rows, by reason:**
+- Signals or posture: PH-13, PH-35, PH-40, PH-52, PH-53.
+- Annotations on another finding: PH-19, PH-20, PH-47.
+- Normal life: PH-22, PH-24, PH-38, PH-41, PH-44, PH-45.
+- Time-only links: PH-28, PH-29.
+- Weak or covered elsewhere: PH-14, PH-15, PH-16, PH-21, PH-34, PH-37, PH-50, PH-51.
+
+
 New rows in `CorrelationTable.Playbooks`, inside the approved correlation gateway (§3.4b: "a new row is
 table data, not new engine code"). The engine's hard rule holds throughout: **records link only through
 an identifier both name; time only orders records that are already linked.**
