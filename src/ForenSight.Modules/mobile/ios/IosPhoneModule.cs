@@ -9,14 +9,18 @@ namespace ForenSight.Modules.Mobile.Ios;
 /// password, a temporary one is recorded in the case folder FIRST, set, and removed after the backup;
 /// when the owner's password is known it is used and nothing on the phone changes.
 ///
-/// UNVERIFIED ON HARDWARE. CI runs it against fake idevice* programs and a backup the tests encrypt
-/// themselves; the Real-Host Verification Gate (a real iPhone with seeded messages and calls, counts in
-/// docs/MOBILE-DEVICE-PROGRESS.md) has not been run. A scan discloses this.
+/// Real-Host Verification Gate passed 2026-10-29 on an iPhone 15 Pro, iOS 26.3.1 (docs/MOBILE-DEVICE-PROGRESS.md, run 5,
+/// operator-checked against the phone). Other models and iOS versions are not yet verified, and a scan says so.
 /// </summary>
 public sealed class IosPhoneModule : ICollectorModule
 {
     public const string ModuleId = "mobile.ios";
     public const string TemporaryPasswordFile = "ios-temporary-backup-password.txt";
+
+    /// <summary>What has been verified on real hardware (Gateway #27 §8), stated with its limits.</summary>
+    internal const string VerificationNote = "iPhone: VERIFIED ON HARDWARE on one iPhone 15 Pro, iOS 26.3.1 (2026-10-29; device identity, apps, " +
+        "encrypted backup, Messages, Call Log, Contacts, Safari history and crash reports checked against the phone, " +
+        "docs/MOBILE-DEVICE-PROGRESS.md). Other iPhone models and iOS versions have not been verified yet.";
 
     public string Id => ModuleId;
     public string DisplayName => "iPhone";
@@ -51,8 +55,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, "iPhone: this run's target is not an iPhone, so nothing was collected.");
             return Array.Empty<Fact>();
         }
-        Disclose(context, "iPhone: UNVERIFIED ON HARDWARE — this collector has been tested only against recorded (fake) libimobiledevice " +
-            "tools and a test-encrypted backup, not yet on a real iPhone (Gateway #27 §8 Real-Host Verification Gate).");
+        Disclose(context, VerificationNote);
 
         var idevice = IdeviceClient.Create(context.SidecarBaseDirectory, device.Identifier, context.Footprint, Id);
         if (idevice is null)

@@ -21,7 +21,9 @@ no Claude co-author or session trailers.
 | — | Real phones (≥2 Android OEMs, 1 iPhone) → `docs/MOBILE-DEVICE-PROGRESS.md` | ⬜ operator's laptop |
 | — | Item 26: re-seal PRODUCTION `entitlements.bin` with `mobile.android`/`mobile.ios` | ⬜ release ceremony |
 
-Every phone collector is **UNVERIFIED ON HARDWARE** and says so in the footprint log.
+The Android collector is **UNVERIFIED ON HARDWARE** and says so in the footprint log. The iPhone collector passed the
+Real-Host Verification Gate on 2026-10-29 (iPhone 15 Pro, iOS 26.3.1; `docs/MOBILE-DEVICE-PROGRESS.md`) and states that
+scope in every scan.
 
 Sandbox build note: `src/ForenSight.Modules/windows/UsbDeviceCorrelator.cs` line 361 needs
 `Split(new[]{'#','\\'}, …)` on the old SDK here. Never commit it (`git update-index --skip-worktree`).

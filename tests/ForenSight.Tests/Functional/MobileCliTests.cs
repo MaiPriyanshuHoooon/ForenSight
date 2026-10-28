@@ -156,7 +156,7 @@ public sealed class MobileCliTests
         Assert.Contains(source, kv => kv.Value == "iPhone 13");
 
         var footprint = File.ReadAllText(Path.Combine(caseFolder, "footprint.json"));
-        Assert.Contains("UNVERIFIED ON HARDWARE", footprint);
+        Assert.Contains("VERIFIED ON HARDWARE on one iPhone 15 Pro", footprint); // the iPhone passed the gate; Android has not
         Assert.Contains("turned OFF again", footprint);
         Assert.Contains("pairing", footprint);                    // libimobiledevice's host-side record is disclosed
         var password = File.ReadAllText(Path.Combine(caseFolder, "phone", ForenSight.Modules.Mobile.Ios.IosPhoneModule.TemporaryPasswordFile)).Trim();
