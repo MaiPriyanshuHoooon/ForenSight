@@ -16,6 +16,7 @@ public sealed class MobileReviewFixTests
     [InlineData("+919876544102; +919876500001", null)]   // a group: no single person to key on
     [InlineData("a@x.com, b@y.com", null)]
     [InlineData("chat123456789012345678", null)]         // an iMessage group-chat id is not a person
+    [InlineData("chatterjee.r@gmail.com", "chatterjee.r@gmail.com")] // an e-mail that starts with "chat" is a person
     [InlineData("VK-HDFCBK", null)]
     public void Counterpart_keys_one_person_and_never_a_group(string address, string? expected)
     {
@@ -245,5 +246,78 @@ public sealed class MobileReviewFixTests
     public void Phone_strings_printed_by_the_cli_are_sanitised()
     {
         Assert.Equal("Pixel ?[2J8", ForenSight.Modules.Mobile.DeviceDiscovery.Printable("Pixel \u001b[2J8"));
+    }
+
+    // ---- Phase 2 round-2 review items ----------------------------------------------------------------
+
+    [Theory]
+    [InlineData(0, "true\n", true)]
+    [InlineData(0, "false\n", false)]
+    [InlineData(0, "", false)]                 // key unset: idevicebackup2 itself reads that as "not encrypted"
+    [InlineData(255, "", null)]                // the query failed: never assume "no owner password"
+    [InlineData(0, "ERROR: lockdown (-17)", null)]
+    public void WillEncrypt_is_trusted_only_when_it_clearly_answers(int exit, string stdout, bool? expected)
+    {
+        Assert.Equal(expected, IosPhoneModule.ParseWillEncrypt(exit, stdout));
+    }
+
+    [Fact]
+    public async Task An_unclear_WillEncrypt_answer_skips_the_backup_instead_of_setting_a_temporary_password()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false, willEncryptAnswer: "echo 'Could not connect to lockdownd' >&2; exit 1");
+        var footprint = new ForenSight.Core.FootprintLog();
+        var context = new ForenSight.Core.CollectionContext
+        {
+            TargetPath = "ios:" + MobileIosTests.Udid, OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ForenSight.Core.ProgressBroadcaster(),
+            Footprint = footprint, SidecarBaseDirectory = fake.Sidecar,
+            Device = new ForenSight.Core.DeviceTarget(ForenSight.Core.TargetKind.IosDevice, MobileIosTests.Udid),
+        };
+        await new IosPhoneModule().CollectAsync(context, CancellationToken.None);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("could not tell whether this iPhone already has a backup password"));
+        Assert.DoesNotContain(fake.Calls, c => c.Contains("encryption on"));
+        Assert.DoesNotContain(fake.Calls, c => c.Contains("backup --full"));
+    }
+
+    [Fact]
+    public async Task One_iphone_that_hangs_in_discovery_does_not_hide_the_others()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var tools = Path.Combine(dir.Path, "mobile", "libimobiledevice", ForenSight.Modules.Mobile.MobileTools.Rid);
+        Directory.CreateDirectory(tools);
+        void Tool(string name, string body)
+        {
+            var path = Path.Combine(tools, name);
+            File.WriteAllText(path, "#!/bin/sh\n" + body + "\n");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        Tool("idevice_id", "printf 'SLOW0001\\nGOOD0002\\n'");
+        Tool("idevicepair", "case \"$*\" in *SLOW0001*) sleep 30;; esac; echo SUCCESS");
+        Tool("ideviceinfo", "printf 'ProductType: iPhone14,5\\nProductVersion: 18.1\\n'");
+
+        var saved = ForenSight.Modules.Mobile.DeviceDiscovery.ProbeTimeout;
+        ForenSight.Modules.Mobile.DeviceDiscovery.ProbeTimeout = TimeSpan.FromSeconds(2);
+        try
+        {
+            var result = await ForenSight.Modules.Mobile.DeviceDiscovery.ListAsync(dir.Path, new ForenSight.Core.FootprintLog(), CancellationToken.None);
+            var good = Assert.Single(result.Devices, d => d.Target.Identifier == "GOOD0002");
+            Assert.True(good.Ready);
+            var slow = Assert.Single(result.Devices, d => d.Target.Identifier == "SLOW0001");
+            Assert.False(slow.Ready);
+            Assert.Contains(result.Notes, n => n.Contains("SLOW0001") && n.Contains("TimeoutException"));
+        }
+        finally { ForenSight.Modules.Mobile.DeviceDiscovery.ProbeTimeout = saved; }
+    }
+
+    [Theory]
+    [InlineData(false, true, "created when")]  // adb's first spawn created it: the key exists NOW, but this run made it
+    [InlineData(true, true, "already present")]
+    [InlineData(null, false, "created when")]
+    [InlineData(null, true, "already present")]
+    public void The_adbkey_disclosure_uses_its_state_before_the_first_adb_spawn(bool? before, bool now, string expected)
+    {
+        Assert.StartsWith(expected, ForenSight.Modules.Mobile.Android.AdbClient.DescribeKey(before, now));
     }
 }

@@ -12,7 +12,7 @@ namespace ForenSight.Tests.Functional;
 public sealed class MobileIosTests
 {
     private const string Password = "test-password-1";
-    private const string Udid = "00008110-001A2B3C4D5E";
+    internal const string Udid = "00008110-001A2B3C4D5E";
 
     [Fact]
     public void Aes_key_unwrap_matches_the_RFC_3394_test_vector()
@@ -93,8 +93,11 @@ public sealed class MobileIosTests
         Assert.Equal(("Amit Sharma", "+91 98765 44102", "amit@example.com"), (contact["name"], contact["phone_numbers"], contact["emails"]));
 
         var history = facts.Where(f => f.SubArtifact == "Browsing History").ToList();
-        Assert.Equal(2, history.Count);                       // three reloads within a minute are one act
-        Assert.Equal("3", history[0].Fields["record_count"]);
+        Assert.Equal(2, history.Count);                       // three visits to one title on one host are one row
+        Assert.Equal("News", history[0].Fields["title"]);    // newest first
+        var upi = history[1].Fields;
+        Assert.Equal(("3", "2025-10-25T21:14:30Z"), (upi["visit_count"], upi["visit_time_utc"]));
+        Assert.Equal(2, upi["other_visits_utc"]!.Split('\n').Length); // each visit keeps its own time
         Assert.All(facts, f => Assert.Equal("encrypted backup", f.Fields["source"]));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Messages (sms.db): 2"));
     }
@@ -182,7 +185,7 @@ internal sealed class FakeIdevice : IDisposable
     /// <param name="trusted">Whether this computer holds a pairing record the phone accepts ('idevicepair validate').</param>
     /// <param name="backupHangs">'idevicebackup2 backup' never returns (a step timeout or a stuck phone).</param>
     public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false, bool trusted = true,
-        bool backupHangs = false)
+        bool backupHangs = false, string? willEncryptAnswer = null)
     {
         Sidecar = Path.Combine(root, "sidecar");
         var tools = Path.Combine(Sidecar, "mobile", "libimobiledevice", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -196,7 +199,7 @@ internal sealed class FakeIdevice : IDisposable
         Write(tools, "idevice_id", log + $"echo {udid}\n");
         Write(tools, "ideviceinfo", log + $"""
             case "$*" in
-              *WillEncrypt*) echo {(willEncrypt ? "true" : "false")};;
+              *WillEncrypt*) {willEncryptAnswer ?? "echo " + (willEncrypt ? "true" : "false")};;
               *) printf 'DeviceName: Raj%ss iPhone\nProductType: iPhone14,5\nProductVersion: 18.1\nSerialNumber: F2LX0000\nUniqueDeviceID: {udid}\n' "'";;
             esac
 

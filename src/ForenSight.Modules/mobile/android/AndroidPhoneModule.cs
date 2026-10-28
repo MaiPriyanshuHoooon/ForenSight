@@ -321,7 +321,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
                         lines++;
                     });
                 if (exit != 0)
-                    Disclose(context, $"Android Phone: logcat exited {exit}: {AdbClient.Trim(stderr)}");
+                    Disclose(context, $"Android Phone: logcat exited {exit}: {MobileTools.Trim(stderr)}");
             }
             Disclose(context, $"Android Phone: the phone's current log buffer (logcat -d, read-only, the buffer is not cleared) was saved to '{path}' " +
                 $"({lines.ToString("N0", CultureInfo.InvariantCulture)} line(s), SHA-256 {Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant()}). " +

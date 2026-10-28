@@ -83,7 +83,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 if (appsExit == 0)
                     facts.AddRange(IosParsers.InstalledApps(Id, appsOut));
                 else
-                    Disclose(context, $"iPhone: 'ideviceinstaller -l' failed (exit {appsExit}): {Trim(appsErr)}");
+                    Disclose(context, $"iPhone: 'ideviceinstaller -l' failed (exit {appsExit}): {MobileTools.Trim(appsErr)}");
             }
         }
         else
@@ -144,8 +144,14 @@ public sealed class IosPhoneModule : ICollectorModule
             return facts;
         }
 
-        var (_, willEncryptOut, _) = await idevice.RunAsync("ideviceinfo", "Backup", new[] { "-q", "com.apple.mobile.backup", "-k", "WillEncrypt" }, ct);
-        var ownerHasPassword = willEncryptOut.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+        var (weExit, willEncryptOut, weErr) = await idevice.RunAsync("ideviceinfo", "Backup", new[] { "-q", "com.apple.mobile.backup", "-k", "WillEncrypt" }, ct);
+        if (ParseWillEncrypt(weExit, willEncryptOut) is not { } ownerHasPassword)
+        {
+            Disclose(context, $"iPhone: could not tell whether this iPhone already has a backup password ('ideviceinfo -q com.apple.mobile.backup " +
+                $"-k WillEncrypt' exited {weExit}: {MobileTools.Trim(weErr.Length > 0 ? weErr : willEncryptOut)}). No backup was taken, so " +
+                "messages, calls, contacts and Safari history were NOT collected; guessing \"no password\" could have set a temporary one over the owner's.");
+            return facts;
+        }
         string password;
         var temporary = false;
         if (ownerHasPassword)
@@ -189,7 +195,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 if (onExit != 0)
                 {
                     onRefused = true;
-                    Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {Trim(onErr.Length > 0 ? onErr : onOut)}. " +
+                    Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {MobileTools.Trim(onErr.Length > 0 ? onErr : onOut)}. " +
                         "An unencrypted backup lacks calls and Safari history, so no backup was taken. The phone may have asked for its passcode.");
                     return facts;
                 }
@@ -205,7 +211,7 @@ public sealed class IosPhoneModule : ICollectorModule
             var backupDir = FindBackupDir(backupRoot, device.Identifier);
             if (bExit != 0 || backupDir is null)
             {
-                Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {Trim(bErr)}. Messages, calls, contacts and Safari history were not collected.");
+                Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {MobileTools.Trim(bErr)}. Messages, calls, contacts and Safari history were not collected.");
                 return facts;
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
@@ -294,7 +300,7 @@ public sealed class IosPhoneModule : ICollectorModule
         // -k KEEPS the reports on the phone (the default MOVES them off it, deleting evidence); -e extracts.
         var (exit, _, err) = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10));
         if (exit != 0)
-            Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {Trim(err)}");
+            Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
         return IosParsers.CrashLogs(Id, folder);
     }
 
@@ -322,6 +328,15 @@ public sealed class IosPhoneModule : ICollectorModule
                ?? (withManifest.Count == 1 ? withManifest[0] : null);
     }
 
+    /// <summary>The WillEncrypt answer: true/false, or null when the query failed or printed something else. An empty answer on
+    /// success means the key is unset, which idevicebackup2 itself reads as "not encrypted".</summary>
+    internal static bool? ParseWillEncrypt(int exitCode, string stdout) => exitCode != 0 ? null : stdout.Trim().ToLowerInvariant() switch
+    {
+        "true" => true,
+        "false" or "" => false,
+        _ => null,
+    };
+
     /// <summary>Pinned by a test: <c>-k</c> must always be present.</summary>
     internal static string[] CrashReportArgs(string folder) => new[] { "-k", "-e", folder };
 
@@ -342,8 +357,6 @@ public sealed class IosPhoneModule : ICollectorModule
             return null;
         }
     }
-
-    private static string Trim(string s) => MobileTools.Trim(s);
 
     private void Disclose(CollectionContext context, string detail) => context.Footprint.Record(FootprintKind.Other, Id, detail);
 }

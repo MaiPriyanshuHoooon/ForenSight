@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Mobile.Ios;
 /// <summary>
 /// Every libimobiledevice invocation ForenSight makes (Gateway #27 §5): <c>idevice_id</c>,
 /// <c>ideviceinfo</c>, <c>ideviceinstaller</c>, <c>idevicebackup2</c>, <c>idevicecrashreport</c>. The tools
-/// ship unchanged as separate sidecar programs (LGPL-2.1). Every spawn goes through
+/// ship unchanged as separate sidecar programs (LGPL-2.1; ideviceinstaller GPL-2.0), spawned and never linked. Every spawn goes through
 /// <see cref="ProcessRunner"/> with an argument array; a backup password is passed as one argv element and
 /// shown as <c>&lt;redacted&gt;</c> in the footprint log, never written to it.
 /// </summary>

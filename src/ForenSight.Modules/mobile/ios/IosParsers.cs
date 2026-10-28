@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using Microsoft.Data.Sqlite;
 
 namespace ForenSight.Modules.Mobile.Ios;
@@ -217,39 +218,23 @@ internal static class IosParsers
         RequireTables(conn, "history_visits", "history_items");
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT i.url, v.title, v.visit_time, i.visit_count
+            SELECT i.url, v.title, v.visit_time
             FROM history_visits v JOIN history_items i ON i.id = v.history_item
-            ORDER BY v.visit_time
+            ORDER BY v.visit_time DESC
             """;
         using var r = cmd.ExecuteReader();
         var facts = new List<Fact>();
-        string? lastUrl = null;
-        double lastTime = double.MinValue;
-        Dictionary<string, string?>? last = null;
+        // One row per visit, each with its own time; the shared grouping (same as the Mac's Safari) then folds a title on a host into one row.
         while (r.Read())
-        {
-            var url = Str(r, 0);
-            var t = Double(r, 2) ?? 0;
-            if (last is not null && url == lastUrl && t - lastTime <= 60)
+            facts.Add(Make(moduleId, PhoneFacts.BrowsingHistory, new Dictionary<string, string?>
             {
-                last["record_count"] = (int.Parse(last["record_count"]!, CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
-                lastTime = t;
-                continue;
-            }
-            last = new Dictionary<string, string?>
-            {
-                ["url"] = url,
+                ["url"] = Str(r, 0),
                 ["title"] = Str(r, 1),
-                ["visit_time_utc"] = PhoneFacts.FromAppleTime(t),
-                ["visit_count"] = Long(r, 3)?.ToString(CultureInfo.InvariantCulture),
+                ["visit_time_utc"] = Double(r, 2) is { } t ? PhoneFacts.FromAppleTime(t) : null,
+                ["visit_count"] = "1", // this row IS one visit, so the grouping's sum counts visits (the item's total would multiply)
                 ["browser"] = "Safari",
-                ["record_count"] = "1",
-            };
-            facts.Add(Make(moduleId, PhoneFacts.BrowsingHistory, last));
-            lastUrl = url;
-            lastTime = t;
-        }
-        return facts;
+            }));
+        return BrowsingHistoryGrouping.Collapse(facts, moduleId, PhoneFacts.BrowsingHistory).ToList();
     }
 
     // ---- ideviceinstaller -l ------------------------------------------------------------------------

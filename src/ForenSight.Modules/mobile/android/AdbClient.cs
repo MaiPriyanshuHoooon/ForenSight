@@ -65,6 +65,7 @@ internal sealed partial class AdbClient
             argv.Add(Serial);
         }
         argv.AddRange(args);
+        NoteKeyBeforeFirstSpawn();
         return ProcessRunner.RunAsync(AdbPath, argv, _moduleId, subArtifact, _footprint, ct,
             timeout ?? DefaultTimeout, environment: QuietEnvironment, stdoutLineSink: stdoutLineSink);
     }
@@ -76,11 +77,12 @@ internal sealed partial class AdbClient
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
+            NoteKeyBeforeFirstSpawn();
             var (exit, _, stderr) = await ProcessRunner.RunAsync(AdbPath, new[] { "kill-server" }, _moduleId, "adb server", _footprint, cleanup.Token,
                 TimeSpan.FromSeconds(30), environment: QuietEnvironment);
             _footprint.Record(FootprintKind.Other, _moduleId, exit == 0
                 ? "adb server on this computer (127.0.0.1:5037) stopped with 'adb kill-server'."
-                : $"'adb kill-server' exited {exit}: {Trim(stderr)} — the adb server may still be running on 127.0.0.1:5037.");
+                : $"'adb kill-server' exited {exit}: {MobileTools.Trim(stderr)} — the adb server may still be running on 127.0.0.1:5037.");
         }
         catch (Exception ex)
         {
@@ -89,8 +91,17 @@ internal sealed partial class AdbClient
         }
     }
 
-    /// <summary>What running adb leaves on the EXAMINER's computer (not the phone), worded for the footprint log.</summary>
-    public static string HostFootprint()
+    private static readonly object KeyLock = new();
+    private static bool? _keyExistedBeforeFirstSpawn;
+
+    /// <summary>Records once per process, before the first adb spawn, whether the key pair already existed — adb creates it on first use.</summary>
+    private static void NoteKeyBeforeFirstSpawn()
+    {
+        lock (KeyLock)
+            _keyExistedBeforeFirstSpawn ??= File.Exists(KeyPath());
+    }
+
+    internal static string KeyPath()
     {
         var home = Environment.GetEnvironmentVariable("ANDROID_USER_HOME") is { Length: > 0 } androidHome
             ? androidHome
@@ -98,13 +109,27 @@ internal sealed partial class AdbClient
             // name a RELATIVE path. Never empty: an unresolvable profile is named as '~'.
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify) is { Length: > 0 } profile
                 ? profile : "~", ".android");
-        var key = Path.Combine(home, "adbkey");
+        return Path.Combine(home, "adbkey");
+    }
+
+    /// <summary>The key's state as observed BEFORE the first adb spawn; "now" only when no adb has run yet.</summary>
+    internal static string DescribeKey(bool? existedBeforeFirstSpawn, bool existsNow) =>
+        existedBeforeFirstSpawn ?? existsNow ? "already present before ForenSight first started adb" : "created when ForenSight first started adb";
+
+    /// <summary>What running adb leaves on the EXAMINER's computer (not the phone), worded for the footprint log.</summary>
+    public static string HostFootprint()
+    {
+        var key = KeyPath();
+        bool? existed;
+        lock (KeyLock)
+            existed = _keyExistedBeforeFirstSpawn;
+        var keyState = DescribeKey(existed, File.Exists(key));
         var log = OperatingSystem.IsWindows()
             ? Path.Combine(Path.GetTempPath(), "adb.log")
             : Path.Combine(Path.GetTempPath(), "adb.<uid>.log");
         return "adb on this computer (disclosed by design, Gateway #26 §8): it runs a server bound to 127.0.0.1:5037 (loopback only) while " +
                "ForenSight uses it, stopped with 'adb kill-server' at the end; it keeps this computer's ADB key pair at " +
-               $"'{key}' and '{key}.pub' ({(File.Exists(key) ? "already present" : "created on first use")}) — the public half is what the phone " +
+               $"'{key}' and '{key}.pub' ({keyState}) — the public half is what the phone " +
                $"stores when USB debugging is allowed; and it writes its own log to '{log}'. mDNS discovery is turned off (ADB_MDNS=0) for every " +
                "adb ForenSight starts, so nothing is multicast on the network.";
     }
@@ -120,7 +145,7 @@ internal sealed partial class AdbClient
         if (exit == 0)
             return stdout;
         _footprint.Record(FootprintKind.Other, _moduleId,
-            $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {Trim(stderr.Length > 0 ? stderr : stdout)}");
+            $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {MobileTools.Trim(stderr.Length > 0 ? stderr : stdout)}");
         return null;
     }
 
@@ -135,7 +160,7 @@ internal sealed partial class AdbClient
         var (exit, _, stderr) = await RunAsync(subArtifact, new[] { "shell" }.Concat(tokens).ToArray(), ct, timeout, stdoutLineSink: sink);
         if (exit != 0)
             _footprint.Record(FootprintKind.Other, _moduleId,
-                $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {Trim(stderr)}");
+                $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {MobileTools.Trim(stderr)}");
         return exit;
     }
 
@@ -147,7 +172,6 @@ internal sealed partial class AdbClient
     /// ever puts back into a shell command.</summary>
     public static bool IsPackageName(string? name) => name is not null && PackageName().IsMatch(name);
 
-    internal static string Trim(string s) => MobileTools.Trim(s);
 
     [GeneratedRegex(@"^[A-Za-z0-9._:/=,+%\-]{1,256}$")]
     private static partial Regex SafeToken();

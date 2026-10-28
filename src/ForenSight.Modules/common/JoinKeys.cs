@@ -26,7 +26,7 @@ internal static class JoinKeys
         if (string.IsNullOrWhiteSpace(address))
             return null;
         var trimmed = address.Trim();
-        if (trimmed.IndexOfAny(GroupSeparators) >= 0 || trimmed.StartsWith("chat", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.IndexOfAny(GroupSeparators) >= 0 || IsGroupChatId(trimmed))
             return null;
         if (address.Contains('@'))
             return address.Trim().ToLowerInvariant();
@@ -37,6 +37,10 @@ internal static class JoinKeys
     }
 
     private static readonly char[] GroupSeparators = { ';', ',' };
+
+    /// <summary>"chat" + digits and no '@' — so chatterjee.r@gmail.com is still a person.</summary>
+    private static bool IsGroupChatId(string s) =>
+        s.Length > 4 && s.StartsWith("chat", StringComparison.OrdinalIgnoreCase) && s.AsSpan(4).IndexOfAnyExcept("0123456789") < 0;
 
     /// <summary>A macOS-only fold of a PathKey: /private/var, /private/tmp and /private/etc are /var, /tmp and /etc; Linux and Windows keep /private as an ordinary folder.</summary>
     public static string? MacAlias(string? k) => k is not null && k.StartsWith("/private/", StringComparison.Ordinal) && IsPrivateAlias(k) ? k[8..] : k;

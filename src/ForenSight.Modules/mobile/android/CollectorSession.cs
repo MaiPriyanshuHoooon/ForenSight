@@ -110,7 +110,7 @@ internal sealed class CollectorSession
             var (exit, stdout, stderr) = await _adb.RunAsync("Collector app", new[] { "install", "-g", apk }, ct, TimeSpan.FromMinutes(3));
             if (exit != 0 || !stdout.Contains("Success", StringComparison.Ordinal))
             {
-                Refusal = $"'adb install' failed (exit {exit}): {AdbClient.Trim(stderr.Length > 0 ? stderr : stdout)} — Play Protect or an OEM policy may have blocked it";
+                Refusal = $"'adb install' failed (exit {exit}): {MobileTools.Trim(stderr.Length > 0 ? stderr : stdout)} — Play Protect or an OEM policy may have blocked it";
                 return null;
             }
             installed = true;
@@ -122,7 +122,7 @@ internal sealed class CollectorSession
             (exit, stdout, stderr) = await _adb.RunAsync("Collector app", new[] { "forward", "tcp:0", "localabstract:" + socketName }, ct);
             if (exit != 0 || !int.TryParse(stdout.Trim(), out var p) || p is <= 0 or > 65535)
             {
-                Refusal = $"'adb forward' failed (exit {exit}): {AdbClient.Trim(stderr.Length > 0 ? stderr : stdout)}";
+                Refusal = $"'adb forward' failed (exit {exit}): {MobileTools.Trim(stderr.Length > 0 ? stderr : stdout)}";
                 return null;
             }
             port = p;

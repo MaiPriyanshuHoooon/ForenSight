@@ -17,6 +17,9 @@ public static class DeviceDiscovery
 
     /// <summary>The phones found, plus one sentence per tool that could not run (a missing tool is
     /// never reported as "no phones").</summary>
+    /// <summary>How long one iPhone may take to answer each discovery probe. Settable only as a test seam.</summary>
+    internal static TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
     public sealed record Result(IReadOnlyList<ConnectedDevice> Devices, IReadOnlyList<string> Notes);
 
     public static async Task<Result> ListAsync(string sidecarBase, FootprintLog footprint, CancellationToken ct)
@@ -52,7 +55,7 @@ public static class DeviceDiscovery
             var (exit, stdout, stderr) = await adb.RunAsync("Device discovery", new[] { "devices", "-l" }, ct, TimeSpan.FromSeconds(30));
             if (exit != 0)
             {
-                notes.Add($"Android: 'adb devices' failed (exit {exit}): {AdbClient.Trim(stderr)}");
+                notes.Add($"Android: 'adb devices' failed (exit {exit}): {MobileTools.Trim(stderr)}");
                 return;
             }
             foreach (var line in AdbText.ParseDevices(stdout))
@@ -107,7 +110,7 @@ public static class DeviceDiscovery
             var (exit, stdout, stderr) = await idevice.RunAsync("idevice_id", "Device discovery", new[] { "-l" }, ct, TimeSpan.FromSeconds(30));
             if (exit != 0)
             {
-                notes.Add($"iPhone: 'idevice_id -l' failed (exit {exit}): {AdbClient.Trim(stderr)}. " +
+                notes.Add($"iPhone: 'idevice_id -l' failed (exit {exit}): {MobileTools.Trim(stderr)}. " +
                           "On Windows this needs Apple Mobile Device Support; on Linux the usbmuxd service.");
                 return;
             }
@@ -120,50 +123,62 @@ public static class DeviceDiscovery
                     continue;
                 }
                 var target = new DeviceTarget(TargetKind.IosDevice, udid);
-                var client = IdeviceClient.Create(sidecarBase, udid, footprint, ModuleId)!;
-                // Plain 'ideviceinfo' starts a lockdown session, which on an iPhone with no pairing record pops the
-                // "Trust This Computer?" dialog. Discovery must never do that, so trust is checked first with
-                // 'idevicepair validate' (uses an existing record, never pairs) and an untrusted phone is only named
-                // with 'ideviceinfo -s' (no session).
-                string state, action;
-                if (client.Tool("idevicepair") is null)
+                // Per device: one iPhone that hangs or errors is named as such, and the others are still listed.
+                try { devices.Add(await DescribeIosAsync(sidecarBase, footprint, target, notes, ct)); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    notes.Add("iPhone: " + MobileTools.Missing("idevicepair", MobileTools.LibimobiledeviceFolder) +
-                              " Without it trust cannot be checked without prompting the phone, so iPhones are listed as not ready.");
-                    (state, action) = ("Trust not checked (idevicepair missing)", "Put idevicepair on the tool medium, then refresh");
+                    notes.Add($"iPhone {Printable(udid)}: discovery failed — {ex.GetType().Name}: {ex.Message}");
+                    devices.Add(new ConnectedDevice(target, null, "Apple", null, "Not answering", false,
+                        "Unplug and reconnect it, unlock it, then refresh", "USB (lockdown)"));
                 }
-                else
-                {
-                    var (pairExit, pairOut, pairErr) = await client.RunAsync("idevicepair", "Device discovery", new[] { "validate" }, ct, TimeSpan.FromSeconds(30));
-                    if (pairExit == 0)
-                    {
-                        var (infoExit, info, infoErr) = await client.RunAsync("ideviceinfo", "Device discovery", Array.Empty<string>(), ct, TimeSpan.FromSeconds(30));
-                        if (infoExit == 0)
-                        {
-                            var map = IdeviceText.ParseInfo(info);
-                            devices.Add(new ConnectedDevice(target,
-                                IdeviceText.ModelName(map.GetValueOrDefault("ProductType")), "Apple",
-                                map.TryGetValue("ProductVersion", out var v) ? "iOS " + v : null,
-                                "Ready, trusted", true, null, "USB (lockdown)"));
-                            continue;
-                        }
-                        (state, action) = IdeviceText.DescribeLockdownError(infoErr + info);
-                    }
-                    else
-                        (state, action) = IdeviceText.DescribeLockdownError(pairErr + pairOut);
-                }
-                var (simpleExit, simple, _) = await client.RunAsync("ideviceinfo", "Device discovery", new[] { "-s" }, ct, TimeSpan.FromSeconds(30));
-                var basic = simpleExit == 0 ? IdeviceText.ParseInfo(simple) : new Dictionary<string, string>();
-                devices.Add(new ConnectedDevice(target,
-                    IdeviceText.ModelName(basic.GetValueOrDefault("ProductType")), "Apple",
-                    basic.TryGetValue("ProductVersion", out var sv) ? "iOS " + sv : null,
-                    state, false, action, "USB (lockdown)"));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             notes.Add($"iPhone: discovery failed — {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    private static async Task<ConnectedDevice> DescribeIosAsync(string sidecarBase, FootprintLog footprint, DeviceTarget target, List<string> notes, CancellationToken ct)
+    {
+        var udid = target.Identifier;
+        var client = IdeviceClient.Create(sidecarBase, udid, footprint, ModuleId)!;
+        // Plain 'ideviceinfo' starts a lockdown session, which on an iPhone with no pairing record pops the
+        // "Trust This Computer?" dialog. Discovery must never do that, so trust is checked first with
+        // 'idevicepair validate' (uses an existing record, never pairs) and an untrusted phone is only named
+        // with 'ideviceinfo -s' (no session).
+        string state, action;
+        if (client.Tool("idevicepair") is null)
+        {
+            notes.Add("iPhone: " + MobileTools.Missing("idevicepair", MobileTools.LibimobiledeviceFolder) +
+                      " Without it trust cannot be checked without prompting the phone, so iPhones are listed as not ready.");
+            (state, action) = ("Trust not checked (idevicepair missing)", "Put idevicepair on the tool medium, then refresh");
+        }
+        else
+        {
+            var (pairExit, pairOut, pairErr) = await client.RunAsync("idevicepair", "Device discovery", new[] { "validate" }, ct, ProbeTimeout);
+            if (pairExit == 0)
+            {
+                var (infoExit, info, infoErr) = await client.RunAsync("ideviceinfo", "Device discovery", Array.Empty<string>(), ct, ProbeTimeout);
+                if (infoExit == 0)
+                {
+                    var map = IdeviceText.ParseInfo(info);
+                    return new ConnectedDevice(target,
+                        IdeviceText.ModelName(map.GetValueOrDefault("ProductType")), "Apple",
+                        map.TryGetValue("ProductVersion", out var v) ? "iOS " + v : null,
+                        "Ready, trusted", true, null, "USB (lockdown)");
+                }
+                (state, action) = IdeviceText.DescribeLockdownError(infoErr + info);
+            }
+            else
+                (state, action) = IdeviceText.DescribeLockdownError(pairErr + pairOut);
+        }
+        var (simpleExit, simple, _) = await client.RunAsync("ideviceinfo", "Device discovery", new[] { "-s" }, ct, ProbeTimeout);
+        var basic = simpleExit == 0 ? IdeviceText.ParseInfo(simple) : new Dictionary<string, string>();
+        return new ConnectedDevice(target,
+            IdeviceText.ModelName(basic.GetValueOrDefault("ProductType")), "Apple",
+            basic.TryGetValue("ProductVersion", out var sv) ? "iOS " + sv : null,
+            state, false, action, "USB (lockdown)");
     }
 
     /// <summary>A device-supplied value (serial, model, OS version) made safe to print on a terminal: control
