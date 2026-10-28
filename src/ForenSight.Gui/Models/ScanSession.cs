@@ -99,6 +99,9 @@ public sealed class ScanSession
     /// <summary>The phone being examined (Gateways #26/#27), or null for this computer.</summary>
     public DeviceTarget? Device { get; set; }
 
+    /// <summary>The phone discovery's footprint entries, replayed into the scan's footprint log.</summary>
+    public IReadOnlyList<FootprintEntry> DiscoveryFootprint { get; set; } = Array.Empty<FootprintEntry>();
+
     /// <summary>What discovery saw of that phone (model, OS) — the report header's starting point.</summary>
     public EvidenceSource? EvidenceSource { get; set; }
 
@@ -223,6 +226,7 @@ public sealed class ScanSession
         LabMode = false;
         TargetPath = "";
         Device = null;
+        DiscoveryFootprint = Array.Empty<FootprintEntry>();
         EvidenceSource = null;
         IosBackupPassword = null;
         OutputDirectory = "";

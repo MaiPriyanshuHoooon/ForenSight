@@ -253,6 +253,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.LabMode = TemplateStep.IsLabMode;
             var phoneTarget = ScopeStep.IsPhone ? ScopeStep.SelectedPhone?.Device : null;
             _session.Device = phoneTarget?.Target;
+            _session.DiscoveryFootprint = phoneTarget is null ? Array.Empty<FootprintEntry>() : ScopeStep.DiscoveryFootprint;
             _session.EvidenceSource = phoneTarget is null ? null : EvidenceSource.ForDevice(phoneTarget.Target) with
             {
                 Model = phoneTarget.Model, Manufacturer = phoneTarget.Manufacturer, OsVersion = phoneTarget.OsVersion,

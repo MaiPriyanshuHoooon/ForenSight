@@ -42,6 +42,9 @@ public sealed class FootprintLog
     public void Record(FootprintKind kind, string moduleId, string detail) =>
         _entries.Enqueue(new FootprintEntry(DateTimeOffset.UtcNow, kind, moduleId, detail));
 
+    /// <summary>Re-appends an entry recorded elsewhere (phone discovery before the scan), keeping its original time.</summary>
+    public void Append(FootprintEntry entry) => _entries.Enqueue(entry);
+
     /// <summary>A point-in-time copy of all entries recorded so far, in order.</summary>
     public IReadOnlyList<FootprintEntry> Snapshot() => _entries.ToArray();
 }

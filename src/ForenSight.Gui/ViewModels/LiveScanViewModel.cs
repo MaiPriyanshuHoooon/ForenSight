@@ -453,6 +453,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var progress = new ProgressBroadcaster();
         var footprint = new FootprintLog();
         FullDiskAccess.DrainInto(footprint);
+        foreach (var entry in _session.DiscoveryFootprint)
+            footprint.Append(entry);
         if (FullDiskAccessViewModel.Instance.IsDenied)
             footprint.Record(FootprintKind.Other, "scan", FullDiskAccess.Warning);
         _progress = progress;

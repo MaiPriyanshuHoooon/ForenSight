@@ -141,7 +141,9 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         try
         {
             var previous = SelectedPhone?.Device.Target;
-            var result = await Task.Run(() => DeviceDiscovery.ListAsync(SidecarBase.Resolve(SidecarPath), new FootprintLog(), CancellationToken.None));
+            var footprint = new FootprintLog();
+            var result = await Task.Run(() => DeviceDiscovery.ListAsync(SidecarBase.Resolve(SidecarPath), footprint, CancellationToken.None));
+            DiscoveryFootprint = footprint.Snapshot();
             Phones.Clear();
             foreach (var device in result.Devices)
             {
@@ -176,6 +178,9 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             OnPhoneSelectionChanged();
         }
     }
+
+    /// <summary>What the last discovery did on this computer and the phones (every adb / idevice* spawn); carried into the scan's footprint.</summary>
+    public IReadOnlyList<FootprintEntry> DiscoveryFootprint { get; private set; } = Array.Empty<FootprintEntry>();
 
     /// <summary>Set by the shell from Settings so discovery looks in the same sidecar the scan will use.</summary>
     public string? SidecarPath { get; set; }

@@ -117,4 +117,28 @@ public sealed class ScopePhoneTests
             return Task.CompletedTask;
         });
     }
+
+    [Fact]
+    public void Discovery_footprint_is_carried_into_the_scan_session()
+    {
+        if (OperatingSystem.IsWindows()) return; // fake adb is a POSIX script
+        using var dir = new TempDirectory();
+        using var fake = new FakeAdb(dir.Path, new[]
+        {
+            ("devices -l", "List of devices attached\nR58N91XYZAB device usb:1-1 model:SM_A546E\n"),
+            ("shell getprop", "[ro.product.manufacturer]: [samsung]\n"),
+        }, agentLines: null, withApk: false);
+        Run(async () =>
+        {
+            var main = new MainWindowViewModel();
+            main.ScopeStep.SidecarPath = fake.Sidecar;
+            await main.ScopeStep.ChoosePhoneCommand.ExecuteAsync(null);
+            main.CaptureScanSettings();
+            var session = (ForenSight.Gui.Models.ScanSession)typeof(MainWindowViewModel)
+                .GetField("_session", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main)!;
+            // Discovery spawned adb on this computer and the phone; the scan's footprint must say so (it was a throwaway log).
+            Assert.Contains(session.DiscoveryFootprint, e => e.Detail.Contains("adb on this computer"));
+            Assert.Contains(session.DiscoveryFootprint, e => e.Detail.Contains("devices -l"));
+        });
+    }
 }
