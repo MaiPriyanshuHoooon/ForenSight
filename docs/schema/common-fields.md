@@ -25,8 +25,13 @@ counterpart = …`, instead of one query per collector.
    seconds-since-2001 become `_utc` instants. Where the raw value matters for verification, it may ride
    along as `raw_*` (e.g. `raw_type`), never instead of the decoded value.
 5. **Provenance on every phone fact:** `source` names the path that produced the row —
-   `collector app` (the Kotlin agent), `adb` (the per-artifact ADB fallback, Gateway #26 §4), or
-   `encrypted backup` (iPhone). An investigator can always say *how* a row was read.
+   `collector app` (the Kotlin agent), `adb` (the per-artifact ADB fallback, Gateway #26 §4),
+   `adb + collector app` (the Android `Device` row when both contributed), `encrypted backup` (iPhone), or
+   `lockdown` (the iPhone `Device` row, read live from the phone's lockdown service). An investigator can
+   always say *how* a row was read.
+7. **`record_id` on every row that has one:** the source store's own row id (Android provider `_id`, iOS
+   `ROWID` / `Z_PK`). It is how an examiner finds the exact row again in the source database when
+   verifying a fact; it is not a join key.
 6. **Collectors never score.** A `risk_indicator` is a decoded fact ("Sideloaded + can read SMS"),
    never a severity.
 
@@ -51,7 +56,17 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 
 `model`, `manufacturer`, `os_version`, `serial`, `identifier`, `device_name`, `build_fingerprint`,
 `security_patch`, `phone_number`, `imei`, `sim_operator`, `timezone`, `connected_via`, `extraction_type`,
-`source`.
+`source`, plus per platform:
+
+| Field | Platform | Meaning |
+|---|---|---|
+| `sdk_level` | Android | API level (`34`), from `ro.build.version.sdk`. |
+| `product_code` | Android | The maker's model code (`SM-A546E`), next to the marketing name in `model`. |
+| `sim_state` | Android | `gsm.sim.state` as the phone reports it (`READY`, `ABSENT`, `LOADED,ABSENT` for dual SIM). |
+| `bootloader_locked` | Android | `true` when verified boot is green, `false` when orange (unlocked); empty otherwise. |
+| `airplane_mode` | Android | `true`/`false` at scan time — the checklist asks for it on. |
+| `build_version` | iPhone | iOS build (`22B83`), more precise than `os_version`. |
+| `product_type` | iPhone | Apple's hardware id (`iPhone14,5`), from which `model` is named. |
 
 `os_version` and `model` here are what `EvidenceSource.EnrichFrom` reads to fill the report header.
 
@@ -71,6 +86,7 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 | `chat_name` | A group conversation's name (iMessage group), kept apart from `counterpart_name`. |
 | `subscription_id` | The phone's subscription id for the SIM that carried it (Android); not a slot number. |
 | `attachment_count`, `attachment_names`, `attachment_sha256` | MMS parts / iMessage attachments; hashes `;`-separated in part order. |
+| `sent_by_sender_utc` | Incoming only: when the sender's phone sent it (SMS `date_sent`), next to the received time in `timestamp_utc`. |
 | `record_count` | Rows merged into this one (an MMS and its parts are one act, §2c). |
 | `source` | Provenance (rule 5). |
 
@@ -79,20 +95,27 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 `timestamp_utc`, `direction` (`incoming` · `outgoing` · `missed` · `rejected` · `blocked` ·
 `voicemail`), `counterpart`, `counterpart_name`, `duration_seconds`, `answered` (`true`/`false`),
 `app` (`Phone`, `FaceTime`, `WhatsApp`, … — the VoIP provider where the platform records it),
-`subscription_id` (the phone's subscription id for the SIM that carried it — not a slot number), `source`.
+`subscription_id` (the phone's subscription id for the SIM that carried it — not a slot number),
+`location` (the place the phone's own geocoder gave the number, e.g. "Mumbai, India" — about the number,
+not where the phone was), `source`.
+
+`direction` is `unknown` (Messages and Call Log) when the platform's type code is one ForenSight does not
+know; the code itself is kept in `raw_type`.
 
 ### `Contacts` — not an act; join keys phone / e-mail
 
 `name`, `phone_numbers` (`;`-separated, as stored), `emails` (`;`-separated), `organisation`,
 `account_type` (`com.google`, `com.whatsapp` — shows which apps sync this contact), `times_contacted`,
-`last_contacted_utc`, `source`.
+`last_contacted_utc`, `starred` (`true` when the owner marked the contact a favourite), `source`.
 
 ### `Installed Applications` — act: application installed (Exact on Android, Bound on iPhone)
 
 Laptop collectors already emit this sub-artifact; phones use the same name and these fields:
 `application` (display label), `package` (Android package / iOS bundle id), `version`, `installed_on`
 (UTC), `last_update_utc`, `installer` (`Play Store`, `ADB / sideloaded`, `App Store`, an OEM store…),
-`install_type` (`user` / `preinstalled`), `granted_permissions`, `risk_indicator`, `source`.
+`install_type` (`user` / `preinstalled`), `granted_permissions`, `risk_indicator`, `launchable` (Android: `true` when it has a launcher icon a person
+can tap; empty when the launcher query was refused), `enabled` (Android: `false` when the app is disabled),
+`source`.
 
 ### `Browsing History` — act: page visited (Exact)
 
@@ -106,7 +129,9 @@ Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_ut
 
 ### `Calendar` — act: event (Range)
 
-`title`, `start_utc`, `end_utc`, `location`, `attendees`, `account_name`, `source`.
+`title`, `start_utc`, `end_utc`, `all_day` (`true`/`false`), `location`, `description`, `organizer`,
+`attendees`, `account_name`, `account_type` (which app or account owns the calendar), `deleted` (`true`
+when the provider still holds an event marked deleted, otherwise empty), `source`.
 
 ### `App Usage` — act: application used (Range)
 
@@ -114,8 +139,10 @@ Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_ut
 
 ### `Media` — act: photo / video taken (Exact)
 
-`path`, `file_name`, `size_bytes`, `mime_type`, `taken_utc`, `modified_utc`, `camera`, `gps_latitude`,
-`gps_longitude`, `sha256` (Phase 3), `source`.
+`path`, `file_name`, `size_bytes`, `mime_type`, `taken_utc`, `modified_utc`, `dimensions` (`4000x3000`),
+`album` (the MediaStore bucket: `Camera`, `Screenshots`, `WhatsApp Images`), `gps_latitude`,
+`gps_longitude`, `sha256` (Phase 3), `source`. (A `camera` make/model field is NOT emitted yet; it needs
+EXIF, which is Phase 3.)
 
 ### `Bluetooth Devices` — not an act
 

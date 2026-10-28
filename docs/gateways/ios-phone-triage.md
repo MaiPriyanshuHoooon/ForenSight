@@ -38,7 +38,8 @@ All of it lands in the same report and analyzers as the computer and Android sca
 
 | Project | Licence (as reported) | Use |
 |---|---|---|
-| libimobiledevice (`ideviceinfo`, `idevicebackup2`, `ideviceinstaller`, `idevicecrashreport`, `idevicesyslog`, `idevice_id`) | LGPL-2.1 | **Shipped unchanged as separate sidecar programs** per OS. |
+| libimobiledevice (`ideviceinfo`, `idevicebackup2`, `idevicecrashreport`, `idevicesyslog`, `idevice_id`, `idevicepair`) | LGPL-2.1 (library and utilities, per its README, checked 2026-10-28) | **Shipped unchanged as separate sidecar programs** per OS; spawned, never linked. |
+| ideviceinstaller (separate repo) | GPL-2.0 | Same: an unmodified separate program, spawned only. |
 | iphone_backup_decrypt (jsharkey13) | MIT | **Port to C#** (keybag, PBKDF2, AES key unwrap, per-file AES). Attribution in THIRD-PARTY-NOTICES. |
 | iLEAPP | MIT | Database paths, SQL and field meanings for `sms.db`, `CallHistory.storedata`, AddressBook, Safari, WhatsApp. Port logic. |
 | MVT (Amnesty) | custom, restrictive | Reference for backup records only; never copied. |
@@ -144,6 +145,27 @@ These are within this family.
     `docs/MOBILE-DEVICE-PROGRESS.md`.
   - CI uses fake `idevice*` programs replaying recorded output.
   - The decryptor is tested against a backup encrypted by the test itself.
+
+### 8.1 Residual risks (added 2026-10-28, round-2 review)
+
+- **The phone chooses file names inside the case folder.** `idevicebackup2` writes the backup under
+  `phone/ios-backup/<UDID>/` with names from the phone's manifest, and `idevicecrashreport -e` writes
+  each report under the name the phone gives it (`phone/crash-reports/`). Both tools are third-party
+  code; ForenSight does not see the names before they are written. Mitigations: `--output` is a fresh
+  case folder, the UDID is checked by `DeviceTarget.IsSafeIdentifier`, ForenSight reads the backup only
+  through `Manifest.db` (never by walking the names), and the crash parser reads only regular files
+  inside its folder. Not mitigated: a hostile phone, or a bug in either tool, could place a file with a
+  hostile name (or, at worst, outside the folder) on the examiner's computer. Run phone scans from a
+  single-user examiner account onto a dedicated case volume.
+- **The tools are pinned, not trusted at any version.** Phone scans ship and are verified with:
+  libimobiledevice **1.4.0** (2025-10-10), ideviceinstaller **1.2.0** (2025-10-30), and the libplist,
+  libusbmuxd and libimobiledevice-glue releases that libimobiledevice 1.4.0's build requires. Each
+  binary's version and SHA-256 are recorded in `sidecar/manifest.json` when it is provisioned under
+  `sidecar/mobile/libimobiledevice/<rid>/`. A different version is a new verification run
+  (docs/MOBILE-DEVICE-PROGRESS.md), not a drop-in.
+- **Licensing:** the tools are LGPL-2.1 / GPL-2.0 and are only ever spawned. Never link them into
+  ForenSight (P/Invoke or static link). The release ships their licence texts and a source offer in
+  `THIRD-PARTY-NOTICES.txt`.
 
 ## 9. Questions for approval
 

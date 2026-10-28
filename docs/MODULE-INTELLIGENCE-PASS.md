@@ -822,7 +822,7 @@ discloses every rule's count per scan, so the first real sweep will show any rul
 
 | | Sub-artifact | Module | Rule / intelligence |
 |---|---|---|---|
-| ◐ | Messages | both | **Never filtered.** One MMS with all its parts = one row (`record_count`, attachment names + SHA-256 merged). Direction decoded from Android `type` / iOS `is_from_me`. Counterpart named from the phone's own address book. A group (multi-address, iMessage `chat…`) gets no single-person join key. |
+| ◐ | Messages | both | **Never filtered.** One MMS with all its parts = one row (`record_count`, attachment names + SHA-256 merged). Direction decoded from Android `type` / iOS `is_from_me`. Counterpart named from the phone's own address book. A group (multi-address, or an iMessage `chat` + digits id with no `@`) gets no single-person join key; `chatterjee.r@…` is still a person. |
 | ◐ | Call Log | both | **Never filtered.** Direction decoded (in/out/missed/rejected/blocked), `answered`, the calling app from the phone account / `ZSERVICE_PROVIDER` (WhatsApp vs carrier). |
 | ◐ | Contacts | both | **Never filtered.** Android's per-field data rows merged into one row per contact; `account_type` shows which apps sync the contact. |
 | ◐ | Calendar | android | Unfiltered (events are the owner's). |
@@ -831,7 +831,7 @@ discloses every rule's count per scan, so the first real sweep will show any rul
 | ◐ | App Usage | android | Foreground slices of the firmware's own launcher, keyboard and System UI removed — exact package list AND the package manager says SYSTEM, never a name match (a sideloaded look-alike stays). The Collector app's own slices removed. |
 | ◐ | Accounts, Bluetooth Devices | android | Unfiltered inventory (not acts). |
 | ◐ | Media | android | Listing only (Phase 1). Unfiltered; hashing is Phase 3. |
-| ◐ | Browsing History | ios | Safari visits, unfiltered. |
+| ◐ | Browsing History | ios | Safari: one row per visit, each with its own time, then the shared `BrowsingHistoryGrouping` (same as the Mac) folds one title on one host into one row; every visit time survives in `other_visits_utc` (§2c). |
 | ◐ | Crash Logs | ios | Not an act. Time from the report header with its zone; a file-name date is `timestamp_local`, never UTC. |
 | ◐ | Device | both | One row: getprop + the app's record (Android), lockdown (iOS). Android also records airplane mode and warns when it is off. |
 | — | System Log | android | Raw `logcat -d` saved to the case folder with its SHA-256; not parsed into facts until Phase 5. |
