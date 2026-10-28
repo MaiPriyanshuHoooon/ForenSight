@@ -6,6 +6,7 @@ import { openDrawer, closeDrawer, expandInDialog, closeExpanded, takePendingFind
 import { add, hover, showTip, hideTip, SEV_VAR, TIER_RANK, DAY, toLocal, dayIndex, hourOf, dayLabel, dayLabelY, dayAtX, reducedMotion, cardHead, shortWhen, leaf, clip, openOverlay, closeOverlay, expandButton, zoomable, minOf, maxOf, onAccount } from "./correlation-ui.js";
 import { buildActivity, renderActivity, activityBins } from "./correlation-activity.js";
 import { buildChain, renderFlow, flowSize, stepRows } from "./correlation-flow.js";
+import { buildVerdict, renderVerdict } from "./correlation-verdict.js";
 import { renderCoverage, renderUnlinked, NOT_EVALUABLE, parseRules } from "./correlation-summary.js";
 
 // The Correlation page (gateway correlation-engine.md §4 P4, ported from demo v3): findings list, Flow and Graph tabs,
@@ -134,11 +135,15 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
   stage.appendChild(legend);
   const listBox = el("div", { class: "glass-card cor-listbox" }, list); // the box owns the border; the list inside it scrolls
   const row = el("div", { class: "cor-row" }, [listBox, stage]);
-  container.appendChild(row);
+  const noFindings = findings.length === 0;
+  const verdictCard = el("div", { class: "glass-card p-5 cor-verdict" });
+  const pointer = el("p", { class: "text-[12px] text-text-muted mt-4" }, "Storyline, Flow and Graph appear when there are linked findings; see the summary above.");
+  container.appendChild(noFindings ? verdictCard : row);
+  if (noFindings) container.appendChild(pointer);
   const storyCard = el("div", { class: "glass-card p-5 mt-4 cor-story" });
   const actCard = el("div", { class: "glass-card p-5 mt-4" });
   container.appendChild(actCard);
-  container.appendChild(storyCard);
+  if (!noFindings) container.appendChild(storyCard);
   // Checks: one collapsed line at the bottom; it opens Coverage and the unlinked signals beneath it (print shows them open)
   const covCard = el("div", { class: "p-5 pt-2 cor-fixed" });
   const unlinkedCard = unlinked ? el("div", { class: "p-5 pt-2 cor-fixed" }) : null;
@@ -261,7 +266,6 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
       list.appendChild(card);
       cards.push({ card, head });
     });
-    if (findings.length === 0) list.appendChild(el("div", { class: "glass-card p-4 text-[13px] text-text-muted" }, "No linked findings. The coverage card below says, rule by rule, what was looked for."));
     if (hidden) list.appendChild(el("p", { class: "text-[12px] text-text-muted px-1" }, `${hidden} finding${hidden > 1 ? "s" : ""} outside the selected dates or account (faded).`));
     const shown = findings.length - hidden;
     subline.textContent = `${shown} finding${shown === 1 ? "" : "s"} · ${dayLabelY(state.r0)} – ${dayLabelY(state.r1)}${state.acct === "all" ? "" : ` · account ${state.acct}`} · times in ${isZoneTimeDisplay() ? displayZoneName() : "UTC"}`;
@@ -321,6 +325,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
 
   // ---- storyline ---------------------------------------------------------------------------
   function renderStory() {
+    if (noFindings) return;
     clear(storyCard);
     storyCard.appendChild(cardHead("Storyline", "Each finding on its own line, steps in time order; click a line to select it. Drag across the timeline to set the page's dates."));
     const W = Math.max(480, width(storyCard, 1000) - 56), L = 220, R = W - 16, LH = 44, top = 56;
@@ -446,6 +451,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
   const actCtx = () => ({ model, state, findings, setRange, setAcct, select, setCalEnd: (d) => { state.calEnd = d; renderActivity(actCard, actCtx()); } });
 
   // once-only cards
+  if (noFindings) { const v = buildVerdict(coverage, facts, activityFacts); renderVerdict(verdictCard, v, v.hasDays ? () => actCard.scrollIntoView?.({ behavior: reducedMotion() ? "auto" : "smooth" }) : null); }
   if (unlinkedCard) renderUnlinked(unlinkedCard, unlinked, openStep);
   renderCoverage(covCard, coverage);
   { const p = takePendingFinding(); if (p) setTimeout(() => showFinding(p), 0); } // a finding asked for from Machine Summary before this page existed

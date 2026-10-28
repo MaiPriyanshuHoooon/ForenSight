@@ -5,6 +5,7 @@ import { CORRELATION_MODULE, parseFinding } from "./correlation.js";
 import { buildConclusions, renderConclusions } from "./machine-conclusions.js";
 import { buildPrograms, renderPrograms } from "./correlation-summary.js";
 import { buildEndpoints, renderEndpoints, isListen, progOf } from "./correlation-endpoints.js";
+import { isPhoneOnly } from "./correlation-verdict.js";
 import { openRecord, closeDrawer, expandInDialog, closeExpanded, goToFinding } from "./correlation-drawer.js";
 import { hideTip, toLocal, dayIndex, dayLabelY, minOf, maxOf, dateRangeInputs } from "./correlation-ui.js";
 
@@ -43,11 +44,13 @@ export function renderMachineSummary(container, { facts, modules, truncations })
   const filters = el("div", { class: "no-print flex flex-wrap items-center gap-3 mb-4 text-[12px] text-text-muted" });
   const printNote = el("p", { class: "print-only text-[12px] mb-2" });
   const progCard = el("div", { class: "glass-card p-5 cor-fixed" }), epCard = el("div", { class: "glass-card p-5 mt-4" });
-  container.append(filters, printNote, progCard, epCard);
+  const phoneOnly = isPhoneOnly(facts);
+  if (phoneOnly) container.appendChild(el("p", { class: "text-[12px] text-text-muted mb-4" }, "Programs and network endpoints are computer artifacts; not shown for a phone."));
+  else container.append(filters, printNote, progCard, epCard);
 
   // a program row that a finding cites opens that finding on the Correlation page
   const select = (i) => { closeDrawer(); if (findings[i]) goToFinding(findings[i].id); };
-  const refresh = () => renderPrograms(progCard, { programs, truncations, state, findingById, select, refresh });
+  const refresh = () => phoneOnly || renderPrograms(progCard, { programs, truncations, state, findingById, select, refresh });
   function drawFilters() {
     clear(filters);
     const set = (a, b) => { state.r0 = Math.max(state.minDay, Math.min(a, b)); state.r1 = Math.min(state.maxDay, Math.max(a, b)); drawFilters(); refresh(); };
@@ -68,7 +71,7 @@ export function renderMachineSummary(container, { facts, modules, truncations })
     term: isListen(f.Fields) ? f.Fields.local_address : f.Fields.remote_address,
     moduleName, findingById,
   });
-  renderEndpoints(epCard, { endpoints, truncations, findingById, openRecord: openConnection, expand: expandInDialog });
+  if (!phoneOnly) renderEndpoints(epCard, { endpoints, truncations, findingById, openRecord: openConnection, expand: expandInDialog });
 
   // the map has no width while the view is hidden, so fit it whenever the view comes on screen or the window changes
   let visible = false;
