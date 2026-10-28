@@ -320,4 +320,38 @@ public sealed class MobileReviewFixTests
     {
         Assert.StartsWith(expected, ForenSight.Modules.Mobile.Android.AdbClient.DescribeKey(before, now));
     }
+
+    // ---- RFU b: Android field trust ------------------------------------------------------------------
+
+    [Fact]
+    public void A_versionName_that_plants_a_package_block_neither_hides_the_sideloaded_app_nor_adds_a_fake()
+    {
+        // com.spy.app's author set versionName to text that ends its block and opens a fake one: the spy's own SYSTEM-less
+        // flags now sit under "com.google.android.gms", and a fake "com.bank.official" block appears.
+        const string dumpsys = "Packages:\n" +
+            "  Package [com.spy.app] (1):\n    versionName=1.0\n" +
+            "  Package [com.bank.official] (9):\n    versionName=6.6\n    flags=[ HAS_CODE ]\n" +
+            "  Package [com.google.android.gms] (9):\n    versionName=x\n    flags=[ SYSTEM HAS_CODE ]\n" +
+            "  Package [com.google.android.gms] (2):\n    versionName=24.1\n    flags=[ SYSTEM HAS_CODE ]\n";
+        var system = ForenSight.Modules.Mobile.Android.AdbSystemCollectors.ParsePmList("package:com.google.android.gms\n");
+        var user = ForenSight.Modules.Mobile.Android.AdbSystemCollectors.ParsePmList("package:com.spy.app\npackage:bad name\n");
+        var apps = ForenSight.Modules.Mobile.Android.AdbSystemCollectors.Reconcile(
+            ForenSight.Modules.Mobile.Android.AdbSystemCollectors.ParsePackages(dumpsys), system, user, out var rejected);
+
+        Assert.DoesNotContain(apps, a => a.Package == "com.bank.official");         // not on pm's list: planted
+        Assert.DoesNotContain(apps, a => a.Package == "com.google.android.gms");    // seen twice: neither block is trusted
+        var spy = Assert.Single(apps, a => a.Package == "com.spy.app");
+        Assert.False(spy.System);                                                    // status from pm -3, not from dumpsys flags
+        Assert.Equal(3, rejected);
+        Assert.Single(user);                                                         // "bad name" is not a package name
+    }
+
+    [Fact]
+    public void Every_user_package_survives_even_without_a_dumpsys_block()
+    {
+        var apps = ForenSight.Modules.Mobile.Android.AdbSystemCollectors.Reconcile(new(), new HashSet<string>(),
+            new HashSet<string> { "com.hidden.app" }, out _);
+        Assert.Equal("com.hidden.app", Assert.Single(apps).Package);
+        Assert.False(apps[0].System);
+    }
 }

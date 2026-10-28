@@ -281,6 +281,8 @@ public sealed class MobileAndroidTests
             ("dumpsys account", "    Account {name=raj.k@gmail.com, type=com.google}\n"),
             ("dumpsys package packages", "Packages:\n  Package [com.whatsapp] (1):\n    versionName=2.24\n    flags=[ HAS_CODE ]\n    firstInstallTime=2026-01-02 10:11:12\n    installerPackageName=com.android.vending\n"),
             ("query-activities", "com.whatsapp/.Main\n"),
+            ("list packages -s", "package:com.android.settings\n"),
+            ("list packages -3", "package:com.whatsapp\n"),
         }).ToArray();
         using var fake = new FakeAdb(dir.Path, responses, agentLines: null);
         var (facts, footprint) = await RunModuleAsync(fake, Path.Combine(dir.Path, "out"));
@@ -298,6 +300,7 @@ public sealed class MobileAndroidTests
         Assert.Equal("USB (ADB)", Assert.Single(facts, f => f.SubArtifact == "Device").Fields["connected_via"]);
         Assert.Contains("mms: NOT COLLECTED", log);
         Assert.Contains("sms: 1 via ADB fallback", log);
+        Assert.Contains("system/user status from 'pm list packages -s/-3'", log);
         Assert.Contains("contacts: 0 via ADB fallback (the provider returned no rows)", log);
     }
 

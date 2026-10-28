@@ -201,10 +201,26 @@ public sealed class AndroidPhoneModule : ICollectorModule
                         return "dumpsys package was refused";
                     var launcher = await adb.ShellAsync("Installed Applications", ct, "cmd", "package", "query-activities", "--brief",
                         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER");
-                    foreach (var line in AdbSystemCollectors.PackagesToAgentLines(AdbSystemCollectors.ParsePackages(packages),
+                    var systemList = await adb.ShellAsync("Installed Applications", ct, "pm", "list", "packages", "-s");
+                    var userList = await adb.ShellAsync("Installed Applications", ct, "pm", "list", "packages", "-3");
+                    var parsed = AdbSystemCollectors.ParsePackages(packages);
+                    var rejected = 0;
+                    var checkedNote = "";
+                    if (systemList is not null && userList is not null)
+                    {
+                        parsed = AdbSystemCollectors.Reconcile(parsed, AdbSystemCollectors.ParsePmList(systemList), AdbSystemCollectors.ParsePmList(userList), out rejected);
+                        checkedNote = "system/user status from 'pm list packages -s/-3'" + (rejected > 0
+                            ? $"; {rejected:N0} dumpsys block(s) REJECTED (a package pm does not list, or listed twice — the sign of a versionName " +
+                              "that imitates dumpsys's own lines); each user app among them is kept with its name only; "
+                            : "; ");
+                    }
+                    else
+                        checkedNote = "'pm list packages' was refused, so system/user status comes from dumpsys's flags, which an app's own " +
+                                      "versionName can imitate; ";
+                    foreach (var line in AdbSystemCollectors.PackagesToAgentLines(parsed,
                                  launcher is null ? null : AdbSystemCollectors.ParseLauncherPackages(launcher), zone, offset))
                         fallback.Accept(line);
-                    return (launcher is null ? "launcher list unavailable, so every preinstalled app was KEPT rather than filtered; " : "") +
+                    return checkedNote + (launcher is null ? "launcher list unavailable, so every preinstalled app was KEPT rather than filtered; " : "") +
                            "labels are package names (ADB cannot read app labels)" +
                            (zone is null ? "; install times converted with the phone's current UTC offset" : "");
                 }

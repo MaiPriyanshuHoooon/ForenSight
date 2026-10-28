@@ -104,6 +104,44 @@ internal static class AdbSystemCollectors
         return list;
     }
 
+    /// <summary><c>pm list packages -s</c> / <c>-3</c>: <c>package:com.foo</c> lines → names. pm prints names only, so an
+    /// author-chosen value (a versionName) cannot reach this list the way it can reach dumpsys's text.</summary>
+    public static HashSet<string> ParsePmList(string text)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in text.Split('\n'))
+        {
+            var t = raw.Trim();
+            if (t.StartsWith("package:", StringComparison.Ordinal) && AdbClient.IsPackageName(t[8..]))
+                set.Add(t[8..]);
+        }
+        return set;
+    }
+
+    /// <summary>Checks dumpsys blocks against pm's lists: system/user status comes from pm, a block for a package pm does not
+    /// list or a package seen twice (a block planted through a versionName) is rejected, and every user (-3) package is
+    /// kept, with a bare record when its block was rejected or missing.</summary>
+    public static List<DumpsysPackage> Reconcile(List<DumpsysPackage> parsed, IReadOnlySet<string> system, IReadOnlySet<string> user, out int rejected)
+    {
+        var twice = parsed.GroupBy(p => p.Package).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        var kept = new List<DumpsysPackage>();
+        rejected = 0;
+        foreach (var p in parsed)
+        {
+            var isSystem = system.Contains(p.Package);
+            if (twice.Contains(p.Package) || (!isSystem && !user.Contains(p.Package)) || (isSystem && user.Contains(p.Package)))
+            {
+                rejected++;
+                continue;
+            }
+            kept.Add(p with { System = isSystem, UpdatedSystem = isSystem && p.UpdatedSystem });
+        }
+        var have = kept.Select(p => p.Package).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in user.Where(n => !have.Contains(n)).Order(StringComparer.Ordinal))
+            kept.Add(new DumpsysPackage(name, null, null, null, null, false, false, Array.Empty<string>()));
+        return kept;
+    }
+
     /// <summary><c>cmd package query-activities --brief … LAUNCHER</c>: <c>com.foo/.Main</c> lines → packages.</summary>
     public static HashSet<string> ParseLauncherPackages(string text)
     {
