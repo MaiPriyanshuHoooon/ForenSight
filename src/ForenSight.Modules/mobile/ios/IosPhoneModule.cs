@@ -29,6 +29,10 @@ public sealed class IosPhoneModule : ICollectorModule
 
     /// <summary>How long 'encryption off' keeps being retried after a failure, and the pause between tries. Test seams.</summary>
     internal static TimeSpan CleanupWindow { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>How long a refused backup start (passcode prompt still open) is retried, and the pause between tries. Test seams.</summary>
+    internal static TimeSpan BackupStartWindow { get; set; } = TimeSpan.FromMinutes(3);
+    internal static TimeSpan BackupStartRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
     internal static TimeSpan CleanupRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>The databases Phase 2 parses: (domain, relative path, what, parser).</summary>
@@ -215,7 +219,31 @@ public sealed class IosPhoneModule : ICollectorModule
             context.Progress.SetActivity("iPhone: encrypted backup (this can take a long time)");
             // idevicebackup2 reports its errors on STDOUT, so the last non-progress lines are kept for the disclosure.
             var lastLines = new Queue<string>();
-            var (bExit, _, bErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
+            // Retried while the phone refuses the session: right after 'encryption on' it shows a passcode prompt, and until the
+            // examiner types it the backup service fails the version exchange (seen on a real iPhone 15 Pro, iOS 26.3.1).
+            var startUntil = DateTime.UtcNow + BackupStartWindow;
+            var starts = 0;
+            int bExit;
+            string bErr;
+            while (true)
+            {
+                starts++;
+                lock (lastLines)
+                    lastLines.Clear();
+                (bExit, _, bErr) = await RunBackupAsync();
+                bool refused;
+                lock (lastLines)
+                    refused = bExit != 0 && lastLines.Any(l => l.Contains("protocol version exchange", StringComparison.OrdinalIgnoreCase));
+                if (!refused || DateTime.UtcNow >= startUntil)
+                    break;
+                context.Progress.SetActivity("iPhone: waiting for the phone — unlock it and enter its passcode if it asks");
+                await Task.Delay(BackupStartRetryDelay, ct);
+            }
+            if (starts > 1)
+                Disclose(context, $"iPhone: the backup service refused {starts - 1} start(s) (protocol version exchange) before " +
+                    (bExit == 0 ? "accepting one" : "the retry window ended") + "; the phone was waiting for its passcode or still busy.");
+
+            Task<(int ExitCode, string StdOut, string StdErr)> RunBackupAsync() => idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
                 stdoutLineSink: line =>
                 {
                     if (line.Contains('%'))
@@ -229,6 +257,7 @@ public sealed class IosPhoneModule : ICollectorModule
                         }
                     }
                 });
+
             var backupDir = FindBackupDir(backupRoot, device.Identifier);
             if (bExit != 0 || backupDir is null)
             {

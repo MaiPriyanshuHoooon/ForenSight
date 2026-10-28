@@ -135,6 +135,25 @@ public sealed class MobileIosTests
     }
 
     [Fact]
+    public async Task A_backup_start_refused_while_the_passcode_prompt_is_open_is_retried_until_the_phone_accepts()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false, backupRefusals: 2);
+        var (window, delay) = (IosPhoneModule.BackupStartWindow, IosPhoneModule.BackupStartRetryDelay);
+        (IosPhoneModule.BackupStartWindow, IosPhoneModule.BackupStartRetryDelay) = (TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(100));
+        try
+        {
+            var footprint = new FootprintLog();
+            var facts = await new IosPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
+            Assert.Equal(3, fake.Calls.Count(c => c.Contains("backup --full")));
+            Assert.Equal(2, facts.Count(f => f.SubArtifact == "Messages"));                 // was: nothing parsed (runs 3 and 4)
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("refused 2 start(s)"));
+        }
+        finally { (IosPhoneModule.BackupStartWindow, IosPhoneModule.BackupStartRetryDelay) = (window, delay); }
+    }
+
+    [Fact]
     public async Task A_phone_that_drops_off_usb_still_gets_its_temporary_password_removed_and_the_failure_is_explained()
     {
         // Seen on a real iPhone 15 Pro (docs/MOBILE-DEVICE-PROGRESS.md): the backup failed mid-way, the single 'encryption off'
@@ -226,7 +245,7 @@ internal sealed class FakeIdevice : IDisposable
     /// <param name="trusted">Whether this computer holds a pairing record the phone accepts ('idevicepair validate').</param>
     /// <param name="backupHangs">'idevicebackup2 backup' never returns (a step timeout or a stuck phone).</param>
     public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false, bool trusted = true,
-        bool backupHangs = false, string? willEncryptAnswer = null, bool legacyInstaller = false, int offFailures = 0, string? backupFailsSaying = null)
+        bool backupHangs = false, string? willEncryptAnswer = null, bool legacyInstaller = false, int offFailures = 0, string? backupFailsSaying = null, int backupRefusals = 0)
     {
         Sidecar = Path.Combine(root, "sidecar");
         var tools = Path.Combine(Sidecar, "mobile", "libimobiledevice", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -268,6 +287,8 @@ internal sealed class FakeIdevice : IDisposable
                  if [ $n -le {offFailures} ]; then echo 'ERROR: Could not connect to lockdownd (-8)'; exit 255; fi
                  echo 'Backup encryption has been disabled successfully.';;
               *"backup --full"*)
+                 b=$(cat '{_dir}/backup-tries' 2>/dev/null || echo 0); b=$((b+1)); echo $b > '{_dir}/backup-tries'
+                 if [ $b -le {backupRefusals} ]; then echo 'Could not perform backup protocol version exchange, error code -1.'; exit 255; fi
                  {(backupHangs ? "sleep 60; exit 1" : ":")}
                  {(backupFailsSaying is null ? ":" : $"echo '[==   ]  5% (1 MB/9 MB)'; echo '{backupFailsSaying}'; exit 255")}
                  for last; do :; done
