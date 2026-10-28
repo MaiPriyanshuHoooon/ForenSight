@@ -39,9 +39,9 @@ internal enum LinkType { Identity, Record, Value, SideBySide }
 internal enum Traits
 {
     None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64, JustCreated = 128,
-    // Phone facts: read once from the record (Incoming..AlphaSender) or stamped in Finish from Contacts / Device (Saved..OwnNumber).
+    // Phone facts: read once from the record (Incoming..AlphaSender) or stamped in Finish from Contacts / Device (Saved..NoInstallRecord).
     Incoming = 256, Outgoing = 512, Sideloaded = 1024, TakeoverSms = 2048, TakeoverOther = 4096, AlphaSender = 16384,
-    Saved = 32768, OwnNumber = 65536,
+    Saved = 32768, OwnNumber = 65536, NoInstallRecord = 131072,
 }
 
 /// <summary>Which catalogue family a program belongs to.</summary>
@@ -739,6 +739,14 @@ internal static class CorrelationTable
             "Ordinary personal cryptocurrency use.",
             "installed then used, joined by package; the app being present says nothing about holdings; an install with no usage, and every iPhone install, is an unlinked signal"),
 
+        new("COR-PH17-01", "App used, no install record found", Triage.Hiding,
+            new[] { new Step("App in a catalogue list was used, and Installed Applications holds no row for it", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse" && e.Family != Family.None) },
+            new[] { "Ordinary clean-up: the person uninstalled an app they used.", "An update that replaced the package." },
+            Note: "catalogue families only (remote control, anonymity, crypto wallet, hidden vault, wipe tool); read as \"no install record found\", never \"deleted\"; only judged when Installed Applications was collected; High for a remote-control app",
+            AnchorFinal: e => (e.Traits & Traits.NoInstallRecord) != 0,
+            Rate: s => s[0]!.Value.Family == Family.RemoteAccess ? Severity.High : Severity.Medium,
+            Checked: (0, "catalogue-list apps used", "have no install record", null)),
+
         AppFamily("COR-PH23-01", "Wipe tool installed, then used", Triage.Hiding, Family.AntiForensic, "wipe-tool",
             "Freeing storage or selling the phone.",
             "secure-delete and file-shredder apps; installed then used, joined by package; an install with no usage, and every iPhone install, is an unlinked signal"),
@@ -1128,7 +1136,7 @@ internal static class CorrelationTable
         Add(new[] { "mobile.ios" }, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"),
             Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Sig: Sig.Family | Sig.Package));
         Add(Ph, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")),
-            Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc"), Tag: "appuse"));
+            Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc"), Tag: "appuse", Sig: Sig.Family));
         Add(Ph, "Calendar", new Projection(ActKind.Scheduled, TimeKind.Range, F("start_utc"), Item: F("title"), Detail: F("Location|location", "Attendees|attendees"),
             EndFields: F("end_utc"), Group: Triage.Internet));
         Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
@@ -1302,6 +1310,7 @@ internal static class CorrelationTable
         ["Extensions"] = Inventory, ["Browser Wallet Extensions"] = Inventory, ["Recoverability Disclosure"] = Diag, ["Collection Blocked"] = Diag, ["RAM Capture Manifest"] = Diag,
         ["External IP"] = "operator-initiated lookup by the tool itself", ["Desktop Screenshot"] = "captured by the tool itself",
         ["Log Integrity"] = Diag,
+        ["Phone Watchlist Hit"] = "single-record signal; the call, message or device row it names is projected on its own", ["Known Stalkerware Package"] = "single-record signal; the Installed Applications row it names is projected on its own",
         [FindingSub] = "the correlation engine's own output; never read back", [ActivitySub] = "the correlation engine's own output; never read back", [CoverageSub] = "the correlation engine's own output; never read back",
         ["User Accounts"] = "identity directory used to resolve SIDs; records no act", ["Hardware Footprint"] = State, ["OS Install Info"] = State,
         ["Saved Wi-Fi Networks"] = Auto, ["Wi-Fi Networks (Visible)"] = State, ["Connected Devices (ARP)"] = State, ["Firewall"] = Inventory,

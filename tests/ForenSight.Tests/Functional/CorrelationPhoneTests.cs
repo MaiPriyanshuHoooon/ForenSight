@@ -184,6 +184,17 @@ public class CorrelationPhoneTests
         Assert.Empty(Rule(new[] { App("com.example.notes", T(9, 0)), Use("com.example.notes", T(10, 0)) }, rule));
     }
 
+    [Fact]
+    public void Ph17_catalogue_app_used_with_no_install_row_fires_only_when_installs_were_collected()
+    {
+        var other = App("com.example.notes", T(8, 0));
+        var f = Assert.Single(Rule(new[] { other, Use("com.anydesk.anydeskandroid", T(10, 0)) }, "COR-PH17-01"));
+        Assert.Equal(Severity.High, f.Severity);
+        Assert.Empty(Rule(new[] { App("com.anydesk.anydeskandroid", T(8, 0)), Use("com.anydesk.anydeskandroid", T(10, 0)) }, "COR-PH17-01"));
+        Assert.Empty(Rule(new[] { Use("com.anydesk.anydeskandroid", T(10, 0)) }, "COR-PH17-01"));   // no Installed Applications at all: absence means nothing
+        Assert.Empty(Rule(new[] { other, Use("com.example.maps", T(10, 0)) }, "COR-PH17-01"));   // not a catalogue app
+    }
+
     // ---- PH-5 ----
     private static List<Fact> LinkScenario(string visit = "https://www.Parcel-Track.example/hold?id=7/", string sender = "+91 90000 11111", bool contact = false)
     {
