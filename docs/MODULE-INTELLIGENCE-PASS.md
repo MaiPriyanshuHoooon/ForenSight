@@ -1038,6 +1038,7 @@ the report. Run it for every change before marking a row ☑.
 | Module / sub-artifact | Change | Commit |
 |---|---|---|
 | `crossplatform.osmetrics` :: Installed Applications | Hard-excluded auto-installed packages with no desktop entry (1,515 → ~150 expected). Added `install_type` (User-installed / Pre-installed (launchable)) and `installed_on` from dpkg.log. Renamed `name` → `application`. Dropped `status` and `source`, both 100% constant. | `541aadf` |
+| `analyzers.keywordhash` :: PII Hit on `mobile.*` | Skip a PII hit when the matched field is the phone record's own identifier: Contacts `phone_numbers`/`emails`, Call Log and Messages `counterpart`/`counterpart_name`, Device `phone_number`/`imei`/`serial`/`identifier` (pairwise by kind; message `body` untouched). Analysis-time skip, disclosed per sub-artifact in the footprint. Measured on the kept iPhone scan (4,253 facts): 722 → 128 PII Hits (Phone/Contacts 346 → 3, Phone/Call Log 237 → 0; UPI 21, e-mail 12, Aadhaar-valid 7 in Messages kept). The 3 left are Contacts `name` values that are bare numbers, left on purpose. | `176dbca` |
 
 ### USB Device History — cross-OS status (2026-10-07 evening)
 - One schema on all three OSes (`common/UsbColumns.cs`); `device_type` removed everywhere; ids `0x04E8`, revision `1.00`, times ISO UTC, users joined with "; ".
