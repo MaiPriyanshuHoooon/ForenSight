@@ -354,4 +354,16 @@ public sealed class MobileReviewFixTests
         Assert.Equal("com.hidden.app", Assert.Single(apps).Package);
         Assert.False(apps[0].System);
     }
+
+    [Theory]
+    [InlineData("UKFA9XBX6K.net.whatsapp.WhatsApp", "WhatsApp")] // real iPhone 15 Pro: Team ID prefix
+    [InlineData("net.whatsapp.WhatsApp", "WhatsApp")]
+    [InlineData("com.apple.Telephony", "Phone")]
+    [InlineData(null, "Phone")]
+    [InlineData("ABCDE12345.com.unknown.voip", "com.unknown.voip")]
+    [InlineData("com.example.voip", "com.example.voip")]
+    public void An_iphone_call_provider_is_named_without_its_team_id(string? provider, string expected)
+    {
+        Assert.Equal(expected, IosParsers.CallApp(provider));
+    }
 }

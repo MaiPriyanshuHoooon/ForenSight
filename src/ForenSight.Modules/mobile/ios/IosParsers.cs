@@ -115,7 +115,11 @@ internal static class IosParsers
 
     // ---- Call Log: HomeDomain Library/CallHistoryDB/CallHistory.storedata ---------------------------
 
-    public static string CallApp(string? provider) => provider switch
+    /// <summary>The VoIP provider as a name. iOS can prefix the developer's 10-character Team ID
+    /// ("UKFA9XBX6K.net.whatsapp.WhatsApp", seen on a real iPhone 15 Pro); it is dropped before matching.</summary>
+    public static string CallApp(string? provider) => (provider is { Length: > 11 } && provider[10] == '.'
+            && provider[..10].All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterUpper(c)) && provider[11..].Contains('.')
+        ? provider[11..] : provider) switch
     {
         null or "" or "com.apple.Telephony" => "Phone",
         "com.apple.FaceTime" => "FaceTime",
@@ -125,7 +129,7 @@ internal static class IosParsers
         "com.skype.skype" => "Skype",
         "com.viber" => "Viber",
         "com.facebook.Messenger" => "Messenger",
-        _ => provider,
+        var other => other!,
     };
 
     public static List<Fact> Calls(string moduleId, string callHistory)
