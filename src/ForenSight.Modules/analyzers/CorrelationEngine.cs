@@ -249,9 +249,8 @@ internal sealed class CorrelationEngine
     }
 
     private readonly HashSet<string> _contacts = new(StringComparer.OrdinalIgnoreCase), _ownNumbers = new(StringComparer.OrdinalIgnoreCase);
-    private string? _maker;
 
-    /// <summary>Contacts and Device are not acts; they are only consulted (saved-contact, own-number and maker-package guards).</summary>
+    /// <summary>Contacts and Device are not acts; they are only consulted (saved-contact and own-number guards).</summary>
     private void RegisterPhone(Fact fact)
     {
         var f = fact.Fields;
@@ -265,15 +264,13 @@ internal sealed class CorrelationEngine
         {
             foreach (var n in Parts(f.GetValueOrDefault("phone_number")))
                 if (JoinKeys.Counterpart(n) is { } k) _ownNumbers.Add(k);
-            var m = new string((f.GetValueOrDefault("manufacturer") ?? "").Where(char.IsAsciiLetterOrDigit).ToArray()).ToLowerInvariant();
-            if (m.Length >= 3 && (_maker is null || string.CompareOrdinal(m, _maker) < 0)) _maker = m;   // smallest wins: order-free
         }
     }
 
     /// <summary>Stamps the guards a step cannot see at Observe time (the address book may come after the message).</summary>
     private void MarkPhone()
     {
-        if (_contacts.Count == 0 && _ownNumbers.Count == 0 && _maker is null) return;
+        if (_contacts.Count == 0 && _ownNumbers.Count == 0) return;
         for (var i = 0; i < _events.Count; i++)
         {
             var e = _events[i];
@@ -283,8 +280,6 @@ internal sealed class CorrelationEngine
                 if (_contacts.Contains(n)) t |= Traits.Saved;
                 if (_ownNumbers.Contains(n)) t |= Traits.OwnNumber;
             }
-            else if (e.Kind == ActKind.Installed && _maker is { } mk && e.Name is { } pkg
-                && (pkg.StartsWith(mk + ".", StringComparison.OrdinalIgnoreCase) || pkg.Contains("." + mk + ".", StringComparison.OrdinalIgnoreCase))) t |= Traits.MakerPackage;
             if (t != Traits.None) _events[i] = e with { Traits = e.Traits | t };
         }
     }
@@ -296,7 +291,6 @@ internal sealed class CorrelationEngine
         if (f.TryGetValue("direction", out var d)) t |= d == "incoming" ? Traits.Incoming : d == "outgoing" ? Traits.Outgoing : Traits.None;
         if (f.TryGetValue("counterpart", out var c) && c is not null && !c.Contains('@') && c.Any(char.IsLetter)) t |= Traits.AlphaSender;
         if (f.TryGetValue("risk_indicator", out var r) && r is not null && r.StartsWith("Sideloaded", StringComparison.Ordinal)) t |= Traits.Sideloaded;
-        if (f.TryGetValue("launchable", out var l) && l == "false") t |= Traits.NoLauncher;
         if (f.TryGetValue("granted_permissions", out var g) && g is not null)
         {
             foreach (var p in new[] { "read SMS", "receive SMS", "send SMS", "accessibility" }) if (g.Contains(p, StringComparison.Ordinal)) { t |= Traits.TakeoverSms; break; }
@@ -363,6 +357,7 @@ internal sealed class CorrelationEngine
         if (f.TryGetValue("signature_status", out var ssv) && ssv is "Unsigned" or "Untrusted") traits |= Traits.NotTrusted;   // NotApplicable and Unreadable mean the question was not answered
         if (timeKind is TimeKind.Exact or TimeKind.List or TimeKind.Range && ticks > 0 && counts)
         {
+            _actSources[fact.SubArtifact] = _actSources.GetValueOrDefault(fact.SubArtifact) + 1;
             if (ticks < _minTicks) _minTicks = ticks;
             if (last > _maxTicks) _maxTicks = last;
         }
@@ -764,6 +759,7 @@ internal sealed class CorrelationEngine
         var f = fact.Fields;
         if ((s & Sig.Analyzer) != 0 && fact.Severity is { } sev && sev >= Severity.Medium) return AnalyzerSignal(fact.SubArtifact, sev);
         if ((s & Sig.Always) != 0 && p.AlwaysReason is { } why && (p.SignalWhen is null || p.SignalWhen(e))) return why;
+        if ((s & Sig.Package) != 0 && e.Family != Family.None && e.Name is not null) return $"App in the {CorrelationTable.FamilyLabel(e.Family)} list: {e.Name}";
         if ((s & Sig.Catalogue) != 0 && e.Family is not (Family.None or Family.RemoteAccess))   // a remote-access program is a playbook anchor, never a signal on its own
             return $"Program from an anonymity, encryption or anti-forensic family: {BareName(e)}";
         if ((s & Sig.Command) != 0 && p.CommandFields is { } cf)
@@ -876,7 +872,7 @@ internal sealed class CorrelationEngine
         var all = new List<Finding>();
         var cited = new HashSet<int>();
         var capNotes = new List<string>();
-        var ruleStatus = new List<(string Id, string Name, string Status, int Found)>();
+        var ruleStatus = new List<(string Id, string Name, string Status, int Found, string? Checked)>();
 
         // L1: playbooks
         for (var p = 0; p < pbs.Length; p++)
@@ -890,7 +886,7 @@ internal sealed class CorrelationEngine
                 capNotes.Add($"{pbs[p].Id}: {found.Count} found, first {CorrelationTable.FindingCapPerRule} (by first act time) kept");
                 KeepCap(found);
             }
-            ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], totalFound) + (pbs[p].Note is { } pn ? "; " + pn : "") + CapText(totalFound) + (PackSources?.GetValueOrDefault(pbs[p].Id) is { } src ? "; rule source " + src : ""), totalFound));
+            ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], totalFound) + (pbs[p].Note is { } pn ? "; " + pn : "") + CapText(totalFound) + (PackSources?.GetValueOrDefault(pbs[p].Id) is { } src ? "; rule source " + src : ""), totalFound, CheckedText(p, pbs[p], totalFound)));
             all.AddRange(found);
         }
         foreach (var f in all) foreach (var s in f.Steps) cited.Add(s.E.Fact);
@@ -916,8 +912,8 @@ internal sealed class CorrelationEngine
             KeepCap(multi);
         }
         foreach (var f in multi) foreach (var s in f.Steps) cited.Add(s.E.Fact);
-        ruleStatus.Add(("COR-CHAIN-01", "Linked activity", "evaluated, " + chainsTotal + " found" + CapText(chainsTotal), chainsTotal));
-        ruleStatus.Add(("COR-SIGNALS-01", "Several signals on one item", "evaluated, " + multiTotal + " found" + CapText(multiTotal), multiTotal));
+        ruleStatus.Add(("COR-CHAIN-01", "Linked activity", "evaluated, " + chainsTotal + " found" + CapText(chainsTotal), chainsTotal, null));
+        ruleStatus.Add(("COR-SIGNALS-01", "Several signals on one item", "evaluated, " + multiTotal + " found" + CapText(multiTotal), multiTotal, null));
         all.AddRange(chains);
         all.AddRange(multi);
 
@@ -944,7 +940,7 @@ internal sealed class CorrelationEngine
 
         // COR-POSTURE-01 and the off-host list read the facts directly, not the act events
         var posture = CorrelationPosture.Evaluate(facts, Watchlist, _moduleRows, PostureOn);
-        if (PostureOn) ruleStatus.Add((CorrelationPosture.RuleId, CorrelationPosture.RuleName, posture.Status, posture.Finding is null ? 0 : 1));
+        if (PostureOn) ruleStatus.Add((CorrelationPosture.RuleId, CorrelationPosture.RuleName, posture.Status, posture.Finding is null ? 0 : 1, null));
         if (posture.Finding is not null)
         {
             res.Findings.Add(posture.Finding);
@@ -1550,7 +1546,7 @@ internal sealed class CorrelationEngine
             var linked = f.Steps.Where(x => x.Link is not null && x.Required).ToList();
             var side = linked.Any(x => x.Link == LinkType.SideBySide);
             f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (linked.Count > 0 && linked.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
-            if (pb.Rate is { } rate) f.Severity = rate(chosen.Select(c => c is null ? (ActEvent?)null : c.E).ToArray());
+            if (pb.Rate is { } rate && !f.Steps.Any(x => x.E.HighPlus)) f.Severity = rate(chosen.Select(c => c is null ? (ActEvent?)null : c.E).ToArray());   // a High+ constituent keeps the finding High (§3.6)
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
             f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
@@ -1662,6 +1658,16 @@ internal sealed class CorrelationEngine
 
     private bool PhoneOnlyScan() =>
         _moduleRows.Keys.Any(m => m.StartsWith("mobile.", StringComparison.Ordinal)) && !_moduleRows.Keys.Any(m => m.StartsWith("windows.", StringComparison.Ordinal) || m.StartsWith("macos.", StringComparison.Ordinal) || m.StartsWith("linux.", StringComparison.Ordinal) || m.StartsWith("crossplatform.", StringComparison.Ordinal));
+
+    private readonly Dictionary<string, int> _actSources = new(StringComparer.Ordinal);
+
+    /// <summary>What a rule considered, in words: the candidates its step counted (from the candidate lists), how many linked, and an all-rows total when the rule names one.</summary>
+    private string CheckedText(int p, Playbook pb, int found)
+    {
+        var (step, what, linked, of) = pb.Checked ?? (0, "candidate(s) for \"" + pb.Steps[0].Name + "\"", "linked", null);
+        var total = of is null ? "" : _subRows.Where(kv => kv.Key.Item2 == of).Sum(kv => kv.Value).ToString("N0", CultureInfo.InvariantCulture) + " " + of.ToLowerInvariant() + "; ";
+        return $"{total}{_cand[p][step].Count:N0} {what}; {found:N0} {linked}";
+    }
 
     private string PlaybookStatus(Playbook pb, int found)
     {
@@ -2265,7 +2271,7 @@ internal sealed class CorrelationEngine
             }, Severity.Low);
     }
 
-    private Fact CoverageFact(List<(string Id, string Name, string Status, int Found)> rules, int findings, int unlinked, int bursts, string quietNote, string cutNote)
+    private Fact CoverageFact(List<(string Id, string Name, string Status, int Found, string? Checked)> rules, int findings, int unlinked, int bursts, string quietNote, string cutNote)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -2275,6 +2281,7 @@ internal sealed class CorrelationEngine
             {
                 w.WriteStartObject();
                 w.WriteString("rule_id", r.Id); w.WriteString("name", r.Name); w.WriteString("status", r.Status); w.WriteNumber("found", r.Found);
+                if (r.Checked is not null) w.WriteString("checked", r.Checked);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -2298,6 +2305,8 @@ internal sealed class CorrelationEngine
                 ["unknown_subartifacts"] = string.Join("; ", _unknown),
                 ["reference_time_utc"] = _maxTicks > 0 ? Iso(_maxTicks) : null,
                 ["quiet_hours_note"] = quietNote,
+                ["checked_span"] = _maxTicks > 0 ? $"{new DateTime(_minTicks, DateTimeKind.Utc):yyyy-MM-dd} \u2192 {new DateTime(_maxTicks, DateTimeKind.Utc):yyyy-MM-dd}" : null,
+                ["checked_sources"] = _actSources.Count > 0 ? string.Join("; ", _actSources.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key} {kv.Value}")) : null,
             });
     }
 }

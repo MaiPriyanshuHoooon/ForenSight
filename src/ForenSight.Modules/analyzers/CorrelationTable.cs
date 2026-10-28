@@ -39,16 +39,16 @@ internal enum LinkType { Identity, Record, Value, SideBySide }
 internal enum Traits
 {
     None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64, JustCreated = 128,
-    // Phone facts: read once from the record (Incoming..NoLauncher) or stamped in Finish from Contacts / Device (Saved..MakerPackage).
-    Incoming = 256, Outgoing = 512, Sideloaded = 1024, TakeoverSms = 2048, TakeoverOther = 4096, NoLauncher = 8192, AlphaSender = 16384,
-    Saved = 32768, OwnNumber = 65536, MakerPackage = 131072,
+    // Phone facts: read once from the record (Incoming..AlphaSender) or stamped in Finish from Contacts / Device (Saved..OwnNumber).
+    Incoming = 256, Outgoing = 512, Sideloaded = 1024, TakeoverSms = 2048, TakeoverOther = 4096, AlphaSender = 16384,
+    Saved = 32768, OwnNumber = 65536,
 }
 
 /// <summary>Which catalogue family a program belongs to.</summary>
 internal enum Family : byte { None, Anonymity, AntiForensic, Encryption, RemoteAccess, Crypto, Vault }
 
 [Flags]
-internal enum Sig { None = 0, Analyzer = 1, Always = 2, Catalogue = 4, Command = 8, Unsigned = 16, UserWritable = 32, Family = 64 }
+internal enum Sig { None = 0, Analyzer = 1, Always = 2, Catalogue = 4, Command = 8, Unsigned = 16, UserWritable = 32, Family = 64, Package = 128 }
 
 /// <summary>The seven triage groups (gateway §3.4b), in display order.</summary>
 internal enum Triage { Matches = 1, Hiding, Accounts, Internet, Crypto, Removable, Execution }
@@ -125,7 +125,8 @@ internal sealed record Playbook(
     Func<ActEvent, string?>? AnchorBy = null,
     bool AnchorAccount = false,
     Func<ActEvent, bool>? AnchorFinal = null,   // judged in Finish, once every event is known (a Where runs at Observe, before the rest of the log is seen)
-    Func<ActEvent?[], Severity>? Rate = null);   // when set, the rule decides its own severity from the chosen steps (null = step skipped)
+    Func<ActEvent?[], Severity>? Rate = null,
+    (int Step, string What, string Linked, string? Of)? Checked = null);   // coverage wording: candidates counted at Step, how many linked, and an optional all-rows total (Of = sub-artifact name)   // when set, the rule decides its own severity from the chosen steps (null = step skipped)
 
 internal static class CorrelationTable
 {
@@ -675,7 +676,8 @@ internal static class CorrelationTable
                 "A code for an account two people share.",
             },
             Note: "SMS and iMessage only (WhatsApp bodies are not collected); the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts",
-            Rate: s => s[2] is not null && (s[1]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium),
+            Rate: s => s[2] is not null && (s[1]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
+            Checked: (0, "code messages received", "sent on", null)),
 
         new("COR-PH2-01", "Sideloaded app with takeover access", Triage.Execution,
             new[]
@@ -689,13 +691,13 @@ internal static class CorrelationTable
                 "An enterprise or work app installed by an IT department.",
                 "A developer's own test build.",
             },
-            Note: "Android only and fixture-tested, not yet seen on hardware; the installer is not a store and the permission is granted; a package carrying the phone maker's own name is left out (a spoofed prefix would hide here); the launcher-icon and app-name facts are shown, never scored",
-            AnchorFinal: e => (e.Traits & Traits.MakerPackage) == 0,
-            Rate: s => s[1] is not null && (s[0]!.Value.Traits & Traits.TakeoverSms) != 0 ? Severity.High : Severity.Medium),
+            Note: "Android only and fixture-tested, not yet seen on hardware; the installer is not a store and the permission is granted; the launcher-icon and app-name facts are shown, never scored",
+            Rate: s => s[1] is not null && (s[0]!.Value.Traits & Traits.TakeoverSms) != 0 ? Severity.High : Severity.Medium,
+            Checked: (0, "sideloaded with takeover access", "found", "Installed Applications")),
 
-        AppFamily("COR-PH3-01", "Remote-control app set up, then used", Triage.Internet, Family.RemoteAccess,
+        AppFamily("COR-PH3-01", "Remote-control app set up, then used", Triage.Internet, Family.RemoteAccess, "remote-control",
             "Support from an employer's IT desk, or helping a relative on purpose.",
-            "installed then used, joined by package; the caller who asked for the install shares no identifier with the install and is NOT linked; on an iPhone the install time is only an upper bound and App Usage is not in a backup, so it stays at installed; the SMS that carried the access code names no package and is not linked",
+            "installed then used, joined by package; the caller who asked for the install shares no identifier with the install and is NOT linked; an install with no usage is an unlinked signal, not a finding, and an iPhone (no App Usage in a backup) shows installs only as unlinked signals; the SMS that carried the access code names no package and is not linked",
             s => s[1] is not null && s[0]!.Value.Orderable ? Severity.High : Severity.Medium),
 
         new("COR-PH5-01", "Link in a message was opened", Triage.Internet,
@@ -710,7 +712,8 @@ internal static class CorrelationTable
                 "A service message with a tracking link.",
             },
             Note: "joined on the exact link (scheme, www., trailing slash and case folded, query kept), never on the site; a message with several links joins on its first; High when the sender is a full number that is not in Contacts and not a registered sender ID; the app installed afterwards is shown only when COR-PH2-01 or COR-PH3-01 fires on its own",
-            Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.AlphaSender)) == 0 && s[0]!.Value.Name is not null ? Severity.High : Severity.Medium),
+            Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.AlphaSender)) == 0 && s[0]!.Value.Name is { } n && (n.Contains('@') || n.Length >= 8) ? Severity.High : Severity.Medium,
+            Checked: (0, "links received", "opened in the browser", null)),
 
         new("COR-PH6-01", "Paid the person who called", Triage.Accounts,
             new[]
@@ -723,29 +726,32 @@ internal static class CorrelationTable
                 "Paying a friend, family member or a delivery or service person the owner phoned.",
             },
             Note: "the payee number named in a debit message equals an earlier counterpart's number; High when that number is not in Contacts; a payment to a UPI id that holds no phone number is not read",
-            Rate: s => (s[0]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium),
+            Rate: s => (s[0]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
+            Checked: (1, "debit messages naming a payee number", "name an earlier contact", null)),
 
-        AppFamily("COR-PH7-01", "Anonymity app installed, then used", Triage.Hiding, Family.Anonymity,
+        AppFamily("COR-PH7-01", "Anonymity app installed, then used", Triage.Hiding, Family.Anonymity, "anonymity",
             "Ordinary privacy use; a VPN or Tor for news or travel.",
-            "installed then used, joined by package; the catalogue holds Tor, Orbot and Onion Browser names, not general VPN apps; on an iPhone it stops at installed"),
+            "installed then used, joined by package; the catalogue holds Tor, Orbot and Onion Browser names, not general VPN apps; an install with no usage, and every iPhone install, is an unlinked signal"),
 
-        AppFamily("COR-PH8-01", "Crypto wallet app installed, then used", Triage.Crypto, Family.Crypto,
+        AppFamily("COR-PH8-01", "Crypto wallet app installed, then used", Triage.Crypto, Family.Crypto, "crypto-wallet",
             "Ordinary personal cryptocurrency use.",
-            "installed then used, joined by package; the app being present says nothing about holdings; on an iPhone it stops at installed"),
+            "installed then used, joined by package; the app being present says nothing about holdings; an install with no usage, and every iPhone install, is an unlinked signal"),
 
-        AppFamily("COR-PH9-01", "Hidden-vault app installed, then used", Triage.Hiding, Family.Vault,
+        AppFamily("COR-PH9-01", "Hidden-vault app installed, then used", Triage.Hiding, Family.Vault, "hidden-vault",
             "A privacy habit for personal photos.",
-            "calculator-vault and photo-hider apps; installed then used, joined by package; on an iPhone it stops at installed"),
+            "calculator-vault and photo-hider apps; installed then used, joined by package; an install with no usage, and every iPhone install, is an unlinked signal"),
     };
 
-    private static Playbook AppFamily(string id, string name, Triage g, Family fam, string other, string note, Func<ActEvent?[], Severity>? rate = null) =>
+    private static Playbook AppFamily(string id, string name, Triage g, Family fam, string label, string other, string note, Func<ActEvent?[], Severity>? rate = null) =>
         new(id, name, g,
             new[]
             {
                 new Step("App installed", new[] { ActKind.Installed }, e => e.Family == fam),
-                new Step("Used", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse", JoinKind.Name, Optional: true),
+                new Step("Used", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse", JoinKind.Name),
             },
-            new[] { other }, Note: note, Rate: rate);
+            new[] { other }, Note: note, Rate: rate, Checked: (0, "in the " + label + " list", "used", "Installed Applications"));
+
+    public static string FamilyLabel(Family f) => f switch { Family.RemoteAccess => "remote-control", Family.Anonymity => "anonymity", Family.Crypto => "crypto-wallet", Family.Vault => "hidden-vault", Family.AntiForensic => "wipe-tool", _ => "catalogue" };
 
     private static bool MsgKey(ActEvent e, string tag, Traits dir) => e.Proj.Tag == tag && e.Token is not null && (e.Traits & dir) != 0;
 
@@ -1108,11 +1114,11 @@ internal static class CorrelationTable
         // factory image or the first boot, so it only bounds when the app existed (Bound), never a person's act.
         Add(new[] { "mobile.android" }, "Installed Applications",
             new Projection(ActKind.Installed, TimeKind.Exact, F("installed_on"), When: f => f.Fields.GetValueOrDefault("install_type") == "user",
-                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator", "Has launcher icon|launchable", "Permissions|granted_permissions"), Sig: Sig.Family),
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator", "Has launcher icon|launchable", "Permissions|granted_permissions"), Sig: Sig.Family | Sig.Package),
             new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"), When: f => f.Fields.GetValueOrDefault("install_type") != "user",
-                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator"), Sig: Sig.Family));
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator"), Sig: Sig.Family | Sig.Package));
         Add(new[] { "mobile.ios" }, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"),
-            Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Sig: Sig.Family));
+            Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Sig: Sig.Family | Sig.Package));
         Add(Ph, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")),
             Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc"), Tag: "appuse"));
         Add(Ph, "Calendar", new Projection(ActKind.Scheduled, TimeKind.Range, F("start_utc"), Item: F("title"), Detail: F("Location|location", "Attendees|attendees"),
@@ -1339,8 +1345,8 @@ internal static class CorrelationTable
             "com.carriez.flutter_hbb", "com.sand.airdroid", "com.sand.airsos",
             "com.anydesk.AnyDesk", "com.teamviewer.rc", "com.teamviewer.teamviewerQS", "com.carriez.flutterHbb", "com.sandstudio.airdroid.iphone" }),
         (Family.Anonymity, new[] { "org.torproject.android", "org.torproject.torbrowser", "org.torproject.torbrowser_alpha", "org.torproject.orbot", "com.miketigas.OnionBrowser" }),
-        (Family.Crypto, new[] { "io.metamask", "com.wallet.crypto.trustapp", "exodusmovement.exodus", "org.toshi", "com.coinbase.android", "com.binance.dev",
-            "io.metamask.MetaMask", "com.sixdays.trust", "exodus-movement.exodus", "org.toshi.distribution", "com.vilcsak.bitcoin2", "app.phantom" }),
+        (Family.Crypto, new[] { "io.metamask", "com.wallet.crypto.trustapp", "exodusmovement.exodus", "org.toshi",
+            "io.metamask.MetaMask", "com.sixdays.trust", "exodus-movement.exodus", "org.toshi.distribution", "app.phantom" }),
         (Family.Vault, new[] { "com.enchantedcloud.photovault", "com.kii.safe", "com.macymind.calculatorlock",
             "net.newsoftwares.NSVault", "com.keepsafe.KeepSafe", "com.smartanuj.hideitpro", "com.nq.vault" }),
     };

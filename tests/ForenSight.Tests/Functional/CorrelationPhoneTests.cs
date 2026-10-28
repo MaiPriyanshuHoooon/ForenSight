@@ -81,8 +81,47 @@ public class CorrelationPhoneTests
     {
         Assert.Empty(Rule(new[] { App("com.evil.kyc", T(9, 0), A, ("granted_permissions", "read SMS")) }, "COR-PH2-01"));
         Assert.Empty(Rule(new[] { Sideload(perms: "camera") }, "COR-PH2-01"));
-        Assert.Empty(Rule(new[] { Sideload("com.samsung.fake"), Mod(A, "Device", ("manufacturer", "samsung")) }, "COR-PH2-01"));
         Assert.Equal(1, Steps(Assert.Single(Rule(new[] { Sideload(), Use("com.evil.kyc", T(8, 0)) }, "COR-PH2-01"))).Count);
+    }
+
+    [Fact]
+    public void Ph2_maker_named_sideloaded_package_still_fires()
+    {
+        var f = Assert.Single(Rule(new[] { Sideload("com.samsung.update"), Mod(A, "Device", ("manufacturer", "samsung")), Use("com.samsung.update", T(11, 0)) }, "COR-PH2-01"));
+        Assert.Equal(Severity.High, f.Severity);
+    }
+
+    [Fact]
+    public void Rate_never_lowers_a_High_constituent()
+    {
+        var bank = Msg("incoming", "VK-HDFCBK", "Rs 4500.00 debited from A/c XX1234 and credited to VPA 9811122233@ybl", T(9, 30)) with { Severity = Severity.High };
+        var f = Assert.Single(Rule(new[] { CallTo("+91 98111 22233", T(9, 0), "incoming"), Contact("09811122233"), bank }, "COR-PH6-01"));
+        Assert.Equal(Severity.High, f.Severity);   // saved contact alone would be Medium
+    }
+
+    [Fact]
+    public void Ph6_otp_message_naming_a_number_is_not_a_payment()
+    {
+        var f = new[] { CallTo("+91 98111 22233", T(9, 0), "incoming"), Msg("incoming", "VK-HDFCBK", "OTP for payment of Rs 500 to 9811122233 is 482913", T(9, 30)) };
+        Assert.Empty(Rule(f, "COR-PH6-01"));
+    }
+
+    [Fact]
+    public void Ph5_six_digit_short_code_sender_is_Medium()
+    {
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(LinkScenario(sender: "567678"), "COR-PH5-01")).Severity);
+    }
+
+    [Fact]
+    public void Coverage_rules_carry_what_was_checked_and_the_span_and_sources()
+    {
+        var o = Run(OtpScenario().Append(App("com.example.notes", T(8, 0))));
+        var cov = Coverage(o);
+        var rules = System.Text.Json.JsonDocument.Parse(cov.Fields["rules"]!).RootElement.EnumerateArray().ToDictionary(e => e.GetProperty("rule_id").GetString()!);
+        Assert.Equal("1 code messages received; 1 sent on", rules["COR-PH1-01"].GetProperty("checked").GetString());
+        Assert.Equal("1 installed applications; 0 in the remote-control list; 0 used", rules["COR-PH3-01"].GetProperty("checked").GetString());
+        Assert.Equal("2026-10-10 \u2192 2026-10-10", cov.Fields["checked_span"]);
+        Assert.Contains("Messages 2", cov.Fields["checked_sources"]);
     }
 
     // ---- PH-3 / 7 / 8 / 9 ----
@@ -90,15 +129,17 @@ public class CorrelationPhoneTests
     public void Ph3_remote_control_app_android_used_High_iphone_installed_Medium()
     {
         Assert.Equal(Severity.High, Assert.Single(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)), Use("com.anydesk.anydeskandroid", T(9, 30)) }, "COR-PH3-01")).Severity);
-        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)) }, "COR-PH3-01")).Severity);
-        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { App("com.anydesk.AnyDesk", T(9, 0), I) }, "COR-PH3-01")).Severity);
+        Assert.Empty(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)) }, "COR-PH3-01"));   // install only: an unlinked signal, not a finding
+        Assert.Empty(Rule(new[] { App("com.anydesk.AnyDesk", T(9, 0), I) }, "COR-PH3-01"));
+        var o = Run(new[] { App("com.anydesk.AnyDesk", T(9, 0), I) });
+        Assert.Contains("unlinked", string.Join(" ", Findings(o).SelectMany(f => f.Fields.Values)).ToLowerInvariant());
     }
 
     [Fact]
     public void Ph3_other_package_or_use_of_a_different_app_does_not_fire_or_link()
     {
         Assert.Empty(Rule(new[] { App("com.whatsapp", T(9, 0)), Use("com.whatsapp", T(9, 30)) }, "COR-PH3-01"));
-        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)), Use("com.other", T(9, 30)) }, "COR-PH3-01")).Severity);
+        Assert.Empty(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)), Use("com.other", T(9, 30)) }, "COR-PH3-01"));
     }
 
     [Theory]
@@ -108,6 +149,7 @@ public class CorrelationPhoneTests
     public void App_families_fire_on_a_catalogue_package_and_not_on_others(string rule, string pkg)
     {
         Assert.Single(Rule(new[] { App(pkg, T(9, 0)), Use(pkg, T(10, 0)) }, rule));
+        Assert.Empty(Rule(new[] { App(pkg, T(9, 0)) }, rule));
         Assert.Empty(Rule(new[] { App("com.example.notes", T(9, 0)), Use("com.example.notes", T(10, 0)) }, rule));
     }
 

@@ -88,7 +88,7 @@ internal static class PhoneKeys
         var debit = false;
         foreach (var w in DebitWords) if (body.Contains(w, StringComparison.OrdinalIgnoreCase)) { debit = true; break; }
         if (!debit) return null;
-        try { return Payee.Match(body) is { Success: true } m ? m.Groups[1].Value : null; }
+        try { return !CodeWording.IsMatch(body) && Payee.Match(body) is { Success: true } m ? m.Groups[1].Value : null; }
         catch (RegexMatchTimeoutException) { return null; }
     }
 
