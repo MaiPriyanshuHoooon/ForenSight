@@ -1,4 +1,4 @@
-# Phone playbooks — design (draft 2026-10-29, awaiting operator OK)
+# Phone playbooks — design (operator APPROVED 2026-10-29: PH-1..PH-3, PH-5..PH-6, the app families and the PII fix; PH-4 waits for the Android run)
 
 New rows in `CorrelationTable.Playbooks`, inside the approved correlation gateway (§3.4b: "a new row is
 table data, not new engine code"). The engine's hard rule holds throughout: **records link only through
@@ -77,6 +77,49 @@ forwarding code, so the bank's OTP calls ring the fraudster. India's DoT suspend
 | 1 | That target had called | Call Log / Messages with the **target number** as counterpart, before step 0 | the forwarding target (identity) | strong |
 
 - **Gate:** build only if a real Android phone and the iPhone record a dialled MMI code in their call log. iOS call history may not store it. Check on the Android verification run; until then, design only.
+
+### PH-5 "Link in a message was opened" (g4 Internet) — iPhone now, Android when browser history is reachable
+
+Smishing: "your parcel is held / KYC expires, tap here".
+
+| # | Step | Source | Link | Strength |
+|---|---|---|---|---|
+| 0 | Link received | Messages, incoming, the body carries a URL | anchor | — |
+| 1 | Opened | Browsing History visit to the **same URL** (normalised: scheme, `www.`, trailing slash and case folded; query kept), after step 0 | URL | strong (record) |
+| 2 | App installed after (optional) | PH-2 / PH-3 anchor whose install follows step 1 | — | **not linked**: shown only when PH-2/3 fires on its own |
+
+- **Severity:** Medium. High when the sender is not a saved contact and is not a registered sender ID (`XX-NAME`).
+- **Guard:** join on the exact link, never on the site. A site-only join matched youtube.com on the reference phone.
+- **Measured:** 568 incoming messages with links (61 sites), 1 site in Safari history, and 0 exact-link matches expected.
+
+### PH-6 "Paid the person who called" (g3 Accounts) — both
+
+| # | Step | Source | Link | Strength |
+|---|---|---|---|---|
+| 0 | Contact by a number | Call Log / Messages with counterpart N | anchor | — |
+| 1 | Payment to that number | an incoming bank/UPI SMS naming payee N (`98xxxxxxxx@ybl`, "to 98xxxxxxxx"), after step 0 | the number | strong (identity) |
+
+- **Severity:** High when N is not a saved contact. Medium otherwise. Paying a saved friend is normal, so the "Other explanations" line says so.
+- **Measured:** 3 distinct payee numbers in bank SMS, 0 matching a counterpart.
+
+### App families (one playbook row each, same shape as PH-3: installed → used, linked by package)
+
+Each family extends the existing `Family` catalogue (`CorrelationTable.CatalogueFamilies`) with Android package
+names and iOS bundle ids. The iPhone stops at "installed" (no App Usage in a backup).
+
+| Row | Family | Examples |
+|---|---|---|
+| PH-3 | Remote control | AnyDesk, TeamViewer/QuickSupport, RustDesk, AirDroid, ScreenConnect |
+| PH-7 | Anonymity | Orbot, Tor Browser, Onion Browser, and VPN apps the existing Anonymity family names |
+| PH-8 | Crypto wallet *(new family)* | Trust Wallet, MetaMask, Exodus, Coinbase Wallet, Binance |
+| PH-9 | Hidden vault *(new family)* | Calculator-vault / photo-hider apps (package names checked against the store listings) |
+
+Every name is a lookup, never a score on its own. A catalogue entry that matches nothing on a real phone
+stays in the catalogue.
+
+That makes **9 phone playbooks** (PH-1 to PH-3 and PH-5 to PH-9), plus PH-4 once real phones show it is
+reachable. More arrive with the WhatsApp and Telegram parsers, and with a full file system later
+(notifications, KnowledgeC, Biome, locations).
 
 ## Research (2026-10-29)
 
