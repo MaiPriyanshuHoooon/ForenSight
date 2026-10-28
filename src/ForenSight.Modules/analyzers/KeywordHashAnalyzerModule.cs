@@ -176,6 +176,26 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     internal static bool IsFieldsOwnIdentifier(string fieldName, PiiKind kind) =>
         FieldDeclaredKind.TryGetValue(fieldName, out var declared) && declared == kind;
 
+    // Phone-scan fields that ARE the record's own key (a contact's number, a call's other party): the value is the identifier, not leaked PII.
+    private static readonly Dictionary<(string Sub, string Field), PiiKind[]> PhoneOwnIdentifiers = new()
+    {
+        [("Contacts", "phone_numbers")] = new[] { PiiKind.Phone },
+        [("Contacts", "emails")] = new[] { PiiKind.Email },
+        [("Call Log", "counterpart")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("Call Log", "counterpart_name")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("Messages", "counterpart")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("Messages", "counterpart_name")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("Device", "phone_number")] = new[] { PiiKind.Phone },
+        [("Device", "imei")] = new[] { PiiKind.Imei },
+        [("Device", "serial")] = new[] { PiiKind.Imei, PiiKind.Phone },
+        [("Device", "identifier")] = new[] { PiiKind.Imei, PiiKind.Phone },
+    };
+
+    /// <summary>True for a mobile.* fact whose matched field is the record's own identifier; message bodies never qualify.</summary>
+    internal static bool IsPhoneRecordIdentifier(Fact fact, string fieldName, PiiKind kind) =>
+        fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal)
+        && PhoneOwnIdentifiers.TryGetValue((fact.SubArtifact, fieldName), out var kinds) && Array.IndexOf(kinds, kind) >= 0;
+
     // Identifier types that are High the moment they are found, checksum or not. The two-step
     // "Medium until a checksum confirms it" rule exists because a card/Aadhaar/phone SHAPE is
     // ambiguous — plenty of digit runs look like one. A private key block, a live cloud access key,
@@ -277,6 +297,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var mismatchNeverCandidate = new Dictionary<string, (string? Sha256, string Reason)>();
             var versionIpv4Skipped = 0;
             var declaredKindSkipped = 0;
+            var phoneIdentifierSkipped = new System.Collections.Concurrent.ConcurrentDictionary<(string, string), int>();
             var guidFragmentsSkipped = 0;
             var vendorAddressesSkipped = 0;
             // One PII finding per distinct VALUE per place it was found, carrying how many times it
@@ -405,6 +426,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             if (IsFieldsOwnIdentifier(fieldName, hit.Kind))
                             {
                                 declaredKindSkipped++;
+                                continue;
+                            }
+                            if (IsPhoneRecordIdentifier(fact, fieldName, hit.Kind))
+                            {
+                                phoneIdentifierSkipped.AddOrUpdate((fact.SubArtifact, fieldName), 1, (_, n) => n + 1);
                                 continue;
                             }
                             var severity = SeverityFor(hit, value);
@@ -575,6 +601,12 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                       "Matching is exact and offline — no address was submitted to any network or blockchain service, " +
                       "so no balance, transaction history or clustering information is implied by a hit here.");
             }
+
+            foreach (var ((sub, field), n) in phoneIdentifierSkipped.OrderBy(k => k.Key))
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: the built-in PII engine skipped {n:N0} match(es) in {sub} '{field}' on a phone scan — that field IS the record's own " +
+                    "identifier (a contact's number or e-mail, a call's other party, the device's own number), so finding it there is the column doing its job. " +
+                    "Hits inside message bodies and every other field are still reported.");
 
             if (declaredKindSkipped > 0)
                 context.Footprint.Record(FootprintKind.Other, Id,
