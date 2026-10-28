@@ -844,7 +844,9 @@ public static class ScanRunner
             string? manifestError = null;
             try
             {
-                await WriteHashManifestAsync(output, KnownDigests(allFacts, output, factsSha, factsLength), cancellationToken);
+                // report.html is complete at this point; the phase says so, because hashing a phone backup (246k files) takes minutes.
+                progress.SetPhase("Hashing the case folder into SHA256SUMS.txt — report.html is ready");
+                await WriteHashManifestAsync(output, KnownDigests(allFacts, output, factsSha, factsLength), workers.Cap, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1521,9 +1523,10 @@ public static class ScanRunner
 
     /// <summary>Writes sha256sum-format SHA256SUMS.txt for every regular file under <paramref name="output"/> except itself, sorted by
     /// path. Links, special files, other devices and snapshot mounts are not entered; an unhashable entry becomes an UNREADABLE line.</summary>
-    internal static async Task WriteHashManifestAsync(string output, IReadOnlyDictionary<string, (string Sha256, long Bytes)>? known, CancellationToken cancellationToken)
+    internal static async Task WriteHashManifestAsync(string output, IReadOnlyDictionary<string, (string Sha256, long Bytes)>? known, int maxDegree, CancellationToken cancellationToken)
     {
-        var lines = new List<(string Rel, string Line)>();
+        var lines = new System.Collections.Concurrent.ConcurrentBag<(string Rel, string Line)>();
+        var toHash = new List<(string Full, string Rel)>();
         var rootDevice = HostFileStat.Device(output);
         var pending = new Stack<string>();
         pending.Push(output);
@@ -1568,27 +1571,35 @@ public static class ScanRunner
                     Unreadable(rel, "not a regular file (pipe, socket or device) — not hashed");
                     continue;
                 }
+                toHash.Add((entry.FullName, rel));
+            }
+        }
+
+        // Read in parallel (the run's --workers cap): a phone backup is ~200k small files, where one-at-a-time open/read/close
+        // latency, not bandwidth, dominated (11 min for 246k files on a real iPhone case).
+        await Parallel.ForEachAsync(toHash, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, maxDegree), CancellationToken = cancellationToken },
+            async (f, ct) =>
+            {
                 try
                 {
-                    var length = ((FileInfo)entry).Length;
+                    var length = new FileInfo(f.Full).Length;
                     string sha;
-                    if (known is not null && known.TryGetValue(rel, out var k) && k.Bytes == length)
+                    if (known is not null && known.TryGetValue(f.Rel, out var k) && k.Bytes == length)
                         sha = k.Sha256; // computed in-stream when this run wrote the file: read each store once
                     else if (length == 0)
                         sha = EmptySha256; // nothing to read, and never opens a zero-length special file
                     else
                     {
-                        await using var stream = new FileStream(entry.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
-                        sha = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken)).ToLowerInvariant();
+                        await using var stream = new FileStream(f.Full, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+                        sha = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct)).ToLowerInvariant();
                     }
-                    lines.Add((rel, $"{sha}  {rel}"));
+                    lines.Add((f.Rel, $"{sha}  {f.Rel}"));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Unreadable(rel, $"{ex.GetType().Name}: {ex.Message}");
+                    Unreadable(f.Rel, $"{ex.GetType().Name}: {ex.Message}");
                 }
-            }
-        }
+            });
 
         // ponytail: names holding a newline or backslash would need sha256sum's '\' escaping; output names are tool-generated.
         var text = string.Concat(lines.OrderBy(l => l.Rel, StringComparer.Ordinal).Select(l => l.Line + "\n"));
