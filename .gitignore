@@ -103,5 +103,7 @@ android-collector/app/build/
 android-collector/local.properties
 *.jks
 *.keystore
+*.pass
+keys/
 *.apk
 sidecar/mobile/

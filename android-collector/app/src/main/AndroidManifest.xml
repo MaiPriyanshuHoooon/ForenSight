@@ -32,7 +32,7 @@
         android:allowBackup="false"
         android:hasFragileUserData="false"
         android:usesCleartextTraffic="false">
-        <!-- Started only by the host: `am start -n app.forensight.collector/.CollectorActivity --es nonce <hex>`.
+        <!-- Started only by the host: `am start` with the nonce and auth string extras (PROTOCOL.md).
              Exported because `am start` from the shell user needs it; it does nothing without a valid nonce. -->
         <activity
             android:name=".CollectorActivity"
