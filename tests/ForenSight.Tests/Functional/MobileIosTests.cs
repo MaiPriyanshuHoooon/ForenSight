@@ -118,6 +118,46 @@ public sealed class MobileIosTests
 
     // ---- the module against fake idevice* tools ----------------------------------------------------
 
+    private static CollectionContext Context(FakeIdevice fake, string output, FootprintLog footprint) => new()
+    {
+        TargetPath = "ios:" + Udid, OutputDirectory = output, Progress = new ProgressBroadcaster(), Footprint = footprint,
+        SidecarBaseDirectory = fake.Sidecar, Device = new DeviceTarget(TargetKind.IosDevice, Udid),
+    };
+
+    [Fact]
+    public async Task An_older_ideviceinstaller_that_only_knows_dash_l_still_lists_apps()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: true, legacyInstaller: true);
+        var facts = await new IosPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), new FootprintLog()), CancellationToken.None);
+        Assert.Single(facts, f => f.SubArtifact == "Installed Applications");
+    }
+
+    [Fact]
+    public async Task A_phone_that_drops_off_usb_still_gets_its_temporary_password_removed_and_the_failure_is_explained()
+    {
+        // Seen on a real iPhone 15 Pro (docs/MOBILE-DEVICE-PROGRESS.md): the backup failed mid-way, the single 'encryption off'
+        // ran while the phone was briefly unreachable, and the password stayed on the phone. The backup's reason was on stdout.
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false, offFailures: 2, backupFailsSaying: "ERROR: Device disconnected");
+        var (window, delay) = (IosPhoneModule.CleanupWindow, IosPhoneModule.CleanupRetryDelay);
+        (IosPhoneModule.CleanupWindow, IosPhoneModule.CleanupRetryDelay) = (TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100));
+        try
+        {
+            var footprint = new FootprintLog();
+            await new IosPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
+            var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
+            Assert.Equal(3, fake.Calls.Count(c => c.Contains("encryption off")));
+            Assert.Contains("turned OFF again", log);
+            Assert.DoesNotContain("STILL SET", log);
+            Assert.Contains("ERROR: Device disconnected", log);                       // was: "did not complete (exit 255): ."
+            Assert.DoesNotContain("5% (1 MB", log);                                    // progress lines are not the reason
+        }
+        finally { (IosPhoneModule.CleanupWindow, IosPhoneModule.CleanupRetryDelay) = (window, delay); }
+    }
+
     [Fact]
     public async Task Full_flow_sets_a_temporary_password_backs_up_decrypts_and_removes_it()
     {
@@ -138,7 +178,8 @@ public sealed class MobileIosTests
         Assert.Equal(("iPhone 13", "iOS 18.1", "Raj's iPhone"), (device["model"], device["os_version"], device["device_name"]));
         Assert.Equal(2, facts.Count(f => f.SubArtifact == "Messages"));
         Assert.Equal("Amit Sharma", facts.First(f => f.SubArtifact == "Messages").Fields["counterpart_name"]);
-        Assert.Single(facts, f => f.SubArtifact == "Installed Applications");
+        Assert.Equal("WhatsApp", Assert.Single(facts, f => f.SubArtifact == "Installed Applications").Fields["application"]); // U+200E stripped
+        Assert.Contains(fake.Calls, c => c.Contains("ideviceinstaller -u " + Udid + " list --user")); // the 1.2.0 form
         Assert.Single(facts, f => f.SubArtifact == "Crash Logs");
 
         var pwFile = Path.Combine(output, "phone", IosPhoneModule.TemporaryPasswordFile);
@@ -185,7 +226,7 @@ internal sealed class FakeIdevice : IDisposable
     /// <param name="trusted">Whether this computer holds a pairing record the phone accepts ('idevicepair validate').</param>
     /// <param name="backupHangs">'idevicebackup2 backup' never returns (a step timeout or a stuck phone).</param>
     public FakeIdevice(string root, bool willEncrypt, string udid = "00008110-001A2B3C4D5E", bool encryptionOnHangs = false, bool trusted = true,
-        bool backupHangs = false, string? willEncryptAnswer = null)
+        bool backupHangs = false, string? willEncryptAnswer = null, bool legacyInstaller = false, int offFailures = 0, string? backupFailsSaying = null)
     {
         Sidecar = Path.Combine(root, "sidecar");
         var tools = Path.Combine(Sidecar, "mobile", "libimobiledevice", ForenSight.Modules.Mobile.MobileTools.Rid);
@@ -207,7 +248,14 @@ internal sealed class FakeIdevice : IDisposable
         Write(tools, "idevicepair", log + (trusted
             ? $"echo 'SUCCESS: Validated pairing with device {udid}'\n"
             : $"echo 'ERROR: Device {udid} is not paired with this host' >&2; exit 1\n"));
-        Write(tools, "ideviceinstaller", log + "printf 'CFBundleIdentifier, CFBundleShortVersionString, CFBundleDisplayName\\nnet.whatsapp.WhatsApp, \"24.20.1\", \"WhatsApp\"\\n'\n");
+        // 1.2.0 (pinned) knows only 'list'; 1.1.x knows only '-l' — each rejects the other, as the real builds do.
+        Write(tools, "ideviceinstaller", log + $$"""
+            case "$*" in
+              *"{{(legacyInstaller ? " -l" : " list --user")}}"*) printf 'CFBundleIdentifier, CFBundleShortVersionString, CFBundleDisplayName\nnet.whatsapp.WhatsApp, "24.20.1", "\342\200\216WhatsApp"\n';;
+              *) echo "ideviceinstaller: invalid option" >&2; exit 2;;
+            esac
+
+            """);
         Write(tools, "idevicecrashreport", log + """
             for last; do :; done
             mkdir -p "$last" && printf '{}' > "$last/WhatsApp-2025-10-25-211400.ips"
@@ -216,9 +264,12 @@ internal sealed class FakeIdevice : IDisposable
         Write(tools, "idevicebackup2", log + $"""
             case "$*" in
               *"encryption on"*) shift 4; printf '%s' "$1" > '{pwFile}'; {(encryptionOnHangs ? "sleep 60;" : "")} echo 'Backup encryption has been enabled successfully.';;
-              *"encryption off"*) echo 'Backup encryption has been disabled successfully.';;
+              *"encryption off"*) n=$(cat '{_dir}/off-tries' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '{_dir}/off-tries'
+                 if [ $n -le {offFailures} ]; then echo 'ERROR: Could not connect to lockdownd (-8)'; exit 255; fi
+                 echo 'Backup encryption has been disabled successfully.';;
               *"backup --full"*)
                  {(backupHangs ? "sleep 60; exit 1" : ":")}
+                 {(backupFailsSaying is null ? ":" : $"echo '[==   ]  5% (1 MB/9 MB)'; echo '{backupFailsSaying}'; exit 255")}
                  for last; do :; done
                  [ -f '{pwFile}' ] || exit 1
                  '{prepared}.sh' "$(cat '{pwFile}')" "$last/{udid}" || exit 1

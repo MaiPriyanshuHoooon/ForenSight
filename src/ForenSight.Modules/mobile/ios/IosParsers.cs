@@ -272,7 +272,7 @@ internal static class IosParsers
                 continue;
             facts.Add(Make(moduleId, PhoneFacts.InstalledApplications, new()
             {
-                ["application"] = string.IsNullOrWhiteSpace(name) ? bundle : name,
+                ["application"] = StripFormatChars(name) is { Length: > 0 } label ? label : bundle,
                 ["package"] = bundle,
                 ["version"] = version,
                 ["installed_on"] = null, // installation_proxy does not expose it; Bound in the correlation table
@@ -282,6 +282,10 @@ internal static class IosParsers
         }
         return facts;
     }
+
+    /// <summary>Removes invisible format characters (U+200E in "‎WhatsApp" on a real iPhone, bidi overrides that could reorder a label).</summary>
+    internal static string? StripFormatChars(string? s) =>
+        s is null ? null : new string(s.Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format).ToArray()).Trim();
 
     private static List<string> SplitQuoted(string s)
     {

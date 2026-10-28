@@ -27,6 +27,10 @@ public sealed class IosPhoneModule : ICollectorModule
     /// <summary>How long one backup may run. Settable only as a test seam (a fake phone that never answers).</summary>
     internal static TimeSpan BackupTimeout { get; set; } = TimeSpan.FromHours(4);
 
+    /// <summary>How long 'encryption off' keeps being retried after a failure, and the pause between tries. Test seams.</summary>
+    internal static TimeSpan CleanupWindow { get; set; } = TimeSpan.FromMinutes(3);
+    internal static TimeSpan CleanupRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>The databases Phase 2 parses: (domain, relative path, what, parser).</summary>
     private static readonly (string Domain, string Path, string Name, Func<string, string, List<Fact>> Parse)[] Databases =
     {
@@ -77,13 +81,16 @@ public sealed class IosPhoneModule : ICollectorModule
         if (idevice.Tool("ideviceinstaller") is not null)
         {
             progress.SetActivity("iPhone: listing apps");
-            if (await TryRunAsync(context, "listing apps", () =>
-                    idevice.RunAsync("ideviceinstaller", "Installed Applications", new[] { "-l" }, cancellationToken), cancellationToken) is var (appsExit, appsOut, appsErr))
+            // 'list --user' is ideviceinstaller 1.2.0 (the pinned version); 1.1.x only knows '-l'.
+            if (await TryRunAsync(context, "listing apps", async () =>
+                    await idevice.RunAsync("ideviceinstaller", "Installed Applications", new[] { "list", "--user" }, cancellationToken) is { ExitCode: 0 } listed
+                        ? listed
+                        : await idevice.RunAsync("ideviceinstaller", "Installed Applications", new[] { "-l" }, cancellationToken), cancellationToken) is var (appsExit, appsOut, appsErr))
             {
                 if (appsExit == 0)
                     facts.AddRange(IosParsers.InstalledApps(Id, appsOut));
                 else
-                    Disclose(context, $"iPhone: 'ideviceinstaller -l' failed (exit {appsExit}): {MobileTools.Trim(appsErr)}");
+                    Disclose(context, $"iPhone: 'ideviceinstaller list --user' and '-l' both failed (exit {appsExit}): {MobileTools.Trim(appsErr)}");
             }
         }
         else
@@ -206,12 +213,29 @@ public sealed class IosPhoneModule : ICollectorModule
             var backupRoot = Path.Combine(phoneFolder, "ios-backup");
             Directory.CreateDirectory(backupRoot);
             context.Progress.SetActivity("iPhone: encrypted backup (this can take a long time)");
+            // idevicebackup2 reports its errors on STDOUT, so the last non-progress lines are kept for the disclosure.
+            var lastLines = new Queue<string>();
             var (bExit, _, bErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
-                stdoutLineSink: line => { if (line.Contains('%')) context.Progress.SetActivity("iPhone backup: " + line.Trim()); });
+                stdoutLineSink: line =>
+                {
+                    if (line.Contains('%'))
+                        context.Progress.SetActivity("iPhone backup: " + line.Trim());
+                    else if (line.Trim().Length > 0)
+                    {
+                        lock (lastLines)
+                        {
+                            lastLines.Enqueue(line.Trim());
+                            if (lastLines.Count > 5) lastLines.Dequeue();
+                        }
+                    }
+                });
             var backupDir = FindBackupDir(backupRoot, device.Identifier);
             if (bExit != 0 || backupDir is null)
             {
-                Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {MobileTools.Trim(bErr)}. Messages, calls, contacts and Safari history were not collected.");
+                string said;
+                lock (lastLines)
+                    said = string.Join(" | ", lastLines.Append(bErr.Trim()).Where(l => l.Length > 0));
+                Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {MobileTools.Trim(said)}. Messages, calls, contacts and Safari history were not collected.");
                 return facts;
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
@@ -221,14 +245,27 @@ public sealed class IosPhoneModule : ICollectorModule
         {
             if (maybeOn)
             {
-                using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+                // Retried: a phone that dropped off USB for a minute (seen on a real iPhone 15 Pro) must not keep the password.
+                using var cleanup = new CancellationTokenSource(CleanupWindow + TimeSpan.FromMinutes(5));
                 (int ExitCode, string StdOut, string StdErr)? off = null;
-                try
+                var tries = 0;
+                var until = DateTime.UtcNow + CleanupWindow;
+                while (true)
                 {
-                    off = await idevice.RunAsync("idevicebackup2", "Backup cleanup", new[] { "encryption", "off", password }, cleanup.Token,
-                        TimeSpan.FromMinutes(5), secretArgIndexes: new HashSet<int> { 2 });
+                    tries++;
+                    try
+                    {
+                        off = await idevice.RunAsync("idevicebackup2", "Backup cleanup", new[] { "encryption", "off", password }, cleanup.Token,
+                            TimeSpan.FromMinutes(5), secretArgIndexes: new HashSet<int> { 2 });
+                    }
+                    catch (Exception) { off = null; /* disclosed below */ }
+                    if (off is { ExitCode: 0 } || onRefused || DateTime.UtcNow >= until || cleanup.IsCancellationRequested)
+                        break;
+                    try { await Task.Delay(CleanupRetryDelay, cleanup.Token); }
+                    catch (OperationCanceledException) { break; }
                 }
-                catch (Exception) { /* disclosed below */ }
+                if (tries > 1)
+                    Disclose(context, $"iPhone: 'encryption off' took {tries} attempt(s); the phone did not answer at first (it may have dropped off USB).");
                 Disclose(context, off is { ExitCode: 0 }
                     ? "iPhone: backup encryption was turned OFF again; the temporary password is no longer set on the phone."
                     : onRefused
