@@ -9,6 +9,94 @@ time, and whenever they ask for "progress".
 Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~Mobile|FullyQualifiedName~ScopePhone"`
 (131 at handoff, all passing).
 
+
+## STATE AT END OF SESSION 2026-10-29 (read this first)
+
+**Pushed to `main`:**
+- quiet hours in the phone's time zone (`11eef6f`);
+- the APK built, signed and pinned (`87d62aa`, `a3b3e71`);
+- the CI retention and concurrency change (`0bb339a`);
+- the report steps/rules readable (`b321f52`);
+- the PII identifier skip (`176dbca`, `eb51984`), 722 → 128 on the iPhone scan;
+- the design docs (`288f45f`, `039a04b`, `91d8129`).
+
+The CI artifact cleanup is done: 23.09 GB → 1.34 GB, keeping only the v0.9.8 run `39227618330` (its Release was
+deleted, so this is its only copy). The billing reconciliation still needs the `user` scope (`gh auth refresh -h github.com
+-s user`) or the operator's usage CSV.
+
+**Committed locally, NOT pushed** (needs the test gate, then push the branch and fast-forward main):
+- `02aac5f` and `e2fb861`: phone playbooks.
+- `30b3003`: the approved FINAL 8-playbook set. Read the top of `docs/mobile/PHONE-PLAYBOOKS-DESIGN.md`.
+- `afd469e`, which is the review fixes:
+  - the severity floor;
+  - OTP messages no longer read as payments;
+  - a short code no longer rated as a person;
+  - exchange ids out of the wallet list;
+  - the maker guard REMOVED;
+  - app families now need install + used;
+  - the per-rule `checked` counts.
+- `2407827`: the contract doc.
+- `955d69c`: the report's "nothing found" verdict banner (no blank cards; Programs/Endpoints hidden on a phone).
+- `cd4b44e`: PH-6 payee widened to UPI and wallet.
+- `8f6df5f`: PH-1 sign-in step.
+- `55717f6`: wipe-tool family.
+- `2690c7f`: PH-17.
+- `0cb1e38`: Communications panes at equal height; the duplicate call table replaced by a link to the Call Log page.
+
+**Uncommitted in the working tree, half-done work of agents that stopped:**
+- `CorrelationTable.cs`, `PhoneKeys.cs`, `CorrelationPhoneTests.cs`: the playbook builder, mid-way through C5/C6/PH-11;
+- `PhonePlainChecksTests.cs`, `sub-artifact-briefs.json`, `common-fields.md`, `report-data-contract.md`, `MODULE-INTELLIGENCE-PASS.md`: the plain checks agent;
+- `MobilePostureTests.cs`: the posture agent.
+
+Run `git diff` to see each. Relaunch the briefs below; tell each agent its partial work is in the tree to finish, not redo.
+
+**Still to build** (agent briefs below):
+- **A. Playbook builder, remaining:**
+  - C5 PH-31: someone's code used to take over their account. Android Accounts, an account whose name is the code sender's number.
+  - C6: phone items (package, counterpart) in the generic safety net, `ActEvent.HasItem`, with the hub cap. Probe the real scan; must not flood.
+  - PH-11: flagged media passed on. It consumes Hash Match facts on Messages attachments (`sourceModuleId` = mobile.*, `sourceSubArtifact` = Messages, `sha256`, `record_id`), and needs a fixture if B has not landed.
+  - Then run the local probe and the `Correlation|Mobile|ScopePhone` filter.
+- **B. Plain checks** (analyzers, owns `analyzers/KeywordHash*`):
+  1. Hash-set over Messages `attachment_sha256`.
+  2. Watchlist: numbers, UPI VPAs, wallets, IMEIs, from one operator sidecar file, SHA-256-disclosed.
+  3. BIP-39 seed phrase PII: High only with a valid checksum; embedded wordlist with its hash verified.
+  4. Echap `stalkerware-indicators` `ioc.yaml` as an operator-supplied offline sidecar: Android package → "Known stalkerware package" signal.
+- **C. Device posture** (collector):
+  - Android: root-manager packages, props, `bootloader_locked`; `device_owner` from `dumpsys device_policy` (UNVERIFIED).
+  - iPhone: jailbreak-app bundle ids; configuration/MDM profiles. Check the KEPT backup first for whether profiles are in it; if not, disclose "not reachable from a backup".
+  - Shown in the device's integrity line.
+- **D. Visualisation mockups** (report-frontend; no repo changes, real data, output to the SSD only):
+  - Done: `/Volumes/exFAT/forensight-phone-runs/viz-mockups/time/` (idea-1 swimlane, recommended headline; idea-2 rhythm; idea-3 long calls) and `network/` idea-1 ego network and idea-2 who matters (its README may be missing).
+  - Not done: `communications/` redesign (person-centric unified timeline; inbox split People / Businesses / OTP / Unknown; money panel from bank SMS).
+  - The operator looks at the mockups and picks; only then is anything built into `src/report-template`.
+- **E. After A–C:**
+  - Run the full phone, correlation and report test filters plus `npm test`.
+  - Code-review, then security-audit.
+  - Regenerate the iPhone report from the kept scan and SHOW it to the operator before pushing.
+  - Then RFU e) architecture, then d) general artifacts, then the Android verification run (ask for the phones).
+
+**Operator decisions already made this session:**
+- 8 final phone playbooks.
+- The maker guard removed.
+- App families need install + used (iPhone install-only becomes an unlinked signal).
+- The 3 contacts named with a bare number stay as PII hits.
+- The keystore lives in `keys/` in the repo, gitignored.
+
+**Memory:** `ci-failure-patterns.md` (7 CI mistakes; walk the list before any tag).
+
+**Agent briefs** (paste one per agent; every agent: commit as Priyanshu Malik <mallikpriyanshu03@gmail.com> via
+`git -c user.name=… -c user.email=… commit`, no trailers, stage paths explicitly, do NOT push, one-line comments; the
+real iPhone scan `/Volumes/exFAT/forensight-phone-runs/2026-CF-0105/facts.json` is the operator's PERSONAL data, so print
+counts only and keep local probes in `.git/info/exclude`):
+- analyzer-dev, "A. Playbook builder, remaining": the A list above, reading `docs/mobile/PHONE-PLAYBOOKS-DESIGN.md` top section and
+  `CorrelationTable.cs`/`CorrelationEngine.cs`; do not edit `analyzers/KeywordHash*`.
+- analyzer-dev, "B. Plain checks": the B list above; may add one NotAnAct/projection line to `CorrelationTable.cs`; do not rebuild
+  `template.html` (say if needed).
+- collector-dev, "C. Device posture": the C list above; inside Gateways #26/#27; read-only; extract from the kept backup only into
+  `/private/tmp/claude-501/` and delete it after.
+- report-frontend, "D. Communications redesign mockups": the D "not done" item above, written to
+  `/Volumes/exFAT/forensight-phone-runs/viz-mockups/communications/`, with a README; UI.md tokens, vendored libraries only, no network.
+
 ## Where the build stands
 
 | Item | Status |
