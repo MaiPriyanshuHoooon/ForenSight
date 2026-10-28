@@ -26,6 +26,9 @@ public static class MobileTools
         }
     }
 
+    /// <summary>False only in the test assembly: in-process tests must reach the fakes, never a real adb/idevice* (and a real phone) on PATH.</summary>
+    internal static bool SearchPath { get; set; } = true;
+
     /// <summary>Resolves <paramref name="tool"/> (e.g. "adb", "idevicebackup2"). Returns the full path and
     /// where it came from ("sidecar" / "PATH"), or null when neither has it.</summary>
     public static (string Path, string Origin)? Resolve(string sidecarBase, string folder, string tool)
@@ -42,6 +45,8 @@ public static class MobileTools
                 return (candidate, "sidecar");
         }
 
+        if (!SearchPath)
+            return null;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             try
