@@ -1,4 +1,4 @@
-# Phone triage — handoff (updated 2026-10-27)
+# Phone triage — handoff (updated 2026-10-28)
 
 Branch `feature/mobile-triage`, merged to `main` after every step (operator's instruction: the
 operator is the only contributor). Commit as **Priyanshu Malik <mallikpriyanshu03@gmail.com>**, with
@@ -16,7 +16,7 @@ no Claude co-author or session trailers.
 | 6 | Report: device card, Device summary, Communications view, briefs, template rebuilt | ✅ |
 | — | Code review + security audit fixes (items 1–25 below) | ✅ |
 | 7 | End-to-end CLI tests (`triage scan --device` out of process, fake adb / idevice*) | ✅ `MobileCliTests` |
-| — | Second review (code-reviewer + security-auditor on the whole phone diff) | 🔨 |
+| — | Second review (code-reviewer + security-auditor on the whole phone diff) and its round-2 fixes | ✅ `2123acd`, `d84ffd1`, `09a1511` |
 | — | APK build, signing, `PinnedApkSha256` | ⬜ operator's laptop (no Android SDK in the cloud) |
 | — | Real phones (≥2 Android OEMs, 1 iPhone) → `docs/MOBILE-DEVICE-PROGRESS.md` | ⬜ operator's laptop |
 | — | Item 26: re-seal PRODUCTION `entitlements.bin` with `mobile.android`/`mobile.ios` | ⬜ release ceremony |
@@ -62,6 +62,7 @@ twice in a row on the same filter; it passes alone.
 
 ## Next
 
-1. Second review: code-reviewer + security-auditor on `git diff b771700..HEAD` (phone paths), then fix.
-2. On the laptop: build/sign the APK, set `CollectorSession.PinnedApkSha256` in the same commit, run
+1. Operator discussion of future phases (RFU-first plan: `docs/mobile/RFU-PLAN.md`, to be written and approved).
+2. Android items held for discussion (versionName injection, partial Collector streams, read timeout, …).
+3. On the laptop: build/sign the APK, set `CollectorSession.PinnedApkSha256` in the same commit, run
    2 Android phones + 1 iPhone, record counts in `docs/MOBILE-DEVICE-PROGRESS.md`.
