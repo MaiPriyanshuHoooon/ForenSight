@@ -24,9 +24,9 @@ internal enum Stage { Arrived, Ran, Persisted, Connected, Account, Hid, Opened }
 internal enum TimeKind { Undated, Exact, List, Range, Bound }
 
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
-internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User }
+internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User, Code, Url, Payee }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -36,10 +36,16 @@ internal enum LinkType { Identity, Record, Value, SideBySide }
 
 /// <summary>Facts about the object of an act, read once from its record (so a step filter never sees raw fields).</summary>
 [Flags]
-internal enum Traits : byte { None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64, JustCreated = 128 }
+internal enum Traits
+{
+    None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64, JustCreated = 128,
+    // Phone facts: read once from the record (Incoming..NoLauncher) or stamped in Finish from Contacts / Device (Saved..MakerPackage).
+    Incoming = 256, Outgoing = 512, Sideloaded = 1024, TakeoverSms = 2048, TakeoverOther = 4096, NoLauncher = 8192, AlphaSender = 16384,
+    Saved = 32768, OwnNumber = 65536, MakerPackage = 131072,
+}
 
 /// <summary>Which catalogue family a program belongs to.</summary>
-internal enum Family : byte { None, Anonymity, AntiForensic, Encryption, RemoteAccess }
+internal enum Family : byte { None, Anonymity, AntiForensic, Encryption, RemoteAccess, Crypto, Vault }
 
 [Flags]
 internal enum Sig { None = 0, Analyzer = 1, Always = 2, Catalogue = 4, Command = 8, Unsigned = 16, UserWritable = 32, Family = 64 }
@@ -70,7 +76,8 @@ internal sealed record Projection(
     Func<ActEvent, bool>? SignalWhen = null,
     bool Corroborating = false,
     string[]? EndFields = null,
-    string? Tag = null);
+    string? Tag = null,
+    bool NoCount = false);   // a second view of a fact already counted: feeds a playbook, never the activity counts
 
 /// <summary>One step of a playbook. Step 0 is the anchor. Each later step links to the previous chosen step through
 /// <see cref="On"/> (same slot, equal value); order is enforced on EVERY step, and the shared value on every link.</summary>
@@ -117,7 +124,8 @@ internal sealed record Playbook(
     int MinSteps = 0,
     Func<ActEvent, string?>? AnchorBy = null,
     bool AnchorAccount = false,
-    Func<ActEvent, bool>? AnchorFinal = null);   // judged in Finish, once every event is known (a Where runs at Observe, before the rest of the log is seen)
+    Func<ActEvent, bool>? AnchorFinal = null,   // judged in Finish, once every event is known (a Where runs at Observe, before the rest of the log is seen)
+    Func<ActEvent?[], Severity>? Rate = null);   // when set, the rule decides its own severity from the chosen steps (null = step skipped)
 
 internal static class CorrelationTable
 {
@@ -172,7 +180,7 @@ internal static class CorrelationTable
     public static LinkType LinkOf(JoinKind? on) => on switch
     {
         null => LinkType.SideBySide,
-        JoinKind.Sha1 or JoinKind.Sid or JoinKind.Fingerprint => LinkType.Identity,
+        JoinKind.Sha1 or JoinKind.Sid or JoinKind.Fingerprint or JoinKind.Payee => LinkType.Identity,
         JoinKind.Name or JoinKind.NameSize or JoinKind.User => LinkType.Value,
         _ => LinkType.Record,
     };
@@ -651,7 +659,100 @@ internal static class CorrelationTable
             },
             Note: "the link is the target account's name (a value link, never an identity); a record with no target domain, such as a local loopback, does not anchor",
             AnchorAccount: true),
+
+        // ---- Phones (docs/mobile/PHONE-PLAYBOOKS-DESIGN.md): records link only through an identifier both name; time only orders them ----
+        new("COR-PH1-01", "One-time code passed on", Triage.Accounts,
+            new[]
+            {
+                new Step("One-time code received", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Incoming)),
+                new Step("Same code sent on within 30 minutes", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Outgoing), JoinKind.Code, Pair: CodePassedOn),
+                new Step("Call with that person before it", new[] { ActKind.Communicated }, e => e.Proj.Tag == "call" && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0, JoinKind.Name, Optional: true, Unordered: true,
+                    Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks < a.Ticks),
+            },
+            new[]
+            {
+                "A code shared with family on purpose.",
+                "A code for an account two people share.",
+            },
+            Note: "SMS and iMessage only (WhatsApp bodies are not collected); the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts",
+            Rate: s => s[2] is not null && (s[1]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium),
+
+        new("COR-PH2-01", "Sideloaded app with takeover access", Triage.Execution,
+            new[]
+            {
+                new Step("Installed from outside a store, holding SMS, accessibility, notification or device-admin access", new[] { ActKind.Installed },
+                    e => (e.Traits & Traits.Sideloaded) != 0 && (e.Traits & (Traits.TakeoverSms | Traits.TakeoverOther)) != 0),
+                new Step("Used after install", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse", JoinKind.Name, Optional: true),
+            },
+            new[]
+            {
+                "An enterprise or work app installed by an IT department.",
+                "A developer's own test build.",
+            },
+            Note: "Android only and fixture-tested, not yet seen on hardware; the installer is not a store and the permission is granted; a package carrying the phone maker's own name is left out (a spoofed prefix would hide here); the launcher-icon and app-name facts are shown, never scored",
+            AnchorFinal: e => (e.Traits & Traits.MakerPackage) == 0,
+            Rate: s => s[1] is not null && (s[0]!.Value.Traits & Traits.TakeoverSms) != 0 ? Severity.High : Severity.Medium),
+
+        AppFamily("COR-PH3-01", "Remote-control app set up, then used", Triage.Internet, Family.RemoteAccess,
+            "Support from an employer's IT desk, or helping a relative on purpose.",
+            "installed then used, joined by package; the caller who asked for the install shares no identifier with the install and is NOT linked; on an iPhone the install time is only an upper bound and App Usage is not in a backup, so it stays at installed; the SMS that carried the access code names no package and is not linked",
+            s => s[1] is not null && s[0]!.Value.Orderable ? Severity.High : Severity.Medium),
+
+        new("COR-PH5-01", "Link in a message was opened", Triage.Internet,
+            new[]
+            {
+                new Step("Link received", new[] { ActKind.Communicated }, e => MsgKey(e, "msgurl", Traits.Incoming)),
+                new Step("Same link opened in the browser", new[] { ActKind.Browsed }, e => e.Token is not null, JoinKind.Url),
+            },
+            new[]
+            {
+                "A link the person asked for or expected.",
+                "A service message with a tracking link.",
+            },
+            Note: "joined on the exact link (scheme, www., trailing slash and case folded, query kept), never on the site; a message with several links joins on its first; High when the sender is a full number that is not in Contacts and not a registered sender ID; the app installed afterwards is shown only when COR-PH2-01 or COR-PH3-01 fires on its own",
+            Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.AlphaSender)) == 0 && s[0]!.Value.Name is not null ? Severity.High : Severity.Medium),
+
+        new("COR-PH6-01", "Paid the person who called", Triage.Accounts,
+            new[]
+            {
+                new Step("Call or message with a number", new[] { ActKind.Communicated }, e => (e.Proj.Tag is "call" or "message") && e.Token is not null && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0),
+                new Step("Bank or UPI message paying that number", new[] { ActKind.Communicated }, e => e.Proj.Tag == "payment" && e.Token is not null, JoinKind.Payee),
+            },
+            new[]
+            {
+                "Paying a friend, family member or a delivery or service person the owner phoned.",
+            },
+            Note: "the payee number named in a debit message equals an earlier counterpart's number; High when that number is not in Contacts; a payment to a UPI id that holds no phone number is not read",
+            Rate: s => (s[0]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium),
+
+        AppFamily("COR-PH7-01", "Anonymity app installed, then used", Triage.Hiding, Family.Anonymity,
+            "Ordinary privacy use; a VPN or Tor for news or travel.",
+            "installed then used, joined by package; the catalogue holds Tor, Orbot and Onion Browser names, not general VPN apps; on an iPhone it stops at installed"),
+
+        AppFamily("COR-PH8-01", "Crypto wallet app installed, then used", Triage.Crypto, Family.Crypto,
+            "Ordinary personal cryptocurrency use.",
+            "installed then used, joined by package; the app being present says nothing about holdings; on an iPhone it stops at installed"),
+
+        AppFamily("COR-PH9-01", "Hidden-vault app installed, then used", Triage.Hiding, Family.Vault,
+            "A privacy habit for personal photos.",
+            "calculator-vault and photo-hider apps; installed then used, joined by package; on an iPhone it stops at installed"),
     };
+
+    private static Playbook AppFamily(string id, string name, Triage g, Family fam, string other, string note, Func<ActEvent?[], Severity>? rate = null) =>
+        new(id, name, g,
+            new[]
+            {
+                new Step("App installed", new[] { ActKind.Installed }, e => e.Family == fam),
+                new Step("Used", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse", JoinKind.Name, Optional: true),
+            },
+            new[] { other }, Note: note, Rate: rate);
+
+    private static bool MsgKey(ActEvent e, string tag, Traits dir) => e.Proj.Tag == tag && e.Token is not null && (e.Traits & dir) != 0;
+
+    /// <summary>The same code, sent to someone else within 30 minutes: not the sender, not the phone's own number, not a short code.</summary>
+    private static bool CodePassedOn(ActEvent a, ActEvent b) =>
+        a.Orderable && b.Orderable && b.Ticks >= a.Ticks && b.Ticks - a.Ticks <= 30 * TimeSpan.TicksPerMinute
+        && b.Name is { } n && !string.Equals(n, a.Name, StringComparison.OrdinalIgnoreCase) && (b.Traits & Traits.OwnNumber) == 0 && (n.Contains('@') || n.Length >= 8);
 
     /// <summary>A flagged item that names a file: a Medium-or-above hash, YARA, keyword, regex or known-bad-image hit. A PII hit never qualifies.</summary>
     /// <summary>The connection's owner is this image: the full path when both name one, else the tool name; a missing owner never matches.</summary>
@@ -993,27 +1094,32 @@ internal static class CorrelationTable
 
         // -- Phones (Gateways #26/#27). Field names are the shared vocabulary (docs/schema/common-fields.md), so one row serves both platforms.
         string[] Ph = { "mobile.android", "mobile.ios" };
-        var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"));
+        var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), K(JoinKind.Payee, Norm.PayeeSelf, "counterpart"));   // the payee slot carries the number itself so a payment message can name it
+        Projection Body(string tag, Func<Fact, bool> when, Key key) => new(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), key),
+            When: when, Item: F("counterpart_name", "counterpart"), Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: tag, NoCount: true);
         Add(Ph, "Messages", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
-            Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"));
+            Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"),
+            Body("msgcode", f => HasBody(f) && Dir(f) is "incoming" or "outgoing", K(JoinKind.Code, Norm.Code, "body", "direction")),
+            Body("msgurl", f => HasBody(f) && Dir(f) == "incoming" && (f.Fields["body"]!.Contains("http", StringComparison.OrdinalIgnoreCase) || f.Fields["body"]!.Contains("www.", StringComparison.OrdinalIgnoreCase)), K(JoinKind.Url, Norm.Url, "body")),
+            Body("payment", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.Payee, "body")));
         Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
             Detail: F("Direction|direction", "Duration (s)|duration_seconds", "App|app"), Group: Triage.Internet, Tag: "call"));
         // A user install's firstInstallTime is the moment the person installed it (Exact). A preinstalled package's is the
         // factory image or the first boot, so it only bounds when the app existed (Bound), never a person's act.
         Add(new[] { "mobile.android" }, "Installed Applications",
             new Projection(ActKind.Installed, TimeKind.Exact, F("installed_on"), When: f => f.Fields.GetValueOrDefault("install_type") == "user",
-                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator")),
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator", "Has launcher icon|launchable", "Permissions|granted_permissions"), Sig: Sig.Family),
             new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"), When: f => f.Fields.GetValueOrDefault("install_type") != "user",
-                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator")));
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Detail: F("Installer|installer", "Risk|risk_indicator"), Sig: Sig.Family));
         Add(new[] { "mobile.ios" }, "Installed Applications", new Projection(ActKind.Installed, TimeKind.Bound, F("installed_on"),
-            Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package")));
+            Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Sig: Sig.Family));
         Add(Ph, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")),
-            Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc")));
+            Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc"), Tag: "appuse"));
         Add(Ph, "Calendar", new Projection(ActKind.Scheduled, TimeKind.Range, F("start_utc"), Item: F("title"), Detail: F("Location|location", "Attendees|attendees"),
             EndFields: F("end_utc"), Group: Triage.Internet));
         Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
             Item: F("path", "file_name"), Detail: F("Camera|camera", "Size (bytes)|size_bytes"), Group: Triage.Matches));
-        Add(new[] { "mobile.ios" }, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Item: F("url"), Group: Triage.Internet));
+        Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));
 
         Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
             EndFields: F("end_utc")));
@@ -1108,6 +1214,8 @@ internal static class CorrelationTable
         }
     }
 
+    private static bool HasBody(Fact f) => f.Fields.TryGetValue("body", out var b) && !string.IsNullOrEmpty(b);
+    private static string? Dir(Fact f) => f.Fields.GetValueOrDefault("direction");
     private static string? EventType(Fact f) => f.Fields.GetValueOrDefault("event_type");
     private static string? EventName(Fact f) => f.Fields.GetValueOrDefault("event");
     private static Func<Fact, bool> Event(string name) => f => EventName(f) == name;
@@ -1224,6 +1332,19 @@ internal static class CorrelationTable
         "tacticalrmm", "simplehelp", "remotepc", "supremo", "ultraviewer",
     };
 
+    /// <summary>Android package names and iOS bundle ids, each confirmed against a store listing (Google Play page, App Store lookup, or the vendor's source); a name matches exactly, never by prefix.</summary>
+    private static readonly (Family Family, string[] Ids)[] PhonePackages =
+    {
+        (Family.RemoteAccess, new[] { "com.anydesk.anydeskandroid", "com.teamviewer.teamviewer.market.mobile", "com.teamviewer.quicksupport.market", "com.teamviewer.host.market",
+            "com.carriez.flutter_hbb", "com.sand.airdroid", "com.sand.airsos",
+            "com.anydesk.AnyDesk", "com.teamviewer.rc", "com.teamviewer.teamviewerQS", "com.carriez.flutterHbb", "com.sandstudio.airdroid.iphone" }),
+        (Family.Anonymity, new[] { "org.torproject.android", "org.torproject.torbrowser", "org.torproject.torbrowser_alpha", "org.torproject.orbot", "com.miketigas.OnionBrowser" }),
+        (Family.Crypto, new[] { "io.metamask", "com.wallet.crypto.trustapp", "exodusmovement.exodus", "org.toshi", "com.coinbase.android", "com.binance.dev",
+            "io.metamask.MetaMask", "com.sixdays.trust", "exodus-movement.exodus", "org.toshi.distribution", "com.vilcsak.bitcoin2", "app.phantom" }),
+        (Family.Vault, new[] { "com.enchantedcloud.photovault", "com.kii.safe", "com.macymind.calculatorlock",
+            "net.newsoftwares.NSVault", "com.keepsafe.KeepSafe", "com.smartanuj.hideitpro", "com.nq.vault" }),
+    };
+
     /// <summary>Program base names of the anonymity, encryption and anti-forensic families (catalogue plus a short built-in list), each with its family.</summary>
     public static Dictionary<string, Family> CatalogueFamilies(IEnumerable<string>? extra, IEnumerable<string>? extraRemote = null)
     {
@@ -1240,6 +1361,7 @@ internal static class CorrelationTable
         }
         if (extra is not null) foreach (var n in extra) names.TryAdd(n, Family.Encryption);
         foreach (var n in RemoteAccessNames) names.TryAdd(n, Family.RemoteAccess);
+        foreach (var (fam, ids) in PhonePackages) foreach (var id in ids) names.TryAdd(id, fam);
         if (extraRemote is not null) foreach (var n in extraRemote) names.TryAdd(n, Family.RemoteAccess);
         return names;
     }

@@ -1,0 +1,176 @@
+using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
+using Xunit;
+using static ForenSight.Tests.Functional.CorrelationKit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>Phone playbooks (docs/mobile/PHONE-PLAYBOOKS-DESIGN.md): synthetic facts, one positive and one negative each.</summary>
+public class CorrelationPhoneTests
+{
+    private const string A = "mobile.android", I = "mobile.ios";
+    private static string T(int h, int m) => $"2026-10-10T{h:00}:{m:00}:00Z";
+
+    private static Fact Msg(string dir, string who, string body, string t, string mod = A) =>
+        Mod(mod, "Messages", ("direction", dir), ("counterpart", who), ("body", body), ("timestamp_utc", t));
+    private static Fact CallTo(string who, string t, string dir = "outgoing", string mod = A) =>
+        Mod(mod, "Call Log", ("direction", dir), ("counterpart", who), ("timestamp_utc", t));
+    private static Fact Contact(string number, string mod = A) => Mod(mod, "Contacts", ("name", "Friend"), ("phone_numbers", number));
+    private static Fact App(string pkg, string t, string mod = A, params (string K, string V)[] extra) =>
+        Mod(mod, "Installed Applications", new[] { ("package", pkg), ("application", pkg), ("installed_on", t), ("install_type", "user"), ("installer", "Google Play Store") }.Concat(extra).ToArray());
+    private static Fact Use(string pkg, string t, string mod = A) => Mod(mod, "App Usage", ("package", pkg), ("start_utc", t), ("end_utc", t.Replace(":00Z", ":30Z")));
+
+    private static List<Fact> Rule(IEnumerable<Fact> facts, string id) => Findings(Run(facts), id);
+
+    // ---- PH-1 ----
+    private static List<Fact> OtpScenario(string bodyOut = "otp is 482913", string outAt = "10:10", string to = "+91 98111 22233", bool call = true, bool contact = false)
+    {
+        var l = new List<Fact> { Msg("incoming", "VK-HDFCBK", "482913 is your OTP for login. Do not share.", T(10, 0)), Msg("outgoing", to, bodyOut, T(10, int.Parse(outAt[3..]) + 60 * (int.Parse(outAt[..2]) - 10))) };
+        if (call) l.Add(CallTo(to, T(9, 50)));
+        if (contact) l.Add(Contact("09811122233"));
+        return l;
+    }
+
+    [Fact]
+    public void Ph1_code_passed_to_unsaved_number_after_call_is_High()
+    {
+        var f = Assert.Single(Rule(OtpScenario(), "COR-PH1-01"));
+        Assert.Equal(Severity.High, f.Severity);
+    }
+
+    [Fact]
+    public void Ph1_saved_recipient_is_Medium_and_no_call_is_Medium()
+    {
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(OtpScenario(contact: true), "COR-PH1-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(OtpScenario(call: false), "COR-PH1-01")).Severity);
+    }
+
+    [Fact]
+    public void Ph1_negatives_other_code_late_send_own_number_short_code_year()
+    {
+        Assert.Empty(Rule(OtpScenario(bodyOut: "otp is 111222"), "COR-PH1-01"));
+        Assert.Empty(Rule(OtpScenario(outAt: "10:45"), "COR-PH1-01"));
+        var own = OtpScenario().Append(Mod(A, "Device", ("phone_number", "+919811122233")));
+        Assert.Empty(Rule(own, "COR-PH1-01"));
+        Assert.Empty(Rule(OtpScenario(to: "56161"), "COR-PH1-01"));
+        var year = new[] { Msg("incoming", "VK-HDFCBK", "Your OTP is valid till 2026. Code 482913", T(10, 0)), Msg("outgoing", "+91 98111 22233", "see you in 2026", T(10, 5)) };
+        Assert.Empty(Rule(year, "COR-PH1-01"));
+    }
+
+    [Fact]
+    public void Ph1_incoming_without_otp_wording_is_not_a_code()
+    {
+        var f = new[] { Msg("incoming", "+91 90000 11111", "your order 482913 shipped", T(10, 0)), Msg("outgoing", "+91 98111 22233", "482913", T(10, 5)) };
+        Assert.Empty(Rule(f, "COR-PH1-01"));
+    }
+
+    // ---- PH-2 ----
+    private static Fact Sideload(string pkg = "com.evil.kyc", string perms = "read SMS; receive SMS", string risk = "Sideloaded + can read SMS") =>
+        App(pkg, T(9, 0), A, ("installer", "ADB / sideloaded (no installer recorded)"), ("risk_indicator", risk), ("granted_permissions", perms), ("launchable", "false"));
+
+    [Fact]
+    public void Ph2_sideloaded_with_sms_access_then_used_is_High_and_unused_is_Medium()
+    {
+        Assert.Equal(Severity.High, Assert.Single(Rule(new[] { Sideload(), Use("com.evil.kyc", T(11, 0)) }, "COR-PH2-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { Sideload() }, "COR-PH2-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { Sideload(perms: "device admin"), Use("com.evil.kyc", T(11, 0)) }, "COR-PH2-01")).Severity);
+    }
+
+    [Fact]
+    public void Ph2_store_install_no_permission_maker_package_or_use_before_install_do_not_anchor_or_link()
+    {
+        Assert.Empty(Rule(new[] { App("com.evil.kyc", T(9, 0), A, ("granted_permissions", "read SMS")) }, "COR-PH2-01"));
+        Assert.Empty(Rule(new[] { Sideload(perms: "camera") }, "COR-PH2-01"));
+        Assert.Empty(Rule(new[] { Sideload("com.samsung.fake"), Mod(A, "Device", ("manufacturer", "samsung")) }, "COR-PH2-01"));
+        Assert.Equal(1, Steps(Assert.Single(Rule(new[] { Sideload(), Use("com.evil.kyc", T(8, 0)) }, "COR-PH2-01"))).Count);
+    }
+
+    // ---- PH-3 / 7 / 8 / 9 ----
+    [Fact]
+    public void Ph3_remote_control_app_android_used_High_iphone_installed_Medium()
+    {
+        Assert.Equal(Severity.High, Assert.Single(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)), Use("com.anydesk.anydeskandroid", T(9, 30)) }, "COR-PH3-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)) }, "COR-PH3-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { App("com.anydesk.AnyDesk", T(9, 0), I) }, "COR-PH3-01")).Severity);
+    }
+
+    [Fact]
+    public void Ph3_other_package_or_use_of_a_different_app_does_not_fire_or_link()
+    {
+        Assert.Empty(Rule(new[] { App("com.whatsapp", T(9, 0)), Use("com.whatsapp", T(9, 30)) }, "COR-PH3-01"));
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(new[] { App("com.anydesk.anydeskandroid", T(9, 0)), Use("com.other", T(9, 30)) }, "COR-PH3-01")).Severity);
+    }
+
+    [Theory]
+    [InlineData("COR-PH7-01", "org.torproject.android")]
+    [InlineData("COR-PH8-01", "io.metamask")]
+    [InlineData("COR-PH9-01", "com.kii.safe")]
+    public void App_families_fire_on_a_catalogue_package_and_not_on_others(string rule, string pkg)
+    {
+        Assert.Single(Rule(new[] { App(pkg, T(9, 0)), Use(pkg, T(10, 0)) }, rule));
+        Assert.Empty(Rule(new[] { App("com.example.notes", T(9, 0)), Use("com.example.notes", T(10, 0)) }, rule));
+    }
+
+    // ---- PH-5 ----
+    private static List<Fact> LinkScenario(string visit = "https://www.Parcel-Track.example/hold?id=7/", string sender = "+91 90000 11111", bool contact = false)
+    {
+        var l = new List<Fact> { Msg("incoming", sender, "Parcel held, pay fee: https://parcel-track.example/hold?id=7", T(10, 0), I),
+            Mod(I, "Browsing History", ("url", visit), ("visit_time_utc", T(10, 20))) };
+        if (contact) l.Add(Contact("09000011111", I));
+        return l;
+    }
+
+    [Fact]
+    public void Ph5_exact_link_opened_High_for_unsaved_number_Medium_for_sender_id_or_saved()
+    {
+        Assert.Equal(Severity.High, Assert.Single(Rule(LinkScenario(), "COR-PH5-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(LinkScenario(sender: "VK-PARCEL"), "COR-PH5-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(LinkScenario(contact: true), "COR-PH5-01")).Severity);
+    }
+
+    [Fact]
+    public void Ph5_same_site_different_link_or_visit_before_message_does_not_link()
+    {
+        Assert.Empty(Rule(LinkScenario(visit: "https://parcel-track.example/other"), "COR-PH5-01"));
+        var before = LinkScenario();
+        before[1] = Mod(I, "Browsing History", ("url", "https://parcel-track.example/hold?id=7"), ("visit_time_utc", T(9, 0)));
+        Assert.Empty(Rule(before, "COR-PH5-01"));
+    }
+
+    // ---- PH-6 ----
+    private static List<Fact> PayScenario(string payee = "9811122233", bool contact = false)
+    {
+        var l = new List<Fact> { CallTo("+91 98111 22233", T(9, 0), "incoming"),
+            Msg("incoming", "VK-HDFCBK", $"Rs 4500.00 debited from A/c XX1234 on 10-10-26 and credited to VPA {payee}@ybl (UPI Ref 1)", T(9, 30)) };
+        if (contact) l.Add(Contact("09811122233"));
+        return l;
+    }
+
+    [Fact]
+    public void Ph6_paying_an_earlier_counterpart_High_unsaved_Medium_saved()
+    {
+        Assert.Equal(Severity.High, Assert.Single(Rule(PayScenario(), "COR-PH6-01")).Severity);
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(PayScenario(contact: true), "COR-PH6-01")).Severity);
+    }
+
+    [Fact]
+    public void Ph6_other_payee_or_payment_before_the_call_or_credit_does_not_link()
+    {
+        Assert.Empty(Rule(PayScenario(payee: "9899988877"), "COR-PH6-01"));
+        var before = PayScenario();
+        before[0] = CallTo("+91 98111 22233", T(10, 0), "incoming");
+        Assert.Empty(Rule(before, "COR-PH6-01"));
+        var credit = new[] { CallTo("+91 98111 22233", T(9, 0), "incoming"), Msg("incoming", "VK-HDFCBK", "Rs 100 credited to your A/c XX1234 from 9811122233@ybl", T(9, 30)) };
+        Assert.Empty(Rule(credit, "COR-PH6-01"));
+    }
+
+    // ---- coverage wording ----
+    [Fact]
+    public void Phone_only_scan_says_computer_playbooks_are_not_applicable_to_a_phone()
+    {
+        var cov = Coverage(Run(new[] { Msg("incoming", "+91 90000 11111", "hi", T(9, 0)) })).Fields.Values.Where(v => v is not null).ToList();
+        var text = string.Join("\n", cov);
+        Assert.Contains("not applicable to a phone", text);
+        Assert.DoesNotContain("windows.", text.Replace("windows.* ", ""));
+    }
+}

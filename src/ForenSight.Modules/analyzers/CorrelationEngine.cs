@@ -37,6 +37,7 @@ internal readonly struct ActEvent
     public string? Parent { get; init; }
     public string? Fingerprint { get; init; }   // an SSH key fingerprint (SHA256:...)
     public string? User { get; init; }   // the account NAME a record names as its target (4648 target, 4688 subject)
+    public string? Token { get; init; }   // a code, link or payee number a phone message or visit names (one per event; the playbook step says which)
     public string? NameSize { get; init; }   // lower(file name)|size, only on the rows a copy-by-name-and-size playbook reads
     public string? Target { get; init; }   // the literal file a download command writes (Norm.CommandTarget); joins to a later Path
     public string? Signal { get; init; }
@@ -52,7 +53,7 @@ internal readonly struct ActEvent
     public string? Key(JoinKind k) => k switch
     {
         JoinKind.Path => Path, JoinKind.Sha1 => Sha1, JoinKind.Vol => Vol, JoinKind.Endpoint => Endpoint, JoinKind.Pid => Pid,
-        JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, JoinKind.Target => Target, JoinKind.NameSize => NameSize, JoinKind.Fingerprint => Fingerprint, JoinKind.User => User, _ => Parent,
+        JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, JoinKind.Target => Target, JoinKind.NameSize => NameSize, JoinKind.Fingerprint => Fingerprint, JoinKind.User => User, JoinKind.Code or JoinKind.Url or JoinKind.Payee => Token, _ => Parent,
     };
     public bool HasItem => Path is not null || Sha1 is not null || Vol is not null || Endpoint is not null || Pid is not null;
 }
@@ -211,6 +212,7 @@ internal sealed class CorrelationEngine
                 _unknown.Add(fact.SubArtifact);
         }
         var f = fact.Fields;
+        if (fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal)) RegisterPhone(fact);
         if (fact.SubArtifact is "User Accounts" or "Recently Logged-On Users") RegisterSid(f, fact.SubArtifact == "User Accounts");
         else if (fact.SubArtifact == "OS Install Info" && f.TryGetValue("time_zone_utc_offset", out var tz))
         {
@@ -246,6 +248,63 @@ internal sealed class CorrelationEngine
         }
     }
 
+    private readonly HashSet<string> _contacts = new(StringComparer.OrdinalIgnoreCase), _ownNumbers = new(StringComparer.OrdinalIgnoreCase);
+    private string? _maker;
+
+    /// <summary>Contacts and Device are not acts; they are only consulted (saved-contact, own-number and maker-package guards).</summary>
+    private void RegisterPhone(Fact fact)
+    {
+        var f = fact.Fields;
+        static IEnumerable<string> Parts(string? v) => (v ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (fact.SubArtifact == PhoneFacts.Contacts)
+        {
+            foreach (var n in Parts(f.GetValueOrDefault("phone_numbers")).Concat(Parts(f.GetValueOrDefault("emails"))))
+                if (JoinKeys.Counterpart(n) is { } k) _contacts.Add(k);
+        }
+        else if (fact.SubArtifact == PhoneFacts.Device)
+        {
+            foreach (var n in Parts(f.GetValueOrDefault("phone_number")))
+                if (JoinKeys.Counterpart(n) is { } k) _ownNumbers.Add(k);
+            var m = new string((f.GetValueOrDefault("manufacturer") ?? "").Where(char.IsAsciiLetterOrDigit).ToArray()).ToLowerInvariant();
+            if (m.Length >= 3 && (_maker is null || string.CompareOrdinal(m, _maker) < 0)) _maker = m;   // smallest wins: order-free
+        }
+    }
+
+    /// <summary>Stamps the guards a step cannot see at Observe time (the address book may come after the message).</summary>
+    private void MarkPhone()
+    {
+        if (_contacts.Count == 0 && _ownNumbers.Count == 0 && _maker is null) return;
+        for (var i = 0; i < _events.Count; i++)
+        {
+            var e = _events[i];
+            var t = Traits.None;
+            if (e.Kind == ActKind.Communicated && e.Name is { } n)
+            {
+                if (_contacts.Contains(n)) t |= Traits.Saved;
+                if (_ownNumbers.Contains(n)) t |= Traits.OwnNumber;
+            }
+            else if (e.Kind == ActKind.Installed && _maker is { } mk && e.Name is { } pkg
+                && (pkg.StartsWith(mk + ".", StringComparison.OrdinalIgnoreCase) || pkg.Contains("." + mk + ".", StringComparison.OrdinalIgnoreCase))) t |= Traits.MakerPackage;
+            if (t != Traits.None) _events[i] = e with { Traits = e.Traits | t };
+        }
+    }
+
+    /// <summary>Facts about a phone record's object, read once: direction, a sender ID (letters, not a number), and the sideloaded / takeover-permission / no-launcher state of a package.</summary>
+    private static Traits PhoneTraits(IReadOnlyDictionary<string, string?> f)
+    {
+        var t = Traits.None;
+        if (f.TryGetValue("direction", out var d)) t |= d == "incoming" ? Traits.Incoming : d == "outgoing" ? Traits.Outgoing : Traits.None;
+        if (f.TryGetValue("counterpart", out var c) && c is not null && !c.Contains('@') && c.Any(char.IsLetter)) t |= Traits.AlphaSender;
+        if (f.TryGetValue("risk_indicator", out var r) && r is not null && r.StartsWith("Sideloaded", StringComparison.Ordinal)) t |= Traits.Sideloaded;
+        if (f.TryGetValue("launchable", out var l) && l == "false") t |= Traits.NoLauncher;
+        if (f.TryGetValue("granted_permissions", out var g) && g is not null)
+        {
+            foreach (var p in new[] { "read SMS", "receive SMS", "send SMS", "accessibility" }) if (g.Contains(p, StringComparison.Ordinal)) { t |= Traits.TakeoverSms; break; }
+            foreach (var p in new[] { "read notifications", "device admin" }) if (g.Contains(p, StringComparison.Ordinal)) { t |= Traits.TakeoverOther; break; }
+        }
+        return t;
+    }
+
     private static bool InSession(IReadOnlyDictionary<string, string?> f, string[] ids) =>   // a merged logon row is headed by 4672 but its session_events still name the 4624
         f.TryGetValue("session_events", out var se) && se is not null && se.Split(',').Any(x => Array.IndexOf(ids, x) >= 0);
 
@@ -259,7 +318,7 @@ internal sealed class CorrelationEngine
     {
         var f = fact.Fields;
         var corr = proj.Corroborating;
-        var counts = !noisy && !corr;   // file-system and noise-stamped rows feed no count, reference time or signal
+        var counts = !noisy && !corr && !proj.NoCount;   // file-system and noise-stamped rows feed no count, reference time or signal
         // time
         long ticks = 0, last = 0, end = 0;
         var timeKind = proj.Time;
@@ -299,6 +358,7 @@ internal sealed class CorrelationEngine
             foreach (var ef in efs)
                 if (f.TryGetValue(ef, out var ev0) && TryTicks(ev0 ?? "", out var endTicks) && endTicks > ticks) { end = endTicks; traits |= Traits.HasEnd; break; }
         if (f.TryGetValue("drive_type", out var dtv) && dtv is not null && dtv.Contains("Removable", StringComparison.OrdinalIgnoreCase)) traits |= Traits.Removable;
+        if (fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal)) traits |= PhoneTraits(f);
         if (f.TryGetValue("risk_indicator", out var riv) && !string.IsNullOrWhiteSpace(riv)) traits |= Traits.Risk;
         if (f.TryGetValue("signature_status", out var ssv) && ssv is "Unsigned" or "Untrusted") traits |= Traits.NotTrusted;   // NotApplicable and Unreadable mean the question was not answered
         if (timeKind is TimeKind.Exact or TimeKind.List or TimeKind.Range && ticks > 0 && counts)
@@ -308,7 +368,7 @@ internal sealed class CorrelationEngine
         }
 
         // keys (cheap, normalised once)
-        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null, nameSize = null, fingerprint = null, user = null; char? drive = null;
+        string? path = null, sha1 = null, vol = null, endpoint = null, pid = null, sid = null, name = null, group = null, actor = null, parent = null, target = null, nameSize = null, fingerprint = null, user = null, token = null; char? drive = null;
         if (proj.Keys is { } keys)
         {
             foreach (var k in keys)
@@ -330,6 +390,7 @@ internal sealed class CorrelationEngine
                     case JoinKind.NameSize: nameSize = v; break;
                     case JoinKind.Fingerprint: fingerprint = v; break;
                     case JoinKind.User: user = v; break;
+                    case JoinKind.Code or JoinKind.Url or JoinKind.Payee: token = v; break;
                     default: parent = v; break;
                 }
             }
@@ -350,7 +411,7 @@ internal sealed class CorrelationEngine
         var ev = new ActEvent
         {
             ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? (MacScan ? JoinKeys.MacAlias(ocp) : ocp) : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
-            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Fingerprint = fingerprint, User = user, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
+            Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Fingerprint = fingerprint, User = user, Token = token, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
         };
         if ((proj.Sig & (Sig.Catalogue | Sig.Family)) != 0) ev = ev with { Family = FamilyOf(ev) };   // the family is kept even when a higher-precedence signal masks the catalogue one
         if (counts) ev = ev with { Signal = SignalFor(proj, fact, ev) };
@@ -453,6 +514,8 @@ internal sealed class CorrelationEngine
         if (k.Norm == Norm.TorrentContent)   // Fields = save path, torrent name: the torrent's own file or folder, never its whole save folder
             return f.TryGetValue(k.Fields[0], out var sp) && f.TryGetValue(k.Fields[1], out var tn) && !string.IsNullOrWhiteSpace(sp) && !string.IsNullOrWhiteSpace(tn) && tn.Trim() is var tt && tt != ".." && tt != "." && tt.IndexOfAny(new[] { '/', '\\' }) < 0
                 ? JoinKeys.PathKey(sp.TrimEnd('/', '\\') + "/" + tt) : null;
+        if (k.Norm == Norm.Code)   // Fields = body, direction
+            return PhoneKeys.Code(f.GetValueOrDefault(k.Fields[0]), f.GetValueOrDefault(k.Fields[1]));
         if (k.Norm == Norm.NameSize)   // Fields = path field, size field
             return f.TryGetValue(k.Fields[0], out var np) && f.TryGetValue(k.Fields[1], out var sz) ? JoinKeys.NameSize(np, sz) : null;
         foreach (var field in k.Fields)
@@ -471,6 +534,9 @@ internal sealed class CorrelationEngine
                 Norm.LoginEndpoint => NormEndpoint(raw, true),
                 Norm.FileName => Memo(_memoFile, raw, 4),
                 Norm.Counterpart => JoinKeys.Counterpart(raw),
+                Norm.Url => PhoneKeys.Url(raw),
+                Norm.Payee => PhoneKeys.PayeeNumber(raw),
+                Norm.PayeeSelf => PhoneKeys.MobileNumber(raw),
                 Norm.ToolName => Memo(_memoTool, raw, 5),
                 Norm.Fingerprint => JoinKeys.Fingerprint(raw),
                 Norm.FileUrl => JoinKeys.FileUrlPath(raw),
@@ -802,6 +868,7 @@ internal sealed class CorrelationEngine
         ProjectCorroborating(facts);
         CanonAccounts();
         MarkJustCreated();
+        MarkPhone();
         ClampEnds();
         BuildRanks();
         var quiet = QuietHours(out var quietNote);
@@ -1483,6 +1550,7 @@ internal sealed class CorrelationEngine
             var linked = f.Steps.Where(x => x.Link is not null && x.Required).ToList();
             var side = linked.Any(x => x.Link == LinkType.SideBySide);
             f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (linked.Count > 0 && linked.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
+            if (pb.Rate is { } rate) f.Severity = rate(chosen.Select(c => c is null ? (ActEvent?)null : c.E).ToArray());
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
             f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
@@ -1592,8 +1660,12 @@ internal sealed class CorrelationEngine
         return new StepRec { E = first, Name = st.Name, Link = CorrelationTable.LinkOfStep(st), JoinKey = st.Also is { } a2 ? $"{on}+{a2}" : on.ToString(), JoinValue = key, Count = count, Last = lastTicks, Required = !st.Optional };
     }
 
+    private bool PhoneOnlyScan() =>
+        _moduleRows.Keys.Any(m => m.StartsWith("mobile.", StringComparison.Ordinal)) && !_moduleRows.Keys.Any(m => m.StartsWith("windows.", StringComparison.Ordinal) || m.StartsWith("macos.", StringComparison.Ordinal) || m.StartsWith("linux.", StringComparison.Ordinal) || m.StartsWith("crossplatform.", StringComparison.Ordinal));
+
     private string PlaybookStatus(Playbook pb, int found)
     {
+        if (!pb.Id.StartsWith("COR-PH", StringComparison.Ordinal) && PhoneOnlyScan()) return "not applicable to a phone";
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         var empty = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var st in pb.Steps.Where(x => !x.Optional))
