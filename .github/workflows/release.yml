@@ -53,6 +53,11 @@ on:
 permissions:
   contents: read
 
+# A re-pushed tag or a repeated dispatch of the same package supersedes the run still in flight.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.platform || 'all' }}
+  cancel-in-progress: true
+
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -338,6 +343,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.PACKAGE_NAME }}
+          # A tag run's files live on in the Release (free); these are only its hand-off to the release job.
+          retention-days: ${{ github.ref_type == 'tag' && 2 || 7 }}
           path: dist
           compression-level: 0
           if-no-files-found: error
@@ -345,6 +352,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: bundle-${{ env.PACKAGE_NAME }}
+          # A tag run's files live on in the Release (free); these are only its hand-off to the release job.
+          retention-days: ${{ github.ref_type == 'tag' && 2 || 7 }}
           path: bundle
           compression-level: 0
           if-no-files-found: error
