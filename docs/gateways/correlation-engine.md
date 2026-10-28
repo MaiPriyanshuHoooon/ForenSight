@@ -346,6 +346,20 @@ These were researched from:
 
 That is **31 named playbooks**: 17 in W1 and 14 in W2, on top of the generic layers below. Each row gets an "Other explanations to rule out" line and a false-positive guard, in the style of the dropper and account-abuse rows. A new row is ~20 lines of table data, not new engine code.
 
+#### 3.4b-phone Phone playbooks (2026-10-29, `docs/mobile/PHONE-PLAYBOOKS-DESIGN.md`)
+
+Table rows plus four small engine additions: a `Code`/`Url`/`Payee` join slot (one `Token` per event), body normalisers in `common/PhoneKeys.cs`, a `Rate` hook for rules that decide their own severity, and Finish-time guards (`Saved`, `OwnNumber`, `MakerPackage` traits from Contacts and Device, which stay not-an-act). On a phone-only scan the computer rules read "not applicable to a phone".
+
+| Rule | Anchor, then link | Severity | Ceiling |
+|---|---|---|---|
+| COR-PH1-01 one-time code passed on | incoming code message, then an outgoing message with the same code within 30 min to someone else (not own number, not a short code), optional earlier call with that recipient | High with the call and an unsaved recipient, else Medium | SMS/iMessage; outgoing joins on its first plausible 4-8 digit number |
+| COR-PH2-01 sideloaded app with takeover access | sideloaded Android package holding SMS, accessibility, notification or device-admin access, then App Usage by package | High with SMS/accessibility and usage, else Medium | fixture-tested only; maker-prefixed packages left out |
+| COR-PH3-01 remote-control app | catalogue package installed, then used (package) | High on Android with an exact user install and usage, else Medium | caller and install share no identifier, not linked; iPhone stops at installed |
+| COR-PH5-01 link in a message opened | incoming message link, then a visit to the same normalised URL | High for an unsaved full number, else Medium | first link per message; bare `domain/path` text is not read |
+| COR-PH6-01 paid the person who called | call or message counterpart number, then a debit message naming that number as payee | High when unsaved, else Medium | payee read only as a 10-digit mobile number |
+| COR-PH7/8/9-01 anonymity, crypto wallet, hidden vault | catalogue package installed, then used (package) | Medium | catalogue holds only ids confirmed on store listings |
+
+
 ### 3.5 Beyond hand-written rules: how unforeseen patterns are caught (Priyanshu, 2026-10-17)
 
 Named playbooks only find stories someone has written down. Four more layers run on every scan and need no story at all. The research basis:
