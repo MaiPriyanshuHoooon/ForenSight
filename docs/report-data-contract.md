@@ -329,10 +329,10 @@ the view reads ordinary facts from the islands (gateway `correlation-engine.md` 
     machine's zone, so the two agree whenever the display zone is the machine's.
   - **Silent stretch**: 3 or more zero-count display-zone days with an active day on both sides. Display only, never a
     finding, worded exactly "No records — the PC was off, or records were removed; this view alone cannot tell which".
-- **`Correlation Coverage`** (one fact): `rules` (JSON array of `{rule_id, name, status, found}`), `facts_observed`,
+- **`Correlation Coverage`** (one fact): `rules` (JSON array of `{rule_id, name, status, found, checked?}`; `checked` is a plain-language count of what the rule considered, e.g. "163 code messages received; 0 sent on", omitted when the rule has none), `facts_observed`,
   `dated_acts_counted`, `linked_findings`, `unlinked_signals`, `bursts`, `listing_note`, `subartifacts_projected`,
   `subartifacts_not_an_act`, `subartifacts_deferred_w2`, `deferred_w2_facts_seen`, `unknown_subartifacts`,
-  `reference_time_utc`, `quiet_hours_note`. Rendered as the coverage card; its absence is stated, never shown as blank.
+  `reference_time_utc`, `quiet_hours_note`, `checked_span` ("YYYY-MM-DD \u2192 YYYY-MM-DD", first and last dated act, UTC), `checked_sources` (semicolon-separated "<sub-artifact> <dated acts>", largest first). Rendered as the coverage card; its absence is stated, never shown as blank.
 
 **Page-wide filter.** The Activity card's From/To (display-zone days), presets and account select drive one state
 read by the findings list (a finding is in range when any step is), Flow ("outside the filter" steps faded), Storyline
