@@ -46,6 +46,12 @@ public sealed class MobileRfuTests
 
     private static (List<Fact> Facts, string Parsed) ParseWith(params (string Domain, string Path, byte[] Bytes)[] extra)
     {
+        var (facts, line, _) = ParseAll(extra);
+        return (facts, line);
+    }
+
+    private static (List<Fact> Facts, string Parsed, BackupInventory? Inventory) ParseAll(params (string Domain, string Path, byte[] Bytes)[] extra)
+    {
         using var dir = new TempDirectory();
         var backupDir = Path.Combine(dir.Path, "backup");
         IosBackupFixture.Build(backupDir, Password, extra: extra);
@@ -55,8 +61,8 @@ public sealed class MobileRfuTests
             TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = footprint,
             Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid),
         };
-        var facts = new IosPhoneModule().ParseBackup(context, backupDir, Password);
-        return (facts, footprint.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail);
+        var parsed = new IosPhoneModule().ParseBackup(context, backupDir, Password);
+        return (parsed.Facts, footprint.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail, parsed.Inventory);
     }
 
     [Fact]
@@ -67,9 +73,13 @@ public sealed class MobileRfuTests
             CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT, visit_count INTEGER, brand_new_column TEXT);
             CREATE TABLE history_visits (id INTEGER PRIMARY KEY, history_item INTEGER, visit_time REAL);
             INSERT INTO history_items VALUES (1, 'https://example.com/', 1, 'x');
+            INSERT INTO history_visits VALUES (1, 1, 12345.0);
             """);
         var (_, line) = ParseWith(("HomeDomain", "Library/Safari/History.db", db));
+        Assert.Contains("Browsing History (Safari History.db): 1 (", line); // the visit is parsed, only its title is empty
         Assert.Contains("history_visits.title", line);
+        Assert.Contains("(those fields are empty)", line);
+        Assert.Contains("iPhone 15 Pro, iOS 26.3.1", line); // names the layout the parser was verified on
         Assert.Contains("SCHEMA NOT RECOGNISED", line);
         Assert.DoesNotContain("brand_new_column", line);
         Assert.Contains("Messages (sms.db): 2;", line); // the other databases are unaffected
@@ -101,13 +111,12 @@ public sealed class MobileRfuTests
             ("AppDomain-net.whatsapp.WhatsApp", "Documents/ChatStorage.sqlite", new byte[] { 1 }),
             ("AppDomainGroup-group.net.whatsapp.WhatsApp.shared", "x", new byte[] { 2 }),
         }, applications: new[] { "net.whatsapp.WhatsApp", "org.whispersystems.signal" });
-        BackupInventory? inv = null;
         var context = new CollectionContext
         {
             TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
             Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid),
         };
-        new IosPhoneModule().ParseBackup(context, backupDir, Password, inventory: i => inv = i);
+        var inv = new IosPhoneModule().ParseBackup(context, backupDir, Password).Inventory;
         Assert.NotNull(inv);
 
         var facts = new List<Fact> { App("net.whatsapp.WhatsApp"), App("org.whispersystems.signal"), App("com.example.game"), App("com.apple.MobileSMS") };
@@ -190,7 +199,7 @@ public sealed class MobileRfuTests
                 TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out" + cap), Progress = new ProgressBroadcaster(), Footprint = fp,
                 Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid), WorkerCap = cap,
             };
-            var facts = new IosPhoneModule().ParseBackup(context, backupDir, Password);
+            var facts = new IosPhoneModule().ParseBackup(context, backupDir, Password).Facts;
             line = fp.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail;
             return facts.Select(f => f.SubArtifact + "|" + string.Join(",", f.Fields.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value))).ToList();
         }
@@ -200,5 +209,126 @@ public sealed class MobileRfuTests
         Assert.Contains("1 worker(s)", line1);
         Assert.Contains("Contacts (AddressBook.sqlitedb): not an SQLite database", lineN);
         Assert.Equal(new[] { "Messages", "Call Log", "Browsing History" }, one.Select(r => r.Split('|')[0]).Distinct());
+    }
+
+    [Fact]
+    public void A_missing_optional_contacts_column_still_parses_the_contacts()
+    {
+        var db = IosBackupFixture.SqliteBytes("""
+            CREATE TABLE ABPerson (ROWID INTEGER PRIMARY KEY, First TEXT, Last TEXT);
+            CREATE TABLE ABMultiValue (UID INTEGER PRIMARY KEY, record_id INTEGER, property INTEGER, value TEXT);
+            INSERT INTO ABPerson VALUES (1, 'Amit', 'Sharma');
+            """);
+        var (facts, line) = ParseWith(("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", db));
+        Assert.Equal("Amit Sharma", Assert.Single(facts, f => f.SubArtifact == "Contacts").Fields["name"]);
+        Assert.Contains("ABPerson.Nickname", line);
+    }
+
+    [Fact]
+    public void A_missing_key_column_fails_that_artifact_and_the_line_never_says_its_fields_are_empty()
+    {
+        var db = IosBackupFixture.SqliteBytes("""
+            CREATE TABLE history_items (id INTEGER PRIMARY KEY, visit_count INTEGER);
+            CREATE TABLE history_visits (id INTEGER PRIMARY KEY, history_item INTEGER, visit_time REAL, title TEXT);
+            INSERT INTO history_items VALUES (1, 1);
+            """);
+        var (facts, line) = ParseWith(("HomeDomain", "Library/Safari/History.db", db));
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Browsing History");
+        Assert.Contains("Browsing History (Safari History.db): FAILED", line);
+        Assert.Contains("SCHEMA NOT RECOGNISED", line);
+        Assert.Contains("history_items.url", line);
+        Assert.DoesNotContain("those fields are empty", line);
+    }
+
+    [Fact]
+    public void A_drifted_attachment_column_loses_only_the_attachment_names_and_says_so()
+    {
+        var db = IosBackupFixture.SqliteBytes("""
+            CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT, service TEXT);
+            CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, chat_identifier TEXT, display_name TEXT);
+            CREATE TABLE message (ROWID INTEGER PRIMARY KEY, text TEXT, attributedBody BLOB, handle_id INTEGER, date INTEGER, date_read INTEGER, is_from_me INTEGER, service TEXT, is_read INTEGER);
+            CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+            CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, renamed_transfer_name TEXT);
+            CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
+            INSERT INTO handle VALUES (1, '+919876544102', 'iMessage');
+            INSERT INTO chat VALUES (1, '+919876544102', '');
+            INSERT INTO message VALUES (1, 'hello', NULL, 1, 1, 0, 0, 'iMessage', 1);
+            INSERT INTO chat_message_join VALUES (1, 1);
+            INSERT INTO attachment VALUES (1, 'a.jpg', 'a.jpg');
+            INSERT INTO message_attachment_join VALUES (1, 1);
+            """);
+        var (facts, line) = ParseWith(("HomeDomain", "Library/SMS/sms.db", db));
+        var msg = Assert.Single(facts, f => f.SubArtifact == "Messages");
+        Assert.Equal("hello", msg.Fields["body"]);
+        Assert.Contains("Messages (sms.db): 1 (SCHEMA NOT RECOGNISED", line);
+        Assert.Contains("attachment.transfer_name", line);
+    }
+
+    private static byte[] CorruptBody()
+    {
+        var db = IosBackupFixture.SqliteBytes("CREATE TABLE ABPerson (ROWID INTEGER PRIMARY KEY, First TEXT); CREATE TABLE ABMultiValue (UID INTEGER PRIMARY KEY, record_id INTEGER, property INTEGER, value TEXT);");
+        for (var i = 100; i < db.Length; i++)
+            db[i] = 0xFF; // the 100-byte header stays valid; the schema page is garbage
+        return db;
+    }
+
+    [Fact]
+    public void A_valid_header_with_a_corrupt_body_is_a_failed_read_not_a_non_sqlite_file_and_loses_only_its_slot()
+    {
+        var (facts, line, _) = ParseAll(("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", CorruptBody()));
+        Assert.Contains("Contacts (AddressBook.sqlitedb): FAILED", line);
+        Assert.DoesNotContain("not an SQLite database", line);
+        Assert.Equal(2, facts.Count(f => f.SubArtifact == "Messages"));
+    }
+
+    [Fact]
+    public void Coverage_prints_each_parsers_real_outcome_not_just_that_a_parser_exists()
+    {
+        var (_, _, inv) = ParseAll(("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", CorruptBody()),
+            ("HomeDomain", "Library/Safari/History.db", IosBackupFixture.SqliteBytes("CREATE TABLE x (a);")));
+        Assert.Equal("parsed — Messages (sms.db) (2 rows)", PhoneCoverage.Ios("com.apple.MobileSMS", inv));
+        Assert.Contains("FAILED", PhoneCoverage.Ios("com.apple.MobileAddressBook", inv));
+        Assert.DoesNotContain("parsed —", PhoneCoverage.Ios("com.apple.MobileAddressBook", inv));
+        Assert.Contains("SCHEMA NOT RECOGNISED", PhoneCoverage.Ios("com.apple.mobilesafari", inv));
+    }
+
+    [Fact]
+    public void A_plugin_only_app_is_counted_and_a_longer_bundle_id_sharing_the_prefix_is_not()
+    {
+        var (_, _, inv) = ParseAll(
+            ("AppDomainPlugin-net.whatsapp.WhatsApp.ShareExtension", "x", new byte[] { 1 }),
+            ("AppDomainGroup-group.net.whatsapp.WhatsAppSMB.shared", "y", new byte[] { 2 }));
+        Assert.Equal("in the backup, no parser yet (1 files)", PhoneCoverage.Ios("net.whatsapp.WhatsApp", inv));
+    }
+
+    [Fact]
+    public void A_null_domain_row_does_not_lose_the_file_counts_and_an_uncounted_list_has_its_own_wording()
+    {
+        var (_, _, inv) = ParseAll((null!, "orphan", new byte[] { 1 }), ("AppDomain-net.whatsapp.WhatsApp", "a", new byte[] { 2 }));
+        Assert.NotNull(inv!.DomainFiles);
+        Assert.Equal(1, inv.DomainFiles!["AppDomain-net.whatsapp.WhatsApp"]);
+        var uncounted = new BackupInventory(null, Array.Empty<string>(), new Dictionary<string, string>());
+        Assert.StartsWith("backup read, but its file list could not be counted", PhoneCoverage.Ios("net.whatsapp.WhatsApp", uncounted));
+        Assert.StartsWith("backup not read", PhoneCoverage.Ios("net.whatsapp.WhatsApp", null));
+    }
+
+    [Fact]
+    public void Manifest_plist_and_manifest_db_get_a_row_in_an_unencrypted_backup_too()
+    {
+        using var dir = new TempDirectory();
+        var root = MobilePostureTests.PlainBackup(Path.Combine(dir.Path, "plain"), ("HomeDomain", "Library/x.plist", "<plist/>"));
+        var evidence = new PhoneEvidenceManifest(dir.Path);
+        var backup = IosBackup.Open(root, null, Path.Combine(dir.Path, "s"), evidence);
+        backup.Extract("HomeDomain", "Library/x.plist");
+        evidence.Write(new CollectionContext
+        {
+            TargetPath = "ios:x", OutputDirectory = dir.Path, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+        }, "mobile.ios", Path.Combine(dir.Path, "phone"));
+        var lines = File.ReadAllLines(Path.Combine(dir.Path, "phone", PhoneEvidenceManifest.FileName));
+        var plist = Assert.Single(lines, l => l.StartsWith("Manifest.plist"));
+        Assert.Contains("," + Sha(File.ReadAllBytes(Path.Combine(root, "Manifest.plist"))) + ",", plist);
+        var db = Assert.Single(lines, l => l.StartsWith("Manifest.db"));
+        Assert.Contains("," + Sha(File.ReadAllBytes(Path.Combine(root, "Manifest.db"))) + ",", db);
+        Assert.Contains("stored copy (what ForenSight read; not decrypted)", Assert.Single(lines, l => l.StartsWith("HomeDomain/Library/x.plist")));
     }
 }

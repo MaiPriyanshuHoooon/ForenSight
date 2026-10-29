@@ -101,7 +101,12 @@ public sealed class IosPhoneModule : ICollectorModule
         // A timeout, an over-long output or a tool that would not start costs only that step: identity and apps
         // already collected survive, and the crash reports are still copied.
         BackupInventory? backupInventory = null;
-        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), inv => backupInventory = inv, evidence, cancellationToken)); }
+        try
+        {
+            var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, cancellationToken);
+            facts.AddRange(parsed.Facts);
+            backupInventory = parsed.Inventory;
+        }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
@@ -126,9 +131,7 @@ public sealed class IosPhoneModule : ICollectorModule
         evidence.Write(context, Id, phoneFolder);
         Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory));
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
-        Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book. " +
-            "Coverage note: Signal stores nothing in backups; Telegram and Instagram hold little; app chats (WhatsApp) are Phase 4. " +
-            "Their absence here is a limit of the method, not evidence that they are empty.");
+        Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book.");
         progress.ReportItems(facts.Count);
         return facts;
     }
@@ -155,13 +158,14 @@ public sealed class IosPhoneModule : ICollectorModule
         });
     }
 
-    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, Action<BackupInventory> inventory, PhoneEvidenceManifest evidence, CancellationToken ct)
+    private async Task<BackupParse> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, PhoneEvidenceManifest evidence, CancellationToken ct)
     {
         var facts = new List<Fact>();
+        BackupInventory? inventory = null;
         if (idevice.Tool("idevicebackup2") is null)
         {
             Disclose(context, "iPhone: " + MobileTools.Missing("idevicebackup2", MobileTools.LibimobiledeviceFolder) + " Messages, calls, contacts and Safari history were not collected.");
-            return facts;
+            return new BackupParse(facts, inventory);
         }
 
         var (weExit, willEncryptOut, weErr) = await idevice.RunAsync("ideviceinfo", "Backup", new[] { "-q", "com.apple.mobile.backup", "-k", "WillEncrypt" }, ct);
@@ -170,7 +174,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: could not tell whether this iPhone already has a backup password ('ideviceinfo -q com.apple.mobile.backup " +
                 $"-k WillEncrypt' exited {weExit}: {MobileTools.Trim(weErr.Length > 0 ? weErr : willEncryptOut)}). No backup was taken, so " +
                 "messages, calls, contacts and Safari history were NOT collected; guessing \"no password\" could have set a temporary one over the owner's.");
-            return facts;
+            return new BackupParse(facts, inventory);
         }
         string password;
         var temporary = false;
@@ -181,7 +185,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 Disclose(context, "iPhone: ENCRYPTED BACKUP, PASSWORD REQUIRED — this iPhone already protects its backups with the owner's " +
                     "password, which was not supplied (--ios-backup-password-file). No backup was taken, so messages, calls, contacts and " +
                     "Safari history were NOT collected. Device identity, apps and crash reports were.");
-                return facts;
+                return new BackupParse(facts, inventory);
             }
             password = owner;
             Disclose(context, "iPhone: the phone already encrypts its backups; the owner's password supplied by the operator was used. " +
@@ -217,7 +221,7 @@ public sealed class IosPhoneModule : ICollectorModule
                     onRefused = true;
                     Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {MobileTools.Trim(onErr.Length > 0 ? onErr : onOut)}. " +
                         "An unencrypted backup lacks calls and Safari history, so no backup was taken. The phone may have asked for its passcode.");
-                    return facts;
+                    return new BackupParse(facts, inventory);
                 }
                 Disclose(context, "Changes made to this iPhone (Gateway #27 §8): backup encryption was turned ON with the temporary password; " +
                     "it is turned off again at the end of the scan. The phone's backup service logs both.");
@@ -274,10 +278,12 @@ public sealed class IosPhoneModule : ICollectorModule
                 lock (lastLines)
                     said = string.Join(" | ", lastLines.Append(bErr.Trim()).Where(l => l.Length > 0));
                 Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {MobileTools.Trim(said)}. Messages, calls, contacts and Safari history were not collected.");
-                return facts;
+                return new BackupParse(facts, inventory);
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
-            facts.AddRange(ParseBackup(context, backupDir, password, posture, installedIds, inventory, evidence));
+            var parsed = ParseBackup(context, backupDir, password, posture, installedIds, evidence, ct);
+            facts.AddRange(parsed.Facts);
+            inventory = parsed.Inventory;
         }
         finally
         {
@@ -314,11 +320,14 @@ public sealed class IosPhoneModule : ICollectorModule
                           "Finder/iTunes (uncheck \"Encrypt local backup\") or with 'idevicebackup2 encryption off <password>'.");
             }
         }
-        return facts;
+        return new BackupParse(facts, inventory);
     }
 
+    /// <summary>The facts parsed from a backup, and what the backup held (null when it was not opened).</summary>
+    internal sealed record BackupParse(List<Fact> Facts, BackupInventory? Inventory);
+
     /// <summary>Decrypts the backup into the run's scratch folder (purged at run end) and parses each database.</summary>
-    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password, Dictionary<string, string?>? posture = null, IReadOnlyList<string>? installedIds = null, Action<BackupInventory>? inventory = null, PhoneEvidenceManifest? evidence = null)
+    internal BackupParse ParseBackup(CollectionContext context, string backupDir, string? password, Dictionary<string, string?>? posture = null, IReadOnlyList<string>? installedIds = null, PhoneEvidenceManifest? evidence = null, CancellationToken ct = default)
     {
         var facts = new List<Fact>();
         var scratch = context.NewScratchPath("ios-backup");
@@ -327,18 +336,19 @@ public sealed class IosPhoneModule : ICollectorModule
         catch (CryptographicException)
         {
             Disclose(context, "iPhone: the backup could not be decrypted — the password is wrong. Nothing inside it was parsed.");
-            return facts;
+            return new BackupParse(facts, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The backup is evidence written by the phone: any malformed input degrades to a disclosure, never a lost module.
             Disclose(context, $"iPhone: the backup could not be opened — {ex.GetType().Name}: {ex.Message}");
-            return facts;
+            return new BackupParse(facts, null);
         }
         Disclose(context, $"iPhone: backup opened ({(backup.Encrypted ? "encrypted; decrypted copies of the databases below exist only in this run's scratch folder and are deleted when the run ends — " +
             "deleted, not overwritten, so until the space is reused they may be recoverable from this computer's disk" : "NOT encrypted")}).");
 
-        try { inventory?.Invoke(new BackupInventory(backup.DomainFileCounts(), backup.BackedUpApplications)); }
+        Dictionary<string, int>? domainFiles = null;
+        try { domainFiles = backup.DomainFileCounts(); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Disclose(context, $"iPhone: the backup's file list could not be counted — {ex.GetType().Name}: {ex.Message}. Per-app coverage says so.");
@@ -348,45 +358,51 @@ public sealed class IosPhoneModule : ICollectorModule
         var registry = IosParsers.Registry;
         var rowsBySlot = new List<Fact>[registry.Count];
         var counts = new string[registry.Count];
+        var coverage = new string[registry.Count];
         var workers = Math.Max(1, context.CapWorkers(Math.Min(registry.Count, Environment.ProcessorCount)));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        Parallel.For(0, registry.Count, new ParallelOptions { MaxDegreeOfParallelism = workers }, i =>
+        Parallel.For(0, registry.Count, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct }, i =>
         {
             var parser = registry[i];
-            var (domain, path, name, parse) = (parser.Domain, parser.Path, parser.Name, parser.Parse);
+            var name = parser.Name;
             SchemaGap? gap = null;
             try
             {
-                var plain = backup.Extract(domain, path, parser.SubArtifact);
+                var plain = backup.Extract(parser.Domain, parser.Path, parser.SubArtifact);
                 if (plain is null)
                 {
-                    counts[i] = $"{name}: not in the backup";
+                    counts[i] = coverage[i] = $"{name}: not in the backup";
                     return;
                 }
-                gap = IosParsers.CheckSchema(plain, parser.Schema, out var notSqlite);
-                if (notSqlite)
+                gap = IosParsers.CheckSchema(plain, parser.Schema);
+                if (gap is null)
                 {
-                    counts[i] = $"{name}: not an SQLite database ({new FileInfo(plain).Length:N0} bytes); not parsed";
+                    counts[i] = coverage[i] = $"{name}: not an SQLite database ({new FileInfo(plain).Length:N0} bytes); not parsed";
                     return;
                 }
-                if (gap!.MissingTables.Count > 0)
+                if (gap.MissingTables.Count > 0)
                 {
-                    counts[i] = $"{name}: {gap.Describe()}";
+                    counts[i] = coverage[i] = $"{name}: {gap.Describe(false, parser.VerifiedOn)}";
                     return;
                 }
-                var rows = parse(Id, plain);
+                var rows = parser.Parse(Id, plain);
                 rowsBySlot[i] = rows;
-                counts[i] = $"{name}: {rows.Count:N0}" + (gap.None ? "" : $" ({gap.Describe()})");
+                var note = gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})";
+                counts[i] = $"{name}: {rows.Count:N0}" + note;
+                coverage[i] = $"parsed — {name} ({rows.Count:N0} rows{(gap.None ? "" : "; " + gap.Describe(true, parser.VerifiedOn))})";
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                counts[i] = $"{name}: FAILED — {ex.GetType().Name}: {ex.Message}" + (gap is { None: false } ? $" ({gap.Describe()})" : "");
+                counts[i] = coverage[i] = $"{name}: FAILED — {ex.GetType().Name}: {ex.Message}" + (gap is { None: false } ? $" ({gap.Describe(false, parser.VerifiedOn)})" : "");
             }
         });
         clock.Stop();
         foreach (var rows in rowsBySlot)
             if (rows is not null)
                 facts.AddRange(rows);
+        var results = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < registry.Count; i++)
+            results[registry[i].AppId] = coverage[i];
         if (posture is not null)
         {
             try
@@ -402,7 +418,7 @@ public sealed class IosPhoneModule : ICollectorModule
             }
         }
         Disclose(context, "iPhone backup contents parsed — " + string.Join("; ", counts) + $". Databases decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker(s).");
-        return facts;
+        return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
     }
 
     private async Task<List<Fact>> CrashReportsAsync(CollectionContext context, IdeviceClient idevice, string phoneFolder, PhoneEvidenceManifest evidence, CancellationToken ct)

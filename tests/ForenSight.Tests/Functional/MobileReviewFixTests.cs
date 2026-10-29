@@ -109,7 +109,7 @@ public sealed class MobileReviewFixTests
         {
             TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ForenSight.Core.ProgressBroadcaster(), Footprint = footprint,
         };
-        var facts = new IosPhoneModule().ParseBackup(context, backup, "pw");
+        var facts = new IosPhoneModule().ParseBackup(context, backup, "pw").Facts;
         Assert.Empty(facts);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("could not be opened") && e.Detail.Contains("DPIC"));
     }

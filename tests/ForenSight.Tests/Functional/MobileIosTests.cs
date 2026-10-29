@@ -77,7 +77,7 @@ public sealed class MobileIosTests
             TargetPath = "ios:" + Udid, OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = footprint,
             Device = new DeviceTarget(TargetKind.IosDevice, Udid),
         };
-        var facts = new IosPhoneModule().ParseBackup(context, backupDir, Password);
+        var facts = new IosPhoneModule().ParseBackup(context, backupDir, Password).Facts;
 
         var msgs = facts.Where(f => f.SubArtifact == "Messages").ToList();
         Assert.Equal(2, msgs.Count);

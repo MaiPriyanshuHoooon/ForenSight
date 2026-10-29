@@ -4,8 +4,9 @@ using ForenSight.Modules.Mobile.Ios;
 
 namespace ForenSight.Modules.Mobile;
 
-/// <summary>What the backup holds: file count per domain and the bundle ids Manifest.plist lists.</summary>
-internal sealed record BackupInventory(IReadOnlyDictionary<string, int> DomainFiles, IReadOnlyList<string> BackedUpApplications);
+/// <summary>What the backup holds: file count per domain (null when the file list could not be counted), the bundle ids Manifest.plist lists,
+/// and what each parser did with its database (app id → coverage text: parsed with its row count, failed, or not in the backup).</summary>
+internal sealed record BackupInventory(IReadOnlyDictionary<string, int>? DomainFiles, IReadOnlyList<string> BackedUpApplications, IReadOnlyDictionary<string, string> ParserResults);
 
 /// <summary>
 /// Per-app answer to "what did this scan read of this app?" so an empty chat tab is never mistaken for an empty app.
@@ -46,8 +47,10 @@ internal static class PhoneCoverage
     {
         if (backup is null)
             return "backup not read — this app's data was not collected";
-        if (IosParsers.Registry.FirstOrDefault(p => string.Equals(p.AppId, bundleId, StringComparison.OrdinalIgnoreCase)) is { } parser)
-            return "parsed — " + parser.Name;
+        if (backup.ParserResults.TryGetValue(bundleId, out var result))
+            return result;
+        if (backup.DomainFiles is null)
+            return "backup read, but its file list could not be counted — this app's files were not checked";
         var files = AppFiles(bundleId, backup);
         if (files > 0)
             return $"in the backup, no parser yet ({files.ToString("N0", CultureInfo.InvariantCulture)} files)";
@@ -56,8 +59,9 @@ internal static class PhoneCoverage
 
     // The app's own container, its extensions and its shared group container ("AppDomainGroup-group.<id>.shared").
     private static int AppFiles(string bundleId, BackupInventory backup) =>
-        backup.DomainFiles.Where(d => d.Key == "AppDomain-" + bundleId || d.Key.StartsWith("AppDomain-" + bundleId + ".", StringComparison.Ordinal)
-            || d.Key == "AppDomainPlugin-" + bundleId || d.Key.StartsWith("AppDomainGroup-group." + bundleId, StringComparison.Ordinal)).Sum(d => d.Value);
+        backup.DomainFiles!.Where(d => d.Key == "AppDomain-" + bundleId || d.Key.StartsWith("AppDomain-" + bundleId + ".", StringComparison.Ordinal)
+            || d.Key == "AppDomainPlugin-" + bundleId || d.Key.StartsWith("AppDomainPlugin-" + bundleId + ".", StringComparison.Ordinal)
+            || d.Key == "AppDomainGroup-group." + bundleId || d.Key.StartsWith("AppDomainGroup-group." + bundleId + ".", StringComparison.Ordinal)).Sum(d => d.Value);
 
     /// <summary>Stamps <c>data_coverage</c> on every iOS Installed Applications row and returns the footprint line naming the chat apps found.</summary>
     public static string ApplyIos(List<Fact> facts, BackupInventory? backup)

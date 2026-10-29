@@ -7,7 +7,8 @@ using Microsoft.Data.Sqlite;
 namespace ForenSight.Modules.Mobile.Ios;
 
 /// <summary>One backup database ForenSight reads: where it lives, which sub-artifact it feeds, the tables and columns the
-/// parser reads (a missing table means no parse, a missing column is disclosed), and the parser itself.</summary>
+/// parser reads (a missing table means no parse, a missing column is disclosed), and the parser itself. A table name
+/// ending in '?' is optional: absent is fine, present with a missing column is disclosed.</summary>
 internal sealed record IosParser(string AppId, string Domain, string Path, string SubArtifact, string Name, string VerifiedOn,
     IReadOnlyDictionary<string, string[]> Schema, Func<string, string, List<Fact>> Parse);
 
@@ -17,18 +18,19 @@ internal sealed record SchemaGap(IReadOnlyList<string> MissingTables, IReadOnlyL
 {
     public bool None => MissingTables.Count == 0 && MissingColumns.Count == 0;
 
-    public string Describe() => "SCHEMA NOT RECOGNISED — " + string.Join("; ", new[]
+    /// <param name="parsed">Whether the database was read despite the gap: a missing column then only empties its field; otherwise the read failed.</param>
+    public string Describe(bool parsed, string verifiedOn) => "SCHEMA NOT RECOGNISED — " + string.Join("; ", new[]
     {
         MissingTables.Count > 0 ? "table(s) missing: " + string.Join(", ", MissingTables) + " (not parsed)" : null,
-        MissingColumns.Count > 0 ? "column(s) missing: " + string.Join(", ", MissingColumns) + " (those fields are empty)" : null,
-    }.Where(x => x is not null)) + ". This iOS version's layout differs from the one this parser was verified on";
+        MissingColumns.Count > 0 ? "column(s) missing: " + string.Join(", ", MissingColumns) + (parsed ? " (those fields are empty)" : " (the read failed)") : null,
+    }.Where(x => x is not null)) + $". This iOS version's layout differs from the one this parser was verified on ({verifiedOn})";
 }
 
 /// <summary>
 /// iPhone backup databases → facts in the shared vocabulary (docs/schema/common-fields.md). Table and
 /// column names follow Apple's schemas as documented by iLEAPP (MIT; consulted, not copied). Each parser
-/// opens a decrypted SCRATCH copy read-only and tolerates a missing column (schemas drift across iOS
-/// versions) by degrading that field to null rather than failing the artifact.
+/// opens a decrypted SCRATCH copy read-only and tolerates a missing optional column (schemas drift across iOS
+/// versions) by degrading that field to null; a missing key column or table fails only that artifact, and the line says so.
 /// </summary>
 internal static class IosParsers
 {
@@ -36,12 +38,13 @@ internal static class IosParsers
 
     private const string Verified = "iPhone 15 Pro, iOS 26.3.1 (2026-10-29)";
 
-    // Tables and columns each parser reads; optional joins the parser itself guards (attachments) are not listed.
+    // Tables and columns each parser reads.
     public static readonly IReadOnlyList<IosParser> Registry = new IosParser[]
     {
         new("com.apple.MobileSMS", "HomeDomain", "Library/SMS/sms.db", PhoneFacts.Messages, "Messages (sms.db)", Verified, Schema(
             ("message", "ROWID text attributedBody date date_read is_from_me service is_read handle_id"),
-            ("handle", "ROWID id"), ("chat_message_join", "chat_id message_id"), ("chat", "ROWID chat_identifier display_name")), Messages),
+            ("handle", "ROWID id"), ("chat_message_join", "chat_id message_id"), ("chat", "ROWID chat_identifier display_name"),
+            ("attachment?", "ROWID transfer_name filename"), ("message_attachment_join?", "message_id attachment_id")), Messages),
         new("com.apple.mobilephone", "HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", PhoneFacts.CallLog, "Call Log (CallHistory.storedata)", Verified, Schema(
             ("ZCALLRECORD", "Z_PK ZDATE ZDURATION ZORIGINATED ZANSWERED ZADDRESS ZSERVICE_PROVIDER ZNAME ZLOCATION")), Calls),
         new("com.apple.MobileAddressBook", "HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", PhoneFacts.Contacts, "Contacts (AddressBook.sqlitedb)", Verified, Schema(
@@ -108,6 +111,9 @@ internal static class IosParsers
     {
         var map = new Dictionary<long, List<string?>>();
         if (!Tables(conn).Contains("message_attachment_join") || !Tables(conn).Contains("attachment"))
+            return map;
+        // A drifted column loses only the attachment names (the schema gap discloses it), never the messages.
+        if (!Columns(conn, "attachment").IsSupersetOf(new[] { "ROWID", "transfer_name", "filename" }) || !Columns(conn, "message_attachment_join").IsSupersetOf(new[] { "message_id", "attachment_id" }))
             return map;
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT maj.message_id, a.transfer_name, a.filename FROM message_attachment_join maj JOIN attachment a ON a.ROWID = maj.attachment_id";
@@ -228,9 +234,11 @@ internal static class IosParsers
             }
         }
         var facts = new List<Fact>();
+        var personCols = Columns(conn, "ABPerson");
+        string PCol(string c) => personCols.Contains(c) ? c : "NULL";
         using (var cmd = conn.CreateCommand())
         {
-            cmd.CommandText = "SELECT ROWID, First, Middle, Last, Organization, Nickname FROM ABPerson";
+            cmd.CommandText = $"SELECT ROWID, {PCol("First")}, {PCol("Middle")}, {PCol("Last")}, {PCol("Organization")}, {PCol("Nickname")} FROM ABPerson";
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -259,8 +267,9 @@ internal static class IosParsers
         using var conn = IosBackup.OpenReadOnly(historyDb);
         RequireTables(conn, "history_visits", "history_items");
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT i.url, v.title, v.visit_time
+        var title = Columns(conn, "history_visits").Contains("title") ? "v.title" : "NULL";
+        cmd.CommandText = $"""
+            SELECT i.url, {title}, v.visit_time
             FROM history_visits v JOIN history_items i ON i.id = v.history_item
             ORDER BY v.visit_time DESC
             """;
@@ -450,27 +459,31 @@ internal static class IosParsers
         var tables = Tables(conn);
         var missingTables = new List<string>();
         var missingColumns = new List<string>();
-        foreach (var (table, columns) in schema)
+        foreach (var (key, columns) in schema)
         {
-            if (!tables.Contains(table)) { missingTables.Add(table); continue; }
+            var table = key.TrimEnd('?');
+            if (!tables.Contains(table))
+            {
+                if (table == key)
+                    missingTables.Add(table);
+                continue;
+            }
             var have = Columns(conn, table);
             missingColumns.AddRange(columns.Where(c => !have.Contains(c)).Select(c => table + "." + c));
         }
         return new SchemaGap(missingTables, missingColumns);
     }
 
-    /// <summary>Opens the decrypted copy and checks it; a file that is not SQLite at all comes back as <paramref name="notSqlite"/>.</summary>
-    internal static SchemaGap? CheckSchema(string path, IReadOnlyDictionary<string, string[]> schema, out bool notSqlite)
+    /// <summary>Opens the decrypted copy and checks it; null means the file is not SQLite at all (SQLITE_NOTADB). Any other SQLite error propagates as a failed read.</summary>
+    internal static SchemaGap? CheckSchema(string path, IReadOnlyDictionary<string, string[]> schema)
     {
-        notSqlite = false;
         try
         {
             using var conn = IosBackup.OpenReadOnly(path);
             return FindSchemaGap(conn, schema);
         }
-        catch (SqliteException)
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 26)
         {
-            notSqlite = true;
             return null;
         }
     }
