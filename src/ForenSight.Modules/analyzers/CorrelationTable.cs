@@ -678,7 +678,7 @@ internal static class CorrelationTable
                 "A code shared with family on purpose.",
                 "A code for an account two people share.",
             },
-            Note: "SMS and iMessage only (WhatsApp bodies are not collected); a new-login or password-changed message from the same sender ID after the code is shown as an optional step; the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts",
+            Note: "SMS and iMessage only (WhatsApp bodies are not collected); a new-login or password-changed message from the same sender ID (operator prefix such as VK- or AX- ignored) after the code is shown as an optional step; the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts",
             Rate: s => s[2] is not null && (s[1]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
             Checked: (0, "code messages received", "sent on", null)),
 
@@ -714,7 +714,7 @@ internal static class CorrelationTable
                 "A link the person asked for or expected.",
                 "A service message with a tracking link.",
             },
-            Note: "joined on the exact link (scheme, www., trailing slash and case folded, query kept), never on the site; a message with several links joins on its first; High when the sender is a full number that is not in Contacts and not a registered sender ID; the app installed afterwards is shown only when COR-PH2-01 or COR-PH3-01 fires on its own",
+            Note: "joined on the exact link (scheme, www., trailing slash and host case folded; path case and query kept), never on the site, and a bare domain with no path or query joins nothing; a message with several links joins on its first; High when the sender is a full number that is not in Contacts and not a registered sender ID; the app installed afterwards is shown only when COR-PH2-01 or COR-PH3-01 fires on its own",
             Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.AlphaSender)) == 0 && s[0]!.Value.Name is { } n && (n.Contains('@') || n.Length >= 8) ? Severity.High : Severity.Medium,
             Checked: (0, "links received", "opened in the browser", null)),
 

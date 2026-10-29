@@ -67,7 +67,7 @@ internal static class PhoneKeys
         return true;
     }
 
-    /// <summary>The first link in a body, folded for equality: scheme, leading www., trailing slash and case dropped; the query stays.</summary>
+    /// <summary>The first link in a body, folded for equality: scheme, leading www., trailing slash and host case dropped; path case and query stay. A bare domain names no page, so it is null.</summary>
     public static string? Url(string? text)
     {
         if (string.IsNullOrEmpty(text)) return null;
@@ -76,12 +76,14 @@ internal static class PhoneKeys
         {
             var m = Link.Match(text);
             if (!m.Success) return null;
-            var u = m.Value.TrimEnd('.', ',', ';', ':', '!', '?').ToLowerInvariant();
+            var u = m.Value.TrimEnd('.', ',', ';', ':', '!', '?');
             var s = u.IndexOf("://", StringComparison.Ordinal);
             if (s >= 0) u = u[(s + 3)..];
-            if (u.StartsWith("www.", StringComparison.Ordinal)) u = u[4..];
-            u = u.TrimEnd('/');
-            return u.Length >= 4 && u.Contains('.') ? u : null;
+            var cut = u.AsSpan().IndexOfAny('/', '?', '#');
+            var host = (cut < 0 ? u : u[..cut]).ToLowerInvariant();
+            var rest = cut < 0 ? "" : u[cut..].TrimEnd('/');
+            if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];
+            return host.Length >= 4 && host.Contains('.') && rest.Length > 0 ? host + rest : null;   // a homepage visit must not join any message naming the site
         }
         catch (RegexMatchTimeoutException) { return null; }
     }
@@ -141,9 +143,13 @@ internal static class PhoneKeys
         return first.ToLowerInvariant();
     }
 
-    /// <summary>A sender ID such as VK-HDFCBK, folded to lower case; null for a number or an e-mail.</summary>
-    public static string? SenderId(string? counterpart) =>
-        counterpart is { Length: >= 3 } c && !c.Contains('@') && c.Any(char.IsLetter) ? c.Trim().ToLowerInvariant() : null;
+    /// <summary>A sender ID such as VK-HDFCBK, folded to lower case with the two-letter operator prefix dropped (VK-HDFCBK = AX-HDFCBK = HDFCBK); null for a number or an e-mail.</summary>
+    public static string? SenderId(string? counterpart)
+    {
+        if (counterpart is not { Length: >= 3 } c || c.Contains('@') || !c.Any(char.IsLetter)) return null;
+        c = c.Trim().ToLowerInvariant();
+        return c.Length >= 6 && c[2] == '-' && char.IsAsciiLetter(c[0]) && char.IsAsciiLetter(c[1]) && c.Skip(3).Any(char.IsLetter) ? c[3..] : c;
+    }
 
     /// <summary>A counterpart that is an Indian mobile number, in the same ten-digit form as <see cref="PayeeNumber"/>.</summary>
     public static string? MobileNumber(string? counterpart) =>

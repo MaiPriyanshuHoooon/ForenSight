@@ -1474,7 +1474,7 @@ internal sealed class CorrelationEngine
     {
         var ek = StepKey(st, e);
         if (ek is null) return false;
-        return st.On == JoinKind.Vol ? HasPart(ek, key) : string.Equals(ek, key, StringComparison.OrdinalIgnoreCase);
+        return st.On == JoinKind.Vol ? HasPart(ek, key) : string.Equals(ek, key, st.On == JoinKind.Url ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
     }
 
     // ---- L1: playbooks ---------------------------------------------------------------------------------
@@ -1608,7 +1608,7 @@ internal sealed class CorrelationEngine
     private static bool SameKey(JoinKind k, string? a, string? b)
     {
         if (a is null || b is null) return a is null && b is null;
-        if (k != JoinKind.Vol) return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        if (k != JoinKind.Vol) return string.Equals(a, b, k == JoinKind.Url ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);   // a link's path is case-sensitive (bit.ly/AbC is not bit.ly/abc)
         return JoinKeys.VolParts(a).Intersect(JoinKeys.VolParts(b), StringComparer.Ordinal).Any();
     }
 

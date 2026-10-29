@@ -28,4 +28,23 @@ public class PhoneKeysTests
         Assert.Null(PhoneKeys.PayeeNumber("Payment received: Rs 500 to your account from 9811122233"));
         Assert.Equal("9811122233", PhoneKeys.PayeeNumber("Rs 500 debited from A/c XX1234 and credited to 9811122233@ybl"));
     }
+
+    [Fact]
+    public void Link_key_needs_a_path_or_query_and_keeps_path_case_but_not_host_case()
+    {
+        Assert.Null(PhoneKeys.Url("visit https://bit.ly now"));
+        Assert.Null(PhoneKeys.Url("visit https://www.Bit.ly/ now"));
+        Assert.Equal("bit.ly/AbC", PhoneKeys.Url("go HTTPS://WWW.Bit.LY/AbC/"));
+        Assert.NotEqual(PhoneKeys.Url("https://bit.ly/AbC"), PhoneKeys.Url("https://bit.ly/abc"));
+        Assert.Equal("shop.example?id=7", PhoneKeys.Url("https://shop.example?id=7"));
+    }
+
+    [Theory]
+    [InlineData("VK-HDFCBK", "hdfcbk")]
+    [InlineData("AX-HDFCBK", "hdfcbk")]
+    [InlineData("HDFCBK", "hdfcbk")]
+    [InlineData("JD-ICICIT", "icicit")]
+    [InlineData("+91 98111 22233", null)]
+    [InlineData("a@b.com", null)]
+    public void Sender_id_drops_the_operator_prefix(string raw, string? want) => Assert.Equal(want, PhoneKeys.SenderId(raw));
 }

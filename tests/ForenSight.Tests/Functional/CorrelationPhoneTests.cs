@@ -69,6 +69,13 @@ public class CorrelationPhoneTests
     }
 
     [Fact]
+    public void Ph1_alert_from_the_same_bank_under_another_operator_prefix_still_joins()
+    {
+        var f = OtpScenario().Append(Msg("incoming", "AX-HDFCBK", "New login to your account from a new device", T(10, 20)));
+        Assert.Contains("sign-in alert", Assert.Single(Rule(f, "COR-PH1-01")).Fields["steps"]);
+    }
+
+    [Fact]
     public void Ph1_incoming_without_otp_wording_is_not_a_code()
     {
         var f = new[] { Msg("incoming", "+91 90000 11111", "your order 482913 shipped", T(10, 0)), Msg("outgoing", "+91 98111 22233", "482913", T(10, 5)) };
@@ -260,6 +267,19 @@ public class CorrelationPhoneTests
         var before = LinkScenario();
         before[1] = Mod(I, "Browsing History", ("url", "https://parcel-track.example/hold?id=7"), ("visit_time_utc", T(9, 0)));
         Assert.Empty(Rule(before, "COR-PH5-01"));
+    }
+
+    [Fact]
+    public void Ph5_bare_domain_link_does_not_join_a_later_homepage_visit_and_path_case_matters()
+    {
+        var bare = LinkScenario(visit: "https://parcel-track.example/");
+        bare[0] = Msg("incoming", "+91 90000 11111", "Hold: https://parcel-track.example", T(10, 0), I);
+        Assert.Empty(Rule(bare, "COR-PH5-01"));
+        var upper = LinkScenario(visit: "https://bit.ly/abc");
+        upper[0] = Msg("incoming", "+91 90000 11111", "see https://bit.ly/AbC", T(10, 0), I);
+        Assert.Empty(Rule(upper, "COR-PH5-01"));
+        upper[1] = Mod(I, "Browsing History", ("url", "https://BIT.ly/AbC"), ("visit_time_utc", T(10, 20)));
+        Assert.Single(Rule(upper, "COR-PH5-01"));
     }
 
     // ---- PH-6 ----
