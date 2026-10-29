@@ -1687,6 +1687,8 @@ internal sealed class CorrelationEngine
         return $"{total}{_cand[p][step].Count:N0} {what}; {found:N0} {linked}";
     }
 
+    private static bool ComputerModule(string m) => m.StartsWith("windows.", StringComparison.Ordinal) || m.StartsWith("macos.", StringComparison.Ordinal) || m.StartsWith("linux.", StringComparison.Ordinal) || m.StartsWith("crossplatform.", StringComparison.Ordinal);
+
     private string PlaybookStatus(Playbook pb, int found)
     {
         if (!pb.Id.StartsWith("COR-PH", StringComparison.Ordinal) && PhoneOnlyScan()) return "not applicable to a phone";
@@ -1695,7 +1697,7 @@ internal sealed class CorrelationEngine
         var phone = pb.Id.StartsWith("COR-PH", StringComparison.Ordinal);
         foreach (var st in pb.Steps.Where(x => !x.Optional))
         {
-            var sources = CorrelationTable.Projections.Where(kv => kv.Value.Any(pr => st.Kinds.Contains(pr.Kind)) && (!phone || kv.Key.Module.StartsWith("mobile.", StringComparison.Ordinal))).Select(kv => kv.Key).ToList();   // a phone rule is judged on phone sources only
+            var sources = CorrelationTable.Projections.Where(kv => kv.Value.Any(pr => st.Kinds.Contains(pr.Kind)) && (!phone || !ComputerModule(kv.Key.Module))).Select(kv => kv.Key).ToList();   // a phone rule is judged on phone and analyzer sources, never a computer collector
             if (sources.Count == 0) { missing.Add(string.Join("/", st.Kinds)); continue; }
             if (!sources.Any(s => _moduleRows.ContainsKey(s.Module))) { missing.Add(sources[0].Module); continue; }
             if (!sources.Any(s => _subRows.ContainsKey(s))) empty.Add(sources[0].Sub);

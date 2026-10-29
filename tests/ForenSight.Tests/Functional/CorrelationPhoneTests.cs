@@ -354,6 +354,7 @@ public class CorrelationPhoneTests
         Assert.Contains("source present, 0 rows", all);
         Assert.DoesNotContain("auditing off", all);
         Assert.DoesNotContain("BAM", all);
+        Assert.DoesNotContain("Flagged did not run", all);   // the analyzers' Hash Match is a source for the media rule
     }
 
     [Fact]
