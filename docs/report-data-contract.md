@@ -308,6 +308,16 @@ Single-record signals. Severity is set by the analyzer only; collectors are unto
 
 Operator files (offline, SHA-256 and entry count in the footprint; absent or unreadable = "NOT RUN" line worded accordingly, only on a phone scan; the stalkerware line says Android packages only, iOS bundle ids are not checked): `<sidecar>/mobile/watchlist.txt` (typed lines `phone:`, `upi:`, `imei:`, `wallet:`, optional `,label`) and `<sidecar>/mobile/stalkerware-ioc.yaml` (the Echap `ioc.yaml`). Hashsets are the existing `hashsets/known-bad`.
 
+### Phone visualisations (front-end only, no payload change)
+
+When the scan holds `mobile.*` `Call Log` or `Messages` facts, four views join the top of the sidebar (after Dashboard, Correlation, Device, Communications): **Person timeline**, **Call network**, **Calls** and **Money in and out**; the Correlation page also gains three key visuals when no rule linked anything. Computer scans never show them. They read the injected facts only (`src/report-template/src/modules/phone-data.js`), so no C# or schema change:
+
+- People are keyed by the last 10 digits of a number (alphanumeric sender ids by their upper-cased text) and labelled with `counterpart_name`, else the saved Contacts name for that key, else the raw number.
+- Channels come from `Call Log.app` (Phone first, then WhatsApp, Instagram, FaceTime, then any other app by count); person-to-person `Messages` are the extra `SMS` channel. Alphanumeric senders are left out of the person views.
+- Money is read from `Messages` whose `counterpart` is an alphanumeric sender id (bank/UPI text): amount, debit or credit, payee written in the text. It belongs to the sender id, never to an address-book person; OTP and promotional texts are never money; a repeat of the same sender, direction and amount inside 15 minutes counts once.
+- Night calls are calls between 00:00 and 05:59 in the report's display zone.
+- The phone correlation line counts `COR-PH*` rules from `Correlation Coverage.rules`: "checked" are the rules that had data, "no data" those whose status says `0 rows`, `not evaluable` or `did not run`.
+
 ### Correlation sub-artifacts (`analyzers.correlation`)
 
 Rendered by the **Correlation** view (`modules/correlation*.js`, sidebar entry under Dashboard, `#correlation`), and
