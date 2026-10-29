@@ -335,6 +335,17 @@ public class CorrelationPhoneTests
 
     // ---- coverage wording ----
     [Fact]
+    public void Phone_rule_with_an_empty_source_uses_phone_wording_not_the_windows_hint()
+    {
+        var o = Run(new[] { Msg("incoming", "VK-HDFCBK", "hello", T(9, 0)) });
+        var rules = System.Text.Json.JsonDocument.Parse(Coverage(o).Fields["rules"]!).RootElement.EnumerateArray().ToDictionary(e => e.GetProperty("rule_id").GetString()!);
+        var all = string.Join("\n", rules.Where(kv => kv.Key.StartsWith("COR-PH")).Select(kv => kv.Value.GetProperty("status").GetString()));
+        Assert.Contains("source present, 0 rows", all);
+        Assert.DoesNotContain("auditing off", all);
+        Assert.DoesNotContain("BAM", all);
+    }
+
+    [Fact]
     public void Phone_only_scan_says_computer_playbooks_are_not_applicable_to_a_phone()
     {
         var cov = Coverage(Run(new[] { Msg("incoming", "+91 90000 11111", "hi", T(9, 0)) })).Fields.Values.Where(v => v is not null).ToList();

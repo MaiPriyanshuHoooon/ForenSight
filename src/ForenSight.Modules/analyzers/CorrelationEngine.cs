@@ -1690,15 +1690,16 @@ internal sealed class CorrelationEngine
         if (!pb.Id.StartsWith("COR-PH", StringComparison.Ordinal) && PhoneOnlyScan()) return "not applicable to a phone";
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         var empty = new SortedSet<string>(StringComparer.Ordinal);
+        var phone = pb.Id.StartsWith("COR-PH", StringComparison.Ordinal);
         foreach (var st in pb.Steps.Where(x => !x.Optional))
         {
-            var sources = CorrelationTable.Projections.Where(kv => kv.Value.Any(pr => st.Kinds.Contains(pr.Kind))).Select(kv => kv.Key).ToList();
+            var sources = CorrelationTable.Projections.Where(kv => kv.Value.Any(pr => st.Kinds.Contains(pr.Kind)) && (!phone || kv.Key.Module.StartsWith("mobile.", StringComparison.Ordinal))).Select(kv => kv.Key).ToList();   // a phone rule is judged on phone sources only
             if (sources.Count == 0) { missing.Add(string.Join("/", st.Kinds)); continue; }
             if (!sources.Any(s => _moduleRows.ContainsKey(s.Module))) { missing.Add(sources[0].Module); continue; }
             if (!sources.Any(s => _subRows.ContainsKey(s))) empty.Add(sources[0].Sub);
         }
         if (missing.Count > 0) return $"not evaluable: {string.Join(", ", missing)} did not run";
-        if (empty.Count > 0 && found == 0) return $"source present, 0 rows ({string.Join(", ", empty)}: none occurred, or auditing off)";
+        if (empty.Count > 0 && found == 0) return phone ? $"source present, 0 rows ({string.Join(", ", empty)}: none on this phone, or not readable)" : $"source present, 0 rows ({string.Join(", ", empty)}: none occurred, or auditing off)";
         return found > 0 ? $"evaluated, {found} found" : "evaluated, no match";
     }
 
