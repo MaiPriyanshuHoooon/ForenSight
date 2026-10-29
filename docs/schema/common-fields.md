@@ -64,6 +64,10 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 | `product_code` | Android | The maker's model code (`SM-A546E`), next to the marketing name in `model`. |
 | `sim_state` | Android | `gsm.sim.state` as the phone reports it (`READY`, `ABSENT`, `LOADED,ABSENT` for dual SIM). |
 | `bootloader_locked` | Android | `true` when verified boot is green, `false` when orange (unlocked); empty otherwise. |
+| `root_indicators` | Android | Decoded root signs: known root-manager packages, `ro.debuggable`/`ro.secure`/test-keys, unlocked bootloader; `none found` otherwise. Curated list, not exhaustive. |
+| `device_owner`, `profile_owner` | Android | Device owner / work-profile owners from `dumpsys device_policy`. UNVERIFIED on hardware. |
+| `jailbreak_indicators` | iPhone | Known jailbreak apps (Cydia, Sileo, Zebra, Filza, unc0ver, Dopamine…) among the backup's app list; curated, not exhaustive. |
+| `mdm_profiles`, `supervised` | iPhone | Installed configuration profiles (MDM enrolment flagged) and supervision, from the backup's profile store; `not in this backup` when the store was not backed up. |
 | `airplane_mode` | Android | `true`/`false` at scan time — the checklist asks for it on. |
 | `build_version` | iPhone | iOS build (`22B83`), more precise than `os_version`. |
 | `product_type` | iPhone | Apple's hardware id (`iPhone14,5`), from which `model` is named. |
