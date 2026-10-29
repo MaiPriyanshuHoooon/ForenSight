@@ -69,3 +69,22 @@ Phone runs for c, d and f are batched into as few sessions as possible.
   - `HelloProblem` on a malformed first line;
   - logcat raw-byte hash;
   - socket source-tripwire test.
+
+## e1–e5 build plan (Opus, 2026-10-29)
+
+**What exists.** `IosBackup.Extract(domain, path)` / `List(domain, prefix)` already are the phone file system, and parsers already take a plain path (`Func<moduleId, path, List<Fact>>`). The `Databases` table in `IosPhoneModule` is the seed of the registry. `RequireTables` catches a missing table only as a generic failure; a missing column silently becomes null. `SHA256SUMS.txt` already hashes every case file, and `HashExport` already writes `hashes/<module>.csv`. Parse is 8 s of a 47 min scan. Android reads records, not files, so it is out of e1 and takes part only in e2 (coverage) and e4 (stream, logcat, APK rows).
+
+**e1: no `IPhoneFileSystem` interface yet.** One implementation (the backup) serves d3, d4 and later WhatsApp. The interface is extracted when a second source exists (lab full-file-system import, its own gateway).
+
+| Commit | What | Regression test |
+|---|---|---|
+| C1 e1 | `IosBackup.DomainFileCounts()`; `ExtractDatabase` (main + `-wal`/`-shm` side by side) only if the kept backup lists WAL files | WAL-only row parsed; domain count on the fixture |
+| C2 e2 | `IosParser` record (app id, domain, path, sub-artifact, name, verified-on, schema, parse) replaces `Databases` | tripwire: every parser has a schema and a briefed sub-artifact |
+| C3 e3 | `SchemaGap(conn, schema)`: missing table → "SCHEMA NOT RECOGNISED — …", no parse; missing column → parse + disclose; non-SQLite → "not an SQLite database"; extra columns ignored | missing column, missing table, random bytes |
+| C4 e2 | `PhoneCoverage`: `data_coverage` on every Installed Applications row (parsed / in the backup, no parser yet (N files) / not in the backup; Android: sandbox not reachable); footprint line lists every chat app found | WhatsApp in backup, Signal not, Android constant |
+| C5 e4 | `Phone Evidence Manifest` facts (path, object_hashed, sha256 of the decrypted copy actually parsed, size, stored_as, used_for) from `Extract`, crash logs, APK, stream, logcat → `hashes/mobile.*.csv` via `HashExport`; NotAnAct, brief, schema doc | fixture sms.db hash, crash file hash, stream hash |
+| C6 e5 | `Parallel.For` over the registry with `context.CapWorkers`, results in registry order | same facts at 1 worker and default; corrupt AddressBook loses only Contacts |
+
+**Measured on the kept backup (counts only):** parse time before/after C6 (median of 3), decrypted DB sizes (peak memory), WAL/SHM rows for the 4 DBs and the d3/d4 candidates, AppDomain matches and chat-app states, schema gaps (expected 0), manifest row count, per-sub-artifact counts unchanged.
+
+**Gateway check:** e1–e5 are inside #26/#27. d3/d4 (Accounts3.sqlite, interactionC.db, keyboard words) are not named in #27 §6; same acquisition method, so a one-line §6 amendment, operator to confirm.
