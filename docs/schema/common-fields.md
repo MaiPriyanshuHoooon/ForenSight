@@ -141,8 +141,15 @@ One row per app, kind, direction and person or group, merged from the system's o
 `app` (`WhatsApp`, `Snapchat`, `Gmail`, `Messages`, `Phone`… or the bundle id), `bundle_id`, `kind` (`message`,
 `call`, or `other (mechanism N)` for codes ForenSight has not decoded), `direction` (`incoming` · `outgoing` ·
 `other`), `counterpart` (number, e-mail or handle), `counterpart_name` (the display name the app held),
-`chat_name` (set instead of `counterpart` for a group; a group message is counted once), `first_utc`,
+`chat_name` (the group or conversation name; an outgoing group message names no single `counterpart` and is counted once, an incoming one keeps its sender beside it), `first_utc`,
 `last_utc`, `record_count` (events merged), `source`.
+
+### `Notes` — act: note written (Range created..modified, iPhone)
+
+`title`, `body` (the note text; empty for a locked note or one whose text could not be decoded), `attachment_count`
+(images and files placed inside the note; their content is not read), `folder`, `account` (`iCloud` or the on-device store),
+`created_utc`, `modified_utc`, `locked` (`true`/`false`), `deleted` (`true` when marked for deletion or in Recently Deleted),
+`record_id`, `source`.
 
 ### `Calendar` — act: event (Range)
 

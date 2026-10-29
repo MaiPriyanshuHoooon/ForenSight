@@ -1511,6 +1511,15 @@
     ],
     "matters": "Reaches apps whose own chat database is not in the backup, and can still name a contact after the messages themselves were deleted. One row stands for many contacts, so the count matters."
   },
+  "Notes": {
+    "summary": "Notes written in the iPhone Notes app.",
+    "shows": [
+      "The title, the text and which folder and account the note is in",
+      "When it was created and last changed",
+      "Whether it is locked (the text is then not readable) or in Recently Deleted"
+    ],
+    "matters": "Notes are where people keep passwords, addresses, plans and drafts. A note marked deleted may still be on the phone."
+  },
   "Bluetooth Devices": {
     "summary": "Bluetooth devices the phone has been paired with.",
     "shows": [

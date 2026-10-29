@@ -13,8 +13,8 @@ internal enum ActKind
     Downloaded, Executed, FileSeen, Persisted, Installed, Connected, Listening, LoggedOn, LogonFailed,
     ExplicitLogon, Session, AccountCreated, AccountChanged, GroupChanged, LogCleared, ContainerMounted,
     Opened, DeviceConnected, Deleted, Command, Browsed, Flagged,
-    // Phone triage (Gateways #26/#27): a message or call with another person, a calendar entry, a photo taken.
-    Communicated, Scheduled, Captured,
+    // Phone triage (Gateways #26/#27): a message or call with another person, a calendar entry, a photo taken, a note written.
+    Communicated, Scheduled, Captured, Wrote,
 }
 
 /// <summary>The seven stages a generic chain is read in (gateway §3.5).</summary>
@@ -1173,6 +1173,8 @@ internal static class CorrelationTable
         // One row per app, kind, direction and person or group: the span first..last is the range; NoCount because Messages and Call Log already count the acts they hold.
         Add(new[] { "mobile.ios" }, "Contact Interactions", new Projection(ActKind.Communicated, TimeKind.Range, F("first_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name"),
             Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), EndFields: F("last_utc"), Group: Triage.Internet, Tag: "interaction", NoCount: true));
+        Add(new[] { "mobile.ios" }, "Notes", new Projection(ActKind.Wrote, TimeKind.Range, F("created_utc"), Item: F("title"), Detail: F("Folder|folder", "Locked|locked", "Deleted|deleted"),
+            EndFields: F("modified_utc"), Group: Triage.Internet));
         Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));
 
         Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),

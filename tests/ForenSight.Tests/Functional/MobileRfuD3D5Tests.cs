@@ -75,7 +75,7 @@ public sealed class MobileRfuD3D5Tests
             INSERT INTO ZINTERACTIONS VALUES (1, 'net.whatsapp.WhatsApp', 4, 1, NULL, NULL, 778000000, 778000000, 'x');
             INSERT INTO ZINTERACTIONS VALUES (2, 'net.whatsapp.WhatsApp', 4, 1, NULL, NULL, 778000100, 778000100, 'x');
             INSERT INTO ZINTERACTIONS VALUES (3, 'net.whatsapp.WhatsApp', 4, 1, NULL, 'Cricket group', 778000200, 778000200, 'x');
-            INSERT INTO ZINTERACTIONS VALUES (4, 'com.toyopagroup.picaboo', 4, 0, 3, NULL, 778000300, 778000300, 'x');
+            INSERT INTO ZINTERACTIONS VALUES (4, 'com.toyopagroup.picaboo', 4, 0, 3, 'Weekend plan', 778000300, 778000300, 'x');
             INSERT INTO ZINTERACTIONS VALUES (5, 'com.apple.InCallService', 16, 1, NULL, NULL, 778000400, 778000460, 'x');
             INSERT INTO Z_2INTERACTIONRECIPIENT VALUES (1, 1), (1, 2), (1, 3), (2, 3), (1, 3);
             """);
@@ -92,7 +92,67 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("1", group.Fields["record_count"]); // two members, one act
         Assert.Null(group.Fields["counterpart"]);
         var snap = Assert.Single(rows, f => f.Fields["app"] == "Snapchat");
-        Assert.Equal(("incoming", "Snap Friend"), (snap.Fields["direction"], snap.Fields["counterpart_name"]));
+        Assert.Equal(("incoming", "Snap Friend", "Weekend plan"), (snap.Fields["direction"], snap.Fields["counterpart_name"], snap.Fields["chat_name"])); // the sender survives beside the conversation name
         Assert.Contains("Contact Interactions (interactionC.db): 3 [1 of 5", line);
+    }
+
+    private static byte[] Proto(int field, byte[] payload) => new[] { (byte)(field << 3 | 2), (byte)payload.Length }.Concat(payload).ToArray();
+
+    private static byte[] Gzip(byte[] raw)
+    {
+        var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, true))
+            z.Write(raw);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public void Notes_decode_the_body_flag_locked_and_deleted_and_drop_empty_shells()
+    {
+        var body = Gzip(Proto(2, Proto(3, Proto(2, System.Text.Encoding.UTF8.GetBytes("Shopping list\nmilk \uFFFC")))));
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "n.db");
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER, Z_NAME TEXT);
+                INSERT INTO Z_PRIMARYKEY VALUES (12, 'ICNote'), (15, 'ICFolder');
+                CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZTITLE1 TEXT, ZTITLE2 TEXT, ZNAME TEXT, ZFOLDER INTEGER, ZFOLDERTYPE INTEGER, ZACCOUNT7 INTEGER, ZCREATIONDATE3 REAL, ZMODIFICATIONDATE1 REAL, ZISPASSWORDPROTECTED INTEGER, ZMARKEDFORDELETION INTEGER);
+                CREATE TABLE ZICNOTEDATA (Z_PK INTEGER PRIMARY KEY, ZNOTE INTEGER, ZDATA BLOB);
+                INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZTITLE2, ZFOLDERTYPE) VALUES (1, 15, 'Notes', 0), (2, 15, 'Recently Deleted', 1);
+                INSERT INTO ZICCLOUDSYNCINGOBJECT (Z_PK, Z_ENT, ZNAME) VALUES (3, 14, 'iCloud');
+                INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (10, 12, 'Shopping list', NULL, NULL, 1, NULL, 3, 778000000, 778000500, 0, 0);
+                INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (11, 12, 'Secret', NULL, NULL, 1, NULL, 3, 778000000, 778000600, 1, 0);
+                INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (12, 12, 'Old', NULL, NULL, 2, NULL, 3, 778000000, 778000700, 0, 0);
+                INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (13, 12, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0);
+                INSERT INTO ZICNOTEDATA (ZNOTE, ZDATA) VALUES (11, x'0102030405');
+                """;
+            cmd.ExecuteNonQuery();
+            cmd.CommandText = "INSERT INTO ZICNOTEDATA (ZNOTE, ZDATA) VALUES (10, $b)";
+            cmd.Parameters.AddWithValue("$b", body);
+            cmd.ExecuteNonQuery();
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        var (facts, line) = Parse(("AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite", File.ReadAllBytes(path)));
+        var notes = facts.Where(f => f.SubArtifact == "Notes").ToDictionary(f => f.Fields["title"]!);
+        Assert.Equal(3, notes.Count);
+        Assert.Equal("Shopping list\nmilk ", notes["Shopping list"].Fields["body"]);
+        Assert.Equal("1", notes["Shopping list"].Fields["attachment_count"]);
+        Assert.Equal(("Notes", "iCloud", "false", "false"), (notes["Shopping list"].Fields["folder"], notes["Shopping list"].Fields["account"], notes["Shopping list"].Fields["locked"], notes["Shopping list"].Fields["deleted"]));
+        Assert.Equal(("true", null), (notes["Secret"].Fields["locked"], notes["Secret"].Fields["body"]));
+        Assert.Equal("true", notes["Old"].Fields["deleted"]);
+        Assert.StartsWith("2025-", notes["Shopping list"].Fields["created_utc"]);
+        Assert.Contains("Notes (NoteStore.sqlite): 3 [1 empty note record(s) removed", line);
+    }
+
+    [Fact]
+    public void Note_text_decoding_rejects_garbage_and_oversized_data_without_throwing()
+    {
+        Assert.Null(IosParsers.NoteBody(null));
+        Assert.Null(IosParsers.NoteBody(new byte[] { 0x1f, 0x8b, 0x08, 0xff, 0xff }));
+        Assert.Null(IosParsers.NoteBody(Gzip(new byte[] { 0x12, 0xff, 0x01 }))); // length runs past the end
+        Assert.Null(IosParsers.NoteBody(Gzip(new byte[5 * 1024 * 1024]))); // over the 4 MiB inflate cap
     }
 }

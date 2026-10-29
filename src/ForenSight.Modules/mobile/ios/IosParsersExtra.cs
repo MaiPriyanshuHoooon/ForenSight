@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text;
+using System.IO.Compression;
 using ForenSight.Core;
 using Microsoft.Data.Sqlite;
 
@@ -89,7 +91,8 @@ internal static partial class IosParsers
             if (id != lastId)
                 total++;
             lastId = id;
-            var (ident, name) = group is not null ? (null, null) : (Str(r, 7), Str(r, 8));
+            // An outgoing group message names no single person; an incoming one has its one sender, kept beside the conversation name.
+            var (ident, name) = group is not null && Long(r, 3) != 0 ? (null, null) : (Str(r, 7), Str(r, 8));
             if (group is null && string.IsNullOrWhiteSpace(ident) && string.IsNullOrWhiteSpace(name))
             {
                 dropped++; // no sender or recipient to name: nothing to say about who
@@ -97,7 +100,7 @@ internal static partial class IosParsers
             }
             var start = Double(r, 5) ?? 0;
             var end = Math.Max(start, Double(r, 6) ?? 0);
-            var key = (Str(r, 1) ?? "", Long(r, 2), Long(r, 3), group ?? ident ?? name!);
+            var key = (Str(r, 1) ?? "", Long(r, 2), Long(r, 3), (group ?? "") + "\u0001" + (ident ?? name ?? ""));
             groups[key] = groups.TryGetValue(key, out var v)
                 ? (v.Ident, v.Name ?? name, v.Group, start > 0 && start < v.First ? start : v.First, Math.Max(v.Last, end), v.Count + 1)
                 : (ident, name, group, start, end, 1);
@@ -116,5 +119,123 @@ internal static partial class IosParsers
             ["last_utc"] = PhoneFacts.FromAppleTime(x.Value.Last),
             ["record_count"] = x.Value.Count.ToString(CultureInfo.InvariantCulture),
         })).ToList();
+    }
+
+    // ---- Notes: AppDomainGroup-group.com.apple.notes NoteStore.sqlite -------------------------------
+
+    private const int NoteBodyCap = 4 * 1024 * 1024;
+
+    public static List<Fact> NotesDb(string moduleId, string db)
+    {
+        using var conn = IosBackup.OpenReadOnly(db);
+        RequireTables(conn, "ZICCLOUDSYNCINGOBJECT", "ZICNOTEDATA", "Z_PRIMARYKEY");
+        var cols = Columns(conn, "ZICCLOUDSYNCINGOBJECT");
+        string N(string c) => cols.Contains(c) ? "n." + c : "NULL";
+        using var cmd = conn.CreateCommand();
+        // Entity numbers shift between iOS versions, so the note entity is looked up by name.
+        cmd.CommandText = $"""
+            SELECT n.Z_PK, {N("ZTITLE1")}, {N("ZCREATIONDATE3")}, {N("ZMODIFICATIONDATE1")}, {N("ZISPASSWORDPROTECTED")}, {N("ZMARKEDFORDELETION")},
+                   f.ZTITLE2, f.ZFOLDERTYPE, ac.ZNAME, nd.ZDATA
+            FROM ZICCLOUDSYNCINGOBJECT n
+            LEFT JOIN ZICCLOUDSYNCINGOBJECT f ON f.Z_PK = {N("ZFOLDER")}
+            LEFT JOIN ZICCLOUDSYNCINGOBJECT ac ON ac.Z_PK = {N("ZACCOUNT7")}
+            LEFT JOIN ZICNOTEDATA nd ON nd.ZNOTE = n.Z_PK
+            WHERE n.Z_ENT = (SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'ICNote')
+            ORDER BY {N("ZMODIFICATIONDATE1")} DESC
+            """;
+        var facts = new List<Fact>();
+        long stubs = 0;
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var title = Str(r, 1);
+            var data = r.IsDBNull(9) ? null : r.GetValue(9) as byte[];
+            if (string.IsNullOrWhiteSpace(title) && Double(r, 2) is null && data is null)
+            {
+                stubs++; // an empty shell record: no title, date or text
+                continue;
+            }
+            var locked = Long(r, 4) == 1;
+            var body = locked ? null : NoteBody(data);
+            facts.Add(Make(moduleId, PhoneFacts.Notes, new()
+            {
+                ["title"] = title,
+                ["body"] = body is null ? null : body.Replace("\uFFFC", ""),
+                ["attachment_count"] = body is not null && body.Count(c => c == '\uFFFC') is > 0 and var k ? k.ToString(CultureInfo.InvariantCulture) : null,
+                ["folder"] = Str(r, 6),
+                ["account"] = Str(r, 8),
+                ["created_utc"] = PhoneFacts.FromAppleTime(Double(r, 2)),
+                ["modified_utc"] = PhoneFacts.FromAppleTime(Double(r, 3)),
+                ["locked"] = PhoneFacts.Bool(locked),
+                ["deleted"] = PhoneFacts.Bool(Long(r, 5) == 1 || Long(r, 7) == 1), // marked for deletion, or in the Recently Deleted folder
+                ["record_id"] = r.GetInt64(0).ToString(CultureInfo.InvariantCulture),
+            }));
+        }
+        if (stubs > 0)
+            Removed[PhoneFacts.Notes] = $"{stubs} empty note record(s) removed: no title, date or text";
+        return facts;
+    }
+
+    /// <summary>The note text: ZDATA is gzip over a protobuf whose field 2 (document) holds field 3 (note) holding field 2 (the text).
+    /// Null for anything else (encrypted, truncated, oversized): the row still lists the note.</summary>
+    internal static string? NoteBody(byte[]? gz)
+    {
+        if (gz is not { Length: > 2 } || gz[0] != 0x1f || gz[1] != 0x8b)
+            return null;
+        byte[] raw;
+        try
+        {
+            using var z = new GZipStream(new MemoryStream(gz), CompressionMode.Decompress);
+            using var ms = new MemoryStream();
+            var buf = new byte[8192];
+            int n;
+            while ((n = z.Read(buf, 0, buf.Length)) > 0)
+            {
+                ms.Write(buf, 0, n);
+                if (ms.Length > NoteBodyCap)
+                    return null; // a crafted note must not inflate without bound
+            }
+            raw = ms.ToArray();
+        }
+        catch (InvalidDataException) { return null; }
+        return ProtoField(raw, 2) is { } doc && ProtoField(doc, 3) is { } note && ProtoField(note, 2) is { } text ? Encoding.UTF8.GetString(text) : null;
+    }
+
+    /// <summary>The first length-delimited field numbered <paramref name="want"/> in a protobuf message; null on anything malformed.</summary>
+    private static byte[]? ProtoField(byte[] msg, int want)
+    {
+        var p = 0;
+        bool Varint(out ulong v)
+        {
+            v = 0;
+            for (var shift = 0; p < msg.Length && shift < 64; shift += 7)
+            {
+                var b = msg[p++];
+                v |= (ulong)(b & 0x7f) << shift;
+                if (b < 0x80)
+                    return true;
+            }
+            return false;
+        }
+        while (p < msg.Length)
+        {
+            if (!Varint(out var tag))
+                return null;
+            switch (tag & 7)
+            {
+                case 0: if (!Varint(out _)) return null; break;
+                case 1: p += 8; break;
+                case 5: p += 4; break;
+                case 2:
+                    if (!Varint(out var len) || len > (ulong)(msg.Length - p))
+                        return null;
+                    if ((int)(tag >> 3) == want)
+                        return msg[p..(p + (int)len)];
+                    p += (int)len;
+                    break;
+                default: return null;
+            }
+        }
+        return null;
     }
 }

@@ -56,6 +56,9 @@ internal static partial class IosParsers
         new("com.apple.coreduet", "HomeDomain", "Library/CoreDuet/People/interactionC.db", PhoneFacts.Interactions, "Contact Interactions (interactionC.db)", Verified, Schema(
             ("ZINTERACTIONS", "Z_PK ZBUNDLEID ZMECHANISM ZDIRECTION ZSENDER ZGROUPNAME ZSTARTDATE ZENDDATE"), ("ZCONTACTS", "Z_PK ZIDENTIFIER ZDISPLAYNAME"),
             ("Z_2INTERACTIONRECIPIENT", "Z_2RECIPIENTS Z_3INTERACTIONRECIPIENT")), InteractionsDb),
+        new("com.apple.mobilenotes", "AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite", PhoneFacts.Notes, "Notes (NoteStore.sqlite)", Verified, Schema(
+            ("ZICCLOUDSYNCINGOBJECT", "Z_PK Z_ENT ZTITLE1 ZTITLE2 ZNAME ZFOLDER ZFOLDERTYPE ZACCOUNT7 ZCREATIONDATE3 ZMODIFICATIONDATE1 ZISPASSWORDPROTECTED ZMARKEDFORDELETION"),
+            ("ZICNOTEDATA", "ZNOTE ZDATA"), ("Z_PRIMARYKEY", "Z_ENT Z_NAME")), NotesDb),
     };
 
     private static IReadOnlyDictionary<string, string[]> Schema(params (string Table, string Columns)[] tables) =>
