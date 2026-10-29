@@ -269,6 +269,7 @@ public sealed class MobileAndroidTests
             Assert.Contains(Sha(dir.Path, "out", "phone", "logcat.txt") + ",", manifest);
             Assert.Contains(fake.ApkSha256 + ",", manifest);
             Assert.Contains("phone/collector-stream.ndjson", manifest);
+            Assert.Contains("(installed on the phone by this scan)", manifest);
         }
         finally
         {
@@ -328,6 +329,9 @@ public sealed class MobileAndroidTests
             var (_, footprint) = await RunModuleAsync(fake, Path.Combine(dir.Path, "out"));
             Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("not the pinned"));
             Assert.DoesNotContain(fake.Calls, c => c.Contains("install"));
+            var manifest = File.ReadAllText(Path.Combine(dir.Path, "out", "phone", "evidence-manifest.csv"));
+            Assert.Contains("NOT installed by this scan", manifest);
+            Assert.DoesNotContain("(installed on the phone by this scan)", manifest);
         }
         finally
         {

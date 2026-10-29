@@ -62,6 +62,9 @@ internal sealed class CollectorSession
 
     public long ApkBytes { get; private set; }
 
+    /// <summary>True only once 'adb install' reported Success; false for every refusal before or at the install.</summary>
+    public bool ApkInstalled { get; private set; }
+
     /// <summary>Runs the agent. Returns the parser holding its facts, or null (see <see cref="Refusal"/>).</summary>
     public async Task<AgentStreamParser?> RunAsync(string phoneFolder, CancellationToken ct)
     {
@@ -121,7 +124,7 @@ internal sealed class CollectorSession
                 Refusal = $"'adb install' failed (exit {exit}): {MobileTools.Trim(stderr.Length > 0 ? stderr : stdout)} — Play Protect or an OEM policy may have blocked it";
                 return null;
             }
-            installed = true;
+            installed = ApkInstalled = true;
 
             if (await _adb.ShellAsync("Collector app", ct, "appops", "set", Package, "GET_USAGE_STATS", "allow") is null)
                 Footprint("The usage-stats app-op could NOT be granted to the Collector app ('appops set' failed), so App Usage will be " +

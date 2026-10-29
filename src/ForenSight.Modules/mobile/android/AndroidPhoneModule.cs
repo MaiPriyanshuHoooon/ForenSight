@@ -117,7 +117,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             Disclose(context, $"Android Phone: the Collector app failed — {ex.GetType().Name}: {ex.Message}.");
         }
         if (session.ApkSha256 is { } apkSha)
-            evidence.Add("forensight-collector.apk (installed on the phone by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
+            evidence.Add(session.ApkInstalled ? "forensight-collector.apk (installed on the phone by this scan)" : "forensight-collector.apk (refused or install not confirmed — NOT installed by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
         if (session.StreamSha256 is { } streamSha && session.StreamPath is { } streamPath)
             evidence.Add("Collector app stream (adb forward, loopback)", "raw bytes the Collector app sent, saved exactly as received", streamSha, session.StreamBytes, evidence.StoredAs(streamPath), "every artifact the Collector app delivered");
         if (agent is null)
