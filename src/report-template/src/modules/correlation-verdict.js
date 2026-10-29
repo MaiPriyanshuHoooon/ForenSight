@@ -21,8 +21,10 @@ export const isPhoneOnly = (facts) => isPhone(facts) && !facts.some((f) => COMPU
 /** Pure summary of the coverage record: state "clean" | "not-assessed", rule buckets, and the sub-line parts. */
 export function buildVerdict(coverage, facts, activityFacts) {
   const rules = parseRules(coverage);
-  const na = rules.filter((r) => !(r.found > 0) && NOT_APPLICABLE.test(r.status));
-  const notEval = rules.filter((r) => !(r.found > 0) && !NOT_APPLICABLE.test(r.status) && NOT_EVALUABLE.test(r.status));
+  const phoneOnly = isPhoneOnly(facts);
+  const outside = (r) => phoneOnly && !/^COR-PH/.test(r.rule_id ?? "");   // on a phone-only scan only the phone rules can make a result clean
+  const na = rules.filter((r) => !(r.found > 0) && (NOT_APPLICABLE.test(r.status) || (outside(r) && !NOT_EVALUABLE.test(r.status))));
+  const notEval = rules.filter((r) => !(r.found > 0) && !na.includes(r) && NOT_EVALUABLE.test(r.status));
   const evaluated = rules.filter((r) => !na.includes(r) && !notEval.includes(r));
   const F = coverage?.Fields ?? {};
   const days = activityFacts.map((f) => f.Fields?.day_utc).filter(Boolean).sort();

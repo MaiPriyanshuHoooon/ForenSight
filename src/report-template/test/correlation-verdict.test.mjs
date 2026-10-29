@@ -22,8 +22,8 @@ const cov = (rules, extra = {}) => ({ ModuleId: COR, SubArtifact: "Correlation C
 const day = (d) => ({ ModuleId: COR, SubArtifact: "Activity Day", Fields: { account: "Unattributed", day_utc: d, quarter_hour_counts: "1,0" } });
 const phone = (sub, mod = "mobile.ios") => ({ ModuleId: mod, SubArtifact: sub, Fields: {} });
 const RULES = [
-  { rule_id: "R1", name: "Code then payment", status: "ran", found: 0, checked: "163 code messages received; 0 sent on" },
-  { rule_id: "R2", name: "Bare rule", status: "ran", found: 0 },
+  { rule_id: "COR-PH1-01", name: "Code then payment", status: "ran", found: 0, checked: "163 code messages received; 0 sent on" },
+  { rule_id: "COR-PH2-01", name: "Bare rule", status: "ran", found: 0 },
   { rule_id: "R3", name: "Needs Prefetch", status: "not evaluable: no Prefetch source", found: 0 },
   { rule_id: "R4", name: "USB copy", status: "not applicable to a phone", found: 0 },
   { rule_id: "R5", name: "Run key", status: "not applicable to a phone", found: 0 },
@@ -47,6 +47,21 @@ test("clean phone scan: headline, sub-line, checked lines, limits, links", () =>
   assert.match(t, /Unlinked signals appear here/);
   assert.deepEqual(v.pages.map((p) => p.href), ["#sub-mobile-ios-messages", "#sub-mobile-ios-call-log"]);
   assert.equal(findAll(host, "a").length, 2);
+});
+
+test("phone-only scan: computer rules that ran do not make it clean; all phone rules not evaluable is Not assessed", () => {
+  const facts = (rules) => [cov(rules), phone("Messages")];
+  const ran = [{ rule_id: "COR-USB-01", name: "USB copy", status: "evaluated, no match", found: 0 }, { rule_id: "COR-PH1-01", name: "Code", status: "not evaluable: mobile.ios did not run", found: 0 }];
+  const f1 = facts(ran);
+  const v1 = buildVerdict(f1[0], f1, []);
+  assert.equal(v1.state, "not-assessed");
+  assert.deepEqual(v1.na.map((r) => r.rule_id), ["COR-USB-01"]);
+  const f2 = facts([...ran, { rule_id: "COR-PH2-01", name: "Sideload", status: "evaluated, no match", found: 0 }]);
+  const v2 = buildVerdict(f2[0], f2, []);
+  assert.equal(v2.state, "clean");
+  assert.deepEqual(v2.evaluated.map((r) => r.rule_id), ["COR-PH2-01"]);
+  const withPc = [cov(ran), phone("Messages"), { ModuleId: "windows.artifacts", SubArtifact: "Prefetch", Fields: {} }];
+  assert.equal(buildVerdict(withPc[0], withPc, []).evaluated.length, 1);   // a mixed scan counts the computer rule
 });
 
 test("span falls back to Activity Day facts; app-use limit drops once App Usage exists", () => {
