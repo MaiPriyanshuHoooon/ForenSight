@@ -297,6 +297,17 @@ Rendered by `modules/carved-files.js`, not the generic table, for every `Recover
 - `Carving Summary` rows: per format `format`, `headers_found`, `failed_validation`, `not_relevant`, `duplicates`, `kept`, `why_dropped`; one surface row `surface_verdict`, `zero_percent`, `high_entropy_percent`, `swept_percent`, `stride_bytes`.
 - Pictures use `<img loading="lazy">` with an `onerror` fallback ("preview unavailable - report.html is not next to its carved/ folder"); 120 rows are drawn per "Show more".
 
+### Phone plain-check findings (`analyzers.keywordhash`, on `mobile.*` source facts)
+
+Single-record signals. Severity is set by the analyzer only; collectors are untouched. Every one carries `sourceModuleId` (`mobile.android` / `mobile.ios`), `sourceSubArtifact`, `record_id` (the source row id) and a plain-language `summary`.
+
+- `Hash Match` over a message attachment: `sourceSubArtifact` = `Messages`, `matchKind` = `hash`, `sha256` (the one matched attachment hash; the message's `;`-separated `attachment_sha256` is split and each part checked), `listOrSet`, `record_id`, `direction`, `counterpart`, `timestamp_utc`. `path` and `md5` are absent. Severity is the known-bad set's (High by default). Known-good sets suppress as for files.
+- `Phone Watchlist Hit` (High): `watchKind` (`phone number` / `UPI id` / `IMEI`), `matchedValue` (as written in the operator's list), `listName` (the entry label, else the file name), `fieldName` (the source field), `sourceSubArtifact`, `record_id`, `direction`, `counterpart`, `timestamp_utc`. Wording: "In contact with a watchlisted <kind>" ("This device carries a watchlisted IMEI" on `Device`). Wallets in the same file feed the existing `Crypto Address Watchlist Hit`, which gains the same `summary` on phone facts.
+- `Known Stalkerware Package` (High, `mobile.android` `Installed Applications` only): `package`, `application`, `stalkerwareName`, `listType`, `installer`, `installed_on`, `record_id`.
+- `PII Hit` `pii:SeedPhrase`: `matchedValue` and `contextSnippet` show first and last word only ("legal ... yellow (12 words, middle withheld)"); High with a valid BIP-39 checksum, Medium without.
+
+Operator files (offline, SHA-256 and entry count in the footprint; absent = "NOT RUN" line, only on a phone scan): `<sidecar>/mobile/watchlist.txt` (typed lines `phone:`, `upi:`, `imei:`, `wallet:`, optional `,label`) and `<sidecar>/mobile/stalkerware-ioc.yaml` (the Echap `ioc.yaml`). Hashsets are the existing `hashsets/known-bad`.
+
 ### Correlation sub-artifacts (`analyzers.correlation`)
 
 Rendered by the **Correlation** view (`modules/correlation*.js`, sidebar entry under Dashboard, `#correlation`), and

@@ -408,6 +408,22 @@
     ],
     "matters": "Links this machine to cryptocurrency addresses already of interest to the investigation."
   },
+  "Phone Watchlist Hit": {
+    "summary": "A phone number, payment (UPI) id or device number (IMEI) from the investigator's watchlist found in a call, message, contact or device record.",
+    "shows": [
+      "Which watchlist entry matched and where it appeared",
+      "The message or call it came from, with direction and the other party"
+    ],
+    "matters": "Shows contact with a person or account already of interest. The other party may be a victim as well as a suspect, so read it with the conversation."
+  },
+  "Known Stalkerware Package": {
+    "summary": "An app installed on the phone whose package name is on the public stalkerware list supplied for this case.",
+    "shows": [
+      "The app and the stalkerware family it matches",
+      "Where it was installed from and when"
+    ],
+    "matters": "Stalkerware secretly reports a phone's calls, messages and location to someone else. Its presence suggests the phone owner may be a victim of monitoring."
+  },
   "Keyword Hit": {
     "summary": "A supplied search word or phrase found in files or records on the machine.",
     "shows": [
@@ -1391,9 +1407,9 @@
     "matters": "Records open windows, messages or warnings as the investigator found them on scene."
   },
   "Hash Match": {
-    "summary": "Files whose fingerprint (hash) matches an entry in the investigator's known-bad hash lists.",
+    "summary": "Files, or phone message attachments, whose fingerprint (hash) matches an entry in the investigator's known-bad hash lists.",
     "shows": [
-      "The file path and its MD5/SHA-256 fingerprint",
+      "The file path (or the message it was attached to) and its MD5/SHA-256 fingerprint",
       "Which hash list it matched"
     ],
     "matters": "Identifies known contraband, malware or case-specific files exactly, without relying on the file name."
