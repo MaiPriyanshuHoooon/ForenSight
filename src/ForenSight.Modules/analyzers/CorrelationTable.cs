@@ -695,7 +695,7 @@ internal static class CorrelationTable
                 "An enterprise or work app installed by an IT department.",
                 "A developer's own test build.",
             },
-            Note: "Android only and fixture-tested, not yet seen on hardware; the installer is not a store and the permission is granted; the launcher-icon and app-name facts are shown, never scored",
+            Note: "Android only and fixture-tested, not yet seen on hardware; the installer is not a store; SMS access is a granted permission, while accessibility, notification-listener and device-admin access come from the phone's enabled-services settings and active-admin list (also unverified on hardware), never from a permission; the launcher-icon and app-name facts are shown, never scored",
             Rate: s => s[1] is not null && (s[0]!.Value.Traits & Traits.TakeoverSms) != 0 ? Severity.High : Severity.Medium,
             Checked: (0, "sideloaded with takeover access", "found", "Installed Applications")),
 

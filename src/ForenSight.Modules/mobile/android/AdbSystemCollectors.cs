@@ -106,6 +106,30 @@ internal static class AdbSystemCollectors
         return (owners.Count == 0 ? None : string.Join("; ", owners), profiles.Count == 0 ? None : string.Join("; ", profiles));
     }
 
+    /// <summary>Packages of the "Enabled Device Admins" block of <c>dumpsys device_policy</c> (entries read "pkg/cls:" or "ComponentInfo{pkg/cls}:"). Empty when the block is absent. Written against documented output, not yet seen on hardware.</summary>
+    public static HashSet<string> ParseActiveAdmins(string? text)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (text is null) return set;
+        var inBlock = false;
+        var baseIndent = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var t = line.Trim();
+            var indent = line.Length - line.TrimStart().Length;
+            if (t.StartsWith("Enabled Device Admins", StringComparison.Ordinal)) { inBlock = true; baseIndent = indent; continue; }
+            if (!inBlock || t.Length == 0) continue;
+            if (indent <= baseIndent) { inBlock = false; continue; }
+            if (!t.EndsWith(':')) continue;   // an admin entry is a component line; its detail lines have no trailing colon
+            var c = t.TrimEnd(':');
+            if (c.StartsWith("ComponentInfo{", StringComparison.Ordinal)) c = c[14..].TrimEnd('}');
+            var slash = c.IndexOf('/');
+            if (slash > 0 && c[..slash].All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_')) set.Add(c[..slash]);
+        }
+        return set;
+    }
+
     /// <summary>One package from <c>dumpsys package packages</c>.</summary>
     public sealed record DumpsysPackage(
         string Package, string? VersionName, string? FirstInstall, string? LastUpdate, string? Installer,

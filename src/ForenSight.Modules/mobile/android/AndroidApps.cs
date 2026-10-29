@@ -65,6 +65,33 @@ internal static class AndroidApps
         return reach.Count == 0 ? "Sideloaded" : "Sideloaded + " + string.Join(", ", reach);
     }
 
+    /// <summary>Packages named by a <c>settings get secure enabled_*</c> value ("pkg/pkg.Service:other/.Svc", or "null" when none). Bounded; never throws.</summary>
+    public static HashSet<string> ServicePackages(string? value)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(value) || value.Trim() == "null" || value.Length > 20000) return set;
+        foreach (var part in value.Trim().Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (part.IndexOf('/') is > 0 and var at && part[..at] is var pkg && pkg.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_')) set.Add(pkg);
+        return set;
+    }
+
+    /// <summary>Adds the takeover access a package really holds (enabled accessibility service, enabled notification listener, active device admin) to its granted-permission summary and risk indicator. BIND_* are service permissions the system never "grants", so the permission list alone cannot show them. UNVERIFIED ON HARDWARE.</summary>
+    public static IReadOnlyDictionary<string, string?> WithTakeover(IReadOnlyDictionary<string, string?> f, IReadOnlySet<string> accessibility, IReadOnlySet<string> listeners, IReadOnlySet<string> admins)
+    {
+        if (f.GetValueOrDefault("package") is not { } pkg) return f;
+        var names = new List<string>();
+        var reach = new List<string>();
+        if (accessibility.Contains(pkg)) { names.Add("accessibility"); reach.Add("accessibility control"); }
+        if (listeners.Contains(pkg)) { names.Add("read notifications"); reach.Add("reads notifications"); }
+        if (admins.Contains(pkg)) names.Add("device admin");
+        if (names.Count == 0) return f;
+        var copy = new Dictionary<string, string?>(f.ToDictionary(kv => kv.Key, kv => kv.Value));
+        copy["granted_permissions"] = PhoneFacts.Join((f.GetValueOrDefault("granted_permissions") ?? "").Split("; ", StringSplitOptions.RemoveEmptyEntries).Concat(names));
+        if (reach.Count > 0 && f.GetValueOrDefault("risk_indicator") is { } risk && risk.StartsWith("Sideloaded", StringComparison.Ordinal))
+            copy["risk_indicator"] = (risk == "Sideloaded" ? "Sideloaded + " : risk + ", ") + string.Join(", ", reach.Where(r => !risk.Contains(r, StringComparison.Ordinal)));
+        return copy;
+    }
+
     /// <summary>The app behind an account type ("com.whatsapp" → WhatsApp).</summary>
     public static string? AccountApp(string? type) => type switch
     {

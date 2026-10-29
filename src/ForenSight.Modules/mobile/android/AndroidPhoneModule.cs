@@ -166,7 +166,16 @@ public sealed class AndroidPhoneModule : ICollectorModule
         // Posture: props + the package list already collected + one read of the policy service.
         var devicePackages = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList();
         deviceFields["root_indicators"] = AdbSystemCollectors.RootIndicators(props, devicePackages.Count == 0 ? null : devicePackages);
-        var (deviceOwner, profileOwner) = AdbSystemCollectors.ParseDevicePolicy(await TryShellAsync(context, adb, cancellationToken, "dumpsys", "device_policy"));
+        var policyText = await TryShellAsync(context, adb, cancellationToken, "dumpsys", "device_policy");
+        var (deviceOwner, profileOwner) = AdbSystemCollectors.ParseDevicePolicy(policyText);
+        // Takeover access is not a granted permission: read the enabled-service settings and active admins instead (read-only, UNVERIFIED ON HARDWARE).
+        var accessibility = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_accessibility_services"));
+        var listeners = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_notification_listeners"));
+        var admins = AdbSystemCollectors.ParseActiveAdmins(policyText);
+        for (var i = 0; i < facts.Count; i++)
+            if (facts[i].SubArtifact == PhoneFacts.InstalledApplications && AndroidApps.WithTakeover(facts[i].Fields, accessibility, listeners, admins) is var withTakeover && !ReferenceEquals(withTakeover, facts[i].Fields))
+                facts[i] = facts[i] with { Fields = withTakeover };
+        Disclose(context, $"Android Phone: takeover access (accessibility service, notification listener, device admin) is read from 'settings get secure enabled_accessibility_services', 'enabled_notification_listeners' and the active admins in 'dumpsys device_policy' — {accessibility.Count:N0}, {listeners.Count:N0} and {admins.Count:N0} package(s) found. UNVERIFIED ON HARDWARE.");
         deviceFields["device_owner"] = deviceOwner;
         deviceFields["profile_owner"] = profileOwner;
         if (deviceOwner is null)
