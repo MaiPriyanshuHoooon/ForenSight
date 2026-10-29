@@ -1,4 +1,4 @@
-# Phone triage — handoff (updated 2026-10-29)
+# Phone triage — handoff (updated 2026-10-30)
 
 Branch `feature/mobile-triage`. After every finished, tested fix: commit, push the branch, fast-forward
 `main` and push it (the operator is the only contributor). Commit as **Priyanshu Malik
@@ -10,7 +10,94 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
 (131 at handoff, all passing).
 
 
-## STATE AT END OF SESSION 2026-10-29 #2 (read this first)
+## STATE AT END OF SESSION 2026-10-30 (read this first)
+
+**Pushed (branch and `main`):** everything up to the phone visualisations (`76f18ac`) and this handoff.
+- e1–e5, plus their code-review and security-audit fixes.
+- The flaky KeywordHash test: the root cause was a race on the mutable static hashset caps. Those caps are now consts, and each test passes its own small cap.
+- d3 iPhone Accounts, d4 Contact Interactions and Notes, plus their review fixes:
+  - Interactions keep `times_utc` for every event.
+  - Signed-out accounts are kept, with a `status` column.
+  - The `IosParsers.Removed` static is gone.
+- Gateway #27 amendment for Photos.sqlite GPS (d5). It is approved and **deferred by the operator**.
+- `docs/mobile/CHEATSHEET-MAPPING.md` maps the SANS FOR585 poster onto our routes (backup / sysdiagnose / adb / full-FS-only). Use it when planning Phase 5 and later phases.
+- **Phone visualisations built into the real report** (`32a1551`, `d735f1b`, `76f18ac`), all approved by the operator:
+  - **Modules:** Person timeline (calendar inside), Call network (Flow/Ego from one model, channel nodes), Calls, Money in/out, and phone key visuals on the Correlation page.
+  - **Where they show:** the top of the sidebar, only on phone scans.
+  - **Checks:**
+    - Headless: `src/report-template/scripts/check-phone-report.mjs`; `COMPUTER=1` checks that a computer report stays clean.
+    - `npm test`: 154 pass.
+    - On regen7: 0 JS errors, and Flow and Ego are equal.
+
+**Measured on the kept iPhone backup (regen7, final for these features):**
+- 6,847 facts.
+- Accounts 9 (10 removed: 1 holiday calendar with no username, 9 child service bindings).
+- Contact Interactions 1,954 rows from 49,037 events.
+- Notes 102.
+- PII 137.
+- WAL files for our DBs: 0.
+- Parallel parse peak memory: about 50 MB.
+
+**Open items:**
+1. **Viz hover audit.** The operator rule is hover details on EVERY name and number. The Calls and Money line charts only have per-bar tips today. Audit every phone card against `memory/viz-interaction-standard.md` and fix the gaps. Small; do it at the start of the next session.
+2. **Flaky under load.**
+   - `LightThemeTests` can fail with "Headless Avalonia setup did not complete within 15s". It passes alone 3/3.
+   - The last full gate (6,178 passed) failed on `FactStoreBatchInsertTests.A_live_poll_is_served_while_AddRange_is_still_writing`, `ScanRunnerModuleSkipTests.Skipping_the_running_module…` and `LiveScanTailFollowTests.The_log_follows_lines…`. That run overlapped a GUI build and launch. All three pass alone 3/3.
+   - These timing tests need a load-tolerant wait. Track this; don't ignore it.
+   - The phone checker gets cross-contaminated if two runs overlap, so run it sequentially.
+3. **GUI self-elevation bug (macOS), reported by the operator.**
+   - **What happens:** the operator launched the GUI from VS Code (the `.csproj`), clicked "Allow" on the admin prompt, and the app vanished. "Deny" opens it unprivileged.
+   - **Why:** `SelfElevation.RelaunchMacOs` (`src/ForenSight.Gui/SelfElevation.cs`) starts a backgrounded root copy and returns true, so this process exits before it knows whether the child survived. The child's output goes to /dev/null since `2947193`.
+   - **Likely cause:** the IDE tears down the process tree when the parent exits. That is unconfirmed.
+   - **Fix:** the parent must confirm the elevated child is alive (e.g. a ready signal, or a wait-then-check-pid that writes nothing to disk) and otherwise carry on unprivileged. Add a regression test.
+   - **Workaround for now:** `tools/run-gui-elevated.sh -c Release` from Terminal. Phone-only scans don't need root, so "Deny" is fine for them.
+4. **Cosmetic.** A drifted Notes column suffix that is read through its fallback still says "(those fields are empty)" in the schema-gap line.
+5. Housekeeping on the SSD. These are stale regen folders the operator may delete; nothing was deleted by us:
+   - `2026-CF-0105-regen3-stale-20261029`
+   - `regen4`, `regen5`, `regen6`
+
+**Operator rules added this session (also in memory):**
+- **One iPhone report regen per feature**, at the very end (ZzRegenReport, local and untracked). Put this in every agent brief.
+- **Every viz card** gets:
+  - zoom in/out/reset and full screen;
+  - dragged nodes that stay where they are dropped;
+  - hover details on every name/number, and click to open details;
+  - filters;
+  - saved names, else raw numbers;
+  - plain counts ("57 night calls", never "of 711").
+- **Phone modules** sit at the top of the sidebar with Dashboard, Correlation and Device.
+
+**NEXT, in this order (operator, 2026-10-30):**
+1. Viz hover audit (open item 1) and the GUI self-elevation fix (open item 3), both small.
+2. **Android session.** The operator brings ONE Android phone, with Developer options and USB debugging on, a data cable, and the phone unlocked; a few known test SMS and calls are optional.
+   - adb is `/opt/homebrew/bin/adb`.
+   - The signed APK is `sidecar/mobile/forensight-collector.apk`.
+   - Work:
+     - Run the real Android scan; the Real-Host Verification Gate covers every Android artifact that is marked UNVERIFIED ON HARDWARE.
+     - Fix what the scan finds.
+     - Generate the Android report with the new visualisations and show it to the operator.
+     - **Capture an `adb bugreport`** and keep it on the SSD for Phase 5.
+   - Only that maker and version become VERIFIED.
+3. **Phase 5: compromise check** (the senior's top item).
+   - Scope: iOS sysdiagnose plus Android bugreport/logcat ("syslogs"). See `CHEATSHEET-MAPPING.md` Part 1.
+   - Write a short Opus plan first. No new gateway: Phase 5 is already in #26/#27.
+   - Ask the operator to trigger one sysdiagnose on the iPhone and keep the copy.
+   - Wording: "no known indicators found", never "not compromised".
+4. **Later, not before Phase 5:**
+   - the Android and iPhone halves of d1 (SIM history) and d2 (known Wi-Fi). The iPhone d1/d2 was started and then STOPPED by the operator; nothing was written;
+   - d5 Photos.sqlite GPS;
+   - the cheap backup extras in CHEATSHEET-MAPPING Part 2: TCC.db, restore history, paired Bluetooth/Watch.
+
+**RFU progress at handoff:**
+- a 100
+- b 100
+- e 100
+- viz-in-report 95 (hover audit left)
+- d 50 (d3/d4 done; d5 deferred; d1/d2 on hold)
+- c 30 (Android session next)
+- **overall ≈ 78%**
+
+## STATE AT END OF SESSION 2026-10-29 #2 (history)
 
 **Pushed (branch and `main`) up to `70b6b99`:** the playbooks, the review/audit fixes, the PH-11/PH-31 fixes and the
 e1–e5 plan and operator decisions. The older section below is history.
