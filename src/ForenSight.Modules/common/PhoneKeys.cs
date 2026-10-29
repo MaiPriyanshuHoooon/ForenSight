@@ -19,6 +19,7 @@ internal static class PhoneKeys
     private static readonly Regex Payee = new(@"(?:\bto\b|\bpaid\b)[^\d@\n]{0,25}?(?:\+?91[ -]?)?\b([6-9]\d{9})\b", O, T);
     private static readonly Regex PayVpa = new(@"(?:\bto\b|\bpaid\b)[^\n@]{0,25}?\b([a-z0-9][a-z0-9._\-]{1,40}@[a-z]{2,15})\b(?!\.[a-z])", O, T);
     private static readonly Regex AnyVpa = new(@"\b([a-z0-9][a-z0-9._\-]{1,40}@[a-z]{2,15})\b(?!\.[a-z])", O, T);
+    private static readonly Regex BankFooter = new(@"not you|if not done by you|sms block|\bcall\s", O, T);   // the bank's anti-fraud footer names its own numbers
     private static readonly Regex Wallet = new(@"\b(0x[0-9a-fA-F]{40}|bc1[a-z0-9]{25,60}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\b", RegexOptions.Compiled | RegexOptions.CultureInvariant, T);
     private static readonly string[] DebitWords = { "debited", "paid", "sent", "transferred", "payment", "txn" };
     private static readonly string[] AmountMarks = { "rs", "rs.", "inr", "₹", "$", "usd", "amount", "amt" };
@@ -90,15 +91,21 @@ internal static class PhoneKeys
     {
         if (string.IsNullOrEmpty(body)) return null;
         if (body.Length > MaxBody) body = body[..MaxBody];
-        var debit = false;
-        foreach (var w in DebitWords) if (body.Contains(w, StringComparison.OrdinalIgnoreCase)) { debit = true; break; }
-        if (!debit) return null;
         try
         {
+            if (BankFooter.Match(body) is { Success: true } cut) body = body[..cut.Index];
+            var debit = false;
+            foreach (var w in DebitWords) if (body.Contains(w, StringComparison.OrdinalIgnoreCase)) { debit = true; break; }
+            if (!debit) return null;
+            var credited = body.Contains("credited", StringComparison.OrdinalIgnoreCase) || body.Contains("received", StringComparison.OrdinalIgnoreCase);
+            if (credited && !(body.Contains("debited", StringComparison.OrdinalIgnoreCase) || body.Contains("paid", StringComparison.OrdinalIgnoreCase) || body.Contains("sent", StringComparison.OrdinalIgnoreCase))) return null;   // money in is not a payment
             if (CodeWording.IsMatch(body)) return null;
-            if (Payee.Match(body) is { Success: true } m) return m.Groups[1].Value;
-            if (PayVpa.Match(body) is { Success: true } v) return VpaKey(v.Groups[1].Value);
-            return WalletIn(body);
+            string? best = null;
+            var at = int.MaxValue;
+            if (Payee.Match(body) is { Success: true } m) { best = m.Groups[1].Value; at = m.Groups[1].Index; }
+            if (PayVpa.Match(body) is { Success: true } v && v.Groups[1].Index < at) { best = VpaKey(v.Groups[1].Value); at = v.Groups[1].Index; }
+            if (WalletIn(body, out var wi) is { } wa && wi < at) best = wa;
+            return best;   // the earliest payee wins
         }
         catch (RegexMatchTimeoutException) { return null; }
     }
@@ -108,18 +115,19 @@ internal static class PhoneKeys
     {
         if (string.IsNullOrEmpty(body)) return null;
         if (body.Length > MaxBody) body = body[..MaxBody];
-        try { return AnyVpa.Match(body) is { Success: true } v ? VpaKey(v.Groups[1].Value) : WalletIn(body); }
+        try { return AnyVpa.Match(body) is { Success: true } v ? VpaKey(v.Groups[1].Value) : WalletIn(body, out _); }
         catch (RegexMatchTimeoutException) { return null; }
     }
 
     private static string VpaKey(string vpa) => vpa.Split('@')[0] is { Length: 10 } l && l[0] is >= '6' and <= '9' && l.All(char.IsAsciiDigit) ? l : vpa.ToLowerInvariant();
 
-    private static string? WalletIn(string body)
+    private static string? WalletIn(string body, out int index)
     {
+        index = int.MaxValue;
         foreach (Match m in Wallet.Matches(body))
         {
             var a = m.Value;
-            if (a.StartsWith("0x", StringComparison.Ordinal) ? Analyzers.Checksums.Eip55(a) : a.StartsWith("bc1", StringComparison.Ordinal) ? Analyzers.Checksums.Bech32Checksum(a) : Analyzers.Checksums.Base58CheckBitcoin(a)) return a;
+            if (a.StartsWith("0x", StringComparison.Ordinal) ? Analyzers.Checksums.Eip55(a) : a.StartsWith("bc1", StringComparison.Ordinal) ? Analyzers.Checksums.Bech32Checksum(a) : Analyzers.Checksums.Base58CheckBitcoin(a)) { index = m.Index; return a; }
         }
         return null;
     }
