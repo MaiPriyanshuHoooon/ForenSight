@@ -87,6 +87,7 @@ internal static class IosPosture
         }
         var profiles = new List<Profile>();
         var ordered = new List<string>();
+        var unreadable = 0;
         foreach (var rel in files)
         {
             var name = rel[ProfileDir.Length..];
@@ -95,10 +96,13 @@ internal static class IosPosture
             if (!wanted)
                 continue;
             if (backup.Extract(ProfileDomain, rel) is not { } path)
+            {
+                unreadable++;
                 continue;
+            }
             object? plist;
             try { plist = PlistReader.ParseAny(File.ReadAllBytes(path)); }
-            catch (Exception) { continue; } // a damaged plist costs only itself
+            catch (Exception) { unreadable++; continue; } // a damaged plist costs only itself
             if (name == "CloudConfigurationDetails.plist")
                 fields["supervised"] = Supervised(plist);
             else if (name == "PayloadManifest.plist" && plist is Dictionary<string, object?> m)
@@ -107,7 +111,10 @@ internal static class IosPosture
             else
                 CollectProfiles(plist, profiles);
         }
-        fields["mdm_profiles"] = DescribeProfiles(profiles, ordered);
+        var described = DescribeProfiles(profiles, ordered);
+        if (unreadable > 0)
+            described = (described == "none installed" ? "" : described + "\n") + $"{unreadable} profile file(s) unreadable (could not be extracted or parsed)";
+        fields["mdm_profiles"] = described;
         return fields;
     }
 }

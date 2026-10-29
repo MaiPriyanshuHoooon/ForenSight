@@ -373,6 +373,7 @@ public sealed class IosPhoneModule : ICollectorModule
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                posture["jailbreak_indicators"] = posture["mdm_profiles"] = "could not be read from the backup (see footprint)";
                 Disclose(context, $"iPhone: device posture could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
             }
         }

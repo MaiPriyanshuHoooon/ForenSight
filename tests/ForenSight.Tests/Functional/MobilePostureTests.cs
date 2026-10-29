@@ -142,4 +142,13 @@ public sealed class MobilePostureTests
         var g = IosPosture.Read(IosBackup.Open(without, null, Path.Combine(dir.Path, "s2")), Array.Empty<string>());
         Assert.StartsWith("not in this backup", g["mdm_profiles"]);
     }
+
+    [Fact]
+    public void Read_counts_unreadable_profile_files_instead_of_saying_none_installed()
+    {
+        using var dir = new TempDirectory();
+        var root = PlainBackup(Path.Combine(dir.Path, "c"), (IosPosture.ProfileDomain, "Library/ConfigurationProfiles/ProfileTruth.plist", "\0\u0001 not a plist"));
+        var f = IosPosture.Read(IosBackup.Open(root, null, Path.Combine(dir.Path, "s3")), Array.Empty<string>());
+        Assert.Equal("1 profile file(s) unreadable (could not be extracted or parsed)", f["mdm_profiles"]);
+    }
 }
