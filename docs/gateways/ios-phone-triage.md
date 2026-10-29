@@ -111,6 +111,7 @@ These are within this family.
   `ZWAMESSAGE`), Notes, Wi-Fi.
 - **Phase 5:** sysdiagnose / unified logs (operator triggers it on the phone; pulled with
   `idevicecrashreport -k`), curated like `MacUnifiedLogCollector`.
+- **Amendment (operator, 2026-10-29), RFU d3/d4:** `Accounts3.sqlite` (HomeDomain `Library/Accounts/`), `interactionC.db` (CoreDuet), `NoteStore.sqlite` and the keyboard learned-words file, read from the same encrypted backup by the same method. Each is checked present in a real backup before it is built.
 
 ## 7. Noise and relevance
 

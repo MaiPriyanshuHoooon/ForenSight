@@ -88,3 +88,5 @@ Phone runs for c, d and f are batched into as few sessions as possible.
 **Measured on the kept backup (counts only):** parse time before/after C6 (median of 3), decrypted DB sizes (peak memory), WAL/SHM rows for the 4 DBs and the d3/d4 candidates, AppDomain matches and chat-app states, schema gaps (expected 0), manifest row count, per-sub-artifact counts unchanged.
 
 **Gateway check:** e1–e5 are inside #26/#27. d3/d4 (Accounts3.sqlite, interactionC.db, keyboard words) are not named in #27 §6; same acquisition method, so a one-line §6 amendment, operator to confirm.
+
+**Operator decisions (2026-10-29):** no `IPhoneFileSystem` interface yet; e4 ships as a **CSV only** (`phone/evidence-manifest.csv` in the case folder, covered by SHA256SUMS, not a report table, so no facts, brief or NotAnAct line), scoped to the files ForenSight read; `data_coverage` on every installed-app row; e5 kept; d3/d4 covered by a one-line Gateway #27 §6 amendment.
