@@ -263,6 +263,7 @@ public sealed class PhonePlainChecksTests
     [Fact]
     public async Task Unreadable_sidecar_is_not_reported_as_absent_and_stalkerware_line_states_android_only()
     {
+        if (OperatingSystem.IsWindows() || TestElevation.IsRoot) return; // mode 000 blocks only a non-root Unix reader
         using var t = new TempDirectory();
         var p = Path.Combine(t.Path, "mobile", "watchlist.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(p)!);
