@@ -10,7 +10,118 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
 (131 at handoff, all passing).
 
 
-## STATE AT END OF SESSION 2026-10-29 (read this first)
+## STATE AT END OF SESSION 2026-10-29 #2 (read this first)
+
+**Pushed (branch and `main`) up to `70b6b99`:** the playbooks, the review/audit fixes, the PH-11/PH-31 fixes and the
+e1–e5 plan and operator decisions. The older section below is history.
+
+**Committed locally, NOT pushed: the 7 RFU e1–e5 commits** `eb011c3 ad65b8b 0f7372a b79bb87 68e1cce c2b55db f3acbc1`
+(registry, coverage, SchemaGap, evidence manifest CSV, parallel parse, template rebuild). Tests are in
+`MobileRfuTests.cs`. The gate ran: 1 failure out of 2,062 in `KeywordHashAnalyzerTests.AnalyzeAsync_maps_every_finding_kind_to_its_locked_severity_and_suppresses_known_good_hashes`.
+It passes alone and in 3 reruns of 1,465 under load, so it is flaky; the cause is not found (a regex timeout is suspected).
+Measured on the kept backup: parse time 3069 → 2637 ms; 0 schema gaps; 8 manifest rows; fact counts identical to regen2.
+
+**Security audit of e1–e5: done.** Fixes not yet made:
+1. **BLOCKING.** `AndroidPhoneModule.cs:210-211` with `CollectorSession.cs:74-76`.
+   - `ApkSha256`/`ApkBytes` are set before the pin, already-installed and `pm path` refusals.
+   - The manifest row then says "installed on the phone by this scan" when the install was refused.
+   - Fix: add the row only when actually installed, or word it from the outcome ("refused — not installed").
+2. **Low.** `ForenSight.Core.csproj:16`: `InternalsVisibleTo ForenSight.Modules` exposes every Core internal (PurgeScratch, DropSystemNoise, mutable statics).
+   - It exists only for `HashExport.Cell`.
+   - Fix: make a small public `CsvCell` in Core and drop the friend assembly.
+3. **Low.** Two disclosure gaps:
+   - An unencrypted backup's `Manifest.db` never gets a manifest row; the row is added only in the encrypted branch, `IosBackup.cs:356`.
+   - `PhoneCoverage.AndroidSandbox` (`PhoneCoverage.cs:59`) wording omits logcat and the Collector stream.
+
+**Code review of e1–e5: STOPPED before it reported (operator, end of session). Rerun it.**
+
+**Next, in order:**
+1. Send the audit fixes plus the code-review findings to the e1–e5 dev agent. That agent is dead with this chat, so relaunch collector-dev with brief A below.
+2. Test gate → code review → security re-check.
+3. Regenerate the iPhone report with `ZzRegenReport.cs`: `FS_REGEN=1`, output `/Volumes/exFAT/forensight-phone-runs/2026-CF-0105-regen3/`.
+4. Show the regenerated report to the operator, then push the branch and fast-forward main.
+5. Build the operator's FINAL visualisation picks (below) into `src/report-template`, once the operator has seen `final-demo.html` and approved it.
+6. RFU d3–d5 from the kept backup (no phone needed). Each file has been confirmed present in the backup: Accounts3.sqlite, interactionC.db, NoteStore.sqlite.
+7. **The Android phone session.** The operator has ONE Android phone.
+   - That maker/version becomes VERIFIED; every other maker stays UNVERIFIED ON HARDWARE.
+   - RFU c's "≥2 makers" is met later with a second (borrowed or cheap) phone.
+   - Work in the session: c verification, d1/d2 Android output, and every UNVERIFIED item.
+   - **Also capture an `adb bugreport` and keep it** on the SSD for Phase 5.
+8. **Phase 5: compromise check.** The operator's senior says this is the most important item. Planned straight after RFU.
+   - Scope: iOS sysdiagnose (shutdown.log, ps, DataUsage, profiles, crash logs; unified logs fully decoded only on a Mac host, disclosed elsewhere) and Android bugreport (logcat, dumpsys, tombstones).
+   - Matching: MVT/iShutdown-style checks against an offline indicator file in `sidecar/`.
+   - Wording: "no known indicators found", never "not compromised".
+   - It is already in Gateways #26/#27 as Phase 5, so no new gateway — but write a short Opus plan first.
+   - Ask the operator to trigger one sysdiagnose on the iPhone and keep the copy.
+   - Estimate: about 1 planning session plus 2–3 sessions per OS.
+
+**RFU progress at handoff:** a 100 · b 100 · e 85 · viz-in-report 15 · d 0 · c 30 (built, unverified) · overall ≈ 60%.
+
+### Visualisations — operator's FINAL picks (2026-10-29)
+
+**Demos on the SSD:**
+
+| Location | Contents |
+|---|---|
+| `/Volumes/exFAT/forensight-phone-runs/viz-mockups/demos/index.html` | 25 links |
+| `demos/A/` | network-flow f1–f5, person-timeline t1–t5 |
+| `demos/B/` | money-1..5, night-1..4, calls-1..4, strips-1..5, corr-1..5 |
+| `viz-mockups/network/idea-1-ego-network.html` | the ego network |
+
+Each folder has a README and `scripts/`. Ignore `._*` AppleDouble files.
+
+**The operator chose:**
+1. **Person timeline.**
+   - Chat view (A t3) with Messages / Calls / Both buttons.
+   - The calendar grid from A t4, the calendar only.
+2. **Call network flow.**
+   - A f1 "by volume": left to right like the correlation graph; a dragged node resettles.
+   - The channel from f3 shown at the front right of each node.
+   - **Calls only.**
+3. **Ego network** (network/idea-1): **calls only, no messages.**
+4. **Bar charts, one card each:**
+   - who talked at night;
+   - calls per person;
+   - longest talk time, flagging numbers not in the address book.
+5. **Money in / money out:** B money-1 line chart, keeping the own-scale toggle (out is ≈1% of in).
+6. **Correlation, nothing found:**
+   - B corr-1 (one green line) and B corr-4 (key visuals). No paragraphs.
+   - Keep the honest count: 6 phone rules checked, 6 with no data in an iPhone backup.
+
+**Combined demo:** being built at `/Volumes/exFAT/forensight-phone-runs/viz-mockups/final/final-demo.html`.
+- The build was started at the end of this session. If the file is missing or incomplete, relaunch brief B.
+- Show it to the operator before touching `src/report-template`.
+
+**Data rules for the demos:**
+- Money is not per person.
+- Night data is thin: 96 calls across 18 people.
+- A top-level `const top` breaks the page (window.top clash); wrap scripts in an IIFE.
+- Verify headless (node vm), never by driving the operator's browser.
+
+### Paste-ready agent briefs
+
+**Brief A — collector-dev, e1–e5 fixes.**
+- Fix the three audit findings above on `feature/mobile-triage`, plus any findings from a fresh code review of `eb011c3..f3acbc1`.
+- One regression test per fix, small commits, author Priyanshu Malik <mallikpriyanshu03@gmail.com>, no trailers.
+- Run `--filter "FullyQualifiedName~Mobile|FullyQualifiedName~ScopePhone"`.
+- Never print data from /Volumes/exFAT/forensight-phone-runs (counts only).
+
+**Brief B — report-frontend, combined demo.**
+- Build ONE standalone HTML, `/Volumes/exFAT/forensight-phone-runs/viz-mockups/final/final-demo.html`, plus a `scripts/` generator.
+- It must look like the real report (template.html, UI.md Dark Glass; offline, inline everything).
+- One sidebar entry per module, with the operator's 6 picks above.
+- Reuse the data extraction in demos/A, demos/B and network `scripts/`.
+- Data: `/Volumes/exFAT/forensight-phone-runs/2026-CF-0105-regen2/2026-CF-0105/`. That is the operator's personal phone: never print bodies, numbers, names or URLs to the terminal (they may go in the HTML).
+- Do not edit the repo.
+- Verify headless and report mark counts per module.
+
+**Brief C — code-reviewer.**
+- Review `eb011c3 ad65b8b 0f7372a b79bb87 68e1cce c2b55db f3acbc1` against RFU-PLAN "e1–e5 build plan" and "Operator decisions".
+- Cover: the IosParser registry and the SchemaGap ceiling (unguarded columns throw → FAILED + SCHEMA NOT RECOGNISED); `data_coverage`; the manifest CSV (files actually read only); the Parallel.For over databases (CapWorkers, deterministic order).
+- Also look for a load-sensitive cause of the flaky KeywordHash test.
+- No edits; findings ranked by severity with file:line.
+
+## Previous state, 2026-10-29 #1 (history)
 
 **Pushed to `main`:**
 - quiet hours in the phone's time zone (`11eef6f`);
