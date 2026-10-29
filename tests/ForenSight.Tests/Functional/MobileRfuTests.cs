@@ -42,4 +42,47 @@ public sealed class MobileRfuTests
         }
         Assert.Equal(IosParsers.Registry.Count, IosParsers.Registry.Select(p => (p.Domain, p.Path)).Distinct().Count());
     }
+
+    private static (List<Fact> Facts, string Parsed) ParseWith(params (string Domain, string Path, byte[] Bytes)[] extra)
+    {
+        using var dir = new TempDirectory();
+        var backupDir = Path.Combine(dir.Path, "backup");
+        IosBackupFixture.Build(backupDir, Password, extra: extra);
+        var footprint = new FootprintLog();
+        var context = new CollectionContext
+        {
+            TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = footprint,
+            Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid),
+        };
+        var facts = new IosPhoneModule().ParseBackup(context, backupDir, Password);
+        return (facts, footprint.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail);
+    }
+
+    [Fact]
+    public void A_missing_column_parses_and_is_disclosed_and_extra_columns_are_ignored()
+    {
+        // history_visits without title, plus an unknown extra column on history_items.
+        var db = IosBackupFixture.SqliteBytes("""
+            CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT, visit_count INTEGER, brand_new_column TEXT);
+            CREATE TABLE history_visits (id INTEGER PRIMARY KEY, history_item INTEGER, visit_time REAL);
+            INSERT INTO history_items VALUES (1, 'https://example.com/', 1, 'x');
+            """);
+        var (_, line) = ParseWith(("HomeDomain", "Library/Safari/History.db", db));
+        Assert.Contains("history_visits.title", line);
+        Assert.Contains("SCHEMA NOT RECOGNISED", line);
+        Assert.DoesNotContain("brand_new_column", line);
+        Assert.Contains("Messages (sms.db): 2;", line); // the other databases are unaffected
+    }
+
+    [Fact]
+    public void A_missing_table_is_not_parsed_and_random_bytes_are_not_sqlite()
+    {
+        var noTable = IosBackupFixture.SqliteBytes("CREATE TABLE ZSOMETHINGELSE (Z_PK INTEGER);");
+        var (facts, line) = ParseWith(("HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", noTable),
+            ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", System.Security.Cryptography.RandomNumberGenerator.GetBytes(4096)));
+        Assert.Contains("Call Log (CallHistory.storedata): SCHEMA NOT RECOGNISED — table(s) missing: ZCALLRECORD", line);
+        Assert.Contains("Contacts (AddressBook.sqlitedb): not an SQLite database (4,096 bytes)", line);
+        Assert.DoesNotContain(facts, f => f.SubArtifact is "Call Log" or "Contacts");
+        Assert.Equal(2, facts.Count(f => f.SubArtifact == "Messages"));
+    }
 }

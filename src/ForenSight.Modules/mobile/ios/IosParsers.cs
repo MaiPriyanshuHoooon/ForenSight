@@ -11,6 +11,19 @@ namespace ForenSight.Modules.Mobile.Ios;
 internal sealed record IosParser(string AppId, string Domain, string Path, string SubArtifact, string Name, string VerifiedOn,
     IReadOnlyDictionary<string, string[]> Schema, Func<string, string, List<Fact>> Parse);
 
+/// <summary>What a database lacks against a parser's schema: absent tables (nothing is parsed) and absent columns
+/// ("table.column"; parsed, the field is empty). Columns the database has beyond the schema are ignored.</summary>
+internal sealed record SchemaGap(IReadOnlyList<string> MissingTables, IReadOnlyList<string> MissingColumns)
+{
+    public bool None => MissingTables.Count == 0 && MissingColumns.Count == 0;
+
+    public string Describe() => "SCHEMA NOT RECOGNISED — " + string.Join("; ", new[]
+    {
+        MissingTables.Count > 0 ? "table(s) missing: " + string.Join(", ", MissingTables) + " (not parsed)" : null,
+        MissingColumns.Count > 0 ? "column(s) missing: " + string.Join(", ", MissingColumns) + " (those fields are empty)" : null,
+    }.Where(x => x is not null)) + ". This iOS version's layout differs from the one this parser was verified on";
+}
+
 /// <summary>
 /// iPhone backup databases → facts in the shared vocabulary (docs/schema/common-fields.md). Table and
 /// column names follow Apple's schemas as documented by iLEAPP (MIT; consulted, not copied). Each parser
@@ -421,6 +434,37 @@ internal static class IosParsers
     }
 
     // ---- helpers ------------------------------------------------------------------------------------
+
+    /// <summary>Compares the database with a parser's schema. A view is not a table (see <see cref="RequireTables"/>).</summary>
+    internal static SchemaGap FindSchemaGap(SqliteConnection conn, IReadOnlyDictionary<string, string[]> schema)
+    {
+        var tables = Tables(conn);
+        var missingTables = new List<string>();
+        var missingColumns = new List<string>();
+        foreach (var (table, columns) in schema)
+        {
+            if (!tables.Contains(table)) { missingTables.Add(table); continue; }
+            var have = Columns(conn, table);
+            missingColumns.AddRange(columns.Where(c => !have.Contains(c)).Select(c => table + "." + c));
+        }
+        return new SchemaGap(missingTables, missingColumns);
+    }
+
+    /// <summary>Opens the decrypted copy and checks it; a file that is not SQLite at all comes back as <paramref name="notSqlite"/>.</summary>
+    internal static SchemaGap? CheckSchema(string path, IReadOnlyDictionary<string, string[]> schema, out bool notSqlite)
+    {
+        notSqlite = false;
+        try
+        {
+            using var conn = IosBackup.OpenReadOnly(path);
+            return FindSchemaGap(conn, schema);
+        }
+        catch (SqliteException)
+        {
+            notSqlite = true;
+            return null;
+        }
+    }
 
     private static Fact Make(string moduleId, string sub, Dictionary<string, string?> fields)
     {

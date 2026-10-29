@@ -338,6 +338,7 @@ public sealed class IosPhoneModule : ICollectorModule
         foreach (var parser in IosParsers.Registry)
         {
             var (domain, path, name, parse) = (parser.Domain, parser.Path, parser.Name, parser.Parse);
+            SchemaGap? gap = null;
             try
             {
                 var plain = backup.Extract(domain, path);
@@ -346,13 +347,24 @@ public sealed class IosPhoneModule : ICollectorModule
                     counts.Add($"{name}: not in the backup");
                     continue;
                 }
+                gap = IosParsers.CheckSchema(plain, parser.Schema, out var notSqlite);
+                if (notSqlite)
+                {
+                    counts.Add($"{name}: not an SQLite database ({new FileInfo(plain).Length:N0} bytes); not parsed");
+                    continue;
+                }
+                if (gap!.MissingTables.Count > 0)
+                {
+                    counts.Add($"{name}: {gap.Describe()}");
+                    continue;
+                }
                 var rows = parse(Id, plain);
                 facts.AddRange(rows);
-                counts.Add($"{name}: {rows.Count:N0}");
+                counts.Add($"{name}: {rows.Count:N0}" + (gap.None ? "" : $" ({gap.Describe()})"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                counts.Add($"{name}: FAILED — {ex.GetType().Name}: {ex.Message}");
+                counts.Add($"{name}: FAILED — {ex.GetType().Name}: {ex.Message}" + (gap is { None: false } ? $" ({gap.Describe()})" : ""));
             }
         }
         if (posture is not null)
