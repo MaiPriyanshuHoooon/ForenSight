@@ -239,6 +239,14 @@ public class CorrelationPhoneTests
         Assert.DoesNotContain(Findings(Run(hub), "COR-CHAIN-01"), f => f.Fields["evidence"].Contains("anydesk") && f.Fields["steps"].Contains("Used"));
     }
 
+    [Fact]
+    public void A_counterpart_with_several_incoming_texts_is_not_a_hub_that_cuts_a_real_chain()
+    {
+        var list = new List<Fact> { App("com.anydesk.anydeskandroid", T(9, 0), A), Use("com.anydesk.anydeskandroid", T(8, 0), I) };
+        for (var i = 0; i < 4; i++) list.Add(Msg("incoming", "+91 90000 11111", $"hello {i} https://x.example/p{i}", T(7, i)));
+        Assert.Single(Findings(Run(list), "COR-CHAIN-01"));
+    }
+
     private const string Sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static Fact Flag(string who, string t, string sha = Sha) => Mod("analyzers.keywordhash", "Hash Match", ("sourceModuleId", A), ("sourceSubArtifact", "Messages"), ("matchKind", "hash"), ("sha256", sha), ("counterpart", who), ("direction", "incoming"), ("timestamp_utc", t));
     private static Fact Att(string dir, string who, string t, string hashes = Sha) => Mod(A, "Messages", ("direction", dir), ("counterpart", who), ("attachment_sha256", hashes), ("timestamp_utc", t));

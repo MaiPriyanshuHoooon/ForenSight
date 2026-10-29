@@ -414,7 +414,7 @@ internal sealed class CorrelationEngine
         {
             if (f.TryGetValue("data_LogonType", out var lt) && (lt is "3" or "8" or "10") || proj.Tag == "netlogin") traits |= Traits.NetLogon;   // 8 is network cleartext; a macOS or Linux login that names a remote address is a network login
         }
-        var phoneItem = name is not null && fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) && !corr && !noisy && proj.Keys!.Any(k => k.Kind == JoinKind.Name && (k.Norm == Norm.Counterpart || k.Fields.Contains("package"))) ? name : null;
+        var phoneItem = name is not null && fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) && !corr && !noisy && !proj.NoCount && proj.Keys!.Any(k => k.Kind == JoinKind.Name && k.Fields.Contains("package")) ? name : null;   // ponytail: counterparts join no generic chain until a signal names one (none does yet); a NoCount body view of a message must not count it twice
         var ev = new ActEvent
         {
             PhoneItem = phoneItem, ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? (MacScan ? JoinKeys.MacAlias(ocp) : ocp) : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
