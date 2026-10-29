@@ -49,4 +49,72 @@ internal static partial class IosParsers
         Removed[PhoneFacts.Accounts] = $"{rows.Count - kept.Count} of {rows.Count:N0} account row(s) removed: service bindings under a parent sign-in, and inactive, unauthenticated, hidden or username-less placeholders";
         return kept;
     }
+
+    // ---- Contact Interactions: HomeDomain Library/CoreDuet/People/interactionC.db -------------------
+
+    private static string InteractionApp(string bundle) => bundle switch
+    {
+        "com.apple.MobileSMS" => "Messages",
+        "com.apple.mobilephone" or "com.apple.InCallService" => "Phone",
+        "com.toyopagroup.picaboo" => "Snapchat",
+        "com.google.Gmail" => "Gmail",
+        _ => CallApp(bundle),
+    };
+
+    /// <summary>The system keeps one row per message, call or share it sees. One row here per (app, kind, direction, person or group) with first/last
+    /// time and a count (§2c: a conversation is not 40,000 rows). A group message is counted once, under the group, not once per member.</summary>
+    public static List<Fact> InteractionsDb(string moduleId, string db)
+    {
+        using var conn = IosBackup.OpenReadOnly(db);
+        RequireTables(conn, "ZINTERACTIONS", "ZCONTACTS", "Z_2INTERACTIONRECIPIENT");
+        var cols = Columns(conn, "ZINTERACTIONS");
+        string I(string c) => cols.Contains(c) ? "i." + c : "NULL";
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT i.Z_PK, {I("ZBUNDLEID")}, {I("ZMECHANISM")}, {I("ZDIRECTION")}, {I("ZGROUPNAME")}, {I("ZSTARTDATE")}, {I("ZENDDATE")}, c.ZIDENTIFIER, c.ZDISPLAYNAME
+            FROM ZINTERACTIONS i
+            LEFT JOIN Z_2INTERACTIONRECIPIENT r ON r.Z_3INTERACTIONRECIPIENT = i.Z_PK AND {I("ZDIRECTION")} <> 0
+            LEFT JOIN ZCONTACTS c ON c.Z_PK = CASE WHEN {I("ZDIRECTION")} = 0 THEN {I("ZSENDER")} ELSE r.Z_2RECIPIENTS END
+            ORDER BY i.Z_PK
+            """;
+        var groups = new Dictionary<(string, long?, long?, string), (string? Ident, string? Name, string? Group, double First, double Last, int Count)>();
+        long lastId = -1, dropped = 0, total = 0;
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var id = r.GetInt64(0);
+            var group = Str(r, 4) is { Length: > 0 } g ? g : null;
+            if (group is not null && id == lastId)
+                continue; // a group message fans out to every member; it is one act
+            if (id != lastId)
+                total++;
+            lastId = id;
+            var (ident, name) = group is not null ? (null, null) : (Str(r, 7), Str(r, 8));
+            if (group is null && string.IsNullOrWhiteSpace(ident) && string.IsNullOrWhiteSpace(name))
+            {
+                dropped++; // no sender or recipient to name: nothing to say about who
+                continue;
+            }
+            var start = Double(r, 5) ?? 0;
+            var end = Math.Max(start, Double(r, 6) ?? 0);
+            var key = (Str(r, 1) ?? "", Long(r, 2), Long(r, 3), group ?? ident ?? name!);
+            groups[key] = groups.TryGetValue(key, out var v)
+                ? (v.Ident, v.Name ?? name, v.Group, start > 0 && start < v.First ? start : v.First, Math.Max(v.Last, end), v.Count + 1)
+                : (ident, name, group, start, end, 1);
+        }
+        Removed[PhoneFacts.Interactions] = $"{dropped:N0} of {total:N0} interaction(s) removed: no sender or recipient recorded; {total - dropped:N0} merged into one row per app, kind, direction and person or group";
+        return groups.OrderByDescending(x => x.Value.Last).Select(x => Make(moduleId, PhoneFacts.Interactions, new()
+        {
+            ["app"] = InteractionApp(x.Key.Item1),
+            ["bundle_id"] = x.Key.Item1,
+            ["kind"] = x.Key.Item2 switch { 4 => "message", 16 => "call", var m => $"other (mechanism {m?.ToString(CultureInfo.InvariantCulture) ?? "unknown"})" },
+            ["direction"] = x.Key.Item3 switch { 0 => "incoming", 1 => "outgoing", _ => "other" },
+            ["counterpart"] = x.Value.Ident,
+            ["counterpart_name"] = x.Value.Name,
+            ["chat_name"] = x.Value.Group,
+            ["first_utc"] = PhoneFacts.FromAppleTime(x.Value.First),
+            ["last_utc"] = PhoneFacts.FromAppleTime(x.Value.Last),
+            ["record_count"] = x.Value.Count.ToString(CultureInfo.InvariantCulture),
+        })).ToList();
+    }
 }

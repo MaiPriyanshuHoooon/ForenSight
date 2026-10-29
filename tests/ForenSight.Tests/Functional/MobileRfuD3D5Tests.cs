@@ -63,4 +63,36 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("Gmail", Assert.Single(facts, f => f.SubArtifact == "Accounts").Fields["application"]);
         Assert.Contains("ZACCOUNT.ZDATE", line);
     }
+
+    [Fact]
+    public void Interactions_merge_into_one_row_per_person_and_a_group_counts_once()
+    {
+        var db = IosBackupFixture.SqliteBytes("""
+            CREATE TABLE ZCONTACTS (Z_PK INTEGER PRIMARY KEY, ZIDENTIFIER TEXT, ZDISPLAYNAME TEXT);
+            CREATE TABLE ZINTERACTIONS (Z_PK INTEGER PRIMARY KEY, ZBUNDLEID TEXT, ZMECHANISM INTEGER, ZDIRECTION INTEGER, ZSENDER INTEGER, ZGROUPNAME TEXT, ZSTARTDATE REAL, ZENDDATE REAL, ZNEWCOL TEXT);
+            CREATE TABLE Z_2INTERACTIONRECIPIENT (Z_2RECIPIENTS INTEGER, Z_3INTERACTIONRECIPIENT INTEGER);
+            INSERT INTO ZCONTACTS VALUES (1, '+919876544102', 'Asha'), (2, '+919876544103', NULL), (3, 'snap-user', 'Snap Friend');
+            INSERT INTO ZINTERACTIONS VALUES (1, 'net.whatsapp.WhatsApp', 4, 1, NULL, NULL, 778000000, 778000000, 'x');
+            INSERT INTO ZINTERACTIONS VALUES (2, 'net.whatsapp.WhatsApp', 4, 1, NULL, NULL, 778000100, 778000100, 'x');
+            INSERT INTO ZINTERACTIONS VALUES (3, 'net.whatsapp.WhatsApp', 4, 1, NULL, 'Cricket group', 778000200, 778000200, 'x');
+            INSERT INTO ZINTERACTIONS VALUES (4, 'com.toyopagroup.picaboo', 4, 0, 3, NULL, 778000300, 778000300, 'x');
+            INSERT INTO ZINTERACTIONS VALUES (5, 'com.apple.InCallService', 16, 1, NULL, NULL, 778000400, 778000460, 'x');
+            INSERT INTO Z_2INTERACTIONRECIPIENT VALUES (1, 1), (1, 2), (1, 3), (2, 3), (1, 3);
+            """);
+        var (facts, line) = Parse(("HomeDomain", "Library/CoreDuet/People/interactionC.db", db));
+        var rows = facts.Where(f => f.SubArtifact == "Contact Interactions").ToList();
+        Assert.Equal(3, rows.Count); // Asha, the group, the Snapchat sender; the call has no recipient and is removed
+        var asha = Assert.Single(rows, f => f.Fields["counterpart"] == "+919876544102");
+        Assert.Equal("2", asha.Fields["record_count"]);
+        Assert.Equal("WhatsApp", asha.Fields["app"]);
+        Assert.Equal("outgoing", asha.Fields["direction"]);
+        Assert.Equal("message", asha.Fields["kind"]);
+        Assert.True(string.CompareOrdinal(asha.Fields["first_utc"], asha.Fields["last_utc"]) < 0);
+        var group = Assert.Single(rows, f => f.Fields["chat_name"] == "Cricket group");
+        Assert.Equal("1", group.Fields["record_count"]); // two members, one act
+        Assert.Null(group.Fields["counterpart"]);
+        var snap = Assert.Single(rows, f => f.Fields["app"] == "Snapchat");
+        Assert.Equal(("incoming", "Snap Friend"), (snap.Fields["direction"], snap.Fields["counterpart_name"]));
+        Assert.Contains("Contact Interactions (interactionC.db): 3 [1 of 5", line);
+    }
 }

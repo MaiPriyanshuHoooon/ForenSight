@@ -1502,6 +1502,15 @@
     ],
     "matters": "Identifies the owner's online identities, which can be followed up with the service provider."
   },
+  "Contact Interactions": {
+    "summary": "Who the phone's owner has been in touch with, summarised from the system's own record of messages, calls and shares across all apps.",
+    "shows": [
+      "The person or group, and the app used (WhatsApp, Snapchat, Gmail, Phone...)",
+      "Whether the contact was sent or received, and whether it was a message, a call or something else",
+      "When the first and last contact happened, and how many there were"
+    ],
+    "matters": "Reaches apps whose own chat database is not in the backup, and can still name a contact after the messages themselves were deleted. One row stands for many contacts, so the count matters."
+  },
   "Bluetooth Devices": {
     "summary": "Bluetooth devices the phone has been paired with.",
     "shows": [

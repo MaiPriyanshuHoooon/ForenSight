@@ -135,6 +135,15 @@ Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_ut
 was added) and `services` (`;`-separated: the calendar, contacts, Find My… bindings that hang off the sign-in).
 Service bindings and inactive, unauthenticated, hidden or username-less placeholders are not emitted.
 
+### `Contact Interactions` — act: contact with a person or group (Range, iPhone)
+
+One row per app, kind, direction and person or group, merged from the system's own per-event record (§2c).
+`app` (`WhatsApp`, `Snapchat`, `Gmail`, `Messages`, `Phone`… or the bundle id), `bundle_id`, `kind` (`message`,
+`call`, or `other (mechanism N)` for codes ForenSight has not decoded), `direction` (`incoming` · `outgoing` ·
+`other`), `counterpart` (number, e-mail or handle), `counterpart_name` (the display name the app held),
+`chat_name` (set instead of `counterpart` for a group; a group message is counted once), `first_utc`,
+`last_utc`, `record_count` (events merged), `source`.
+
 ### `Calendar` — act: event (Range)
 
 `title`, `start_utc`, `end_utc`, `all_day` (`true`/`false`), `location`, `description`, `organizer`,

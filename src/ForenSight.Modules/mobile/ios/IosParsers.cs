@@ -53,6 +53,9 @@ internal static partial class IosParsers
             ("history_visits", "history_item visit_time title"), ("history_items", "id url")), SafariHistory),
         new("com.apple.accountsd", "HomeDomain", "Library/Accounts/Accounts3.sqlite", PhoneFacts.Accounts, "Accounts (Accounts3.sqlite)", Verified, Schema(
             ("ZACCOUNT", "Z_PK ZACCOUNTTYPE ZPARENTACCOUNT ZUSERNAME ZOWNINGBUNDLEID ZDATE ZACTIVE ZAUTHENTICATED ZVISIBLE"), ("ZACCOUNTTYPE", "Z_PK ZIDENTIFIER ZACCOUNTTYPEDESCRIPTION")), AccountsDb),
+        new("com.apple.coreduet", "HomeDomain", "Library/CoreDuet/People/interactionC.db", PhoneFacts.Interactions, "Contact Interactions (interactionC.db)", Verified, Schema(
+            ("ZINTERACTIONS", "Z_PK ZBUNDLEID ZMECHANISM ZDIRECTION ZSENDER ZGROUPNAME ZSTARTDATE ZENDDATE"), ("ZCONTACTS", "Z_PK ZIDENTIFIER ZDISPLAYNAME"),
+            ("Z_2INTERACTIONRECIPIENT", "Z_2RECIPIENTS Z_3INTERACTIONRECIPIENT")), InteractionsDb),
     };
 
     private static IReadOnlyDictionary<string, string[]> Schema(params (string Table, string Columns)[] tables) =>

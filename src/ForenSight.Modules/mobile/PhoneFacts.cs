@@ -16,6 +16,7 @@ internal static class PhoneFacts
     public const string InstalledApplications = "Installed Applications";
     public const string AppUsage = "App Usage";
     public const string Accounts = "Accounts";
+    public const string Interactions = "Contact Interactions";
     public const string Media = "Media";
     public const string BluetoothDevices = "Bluetooth Devices";
     public const string Device = "Device";

@@ -1170,6 +1170,9 @@ internal static class CorrelationTable
             EndFields: F("end_utc"), Group: Triage.Internet));
         Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
             Item: F("path", "file_name"), Detail: F("Camera|camera", "Size (bytes)|size_bytes"), Group: Triage.Matches));
+        // One row per app, kind, direction and person or group: the span first..last is the range; NoCount because Messages and Call Log already count the acts they hold.
+        Add(new[] { "mobile.ios" }, "Contact Interactions", new Projection(ActKind.Communicated, TimeKind.Range, F("first_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name"),
+            Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), EndFields: F("last_utc"), Group: Triage.Internet, Tag: "interaction", NoCount: true));
         Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));
 
         Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
