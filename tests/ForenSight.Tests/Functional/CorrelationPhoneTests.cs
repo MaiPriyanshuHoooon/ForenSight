@@ -267,6 +267,17 @@ public class CorrelationPhoneTests
         Assert.Empty(Rule(new[] { Flag("+91 90000 11111", T(10, 0)) with { Fields = new Dictionary<string, string?>(Flag("x", T(10, 0)).Fields) { ["sourceModuleId"] = "windows.artifacts", ["counterpart"] = "+91 90000 11111" } }, Att("outgoing", "+91 98111 22233", T(11, 0)) }, "COR-PH11-01"));
     }
 
+    [Fact]
+    public void Ph11_flagged_attachment_has_a_label_and_the_sources_count_matches_the_acts_counted()
+    {
+        var o = Run(new[] { Att("incoming", "+91 90000 11111", T(10, 0)), Flag("+91 90000 11111", T(10, 0)) with { Severity = Severity.High } });
+        var text = string.Join("\n", Findings(o).SelectMany(f => f.Fields.Values));
+        Assert.Contains(Sha, text);
+        var cov = Coverage(o);
+        Assert.Equal("Messages 1", cov.Fields["checked_sources"]);
+        Assert.Equal("1", cov.Fields["dated_acts_counted"]);
+    }
+
     // ---- PH-5 ----
     private static List<Fact> LinkScenario(string visit = "https://www.Parcel-Track.example/hold?id=7/", string sender = "+91 90000 11111", bool contact = false)
     {

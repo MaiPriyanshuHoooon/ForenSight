@@ -295,17 +295,19 @@ internal sealed class CorrelationEngine
         }
     }
 
+    private static readonly string[] SmsTakeover = { "read SMS", "receive SMS", "send SMS", "accessibility" }, OtherTakeover = { "read notifications", "device admin" };
+
     /// <summary>Facts about a phone record's object, read once: direction, a sender ID (letters, not a number), and the sideloaded / takeover-permission / no-launcher state of a package.</summary>
     private static Traits PhoneTraits(IReadOnlyDictionary<string, string?> f)
     {
         var t = Traits.None;
         if (f.TryGetValue("direction", out var d)) t |= d == "incoming" ? Traits.Incoming : d == "outgoing" ? Traits.Outgoing : Traits.None;
-        if (f.TryGetValue("counterpart", out var c) && c is not null && !c.Contains('@') && c.Any(char.IsLetter)) t |= Traits.AlphaSender;
+        if (f.TryGetValue("counterpart", out var c) && PhoneKeys.SenderId(c) is not null) t |= Traits.AlphaSender;
         if (f.TryGetValue("risk_indicator", out var r) && r is not null && r.StartsWith("Sideloaded", StringComparison.Ordinal)) t |= Traits.Sideloaded;
         if (f.TryGetValue("granted_permissions", out var g) && g is not null)
         {
-            foreach (var p in new[] { "read SMS", "receive SMS", "send SMS", "accessibility" }) if (g.Contains(p, StringComparison.Ordinal)) { t |= Traits.TakeoverSms; break; }
-            foreach (var p in new[] { "read notifications", "device admin" }) if (g.Contains(p, StringComparison.Ordinal)) { t |= Traits.TakeoverOther; break; }
+            foreach (var p in SmsTakeover) if (g.Contains(p, StringComparison.Ordinal)) { t |= Traits.TakeoverSms; break; }
+            foreach (var p in OtherTakeover) if (g.Contains(p, StringComparison.Ordinal)) { t |= Traits.TakeoverOther; break; }
         }
         return t;
     }
@@ -346,13 +348,13 @@ internal sealed class CorrelationEngine
                         if (!TryTicks(paren >= 0 ? part[..paren] : part, out var t)) continue;   // USB connect_times ends "... (latest N of M)"
                         if (ticks == 0 || t < ticks) ticks = t;
                         if (t > last) last = t;
-                        if (counts) Count(proj.Kind, TimeKind.List, acct, t);
+                        if (counts) Count(proj.Kind, TimeKind.List, acct, t, fact.SubArtifact);
                     }
                 }
                 else if (TryTicks(tv, out var t))
                 {
                     ticks = last = t;
-                    if (counts && timeKind != TimeKind.Bound) Count(proj.Kind, timeKind, acct, t);
+                    if (counts && timeKind != TimeKind.Bound) Count(proj.Kind, timeKind, acct, t, fact.SubArtifact);
                 }
                 if (ticks > 0) break;
             }
@@ -368,7 +370,6 @@ internal sealed class CorrelationEngine
         if (f.TryGetValue("signature_status", out var ssv) && ssv is "Unsigned" or "Untrusted") traits |= Traits.NotTrusted;   // NotApplicable and Unreadable mean the question was not answered
         if (timeKind is TimeKind.Exact or TimeKind.List or TimeKind.Range && ticks > 0 && counts)
         {
-            _actSources[fact.SubArtifact] = _actSources.GetValueOrDefault(fact.SubArtifact) + 1;
             if (ticks < _minTicks) _minTicks = ticks;
             if (last > _maxTicks) _maxTicks = last;
         }
@@ -687,7 +688,7 @@ internal sealed class CorrelationEngine
         }
     }
 
-    private void Count(ActKind kind, TimeKind tk, string? acct, long ticks)
+    private void Count(ActKind kind, TimeKind tk, string? acct, long ticks, string sub)
     {
         if (kind != ActKind.LogonFailed)   // a remote party can spray failed logons at any hour: they feed bursts only, never the heatmap or quiet hours
         {
@@ -696,6 +697,7 @@ internal sealed class CorrelationEngine
             if (!_heat.TryGetValue(key, out var arr)) _heat[key] = arr = new int[96];
             arr[(int)(ticks % TimeSpan.TicksPerDay / (TimeSpan.TicksPerMinute * 15))]++;
             _actsCounted++;
+            _actSources[sub] = _actSources.GetValueOrDefault(sub) + 1;   // the same unit as dated_acts_counted
         }
         if (kind is ActKind.LogonFailed or ActKind.Deleted or ActKind.Downloaded or ActKind.AccountChanged)
         {

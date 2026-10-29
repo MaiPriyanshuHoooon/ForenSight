@@ -125,8 +125,8 @@ internal sealed record Playbook(
     Func<ActEvent, string?>? AnchorBy = null,
     bool AnchorAccount = false,
     Func<ActEvent, bool>? AnchorFinal = null,   // judged in Finish, once every event is known (a Where runs at Observe, before the rest of the log is seen)
-    Func<ActEvent?[], Severity>? Rate = null,
-    (int Step, string What, string Linked, string? Of)? Checked = null);   // coverage wording: candidates counted at Step, how many linked, and an optional all-rows total (Of = sub-artifact name)   // when set, the rule decides its own severity from the chosen steps (null = step skipped)
+    Func<ActEvent?[], Severity>? Rate = null,   // when set, the rule decides its own severity from the chosen steps (null = step skipped)
+    (int Step, string What, string Linked, string? Of)? Checked = null);   // coverage wording: candidates counted at Step, how many linked, and an optional all-rows total (Of = sub-artifact name)
 
 internal static class CorrelationTable
 {
@@ -1209,13 +1209,13 @@ internal static class CorrelationTable
                 Item: item.Length > 0 ? item : F("path", "subject"), Group: g, Sig: Sig.Analyzer);
         var MediaHash = new Projection(ActKind.Flagged, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), K(JoinKind.Code, Norm.AttachHash, "sha256")),
             When: f => f.Fields.GetValueOrDefault("sourceSubArtifact") == "Messages" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal),
-            Group: Triage.Matches, Tag: "mediahash", NoCount: true);   // a flagged message attachment; the Hash Match row stays its own signal
+            Item: F("sha256", "counterpart"), Group: Triage.Matches, Tag: "mediahash", NoCount: true);   // a flagged message attachment; the Hash Match row stays its own signal
         foreach (var sub in new[] { "Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "YARA Scan Result", "Hash Match", "Hash Match (Conflict)",
                      "Known-Bad Process Image", "Known-Bad Image (Conflict)" })
         {
             var p = Fl(Triage.Matches, true, "path", "matchedValue", "ruleName");
             if (sub is "Keyword Hit" or "Regex Hit" or "YARA Hit" or "Hash Match" or "Known-Bad Process Image") p = p with { Tag = "flagfile", Keys = Ks(K(JoinKind.Path, Norm.Path, "path")) };   // a flagged file's path is a plain path, never a command line
-            Add(Analyzers, sub, sub == "Hash Match" ? new[] { p, MediaHash } : new[] { p });
+            Add(Analyzers, sub, sub == "Hash Match" ? new[] { p with { Item = F("path", "matchedValue", "ruleName", "sha256", "counterpart") }, MediaHash } : new[] { p });   // an attachment hit has no path: the hash or the person names it
         }
         Add(Analyzers, "Crypto Address Watchlist Hit", Fl(Triage.Crypto, true, "path", "matchedValue") with { Keys = Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Name, Norm.Raw, "address")), Item = F("address", "path", "matchedValue"), Tag = "walletaddr" });   // the hit names an address, usually no path
         foreach (var sub in new[] { "Persistence Path Evasion", "Binary Integrity Heuristic", "Executable Download" })
