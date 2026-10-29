@@ -15,11 +15,6 @@ namespace ForenSight.Tests.Functional;
 /// Skips cleanly when the tree is absent (it is .gitignore'd — 78 MB of downloaded data is not
 /// committed), so CI and a fresh clone stay green. A skip means UNVERIFIED, not passed.
 /// </summary>
-/// <summary>Serialized against <see cref="KeywordHashFixRoundTests"/>: those tests mutate
-/// HashsetLoader's STATIC MaxHashsetFileBytes/MaxHashsetEntries seams down to 16 bytes / 5 entries,
-/// which would make this test's real 76 MB read look oversized and skip. Same collection => never
-/// concurrent.</summary>
-[Collection("HashsetLoaderStaticCaps")]
 public sealed class ProvisionedSidecarLoadTests
 {
     private static string? SidecarRoot()

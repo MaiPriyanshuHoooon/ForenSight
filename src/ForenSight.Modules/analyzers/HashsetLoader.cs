@@ -51,24 +51,20 @@ internal readonly record struct KnownBadSizeIndexResult(IReadOnlySet<long> Sizes
 /// </summary>
 internal static class HashsetLoader
 {
-    // internal + mutable (not `const`) purely as a test seam: KeywordHashFixRoundTests
-    // temporarily lowers these to prove the truncation/footprint-logging path deterministically
-    // and fast, without materializing a real 5M-line/256MB fixture file. Production callers never
-    // touch these — same "env-var/field override for testability" spirit as the Lab-Mode catalog
-    // override seam in FileCategoryCatalog.
-    internal static long MaxHashsetFileBytes = 256 * 1024 * 1024;
-    internal static int MaxHashsetEntries = 5_000_000;
+    // Tests pass small maxBytes/maxEntries to ParseFile/LoadAll; production uses these caps.
+    internal const long MaxHashsetFileBytes = 256 * 1024 * 1024;
+    internal const int MaxHashsetEntries = 5_000_000;
 
-    public static IReadOnlyList<LoadedHashset> LoadAll(AnalysisContext context, string moduleId)
-        => LoadAll(context.SidecarBaseDirectory, context.Footprint, context.SidecarDigests, moduleId);
+    public static IReadOnlyList<LoadedHashset> LoadAll(AnalysisContext context, string moduleId, long maxBytes = MaxHashsetFileBytes, int maxEntries = MaxHashsetEntries)
+        => LoadAll(context.SidecarBaseDirectory, context.Footprint, context.SidecarDigests, moduleId, maxBytes, maxEntries);
 
     /// <summary>Collector-side entry: a collector has no <see cref="AnalysisContext"/>, only the sidecar directory.</summary>
-    public static IReadOnlyList<LoadedHashset> LoadAll(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId)
+    public static IReadOnlyList<LoadedHashset> LoadAll(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId, long maxBytes = MaxHashsetFileBytes, int maxEntries = MaxHashsetEntries)
     {
         var baseDir = SidecarPaths.HashsetsDir(sidecarBaseDirectory);
         var results = new List<LoadedHashset>();
-        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-good"), knownGood: true, footprint, digests, moduleId));
-        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-bad"), knownGood: false, footprint, digests, moduleId));
+        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-good"), knownGood: true, footprint, digests, moduleId, maxBytes, maxEntries));
+        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-bad"), knownGood: false, footprint, digests, moduleId, maxBytes, maxEntries));
         return results;
     }
 
@@ -126,7 +122,7 @@ internal static class HashsetLoader
         return new KnownBadSizeIndexResult(sizes, hasSizeless);
     }
 
-    private static IEnumerable<LoadedHashset> LoadFolder(string dir, bool knownGood, FootprintLog footprint, SidecarDigests? digests, string moduleId)
+    private static IEnumerable<LoadedHashset> LoadFolder(string dir, bool knownGood, FootprintLog footprint, SidecarDigests? digests, string moduleId, long maxBytes, int maxEntries)
     {
         var results = new List<LoadedHashset>();
         foreach (var file in SidecarPaths.ListFiles(dir))
@@ -134,12 +130,12 @@ internal static class HashsetLoader
             // .hashidx is the binary mmap tier (HashMatcher.Load owns it) — never text-parse it.
             if (file.EndsWith(".hashidx", StringComparison.OrdinalIgnoreCase))
                 continue;
-            var (entries, truncated) = ParseFile(file);
+            var (entries, truncated) = ParseFile(file, maxBytes, maxEntries);
             if (truncated)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
                     $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} hashset '{Path.GetFileName(file)}' " +
-                    $"exceeded the loader's {MaxHashsetFileBytes / (1024 * 1024)}MB/{MaxHashsetEntries:N0}-entry " +
+                    $"exceeded the loader's {maxBytes / (1024 * 1024)}MB/{maxEntries:N0}-entry " +
                     "safety cap — truncated (some entries not loaded). This is a corrupt/hostile-file backstop " +
                     "for TEXT hashsets only; NSRL-scale sets ship as a .hashidx binary index, which this loader " +
                     "skips entirely and MappedFileHashSetStore mmaps without any entry cap.");
@@ -165,14 +161,14 @@ internal static class HashsetLoader
     /// <summary>Parses one sidecar hashset file. Returns the parsed entries (capped at
     /// <see cref="MaxHashsetEntries"/>) and whether the cap (file-size OR entry-count) was hit —
     /// callers footprint-log a truncation, never silently under-load.</summary>
-    internal static (List<HashsetEntry> Entries, bool Truncated) ParseFile(string path)
+    internal static (List<HashsetEntry> Entries, bool Truncated) ParseFile(string path, long maxBytes = MaxHashsetFileBytes, int maxEntries = MaxHashsetEntries)
     {
         try
         {
             var info = new FileInfo(path);
             if (!info.Exists)
                 return (new List<HashsetEntry>(), false);
-            if (info.Length > MaxHashsetFileBytes)
+            if (info.Length > maxBytes)
                 return (new List<HashsetEntry>(), true); // whole file skipped — too large to safely buffer
 
             using var reader = new StreamReader(path);
@@ -192,10 +188,10 @@ internal static class HashsetLoader
 
             var trimmed = firstLine.TrimStart();
             if (trimmed.StartsWith('[') || trimmed.StartsWith('{'))
-                return ParseJson(path); // re-reads the file itself (needs the full JSON text); already size-capped above
+                return ParseJson(path, maxEntries); // re-reads the file itself (needs the full JSON text); already size-capped above
 
             if (LooksLikeNsrlHeader(firstLine))
-                return ParseCsvWithHeader(firstLine, reader);
+                return ParseCsvWithHeader(firstLine, reader, maxEntries);
 
             var entries = new List<HashsetEntry>();
             var truncated = false;
@@ -204,7 +200,7 @@ internal static class HashsetLoader
             while (!truncated && (line = reader.ReadLine()) is not null)
             {
                 TryAddPlainOrSizeCsvLine(line, entries);
-                if (entries.Count >= MaxHashsetEntries)
+                if (entries.Count >= maxEntries)
                     truncated = true;
             }
             return (entries, truncated);
@@ -254,7 +250,7 @@ internal static class HashsetLoader
         entries.Add(new HashsetEntry(hash, size));
     }
 
-    private static (List<HashsetEntry> Entries, bool Truncated) ParseCsvWithHeader(string headerLine, StreamReader reader)
+    private static (List<HashsetEntry> Entries, bool Truncated) ParseCsvWithHeader(string headerLine, StreamReader reader, int maxEntries)
     {
         var headers = SplitCsvLine(headerLine);
         var sha256Idx = headers.FindIndex(h => h.Trim('"').Equals("SHA-256", StringComparison.OrdinalIgnoreCase));
@@ -281,7 +277,7 @@ internal static class HashsetLoader
                 size = s;
 
             entries.Add(new HashsetEntry(hash, size));
-            if (entries.Count >= MaxHashsetEntries)
+            if (entries.Count >= maxEntries)
                 truncated = true;
         }
         return (entries, truncated);
@@ -302,7 +298,7 @@ internal static class HashsetLoader
         return fields;
     }
 
-    private static (List<HashsetEntry> Entries, bool Truncated) ParseJson(string path)
+    private static (List<HashsetEntry> Entries, bool Truncated) ParseJson(string path, int maxEntries)
     {
         var entries = new List<HashsetEntry>();
 
@@ -332,7 +328,7 @@ internal static class HashsetLoader
                 size = s;
 
             entries.Add(new HashsetEntry(hash, size));
-            if (entries.Count >= MaxHashsetEntries)
+            if (entries.Count >= maxEntries)
             {
                 truncated = true;
                 break;

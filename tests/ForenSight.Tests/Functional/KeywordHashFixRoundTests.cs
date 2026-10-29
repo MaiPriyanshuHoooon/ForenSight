@@ -12,7 +12,6 @@ namespace ForenSight.Tests.Functional;
 /// caps), and M3 (a throwing analyzer must not lose already-collected facts or the report).
 /// Synthetic fixtures only.
 /// </summary>
-[Collection("HashsetLoaderStaticCaps")]
 public sealed class KeywordHashFixRoundTests
 {
     // ---- B1: a plain hash-per-line known-bad list (no sizes) can't drive the MAG24 prefilter,
@@ -77,78 +76,51 @@ public sealed class KeywordHashFixRoundTests
     [Fact]
     public void ParseFile_truncates_and_reports_when_the_entry_count_cap_is_hit()
     {
-        var originalEntries = HashsetLoader.MaxHashsetEntries;
-        HashsetLoader.MaxHashsetEntries = 10; // lowered so this test stays fast and small
-        try
-        {
-            using var dir = new TempDirectory();
-            var path = Path.Combine(dir.Path, "huge.txt");
-            File.WriteAllLines(path, Enumerable.Range(0, 25).Select(i => i.ToString("x64")[..64]));
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "huge.txt");
+        File.WriteAllLines(path, Enumerable.Range(0, 25).Select(i => i.ToString("x64")[..64]));
 
-            var (entries, truncated) = HashsetLoader.ParseFile(path);
+        var (entries, truncated) = HashsetLoader.ParseFile(path, maxEntries: 10); // lowered so this test stays fast and small
 
-            Assert.True(truncated);
-            Assert.Equal(10, entries.Count); // stopped exactly at the (lowered) cap, not silently short or long
-        }
-        finally
-        {
-            HashsetLoader.MaxHashsetEntries = originalEntries;
-        }
+        Assert.True(truncated);
+        Assert.Equal(10, entries.Count); // stopped exactly at the (lowered) cap, not silently short or long
     }
 
     [Fact]
     public void ParseFile_truncates_and_reports_when_the_file_size_cap_is_hit()
     {
-        var originalBytes = HashsetLoader.MaxHashsetFileBytes;
-        HashsetLoader.MaxHashsetFileBytes = 16; // a couple of hex hashes already exceed 16 bytes
-        try
-        {
-            using var dir = new TempDirectory();
-            var path = Path.Combine(dir.Path, "oversized.txt");
-            File.WriteAllText(path, new string('a', 64) + "\n");
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "oversized.txt");
+        File.WriteAllText(path, new string('a', 64) + "\n");
 
-            var (entries, truncated) = HashsetLoader.ParseFile(path);
+        var (entries, truncated) = HashsetLoader.ParseFile(path, maxBytes: 16); // a couple of hex hashes already exceed 16 bytes
 
-            Assert.True(truncated);
-            Assert.Empty(entries); // whole file skipped, never partially parsed past the size cap
-        }
-        finally
-        {
-            HashsetLoader.MaxHashsetFileBytes = originalBytes;
-        }
+        Assert.True(truncated);
+        Assert.Empty(entries); // whole file skipped, never partially parsed past the size cap
     }
 
     [Fact]
     public void LoadAll_footprint_logs_truncation_instead_of_silently_under_loading()
     {
-        var originalEntries = HashsetLoader.MaxHashsetEntries;
-        HashsetLoader.MaxHashsetEntries = 5;
-        try
+        using var sidecar = new TempDirectory();
+        var knownBadDir = Path.Combine(sidecar.Path, "hashsets", "known-bad");
+        Directory.CreateDirectory(knownBadDir);
+        File.WriteAllLines(Path.Combine(knownBadDir, "big.txt"), Enumerable.Range(0, 20).Select(i => i.ToString("x64")[..64]));
+
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
         {
-            using var sidecar = new TempDirectory();
-            var knownBadDir = Path.Combine(sidecar.Path, "hashsets", "known-bad");
-            Directory.CreateDirectory(knownBadDir);
-            File.WriteAllLines(Path.Combine(knownBadDir, "big.txt"), Enumerable.Range(0, 20).Select(i => i.ToString("x64")[..64]));
+            Facts = Array.Empty<Fact>(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path,
+        };
 
-            var footprint = new FootprintLog();
-            var context = new AnalysisContext
-            {
-                Facts = Array.Empty<Fact>(),
-                Progress = new ProgressBroadcaster(),
-                Footprint = footprint,
-                SidecarBaseDirectory = sidecar.Path,
-            };
+        var sets = HashsetLoader.LoadAll(context, "test.keywordhash", maxEntries: 5);
 
-            var sets = HashsetLoader.LoadAll(context, "test.keywordhash");
-
-            var loaded = Assert.Single(sets);
-            Assert.Equal(5, loaded.Entries.Count); // capped, not the real 20
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("safety cap") && e.Detail.Contains("truncated"));
-        }
-        finally
-        {
-            HashsetLoader.MaxHashsetEntries = originalEntries;
-        }
+        var loaded = Assert.Single(sets);
+        Assert.Equal(5, loaded.Entries.Count); // capped, not the real 20
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("safety cap") && e.Detail.Contains("truncated"));
     }
 
     // ---- M3: an analyzer that throws must not lose already-collected facts or stop the report ---
