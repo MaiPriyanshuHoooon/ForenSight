@@ -15,6 +15,9 @@ import { renderMachineSummary } from "./modules/correlation-machine.js";
 import { isPhoneReport, renderDeviceSummary, renderCommunications } from "./modules/phone.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { isCarvedRecoverySubArtifact, renderCarvedFilesView } from "./modules/carved-files.js";
+import { PHONE_VIEWS, hasPhoneViz, mountPhoneView } from "./modules/phone-views.js";
+import { drawForPrint } from "./modules/phone-viz-kit.js";
+import "./modules/phone-viz.css";
 import { initRouter } from "./modules/router.js";
 import { drawPrintCharts } from "./modules/kebab.js";
 import { createLazyViewBuilder } from "./modules/lazy-views.js";
@@ -123,6 +126,16 @@ function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf
     const machineView = el("section", { id: "view-machine-summary", class: "view" });
     contentPane.appendChild(machineView);
     lazyViews.register("machine-summary", () => renderMachineSummary(machineView, { facts: readAllFacts(), modules, truncations }), whenAll);
+  }
+
+  // Phone visualisations: only when the scan holds mobile calls or messages; hidden on computer scans.
+  if (hasPhoneViz(viewIndex)) {
+    for (const [id, , render] of PHONE_VIEWS) {
+      viewIds.add(id);
+      const section = el("section", { id: `view-${id}`, class: "view" });
+      contentPane.appendChild(section);
+      lazyViews.register(id, () => mountPhoneView(section, render, readAllFacts()), whenAll);
+    }
   }
 
   // Level 1b — Modules overview: module tiles, then every module's summary
@@ -435,7 +448,7 @@ async function renderReport(root, shell) {
     elevationCount,
   });
 
-  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex, rawIndex, phone: isPhoneReport(scanMetadata) });
+  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex, rawIndex, phone: isPhoneReport(scanMetadata), phoneViews: hasPhoneViz(viewIndex) ? PHONE_VIEWS : [] });
 
   // View-switching, not scroll anchors (§4): the router shows exactly one
   // `.view` and keeps the sidebar's active-link styling in sync. #hash deep
@@ -473,6 +486,7 @@ async function renderReport(root, shell) {
     // built one line above must be drained here, and a card cannot register its own listener
     // mid-dispatch.
     drawPrintCharts();
+    drawForPrint();
   });
   window.addEventListener("afterprint", () => restoreTablesAfterPrint());
 }

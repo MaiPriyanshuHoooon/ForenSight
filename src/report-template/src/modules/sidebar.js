@@ -69,7 +69,7 @@ function collectedCount(rawIndex, viewIndex, moduleId, sub) {
  * built before a single facts island is decoded. `rawIndex` is the same shape pre-document-split,
  * carrying `completeCount` (CLAUDE.md dashboard fix) — badges lead with what was COLLECTED, not just
  * what this exhibit carries, exactly like the Dashboard's headline tile. */
-export function renderSidebar(container, { modules, viewIndex, rawIndex, phone = false }) {
+export function renderSidebar(container, { modules, viewIndex, rawIndex, phone = false, phoneViews = [] }) {
   container.classList.add("flex", "flex-col", "overflow-hidden");
 
   const nav = el("nav", { class: "flex-1 overflow-y-auto py-3 space-y-1 min-h-0", "aria-label": "Report sections" });
@@ -139,7 +139,7 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex, phone =
     dataset: { role: "view-link", view: "correlation" },
   }, [el("span", { class: "nav-label" }, "Correlation")]));
   // A phone report swaps the Machine Summary for the Device summary and the Communications view.
-  const summaryLinks = phone ? [["device", "Device"], ["communications", "Communications"]] : [["machine-summary", "Machine Summary"]];
+  const summaryLinks = [...(phone ? [["device", "Device"], ["communications", "Communications"]] : [["machine-summary", "Machine Summary"]]), ...phoneViews.map(([id, label]) => [id, label])];
   for (const [view, label] of summaryLinks)
     nav.appendChild(el("a", {
       href: `#${view}`,

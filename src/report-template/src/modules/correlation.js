@@ -7,6 +7,8 @@ import { add, hover, showTip, hideTip, SEV_VAR, TIER_RANK, DAY, toLocal, dayInde
 import { buildActivity, renderActivity, activityBins } from "./correlation-activity.js";
 import { buildChain, renderFlow, flowSize, stepRows } from "./correlation-flow.js";
 import { buildVerdict, renderVerdict } from "./correlation-verdict.js";
+import { mountPhoneCorrelation } from "./phone-correlation.js";
+import { isPhone } from "./correlation-verdict.js";
 import { renderCoverage, renderUnlinked, NOT_EVALUABLE, parseRules } from "./correlation-summary.js";
 
 // The Correlation page (gateway correlation-engine.md §4 P4, ported from demo v3): findings list, Flow and Graph tabs,
@@ -139,6 +141,8 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
   const verdictCard = el("div", { class: "glass-card p-5 cor-verdict" });
   const pointer = el("p", { class: "text-[12px] text-text-muted mt-4" }, "Storyline, Flow and Graph appear when there are linked findings; see the summary above.");
   container.appendChild(noFindings ? verdictCard : row);
+  const phoneSlot = el("div", {}); // phone key visuals sit right under the verdict
+  if (noFindings) container.appendChild(phoneSlot);
   if (noFindings) container.appendChild(pointer);
   const storyCard = el("div", { class: "glass-card p-5 mt-4 cor-story" });
   const actCard = el("div", { class: "glass-card p-5 mt-4" });
@@ -452,6 +456,8 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
 
   // once-only cards
   if (noFindings) { const v = buildVerdict(coverage, facts, activityFacts); renderVerdict(verdictCard, v, v.hasDays ? () => actCard.scrollIntoView?.({ behavior: reducedMotion() ? "auto" : "smooth" }) : null); }
+  // a phone scan with nothing linked: key visuals under the verdict, drawn from the shared person-keyed dataset
+  if (noFindings && isPhone(facts)) mountPhoneCorrelation(phoneSlot, facts);
   if (unlinkedCard) renderUnlinked(unlinkedCard, unlinked, openStep);
   renderCoverage(covCard, coverage);
   { const p = takePendingFinding(); if (p) setTimeout(() => showFinding(p), 0); } // a finding asked for from Machine Summary before this page existed

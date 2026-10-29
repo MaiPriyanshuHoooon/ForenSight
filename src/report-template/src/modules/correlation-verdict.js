@@ -37,7 +37,7 @@ export function buildVerdict(coverage, facts, activityFacts) {
     if (f.ModuleId?.startsWith("mobile.") && PHONE_PAGES.includes(f.SubArtifact) && !pages.some((p) => p.key === key)) pages.push({ key, label: f.SubArtifact, href: `#sub-${slug(f.ModuleId)}-${slug(f.SubArtifact)}` });
   }
   return {
-    state: evaluated.length ? "clean" : "not-assessed", evaluated, notEval, na, span, hasDays: days.length > 0, pages,
+    state: evaluated.length ? "clean" : "not-assessed", phone: phoneOnly, evaluated, notEval, na, span, hasDays: days.length > 0, pages,
     acts: ABSENT(F.dated_acts_counted) ? null : Number(F.dated_acts_counted), sources: ABSENT(F.checked_sources) ? null : String(F.checked_sources),
     limits: LIMITS.filter((l) => l.when(ctx)).map((l) => l.text), unlinked: Number(F.unlinked_signals) || 0, hasCoverage: !!coverage,
   };
@@ -51,7 +51,8 @@ const head = (t) => el("p", { class: "text-[12px] font-medium text-text-primary 
 export function renderVerdict(host, v, goActivity) {
   const clean = v.state === "clean";
   const tone = clean ? "text-success-emerald" : "text-warning-amber";
-  const headline = clean ? `No linked findings: ${v.evaluated.length} rule${v.evaluated.length === 1 ? "" : "s"} checked, none matched.`
+  const noData = v.phone && v.notEval.length ? ` ${v.notEval.length} phone rule${v.notEval.length === 1 ? "" : "s"} had no data to check.` : "";
+  const headline = clean ? `No linked findings: ${v.evaluated.length} rule${v.evaluated.length === 1 ? "" : "s"} checked, none matched.${noData}`
     : v.hasCoverage ? "Not assessed: no correlation rule could be checked on this scan." : "Not assessed: this report has no Correlation Coverage record.";
   host.appendChild(el("div", { class: "flex items-start gap-3" }, [
     el("span", { class: `cor-verdict-icon ${tone}`, "aria-hidden": "true" }, clean ? "✓" : "!"),
