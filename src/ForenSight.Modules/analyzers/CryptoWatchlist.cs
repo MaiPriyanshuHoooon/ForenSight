@@ -77,7 +77,7 @@ internal sealed class CryptoWatchlist
     public void AddWallets(IEnumerable<(string Address, string Label)> wallets)
     {
         foreach (var (address, label) in wallets)
-            _addresses[address] = (label.Length > 0 ? label : PhoneWatchlist.FileName, Severity.High);
+            _addresses.TryAdd(address, (label.Length > 0 ? label : PhoneWatchlist.FileName, Severity.High)); // never downgrade an existing (e.g. OFAC) entry
     }
 
     /// <summary>The list and severity an address is on, or null when it is not on any.</summary>

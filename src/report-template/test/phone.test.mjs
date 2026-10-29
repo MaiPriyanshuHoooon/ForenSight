@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPhoneReport, groupThreads, messageHitIndex } from "../src/modules/phone.js";
+import { isPhoneReport, groupThreads, messageHitIndex, messageSpanIndex } from "../src/modules/phone.js";
 
 const msg = (thread, ts, dir, body, extra = {}) => ({
   ModuleId: "mobile.android", SubArtifact: "Messages",
@@ -33,4 +33,10 @@ test("hit index keeps only analyzer hits on phone messages, at their highest sev
   const index = messageHitIndex([hit("Low", "raj@okhdfc"), hit("Medium", "raj@okhdfc"), hit("High", "x@y", "Call Log"), hit("High", "z@y", "Messages", "windows.artifacts")]);
   assert.deepEqual([...index.keys()], ["raj@okhdfc"]);
   assert.equal(index.get("raj@okhdfc").severity, "Medium");
+});
+
+test("span index keys a masked seed phrase by message and original span", () => {
+  const f = { Severity: "High", Fields: { matchKind: "pii:SeedPhrase", sourceModuleId: "mobile.ios", sourceSubArtifact: "Messages", fieldName: "body", record_id: "7", offset: "11", matchLength: "71", entityType: "CRYPTO_SEED_PHRASE" } };
+  const idx = messageSpanIndex([f, { ...f, Fields: { ...f.Fields, matchLength: undefined } }]);
+  assert.deepEqual(idx.get("mobile.ios:7"), [{ start: 11, len: 71, severity: "High", kind: "CRYPTO_SEED_PHRASE" }]);
 });

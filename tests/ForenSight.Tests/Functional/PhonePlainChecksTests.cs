@@ -104,7 +104,7 @@ public sealed class PhonePlainChecksTests
         Sidecar(t, "mobile/watchlist.txt", Watch);
         var (f, _) = await Run(t.Path, Phone("mobile.android", "Messages", ("record_id", "9"), ("body", "send to 0x742d35Cc6634C0532925a3b844Bc454e4438f44e please")));
         var hit = Assert.Single(f, x => x.SubArtifact == "Crypto Address Watchlist Hit");
-        Assert.Equal("In contact with a watchlisted crypto wallet", hit.Fields["summary"]);
+        Assert.Equal("A message mentions a watchlisted crypto wallet", hit.Fields["summary"]);
         Assert.Equal("wallet X", hit.Fields["listName"]);
     }
 
@@ -191,5 +191,91 @@ public sealed class PhonePlainChecksTests
         Assert.Contains("3 package name(s) loaded", text);
         Assert.Contains("1 certificate hash(es) were NOT matched", text);
         Assert.Contains("sha256=", text);
+    }
+
+    // ---- review / audit fixes ----
+    [Fact]
+    public async Task Seed_hit_carries_offset_and_original_length_and_the_phone_footprint_discloses_the_verbatim_source()
+    {
+        using var t = new TempDirectory();
+        var body = $"my backup: {Mnemonic} dont share";
+        var (f, log) = await Run(t.Path, Phone("mobile.ios", "Messages", ("record_id", "1"), ("body", body)));
+        var hit = Assert.Single(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase");
+        Assert.Equal(Mnemonic, body.Substring(int.Parse(hit.Fields["offset"]!), int.Parse(hit.Fields["matchLength"]!)));
+        Assert.Equal("1", hit.Fields["record_id"]);
+        Assert.Contains("VERBATIM", Footprint(log));
+    }
+
+    [Fact]
+    public async Task Checksum_valid_window_inside_a_longer_wordlist_run_is_Medium_unless_seed_context_is_near()
+    {
+        using var t = new TempDirectory();
+        var (f, _) = await Run(t.Path,
+            Phone("mobile.ios", "Messages", ("record_id", "1"), ("body", $"zzq {Mnemonic} mirror zzq pad pad pad")),
+            Phone("mobile.android", "Messages", ("record_id", "2"), ("body", $"my recovery phrase zzq {Mnemonic} mirror zzq pad pad")));
+        var hits = f.Where(x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase").ToDictionary(x => x.Fields["record_id"]!);
+        Assert.Equal(Severity.Medium, hits["1"].Severity);
+        Assert.Equal(Severity.High, hits["2"].Severity);
+    }
+
+    [Fact]
+    public async Task Number_followed_by_a_time_still_matches_and_a_UK_trunk_number_is_not_Indian()
+    {
+        using var t = new TempDirectory();
+        Sidecar(t, "mobile/watchlist.txt", "phone:+919876543210\nphone:+447700900123\n");
+        var (f, _) = await Run(t.Path,
+            Phone("mobile.android", "Messages", ("record_id", "1"), ("body", "call 9876543210 15:30")),
+            Phone("mobile.android", "Messages", ("record_id", "2"), ("body", "ring +91 98765 43210 now")),
+            Phone("mobile.android", "Messages", ("record_id", "3"), ("body", "ring 07700 900123 now")),
+            Phone("mobile.android", "Messages", ("record_id", "4"), ("body", "ring 07700 900124 now")));
+        Assert.Equal(new[] { "1", "2", "3" }, f.Where(x => x.SubArtifact == "Phone Watchlist Hit").Select(x => x.Fields["record_id"]!).OrderBy(x => x));
+        Assert.Empty(PhoneWatchlist.PhoneKeys("07700 900123").Where(k => k.StartsWith("in:")));
+    }
+
+    [Fact]
+    public async Task Non_matchable_wallets_are_rejected_and_body_mentions_are_worded_as_mentions()
+    {
+        using var t = new TempDirectory();
+        Sidecar(t, "mobile/watchlist.txt", "wallet:TQrY8tryqsYVCYS3MFbtffiPp2ccyn2sc1\nphone:+14155550123\nimei:356938035643809\n");
+        var (f, log) = await Run(t.Path,
+            Phone("mobile.android", "Messages", ("record_id", "1"), ("counterpart", "+14155550123"), ("body", "hi")),
+            Phone("mobile.android", "Messages", ("record_id", "2"), ("body", "text +14155550123 asap")));
+        var hits = f.Where(x => x.SubArtifact == "Phone Watchlist Hit").ToDictionary(x => x.Fields["record_id"]!);
+        Assert.Equal("In contact with a watchlisted phone number", hits["1"].Fields["summary"]);
+        Assert.Equal("A message mentions a watchlisted phone number", hits["2"].Fields["summary"]);
+        var text = Footprint(log);
+        Assert.Contains("1 wallet line(s) rejected", text);
+        Assert.Contains("NOT checked on Android", text);
+    }
+
+    [Fact]
+    public void Phone_watchlist_wallets_never_downgrade_an_existing_entry()
+    {
+        using var t = new TempDirectory();
+        var dir = Path.Combine(t.Path, "crypto-addresses");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "ofac.high.txt"), "0x742d35Cc6634C0532925a3b844Bc454e4438f44e\n");
+        var w = CryptoWatchlist.Load(t.Path, new FootprintLog(), null, "x");
+        w.AddWallets(new[] { ("0x742d35Cc6634C0532925a3b844Bc454e4438f44e", "mine") });
+        Assert.Equal("ofac", w.Match("0x742d35Cc6634C0532925a3b844Bc454e4438f44e")!.Value.ListName);
+    }
+
+    [Fact]
+    public async Task Unreadable_sidecar_is_not_reported_as_absent_and_stalkerware_line_states_android_only()
+    {
+        using var t = new TempDirectory();
+        var p = Path.Combine(t.Path, "mobile", "watchlist.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, "phone:+14155550123\n");
+        File.SetUnixFileMode(p, UnixFileMode.None);
+        try
+        {
+            var (_, log) = await Run(t.Path, Phone("mobile.ios", "Messages", ("body", "x")));
+            var text = Footprint(log);
+            Assert.DoesNotContain("watchlist.txt is absent", text);
+            Assert.Contains("exists but could not be read", text);
+            Assert.Contains("Android packages only", text);
+        }
+        finally { File.SetUnixFileMode(p, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
     }
 }

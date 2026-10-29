@@ -670,7 +670,7 @@ internal static class PiiPatterns
                 var window = run.GetRange(offset, length);
                 if (!MnemonicChecksumValid(window))
                     continue;
-                hits.Add(new PiiHit(PiiKind.SeedPhrase, text[window[0].Start..window[^1].End], window[0].Start, ChecksumValid: true));
+                hits.Add(new PiiHit(PiiKind.SeedPhrase, text[window[0].Start..window[^1].End], window[0].Start, ChecksumValid: true, PartialRun: window.Count < run.Count)); // 4-bit check passes by chance 1 in 16 per window
                 return; // one mnemonic per run — a valid window is the reading, not one of several
             }
         }

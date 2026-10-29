@@ -109,6 +109,20 @@ export function messageHitIndex(facts) {
   return map;
 }
 
+/** Span hits (a masked seed phrase): `module:record_id` → [{start, len, severity, kind}], re-marked from the analyzer's offset and original length. */
+export function messageSpanIndex(facts) {
+  const map = new Map();
+  for (const f of facts) {
+    const x = f.Fields ?? {};
+    const start = Number(x.offset), len = Number(x.matchLength);
+    if (!x.matchKind || !isPhoneModule(x.sourceModuleId) || x.sourceSubArtifact !== "Messages" || x.fieldName !== "body" || x.record_id == null || !(start >= 0) || !(len > 0)) continue;
+    const key = `${x.sourceModuleId}:${x.record_id}`;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push({ start, len, severity: f.Severity ?? "Low", kind: x.entityType ?? x.matchKind });
+  }
+  return map;
+}
+
 /** Messages grouped into conversations, newest conversation first; each thread's messages oldest first. */
 export function groupThreads(messages) {
   const threads = new Map();
@@ -142,8 +156,20 @@ const SEVERITY_MARK = {
 };
 
 /** Body text with every analyzer-matched value wrapped in a severity-coloured mark (text nodes only — never innerHTML). */
-function highlightedBody(text, hits) {
+function highlightedBody(text, hits, spans = []) {
   if (!text) return [];
+  if (spans.length > 0) {
+    const out = [];
+    let at = 0;
+    for (const s of [...spans].sort((a, b) => a.start - b.start)) {
+      if (s.start < at || s.start + s.len > text.length) continue;
+      if (s.start > at) out.push(...highlightedBody(text.slice(at, s.start), hits));
+      out.push(el("mark", { class: `rounded px-0.5 ${SEVERITY_MARK[s.severity] ?? SEVERITY_MARK.Low}`, title: `${s.kind} (${s.severity})` }, text.slice(s.start, s.start + s.len)));
+      at = s.start + s.len;
+    }
+    out.push(...highlightedBody(text.slice(at), hits));
+    return out;
+  }
   const needles = [...hits.keys()].filter((k) => k.length >= 3 && text.includes(k)).sort((a, b) => b.length - a.length);
   if (needles.length === 0) return [text];
   const out = [];
@@ -164,14 +190,15 @@ function highlightedBody(text, hits) {
   return out;
 }
 
-function bubble(m, hits) {
+function bubble(m, hits, spanIndex = new Map()) {
   const f = m.Fields ?? {};
   const out = f.direction === "outgoing";
-  const found = [...hits.keys()].filter((k) => (f.body ?? "").includes(k)).map((k) => `${hits.get(k).kind} (${hits.get(k).severity})`);
+  const spans = (spanIndex.get(`${m.ModuleId}:${f.record_id}`) ?? []).filter((s) => s.start + s.len <= (f.body ?? "").length);
+  const found = [...[...hits.keys()].filter((k) => (f.body ?? "").includes(k)).map((k) => `${hits.get(k).kind} (${hits.get(k).severity})`), ...spans.map((s) => `${s.kind} (${s.severity})`)];
   const meta = [fmtInstant(f.timestamp_utc) || "time unknown", DIRECTION_WORD[f.direction] ?? f.direction, f.app, ...found].filter(Boolean).join(" · ");
   return el("div", { class: `flex ${out ? "justify-end" : "justify-start"}` }, [
     el("div", { class: `max-w-[75%] rounded-xl px-3.5 py-2.5 ${out ? "bg-accent-cyan/15 border border-accent-cyan/30" : "bg-bg-tertiary/60 border border-border-rest"}` }, [
-      el("p", { class: "text-[14px] text-text-primary whitespace-pre-wrap break-words" }, highlightedBody(f.body ?? "", hits)),
+      el("p", { class: "text-[14px] text-text-primary whitespace-pre-wrap break-words" }, highlightedBody(f.body ?? "", hits, spans)),
       f.attachment_names ? el("p", { class: "text-[12px] text-text-secondary mt-1" }, `📎 ${f.attachment_names}`) : null,
       el("p", { class: "text-[11px] text-text-muted mt-1" }, meta),
     ].filter(Boolean)),
@@ -185,6 +212,7 @@ export function renderCommunications(container, { facts }) {
   const messages = phoneFacts.filter((f) => f.SubArtifact === "Messages");
   const calls = phoneFacts.filter((f) => f.SubArtifact === "Call Log");
   const hits = messageHitIndex(facts);
+  const spanIndex = messageSpanIndex(facts);
   const phoneHits = facts.filter((f) => f.Fields?.matchKind && isPhoneModule(f.Fields?.sourceModuleId));
   const high = phoneHits.filter((f) => ["High", "CriticalFde", "CriticalIoc"].includes(f.Severity)).length;
 
@@ -228,7 +256,7 @@ export function renderCommunications(container, { facts }) {
         ].filter(Boolean)),
       ])
     );
-    threadPane.appendChild(el("div", { class: "space-y-3" }, t.messages.map((m) => bubble(m, hits))));
+    threadPane.appendChild(el("div", { class: "space-y-3" }, t.messages.map((m) => bubble(m, hits, spanIndex))));
     for (const row of listPane.children) row.classList.toggle("bg-accent-cyan/10", row.dataset.key === t.key);
   }
 

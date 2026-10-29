@@ -611,7 +611,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             ? "not checked (address published by the collector, not shape-matched here)"
                             : hit.ChecksumValid.ToString(),
                         ["sourceRecoveredFrom"] = RecoveredProvenance(source),
-                        ["summary"] = source.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) ? "In contact with a watchlisted crypto wallet" : null,
+                        ["summary"] = source.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) ? PhoneWatchlist.Summary(source.SubArtifact, fieldName, "crypto wallet") : null,
                     },
                     match.Value.Severity));
             }
@@ -632,16 +632,30 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
             if (isPhoneScan)
             {
+                var seedRecords = findings.Count(f => f.Fields.GetValueOrDefault("matchKind") == "pii:SeedPhrase" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal));
+                if (seedRecords > 0)
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        $"Seed phrase: {seedRecords:N0} phone record(s) contain a recovery phrase. The finding shows first and last word only, but the SOURCE record (Messages and any other field) keeps the phrase VERBATIM in facts.json, case.sqlite and report.html. Handle those outputs as a spendable secret.");
                 context.Footprint.Record(FootprintKind.Other, Id, hashMatcher.HasAnySets
                     ? $"Phone attachment hashes: {attachmentHashes:N0} message-attachment SHA-256(s) checked against the loaded hashsets; {attachmentHits} known-bad."
                     : "Phone attachment hashes: NOT RUN - no hashset is loaded on the sidecar, so message attachments were not checked. Zero hits means 'not checked'.");
+                var androidPhone = context.Facts.Any(f => f.ModuleId == "mobile.android");
+                var iosPhone = context.Facts.Any(f => f.ModuleId == "mobile.ios");
+                var imeiNote = phoneWatch.ImeiCount == 0 ? "" :
+                    $" {phoneWatch.ImeiCount} IMEI entr{(phoneWatch.ImeiCount == 1 ? "y" : "ies")}: " +
+                    (iosPhone ? "checked against the iPhone Device record" : "") + (iosPhone && androidPhone ? "; " : "") +
+                    (androidPhone ? "NOT checked on Android (the Android Device record carries no IMEI)" : "") + ".";
                 context.Footprint.Record(FootprintKind.Other, Id, phoneWatch.Present
-                    ? $"Phone watchlist: {phoneWatch.Count:N0} entr{(phoneWatch.Count == 1 ? "y" : "ies")} loaded ({phoneWatch.Rejected} malformed line(s) ignored); {phoneWatchHits} phone-fact match(es). Exact, offline match - no number was looked up anywhere."
-                    : $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} is absent. Zero watchlist hits means 'not checked', NOT 'checked and clean'.");
+                    ? $"Phone watchlist: {phoneWatch.Count:N0} entr{(phoneWatch.Count == 1 ? "y" : "ies")} loaded ({phoneWatch.Rejected} malformed line(s) ignored; {phoneWatch.RejectedWallets} wallet line(s) rejected - only Bitcoin and Ethereum addresses can be matched); {phoneWatchHits} phone-fact match(es). Exact, offline match - no number was looked up anywhere.{imeiNote}"
+                    : phoneWatch.ReadFailed
+                        ? $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} exists but could not be read (see the earlier line). Zero watchlist hits means 'not checked', NOT 'checked and clean'."
+                        : $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} is absent. Zero watchlist hits means 'not checked', NOT 'checked and clean'.");
                 context.Footprint.Record(FootprintKind.Other, Id, stalkerware.Present
-                    ? $"Stalkerware list: {stalkerware.Entries} families, {stalkerware.PackageCount:N0} package name(s) loaded; {stalkerwareHits} installed app(s) matched. " +
+                    ? $"Stalkerware list: {stalkerware.Entries} families, {stalkerware.PackageCount:N0} package name(s) loaded; {stalkerwareHits} installed app(s) matched (Android packages only; iOS bundle ids not checked). " +
                       $"The file's {stalkerware.Certificates:N0} certificate hash(es) were NOT matched - the phone collector does not record app signing certificates."
-                    : $"Stalkerware list: NOT RUN - <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} (Echap ioc.yaml, operator-supplied, never fetched) is absent. Zero hits means 'not checked'.");
+                    : stalkerware.ReadFailed
+                        ? $"Stalkerware list: NOT RUN - <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} exists but could not be read (see the earlier line). Zero hits means 'not checked' (Android packages only; iOS bundle ids not checked)."
+                        : $"Stalkerware list: NOT RUN - <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} (Echap ioc.yaml, operator-supplied, never fetched) is absent. Zero hits means 'not checked' (Android packages only; iOS bundle ids not checked).");
             }
 
             foreach (var ((sub, field), n) in phoneIdentifierSkipped.OrderBy(k => k.Key))
@@ -1021,12 +1035,12 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var masked = MaskSeedPhrase(hit.MatchedValue);
             var fits = hit.Offset >= 0 && hit.Offset + hit.MatchedValue.Length <= sourceText.Length;
             var redacted = fits ? sourceText.Remove(hit.Offset, hit.MatchedValue.Length).Insert(hit.Offset, masked) : masked;
-            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity);
+            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity, hit.MatchedValue.Length);
         }
         return BuildPiiFindingCore(source, fieldName, hit, sourceText, severity);
     }
 
-    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity) =>
+    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, int originalLength = 0) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -1041,6 +1055,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["sourceModuleId"] = source.ModuleId,
                 ["sourceSubArtifact"] = source.SubArtifact,
                 ["offset"] = hit.Offset >= 0 ? hit.Offset.ToString(CultureInfo.InvariantCulture) : null,
+                ["matchLength"] = originalLength > 0 ? originalLength.ToString(CultureInfo.InvariantCulture) : null, // masked value is shorter: the report re-marks offset..offset+length
+                ["record_id"] = source.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) ? source.Fields.GetValueOrDefault("record_id") : null,
                 ["contextSnippet"] = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length),
                 ["checksumValid"] = hit.ChecksumValid.ToString(),
                 ["confidenceTier"] = ConfidenceTier(hit, sourceText),
@@ -1198,6 +1214,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (!hit.ChecksumValid) return Severity.Low; // never dropped — still reported, just deprioritized
             return HasProximityContext(hit, sourceText) ? Severity.High : Severity.Medium;
         }
+        if (hit.Kind == PiiKind.SeedPhrase && hit.ChecksumValid && hit.PartialRun && !HasProximityContext(hit, sourceText)) return Severity.Medium; // chance-valid window inside a longer wordlist run
         return hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium; // a seed phrase without a valid BIP-39 checksum stays Medium
     }
 
