@@ -112,6 +112,7 @@ These are within this family.
 - **Phase 5:** sysdiagnose / unified logs (operator triggers it on the phone; pulled with
   `idevicecrashreport -k`), curated like `MacUnifiedLogCollector`.
 - **Amendment (operator, 2026-10-29), RFU d3/d4:** `Accounts3.sqlite` (HomeDomain `Library/Accounts/`), `interactionC.db` (CoreDuet), `NoteStore.sqlite` and the keyboard learned-words file, read from the same encrypted backup by the same method. Each is checked present in a real backup before it is built.
+- **Amendment (operator, 2026-10-30), RFU d5:** `Media/PhotoData/Photos.sqlite` (CameraRollDomain) for per-asset GPS latitude/longitude, capture time and file name, read from the same encrypted backup by the same method. Approved only because it is cheaper than an EXIF reader; no media bytes are hashed or opened (Phase 3 stays separate).
 
 ## 7. Noise and relevance
 
