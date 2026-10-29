@@ -828,7 +828,7 @@ public sealed class CorrelationP2B4Tests
         Assert.Equal(new[]
         {
             "COR-BROWSERWIPE-01/Deleted history recovered from the same profile", "COR-COVER-01/Wiper configured", "COR-ENCHIDE-01/Container in the tool's own history",
-            "COR-GATEKEEPER-01/App opened or set to start", "COR-GATEKEEPER-01/Downloaded", "COR-ROOTCRON-01/Jumped to root, the account the entry runs as", "COR-USBOUT-01/A file of the same name and size in a user folder",
+            "COR-GATEKEEPER-01/App opened or set to start", "COR-GATEKEEPER-01/Downloaded", "COR-PH31-01/Account on this phone registered to that person's number", "COR-ROOTCRON-01/Jumped to root, the account the entry runs as", "COR-USBOUT-01/A file of the same name and size in a user folder",
             "COR-WALLET-01/Address on a watchlist", "COR-WALLET-01/Program ran",
         }, open.OrderBy(x => x));   // B5 adds the name-and-size step; W2 adds the browser-profile, Gatekeeper and wallet steps
     }

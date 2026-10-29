@@ -195,6 +195,27 @@ public class CorrelationPhoneTests
         Assert.Empty(Rule(new[] { other, Use("com.example.maps", T(10, 0)) }, "COR-PH17-01"));   // not a catalogue app
     }
 
+    [Fact]
+    public void Ph31_person_sent_a_messaging_code_and_an_account_is_registered_to_their_number()
+    {
+        var code = Msg("incoming", "+91 90000 11111", "my WhatsApp code is 482-913 can u read it", T(10, 0));
+        var acct = Mod(A, "Accounts", ("account_type", "com.whatsapp"), ("account_name", "919000011111"));
+        Assert.Equal(Severity.High, Assert.Single(Rule(new[] { code, acct }, "COR-PH31-01")).Severity);
+        Assert.Empty(Rule(new[] { code, Mod(A, "Accounts", ("account_type", "com.whatsapp"), ("account_name", "919000099999")) }, "COR-PH31-01"));
+        Assert.Empty(Rule(new[] { code, acct, Mod(A, "Device", ("phone_number", "+919000011111")) }, "COR-PH31-01"));
+        Assert.Empty(Rule(new[] { Msg("incoming", "AX-WHATSA", "WhatsApp code 482913", T(10, 0)), acct }, "COR-PH31-01"));
+    }
+
+    [Fact]
+    public void Phone_package_joins_a_generic_chain_across_sources_and_a_stock_hub_package_does_not()
+    {
+        var list = new List<Fact> { App("com.anydesk.anydeskandroid", T(9, 0), A), Use("com.anydesk.anydeskandroid", T(8, 0), I) };   // used before the install, so the named app-family rule does not take both rows
+        Assert.Single(Findings(Run(list), "COR-CHAIN-01"));
+        var hub = new List<Fact> { App("com.anydesk.anydeskandroid", T(9, 0), A) };
+        for (var i = 0; i < 14; i++) hub.Add(Use("com.anydesk.anydeskandroid", T(7, i), I));
+        Assert.DoesNotContain(Findings(Run(hub), "COR-CHAIN-01"), f => f.Fields["evidence"].Contains("anydesk") && f.Fields["steps"].Contains("Used"));
+    }
+
     // ---- PH-5 ----
     private static List<Fact> LinkScenario(string visit = "https://www.Parcel-Track.example/hold?id=7/", string sender = "+91 90000 11111", bool contact = false)
     {

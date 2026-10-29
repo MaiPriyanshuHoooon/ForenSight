@@ -41,6 +41,7 @@ internal readonly struct ActEvent
     public string? NameSize { get; init; }   // lower(file name)|size, only on the rows a copy-by-name-and-size playbook reads
     public string? Target { get; init; }   // the literal file a download command writes (Norm.CommandTarget); joins to a later Path
     public string? Signal { get; init; }
+    public string? PhoneItem { get; init; }   // a phone app package or counterpart: the item a phone chain joins on
     public bool Noisy { get; init; }
     public bool ListOnly { get; init; }
     public bool HighPlus { get; init; }
@@ -55,7 +56,7 @@ internal readonly struct ActEvent
         JoinKind.Path => Path, JoinKind.Sha1 => Sha1, JoinKind.Vol => Vol, JoinKind.Endpoint => Endpoint, JoinKind.Pid => Pid,
         JoinKind.Sid => Sid, JoinKind.Name => Name, JoinKind.Group => Group, JoinKind.Actor => Actor, JoinKind.Target => Target, JoinKind.NameSize => NameSize, JoinKind.Fingerprint => Fingerprint, JoinKind.User => User, JoinKind.Code or JoinKind.Url or JoinKind.Payee => Token, _ => Parent,
     };
-    public bool HasItem => Path is not null || Sha1 is not null || Vol is not null || Endpoint is not null || Pid is not null;
+    public bool HasItem => Path is not null || Sha1 is not null || Vol is not null || Endpoint is not null || Pid is not null || PhoneItem is not null;
 }
 
 /// <summary>Append-only int list in 1024-int chunks: growth never leaves a doubled array behind.</summary>
@@ -411,9 +412,10 @@ internal sealed class CorrelationEngine
         {
             if (f.TryGetValue("data_LogonType", out var lt) && (lt is "3" or "8" or "10") || proj.Tag == "netlogin") traits |= Traits.NetLogon;   // 8 is network cleartext; a macOS or Linux login that names a remote address is a network login
         }
+        var phoneItem = name is not null && fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) && !corr && !noisy && proj.Keys!.Any(k => k.Kind == JoinKind.Name && (k.Norm == Norm.Counterpart || k.Fields.Contains("package"))) ? name : null;
         var ev = new ActEvent
         {
-            ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? (MacScan ? JoinKeys.MacAlias(ocp) : ocp) : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
+            PhoneItem = phoneItem, ListOnly = listOnly, Fact = index, Ticks = ticks, Last = last, End = end, Proj = proj, Account = acct, Path = path, Drive = drive, OwnerPath = proj.Tag == "c2" && f.TryGetValue("owner_command", out var oc) && JoinKeys.CommandPathKey(oc) is { } ocp && ocp.Contains('/') ? (MacScan ? JoinKeys.MacAlias(ocp) : ocp) : null, Sha1 = sha1, Vol = vol, Endpoint = endpoint,
             Pid = pid, Sid = sid, Name = name, Group = group, Actor = actor, Parent = parent, Target = target, NameSize = nameSize, Fingerprint = fingerprint, User = user, Token = token, Noisy = noisy, HighPlus = highPlus, PathFromMft = fromMft, Traits = traits,
         };
         if ((proj.Sig & (Sig.Catalogue | Sig.Family)) != 0) ev = ev with { Family = FamilyOf(ev) };   // the family is kept even when a higher-precedence signal masks the catalogue one
@@ -1709,7 +1711,7 @@ internal sealed class CorrelationEngine
     private List<Finding> BuildChains(HashSet<int> citedByNamed, IReadOnlyList<Fact> facts)
     {
         var n = _events.Count;
-        int nPath = 0, nSha = 0, nVol = 0, nEp = 0;
+        int nPath = 0, nSha = 0, nVol = 0, nEp = 0, nPh = 0;
         long maxItems = 0;   // upper bound, so every per-item table below is allocated once
         for (var i = 0; i < n; i++)
         {
@@ -1720,6 +1722,7 @@ internal sealed class CorrelationEngine
             if (e.Sha1 is not null) { nSha++; k++; }
             if (e.Vol is not null && e.Kind != ActKind.Executed) { var parts = 1; foreach (var ch in e.Vol) if (ch == ';') parts++; parts = Math.Min(parts, JoinKeys.MaxVolParts); nVol += parts; k += parts; }
             if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) { nEp++; k++; }
+            if (e.PhoneItem is not null) { nPh++; k++; }
             maxItems += k;
             if (e.Parent is not null && e.Path is not null && e.Parent.Contains('/')) { nPath++; maxItems++; }
         }
@@ -1727,6 +1730,7 @@ internal sealed class CorrelationEngine
         var shaIds = new Dictionary<string, int>(nSha, StringComparer.Ordinal);
         var volIds = new Dictionary<string, int>(nVol, StringComparer.Ordinal);
         var epIds = new Dictionary<string, int>(nEp, StringComparer.Ordinal);
+        var phIds = new Dictionary<string, int>(nPh, StringComparer.Ordinal);
         var idStock = new bool[maxItems];   // a path inside a stock system tree: judged once, when the item is first seen
         var parent = new int[maxItems];
         var degree = new int[maxItems];
@@ -1767,6 +1771,7 @@ internal sealed class CorrelationEngine
                 else flat[nFlat++] = Id(volIds, e.Vol);
             }
             if (e.Endpoint is not null && e.Kind is ActKind.Connected or ActKind.Listening or ActKind.Flagged) flat[nFlat++] = Id(epIds, e.Endpoint);
+            if (e.PhoneItem is not null) flat[nFlat++] = Id(phIds, e.PhoneItem);
             for (var a = at; a < nFlat; a++)
                 for (var b = a + 1; b < nFlat; b++) Edge(flat[a], flat[b]);
             if (e.Parent is not null && e.Parent.Contains('/') && e.Path is not null) Edge(Id(pathIds, e.Parent, true), Id(pathIds, e.Path, true));
@@ -1774,6 +1779,8 @@ internal sealed class CorrelationEngine
         evStart[n] = nFlat;
         var uniq = SortUnique(edges, nEdges);
         for (var i = 0; i < uniq; i++) { degree[(int)(edges[i] >> 32)]++; degree[Low(edges[i])]++; }
+        var phoneEv = new int[ids];   // a phone item has no edges of its own, so its hub test counts the records that name it
+        for (var i = 0; i < n; i++) if (_events[i].PhoneItem is { } pi && !_events[i].Noisy && !_events[i].ListOnly && !_events[i].Proj.Corroborating) phoneEv[phIds[pi]]++;
         var sigItem = new bool[ids];
         for (var i = 0; i < n; i++)
         {
@@ -1783,7 +1790,7 @@ internal sealed class CorrelationEngine
         var hub = new bool[ids];
         for (var i = 0; i < ids; i++)
         {
-            var overHub = degree[i] > CorrelationTable.HubDegree || idStock[i];
+            var overHub = degree[i] > CorrelationTable.HubDegree || phoneEv[i] > CorrelationTable.PhoneHubDegree || idStock[i];
             if (overHub && sigItem[i]) _hubSignalItems++;   // an item that carries a signal is never cut
             else hub[i] = overHub;
         }

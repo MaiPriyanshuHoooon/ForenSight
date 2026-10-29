@@ -12,7 +12,8 @@ internal static class PhoneKeys
     private static readonly TimeSpan T = TimeSpan.FromMilliseconds(100);
     private const int MaxBody = 4000;
 
-    private static readonly Regex CodeWording = new(@"\botp\b|one[- ]time|verification code", O, T);
+    private static readonly Regex CodeWording = new(@"\botp\b|one[- ]time|verification code|\b(?:whatsapp|telegram|signal) code", O, T);
+    private static readonly Regex SplitCode = new(@"\b(\d{3})-(\d{3})\b", O, T);   // WhatsApp writes 482-913
     private static readonly Regex Digits = new(@"\b\d{4,8}\b", O, T);
     private static readonly Regex Link = new(@"\b(?:https?://|www\.)[^\s<>""'\)\]]+", O, T);
     private static readonly Regex Payee = new(@"(?:\bto\b|\bpaid\b)[^\d@\n]{0,25}?(?:\+?91[ -]?)?\b([6-9]\d{9})\b", O, T);
@@ -29,6 +30,7 @@ internal static class PhoneKeys
         if (body.Length > MaxBody) body = body[..MaxBody];
         try
         {
+            body = SplitCode.Replace(body, "$1$2");
             var words = direction == "incoming" ? CodeWording.Matches(body) : null;
             if (words is { Count: 0 }) return null;
             string? best = null;

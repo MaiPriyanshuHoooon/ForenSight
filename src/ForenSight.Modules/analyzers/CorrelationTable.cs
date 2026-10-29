@@ -139,6 +139,7 @@ internal static class CorrelationTable
     public const string DeferredW2 = "deferred to W2 (P5)";
     public const int FindingCapPerRule = 50;
     public const int HubDegree = 6;
+    public const int PhoneHubDegree = 12;   // a counterpart or app named by more records than this is a hub (a close contact, a stock app), not a link
 
     private static string[] F(params string[] f) => f;
     private static Key K(JoinKind kind, Norm norm, params string[] fields) => new(kind, norm, fields);
@@ -747,6 +748,18 @@ internal static class CorrelationTable
             Rate: s => s[0]!.Value.Family == Family.RemoteAccess ? Severity.High : Severity.Medium,
             Checked: (0, "catalogue-list apps used", "have no install record", null)),
 
+        new("COR-PH31-01", "Someone's code used to take over their account", Triage.Accounts,
+            new[]
+            {
+                new Step("Messaging-app code received from a person", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Incoming) && e.Name is not null && (e.Traits & Traits.AlphaSender) == 0),
+                new Step("Account on this phone registered to that person's number", new[] { ActKind.Communicated }, e => e.Proj.Tag == "acct", JoinKind.Name, AllowUndated: true),
+            },
+            new[] { "Setting up a relative's WhatsApp or Telegram on purpose." },
+            Note: "Android only (no iPhone account list) and UNVERIFIED ON HARDWARE: assumes the messaging app's account name is the phone number; a number that is one of this phone's own is left out; the account row carries no time, so the link is the number only",
+            AnchorFinal: e => (e.Traits & Traits.OwnNumber) == 0,
+            Rate: _ => Severity.High,
+            Checked: (0, "messaging-app codes received from a person", "match an account on this phone", "Accounts")),
+
         AppFamily("COR-PH23-01", "Wipe tool installed, then used", Triage.Hiding, Family.AntiForensic, "wipe-tool",
             "Freeing storage or selling the phone.",
             "secure-delete and file-shredder apps; installed then used, joined by package; an install with no usage, and every iPhone install, is an unlinked signal"),
@@ -1137,6 +1150,8 @@ internal static class CorrelationTable
             Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("application", "package"), Sig: Sig.Family | Sig.Package));
         Add(Ph, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")),
             Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc"), Tag: "appuse", Sig: Sig.Family));
+        Add(new[] { "mobile.android" }, "Accounts", new Projection(ActKind.Communicated, Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "account_name")), Item: F("account_name"), Detail: F("App|application", "Account type|account_type"),
+            Group: Triage.Accounts, Tag: "acct", When: f => f.Fields.GetValueOrDefault("account_type") is "com.whatsapp" or "com.whatsapp.w4b" or "org.telegram.messenger" or "org.thoughtcrime.securesms", NoCount: true));
         Add(Ph, "Calendar", new Projection(ActKind.Scheduled, TimeKind.Range, F("start_utc"), Item: F("title"), Detail: F("Location|location", "Attendees|attendees"),
             EndFields: F("end_utc"), Group: Triage.Internet));
         Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
@@ -1329,7 +1344,7 @@ internal static class CorrelationTable
         ["Docker Registry Credentials"] = Inventory,
         [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
-        ["Accounts"] = Inventory, ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
+        ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
     };
 
     /// <summary>Sub-artifacts waiting for a projection. Empty since P5/W2 and kept so a macOS or Linux sub-artifact added without one lands in Unknown, never silently (a test pins it empty).</summary>
