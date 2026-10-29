@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using ForenSight.Modules.Common;
 using Microsoft.Data.Sqlite;
 
@@ -14,6 +15,7 @@ internal sealed class IosBackup
     private readonly string _scratchDir;
     private readonly BackupDecryptor? _decryptor;
     private readonly string _manifestDbPath;
+    private readonly PhoneEvidenceManifest? _evidence;
 
     public bool Encrypted => _decryptor is not null;
 
@@ -24,8 +26,9 @@ internal sealed class IosBackup
     public IReadOnlyList<string> BackedUpApplications { get; }
 
     private IosBackup(string backupDir, string scratchDir, BackupDecryptor? decryptor, string manifestDbPath,
-        IReadOnlyDictionary<string, object?> lockdown, IReadOnlyList<string> apps)
+        IReadOnlyDictionary<string, object?> lockdown, IReadOnlyList<string> apps, PhoneEvidenceManifest? evidence)
     {
+        _evidence = evidence;
         _backupDir = backupDir;
         _scratchDir = scratchDir;
         _decryptor = decryptor;
@@ -36,7 +39,7 @@ internal sealed class IosBackup
 
     /// <summary>Opens a backup. <paramref name="password"/> is required for an encrypted one; a wrong password
     /// throws <see cref="System.Security.Cryptography.CryptographicException"/>.</summary>
-    public static IosBackup Open(string backupDir, string? password, string scratchDir)
+    public static IosBackup Open(string backupDir, string? password, string scratchDir, PhoneEvidenceManifest? evidence = null)
     {
         var plist = PlistReader.ParseAny(File.ReadAllBytes(Path.Combine(backupDir, "Manifest.plist"))) as Dictionary<string, object?>
             ?? throw new InvalidDataException("Manifest.plist is not a dictionary.");
@@ -47,7 +50,7 @@ internal sealed class IosBackup
         var encrypted = plist.GetValueOrDefault("IsEncrypted") is true;
         var manifestDb = Path.Combine(backupDir, "Manifest.db");
         if (!encrypted)
-            return new IosBackup(backupDir, scratchDir, null, manifestDb, lockdown, apps);
+            return new IosBackup(backupDir, scratchDir, null, manifestDb, lockdown, apps, evidence);
 
         if (password is null)
             throw new InvalidOperationException("The backup is encrypted and no password was supplied.");
@@ -63,7 +66,9 @@ internal sealed class IosBackup
             throw new InvalidDataException("Manifest.db could not be decrypted although the password opened the keybag: " + ex.Message, ex);
         }
         File.WriteAllBytes(plainDb, plain);
-        return new IosBackup(backupDir, scratchDir, decryptor, plainDb, lockdown, apps);
+        evidence?.Add("Manifest.db (the backup's file index)", "decrypted copy (this is what was read)", Convert.ToHexString(SHA256.HashData(plain)).ToLowerInvariant(),
+            plain.Length, evidence.StoredAs(manifestDb), "locating every other file in the backup");
+        return new IosBackup(backupDir, scratchDir, decryptor, plainDb, lockdown, apps, evidence);
     }
 
     /// <summary>Relative paths of the files in <paramref name="domain"/> under <paramref name="prefix"/> (names only, nothing is decrypted).</summary>
@@ -97,7 +102,7 @@ internal sealed class IosBackup
 
     /// <summary>A decrypted copy of <paramref name="domain"/>/<paramref name="relativePath"/>, or null when the
     /// backup does not hold it.</summary>
-    public string? Extract(string domain, string relativePath)
+    public string? Extract(string domain, string relativePath, string usedFor = "backup read")
     {
         string? fileId = null;
         byte[]? record = null;
@@ -122,6 +127,8 @@ internal sealed class IosBackup
         var bytes = File.ReadAllBytes(source);
         if (_decryptor is not null && record is not null)
             bytes = _decryptor.DecryptFile(bytes, record);
+        _evidence?.Add($"{domain}/{relativePath}", _decryptor is null ? "backup file, read as stored (not encrypted)" : "decrypted copy of the backup file (this is what was parsed)",
+            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), bytes.Length, _evidence.StoredAs(source), usedFor);
         var target = Path.Combine(_scratchDir, fileId + Path.GetExtension(relativePath));
         File.WriteAllBytes(target, bytes);
         return target;

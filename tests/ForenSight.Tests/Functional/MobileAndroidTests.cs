@@ -261,6 +261,14 @@ public sealed class MobileAndroidTests
             Assert.Contains("UNVERIFIED ON HARDWARE", log);
             Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", "collector-stream.ndjson")));
             Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", "logcat.txt")));
+
+            // Evidence manifest: the stream, logcat and APK digests are those of the bytes on disk.
+            var manifest = File.ReadAllText(Path.Combine(dir.Path, "out", "phone", "evidence-manifest.csv"));
+            string Sha(params string[] rel) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(rel)))).ToLowerInvariant();
+            Assert.Contains(Sha(dir.Path, "out", "phone", "collector-stream.ndjson") + ",", manifest);
+            Assert.Contains(Sha(dir.Path, "out", "phone", "logcat.txt") + ",", manifest);
+            Assert.Contains(fake.ApkSha256 + ",", manifest);
+            Assert.Contains("phone/collector-stream.ndjson", manifest);
         }
         finally
         {

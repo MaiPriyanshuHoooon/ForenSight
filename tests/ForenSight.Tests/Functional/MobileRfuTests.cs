@@ -133,4 +133,44 @@ public sealed class MobileRfuTests
         Assert.Contains("WhatsApp (com.whatsapp)", line);
         Assert.DoesNotContain("game", line);
     }
+
+    private static string Sha(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)).ToLowerInvariant();
+
+    [Fact]
+    public void Evidence_manifest_hashes_the_decrypted_copy_and_the_crash_report_and_neutralises_formulas()
+    {
+        using var dir = new TempDirectory();
+        var backupDir = Path.Combine(dir.Path, "out", "phone", "ios-backup", "udid");
+        IosBackupFixture.Build(backupDir, Password);
+        var evidence = new PhoneEvidenceManifest(Path.Combine(dir.Path, "out"));
+        var context = new CollectionContext
+        {
+            TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+            Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid),
+        };
+        new IosPhoneModule().ParseBackup(context, backupDir, Password, evidence: evidence);
+
+        var crashes = Path.Combine(dir.Path, "out", "phone", "crash-reports");
+        Directory.CreateDirectory(crashes);
+        var crash = System.Text.Encoding.UTF8.GetBytes("{\"app_name\":\"=cmd\",\"timestamp\":\"2025-10-25 21:14:00.00 +0530\"}\nbody");
+        File.WriteAllBytes(Path.Combine(crashes, "=cmd-2025-10-25-211400.ips"), crash);
+        IosParsers.CrashLogs("mobile.ios", crashes, evidence);
+
+        evidence.Add("=HYPERLINK(\"x\")", "hostile name", new string('0', 64), 1, null, "formula check");
+        evidence.Write(context, "mobile.ios", Path.Combine(dir.Path, "out", "phone"));
+        var lines = File.ReadAllLines(Path.Combine(dir.Path, "out", "phone", PhoneEvidenceManifest.FileName));
+        Assert.Equal("Phone Path,Object Hashed,SHA-256,Size (bytes),Stored As,Used For", lines[0]);
+
+        // sms.db: the SHA-256 is of the decrypted bytes (re-extracted independently), stored_as is the encrypted blob in the case.
+        var plain = File.ReadAllBytes(IosBackup.Open(backupDir, Password, Path.Combine(dir.Path, "s2")).Extract("HomeDomain", "Library/SMS/sms.db")!);
+        var sms = Assert.Single(lines, l => l.StartsWith("HomeDomain/Library/SMS/sms.db,"));
+        Assert.Contains("," + Sha(plain) + "," + plain.Length + ",phone/ios-backup/udid/", sms);
+        Assert.EndsWith(",Messages", sms);
+        Assert.Contains(lines, l => l.StartsWith("Manifest.db"));
+
+        // the crash report: hashed as received, and a leading '=' in the file name is neutralised for a spreadsheet.
+        var row = Assert.Single(lines, l => l.Contains(Sha(crash)));
+        Assert.Contains(lines, l => l.StartsWith("\"'=HYPERLINK") || l.StartsWith("'=HYPERLINK"));
+        Assert.Contains("phone/crash-reports/=cmd-2025-10-25-211400.ips", row);
+    }
 }

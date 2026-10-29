@@ -348,7 +348,7 @@ internal static class IosParsers
 
     /// <summary>Crash/diagnostic reports copied with <c>idevicecrashreport -k</c>: one row per report file
     /// ("WhatsApp-2026-10-25-211400.ips" → process WhatsApp).</summary>
-    public static List<Fact> CrashLogs(string moduleId, string folder)
+    public static List<Fact> CrashLogs(string moduleId, string folder, PhoneEvidenceManifest? evidence = null)
     {
         var facts = new List<Fact>();
         if (!Directory.Exists(folder))
@@ -366,6 +366,15 @@ internal static class IosParsers
             // "Date/Time:" line in the text body. Only those become timestamp_utc; otherwise the name's date is
             // kept as timestamp_local.
             var (when, process) = ReadCrashHeader(file);
+            if (evidence is not null)
+                try
+                {
+                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    var size = stream.Length;
+                    evidence.Add("crash reports (idevicecrashreport)/" + Path.GetRelativePath(folder, file).Replace('\\', '/'), "crash report copied from the phone (kept as received)",
+                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant(), size, evidence.StoredAs(file), "Crash Logs");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* unreadable: no row, the fact still exists */ }
             facts.Add(Make(moduleId, PhoneFacts.CrashLogs, new()
             {
                 ["process"] = process ?? (m.Success ? m.Groups["p"].Value : stem),

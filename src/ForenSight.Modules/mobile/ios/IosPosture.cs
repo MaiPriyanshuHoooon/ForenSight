@@ -95,7 +95,7 @@ internal static class IosPosture
                          || (!name.Contains('/') && (name.EndsWith(".stub", StringComparison.OrdinalIgnoreCase) || name.StartsWith("profile-", StringComparison.OrdinalIgnoreCase)));
             if (!wanted)
                 continue;
-            if (backup.Extract(ProfileDomain, rel) is not { } path)
+            if (backup.Extract(ProfileDomain, rel, "device posture (configuration profiles)") is not { } path)
             {
                 unreadable++;
                 continue;

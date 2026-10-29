@@ -59,6 +59,7 @@ public sealed class IosPhoneModule : ICollectorModule
         var facts = new List<Fact>();
         var progress = context.Progress;
         var phoneFolder = Path.Combine(context.OutputDirectory, "phone");
+        var evidence = new PhoneEvidenceManifest(context.OutputDirectory);
         Directory.CreateDirectory(phoneFolder);
 
         // 1. Identity (lockdown). Needs the phone to trust this computer.
@@ -100,7 +101,7 @@ public sealed class IosPhoneModule : ICollectorModule
         // A timeout, an over-long output or a tool that would not start costs only that step: identity and apps
         // already collected survive, and the crash reports are still copied.
         BackupInventory? backupInventory = null;
-        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), inv => backupInventory = inv, cancellationToken)); }
+        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), inv => backupInventory = inv, evidence, cancellationToken)); }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
@@ -116,12 +117,13 @@ public sealed class IosPhoneModule : ICollectorModule
         facts[facts.IndexOf(deviceFact)] = deviceFact with { Fields = new Dictionary<string, string?>(deviceFact.Fields.Concat(posture)) };
 
         // 4. Crash and diagnostic reports, copied with -k so they stay on the phone.
-        try { facts.AddRange(await CrashReportsAsync(context, idevice, phoneFolder, cancellationToken)); }
+        try { facts.AddRange(await CrashReportsAsync(context, idevice, phoneFolder, evidence, cancellationToken)); }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Disclose(context, $"iPhone: copying crash reports failed — {ex.GetType().Name}: {ex.Message}.");
         }
 
+        evidence.Write(context, Id, phoneFolder);
         Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory));
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
         Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book. " +
@@ -153,7 +155,7 @@ public sealed class IosPhoneModule : ICollectorModule
         });
     }
 
-    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, Action<BackupInventory> inventory, CancellationToken ct)
+    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, Action<BackupInventory> inventory, PhoneEvidenceManifest evidence, CancellationToken ct)
     {
         var facts = new List<Fact>();
         if (idevice.Tool("idevicebackup2") is null)
@@ -275,7 +277,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 return facts;
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
-            facts.AddRange(ParseBackup(context, backupDir, password, posture, installedIds, inventory));
+            facts.AddRange(ParseBackup(context, backupDir, password, posture, installedIds, inventory, evidence));
         }
         finally
         {
@@ -316,12 +318,12 @@ public sealed class IosPhoneModule : ICollectorModule
     }
 
     /// <summary>Decrypts the backup into the run's scratch folder (purged at run end) and parses each database.</summary>
-    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password, Dictionary<string, string?>? posture = null, IReadOnlyList<string>? installedIds = null, Action<BackupInventory>? inventory = null)
+    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password, Dictionary<string, string?>? posture = null, IReadOnlyList<string>? installedIds = null, Action<BackupInventory>? inventory = null, PhoneEvidenceManifest? evidence = null)
     {
         var facts = new List<Fact>();
         var scratch = context.NewScratchPath("ios-backup");
         IosBackup backup;
-        try { backup = IosBackup.Open(backupDir, password, scratch); }
+        try { backup = IosBackup.Open(backupDir, password, scratch, evidence); }
         catch (CryptographicException)
         {
             Disclose(context, "iPhone: the backup could not be decrypted — the password is wrong. Nothing inside it was parsed.");
@@ -349,7 +351,7 @@ public sealed class IosPhoneModule : ICollectorModule
             SchemaGap? gap = null;
             try
             {
-                var plain = backup.Extract(domain, path);
+                var plain = backup.Extract(domain, path, parser.SubArtifact);
                 if (plain is null)
                 {
                     counts.Add($"{name}: not in the backup");
@@ -393,7 +395,7 @@ public sealed class IosPhoneModule : ICollectorModule
         return facts;
     }
 
-    private async Task<List<Fact>> CrashReportsAsync(CollectionContext context, IdeviceClient idevice, string phoneFolder, CancellationToken ct)
+    private async Task<List<Fact>> CrashReportsAsync(CollectionContext context, IdeviceClient idevice, string phoneFolder, PhoneEvidenceManifest evidence, CancellationToken ct)
     {
         if (idevice.Tool("idevicecrashreport") is null)
         {
@@ -407,7 +409,7 @@ public sealed class IosPhoneModule : ICollectorModule
         var (exit, _, err) = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10));
         if (exit != 0)
             Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
-        return IosParsers.CrashLogs(Id, folder);
+        return IosParsers.CrashLogs(Id, folder, evidence);
     }
 
     /// <summary>Writes a secret file that only this user can read (0600 on macOS/Linux; on Windows the case folder's ACL applies).</summary>

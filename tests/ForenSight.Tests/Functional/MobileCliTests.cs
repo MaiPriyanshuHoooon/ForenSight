@@ -163,6 +163,12 @@ public sealed class MobileCliTests
         Assert.DoesNotContain(password, footprint);
         Assert.DoesNotContain(password, File.ReadAllText(Path.Combine(caseFolder, "report.html")));
         Assert.Contains(fake.Calls, c => c.Contains("encryption off"));
+
+        // The evidence manifest is a CSV in the phone folder, covered by SHA256SUMS.txt, and lists the parsed databases.
+        var csv = File.ReadAllText(Path.Combine(caseFolder, "phone", "evidence-manifest.csv"));
+        Assert.Contains("HomeDomain/Library/SMS/sms.db", csv);
+        Assert.Contains("phone/evidence-manifest.csv", File.ReadAllText(Path.Combine(caseFolder, "SHA256SUMS.txt")));
+        Assert.DoesNotContain(facts, f => f.Sub.Contains("Evidence Manifest"));
     }
 
     internal static Task<(int Exit, string StdOut, string StdErr)> RunCliAsync(params string[] args) =>

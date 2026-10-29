@@ -55,6 +55,13 @@ internal sealed class CollectorSession
 
     public string? StreamSha256 { get; private set; }
 
+    public long StreamBytes { get; private set; }
+
+    /// <summary>SHA-256 and size of the APK that was installed (ForenSight's own tool, not phone data).</summary>
+    public string? ApkSha256 { get; private set; }
+
+    public long ApkBytes { get; private set; }
+
     /// <summary>Runs the agent. Returns the parser holding its facts, or null (see <see cref="Refusal"/>).</summary>
     public async Task<AgentStreamParser?> RunAsync(string phoneFolder, CancellationToken ct)
     {
@@ -65,7 +72,9 @@ internal sealed class CollectorSession
             return null;
         }
         var pinned = PinnedApkSha256Override ?? PinnedApkSha256;
-        var actual = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(apk, ct))).ToLowerInvariant();
+        var apkBytes = await File.ReadAllBytesAsync(apk, ct);
+        var actual = Convert.ToHexString(SHA256.HashData(apkBytes)).ToLowerInvariant();
+        (ApkSha256, ApkBytes) = (actual, apkBytes.Length);
         if (pinned.Length == 0)
         {
             Refusal = $"this build has no pinned SHA-256 for {ApkFileName} (found {actual}); an unpinned agent is never installed on evidence";
@@ -256,6 +265,7 @@ internal sealed class CollectorSession
             try { await raw.FlushAsync(CancellationToken.None); }
             catch (IOException) { /* the size and hash below still describe what was written */ }
             StreamSha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+            StreamBytes = bytes;
             Footprint($"Collector app stream saved to '{streamPath}' exactly as received ({bytes:N0} byte(s), {lines:N0} line(s), SHA-256 {StreamSha256}). " +
                       (parser.Ended ? "The stream ended normally." : "The stream ended WITHOUT the app's end record — the collection may be partial.") +
                       (interrupted is null ? "" : $" It was cut off by {interrupted}; artifacts the app had finished are kept, the rest take the ADB fallback.") +

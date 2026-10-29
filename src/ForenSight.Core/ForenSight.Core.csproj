@@ -13,6 +13,7 @@
        ForenSight.Modules' own InternalsVisibleTo for HashsetLoader's equivalent test-lowered caps. -->
   <ItemGroup>
     <InternalsVisibleTo Include="ForenSight.Tests" />
+    <InternalsVisibleTo Include="ForenSight.Modules" /> <!-- HashExport.Cell: the phone evidence manifest reuses its CSV quoting -->
   </ItemGroup>
 
   <ItemGroup>
