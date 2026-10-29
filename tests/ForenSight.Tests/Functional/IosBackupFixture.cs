@@ -66,7 +66,7 @@ internal static class IosBackupFixture
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = "INSERT INTO Files VALUES ($id, $d, $p, 1, $f)";
                 cmd.Parameters.AddWithValue("$id", fileId);
-                cmd.Parameters.AddWithValue("$d", domain);
+                cmd.Parameters.AddWithValue("$d", (object?)domain ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$p", rel);
                 cmd.Parameters.AddWithValue("$f", MbFileArchive(wrapped, FileClass, plain.Length));
                 cmd.ExecuteNonQuery();

@@ -97,7 +97,7 @@ public sealed class MobilePostureTests
     private static object? PlistReader(string xml) => ForenSight.Modules.Common.PlistReader.ParseAny(Encoding.UTF8.GetBytes(xml));
 
     // A plain (unencrypted) backup folder holding the given files, enough for Manifest.db lookups.
-    private static string PlainBackup(string root, params (string Domain, string Rel, string Xml)[] files)
+    internal static string PlainBackup(string root, params (string Domain, string Rel, string Xml)[] files)
     {
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "Manifest.plist"),

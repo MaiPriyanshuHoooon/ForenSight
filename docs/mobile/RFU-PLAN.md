@@ -87,6 +87,10 @@ Phone runs for c, d and f are batched into as few sessions as possible.
 
 **Measured on the kept backup (counts only):** parse time before/after C6 (median of 3), decrypted DB sizes (peak memory), WAL/SHM rows for the 4 DBs and the d3/d4 candidates, AppDomain matches and chat-app states, schema gaps (expected 0), manifest row count, per-sub-artifact counts unchanged.
 
+**Measured 2026-10-30 (audit/review fixes, counts only):**
+- **WAL/SHM (e1 C1):** 0 `-wal`/`-shm` rows in Manifest.db for sms.db, CallHistory.storedata, AddressBook.sqlitedb, History.db, Accounts3.sqlite, interactionC.db and NoteStore.sqlite (3 WAL files in the whole 122,807-file backup, none of them these). `ExtractDatabase` is therefore not built; build it only if a future backup lists a WAL for a parsed database.
+- **Peak memory (S3):** decrypted parsed DBs total 22.5 MB (sms 7.9, AddressBook 12.8, CallHistory 1.4, History 0.4); at most 4 are held at once, each as encrypted + decrypted bytes, so the parallel parse peaks near 50 MB. The larger cost is Manifest.db (213 MB encrypted, read and decrypted once in `IosBackup.Open`, about 430 MB transient, sequential, before the parallel parse). Both are far below 1 GB, so no code change; d3's interactionC.db (46 MB) fits the same budget.
+
 **Gateway check:** e1–e5 are inside #26/#27. d3/d4 (Accounts3.sqlite, interactionC.db, keyboard words) are not named in #27 §6; same acquisition method, so a one-line §6 amendment, operator to confirm.
 
 **Operator decisions (2026-10-29):** no `IPhoneFileSystem` interface yet; e4 ships as a **CSV only** (`phone/evidence-manifest.csv` in the case folder, covered by SHA256SUMS, not a report table, so no facts, brief or NotAnAct line), scoped to the files ForenSight read; `data_coverage` on every installed-app row; e5 kept; d3/d4 covered by a one-line Gateway #27 §6 amendment.
