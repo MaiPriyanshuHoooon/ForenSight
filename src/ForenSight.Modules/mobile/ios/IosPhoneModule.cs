@@ -39,15 +39,6 @@ public sealed class IosPhoneModule : ICollectorModule
     internal static TimeSpan BackupStartRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
     internal static TimeSpan CleanupRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>The databases Phase 2 parses: (domain, relative path, what, parser).</summary>
-    private static readonly (string Domain, string Path, string Name, Func<string, string, List<Fact>> Parse)[] Databases =
-    {
-        ("HomeDomain", "Library/SMS/sms.db", "Messages (sms.db)", IosParsers.Messages),
-        ("HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", "Call Log (CallHistory.storedata)", IosParsers.Calls),
-        ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", "Contacts (AddressBook.sqlitedb)", IosParsers.Contacts),
-        ("HomeDomain", "Library/Safari/History.db", "Browsing History (Safari History.db)", IosParsers.SafariHistory),
-    };
-
     public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
         if (context.Device is not { Kind: TargetKind.IosDevice } device)
@@ -344,8 +335,9 @@ public sealed class IosPhoneModule : ICollectorModule
             "deleted, not overwritten, so until the space is reused they may be recoverable from this computer's disk" : "NOT encrypted")}).");
 
         var counts = new List<string>();
-        foreach (var (domain, path, name, parse) in Databases)
+        foreach (var parser in IosParsers.Registry)
         {
+            var (domain, path, name, parse) = (parser.Domain, parser.Path, parser.Name, parser.Parse);
             try
             {
                 var plain = backup.Extract(domain, path);

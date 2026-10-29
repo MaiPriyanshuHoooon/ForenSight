@@ -6,6 +6,11 @@ using Microsoft.Data.Sqlite;
 
 namespace ForenSight.Modules.Mobile.Ios;
 
+/// <summary>One backup database ForenSight reads: where it lives, which sub-artifact it feeds, the tables and columns the
+/// parser reads (a missing table means no parse, a missing column is disclosed), and the parser itself.</summary>
+internal sealed record IosParser(string AppId, string Domain, string Path, string SubArtifact, string Name, string VerifiedOn,
+    IReadOnlyDictionary<string, string[]> Schema, Func<string, string, List<Fact>> Parse);
+
 /// <summary>
 /// iPhone backup databases → facts in the shared vocabulary (docs/schema/common-fields.md). Table and
 /// column names follow Apple's schemas as documented by iLEAPP (MIT; consulted, not copied). Each parser
@@ -15,6 +20,25 @@ namespace ForenSight.Modules.Mobile.Ios;
 internal static class IosParsers
 {
     public const string Source = "encrypted backup";
+
+    private const string Verified = "iPhone 15 Pro, iOS 26.3.1 (2026-10-29)";
+
+    // Tables and columns each parser reads; optional joins the parser itself guards (attachments) are not listed.
+    public static readonly IReadOnlyList<IosParser> Registry = new IosParser[]
+    {
+        new("com.apple.MobileSMS", "HomeDomain", "Library/SMS/sms.db", PhoneFacts.Messages, "Messages (sms.db)", Verified, Schema(
+            ("message", "ROWID text attributedBody date date_read is_from_me service is_read handle_id"),
+            ("handle", "ROWID id"), ("chat_message_join", "chat_id message_id"), ("chat", "ROWID chat_identifier display_name")), Messages),
+        new("com.apple.mobilephone", "HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", PhoneFacts.CallLog, "Call Log (CallHistory.storedata)", Verified, Schema(
+            ("ZCALLRECORD", "Z_PK ZDATE ZDURATION ZORIGINATED ZANSWERED ZADDRESS ZSERVICE_PROVIDER ZNAME ZLOCATION")), Calls),
+        new("com.apple.MobileAddressBook", "HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", PhoneFacts.Contacts, "Contacts (AddressBook.sqlitedb)", Verified, Schema(
+            ("ABPerson", "ROWID First Middle Last Organization Nickname"), ("ABMultiValue", "record_id property value")), Contacts),
+        new("com.apple.mobilesafari", "HomeDomain", "Library/Safari/History.db", PhoneFacts.BrowsingHistory, "Browsing History (Safari History.db)", Verified, Schema(
+            ("history_visits", "history_item visit_time title"), ("history_items", "id url")), SafariHistory),
+    };
+
+    private static IReadOnlyDictionary<string, string[]> Schema(params (string Table, string Columns)[] tables) =>
+        tables.ToDictionary(t => t.Table, t => t.Columns.Split(' '), StringComparer.OrdinalIgnoreCase);
 
     // ---- Messages: HomeDomain Library/SMS/sms.db ---------------------------------------------------
 
