@@ -344,9 +344,15 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: the backup's file list could not be counted — {ex.GetType().Name}: {ex.Message}. Per-app coverage says so.");
         }
 
-        var counts = new List<string>();
-        foreach (var parser in IosParsers.Registry)
+        // Independent databases parse side by side; slots keep registry order so facts and the footprint read the same at any width.
+        var registry = IosParsers.Registry;
+        var rowsBySlot = new List<Fact>[registry.Count];
+        var counts = new string[registry.Count];
+        var workers = Math.Max(1, context.CapWorkers(Math.Min(registry.Count, Environment.ProcessorCount)));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Parallel.For(0, registry.Count, new ParallelOptions { MaxDegreeOfParallelism = workers }, i =>
         {
+            var parser = registry[i];
             var (domain, path, name, parse) = (parser.Domain, parser.Path, parser.Name, parser.Parse);
             SchemaGap? gap = null;
             try
@@ -354,29 +360,33 @@ public sealed class IosPhoneModule : ICollectorModule
                 var plain = backup.Extract(domain, path, parser.SubArtifact);
                 if (plain is null)
                 {
-                    counts.Add($"{name}: not in the backup");
-                    continue;
+                    counts[i] = $"{name}: not in the backup";
+                    return;
                 }
                 gap = IosParsers.CheckSchema(plain, parser.Schema, out var notSqlite);
                 if (notSqlite)
                 {
-                    counts.Add($"{name}: not an SQLite database ({new FileInfo(plain).Length:N0} bytes); not parsed");
-                    continue;
+                    counts[i] = $"{name}: not an SQLite database ({new FileInfo(plain).Length:N0} bytes); not parsed";
+                    return;
                 }
                 if (gap!.MissingTables.Count > 0)
                 {
-                    counts.Add($"{name}: {gap.Describe()}");
-                    continue;
+                    counts[i] = $"{name}: {gap.Describe()}";
+                    return;
                 }
                 var rows = parse(Id, plain);
-                facts.AddRange(rows);
-                counts.Add($"{name}: {rows.Count:N0}" + (gap.None ? "" : $" ({gap.Describe()})"));
+                rowsBySlot[i] = rows;
+                counts[i] = $"{name}: {rows.Count:N0}" + (gap.None ? "" : $" ({gap.Describe()})");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                counts.Add($"{name}: FAILED — {ex.GetType().Name}: {ex.Message}" + (gap is { None: false } ? $" ({gap.Describe()})" : ""));
+                counts[i] = $"{name}: FAILED — {ex.GetType().Name}: {ex.Message}" + (gap is { None: false } ? $" ({gap.Describe()})" : "");
             }
-        }
+        });
+        clock.Stop();
+        foreach (var rows in rowsBySlot)
+            if (rows is not null)
+                facts.AddRange(rows);
         if (posture is not null)
         {
             try
@@ -391,7 +401,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 Disclose(context, $"iPhone: device posture could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
             }
         }
-        Disclose(context, "iPhone backup contents parsed — " + string.Join("; ", counts) + ".");
+        Disclose(context, "iPhone backup contents parsed — " + string.Join("; ", counts) + $". Databases decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker(s).");
         return facts;
     }
 

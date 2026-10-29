@@ -173,4 +173,30 @@ public sealed class MobileRfuTests
         Assert.Contains(lines, l => l.StartsWith("\"'=HYPERLINK") || l.StartsWith("'=HYPERLINK"));
         Assert.Contains("phone/crash-reports/=cmd-2025-10-25-211400.ips", row);
     }
+
+    [Fact]
+    public void Parallel_parse_gives_the_same_facts_at_one_worker_and_at_default_and_a_corrupt_database_loses_only_itself()
+    {
+        using var dir = new TempDirectory();
+        var backupDir = Path.Combine(dir.Path, "backup");
+        IosBackupFixture.Build(backupDir, Password, extra: new[] { ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", new byte[] { 9, 9, 9 }) });
+        List<string> Run(int? cap, out string line)
+        {
+            var fp = new FootprintLog();
+            var context = new CollectionContext
+            {
+                TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out" + cap), Progress = new ProgressBroadcaster(), Footprint = fp,
+                Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid), WorkerCap = cap,
+            };
+            var facts = new IosPhoneModule().ParseBackup(context, backupDir, Password);
+            line = fp.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail;
+            return facts.Select(f => f.SubArtifact + "|" + string.Join(",", f.Fields.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value))).ToList();
+        }
+        var one = Run(1, out var line1);
+        var many = Run(null, out var lineN);
+        Assert.Equal(one, many);                       // same facts, same registry order
+        Assert.Contains("1 worker(s)", line1);
+        Assert.Contains("Contacts (AddressBook.sqlitedb): not an SQLite database", lineN);
+        Assert.Equal(new[] { "Messages", "Call Log", "Browsing History" }, one.Select(r => r.Split('|')[0]).Distinct());
+    }
 }
