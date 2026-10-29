@@ -41,7 +41,7 @@ internal enum Traits
     None = 0, Removable = 1, NotTrusted = 2, HasEnd = 4, EndClamped = 8, Risk = 16, NetLogon = 64, JustCreated = 128,
     // Phone facts: read once from the record (Incoming..AlphaSender) or stamped in Finish from Contacts / Device (Saved..NoInstallRecord).
     Incoming = 256, Outgoing = 512, Sideloaded = 1024, TakeoverSms = 2048, TakeoverOther = 4096, AlphaSender = 16384,
-    Saved = 32768, OwnNumber = 65536, NoInstallRecord = 131072,
+    Saved = 32768, OwnNumber = 65536, NoInstallRecord = 131072, NoContacts = 262144,   // NoContacts: Contacts was never collected, so "not in Contacts" cannot be judged
 }
 
 /// <summary>Which catalogue family a program belongs to.</summary>
@@ -136,6 +136,7 @@ internal static class CorrelationTable
     public const string CoverageSub = "Correlation Coverage";
     public const string OffHostSub = "Off-host Evidence";
     public const string Label = "Investigative lead · not an evaluative opinion";
+    public static readonly HashSet<string> ContactJudged = new(StringComparer.Ordinal) { "COR-PH1-01", "COR-PH5-01", "COR-PH6-01" };   // rules whose High needs the address book
     public const string DeferredW2 = "deferred to W2 (P5)";
     public const int FindingCapPerRule = 50;
     public const int HubDegree = 6;
@@ -678,8 +679,8 @@ internal static class CorrelationTable
                 "A code shared with family on purpose.",
                 "A code for an account two people share.",
             },
-            Note: "SMS and iMessage only (WhatsApp bodies are not collected); a new-login or password-changed message from the same sender ID (operator prefix such as VK- or AX- ignored) after the code is shown as an optional step; the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts",
-            Rate: s => s[2] is not null && (s[1]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
+            Note: "SMS and iMessage only (WhatsApp bodies are not collected); a new-login or password-changed message from the same sender ID (operator prefix such as VK- or AX- ignored) after the code is shown as an optional step; the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts (Contacts must have been collected)",
+            Rate: s => s[2] is not null && (s[1]!.Value.Traits & (Traits.Saved | Traits.NoContacts)) == 0 ? Severity.High : Severity.Medium,
             Checked: (0, "code messages received", "sent on", null)),
 
         new("COR-PH2-01", "Sideloaded app with takeover access", Triage.Execution,
@@ -714,8 +715,8 @@ internal static class CorrelationTable
                 "A link the person asked for or expected.",
                 "A service message with a tracking link.",
             },
-            Note: "joined on the exact link (scheme, www., trailing slash and host case folded; path case and query kept), never on the site, and a bare domain with no path or query joins nothing; a message with several links joins on its first; High when the sender is a full number that is not in Contacts and not a registered sender ID; the app installed afterwards is shown only when COR-PH2-01 or COR-PH3-01 fires on its own",
-            Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.AlphaSender)) == 0 && s[0]!.Value.Name is { } n && (n.Contains('@') || n.Length >= 8) ? Severity.High : Severity.Medium,
+            Note: "joined on the exact link (scheme, www., trailing slash and host case folded; path case and query kept), never on the site, and a bare domain with no path or query joins nothing; a message with several links joins on its first; High when the sender is a full number that is not in Contacts (Contacts must have been collected) and not a registered sender ID; the app installed afterwards is shown only when COR-PH2-01 or COR-PH3-01 fires on its own",
+            Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.AlphaSender | Traits.NoContacts)) == 0 && s[0]!.Value.Name is { } n && (n.Contains('@') || n.Length >= 8) ? Severity.High : Severity.Medium,
             Checked: (0, "links received", "opened in the browser", null)),
 
         new("COR-PH6-01", "Paid the person who called", Triage.Accounts,
@@ -728,8 +729,8 @@ internal static class CorrelationTable
             {
                 "Paying a friend, family member or a delivery or service person the owner phoned.",
             },
-            Note: "the payee named in a debit message (a 10-digit mobile number, an exact UPI id, or a checksum-valid wallet address) equals an earlier counterpart's number, or a UPI id or wallet that counterpart sent in a message; High when that person is not in Contacts; call length and app are shown as detail, never scored; an OTP message is never a payment",
-            Rate: s => (s[0]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
+            Note: "the payee named in a debit message (a 10-digit mobile number, an exact UPI id, or a checksum-valid wallet address) equals an earlier counterpart's number, or a UPI id or wallet that counterpart sent in a message; High when that person is not in Contacts (Contacts must have been collected); call length and app are shown as detail, never scored; an OTP message is never a payment",
+            Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.NoContacts)) == 0 ? Severity.High : Severity.Medium,
             Checked: (1, "debit messages naming a payee number", "name an earlier contact", null)),
 
         new("COR-PH11-01", "Flagged media passed on", Triage.Matches,

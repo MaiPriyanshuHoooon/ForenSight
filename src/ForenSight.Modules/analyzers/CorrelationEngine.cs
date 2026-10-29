@@ -250,7 +250,7 @@ internal sealed class CorrelationEngine
     }
 
     private readonly HashSet<string> _installedPkgs = new(StringComparer.OrdinalIgnoreCase);
-    private bool _installedSeen;
+    private bool _installedSeen, _contactsSeen;
     private readonly HashSet<string> _contacts = new(StringComparer.OrdinalIgnoreCase), _ownNumbers = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Contacts and Device are not acts; they are only consulted (saved-contact and own-number guards).</summary>
@@ -265,6 +265,7 @@ internal sealed class CorrelationEngine
         }
         else if (fact.SubArtifact == PhoneFacts.Contacts)
         {
+            _contactsSeen = true;
             foreach (var n in Parts(f.GetValueOrDefault("phone_numbers")).Concat(Parts(f.GetValueOrDefault("emails"))))
                 if (JoinKeys.Counterpart(n) is { } k) _contacts.Add(k);
         }
@@ -278,7 +279,7 @@ internal sealed class CorrelationEngine
     /// <summary>Stamps the guards a step cannot see at Observe time (the address book may come after the message).</summary>
     private void MarkPhone()
     {
-        if (_contacts.Count == 0 && _ownNumbers.Count == 0 && !_installedSeen) return;
+        if (_contacts.Count == 0 && _ownNumbers.Count == 0 && !_installedSeen && _contactsSeen) return;
         for (var i = 0; i < _events.Count; i++)
         {
             var e = _events[i];
@@ -287,6 +288,7 @@ internal sealed class CorrelationEngine
             {
                 if (_contacts.Contains(n)) t |= Traits.Saved;
                 if (_ownNumbers.Contains(n)) t |= Traits.OwnNumber;
+                if (!_contactsSeen && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0) t |= Traits.NoContacts;
             }
             if (_installedSeen && e.Kind == ActKind.Executed && e.Proj.Tag == "appuse" && e.Name is { } up && !_installedPkgs.Contains(up)) t |= Traits.NoInstallRecord;
             if (t != Traits.None) _events[i] = e with { Traits = e.Traits | t };
@@ -1560,6 +1562,7 @@ internal sealed class CorrelationEngine
             var side = linked.Any(x => x.Link == LinkType.SideBySide);
             f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (linked.Count > 0 && linked.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
             if (pb.Rate is { } rate && !f.Steps.Any(x => x.E.HighPlus)) f.Severity = rate(chosen.Select(c => c is null ? (ActEvent?)null : c.E).ToArray());   // a High+ constituent keeps the finding High (§3.6)
+            if (CorrelationTable.ContactJudged.Contains(pb.Id) && f.Steps.Any(x => (x.E.Traits & Traits.NoContacts) != 0)) f.Completeness += "; Contacts was not collected, so \"not in Contacts\" could not be judged";
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
             f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";

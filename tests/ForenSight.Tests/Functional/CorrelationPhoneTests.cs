@@ -27,7 +27,7 @@ public class CorrelationPhoneTests
     {
         var l = new List<Fact> { Msg("incoming", "VK-HDFCBK", "482913 is your OTP for login. Do not share.", T(10, 0)), Msg("outgoing", to, bodyOut, T(10, int.Parse(outAt[3..]) + 60 * (int.Parse(outAt[..2]) - 10))) };
         if (call) l.Add(CallTo(to, T(9, 50)));
-        if (contact) l.Add(Contact("09811122233"));
+        l.Add(Contact(contact ? "09811122233" : "09000000001"));   // Contacts collected; the recipient is in it only when asked
         return l;
     }
 
@@ -82,6 +82,22 @@ public class CorrelationPhoneTests
         Assert.Empty(Rule(f, "COR-PH1-01"));
     }
 
+    [Fact]
+    public void Without_a_Contacts_collection_the_unsaved_rules_stay_Medium_and_say_so()
+    {
+        var noBook = OtpScenario().Where(f => f.SubArtifact != "Contacts");
+        var f1 = Assert.Single(Rule(noBook, "COR-PH1-01"));
+        Assert.Equal(Severity.Medium, f1.Severity);
+        Assert.Contains("Contacts was not collected", f1.Fields["completeness"]);
+        var link = LinkScenario().Where(f => f.SubArtifact != "Contacts");
+        Assert.Equal(Severity.Medium, Assert.Single(Rule(link, "COR-PH5-01")).Severity);
+        var pay = PayScenario().Where(f => f.SubArtifact != "Contacts");
+        var f6 = Assert.Single(Rule(pay, "COR-PH6-01"));
+        Assert.Equal(Severity.Medium, f6.Severity);
+        Assert.Contains("Contacts was not collected", f6.Fields["completeness"]);
+        Assert.DoesNotContain("Contacts was not collected", Assert.Single(Rule(OtpScenario(), "COR-PH1-01")).Fields["completeness"]);
+    }
+
     // ---- PH-2 ----
     private static Fact Sideload(string pkg = "com.evil.kyc", string perms = "read SMS; receive SMS", string risk = "Sideloaded + can read SMS") =>
         App(pkg, T(9, 0), A, ("installer", "ADB / sideloaded (no installer recorded)"), ("risk_indicator", risk), ("granted_permissions", perms), ("launchable", "false"));
@@ -122,7 +138,7 @@ public class CorrelationPhoneTests
     {
         Fact Pay(string id) => Msg("incoming", "VK-HDFCBK", $"Rs 900.00 debited from A/c XX1234 and credited to VPA {id} (UPI Ref 2)", T(9, 30));
         var ask = Msg("incoming", "+91 90000 11111", "send the fee to scam.fee@okaxis now", T(9, 0));
-        Assert.Equal(Severity.High, Assert.Single(Rule(new[] { ask, Pay("scam.fee@okaxis") }, "COR-PH6-01")).Severity);
+        Assert.Equal(Severity.High, Assert.Single(Rule(new[] { ask, Pay("scam.fee@okaxis"), Contact("09000000001") }, "COR-PH6-01")).Severity);
         Assert.Empty(Rule(new[] { ask, Pay("other.person@okaxis") }, "COR-PH6-01"));
     }
 
@@ -248,7 +264,7 @@ public class CorrelationPhoneTests
     {
         var l = new List<Fact> { Msg("incoming", sender, "Parcel held, pay fee: https://parcel-track.example/hold?id=7", T(10, 0), I),
             Mod(I, "Browsing History", ("url", visit), ("visit_time_utc", T(10, 20))) };
-        if (contact) l.Add(Contact("09000011111", I));
+        l.Add(Contact(contact ? "09000011111" : "09000000001", I));
         return l;
     }
 
@@ -287,7 +303,7 @@ public class CorrelationPhoneTests
     {
         var l = new List<Fact> { CallTo("+91 98111 22233", T(9, 0), "incoming"),
             Msg("incoming", "VK-HDFCBK", $"Rs 4500.00 debited from A/c XX1234 on 10-10-26 and credited to VPA {payee}@ybl (UPI Ref 1)", T(9, 30)) };
-        if (contact) l.Add(Contact("09811122233"));
+        l.Add(Contact(contact ? "09811122233" : "09000000001"));
         return l;
     }
 
