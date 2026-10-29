@@ -39,7 +39,7 @@ internal static class PhoneCoverage
     };
 
     public const string AndroidSandbox = "app data not read — each app's private files sit in a sandbox Android does not open to a non-root USB reader; " +
-        "only the system's SMS, call, contact and app lists were read";
+        "only what the system exposes was read: its SMS, call, contact and app lists, the Collector app's stream and logcat";
 
     /// <summary>The state of one iOS app: parsed / in the backup but unparsed (with its file count) / not in the backup.</summary>
     public static string Ios(string bundleId, BackupInventory? backup)

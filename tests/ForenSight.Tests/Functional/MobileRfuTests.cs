@@ -132,6 +132,8 @@ public sealed class MobileRfuTests
         Assert.All(facts, f => Assert.Equal(PhoneCoverage.AndroidSandbox, f.Fields[PhoneCoverage.Field]));
         Assert.Contains("WhatsApp (com.whatsapp)", line);
         Assert.DoesNotContain("game", line);
+        Assert.Contains("logcat", PhoneCoverage.AndroidSandbox);
+        Assert.Contains("Collector app's stream", PhoneCoverage.AndroidSandbox);
     }
 
     private static string Sha(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)).ToLowerInvariant();
