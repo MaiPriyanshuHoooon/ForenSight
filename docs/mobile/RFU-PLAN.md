@@ -26,7 +26,7 @@ Every new sub-artifact meets the CLAUDE.md "Done means" table:
 | e5 | Parallel parsing (#7) | Backup databases parsed in parallel through `context.Workers` / `CapWorkers`, measured on a real backup. | — |
 | d1 | SIM, carrier, subscriptions | iPhone: ICCID and phone number from lockdown. Android: SIM state and subscriptions from `dumpsys` (isub / telephony.registry). | Yes (OEM output varies) |
 | d2 | Wi-Fi networks | iPhone: known networks from the encrypted backup. Android: saved networks from `dumpsys wifi`, disclosing what each OEM hides. | Yes |
-| d3 | iPhone accounts | `Accounts3.sqlite` (HomeDomain) → `Accounts`, same fields as Android. | Yes (check it is in a real backup) |
+| d3 | iPhone accounts | `Accounts3.sqlite` (HomeDomain) → `Accounts`, same fields as Android. **Built 2026-10-30**: present in the kept backup (262 KB, 19 rows); 7 kept, 12 removed (service bindings, placeholders). UNVERIFIED-ON-HARDWARE beyond that one iPhone 15 Pro / iOS 26.3.1. | Yes (check it is in a real backup) |
 | d4 | iPhone extras from the backup | `interactionC.db` (who the owner interacts with), Notes, keyboard learned words if present, a Health summary only if it is quick. **Each one is checked in a real backup before it is built.** | Yes |
 | d5 | Photo EXIF location | Only if cheap (EXIF GPS from media already listed). Full media hashing waits. | — |
 | f | Demo polish | Device card, Communications view, the new general artifacts and the coverage report read well; GUI Scope step; a short demo script (commands + what to show). | Yes (real report) |

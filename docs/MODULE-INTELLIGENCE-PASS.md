@@ -833,6 +833,7 @@ discloses every rule's count per scan, so the first real sweep will show any rul
 | ◐ | Media | android | Listing only (Phase 1). Unfiltered; hashing is Phase 3. |
 | ◐ | Browsing History | ios | Safari: one row per visit, each with its own time, then the shared `BrowsingHistoryGrouping` (same as the Mac) folds one title on one host into one row; every visit time survives in `other_visits_utc` (§2c). |
 | ◐ | Crash Logs | ios | Not an act. Time from the report header with its zone; a file-name date is `timestamp_local`, never UTC. |
+| ◐ | Accounts | ios | RFU d3, `Accounts3.sqlite`. One row per real sign-in; child service bindings (CalDAV, CardDAV, CloudKit, Find My, Notes IMAP: a parent account) fold into the parent's `services`; inactive/unauthenticated/hidden/username-less placeholders (Holiday Calendar, sandboxed or lapsed iTunes Store) removed. Rule reasoned from the kept backup: 19 rows, 12 removed, 7 kept. Keyed on the account's own state, never on the writing process. Not an act (Android shares the sub-artifact). |
 | ◐ | Device | both | One row: getprop + the app's record (Android), lockdown (iOS). Android also records airplane mode and warns when it is off. |
 | — | System Log | android | Raw `logcat -d` saved to the case folder with its SHA-256; not parsed into facts until Phase 5. |
 

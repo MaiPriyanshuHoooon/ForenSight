@@ -32,7 +32,7 @@ internal sealed record SchemaGap(IReadOnlyList<string> MissingTables, IReadOnlyL
 /// opens a decrypted SCRATCH copy read-only and tolerates a missing optional column (schemas drift across iOS
 /// versions) by degrading that field to null; a missing key column or table fails only that artifact, and the line says so.
 /// </summary>
-internal static class IosParsers
+internal static partial class IosParsers
 {
     public const string Source = "encrypted backup";
 
@@ -51,6 +51,8 @@ internal static class IosParsers
             ("ABPerson", "ROWID First Middle Last Organization Nickname"), ("ABMultiValue", "record_id property value")), Contacts),
         new("com.apple.mobilesafari", "HomeDomain", "Library/Safari/History.db", PhoneFacts.BrowsingHistory, "Browsing History (Safari History.db)", Verified, Schema(
             ("history_visits", "history_item visit_time title"), ("history_items", "id url")), SafariHistory),
+        new("com.apple.accountsd", "HomeDomain", "Library/Accounts/Accounts3.sqlite", PhoneFacts.Accounts, "Accounts (Accounts3.sqlite)", Verified, Schema(
+            ("ZACCOUNT", "Z_PK ZACCOUNTTYPE ZPARENTACCOUNT ZUSERNAME ZOWNINGBUNDLEID ZDATE ZACTIVE ZAUTHENTICATED ZVISIBLE"), ("ZACCOUNTTYPE", "Z_PK ZIDENTIFIER ZACCOUNTTYPEDESCRIPTION")), AccountsDb),
     };
 
     private static IReadOnlyDictionary<string, string[]> Schema(params (string Table, string Columns)[] tables) =>

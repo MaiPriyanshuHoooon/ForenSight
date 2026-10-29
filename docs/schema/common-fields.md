@@ -131,7 +131,9 @@ Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_ut
 ### `Accounts` — not an act; join key e-mail / phone
 
 `account_name`, `account_type` (`com.google`, `com.whatsapp`, `com.samsung.android.mobileservice`…),
-`application`, `source`.
+`application`, `source`. iPhone adds `owning_app` (the app that created the account), `created_utc` (when it
+was added) and `services` (`;`-separated: the calendar, contacts, Find My… bindings that hang off the sign-in).
+Service bindings and inactive, unauthenticated, hidden or username-less placeholders are not emitted.
 
 ### `Calendar` — act: event (Range)
 

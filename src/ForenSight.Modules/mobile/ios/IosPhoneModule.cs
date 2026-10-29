@@ -388,7 +388,8 @@ public sealed class IosPhoneModule : ICollectorModule
                 var rows = parser.Parse(Id, plain);
                 rowsBySlot[i] = rows;
                 var note = gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})";
-                counts[i] = $"{name}: {rows.Count:N0}" + note;
+                var removed = IosParsers.Removed.TryRemove(parser.SubArtifact, out var rm) ? $" [{rm}]" : "";
+                counts[i] = $"{name}: {rows.Count:N0}" + removed + note;
                 coverage[i] = $"parsed — {name} ({rows.Count:N0} rows{(gap.None ? "" : "; " + gap.Describe(true, parser.VerifiedOn))})";
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

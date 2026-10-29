@@ -1497,7 +1497,8 @@
     "summary": "Accounts signed in on the phone, such as Google, WhatsApp or Samsung.",
     "shows": [
       "The account name (often an e-mail address or phone number)",
-      "Which app or service it belongs to"
+      "Which app or service it belongs to",
+      "On an iPhone: when the account was added and which services (calendar, contacts, Find My) hang off it"
     ],
     "matters": "Identifies the owner's online identities, which can be followed up with the service provider."
   },
