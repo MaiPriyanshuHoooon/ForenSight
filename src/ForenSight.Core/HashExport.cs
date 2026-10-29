@@ -221,13 +221,5 @@ internal static class HashExport
         }
     }
 
-    /// <summary>RFC 4180 quoting plus spreadsheet formula neutralisation; target paths are untrusted.</summary>
-    internal static string Cell(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-            return "";
-        if (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
-            value = "'" + value;
-        return value.AsSpan().IndexOfAny(",\"\r\n") >= 0 ? '"' + value.Replace("\"", "\"\"") + '"' : value;
-    }
+    internal static string Cell(string? value) => CsvCell.Quote(value);
 }

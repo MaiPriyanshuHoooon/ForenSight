@@ -6,17 +6,16 @@ namespace ForenSight.Modules.Mobile;
 
 /// <summary>
 /// phone/evidence-manifest.csv: one row per file ForenSight read from the phone, with the SHA-256 of the exact bytes it parsed.
-/// A CSV in the case folder only (SHA256SUMS.txt covers it), never a fact. Rows are added from the bytes a reader already holds,
-/// so nothing is read twice.
+/// A CSV in the case folder only (SHA256SUMS.txt covers it), never a fact.
 /// </summary>
 internal sealed class PhoneEvidenceManifest(string caseRoot)
 {
     public const string FileName = "evidence-manifest.csv";
     private const string Header = "Phone Path,Object Hashed,SHA-256,Size (bytes),Stored As,Used For";
 
-    private readonly List<string[]> _rows = new();
+    private sealed record Row(string PhonePath, string ObjectHashed, string Sha256, string Size, string StoredAs, string UsedFor);
 
-    public int Count { get { lock (_rows) return _rows.Count; } }
+    private readonly List<Row> _rows = new();
 
     /// <summary>Case-relative path (forward slashes) of something this run kept; the full path when it lies outside the case folder.</summary>
     public string StoredAs(string path)
@@ -28,15 +27,15 @@ internal sealed class PhoneEvidenceManifest(string caseRoot)
     public void Add(string phonePath, string objectHashed, string sha256, long sizeBytes, string? storedAs, string usedFor)
     {
         lock (_rows)
-            _rows.Add(new[] { phonePath, objectHashed, sha256, sizeBytes.ToString(CultureInfo.InvariantCulture), storedAs ?? "", usedFor });
+            _rows.Add(new Row(phonePath, objectHashed, sha256, sizeBytes.ToString(CultureInfo.InvariantCulture), storedAs ?? "", usedFor));
     }
 
     /// <summary>Writes the CSV (rows sorted, so parallel readers give one order) and discloses it; nothing is written when no row exists.</summary>
     public void Write(CollectionContext context, string moduleId, string phoneFolder)
     {
-        string[][] rows;
+        Row[] rows;
         lock (_rows)
-            rows = _rows.OrderBy(r => r[0], StringComparer.Ordinal).ThenBy(r => r[5], StringComparer.Ordinal).Distinct(new RowComparer()).ToArray();
+            rows = _rows.OrderBy(r => r.PhonePath, StringComparer.Ordinal).ThenBy(r => r.UsedFor, StringComparer.Ordinal).Distinct().ToArray();
         if (rows.Length == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone evidence manifest: {FileName} NOT written — no file was read from the phone.");
@@ -47,7 +46,7 @@ internal sealed class PhoneEvidenceManifest(string caseRoot)
             Directory.CreateDirectory(phoneFolder);
             var sb = new StringBuilder(Header).Append("\r\n");
             foreach (var r in rows)
-                sb.Append(string.Join(',', r.Select(HashExport.Cell))).Append("\r\n");
+                sb.Append(string.Join(',', new[] { r.PhonePath, r.ObjectHashed, r.Sha256, r.Size, r.StoredAs, r.UsedFor }.Select(CsvCell.Quote))).Append("\r\n");
             File.WriteAllText(Path.Combine(phoneFolder, FileName), sb.ToString(), new UTF8Encoding(false));
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Phone evidence manifest: phone/{FileName} lists the {rows.Length:N0} file(s) ForenSight read from the phone — where each sits on the phone, what was hashed, its SHA-256 and size, " +
@@ -59,11 +58,5 @@ internal sealed class PhoneEvidenceManifest(string caseRoot)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone evidence manifest: {FileName} could not be written — {ex.GetType().Name}: {ex.Message}.");
         }
-    }
-
-    private sealed class RowComparer : IEqualityComparer<string[]>
-    {
-        public bool Equals(string[]? a, string[]? b) => a!.SequenceEqual(b!);
-        public int GetHashCode(string[] r) => HashCode.Combine(r[0], r[2], r[5]);
     }
 }
