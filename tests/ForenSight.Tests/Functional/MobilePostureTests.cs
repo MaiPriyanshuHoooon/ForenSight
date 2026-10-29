@@ -58,7 +58,7 @@ public sealed class MobilePostureTests
         Assert.Equal("com.work.agent (User 10)", profile);
 
         var (d2, p2) = AdbSystemCollectors.ParseDevicePolicy("Device Policy Manager state:\n  Immutable state:\n    mHasFeature=true\n");
-        Assert.Equal(("none set", "none set"), (d2, p2));
+        Assert.Equal(("none found in dump (parser unverified on hardware)", "none found in dump (parser unverified on hardware)"), (d2, p2));
         Assert.Equal((null, null), AdbSystemCollectors.ParseDevicePolicy("Can't find service: device_policy"));
         Assert.Equal((null, null), AdbSystemCollectors.ParseDevicePolicy(null));
     }

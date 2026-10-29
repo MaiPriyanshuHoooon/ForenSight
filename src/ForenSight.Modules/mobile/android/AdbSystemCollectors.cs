@@ -102,7 +102,8 @@ internal static class AdbSystemCollectors
             else if (t == "isOrganizationOwnedDevice=true") orgOwned = true;
         }
         Flush();
-        return (owners.Count == 0 ? "none set" : string.Join("; ", owners), profiles.Count == 0 ? "none set" : string.Join("; ", profiles));
+        const string None = "none found in dump (parser unverified on hardware)";   // an unparsed block reads the same as an absent one
+        return (owners.Count == 0 ? None : string.Join("; ", owners), profiles.Count == 0 ? None : string.Join("; ", profiles));
     }
 
     /// <summary>One package from <c>dumpsys package packages</c>.</summary>
