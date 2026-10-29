@@ -82,6 +82,19 @@ internal sealed class IosBackup
         return list;
     }
 
+    /// <summary>File count per domain (regular files only), read once from Manifest.db; nothing is decrypted.</summary>
+    public Dictionary<string, int> DomainFileCounts()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        using var conn = OpenReadOnly(_manifestDbPath);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT domain, COUNT(*) FROM Files WHERE flags = 1 GROUP BY domain";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            counts[r.GetString(0)] = (int)r.GetInt64(1);
+        return counts;
+    }
+
     /// <summary>A decrypted copy of <paramref name="domain"/>/<paramref name="relativePath"/>, or null when the
     /// backup does not hold it.</summary>
     public string? Extract(string domain, string relativePath)

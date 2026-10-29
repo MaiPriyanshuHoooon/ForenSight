@@ -15,7 +15,8 @@ internal static class IosBackupFixture
     public const uint FileClass = 3; // NSFileProtectionCompleteUntilFirstUserAuthentication
 
     /// <summary>Writes Manifest.plist, Manifest.db and the four Phase-2 databases into <paramref name="dir"/>.</summary>
-    public static void Build(string dir, string password, string udid = "00008110-001A2B3C4D5E")
+    public static void Build(string dir, string password, string udid = "00008110-001A2B3C4D5E",
+        IEnumerable<(string Domain, string Path, byte[] Bytes)>? extra = null, string[]? applications = null)
     {
         Directory.CreateDirectory(dir);
         var salt = RandomNumberGenerator.GetBytes(20);
@@ -35,22 +36,27 @@ internal static class IosBackupFixture
         // Files to put in the backup.
         var work = Path.Combine(dir, "..", "fixture-plain-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
-        var files = new List<(string Domain, string Path, string Local)>
+        var files = new List<(string Domain, string Path, byte[] Bytes)>
         {
-            ("HomeDomain", "Library/SMS/sms.db", SmsDb(Path.Combine(work, "sms.db"))),
-            ("HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", CallDb(Path.Combine(work, "calls.db"))),
-            ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", AddressBook(Path.Combine(work, "ab.db"))),
-            ("HomeDomain", "Library/Safari/History.db", Safari(Path.Combine(work, "history.db"))),
+            ("HomeDomain", "Library/SMS/sms.db", File.ReadAllBytes(SmsDb(Path.Combine(work, "sms.db")))),
+            ("HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", File.ReadAllBytes(CallDb(Path.Combine(work, "calls.db")))),
+            ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", File.ReadAllBytes(AddressBook(Path.Combine(work, "ab.db")))),
+            ("HomeDomain", "Library/Safari/History.db", File.ReadAllBytes(Safari(Path.Combine(work, "history.db")))),
         };
+        // An extra with the same domain + path replaces the default; any other is added.
+        foreach (var e in extra ?? Array.Empty<(string, string, byte[])>())
+        {
+            files.RemoveAll(f => f.Domain == e.Domain && f.Path == e.Path);
+            files.Add(e);
+        }
 
         var manifestDbPlain = Path.Combine(work, "Manifest.db");
         using (var conn = Open(manifestDbPlain))
         {
             Exec(conn, "CREATE TABLE Files (fileID TEXT PRIMARY KEY, domain TEXT, relativePath TEXT, flags INTEGER, file BLOB)");
-            foreach (var (domain, rel, local) in files)
+            foreach (var (domain, rel, plain) in files)
             {
                 var fileId = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(domain + "-" + rel))).ToLowerInvariant();
-                var plain = File.ReadAllBytes(local);
                 var fileKey = RandomNumberGenerator.GetBytes(32);
                 var wrapped = new byte[4 + 40];
                 BinaryPrimitives.WriteUInt32LittleEndian(wrapped, FileClass);
@@ -79,7 +85,7 @@ internal static class IosBackupFixture
               <key>BackupKeyBag</key><data>{Convert.ToBase64String(keybag.ToArray())}</data>
               <key>ManifestKey</key><data>{Convert.ToBase64String(manifestKey)}</data>
               <key>Lockdown</key><dict><key>ProductType</key><string>iPhone14,5</string><key>UniqueDeviceID</key><string>{udid}</string></dict>
-              <key>Applications</key><dict><key>net.whatsapp.WhatsApp</key><dict/></dict>
+              <key>Applications</key><dict>{string.Join("", (applications ?? new[] { "net.whatsapp.WhatsApp" }).Select(a => $"<key>{a}</key><dict/>"))}</dict>
             </dict></plist>
             """);
         Directory.Delete(work, recursive: true);
@@ -87,6 +93,14 @@ internal static class IosBackupFixture
 
     /// <summary>2025-10-25T21:14:00Z as Core Data seconds since 2001.</summary>
     public static readonly double T0 = (new DateTimeOffset(2025, 10, 25, 21, 14, 0, TimeSpan.Zero) - new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero)).TotalSeconds;
+
+    /// <summary>A small SQLite file built from <paramref name="sql"/>, as bytes (for a replaced or extra backup file).</summary>
+    public static byte[] SqliteBytes(string sql)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "fs-fixture-" + Guid.NewGuid().ToString("N") + ".db");
+        try { using (var c = Open(path)) Exec(c, sql); return File.ReadAllBytes(path); }
+        finally { File.Delete(path); }
+    }
 
     private static string SmsDb(string path)
     {
