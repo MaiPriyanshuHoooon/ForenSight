@@ -124,6 +124,15 @@ internal static class PhoneKeys
         return null;
     }
 
+    /// <summary>The first attachment SHA-256 of a message's ";"-joined list, lower case; null when it is not 64 hex digits.</summary>
+    public static string? Sha256(string? list)
+    {
+        var first = (list ?? "").Split(';', 2)[0].Trim();
+        if (first.Length != 64) return null;
+        foreach (var c in first) if (!char.IsAsciiHexDigit(c)) return null;
+        return first.ToLowerInvariant();
+    }
+
     /// <summary>A sender ID such as VK-HDFCBK, folded to lower case; null for a number or an e-mail.</summary>
     public static string? SenderId(string? counterpart) =>
         counterpart is { Length: >= 3 } c && !c.Contains('@') && c.Any(char.IsLetter) ? c.Trim().ToLowerInvariant() : null;

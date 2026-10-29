@@ -26,7 +26,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User, Code, Url, Payee }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId, Sender }
+internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId, Sender, AttachHash }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -732,6 +732,18 @@ internal static class CorrelationTable
             Rate: s => (s[0]!.Value.Traits & Traits.Saved) == 0 ? Severity.High : Severity.Medium,
             Checked: (1, "debit messages naming a payee number", "name an earlier contact", null)),
 
+        new("COR-PH11-01", "Flagged media passed on", Triage.Matches,
+            new[]
+            {
+                new Step("Message attachment matched a known-bad hash set", new[] { ActKind.Flagged }, e => e.Proj.Tag == "mediahash" && e.Token is not null && e.Name is not null),
+                new Step("Same file sent to someone else", new[] { ActKind.Communicated }, e => MsgKey(e, "msgmedia", Traits.Outgoing), JoinKind.Code,
+                    Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks >= a.Ticks && b.Name is { } n && !string.Equals(n, a.Name, StringComparison.OrdinalIgnoreCase) && (b.Traits & Traits.OwnNumber) == 0),
+            },
+            new[] { "Sent to police, a parent or a platform to report it." },
+            Note: "joined by the attachment's SHA-256 (the first attachment of a message with several); the recipient must differ from the person the flagged copy came from or went to; needs a hash set from the operator",
+            Rate: _ => Severity.High,
+            Checked: (0, "flagged message attachments", "were sent on to someone else", null)),
+
         AppFamily("COR-PH7-01", "Anonymity app installed, then used", Triage.Hiding, Family.Anonymity, "anonymity",
             "Ordinary privacy use; a VPN or Tor for news or travel.",
             "installed then used, joined by package; the catalogue holds Tor, Orbot and Onion Browser names, not general VPN apps; an install with no usage, and every iPhone install, is an unlinked signal"),
@@ -1136,7 +1148,8 @@ internal static class CorrelationTable
             Body("msgalert", f => HasBody(f) && Dir(f) == "incoming" && AlertWords.Any(w => f.Fields["body"]!.Contains(w, StringComparison.OrdinalIgnoreCase)), K(JoinKind.User, Norm.Sender, "counterpart")),
             Body("msgurl", f => HasBody(f) && Dir(f) == "incoming" && (f.Fields["body"]!.Contains("http", StringComparison.OrdinalIgnoreCase) || f.Fields["body"]!.Contains("www.", StringComparison.OrdinalIgnoreCase)), K(JoinKind.Url, Norm.Url, "body")),
             Body("payment", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.Payee, "body")),
-            Body("payid", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.PayId, "body")));
+            Body("payid", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.PayId, "body")),
+            Body("msgmedia", f => Dir(f) == "outgoing" && !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("attachment_sha256")), K(JoinKind.Code, Norm.AttachHash, "attachment_sha256")));
         Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
             Detail: F("Direction|direction", "Duration (s)|duration_seconds", "App|app"), Group: Triage.Internet, Tag: "call"));
         // A user install's firstInstallTime is the moment the person installed it (Exact). A preinstalled package's is the
@@ -1193,12 +1206,15 @@ internal static class CorrelationTable
         Projection Fl(Triage g, bool hasPath = true, params string[] item) =>
             new(ActKind.Flagged, Keys: hasPath ? Ks(K(JoinKind.Path, Norm.CommandPath, "path", "subject")) : null,
                 Item: item.Length > 0 ? item : F("path", "subject"), Group: g, Sig: Sig.Analyzer);
+        var MediaHash = new Projection(ActKind.Flagged, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), K(JoinKind.Code, Norm.AttachHash, "sha256")),
+            When: f => f.Fields.GetValueOrDefault("sourceSubArtifact") == "Messages" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal),
+            Group: Triage.Matches, Tag: "mediahash", NoCount: true);   // a flagged message attachment; the Hash Match row stays its own signal
         foreach (var sub in new[] { "Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "YARA Scan Result", "Hash Match", "Hash Match (Conflict)",
                      "Known-Bad Process Image", "Known-Bad Image (Conflict)" })
         {
             var p = Fl(Triage.Matches, true, "path", "matchedValue", "ruleName");
             if (sub is "Keyword Hit" or "Regex Hit" or "YARA Hit" or "Hash Match" or "Known-Bad Process Image") p = p with { Tag = "flagfile", Keys = Ks(K(JoinKind.Path, Norm.Path, "path")) };   // a flagged file's path is a plain path, never a command line
-            Add(Analyzers, sub, p);
+            Add(Analyzers, sub, sub == "Hash Match" ? new[] { p, MediaHash } : new[] { p });
         }
         Add(Analyzers, "Crypto Address Watchlist Hit", Fl(Triage.Crypto, true, "path", "matchedValue") with { Keys = Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Name, Norm.Raw, "address")), Item = F("address", "path", "matchedValue"), Tag = "walletaddr" });   // the hit names an address, usually no path
         foreach (var sub in new[] { "Persistence Path Evasion", "Binary Integrity Heuristic", "Executable Download" })

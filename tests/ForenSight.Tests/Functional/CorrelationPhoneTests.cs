@@ -216,6 +216,26 @@ public class CorrelationPhoneTests
         Assert.DoesNotContain(Findings(Run(hub), "COR-CHAIN-01"), f => f.Fields["evidence"].Contains("anydesk") && f.Fields["steps"].Contains("Used"));
     }
 
+    private const string Sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private static Fact Flag(string who, string t, string sha = Sha) => Mod("analyzers.keywordhash", "Hash Match", ("sourceModuleId", A), ("sourceSubArtifact", "Messages"), ("matchKind", "hash"), ("sha256", sha), ("counterpart", who), ("direction", "incoming"), ("timestamp_utc", t));
+    private static Fact Att(string dir, string who, string t, string hashes = Sha) => Mod(A, "Messages", ("direction", dir), ("counterpart", who), ("attachment_sha256", hashes), ("timestamp_utc", t));
+
+    [Fact]
+    public void Ph11_flagged_attachment_sent_on_to_someone_else_is_High()
+    {
+        var f = new[] { Att("incoming", "+91 90000 11111", T(10, 0)), Flag("+91 90000 11111", T(10, 0)), Att("outgoing", "+91 98111 22233", T(11, 0), Sha.ToUpperInvariant() + ";" + new string('b', 64)) };
+        Assert.Equal(Severity.High, Assert.Single(Rule(f, "COR-PH11-01")).Severity);
+    }
+
+    [Fact]
+    public void Ph11_negatives_same_person_other_file_own_number_or_not_a_phone_hash()
+    {
+        Assert.Empty(Rule(new[] { Flag("+91 90000 11111", T(10, 0)), Att("outgoing", "+91 90000 11111", T(11, 0)) }, "COR-PH11-01"));
+        Assert.Empty(Rule(new[] { Flag("+91 90000 11111", T(10, 0)), Att("outgoing", "+91 98111 22233", T(11, 0), new string('b', 64)) }, "COR-PH11-01"));
+        Assert.Empty(Rule(new[] { Flag("+91 90000 11111", T(10, 0)), Att("outgoing", "+91 98111 22233", T(11, 0)), Mod(A, "Device", ("phone_number", "+919811122233")) }, "COR-PH11-01"));
+        Assert.Empty(Rule(new[] { Flag("+91 90000 11111", T(10, 0)) with { Fields = new Dictionary<string, string?>(Flag("x", T(10, 0)).Fields) { ["sourceModuleId"] = "windows.artifacts", ["counterpart"] = "+91 90000 11111" } }, Att("outgoing", "+91 98111 22233", T(11, 0)) }, "COR-PH11-01"));
+    }
+
     // ---- PH-5 ----
     private static List<Fact> LinkScenario(string visit = "https://www.Parcel-Track.example/hold?id=7/", string sender = "+91 90000 11111", bool contact = false)
     {
