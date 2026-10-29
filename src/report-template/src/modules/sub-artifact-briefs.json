@@ -880,7 +880,8 @@
     "shows": [
       "The application name and version",
       "Where it is installed, or its package / bundle ID on a phone",
-      "When it was installed and who installed it (app store, sideloaded), where known"
+      "When it was installed and who installed it (app store, sideloaded), where known",
+      "On a phone: what this scan could read of the app's own data (Data Coverage), so an empty chat list is not mistaken for an empty app"
     ],
     "matters": "Shows what software was available to the user, including tools relevant to the case."
   },

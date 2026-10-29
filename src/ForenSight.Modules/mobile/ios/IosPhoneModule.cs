@@ -99,7 +99,8 @@ public sealed class IosPhoneModule : ICollectorModule
         // 3. The encrypted backup, then the databases inside it.
         // A timeout, an over-long output or a tool that would not start costs only that step: identity and apps
         // already collected survive, and the crash reports are still copied.
-        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), cancellationToken)); }
+        BackupInventory? backupInventory = null;
+        try { facts.AddRange(await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), inv => backupInventory = inv, cancellationToken)); }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
@@ -121,6 +122,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: copying crash reports failed — {ex.GetType().Name}: {ex.Message}.");
         }
 
+        Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory));
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
         Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book. " +
             "Coverage note: Signal stores nothing in backups; Telegram and Instagram hold little; app chats (WhatsApp) are Phase 4. " +
@@ -151,7 +153,7 @@ public sealed class IosPhoneModule : ICollectorModule
         });
     }
 
-    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, CancellationToken ct)
+    private async Task<List<Fact>> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, Action<BackupInventory> inventory, CancellationToken ct)
     {
         var facts = new List<Fact>();
         if (idevice.Tool("idevicebackup2") is null)
@@ -273,7 +275,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 return facts;
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
-            facts.AddRange(ParseBackup(context, backupDir, password, posture, installedIds));
+            facts.AddRange(ParseBackup(context, backupDir, password, posture, installedIds, inventory));
         }
         finally
         {
@@ -314,7 +316,7 @@ public sealed class IosPhoneModule : ICollectorModule
     }
 
     /// <summary>Decrypts the backup into the run's scratch folder (purged at run end) and parses each database.</summary>
-    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password, Dictionary<string, string?>? posture = null, IReadOnlyList<string>? installedIds = null)
+    internal List<Fact> ParseBackup(CollectionContext context, string backupDir, string? password, Dictionary<string, string?>? posture = null, IReadOnlyList<string>? installedIds = null, Action<BackupInventory>? inventory = null)
     {
         var facts = new List<Fact>();
         var scratch = context.NewScratchPath("ios-backup");
@@ -333,6 +335,12 @@ public sealed class IosPhoneModule : ICollectorModule
         }
         Disclose(context, $"iPhone: backup opened ({(backup.Encrypted ? "encrypted; decrypted copies of the databases below exist only in this run's scratch folder and are deleted when the run ends — " +
             "deleted, not overwritten, so until the space is reused they may be recoverable from this computer's disk" : "NOT encrypted")}).");
+
+        try { inventory?.Invoke(new BackupInventory(backup.DomainFileCounts(), backup.BackedUpApplications)); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"iPhone: the backup's file list could not be counted — {ex.GetType().Name}: {ex.Message}. Per-app coverage says so.");
+        }
 
         var counts = new List<string>();
         foreach (var parser in IosParsers.Registry)

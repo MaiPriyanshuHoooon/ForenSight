@@ -188,6 +188,8 @@ public sealed class AndroidPhoneModule : ICollectorModule
         // 4. Noise rules (Gateway #26 §7), removed at collection and disclosed with counts.
         facts = ApplyNoiseRules(context, facts, (agent?.Apps.Values ?? Enumerable.Empty<AgentStreamParser.AppRecord>()).Concat(fallback.Apps.Values));
 
+        Disclose(context, PhoneCoverage.ApplyAndroid(facts));
+
         // 5. Name the other party from the phone's own address book.
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
 

@@ -119,7 +119,9 @@ Laptop collectors already emit this sub-artifact; phones use the same name and t
 (UTC), `last_update_utc`, `installer` (`Play Store`, `ADB / sideloaded`, `App Store`, an OEM store…),
 `install_type` (`user` / `preinstalled`), `granted_permissions`, `risk_indicator`, `launchable` (Android: `true` when it has a launcher icon a person
 can tap; empty when the launcher query was refused), `enabled` (Android: `false` when the app is disabled),
-`source`.
+`data_coverage` (on every phone row: what this scan read of the app's own data. iPhone: `parsed — <database>`,
+`in the backup, no parser yet (N files)` or `not in the backup`, with the reason where known, e.g. Signal;
+Android: the app sandbox is not reachable), `source`.
 
 ### `Browsing History` — act: page visited (Exact)
 

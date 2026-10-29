@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Mobile;
 using ForenSight.Modules.Mobile.Ios;
 using Xunit;
 
@@ -84,5 +85,52 @@ public sealed class MobileRfuTests
         Assert.Contains("Contacts (AddressBook.sqlitedb): not an SQLite database (4,096 bytes)", line);
         Assert.DoesNotContain(facts, f => f.SubArtifact is "Call Log" or "Contacts");
         Assert.Equal(2, facts.Count(f => f.SubArtifact == "Messages"));
+    }
+
+    private static Fact App(string id) => PhoneFacts_Make("Installed Applications", new() { ["package"] = id, ["application"] = id });
+
+    private static Fact PhoneFacts_Make(string sub, Dictionary<string, string?> f) => new("mobile.ios", sub, FactClassification.SystemContextMetric, f);
+
+    [Fact]
+    public void Ios_coverage_states_cover_parsed_unparsed_and_absent_apps()
+    {
+        using var dir = new TempDirectory();
+        var backupDir = Path.Combine(dir.Path, "backup");
+        IosBackupFixture.Build(backupDir, Password, extra: new[]
+        {
+            ("AppDomain-net.whatsapp.WhatsApp", "Documents/ChatStorage.sqlite", new byte[] { 1 }),
+            ("AppDomainGroup-group.net.whatsapp.WhatsApp.shared", "x", new byte[] { 2 }),
+        }, applications: new[] { "net.whatsapp.WhatsApp", "org.whispersystems.signal" });
+        BackupInventory? inv = null;
+        var context = new CollectionContext
+        {
+            TargetPath = "ios:x", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+            Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid),
+        };
+        new IosPhoneModule().ParseBackup(context, backupDir, Password, inventory: i => inv = i);
+        Assert.NotNull(inv);
+
+        var facts = new List<Fact> { App("net.whatsapp.WhatsApp"), App("org.whispersystems.signal"), App("com.example.game"), App("com.apple.MobileSMS") };
+        var line = PhoneCoverage.ApplyIos(facts, inv);
+        string Cov(int i) => facts[i].Fields[PhoneCoverage.Field]!;
+        Assert.Equal("in the backup, no parser yet (2 files)", Cov(0));
+        Assert.StartsWith("not in the backup — Signal", Cov(1));
+        Assert.Equal("not in the backup", Cov(2));
+        Assert.StartsWith("parsed — Messages", Cov(3));
+        Assert.Contains("WhatsApp (net.whatsapp.WhatsApp)", line);
+        Assert.Contains("Signal (org.whispersystems.signal)", line);
+        Assert.DoesNotContain("game", line);
+
+        Assert.StartsWith("backup not read", PhoneCoverage.Ios("net.whatsapp.WhatsApp", null));
+    }
+
+    [Fact]
+    public void Android_rows_carry_the_sandbox_constant_and_chat_apps_are_named()
+    {
+        var facts = new List<Fact> { App("com.whatsapp"), App("com.example.game") };
+        var line = PhoneCoverage.ApplyAndroid(facts);
+        Assert.All(facts, f => Assert.Equal(PhoneCoverage.AndroidSandbox, f.Fields[PhoneCoverage.Field]));
+        Assert.Contains("WhatsApp (com.whatsapp)", line);
+        Assert.DoesNotContain("game", line);
     }
 }
