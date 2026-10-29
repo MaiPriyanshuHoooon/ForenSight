@@ -385,10 +385,10 @@ public sealed class IosPhoneModule : ICollectorModule
                     counts[i] = coverage[i] = $"{name}: {gap.Describe(false, parser.VerifiedOn)}";
                     return;
                 }
-                var rows = parser.Parse(Id, plain);
+                var (rows, rm) = parser.Parse(Id, plain);
                 rowsBySlot[i] = rows;
                 var note = gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})";
-                var removed = IosParsers.Removed.TryRemove(parser.SubArtifact, out var rm) ? $" [{rm}]" : "";
+                var removed = rm is null ? "" : $" [{rm}]";
                 counts[i] = $"{name}: {rows.Count:N0}" + removed + note;
                 coverage[i] = $"parsed — {name} ({rows.Count:N0} rows{(gap.None ? "" : "; " + gap.Describe(true, parser.VerifiedOn))})";
             }

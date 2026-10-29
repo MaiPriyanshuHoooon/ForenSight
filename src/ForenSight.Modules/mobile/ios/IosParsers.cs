@@ -10,7 +10,7 @@ namespace ForenSight.Modules.Mobile.Ios;
 /// parser reads (a missing table means no parse, a missing column is disclosed), and the parser itself. A table name
 /// ending in '?' is optional: absent is fine, present with a missing column is disclosed.</summary>
 internal sealed record IosParser(string AppId, string Domain, string Path, string SubArtifact, string Name, string VerifiedOn,
-    IReadOnlyDictionary<string, string[]> Schema, Func<string, string, List<Fact>> Parse);
+    IReadOnlyDictionary<string, string[]> Schema, Func<string, string, (List<Fact> Rows, string? Removed)> Parse);
 
 /// <summary>What a database lacks against a parser's schema: absent tables (nothing is parsed) and absent columns
 /// ("table.column"; parsed, the field is empty). Columns the database has beyond the schema are ignored.</summary>
@@ -44,18 +44,18 @@ internal static partial class IosParsers
         new("com.apple.MobileSMS", "HomeDomain", "Library/SMS/sms.db", PhoneFacts.Messages, "Messages (sms.db)", Verified, Schema(
             ("message", "ROWID text attributedBody date date_read is_from_me service is_read handle_id"),
             ("handle", "ROWID id"), ("chat_message_join", "chat_id message_id"), ("chat", "ROWID chat_identifier display_name"),
-            ("attachment?", "ROWID transfer_name filename"), ("message_attachment_join?", "message_id attachment_id")), Messages),
+            ("attachment?", "ROWID transfer_name filename"), ("message_attachment_join?", "message_id attachment_id")), (m, p) => (Messages(m, p), null)),
         new("com.apple.mobilephone", "HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", PhoneFacts.CallLog, "Call Log (CallHistory.storedata)", Verified, Schema(
-            ("ZCALLRECORD", "Z_PK ZDATE ZDURATION ZORIGINATED ZANSWERED ZADDRESS ZSERVICE_PROVIDER ZNAME ZLOCATION")), Calls),
+            ("ZCALLRECORD", "Z_PK ZDATE ZDURATION ZORIGINATED ZANSWERED ZADDRESS ZSERVICE_PROVIDER ZNAME ZLOCATION")), (m, p) => (Calls(m, p), null)),
         new("com.apple.MobileAddressBook", "HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", PhoneFacts.Contacts, "Contacts (AddressBook.sqlitedb)", Verified, Schema(
-            ("ABPerson", "ROWID First Middle Last Organization Nickname"), ("ABMultiValue", "record_id property value")), Contacts),
+            ("ABPerson", "ROWID First Middle Last Organization Nickname"), ("ABMultiValue", "record_id property value")), (m, p) => (Contacts(m, p), null)),
         new("com.apple.mobilesafari", "HomeDomain", "Library/Safari/History.db", PhoneFacts.BrowsingHistory, "Browsing History (Safari History.db)", Verified, Schema(
-            ("history_visits", "history_item visit_time title"), ("history_items", "id url")), SafariHistory),
+            ("history_visits", "history_item visit_time title"), ("history_items", "id url")), (m, p) => (SafariHistory(m, p), null)),
         new("com.apple.accountsd", "HomeDomain", "Library/Accounts/Accounts3.sqlite", PhoneFacts.Accounts, "Accounts (Accounts3.sqlite)", Verified, Schema(
             ("ZACCOUNT", "Z_PK ZACCOUNTTYPE ZPARENTACCOUNT ZUSERNAME ZOWNINGBUNDLEID ZDATE ZACTIVE ZAUTHENTICATED ZVISIBLE"), ("ZACCOUNTTYPE", "Z_PK ZIDENTIFIER ZACCOUNTTYPEDESCRIPTION")), AccountsDb),
         new("com.apple.coreduet", "HomeDomain", "Library/CoreDuet/People/interactionC.db", PhoneFacts.Interactions, "Contact Interactions (interactionC.db)", Verified, Schema(
             ("ZINTERACTIONS", "Z_PK ZBUNDLEID ZMECHANISM ZDIRECTION ZSENDER ZGROUPNAME ZSTARTDATE ZENDDATE"), ("ZCONTACTS", "Z_PK ZIDENTIFIER ZDISPLAYNAME"),
-            ("Z_2INTERACTIONRECIPIENT", "Z_2RECIPIENTS Z_3INTERACTIONRECIPIENT")), InteractionsDb),
+            ("Z_2INTERACTIONRECIPIENT?", "Z_2RECIPIENTS Z_3INTERACTIONRECIPIENT")), InteractionsDb),
         new("com.apple.mobilenotes", "AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite", PhoneFacts.Notes, "Notes (NoteStore.sqlite)", Verified, Schema(
             ("ZICCLOUDSYNCINGOBJECT", "Z_PK Z_ENT ZTITLE1 ZTITLE2 ZNAME ZFOLDER ZFOLDERTYPE ZACCOUNT7 ZCREATIONDATE3 ZMODIFICATIONDATE1 ZISPASSWORDPROTECTED ZMARKEDFORDELETION"),
             ("ZICNOTEDATA", "ZNOTE ZDATA"), ("Z_PRIMARYKEY", "Z_ENT Z_NAME")), NotesDb),

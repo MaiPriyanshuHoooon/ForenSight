@@ -37,16 +37,22 @@ public sealed class MobileRfuD3D5Tests
             INSERT INTO ZACCOUNT VALUES (2, 2, 1, NULL, 'com.apple.accounts.accountsd', 778000000, 1, 1, 1, 'x');
             INSERT INTO ZACCOUNT VALUES (3, 3, NULL, 'old@example.com', 'promotedcontentd', 778000000, 0, 0, 1, 'x');
             INSERT INTO ZACCOUNT VALUES (4, 4, NULL, NULL, 'dataaccessd', 778000000, 1, 1, 0, 'x');
+            INSERT INTO ZACCOUNT VALUES (5, 1, 1, 'raj@example.com', 'com.apple.accounts.accountsd', 778000000, 1, 1, 1, 'x');
+            INSERT INTO ZACCOUNT VALUES (6, 1, 1, 'P:+919000011111', 'com.apple.madrid', 778000000, 1, 1, 0, 'x');
             """);
         var (facts, line) = Parse(("HomeDomain", "Library/Accounts/Accounts3.sqlite", db));
-        var acct = Assert.Single(facts, f => f.SubArtifact == "Accounts");
-        Assert.Equal("raj@example.com", acct.Fields["account_name"]);
+        var all = facts.Where(f => f.SubArtifact == "Accounts").ToList();
+        Assert.Equal(3, all.Count); // the parent, the signed-out account and the child with its own username
+        Assert.Equal(("signed out", "iTunes Store"), (all.Single(f => f.Fields["account_name"] == "old@example.com").Fields["status"], all.Single(f => f.Fields["account_name"] == "old@example.com").Fields["application"]));
+        Assert.Equal("signed in; hidden in Settings", all.Single(f => f.Fields["account_name"] == "P:+919000011111").Fields["status"]);
+        var acct = all.Single(f => f.Fields["account_name"] == "raj@example.com");
+        Assert.Equal("signed in", acct.Fields["status"]);
         Assert.Equal("com.apple.account.AppleAccount", acct.Fields["account_type"]);
         Assert.Equal("iCloud", acct.Fields["application"]);
-        Assert.Equal("CalDAV", acct.Fields["services"]);
+        Assert.Equal("CalDAV; iCloud", acct.Fields["services"]);
         Assert.Equal("com.apple.Preferences", acct.Fields["owning_app"]);
         Assert.StartsWith("2025-", acct.Fields["created_utc"]);
-        Assert.Contains("Accounts (Accounts3.sqlite): 1 [3 of 4 account row(s) removed", line);
+        Assert.Contains("Accounts (Accounts3.sqlite): 3 [3 of 6 account row(s) removed", line);
         Assert.DoesNotContain("SCHEMA NOT RECOGNISED", line);
     }
 
@@ -88,12 +94,127 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("outgoing", asha.Fields["direction"]);
         Assert.Equal("message", asha.Fields["kind"]);
         Assert.True(string.CompareOrdinal(asha.Fields["first_utc"], asha.Fields["last_utc"]) < 0);
+        Assert.Equal(2, asha.Fields["times_utc"]!.Split("; ").Length); // every event time survives the merge
         var group = Assert.Single(rows, f => f.Fields["chat_name"] == "Cricket group");
         Assert.Equal("1", group.Fields["record_count"]); // two members, one act
         Assert.Null(group.Fields["counterpart"]);
         var snap = Assert.Single(rows, f => f.Fields["app"] == "Snapchat");
         Assert.Equal(("incoming", "Snap Friend", "Weekend plan"), (snap.Fields["direction"], snap.Fields["counterpart_name"], snap.Fields["chat_name"])); // the sender survives beside the conversation name
         Assert.Contains("Contact Interactions (interactionC.db): 3 [1 of 5", line);
+    }
+
+    private static (List<Fact> Facts, string Line) Interactions(string inserts) => Only("Contact Interactions", Parse(("HomeDomain", "Library/CoreDuet/People/interactionC.db", IosBackupFixture.SqliteBytes($"""
+        CREATE TABLE ZCONTACTS (Z_PK INTEGER PRIMARY KEY, ZIDENTIFIER TEXT, ZDISPLAYNAME TEXT);
+        CREATE TABLE ZINTERACTIONS (Z_PK INTEGER PRIMARY KEY, ZBUNDLEID TEXT, ZMECHANISM INTEGER, ZDIRECTION INTEGER, ZSENDER INTEGER, ZGROUPNAME TEXT, ZSTARTDATE REAL, ZENDDATE REAL);
+        CREATE TABLE Z_7INTERACTIONRECIPIENT (Z_7RECIPIENTS INTEGER, Z_9INTERACTIONRECIPIENT INTEGER);
+        INSERT INTO ZCONTACTS VALUES (1, '+919876544102', 'Asha'), (2, NULL, NULL), (3, NULL, NULL), (4, '+919876544104', NULL);
+        {inserts}
+        """))));
+
+    private static (List<Fact> Facts, string Line) Only(string sub, (List<Fact> Facts, string Line) p) => (p.Facts.Where(f => f.SubArtifact == sub).ToList(), p.Line);
+
+    [Fact]
+    public void Interactions_find_the_join_table_by_name_count_each_drop_once_and_keep_a_zero_start_out_of_first_utc()
+    {
+        var (facts, line) = Interactions("""
+            INSERT INTO ZINTERACTIONS VALUES (1, 'com.apple.MobileSMS', 4, 1, NULL, NULL, 0, 0);
+            INSERT INTO ZINTERACTIONS VALUES (2, 'com.apple.MobileSMS', 4, 1, NULL, NULL, 778000100, 778000100);
+            INSERT INTO ZINTERACTIONS VALUES (3, 'com.apple.MobileSMS', 4, 1, NULL, NULL, 778000200, 778000200);
+            INSERT INTO ZINTERACTIONS VALUES (4, 'com.apple.MobileSMS', 4, 0, 4, NULL, 778000300, 778000300);
+            INSERT INTO Z_7INTERACTIONRECIPIENT VALUES (1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (2, 1), (3, 1);
+            """);
+        var asha = Assert.Single(facts, f => f.Fields.GetValueOrDefault("counterpart") == "+919876544102");
+        Assert.Equal("3", asha.Fields["record_count"]);
+        Assert.Equal(2, asha.Fields["times_utc"]!.Split("; ").Length); // the zero start is counted but is no time
+        Assert.Equal(asha.Fields["times_utc"]!.Split("; ")[0], asha.Fields["first_utc"]);
+        var incoming = Assert.Single(facts, f => f.Fields["direction"] == "incoming");
+        Assert.Equal("+919876544104", incoming.Fields["counterpart"]); // an incoming one-to-one message keeps its sender
+        Assert.Contains("[0 of 4 interaction(s) removed", line); // 3 unnamed recipients of one id, and the mixed one, drop nothing
+    }
+
+    [Fact]
+    public void Interactions_with_only_unnamed_recipients_are_dropped_once_per_interaction()
+    {
+        var (facts, line) = Interactions("""
+            INSERT INTO ZCONTACTS VALUES (5, NULL, NULL);
+            INSERT INTO ZINTERACTIONS VALUES (1, 'com.apple.MobileSMS', 4, 1, NULL, NULL, 778000000, 778000000);
+            INSERT INTO ZINTERACTIONS VALUES (2, 'com.apple.MobileSMS', 4, 1, NULL, NULL, 778000100, 778000100);
+            INSERT INTO Z_7INTERACTIONRECIPIENT VALUES (2, 1), (3, 1), (5, 1), (2, 2), (4, 2);
+            """);
+        Assert.Single(facts, f => f.SubArtifact == "Contact Interactions");
+        Assert.Contains("[1 of 2 interaction(s) removed", line);
+    }
+
+    private static (List<Fact> Facts, string Line) Notes(string sql) => Parse(("AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite", IosBackupFixture.SqliteBytes(sql)));
+
+    private const string NoteTables = """
+        CREATE TABLE ZICNOTEDATA (Z_PK INTEGER PRIMARY KEY, ZNOTE INTEGER, ZDATA BLOB);
+        """;
+
+    [Fact]
+    public void Notes_marked_for_deletion_are_flagged_deleted()
+    {
+        var (facts, _) = Notes(NoteTables + """
+            CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER, Z_NAME TEXT);
+            INSERT INTO Z_PRIMARYKEY VALUES (12, 'ICNote');
+            CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZTITLE1 TEXT, ZFOLDER INTEGER, ZACCOUNT7 INTEGER, ZCREATIONDATE3 REAL, ZMODIFICATIONDATE1 REAL, ZISPASSWORDPROTECTED INTEGER, ZMARKEDFORDELETION INTEGER);
+            INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (10, 12, 'Gone', NULL, NULL, 778000000, 778000500, 0, 1);
+            """);
+        Assert.Equal("true", Assert.Single(facts, f => f.SubArtifact == "Notes").Fields["deleted"]);
+    }
+
+    [Fact]
+    public void Notes_survive_a_drifted_entity_number_and_drifted_column_suffixes_and_missing_optional_columns()
+    {
+        var (facts, line) = Notes(NoteTables + """
+            CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER, Z_NAME TEXT);
+            INSERT INTO Z_PRIMARYKEY VALUES (99, 'ICNote');
+            CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZTITLE TEXT, ZFOLDER INTEGER, ZACCOUNT3 INTEGER, ZCREATIONDATE1 REAL, ZMODIFICATIONDATE REAL, ZNAME TEXT);
+            INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (1, 99, 'Plan', NULL, 2, 778000000, 778000500, NULL);
+            INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (2, 14, NULL, NULL, NULL, NULL, NULL, 'iCloud');
+            """);
+        var note = Assert.Single(facts, f => f.SubArtifact == "Notes");
+        Assert.Equal(("Plan", "iCloud"), (note.Fields["title"], note.Fields["account"]));
+        Assert.StartsWith("2025-", note.Fields["created_utc"]);
+        Assert.StartsWith("2025-", note.Fields["modified_utc"]);
+        Assert.Contains("SCHEMA NOT RECOGNISED", line);
+    }
+
+    [Fact]
+    public void Notes_without_an_ICNote_entity_report_a_failed_slot_not_zero_notes()
+    {
+        var (facts, line) = Notes(NoteTables + """
+            CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER, Z_NAME TEXT);
+            INSERT INTO Z_PRIMARYKEY VALUES (15, 'ICFolder');
+            CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER);
+            """);
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Notes");
+        Assert.Contains("Notes (NoteStore.sqlite): FAILED", line);
+        Assert.Contains("no ICNote entity", line);
+    }
+
+    [Fact]
+    public void A_compressed_note_over_the_cap_is_listed_without_text_and_counted()
+    {
+        var (facts, line) = Notes(NoteTables + """
+            CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER, Z_NAME TEXT);
+            INSERT INTO Z_PRIMARYKEY VALUES (12, 'ICNote');
+            CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZTITLE1 TEXT);
+            INSERT INTO ZICCLOUDSYNCINGOBJECT VALUES (1, 12, 'Big');
+            INSERT INTO ZICNOTEDATA (ZNOTE, ZDATA) VALUES (1, zeroblob(5000000));
+            """);
+        Assert.Null(Assert.Single(facts, f => f.SubArtifact == "Notes").Fields["body"]);
+        Assert.Contains("1 note(s) listed without text", line);
+    }
+
+    [Fact]
+    public void Interactions_project_every_event_time_and_iOS_accounts_are_projected()
+    {
+        var p = ForenSight.Modules.Analyzers.CorrelationTable.Projections;
+        var inter = Assert.Single(p[("mobile.ios", "Contact Interactions")]);
+        Assert.Equal(ForenSight.Modules.Analyzers.TimeKind.List, inter.Time);
+        Assert.Contains("times_utc", inter.TimeFields!);
+        Assert.True(p.ContainsKey(("mobile.ios", "Accounts")));
     }
 
     private static byte[] Proto(int field, byte[] payload) => new[] { (byte)(field << 3 | 2), (byte)payload.Length }.Concat(payload).ToArray();

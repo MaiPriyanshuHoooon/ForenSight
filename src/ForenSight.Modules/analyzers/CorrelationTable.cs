@@ -1166,13 +1166,15 @@ internal static class CorrelationTable
             Item: F("application", "package"), Detail: F("Time used (s)|duration_seconds"), EndFields: F("end_utc"), Tag: "appuse", Sig: Sig.Family));
         Add(new[] { "mobile.android" }, "Accounts", new Projection(ActKind.Communicated, Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "account_name")), Item: F("account_name"), Detail: F("App|application", "Account type|account_type"),
             Group: Triage.Accounts, Tag: "acct", When: f => f.Fields.GetValueOrDefault("account_type") is "com.whatsapp" or "com.whatsapp.w4b" or "org.telegram.messenger" or "org.thoughtcrime.securesms", NoCount: true));
+        Add(new[] { "mobile.ios" }, "Accounts", new Projection(ActKind.Communicated, Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "account_name")), Item: F("account_name"), Detail: F("App|application", "Account type|account_type"),
+            Group: Triage.Accounts, Tag: "acct", When: f => (f.Fields.GetValueOrDefault("status") ?? "").StartsWith("signed in", StringComparison.Ordinal), NoCount: true));   // an account the person is signed in to now; signed-out and expired ones name no live identity
         Add(Ph, "Calendar", new Projection(ActKind.Scheduled, TimeKind.Range, F("start_utc"), Item: F("title"), Detail: F("Location|location", "Attendees|attendees"),
             EndFields: F("end_utc"), Group: Triage.Internet));
         Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
             Item: F("path", "file_name"), Detail: F("Camera|camera", "Size (bytes)|size_bytes"), Group: Triage.Matches));
-        // One row per app, kind, direction and person or group: the span first..last is the range; NoCount because Messages and Call Log already count the acts they hold.
-        Add(new[] { "mobile.ios" }, "Contact Interactions", new Projection(ActKind.Communicated, TimeKind.Range, F("first_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name"),
-            Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), EndFields: F("last_utc"), Group: Triage.Internet, Tag: "interaction", NoCount: true));
+        // One row per app, kind, direction and person or group: times_utc lists every event start (a List, like Prefetch); NoCount because Messages and Call Log already count the acts they hold.
+        Add(new[] { "mobile.ios" }, "Contact Interactions", new Projection(ActKind.Communicated, TimeKind.List, F("times_utc", "first_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name"),
+            Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), Group: Triage.Internet, Tag: "interaction", NoCount: true));
         Add(new[] { "mobile.ios" }, "Notes", new Projection(ActKind.Wrote, TimeKind.Range, F("created_utc"), Item: F("title"), Detail: F("Folder|folder", "Locked|locked", "Deleted|deleted"),
             EndFields: F("modified_utc"), Group: Triage.Internet));
         Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));

@@ -21,6 +21,9 @@ public sealed class PiiPhoneIdentifierFieldTests
     [InlineData("mobile.android", "Call Log", "counterpart")]
     [InlineData("mobile.ios", "Messages", "counterpart")]
     [InlineData("mobile.android", "Device", "phone_number")]
+    [InlineData("mobile.ios", "Contact Interactions", "counterpart")]
+    [InlineData("mobile.ios", "Contact Interactions", "counterpart_name")]
+    [InlineData("mobile.ios", "Accounts", "account_name")]
     public async Task Identifier_field_phone_number_is_not_a_PII_hit(string module, string sub, string field)
     {
         var findings = await AnalyzeAsync(module, sub, field, Number);

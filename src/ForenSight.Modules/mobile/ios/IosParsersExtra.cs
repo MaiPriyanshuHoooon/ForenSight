@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.IO.Compression;
@@ -10,46 +9,52 @@ namespace ForenSight.Modules.Mobile.Ios;
 // RFU d3/d4 parsers: Accounts3.sqlite, interactionC.db, NoteStore.sqlite (Gateway #27 section 6 amendment).
 internal static partial class IosParsers
 {
-    /// <summary>What a parser removed as noise, by sub-artifact; the module reads and clears it into the footprint line.</summary>
-    internal static readonly ConcurrentDictionary<string, string> Removed = new();
+    private static string Quote(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
+
+    /// <summary>The first candidate column the table has, as alias.column; NULL when none (a drifted schema degrades the field, never the read).</summary>
+    private static string Pick(HashSet<string> cols, string alias, params string[] candidates) =>
+        candidates.FirstOrDefault(cols.Contains) is { } c ? alias + "." + c : "NULL";
 
     // ---- Accounts: HomeDomain Library/Accounts/Accounts3.sqlite -------------------------------------
 
-    /// <summary>One row per account the person signed in to. Child service bindings (CalDAV, CardDAV, CloudKit, Find My...) hang off a parent
-    /// sign-in and become its <c>services</c>; inactive/unauthenticated/hidden or username-less rows are placeholders, not sign-ins.</summary>
-    public static List<Fact> AccountsDb(string moduleId, string db)
+    private static string AccountStatus(long? active, long? authenticated, long? visible) =>
+        (active == 0 ? "signed out" : authenticated == 0 ? "needs re-authentication" : "signed in") + (visible == 0 ? "; hidden in Settings" : "");
+
+    /// <summary>One row per account with a username. Child service bindings (CalDAV, CardDAV, CloudKit, Find My...) that carry no username of their
+    /// own, or repeat their parent's, fold into the parent's <c>services</c>; a child with its own username (an iMessage or FaceTime registration) is its own row.</summary>
+    public static (List<Fact> Rows, string? Removed) AccountsDb(string moduleId, string db)
     {
         using var conn = IosBackup.OpenReadOnly(db);
         RequireTables(conn, "ZACCOUNT", "ZACCOUNTTYPE");
         var a = Columns(conn, "ZACCOUNT");
         string A(string c) => a.Contains(c) ? "a." + c : "NULL";
+        var typeDesc = Pick(Columns(conn, "ZACCOUNTTYPE"), "t", "ZACCOUNTTYPEDESCRIPTION");
         using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
-            SELECT a.Z_PK, {A("ZPARENTACCOUNT")}, {A("ZUSERNAME")}, t.ZIDENTIFIER, t.ZACCOUNTTYPEDESCRIPTION, {A("ZOWNINGBUNDLEID")}, {A("ZDATE")},
+            SELECT a.Z_PK, {A("ZPARENTACCOUNT")}, {A("ZUSERNAME")}, t.ZIDENTIFIER, {typeDesc}, {A("ZOWNINGBUNDLEID")}, {A("ZDATE")},
                    {A("ZACTIVE")}, {A("ZAUTHENTICATED")}, {A("ZVISIBLE")}
             FROM ZACCOUNT a LEFT JOIN ZACCOUNTTYPE t ON t.Z_PK = a.ZACCOUNTTYPE ORDER BY a.Z_PK
             """;
-        var rows = new List<(long Id, long? Parent, string? User, string? Type, string? Service, string? Owner, double? Date, bool Real)>();
+        var rows = new List<(long Id, long? Parent, string? User, string? Type, string? Service, string? Owner, double? Date, string Status)>();
         using (var r = cmd.ExecuteReader())
             while (r.Read())
-            {
-                var user = Str(r, 2);
-                // Null flags (a drifted column) pass; only an explicit 0 marks a placeholder.
-                var real = Long(r, 1) is null && !string.IsNullOrWhiteSpace(user) && Long(r, 7) != 0 && Long(r, 8) != 0 && Long(r, 9) != 0;
-                rows.Add((r.GetInt64(0), Long(r, 1), user, Str(r, 3), Str(r, 4), Str(r, 5), Double(r, 6), real));
-            }
-        var services = rows.Where(x => x.Parent is not null).GroupBy(x => x.Parent!.Value).ToDictionary(g => g.Key, g => PhoneFacts.Join(g.Select(x => x.Service)));
-        var kept = rows.Where(x => x.Real).Select(x => Make(moduleId, PhoneFacts.Accounts, new()
+                rows.Add((r.GetInt64(0), Long(r, 1), Str(r, 2), Str(r, 3), Str(r, 4), Str(r, 5), Double(r, 6), AccountStatus(Long(r, 7), Long(r, 8), Long(r, 9))));
+        var users = rows.ToDictionary(x => x.Id, x => x.User);
+        // No username is a placeholder; a child repeating its parent's (or naming none) is a service binding of that sign-in.
+        bool Binding(long? parent, string? user) => parent is { } p && (string.IsNullOrWhiteSpace(user) || user == users.GetValueOrDefault(p));
+        var real = rows.Where(x => !string.IsNullOrWhiteSpace(x.User) && !Binding(x.Parent, x.User)).ToList();
+        var services = rows.Where(x => Binding(x.Parent, x.User)).GroupBy(x => x.Parent!.Value).ToDictionary(g => g.Key, g => PhoneFacts.Join(g.Select(x => x.Service)));
+        var kept = real.Select(x => Make(moduleId, PhoneFacts.Accounts, new()
         {
             ["account_name"] = x.User,
             ["account_type"] = x.Type,
             ["application"] = x.Service ?? x.Type,
             ["owning_app"] = x.Owner,
             ["created_utc"] = PhoneFacts.FromAppleTime(x.Date),
+            ["status"] = x.Status,
             ["services"] = services.GetValueOrDefault(x.Id),
         })).ToList();
-        Removed[PhoneFacts.Accounts] = $"{rows.Count - kept.Count} of {rows.Count:N0} account row(s) removed: service bindings under a parent sign-in, and inactive, unauthenticated, hidden or username-less placeholders";
-        return kept;
+        return (kept, $"{rows.Count - kept.Count} of {rows.Count:N0} account row(s) removed: placeholders with no username, and service bindings that repeat their parent sign-in");
     }
 
     // ---- Contact Interactions: HomeDomain Library/CoreDuet/People/interactionC.db -------------------
@@ -63,24 +68,49 @@ internal static partial class IosParsers
         _ => CallApp(bundle),
     };
 
+    private sealed class Interaction
+    {
+        public string? Ident, Name, Group;
+        public double First, Last;
+        public int Count;
+        public List<double> Starts = new();
+    }
+
     /// <summary>The system keeps one row per message, call or share it sees. One row here per (app, kind, direction, person or group) with first/last
-    /// time and a count (§2c: a conversation is not 40,000 rows). A group message is counted once, under the group, not once per member.</summary>
-    public static List<Fact> InteractionsDb(string moduleId, string db)
+    /// time, every event time and a count (§2c: a conversation is not 40,000 rows). A group message is counted once, under the group, not once per member.</summary>
+    public static (List<Fact> Rows, string? Removed) InteractionsDb(string moduleId, string db)
     {
         using var conn = IosBackup.OpenReadOnly(db);
-        RequireTables(conn, "ZINTERACTIONS", "ZCONTACTS", "Z_2INTERACTIONRECIPIENT");
+        RequireTables(conn, "ZINTERACTIONS", "ZCONTACTS");
+        // The recipient join table's number follows Core Data's entity order, so it is found by name and its two keys by suffix.
+        string? join = null;
+        using (var find = conn.CreateCommand())
+        {
+            find.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Z_%INTERACTIONRECIPIENT' ORDER BY name";
+            join = find.ExecuteScalar() as string;
+        }
+        if (join is null)
+            throw new InvalidDataException("no interaction-recipient join table");
+        var jcols = Columns(conn, join);
+        var interactionKey = jcols.FirstOrDefault(c => c.EndsWith("INTERACTIONRECIPIENT", StringComparison.OrdinalIgnoreCase));
+        var contactKey = jcols.FirstOrDefault(c => c != interactionKey);
+        if (interactionKey is null || contactKey is null)
+            throw new InvalidDataException("the interaction-recipient join table has no recognisable keys");
         var cols = Columns(conn, "ZINTERACTIONS");
         string I(string c) => cols.Contains(c) ? "i." + c : "NULL";
+        var displayName = Pick(Columns(conn, "ZCONTACTS"), "c", "ZDISPLAYNAME");
         using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
-            SELECT i.Z_PK, {I("ZBUNDLEID")}, {I("ZMECHANISM")}, {I("ZDIRECTION")}, {I("ZGROUPNAME")}, {I("ZSTARTDATE")}, {I("ZENDDATE")}, c.ZIDENTIFIER, c.ZDISPLAYNAME
+            SELECT i.Z_PK, {I("ZBUNDLEID")}, {I("ZMECHANISM")}, {I("ZDIRECTION")}, {I("ZGROUPNAME")}, {I("ZSTARTDATE")}, {I("ZENDDATE")}, c.ZIDENTIFIER, {displayName}
             FROM ZINTERACTIONS i
-            LEFT JOIN Z_2INTERACTIONRECIPIENT r ON r.Z_3INTERACTIONRECIPIENT = i.Z_PK AND {I("ZDIRECTION")} <> 0
-            LEFT JOIN ZCONTACTS c ON c.Z_PK = CASE WHEN {I("ZDIRECTION")} = 0 THEN {I("ZSENDER")} ELSE r.Z_2RECIPIENTS END
+            LEFT JOIN {Quote(join)} r ON r.{Quote(interactionKey)} = i.Z_PK AND {I("ZDIRECTION")} <> 0
+            LEFT JOIN ZCONTACTS c ON c.Z_PK = CASE WHEN {I("ZDIRECTION")} = 0 THEN {I("ZSENDER")} ELSE r.{Quote(contactKey)} END
             ORDER BY i.Z_PK
             """;
-        var groups = new Dictionary<(string, long?, long?, string), (string? Ident, string? Name, string? Group, double First, double Last, int Count)>();
-        long lastId = -1, dropped = 0, total = 0;
+        var groups = new Dictionary<(string Bundle, long? Mechanism, long? Direction, string Who), Interaction>();
+        var seen = new HashSet<long>();
+        var kept = new HashSet<long>();
+        long lastId = -1;
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
@@ -88,80 +118,96 @@ internal static partial class IosParsers
             var group = Str(r, 4) is { Length: > 0 } g ? g : null;
             if (group is not null && id == lastId)
                 continue; // a group message fans out to every member; it is one act
-            if (id != lastId)
-                total++;
             lastId = id;
+            seen.Add(id);
             // An outgoing group message names no single person; an incoming one has its one sender, kept beside the conversation name.
             var (ident, name) = group is not null && Long(r, 3) != 0 ? (null, null) : (Str(r, 7), Str(r, 8));
             if (group is null && string.IsNullOrWhiteSpace(ident) && string.IsNullOrWhiteSpace(name))
-            {
-                dropped++; // no sender or recipient to name: nothing to say about who
-                continue;
-            }
+                continue; // no sender or recipient to name: nothing to say about who (dropped once per interaction, below)
+            kept.Add(id);
             var start = Double(r, 5) ?? 0;
             var end = Math.Max(start, Double(r, 6) ?? 0);
             var key = (Str(r, 1) ?? "", Long(r, 2), Long(r, 3), (group ?? "") + "\u0001" + (ident ?? name ?? ""));
-            groups[key] = groups.TryGetValue(key, out var v)
-                ? (v.Ident, v.Name ?? name, v.Group, start > 0 && start < v.First ? start : v.First, Math.Max(v.Last, end), v.Count + 1)
-                : (ident, name, group, start, end, 1);
+            if (!groups.TryGetValue(key, out var v))
+                groups[key] = v = new Interaction { Ident = ident, Group = group };
+            v.Name ??= name;
+            v.First = v.First <= 0 || (start > 0 && start < v.First) ? start : v.First; // a zero start never pins the first time
+            v.Last = Math.Max(v.Last, end);
+            v.Count++;
+            if (start > 0)
+                v.Starts.Add(start);
         }
-        Removed[PhoneFacts.Interactions] = $"{dropped:N0} of {total:N0} interaction(s) removed: no sender or recipient recorded; {total - dropped:N0} merged into one row per app, kind, direction and person or group";
-        return groups.OrderByDescending(x => x.Value.Last).Select(x => Make(moduleId, PhoneFacts.Interactions, new()
+        var removed = $"{seen.Count - kept.Count:N0} of {seen.Count:N0} interaction(s) removed: no sender or recipient recorded; {kept.Count:N0} merged into one row per app, kind, direction and person or group";
+        return (groups.OrderByDescending(x => x.Value.Last).Select(x => Make(moduleId, PhoneFacts.Interactions, new()
         {
-            ["app"] = InteractionApp(x.Key.Item1),
-            ["bundle_id"] = x.Key.Item1,
-            ["kind"] = x.Key.Item2 switch { 4 => "message", 16 => "call", var m => $"other (mechanism {m?.ToString(CultureInfo.InvariantCulture) ?? "unknown"})" },
-            ["direction"] = x.Key.Item3 switch { 0 => "incoming", 1 => "outgoing", _ => "other" },
+            ["app"] = InteractionApp(x.Key.Bundle),
+            ["bundle_id"] = x.Key.Bundle,
+            ["kind"] = x.Key.Mechanism switch { 4 => "message", 16 => "call", var m => $"other (mechanism {m?.ToString(CultureInfo.InvariantCulture) ?? "unknown"})" },
+            ["direction"] = x.Key.Direction switch { 0 => "incoming", 1 => "outgoing", _ => "other" },
             ["counterpart"] = x.Value.Ident,
             ["counterpart_name"] = x.Value.Name,
             ["chat_name"] = x.Value.Group,
             ["first_utc"] = PhoneFacts.FromAppleTime(x.Value.First),
             ["last_utc"] = PhoneFacts.FromAppleTime(x.Value.Last),
+            ["times_utc"] = PhoneFacts.Join(x.Value.Starts.Order().Select(t => PhoneFacts.FromAppleTime(t))),
             ["record_count"] = x.Value.Count.ToString(CultureInfo.InvariantCulture),
-        })).ToList();
+        })).ToList(), removed);
     }
 
     // ---- Notes: AppDomainGroup-group.com.apple.notes NoteStore.sqlite -------------------------------
 
     private const int NoteBodyCap = 4 * 1024 * 1024;
 
-    public static List<Fact> NotesDb(string moduleId, string db)
+    public static (List<Fact> Rows, string? Removed) NotesDb(string moduleId, string db)
     {
         using var conn = IosBackup.OpenReadOnly(db);
         RequireTables(conn, "ZICCLOUDSYNCINGOBJECT", "ZICNOTEDATA", "Z_PRIMARYKEY");
+        // Entity numbers shift between iOS versions, so the note entity is looked up by name; no ICNote entity is a failed read, not an empty one.
+        long noteEntity;
+        using (var ent = conn.CreateCommand())
+        {
+            ent.CommandText = "SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'ICNote'";
+            noteEntity = ent.ExecuteScalar() is long e ? e : throw new InvalidDataException("no ICNote entity in Z_PRIMARYKEY");
+        }
         var cols = Columns(conn, "ZICCLOUDSYNCINGOBJECT");
-        string N(string c) => cols.Contains(c) ? "n." + c : "NULL";
+        string N(params string[] c) => Pick(cols, "n", c);
+        var modified = N("ZMODIFICATIONDATE1", "ZMODIFICATIONDATE");
         using var cmd = conn.CreateCommand();
-        // Entity numbers shift between iOS versions, so the note entity is looked up by name.
+        // Column suffixes follow the entity hierarchy and shift too; the first candidate that exists is read.
         cmd.CommandText = $"""
-            SELECT n.Z_PK, {N("ZTITLE1")}, {N("ZCREATIONDATE3")}, {N("ZMODIFICATIONDATE1")}, {N("ZISPASSWORDPROTECTED")}, {N("ZMARKEDFORDELETION")},
-                   f.ZTITLE2, f.ZFOLDERTYPE, ac.ZNAME, nd.ZDATA
+            SELECT n.Z_PK, {N("ZTITLE1", "ZTITLE")}, {N("ZCREATIONDATE3", "ZCREATIONDATE1", "ZCREATIONDATE")}, {modified}, {N("ZISPASSWORDPROTECTED")}, {N("ZMARKEDFORDELETION")},
+                   {Pick(cols, "f", "ZTITLE2")}, {Pick(cols, "f", "ZFOLDERTYPE")}, {Pick(cols, "ac", "ZNAME")},
+                   CASE WHEN length(nd.ZDATA) > $cap THEN NULL ELSE nd.ZDATA END, length(nd.ZDATA)
             FROM ZICCLOUDSYNCINGOBJECT n
             LEFT JOIN ZICCLOUDSYNCINGOBJECT f ON f.Z_PK = {N("ZFOLDER")}
-            LEFT JOIN ZICCLOUDSYNCINGOBJECT ac ON ac.Z_PK = {N("ZACCOUNT7")}
+            LEFT JOIN ZICCLOUDSYNCINGOBJECT ac ON ac.Z_PK = {N("ZACCOUNT7", "ZACCOUNT8", "ZACCOUNT6", "ZACCOUNT5", "ZACCOUNT4", "ZACCOUNT3", "ZACCOUNT2", "ZACCOUNT")}
             LEFT JOIN ZICNOTEDATA nd ON nd.ZNOTE = n.Z_PK
-            WHERE n.Z_ENT = (SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'ICNote')
-            ORDER BY {N("ZMODIFICATIONDATE1")} DESC
+            WHERE n.Z_ENT = $ent
+            ORDER BY {modified} DESC
             """;
+        cmd.Parameters.AddWithValue("$ent", noteEntity);
+        cmd.Parameters.AddWithValue("$cap", NoteBodyCap);
         var facts = new List<Fact>();
-        long stubs = 0;
+        long stubs = 0, oversized = 0;
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
             var title = Str(r, 1);
             var data = r.IsDBNull(9) ? null : r.GetValue(9) as byte[];
-            if (string.IsNullOrWhiteSpace(title) && Double(r, 2) is null && data is null)
+            var tooBig = data is null && Long(r, 10) > NoteBodyCap;
+            if (string.IsNullOrWhiteSpace(title) && Double(r, 2) is null && data is null && !tooBig)
             {
                 stubs++; // an empty shell record: no title, date or text
                 continue;
             }
+            oversized += tooBig ? 1 : 0;
             var locked = Long(r, 4) == 1;
             var body = locked ? null : NoteBody(data);
             facts.Add(Make(moduleId, PhoneFacts.Notes, new()
             {
                 ["title"] = title,
-                ["body"] = body is null ? null : body.Replace("\uFFFC", ""),
-                ["attachment_count"] = body is not null && body.Count(c => c == '\uFFFC') is > 0 and var k ? k.ToString(CultureInfo.InvariantCulture) : null,
+                ["body"] = body?.Replace("￼", ""),
+                ["attachment_count"] = body is not null && body.Count(c => c == '￼') is > 0 and var k ? k.ToString(CultureInfo.InvariantCulture) : null,
                 ["folder"] = Str(r, 6),
                 ["account"] = Str(r, 8),
                 ["created_utc"] = PhoneFacts.FromAppleTime(Double(r, 2)),
@@ -171,9 +217,8 @@ internal static partial class IosParsers
                 ["record_id"] = r.GetInt64(0).ToString(CultureInfo.InvariantCulture),
             }));
         }
-        if (stubs > 0)
-            Removed[PhoneFacts.Notes] = $"{stubs} empty note record(s) removed: no title, date or text";
-        return facts;
+        var notes = new[] { stubs > 0 ? $"{stubs} empty note record(s) removed: no title, date or text" : null, oversized > 0 ? $"{oversized} note(s) listed without text: compressed text over {NoteBodyCap / 1024 / 1024} MiB" : null };
+        return (facts, PhoneFacts.Join(notes));
     }
 
     /// <summary>The note text: ZDATA is gzip over a protobuf whose field 2 (document) holds field 3 (note) holding field 2 (the text).

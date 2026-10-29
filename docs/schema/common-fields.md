@@ -128,12 +128,12 @@ Android: the app sandbox is not reachable), `source`.
 Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_utc`, `visit_count`,
 `browser`, plus `record_count` when identical reloads were merged (§2c), `source`.
 
-### `Accounts` — not an act; join key e-mail / phone
+### `Accounts` — join key e-mail / phone (Android: messaging accounts; iPhone: accounts still signed in)
 
 `account_name`, `account_type` (`com.google`, `com.whatsapp`, `com.samsung.android.mobileservice`…),
 `application`, `source`. iPhone adds `owning_app` (the app that created the account), `created_utc` (when it
-was added) and `services` (`;`-separated: the calendar, contacts, Find My… bindings that hang off the sign-in).
-Service bindings and inactive, unauthenticated, hidden or username-less placeholders are not emitted.
+was added), `status` (`signed in`, `signed out`, `needs re-authentication`, plus `hidden in Settings`) and `services` (`; `-separated: the calendar, contacts, Find My… bindings that hang off the sign-in).
+Username-less placeholders and service bindings that repeat their parent sign-in are not emitted; a binding with its own username (an iMessage or FaceTime registration) is its own row.
 
 ### `Contact Interactions` — act: contact with a person or group (Range, iPhone)
 
@@ -142,7 +142,7 @@ One row per app, kind, direction and person or group, merged from the system's o
 `call`, or `other (mechanism N)` for codes ForenSight has not decoded), `direction` (`incoming` · `outgoing` ·
 `other`), `counterpart` (number, e-mail or handle), `counterpart_name` (the display name the app held),
 `chat_name` (the group or conversation name; an outgoing group message names no single `counterpart` and is counted once, an incoming one keeps its sender beside it), `first_utc`,
-`last_utc`, `record_count` (events merged), `source`.
+`last_utc`, `times_utc` (every event start, `; `-separated, oldest first), `record_count` (events merged), `source`.
 
 ### `Notes` — act: note written (Range created..modified, iPhone)
 

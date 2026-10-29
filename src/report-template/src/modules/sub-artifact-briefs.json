@@ -1498,7 +1498,7 @@
     "shows": [
       "The account name (often an e-mail address or phone number)",
       "Which app or service it belongs to",
-      "On an iPhone: when the account was added and which services (calendar, contacts, Find My) hang off it"
+      "On an iPhone: when the account was added, whether it is still signed in, and which services (calendar, contacts, Find My) hang off it"
     ],
     "matters": "Identifies the owner's online identities, which can be followed up with the service provider."
   },
@@ -1507,7 +1507,7 @@
     "shows": [
       "The person or group, and the app used (WhatsApp, Snapchat, Gmail, Phone...)",
       "Whether the contact was sent or received, and whether it was a message, a call or something else",
-      "When the first and last contact happened, and how many there were"
+      "When the first and last contact happened, every time it happened, and how many there were"
     ],
     "matters": "Reaches apps whose own chat database is not in the backup, and can still name a contact after the messages themselves were deleted. One row stands for many contacts, so the count matters."
   },
