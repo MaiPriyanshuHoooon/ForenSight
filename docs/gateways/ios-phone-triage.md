@@ -111,8 +111,15 @@ These are within this family.
   `ZWAMESSAGE`), Notes, Wi-Fi.
 - **Phase 5:** sysdiagnose / unified logs (operator triggers it on the phone; pulled with
   `idevicecrashreport -k`), curated like `MacUnifiedLogCollector`.
+  - **Built (iOS half, 2026-10-30):** `IosSysdiagnose` reads the newest `sysdiagnose_*.tar.gz` in-process and finds files by name pattern
+    (never a fixed path): Shutdown Delays (`shutdown*.log`), Running Processes (`ps.txt`), App Install History (`mobile_installation.log.*`),
+    Activation History (`mobileactivationd.log.*`), Process Activity (`powerlog_*.PLSQL`) and iPhone Unified Log Events (the `.logarchive`, four curated
+    `log show --archive` passes, macOS host only; other hosts keep and hash the archive). The operator presses the phone's buttons; ForenSight does not.
+    A small tar reader (`IosTarLite`) replaces System.Formats.Tar, which throws on this archive's PAX headers.
+    Logic drawn from iLEAPP (MIT) and Kaspersky's iShutdown research; MVT and EC-DIGIT-CSIRC/sysdiagnose used as a map only.
 - **Amendment (operator, 2026-10-29), RFU d3/d4:** `Accounts3.sqlite` (HomeDomain `Library/Accounts/`), `interactionC.db` (CoreDuet), `NoteStore.sqlite` and the keyboard learned-words file, read from the same encrypted backup by the same method. Each is checked present in a real backup before it is built.
 - **Amendment (operator, 2026-10-30), RFU d5:** `Media/PhotoData/Photos.sqlite` (CameraRollDomain) for per-asset GPS latitude/longitude, capture time and file name, read from the same encrypted backup by the same method. Approved only because it is cheaper than an EXIF reader; no media bytes are hashed or opened (Phase 3 stays separate).
+- **Phase 5 indicator matching (2026-10-30):** offline STIX 2.1 indicator matching (operator-supplied `mobile/indicators/*.stix2`, never fetched) is part of the operator-approved Phase 5 plan, inside this gateway; no new gateway is needed.
 
 ## 7. Noise and relevance
 

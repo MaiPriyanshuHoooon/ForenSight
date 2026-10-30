@@ -383,6 +383,9 @@ determined from this repository. **UNVERIFIED** — see §9.
 | **BIP-39 English wordlist** (`src/ForenSight.Modules/Resources/bip39-english.txt`, embedded in the executable) | The canonical wordlist from the `bitcoin/bips` repository, used for recognising seed phrases. | **UNVERIFIED** — licence not established. See §9. |
 | `sidecar/keywords/`, `sidecar/keywords-regex/`, `sidecar/crypto-addresses/`, `sidecar/hashsets/known-bad/demo-*`, `forensight-corpus-fixtures*` | First-party. Authored for ForenSight (`sidecar/manifest.json` records `"source": "ForenSight default LEA regex list"`). | No third-party obligation |
 | `tessdata` language packs (`eng.traineddata`, `hin.traineddata`) | See §5.4. | Apache-2.0 |
+| **Phone spyware indicators, Amnesty** (`sidecar/mobile/indicators/`: `pegasus`, `malware` (2023 Android campaign), `wintego_helios`, `novispy` `.stix2`) | From `github.com/AmnestyTech/investigations`, whose README says the indicators are shared under **CC-BY 2.0** (**VERIFIED** 2026-10-30). Attribution required: credit "Amnesty International Security Lab", link the licence, and state that the files ship unmodified. | Redistributable with attribution |
+| **Phone spyware indicators, MVT project** (the other 14 `.stix2` files in `sidecar/mobile/indicators/`) | From `github.com/mvt-project/mvt-indicators`, licence file **MIT** (**VERIFIED** 2026-10-30). Several files restate indicators that Citizen Lab, Kaspersky, Google TAG and others published first. | MIT notice required. **UNVERIFIED:** each file's original publisher terms. See §9 |
+| **Stalkerware indicators, Echap** (`sidecar/mobile/indicators/stalkerware.stix2`) | From `github.com/AssoEchap/stalkerware-indicators`, README: "licensed under **CC-BY 4.0**", with no guarantee of accuracy (**VERIFIED** 2026-10-30). Attribution required as above. | Redistributable with attribution |
 
 ### 2.10 No licence texts ship in the bundle today
 

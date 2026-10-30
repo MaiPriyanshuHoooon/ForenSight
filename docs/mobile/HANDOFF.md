@@ -23,6 +23,75 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
   - The bugreport is on the SSD under `android-bugreport-2026-10-30/`.
   - Report: `2026-CF-0110/report.html`.
 - **Next:** Phase 5 plan (item 3 below).
+- **Phase 5 iOS, PAUSED by the operator mid-task (UNCOMMITTED in the working tree):**
+  - **Plan approved:**
+    - Android bugreport is an opt-in step, and its work waits until the operator has the phone.
+    - Severity: CriticalIoc for a running-process match, High for a historic match, Medium for the unusual-path heuristic.
+  - **Built and reviewed twice, each round's fixes applied:**
+    - The sysdiagnose parsers, in `mobile/ios/IosSysdiagnose*.cs`, `IosTarLite.cs` and `IosUnifiedLog.cs`. `IosTarLite` stays because System.Formats.Tar throws on a PAX uid of 4294967294.
+    - The STIX2 matcher (`analyzers/PhoneIndicators.cs`).
+    - The noise rules: `phone-stock-binary`, keyed on `path_class`, and `phone-system-daemon`, keyed on `runs_at_stock_path`. Never key on bundle_id.
+    - The `rescue_key` keep-if-scored path in `ScanRunner`.
+  - **Indicators:** 19 STIX2 files in `sidecar/mobile/indicators/`, downloaded by the operator. Licences (CC-BY 2.0, MIT, CC-BY 4.0) are recorded in THIRD-PARTY-NOTICES §2.9.
+  - **Data:** sysdiagnoses at `/Volumes/exFAT/forensight-phone-runs/iphone-sysdiagnose-2026-10-30/` (2 tarballs plus `extracted/`). They are still on the phone too; keep them there for the live check.
+  - **regen9** (`2026-CF-0105-regen9`): 8,154 facts, 0 JS errors, 0 untipped.
+    - Shutdown Delays 69, Running Processes 38, App Install History 45, Process Activity 1,134.
+    - "No known indicators found (10,978 indicators from 19 files)".
+  - **DONE (2026-10-31), still UNCOMMITTED:** the sysdiagnose is now its own module, `mobile.ios.sysdiagnose` ("Sysdiagnose", BulkOutput, registered right after `IosPhoneModule`).
+    - **How it gets the bundle:** it reuses the `phone/crash-reports` copy the iPhone module pulled. Without one, it pulls itself with `idevicecrashreport -k -f sysdiagnose` into `phone/sysdiagnose-pull`.
+    - **Evidence:** it has its own manifest, `phone/sysdiagnose-evidence-manifest.csv`.
+    - **Process Activity:** keeps all rows (operator decision). Three new filter columns: `process_kind` (Third-party app / Apple app or service / No bundle id; a label only, never used to drop), `network_activity`, and `running_at_capture`. The report turns them into checkbox filters by itself (CHOICE_MAX = 12).
+    - **Tests:** build clean; the Mobile|ScopePhone|Phone|Correlation|NoiseDrop|SubArtifact|Noise filter gives 1,937 passed, 1 skipped.
+  - **regen10** (`2026-CF-0105-regen10`; the local ZzRegenReport is pointed there): 8,154 facts, 0 JS errors, 0 untipped.
+    - Sysdiagnose rows are now under the new module.
+    - "No known indicators found (10,978 indicators from 19 files)".
+    - Shown to the operator.
+  - **Order set by the operator (2026-10-31):**
+    1. **Android "Syslogs" module.** The operator brings the Galaxy M21.
+       - Shown as "Syslogs"; internal id `mobile.android.syslogs`; opt-in.
+       - Reads `adb bugreport` plus a live `logcat -d`. The raw logcat capture moves out of AndroidPhoneModule into it.
+       - Parsers: crash history (tombstones, dropbox, ANR), permission use (`dumpsys appops`), trusted ADB keys, plus logcat curation.
+       - Matched by the existing STIX matcher. Files are found by name or section header, never fixed paths.
+       - Develop against the saved bugreport (`android-bugreport-2026-10-30/`), then run a real scan on the phone.
+    2. **Android code review** (`code-reviewer`); its fixes go back to the same dev agent. iOS is already reviewed twice.
+    3. **One security audit of iOS + Android together** (details below).
+    4. **Full suite, then small commits,** then push the branch, fast-forward `main` and push it.
+    5. **Show the operator the Android report.**
+    6. **Unified logs work:** the slow unusual-path pass, then a cross-OS tracev3 decoder (port logic from mandiant/macos-UnifiedLogs, Apache-2.0).
+    7. **Then the rest:**
+       - the live iPhone check;
+       - d1/d2 SIM + Wi-Fi;
+       - d5 Photos.sqlite GPS;
+       - CHEATSHEET Part 2 extras;
+       - RFU c (second Android maker).
+  - **Details for the steps above:**
+    1. **Security audit** (`security-auditor`) of the whole uncommitted Phase 5 diff (iOS + Android). Focus on:
+       - tar extraction from an untrusted device archive (`IosTarLite`);
+       - the `/usr/bin/log` argument arrays;
+       - STIX parsing caps;
+       - writes only into the case folder;
+       - the `ScanRunner` rescue_key path.
+    2. **Full suite:** `dotnet test tests/ForenSight.Tests -c Release`. `CorrelationBenchmarkTests` (1 M facts < 5 s) failed at 6.1 s under load; check it on its own.
+    3. **Commit in small commits**, then push the branch, fast-forward `main` and push it:
+       - parsers + module;
+       - matcher;
+       - noise + rescue;
+       - docs/notices.
+    4. **Operator action:** re-seal `src/ForenSight.Modules/Resources/entitlements.bin` with the new module id. It is already in `licensing/DevProvisioning.cs`, but `dev-provisioning.json` is off-repo, so only the operator can re-seal. Until then a licence-enforced run skips the module as "not entitled".
+    5. **Live iPhone check:** one real `--device ios:<udid>` scan selecting both iPhone modules, to verify the reuse path on hardware. Keep the two sysdiagnoses on the phone.
+    6. **Then the final regen,** only if the audit changes what the report shows.
+  - **Later:**
+    - The unified-log unusual-path pass is slow (~141 s of ~157 s).
+    - The heuristic only fires on "Unusual path"; decide whether "Jailbreak component" should also be Medium.
+    - A cross-OS tracev3 decoder (port logic from mandiant/macos-UnifiedLogs, Apache-2.0).
+    - Android Phase 5 as its own module shown as **"Syslogs"** (operator naming, 2026-10-31: bugreport + logcat together; internal id `mobile.android.syslogs`, opt-in; the operator brings the Android phone NEXT; the saved bugreport is on the SSD), when the operator has the phone.
+  - **Agent briefs:** relaunch fresh agents with the same rules:
+    - Never print phone data, counts only.
+    - Synthetic tests only.
+    - One-line comments.
+    - No commit and no regen by agents.
+    - Licence rule: port logic only from MIT/Apache sources (iLEAPP/ALEAPP, Mandiant). MVT (MVT License 1.1) and EC-DIGIT sysdiagnose (EUPL-1.2) are a map of files/fields only.
+    - Schema reference: the field list is in `IosSysdiagnoseParsers.cs` and the sub-artifact briefs.
 
 ## STATE AT END OF SESSION 2026-10-30 (read this first)
 

@@ -839,6 +839,20 @@ discloses every rule's count per scan, so the first real sweep will show any rul
 | ◐ | Device | both | One row: getprop + the app's record (Android), lockdown (iOS). Android also records airplane mode and warns when it is off. |
 | — | System Log | android | Raw `logcat -d` saved to the case folder with its SHA-256; not parsed into facts until Phase 5. |
 
+### iPhone Phase 5 — sysdiagnose compromise check (`mobile.ios`, 2026-10-30)
+
+Measured on one iPhone 15 Pro, iOS 26.3.1, newest of two sysdiagnose archives (counts only; see `docs/MOBILE-DEVICE-PROGRESS.md`).
+Stock rows are **classified, then dropped by the noise classifier unless an indicator hit rescues them**; nothing is hard-excluded at collection for the two rows marked so.
+
+| | Sub-artifact | Rule / intelligence | Real counts |
+|---|---|---|---|
+| ◐ | Shutdown Delays | One row per reboot (§2c): clients printed before a SIGTERM line belong to it; kernel pid 0 not listed. `risk_indicator` joins Unusual path / Jailbreak component / Third-party app path, else "Stock paths only". `frequently_delaying` = non-stock programs that delayed more than 4 reboots. | 69 reboots from 2,412 lines; 0 outside stock roots |
+| ◐ | Running Processes | Every ps row emitted with `path_class` (stock / third-party app / no path / unusual / jailbreak); stock rows dropped later by the classifier unless rescued. Jailbreak names and paths (bash, sshd, dropbear, frida-server, `/var/jb`, Cydia/Sileo folders) are never stock. | see run report |
+| ◐ | App Install History | One row per act per bundle id within 1 h across installd restarts (journal lines merged, raw kept). Phone-local times need a zone: header offset, else name offset, else `timestamp_local` (not UTC, Undated in correlation). | 45 acts from 1,558 lines |
+| ◐ | Activation History | Only non-Activated state, `should_hactivate: true`, erase/reset words; repeats within 1 h fold, raw kept. Routine start-up dumps, certificate reissues and carrier checks are not events. | 0 rows from 2,532 lines (legitimately empty) |
+| ◐ | Process Activity | One row per process over three powerlog tables with the system clock offset applied. Nothing removed; `runs_at_stock_path` (same name at a stock path in ps) lets the classifier drop stock ones unless rescued. `bundle_id` is never a stock signal (self-declared). | see run report |
+| ◐ | iPhone Unified Log Events | Four curated `log show --archive` passes on a Mac (profile/MDM, installer, exploit-surface crash, unusual-path or jailbreak program); other hosts keep and hash the archive. | 0 rows (nothing matched on this phone) |
+
 ## Phase 1 audit — findings against the real host
 
 Profiled from `vm-results/linux/full-lab-sweep-report.html` (fill rate, distinct values and top
@@ -1043,6 +1057,8 @@ the report. Run it for every change before marking a row ☑.
 | `crossplatform.osmetrics` :: Installed Applications | Hard-excluded auto-installed packages with no desktop entry (1,515 → ~150 expected). Added `install_type` (User-installed / Pre-installed (launchable)) and `installed_on` from dpkg.log. Renamed `name` → `application`. Dropped `status` and `source`, both 100% constant. | `541aadf` |
 | `analyzers.keywordhash` :: PII Hit on `mobile.*` | Skip a PII hit when the matched field is the phone record's own identifier: Contacts `phone_numbers`/`emails`, Call Log and Messages `counterpart`/`counterpart_name`, Device `phone_number`/`imei`/`serial`/`identifier` (pairwise by kind; message `body` untouched). Analysis-time skip, disclosed per sub-artifact in the footprint. Measured on the kept iPhone scan (4,253 facts): 722 → 128 PII Hits (Phone/Contacts 346 → 3, Phone/Call Log 237 → 0; UPI 21, e-mail 12, Aadhaar-valid 7 in Messages kept). The 3 left are Contacts `name` values that are bare numbers, left on purpose. | `176dbca` |
 | `analyzers.keywordhash` :: phone plain checks | Four approved single-record checks on `mobile.*`: message-attachment SHA-256 against the hashsets (`Hash Match`), identifier watchlist `mobile/watchlist.txt` (numbers, UPI, IMEI Luhn, wallets) -> `Phone Watchlist Hit`, Echap `mobile/stalkerware-ioc.yaml` -> `Known Stalkerware Package`, and BIP-39 seed phrases (High with checksum, Medium without; shown masked). Absent files disclosed as NOT RUN. | `f23c5d3` |
+| `NoiseClassifier` :: `mobile.ios` Process Activity (`phone-system-daemon`) | Classify-then-drop powerlog rows whose collector field `runs_at_stock_path` is `true` (the same process name ran from a sealed stock path in ps.txt at capture). Never keyed on `bundle_id`: the binary declares that itself, so spyware can fake `com.apple.*`. The indicator matcher reads every name first; a hit keeps its row through `rescue_key` (`module|sub|process_name`) in `DropSystemNoise`, disclosed separately from path rescues. Removal count unmeasured until the operator sweep. | uncommitted |
+| `NoiseClassifier` :: `mobile.ios` Running Processes (`phone-stock-binary`) | Classify-then-drop ps rows whose collector `path_class` is exactly `stock` (Signed System Volume). `jailbreak`, `unusual`, `no path` and `third-party app` are never stamped. Same `rescue_key` rescue, so a stock-named process matching an indicator survives at CriticalIoc. Removal count unmeasured until the operator sweep. | uncommitted |
 
 ### USB Device History — cross-OS status (2026-10-07 evening)
 - One schema on all three OSes (`common/UsbColumns.cs`); `device_type` removed everywhere; ids `0x04E8`, revision `1.00`, times ISO UTC, users joined with "; ".

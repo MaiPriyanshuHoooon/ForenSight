@@ -116,6 +116,7 @@ These need no new gateway; they are within this artifact family.
   (`Android/media/com.whatsapp/WhatsApp/Media`, Telegram).
 - **Phase 4:** the encrypted WhatsApp backup file (copy + hash + "key required" disclosure).
 - **Phase 5:** `bugreport` curation.
+- **Phase 5 indicator matching (2026-10-30):** offline STIX 2.1 indicator matching (operator-supplied `mobile/indicators/*.stix2`, never fetched) is part of the operator-approved Phase 5 plan, inside this gateway; no new gateway is needed.
 
 **Lab-mode import of full file-system extractions (Cellebrite/GrayKey/rooted zip) is a separate
 artifact family and needs its own gateway.**
