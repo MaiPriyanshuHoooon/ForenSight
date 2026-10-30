@@ -46,8 +46,11 @@ internal static class IosSysdiagnose
     }
 
     /// <summary>Every sysdiagnose_*.tar.gz anywhere under the crash-report copy, newest first by the date in its name; an unnamed one never outranks a named one.</summary>
-    internal static List<Archive> FindArchives(string folder) =>
-        Directory.EnumerateFiles(folder, "sysdiagnose*.tar.gz", SearchOption.AllDirectories).Select(p =>
+    internal static List<Archive> FindArchives(string folder) => FindArchives(folder, out _);
+
+    /// <summary>Regular files only: a symlink the phone tool recreated is skipped and counted, never opened.</summary>
+    internal static List<Archive> FindArchives(string folder, out int skippedLinks) =>
+        PhoneFiles.Regular(folder, n => n.StartsWith("sysdiagnose", StringComparison.Ordinal) && n.EndsWith(".tar.gz", StringComparison.Ordinal), recurse: true, out skippedLinks).Select(p =>
         {
             var name = Path.GetFileName(p);
             var size = new FileInfo(p).Length;
@@ -106,6 +109,8 @@ internal static class IosSysdiagnose
     /// <summary>Streams the archive once into <paramref name="b"/> and writes only what is needed under <c>b.Root</c> (inside the case folder). Throws on a damaged archive.</summary>
     internal static void Extract(string archivePath, bool wantLogArchive, CancellationToken ct, Bundle b)
     {
+        if (Directory.Exists(b.Root))
+            Directory.Delete(b.Root, true); // this archive's own earlier extraction: derived data, rebuilt so every file is created fresh
         Directory.CreateDirectory(b.Root);
         var rootPrefix = Path.GetFullPath(b.Root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -136,6 +141,13 @@ internal static class IosSysdiagnose
                 }
                 if (segs.Length > 1 && segs[0].StartsWith("sysdiagnose", StringComparison.OrdinalIgnoreCase))
                     segs = segs[1..];
+                // A trailing dot or space is dropped by Windows (ps.txt. = ps.txt), and APFS treats NFC and NFD spellings as one name: both would silently overwrite a file already hashed.
+                if (segs.Any(sg => sg.EndsWith('.') || sg.EndsWith(' ')))
+                {
+                    b.Refused++;
+                    continue;
+                }
+                segs = segs.Select(sg => sg.Normalize(NormalizationForm.FormC)).ToArray();
                 var rel = string.Join('/', segs);
                 var kind = Classify(segs[^1]);
                 var inLog = Array.FindIndex(segs, 0, segs.Length - 1, sg => sg.EndsWith(".logarchive", StringComparison.OrdinalIgnoreCase)) is var at and >= 0 ? at : -1;
@@ -193,7 +205,10 @@ internal static class IosSysdiagnose
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 using var sha = kind is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 long size = 0;
-                using (var outFile = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+                FileStream opened;
+                try { opened = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+                catch (IOException) when (File.Exists(dest)) { b.Duplicates++; continue; } // a name that still collides is never overwritten: its first copy's hash stays true
+                using (var outFile = opened)
                 {
                     var buffer = new byte[81920];
                     int read;
@@ -257,7 +272,10 @@ internal static class IosSysdiagnose
         var ver = iosVersion is { Length: > 0 } v ? v : "this iOS version";
         D("the sysdiagnose is created on the phone by the person holding it (both volume buttons + side button, about 1 s); ForenSight does not trigger it. " +
           "It is copied off with the crash reports, which stay on the phone (-k).");
-        var archives = Directory.Exists(crashFolder) ? FindArchives(crashFolder) : new List<Archive>();
+        var skippedLinks = 0;
+        var archives = Directory.Exists(crashFolder) ? FindArchives(crashFolder, out skippedLinks) : new List<Archive>();
+        if (Directory.Exists(crashFolder) && skippedLinks > 0)
+            D(PhoneFiles.LinkNote(skippedLinks));
         if (archives.Count == 0)
         {
             D(Directory.Exists(crashFolder) ? NoneFound : "the crash-report copy did not run, so any sysdiagnose on the phone was not fetched. " + NoneFound);
@@ -308,8 +326,8 @@ internal static class IosSysdiagnose
         var captured = used.Local is { } cl ? $" (captured {cl:yyyy-MM-dd HH:mm:ss} {zoneText})" : "";
         D($"parsed {used.Name}{captured}; the others are hashed and listed in the evidence manifest but were not read.");
         D($"read {bundle.Entries:N0} archive entries; extracted {Mb(bundle.TotalBytes)} into phone/sysdiagnose/{stem}/ in the case folder (only the files this check parses" +
-          (wantLog ? ", and the unified-log archive" : "") + $"). Refused {bundle.Refused:N0} entr(ies) (links, unsafe paths, unsupported types); skipped {bundle.AppleDouble:N0} macOS '._' side files; " +
-          $"{bundle.Duplicates:N0} duplicate or case-only-different name(s) ignored (the first copy was kept); {bundle.OverCap:N0} entr(ies) over the size cap.");
+          (wantLog ? ", and the unified-log archive" : "") + $"). Refused {bundle.Refused:N0} entr(ies) (links, unsafe paths, names ending in a dot or space, unsupported types); skipped {bundle.AppleDouble:N0} macOS '._' side files; " +
+          $"{bundle.Duplicates:N0} duplicate, case-only-different or Unicode-equivalent name(s) ignored (the first copy was kept); {bundle.OverCap:N0} entr(ies) over the size cap.");
         D($"local times in the phone's own logs have no zone; the zone applied is {zoneNote}. A zone change or daylight-saving shift before the capture would move earlier lines by that difference " +
           "(up to 1 hour), which is why App Install History times are a stated, not exact, instant.");
         foreach (var f in bundle.Files.Values.SelectMany(x => x))
@@ -383,7 +401,7 @@ internal static class IosSysdiagnose
                 var rows = IosParsers.ProcessActivity(moduleId, log.Path, log.Rel, ps?.StockNames ?? new HashSet<string>(), ps?.AllNames ?? new HashSet<string>(), notes, ct, out var distinct, out var removed);
                 facts.AddRange(rows);
                 D($"{PhoneFacts.ProcessActivity}: found at {log.Rel}; {string.Join(" | ", notes)}. {distinct:N0} distinct process(es) → {rows.Count:N0} row(s) emitted, none removed here; {removed:N0} carry runs_at_stock_path=true (same name running at a stock path in ps.txt" +
-                  $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); the noise classifier drops those unless an indicator hit rescues them. The bundle id is never used as a stock signal.");
+                  $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); the noise classifier drops those unless an indicator hit rescues them. This drop is decided by process NAME: a name that ps.txt also shows at a non-stock path is never treated as stock. The bundle id is never used as a stock signal.");
             }
         });
 

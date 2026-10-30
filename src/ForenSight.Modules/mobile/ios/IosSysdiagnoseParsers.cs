@@ -173,6 +173,7 @@ internal static partial class IosParsers
     {
         var rows = new List<Fact>();
         var stock = new HashSet<string>(StringComparer.Ordinal);
+        var nonStock = new HashSet<string>(StringComparer.Ordinal);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var byClass = new Dictionary<string, int>(StringComparer.Ordinal);
         int count = 0, bad = 0;
@@ -216,6 +217,8 @@ internal static partial class IosParsers
             byClass[className] = byClass.GetValueOrDefault(className) + 1;
             if (cls is PathClass.Stock or PathClass.Kernel)
                 stock.Add(BaseName(path));
+            else
+                nonStock.Add(BaseName(path));
             string? Cell(string n) => Col(n) >= 0 ? cells[Col(n)] : null;
             rows.Add(SysFact(moduleId, PhoneFacts.RunningProcesses, new()
             {
@@ -240,6 +243,7 @@ internal static partial class IosParsers
                 },
             }, sourceFile));
         }
+        stock.ExceptWith(nonStock); // a name seen at BOTH a stock and a non-stock path is not a stock daemon: a third-party binary may reuse it
         return new PsResult(rows, stock, names, count, bad, byClass);
     }
 

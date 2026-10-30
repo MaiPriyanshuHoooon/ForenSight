@@ -436,7 +436,7 @@ public sealed class IosPhoneModule : ICollectorModule
         var (exit, _, err) = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10));
         if (exit != 0)
             Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
-        return IosParsers.CrashLogs(Id, folder, evidence);
+        return IosParsers.CrashLogs(Id, folder, evidence, n => Disclose(context, "iPhone: " + PhoneFiles.LinkNote(n)));
     }
 
     /// <summary>Writes a secret file that only this user can read (0600 on macOS/Linux; on Windows the case folder's ACL applies).</summary>

@@ -555,7 +555,7 @@ public sealed class MobileSysdiagnoseTests
         c.Archive(minimal: true, extra: t => t.File(Top + "/ps.txt", PsText).File(Top + "/PS.TXT", "USER COMMAND PID\nx").File(Top + "/ps.txt", "second"));
         var facts = await c.Run();
         Assert.Equal(6, facts.Count(f => f.SubArtifact == "Running Processes"));   // the first ps.txt, not the later ones
-        Assert.Contains("2 duplicate or case-only-different name(s) ignored", c.Notes);
+        Assert.Contains("2 duplicate, case-only-different or Unicode-equivalent name(s) ignored", c.Notes);
         var kept = Directory.EnumerateFiles(c.Phone, "ps.txt", SearchOption.AllDirectories).Single();
         Assert.Equal(PsText, File.ReadAllText(kept));
     }

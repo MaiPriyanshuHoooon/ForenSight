@@ -365,12 +365,14 @@ internal static partial class IosParsers
 
     /// <summary>Crash/diagnostic reports copied with <c>idevicecrashreport -k</c>: one row per report file
     /// ("WhatsApp-2026-10-25-211400.ips" → process WhatsApp).</summary>
-    public static List<Fact> CrashLogs(string moduleId, string folder, PhoneEvidenceManifest? evidence = null)
+    public static List<Fact> CrashLogs(string moduleId, string folder, PhoneEvidenceManifest? evidence = null, Action<int>? onSkippedLinks = null)
     {
         var facts = new List<Fact>();
         if (!Directory.Exists(folder))
             return facts;
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        var regular = PhoneFiles.Regular(folder, _ => true, recurse: true, out var skippedLinks); // regular files only: a recreated symlink is never read or hashed
+        if (skippedLinks > 0) onSkippedLinks?.Invoke(skippedLinks);
+        foreach (var file in regular)
         {
             var name = Path.GetFileName(file);
             var ext = Path.GetExtension(name).ToLowerInvariant();
