@@ -1,6 +1,5 @@
 // Money in and out: bank and UPI text messages. Money belongs to the SENDER of the message (and a payee written in it), not to a person in the address book.
-import { h, sv, svg, Card, redrawAll, empty, stats, legend, lin, sum, clip, fD, mLab, inr, inrS, cmp } from "./phone-viz-kit.js";
-import { showTip, hideTip } from "./correlation-ui.js";
+import { h, sv, svg, Card, redrawAll, empty, stats, legend, crosshair, tip, lin, sum, clip, fD, fT, mLab, inr, inrS, cmp } from "./phone-viz-kit.js";
 
 let ds, TX, SRC, FL, M0, NM;
 const set = [];
@@ -16,21 +15,10 @@ function monthly(l) {
 }
 function totals(l) {
   const i = l.filter((x) => x.k === "i"), o = l.filter((x) => x.k === "o");
-  const box = (lbl, val, cls, sub) => h("div", {}, [h("span", { class: "lbl" }, lbl), h("b", { class: cls }, val), h("span", { class: "mut" }, sub)]);
+  const box = (lbl, val, cls, sub) => h("div", tip(lbl, [[lbl, val], ["", sub]]), [h("span", { class: "lbl" }, lbl), h("b", { class: cls }, val), h("span", { class: "mut" }, sub)]);
   const ts = l.map((x) => x.t);
   return h("div", { class: "stats" }, [box("Money out", inr(tot(o)), "o", `${o.length} transactions`), box("Money in", inr(tot(i)), "i", `${i.length} transactions`), box("Net", inrS(tot(i) - tot(o)), "", "in minus out"),
     box("Transactions", String(l.length), "", l.length ? `${fD(Math.min(...ts))} to ${fD(Math.max(...ts))}` : "")]);
-}
-function crosshair(host, xs, y0, y1, fn) {
-  const s = host.querySelector("svg"), g = sv("line", { y1: y0, y2: y1, class: "ax", style: "display:none;pointer-events:none" });
-  s.appendChild(g);
-  s.addEventListener("mousemove", (ev) => {
-    const r = s.getBoundingClientRect(), x = (ev.clientX - r.left) * (s.viewBox.baseVal.width / r.width);
-    let b = 0, bd = 1e9; xs.forEach((v, i) => { const d = Math.abs(v - x); if (d < bd) { bd = d; b = i; } });
-    g.setAttribute("x1", xs[b]); g.setAttribute("x2", xs[b]); g.style.display = "";
-    const [title, rows] = fn(b); showTip(ev, title, rows); ev.stopPropagation();
-  });
-  s.addEventListener("mouseleave", () => { g.style.display = "none"; hideTip(); });
 }
 const smooth = (pts) => { let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], mx = (a[0] + b[0]) / 2; d += `C${mx.toFixed(1)} ${a[1].toFixed(1)} ${mx.toFixed(1)} ${b[1].toFixed(1)} ${b[0].toFixed(1)} ${b[1].toFixed(1)}`; } return d; };
 
@@ -61,16 +49,16 @@ function byMonth(root) {
   const c = Card(root, { title: "Month by month", sub: "Totals and counts per calendar month.", mode: "svg", flt: FL, draw: (zi, F, cc) => {
     const l = pick(F); cc.head.replaceChildren(); if (!l.length) return none(zi);
     const li = l.filter((x) => x.k === "i"), lo = l.filter((x) => x.k === "o"), MO = monthly(lo), MI = monthly(li), rows = [];
-    for (let i = NM - 1; i >= 0; i--) if (MI.n[i] || MO.n[i]) rows.push(h("tr", {}, [h("td", {}, mLab(M0 + i)), h("td", { class: "i" }, inr(MI.a[i])), h("td", { class: "mut" }, String(MI.n[i])), h("td", { class: "o" }, inr(MO.a[i])), h("td", { class: "mut" }, String(MO.n[i])), h("td", {}, inrS(MI.a[i] - MO.a[i]))]));
+    for (let i = NM - 1; i >= 0; i--) if (MI.n[i] || MO.n[i]) rows.push(h("tr", tip(mLab(M0 + i), [["Money in", `${inr(MI.a[i])} (${MI.n[i]})`], ["Money out", `${inr(MO.a[i])} (${MO.n[i]})`], ["Net", inrS(MI.a[i] - MO.a[i])]]), [h("td", {}, mLab(M0 + i)), h("td", { class: "i" }, inr(MI.a[i])), h("td", { class: "mut" }, String(MI.n[i])), h("td", { class: "o" }, inr(MO.a[i])), h("td", { class: "mut" }, String(MO.n[i])), h("td", {}, inrS(MI.a[i] - MO.a[i]))]));
     zi.replaceChildren(table(["Month", "Money in", "No.", "Money out", "No.", "Net"], rows,
-      h("tr", {}, [h("td", {}, h("b", {}, "Total")), h("td", { class: "i" }, h("b", {}, inr(tot(li)))), h("td", { class: "mut" }, String(li.length)), h("td", { class: "o" }, h("b", {}, inr(tot(lo)))), h("td", { class: "mut" }, String(lo.length)), h("td", {}, h("b", {}, inrS(tot(li) - tot(lo))))])));
+      h("tr", tip("All months", [["Money in", `${inr(tot(li))} (${li.length})`], ["Money out", `${inr(tot(lo))} (${lo.length})`], ["Net", inrS(tot(li) - tot(lo))]]), [h("td", {}, h("b", {}, "Total")), h("td", { class: "i" }, h("b", {}, inr(tot(li)))), h("td", { class: "mut" }, String(li.length)), h("td", { class: "o" }, h("b", {}, inr(tot(lo)))), h("td", { class: "mut" }, String(lo.length)), h("td", {}, h("b", {}, inrS(tot(li) - tot(lo))))])));
   } });
   set.push(c);
 }
 function largest(root) {
   const c = Card(root, { title: "Largest transactions", sub: 'The ten biggest amounts. "From the message" is the name written in the text, not an address-book match.', mode: "svg", flt: FL, draw: (zi, F, cc) => {
     const l = pick(F).sort((a, b) => b.a - a.a).slice(0, 10); cc.head.replaceChildren(); if (!l.length) return none(zi);
-    zi.replaceChildren(table(["Date", "Direction", "Amount", "Sender of the message", "From the message"], l.map((x) => h("tr", {}, [h("td", { class: "mono" }, fD(x.t)), h("td", { class: x.k }, x.k === "i" ? "Money in" : "Money out"), h("td", {}, h("b", {}, inr(x.a))), h("td", { class: "mono" }, x.b), h("td", {}, x.p ? x.p : h("span", { class: "mut" }, "not named"))]))));
+    zi.replaceChildren(table(["Date", "Direction", "Amount", "Sender of the message", "From the message"], l.map((x) => h("tr", tip(inr(x.a), [["Direction", x.k === "i" ? "Money in" : "Money out"], ["When", `${fD(x.t)} ${fT(x.t)}`], ["Sender of the message", x.b], ["Name in the message", x.p || "not named"]]), [h("td", { class: "mono" }, fD(x.t)), h("td", { class: x.k }, x.k === "i" ? "Money in" : "Money out"), h("td", {}, h("b", {}, inr(x.a))), h("td", { class: "mono" }, x.b), h("td", {}, x.p ? x.p : h("span", { class: "mut" }, "not named"))]))));
   } });
   set.push(c);
 }

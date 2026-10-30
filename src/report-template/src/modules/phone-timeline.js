@@ -1,5 +1,5 @@
 // Person timeline: one person's chat (Messages / Calls / Both) with that person's calendar inside it; click a day to show only that day.
-import { h, sv, K, Card, openPerson, chCss, chName, chCssN, fD, fT, fDL, fDs, dur, MON } from "./phone-viz-kit.js";
+import { h, sv, K, Card, tip, openPerson, chCss, chName, chCssN, fD, fT, fDL, fDs, dur, MON } from "./phone-viz-kit.js";
 import { DAYS } from "./phone-data.js";
 
 const ENT = { PHONE_NUMBER: "Phone number", IN_AADHAAR: "Aadhaar", IN_UPI_ID: "UPI ID", EMAIL_ADDRESS: "Email", IMEI: "IMEI", PAYMENT_GATEWAY_LINK: "Payment link", TELEGRAM_HANDLE: "Telegram", REGEX: "Pattern" };
@@ -48,7 +48,7 @@ function peopleRows() {
 function chIcons(r) {
   const c = {};
   r.ev.forEach((e) => { const k = chName(e.ch); c[k] = (c[k] || 0) + 1; });
-  return h("div", { class: "chs" }, Object.entries(c).map(([k, v]) => h("span", { title: k, style: `color:${chCssN(k)}` }, [ic(CHICO[k] ?? "tel"), String(v)])));
+  return h("div", { class: "chs" }, Object.entries(c).map(([k, v]) => h("span", { ...tip(k, [[k === "SMS" ? "Messages" : "Calls and messages", String(v)]]), style: `color:${chCssN(k)}` }, [ic(CHICO[k] ?? "tel"), String(v)])));
 }
 function drawList() {
   const a = peopleRows(), ls = root.querySelector(".ls");
@@ -59,7 +59,8 @@ function drawList() {
     ]);
     return b;
   }) : [h("div", { class: "empty" }, "No one matches these filters.")]));
-  root.querySelector(".lcount").textContent = `${a.length} of ${ds.PP.filter((p) => ds.PEV[p.id].length).length} people`;
+  const tot = ds.PP.filter((p) => ds.PEV[p.id].length).length, lc = root.querySelector(".lcount");
+  lc.textContent = `${a.length} of ${tot} people`; lc.dataset.tip = JSON.stringify(["People", [["Shown", String(a.length)], ["With any calls or messages", String(tot)], ["", "The rest are hidden by the filters or the search"]]]);
 }
 
 function calendar(ev) {
@@ -97,7 +98,7 @@ function chat(ev) {
     if (e.m) out.push(h("div", { class: `brow ${mine ? "out" : ""}` }, [a, h("div", { class: `bub ${mine ? "out" : "in"}` }, [...hl(e.b, e.h), h("time", {}, fT(e.t))])]));
     else {
       const miss = isMiss(e);
-      out.push(h("div", { class: `brow ${mine ? "out" : ""}` }, [a, h("div", { class: `cb ${mine ? "out" : ""} ${miss ? "miss" : ""}`, style: miss ? "" : `color:${chCss(e.ch)}` }, [
+      out.push(h("div", { class: `brow ${mine ? "out" : ""}` }, [a, h("div", { class: `cb ${mine ? "out" : ""} ${miss ? "miss" : ""}`, style: miss ? "" : `color:${chCss(e.ch)}`, "data-tt": card.tt(`${chName(e.ch)} call`, [["With", p.l], ["Direction", miss ? "Missed" : e.d === 0 ? "Received" : "Made"], ["When", `${fD(e.t)} ${fT(e.t)}`], ["Talk time", e.u ? dur(e.u) : "none"]]) }, [
         h("span", {}, ic(e.d === 2 ? "miss" : e.d === 0 ? "in" : "out")),
         h("span", { style: `color:${miss ? "inherit" : "var(--color-text-primary)"}` }, [e.d === 2 ? "Missed call" : `${chName(e.ch)} call`, e.u ? [" · ", h("b", {}, dur(e.u))] : e.d === 1 ? " · no answer" : null]),
         h("time", {}, fT(e.t))])]));
@@ -117,8 +118,8 @@ function drawDetail(open) {
     h("div", { class: "strip" }, [
       h("button", { type: "button", class: "chip sm back", "aria-label": "Back to people", onClick: () => root.querySelector(".panes").classList.remove("open") }, [ic("back"), " People"]),
       av(p, "s"), h("span", { class: "nm", "data-pid": p.id, tabindex: "0", role: "button" }, p.l), h("span", { class: `badge ${p.saved ? "cy" : "vi"}` }, p.saved ? "saved" : "not in contacts"),
-      h("span", { class: "cnts" }, [calls.length ? h("span", { title: "Calls" }, [ic("tel"), String(calls.length)]) : null, sms ? h("span", { title: "Messages" }, [ic("sms"), String(sms)]) : null, mis ? h("span", { class: "sub" }, `${mis} missed`) : null]),
-      all.length ? h("span", { class: "rng" }, `${fDs(all[0].t)} → ${fDs(all[all.length - 1].t)}`) : null,
+      h("span", { class: "cnts", ...tip(p.l, [["Calls", String(calls.length)], ["Missed calls", String(mis)], ["Messages", String(sms)]]) }, [calls.length ? h("span", {}, [ic("tel"), String(calls.length)]) : null, sms ? h("span", {}, [ic("sms"), String(sms)]) : null, mis ? h("span", { class: "sub" }, `${mis} missed`) : null]),
+      all.length ? h("span", { class: "rng", ...tip("First and last contact", [["First", `${fD(all[0].t)} ${fT(all[0].t)}`], ["Last", `${fD(all[all.length - 1].t)} ${fT(all[all.length - 1].t)}`]]) }, `${fDs(all[0].t)} → ${fDs(all[all.length - 1].t)}`) : null,
       h("span", { class: "push" }, [
         h("span", { class: "seg", role: "group", "aria-label": "Show" }, [["sms", "Messages"], ["call", "Calls"], ["both", "Both"]].map(([k, l]) => h("button", { type: "button", "aria-pressed": String(S.mode === k), "data-c": k, onClick: () => { S.mode = k; drawDetail(); } }, l))),
         h("button", { type: "button", class: "chip sm info", onClick: () => openPerson(p.id) }, [ic("info"), " Details"]),

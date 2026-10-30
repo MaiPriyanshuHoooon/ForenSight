@@ -1,6 +1,6 @@
 // Phone additions to the existing Correlation page: when no rule linked anything, three key visuals beside the verdict line
 // (night calls, money in and out, unsaved numbers by talk time). The verdict, coverage and findings stay in correlation.js.
-import { h, sv, svg, Card, useDataset, redrawAll, empty, stats, lin, sum, dur, pad, mLab, inr, cmp } from "./phone-viz-kit.js";
+import { h, sv, svg, Card, useDataset, redrawAll, empty, stats, crosshair, lin, sum, dur, pad, mLab, inr, cmp } from "./phone-viz-kit.js";
 import { phoneDataset } from "./phone-data.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 
@@ -22,7 +22,7 @@ export function mountPhoneCorrelation(container, facts) {
     const mx = Math.max(1, ...hrs); if (!hrs.some(Boolean)) return none(zi);
     const w = c.W(), hh = 90, bw = w / 24, kids = [];
     hrs.forEach((v, k) => { const bh = Math.max(1, Math.sqrt(v / mx) * (hh - 16)); kids.push(sv("rect", { x: k * bw + 1, y: hh - 14 - bh, width: bw - 2, height: bh, rx: 2, class: k < 6 ? "fv" : "fc", opacity: k < 6 ? 1 : 0.45, "data-tt": c.tt(`${pad(k)}:00 to ${pad(k)}:59`, [["Calls", v]]) })); });
-    kids.push(sv("text", { x: 0, y: hh - 1, class: "mono" }, "00"), sv("text", { x: w / 2, y: hh - 1, "text-anchor": "middle", class: "mono" }, "12"), sv("text", { x: w, y: hh - 1, "text-anchor": "end", class: "mono" }, "24"));
+    kids.push(sv("text", { x: 0, y: hh - 1, class: "mono tick" }, "00"), sv("text", { x: w / 2, y: hh - 1, "text-anchor": "middle", class: "mono tick" }, "12"), sv("text", { x: w, y: hh - 1, "text-anchor": "end", class: "mono tick" }, "24"));
     zi.replaceChildren(svg(w, hh, kids));
   } }));
 
@@ -38,6 +38,7 @@ export function mountPhoneCorrelation(container, facts) {
       const P = (a, f) => a.map((v, k) => `${k ? "L" : "M"}${x(k).toFixed(1)} ${f(v).toFixed(1)}`).join("");
       zi.replaceChildren(svg(w, hh, [sv("path", { d: P(MI, y), class: "nf si", "stroke-width": 2 }), sv("path", { d: P(MO, yo), class: "nf so", "stroke-width": 2 }),
         sv("text", { x: 0, y: hh - 1, class: "mono" }, mLab(M0)), sv("text", { x: w, y: hh - 1, "text-anchor": "end", class: "mono" }, mLab(M0 + NM - 1))]));
+      crosshair(zi, MI.map((_, k) => x(k)), 4, hh - 14, (k) => [mLab(M0 + k), [["Money in", inr(MI[k])], ["Money out", inr(MO[k])]]]);
     } }));
   }
 

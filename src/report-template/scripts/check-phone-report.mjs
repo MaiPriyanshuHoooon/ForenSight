@@ -168,5 +168,21 @@ await click("#view-phone-money .cw [data-md=o]"); await sleep(300); const head1 
 R.money.filter_money_out_off = { totalsChanged: head0 !== head1, outShowsZero: /money out\s*₹0/i.test(head1) }; await click("#view-phone-money .cw .fr"); await sleep(200);
 await ev(`(()=>{const i=document.querySelector('#view-phone-money [data-f=amin]');i.value='5000';i.dispatchEvent(new Event('change'))})()`); await sleep(300); R.money.filter_min5000_largestRows = await ev(`${mc("Largest transactions")}.querySelectorAll('tbody tr').length`); await click("#view-phone-money .cw .fr"); await sleep(200);
 await sc(0); await shot("money"); await sc(1000); await sleep(200); await shot("money2"); await sc(0); await tools("phone-money");
+/* hover audit: every visible name or number inside a phone card must carry a tooltip (paths and counts only, never the text) */
+const UNTIPPED = `(()=>{const names=new Set(__phoneDs.PP.map(p=>p.l)),skip='.flt,.cor-gtools,.cctl,.cfoot,.csub,.lbl,.note,.chx,input,select,button,.empty,.wd,.mh,text.tick,.dp,time,.bub';
+  const tipped=e=>e.closest('[data-pid],[data-ptip],[data-tt],[data-tip],svg[data-xh]');const out={};
+  document.querySelectorAll(VIEWS).forEach(cw=>{const w=document.createTreeWalker(cw,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const s=n.nodeValue.trim(),e=n.parentElement;
+    if(!s||!(/\\d/.test(s)||names.has(s))||e.closest(skip)||tipped(e)||!e.getClientRects().length)continue;
+    const k=[e.parentElement?.tagName.toLowerCase()+'.'+(e.parentElement?.getAttribute('class')||'').split(' ')[0],e.tagName.toLowerCase()+'.'+(e.getAttribute('class')||'').split(' ')[0]].join('>');out[k]=(out[k]||0)+1}});return out})()`;
+R.hover_audit = {};
+for (const v of ["correlation", "phone-timeline", "phone-network", "phone-calls", "phone-money"]) {
+  await go(v); await ev(`document.querySelectorAll('#view-${v} details').forEach(d=>d.open=true)`);
+  R.hover_audit[v] = await ev(UNTIPPED.replace("VIEWS", JSON.stringify(v === "correlation" ? "#view-correlation .cgrid3 .cw" : `#view-${v} .cw`)));
+}
+R.hover_shows = {};
+for (const [v, sel] of [["phone-calls", ".cw .chead [data-tip]"], ["phone-money", ".cw tbody tr[data-tip]"], ["phone-timeline", ".cb[data-tt]"], ["phone-timeline", ".lcount"], ["correlation", ".cgrid3 svg[data-xh]"]]) {
+  await go(v); R.hover_shows[v + " " + sel] = await hoverTip(`#view-${v} ${sel}`); await move(5, 5);
+}
+R.hover_audit_untipped_total =Object.values(R.hover_audit).reduce((s, o) => s + Object.values(o || {}).reduce((a, b) => a + b, 0), 0);
 console.log(JSON.stringify(R, null, 1)); console.log("JS errors:", errs.length); errs.slice(0, 8).forEach((e) => console.log(" ", String(e).slice(0, 240)));
 p.kill(); process.exit(0);

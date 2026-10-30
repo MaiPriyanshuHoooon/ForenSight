@@ -52,8 +52,23 @@ export function sv(tag, attrs = {}, kids = []) {
 }
 export const svg = (w, hh, kids) => sv("svg", { class: "ch", viewBox: `0 0 ${w} ${hh}`, width: w, height: hh, role: "img" }, kids);
 export const empty = (zi, msg) => zi.replaceChildren(h("div", { class: "empty" }, msg));
-export const stats = (items) => h("div", { class: "stats inl" }, items.flatMap(([v, label, cls]) => [h("b", { class: cls || "" }, String(v)), h("span", { class: "mut" }, label)]));
-export const legend = (items) => h("div", { class: "leg", style: "margin-top:6px" }, items.map(([col, label, extra]) => h("span", {}, [h("i", { class: "dot", style: `background:${col}` }), label, extra ? [" ", h("b", {}, String(extra))] : null])));
+/** Hover details for any element: data-tip carries [title, rows]; the Card's mousemove shows it. */
+export const tip = (title, rows) => ({ "data-tip": JSON.stringify([title, rows]) });
+const statTip = (v, label, rows) => tip(label[0].toUpperCase() + label.slice(1), rows || [[label, String(v)], ["", "Counted under this card's filters"]]);
+export const stats = (items) => h("div", { class: "stats inl" }, items.flatMap(([v, label, cls, rows]) => [h("b", { class: cls || "", ...statTip(v, label, rows) }, String(v)), h("span", { class: "mut", ...statTip(v, label, rows) }, label)]));
+export const legend = (items) => h("div", { class: "leg", style: "margin-top:6px" }, items.map(([col, label, extra]) => h("span", extra != null ? tip(label, [["Count", String(extra)]]) : {}, [h("i", { class: "dot", style: `background:${col}` }), label, extra != null ? [" ", h("b", {}, String(extra))] : null])));
+/** Hover anywhere on a chart: a vertical guide snaps to the nearest x and shows fn(index) = [title, rows]. */
+export function crosshair(host, xs, y0, y1, fn) {
+  const s = host.querySelector("svg"), g = sv("line", { y1: y0, y2: y1, class: "ax", style: "display:none;pointer-events:none" });
+  s.setAttribute("data-xh", "1"); s.appendChild(g);
+  s.addEventListener("mousemove", (ev) => {
+    const r = s.getBoundingClientRect(), x = (ev.clientX - r.left) * (s.viewBox.baseVal.width / r.width);
+    let b = 0, bd = 1e9; xs.forEach((v, i) => { const d = Math.abs(v - x); if (d < bd) { bd = d; b = i; } });
+    g.setAttribute("x1", xs[b]); g.setAttribute("x2", xs[b]); g.style.display = "";
+    const [title, rows] = fn(b); showTip(ev, title, rows); ev.stopPropagation();
+  });
+  s.addEventListener("mouseleave", () => { g.style.display = "none"; hideTip(); });
+}
 
 // ---- person tooltip and drawer ------------------------------------------------------------------
 const people = () => K.ds.PP;
@@ -160,6 +175,8 @@ export function Card(host, o) {
     if (p) { showTip(ev, people()[+(p.dataset.pid ?? p.dataset.ptip)].l, personRows(+(p.dataset.pid ?? p.dataset.ptip))); return; }
     const t = ev.target.closest?.("[data-tt]");
     if (t && c.tips[+t.dataset.tt]) { const x = c.tips[+t.dataset.tt]; showTip(ev, x[0], x[1], x[2]); return; }
+    const q = ev.target.closest?.("[data-tip]");
+    if (q) { const [title, rows] = JSON.parse(q.dataset.tip); showTip(ev, title, rows); return; }
     hideTip();
   });
   el_.addEventListener("mouseleave", () => { if (!c.pinTip) hideTip(); });

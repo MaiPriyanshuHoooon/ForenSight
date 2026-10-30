@@ -82,3 +82,14 @@ test("helpers: identity keys, sender labels, amounts", () => {
 test("a scan with no calls or messages has no dataset", () => {
   assert.equal(buildPhoneDataset([f("Device", {})]).empty, true);
 });
+
+test("every number a card's header stats or legend shows carries hover details", async () => {
+  const { stats, legend } = await import("../src/modules/phone-viz-kit.js");
+  const tipOf = (n) => n.getAttribute?.("data-tip") ?? n.dataset?.tip;
+  const s = stats([[57, "night calls", "v"], [3, "people"]]);
+  assert.equal(s.children.length, 4);
+  for (const n of s.children) assert.ok(JSON.parse(tipOf(n))[1].length, "stat without a tip");
+  const l = legend([["red", "Everyone else", 12], ["blue", "Saved contact"]]);
+  assert.deepEqual(JSON.parse(tipOf(l.children[0])), ["Everyone else", [["Count", "12"]]]);
+  assert.equal(tipOf(l.children[1]) ?? null, null);
+});

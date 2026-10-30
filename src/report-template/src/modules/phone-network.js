@@ -1,7 +1,7 @@
 // Call network: ONE model (people, channel nodes, links) drawn two ways, Flow (left to right) or Ego (owner in the centre).
 // A channel is its own node; a person is linked to every channel they called on. Dragged nodes stay pinned where they are dropped
 // (same drag-end pin and double-click release as the correlation graph). force-graph is loaded on first show, like correlation-graph.
-import { h, Card, openPerson, chName, chCanvas, dur, N, clip, theme, sum, personRows } from "./phone-viz-kit.js";
+import { h, Card, stats, tip, openPerson, chName, chCanvas, dur, N, clip, theme, sum, personRows } from "./phone-viz-kit.js";
 import { showTip, hideTip, onPinch, reducedMotion } from "./correlation-ui.js";
 import { onThemeChange } from "./theme.js";
 
@@ -89,7 +89,7 @@ function build() {
   if (st.sel && !nodes.some((n) => n.id === st.sel)) st.sel = null;
   fitted = false;
   G.graphData({ nodes, links }); G.d3ReheatSimulation();
-  card.head.replaceChildren(h("div", { class: "stats inl" }, [h("b", {}, String(M.people.length)), h("span", { class: "mut" }, "people"), h("b", {}, String(M.chs.length)), h("span", { class: "mut" }, "channels"), h("b", {}, N(M.total)), h("span", { class: "mut" }, "calls shown")]));
+  card.head.replaceChildren(stats([[M.people.length, "people"], [M.chs.length, "channels"], [N(M.total), "calls shown"]]));
   hdrsSig = null; hdrsUpdate();
 }
 const activeId = () => (st.sel != null ? st.sel : st.hov);
@@ -109,7 +109,7 @@ function hdrsUpdate() {
   const sig = items.map(({ c, x }) => `${c.label}|${x}`).join(";");
   if (sig === hdrsSig) return;
   hdrsSig = sig;
-  hdrs.replaceChildren(...items.map(({ c, x }) => h("div", { style: `position:absolute;left:${x}px;top:8px;transform:translateX(-50%);text-align:center;white-space:nowrap` }, [
+  hdrs.replaceChildren(...items.map(({ c, x }) => h("div", { style: `position:absolute;left:${x}px;top:8px;transform:translateX(-50%);text-align:center;white-space:nowrap;pointer-events:auto`, ...(c.n != null ? tip(c.label, [[c.noun || "people", String(c.n)], ...(c.sub ? [["", c.sub]] : [])]) : {}) }, [
     h("div", { class: "lbl", style: "color:var(--color-text-secondary)" }, c.label),
     c.n != null ? h("div", { style: "font-size:11px;color:var(--color-text-muted)" }, [`${c.n} ${c.noun || "people"}`, c.sub ? [h("br"), c.sub] : null]) : null,
   ])));

@@ -1,6 +1,6 @@
 // Calls module: three ranked bar cards plus an hour-by-weekday heatmap, night calls by person over time, talk-time distribution and top unsaved numbers.
 // Calls only; alphanumeric senders left out. Every card has its own filters.
-import { h, sv, svg, Card, redrawAll, empty, stats, legend, lin, sum, clip, dur, N, pad, fD, mLab, WDN } from "./phone-viz-kit.js";
+import { h, sv, svg, Card, redrawAll, empty, stats, legend, tip, lin, sum, clip, dur, N, pad, fD, mLab, WDN } from "./phone-viz-kit.js";
 
 const SER = ["--color-accent-cyan", "--color-secondary-violet", "--color-warning-amber", "--color-success-emerald", "--color-low-slate", "--color-glow-blue-light"];
 let ds;
@@ -59,7 +59,7 @@ function heat(root) {
     if (!n) return none(zi);
     const w = cc.W(), L = 44, T = 22, cw = (w - L - 4) / 24, chh = Math.min(34, Math.max(22, cw * 0.9)), hh = T + 7 * chh + 22;
     const kids = [sv("rect", { x: L, y: 2, width: cw * 6, height: 6, rx: 3, fill: "var(--color-secondary-violet)", opacity: 0.8 }), sv("text", { x: L + cw * 3, y: 19, "text-anchor": "middle", style: "fill:var(--color-secondary-violet)" }, "night")];
-    for (let j = 0; j < 24; j += 3) kids.push(sv("text", { x: L + j * cw + cw / 2, y: hh - 6, "text-anchor": "middle", class: "mono" }, pad(j)));
+    for (let j = 0; j < 24; j += 3) kids.push(sv("text", { x: L + j * cw + cw / 2, y: hh - 6, "text-anchor": "middle", class: "mono tick" }, pad(j)));
     g.forEach((r, i) => {
       kids.push(sv("text", { x: 0, y: T + i * chh + chh / 2 + 4, class: "lab" }, WDN[i]));
       r.forEach((v, j) => kids.push(sv("rect", { x: L + j * cw + 1, y: T + i * chh + 1, width: cw - 2, height: chh - 2, rx: 3, fill: v ? "var(--color-accent-cyan)" : "var(--color-low-slate)", opacity: v ? 0.18 + 0.82 * Math.sqrt(v / mx) : 0.12,
@@ -82,7 +82,7 @@ function nightTime(root) {
     ev.forEach((e) => { B[e.mi - m0][ti.has(e.p) ? ti.get(e.p) : 6]++; });
     const w = cc.W(), hh = 280, L = 34, Bm = 26, T = 10, mx = Math.max(...B.map(sum)), x = lin(0, nm, L, w - 4), y = lin(0, mx * 1.05, hh - Bm, T), bw = Math.max(3, (w - L - 4) / nm - 3);
     const colr = (i) => (i < 6 ? `var(${SER[i]})` : "var(--color-text-muted)"), kids = [];
-    for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.05 * k) / 4); kids.push(sv("line", { class: "grd", x1: L, x2: w, y1: y(v), y2: y(v) }), sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "mono" }, v)); }
+    for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.05 * k) / 4); kids.push(sv("line", { class: "grd", x1: L, x2: w, y1: y(v), y2: y(v) }), sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "mono tick" }, v)); }
     B.forEach((r, k) => {
       let acc = 0;
       const rows = r.map((v, i) => (v ? [i < 6 ? ds.PP[top[i]].l : "Everyone else", v] : null)).filter(Boolean);
@@ -90,9 +90,9 @@ function nightTime(root) {
       r.forEach((v, i) => { if (!v) return; const y0 = y(acc), y1 = y(acc + v); acc += v; g.appendChild(sv("rect", { x: x(k), y: y1, width: bw, height: Math.max(1, y0 - y1 - 1), rx: 1.5, fill: colr(i), class: "nb" })); });
       kids.push(g);
     });
-    for (let k = 0; k < nm; k += Math.ceil(nm / (w / 58))) kids.push(sv("text", { x: x(k) + bw / 2, y: hh - 8, "text-anchor": "middle", class: "mono" }, mLab(m0 + k)));
+    for (let k = 0; k < nm; k += Math.ceil(nm / (w / 58))) kids.push(sv("text", { x: x(k) + bw / 2, y: hh - 8, "text-anchor": "middle", class: "mono tick" }, mLab(m0 + k)));
     zi.replaceChildren(svg(w, hh, kids), h("div", { class: "leg", style: "margin-top:6px" }, [...top.map((p, i) => h("span", { "data-pid": p, tabindex: "0", role: "button", class: "lg" }, [h("i", { class: "dot", style: `background:${colr(i)}` }), clip(ds.PP[p].l, 22), " ", h("b", {}, String(tot.get(p)))])),
-      h("span", {}, [h("i", { class: "dot", style: "background:var(--color-text-muted)" }), "Everyone else ", h("b", {}, String(ev.length - sum(top.map((p) => tot.get(p)))))])]));
+      ((n) => h("span", tip("Everyone else", [["Night calls", String(n)], ["People", String(tot.size - top.length)]]), [h("i", { class: "dot", style: "background:var(--color-text-muted)" }), "Everyone else ", h("b", {}, String(n))]))(ev.length - sum(top.map((p) => tot.get(p))))]));
   } });
   set.push(c);
 }
@@ -106,7 +106,7 @@ function talkDist(root) {
     cc.head.replaceChildren(stats([[N(ev.length), "connected calls"], [tt ? dur(tt) : "0s", "talk time"], [md ? dur(md) : "-", "typical call"]]));
     if (!ev.length) return none(zi);
     const w = cc.W(), hh = 280, L = 34, Bm = 46, T = 14, mx = Math.max(...b.map((k) => k.s + k.u)), x = lin(0, BK.length, L, w - 4), y = lin(0, mx * 1.1, hh - Bm, T), bw = (w - L - 4) / BK.length - 10, kids = [];
-    for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.1 * k) / 4); kids.push(sv("line", { class: "grd", x1: L, x2: w, y1: y(v), y2: y(v) }), sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "mono" }, v)); }
+    for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.1 * k) / 4); kids.push(sv("line", { class: "grd", x1: L, x2: w, y1: y(v), y2: y(v) }), sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "mono tick" }, v)); }
     b.forEach((k, i) => {
       const X = x(i) + 5, g = sv("g", { "data-tt": cc.tt(BK[i][0], [["Saved", k.s], ["Not saved", k.u], ["Talk time", k.talk ? dur(k.talk) : ""]]) }, [sv("rect", { x: X, y: T, width: bw, height: hh - Bm - T, fill: "transparent" })]);
       if (k.s) g.appendChild(sv("rect", { x: X, y: y(k.s), width: bw, height: y(0) - y(k.s), rx: 3, fill: "var(--color-accent-cyan)" }));
