@@ -16,6 +16,9 @@ public sealed partial class ModuleToggleItem : ObservableObject
     public string DisplayName => Module.DisplayName;
     public string SupportedOsLabel => string.Join(" · ", Module.SupportedOs);
 
+    /// <summary>Host-OS line is meaningless for a phone module.</summary>
+    public bool ShowSupportedOs => Module.TargetKind == TargetKind.Computer;
+
     /// <summary>Read straight off the module, never inferred from its id.</summary>
     public bool LabOnly => Module.LabOnly;
 
@@ -382,6 +385,9 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
 
     public bool IsElevated => !IsUnprivileged;
 
+    /// <summary>A phone scan needs no root, so the warning stays off it.</summary>
+    public bool ShowUnprivilegedWarning => IsUnprivileged && !IsPhoneTarget;
+
     /// <summary>Stated in BOTH directions, deliberately. An absent warning is not a confirmation:
     /// an operator who elevates and sees nothing cannot tell "it worked" from "the check is broken"
     /// or "I forgot to look" — which is the same broken-vs-legitimately-empty trap this codebase
@@ -618,6 +624,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
 
     public bool IsPhoneTarget => TargetKind != TargetKind.Computer;
 
+    public string ModulesSubtitle => IsPhoneTarget
+        ? "Choose what to collect. Only the modules for this phone are listed."
+        : "Choose what to collect. Only the modules that apply to this computer are listed.";
+
     public ModuleSelectionViewModel(ModuleRegistry registry)
     {
         foreach (var kind in new[] { TargetKind.Computer, TargetKind.AndroidDevice, TargetKind.IosDevice })
@@ -680,6 +690,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         }
         RefreshGrouping();
         OnPropertyChanged(nameof(IsPhoneTarget));
+        OnPropertyChanged(nameof(ModulesSubtitle));
+        OnPropertyChanged(nameof(ShowUnprivilegedWarning));
         OnPropertyChanged(nameof(IsValid));
         OnPropertyChanged(nameof(SelectedModules));
         RefreshOptions();

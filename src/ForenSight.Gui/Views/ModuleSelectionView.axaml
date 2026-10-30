@@ -64,7 +64,7 @@
             <StackPanel Grid.Column="0" Spacing="4">
               <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
               <TextBlock Text="{Binding Id}" Classes="mono caption" />
-              <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
+              <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" IsVisible="{Binding ShowSupportedOs}" />
               <TextBlock Text="{Binding RequiredByNote}" Classes="caption" TextWrapping="Wrap"
                          Foreground="{DynamicResource AccentCyanBrush}"
                          IsVisible="{Binding HasRequiredByNote}" />
@@ -123,7 +123,7 @@
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Spacing="4">
           <SelectableTextBlock Text="Modules" Classes="sectionHeading" />
-          <SelectableTextBlock Text="Choose what to collect. Only the modules that apply to this computer are listed." Classes="body" TextWrapping="Wrap" />
+          <SelectableTextBlock Text="{Binding ModulesSubtitle}" Classes="body" TextWrapping="Wrap" />
         </StackPanel>
         <!-- One control for both directions; its label tracks the current state. -->
         <Button Grid.Column="1" Classes="ghost" Content="{Binding SelectAllLabel}"
@@ -140,7 +140,7 @@
            reads as "the machine has no history" rather than "this run could not see it". And an
            absent warning is not a confirmation — sudo caches credentials per terminal, so an elevated
            launch often never prompts and this line is the only thing that says it took. -->
-      <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsUnprivileged}"
+      <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding ShowUnprivilegedWarning}"
               BorderBrush="{DynamicResource WarningAmberBrush}">
         <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
                    Foreground="{DynamicResource WarningAmberBrush}" />
@@ -151,7 +151,7 @@
                    Foreground="{DynamicResource AccentCyanBrush}" />
       </Border>
       <!-- Full Disk Access is a separate grant, so it sits below the admin status, never in its place. -->
-      <local:FullDiskAccessBanner />
+      <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
 
       <!-- Malware detection leads the screen. It is what an investigator arrives looking for, and
            it used to be reachable only as a checkbox called "fingerprint every file" inside a module

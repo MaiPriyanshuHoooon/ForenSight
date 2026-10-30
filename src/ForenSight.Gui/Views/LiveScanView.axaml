@@ -12,7 +12,7 @@
 
     <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,16">
       <SelectableTextBlock Text="Live scan" Classes="sectionHeading" />
-      <local:FullDiskAccessBanner />
+      <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
     </StackPanel>
 
     <!-- Header + Cancel. StatusHeadline (not the raw Phase) is what's shown: this screen is

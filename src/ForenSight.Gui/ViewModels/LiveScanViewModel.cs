@@ -381,6 +381,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// Result step — this VM doesn't know about wizard navigation itself.</summary>
     public event Action? Completed;
 
+    /// <summary>A phone scan hides the computer-only Full Disk Access banner.</summary>
+    public bool IsPhoneTarget => _session.Device is not null;
+
     public LiveScanViewModel(ScanSession session)
     {
         _session = session;
@@ -433,6 +436,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _pendingPhases.Clear();
         _lastSeenPhase = "";
         _factStore = new EphemeralFactStore();
+        OnPropertyChanged(nameof(IsPhoneTarget));
 
         var modules = _session.SelectedModules;
         if (modules.Count == 0)
