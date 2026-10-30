@@ -107,13 +107,14 @@ await click("#view-phone-network .fr"); await sleep(2500);
 async function dragTest(mode) {
   await ev(`__phoneNet.setMode('${mode}')`); await ev(`document.querySelector('#view-phone-network .g').scrollIntoView({block:'center'})`); await sleep(4500);
   const pos = JSON.parse(await ev(`(()=>{const n=__phoneNet.nodes.filter(n=>n.p!=null).sort((a,b)=>b.o.t-a.o.t)[3];const s=__phoneNet.G.graph2ScreenCoords(n.x,n.y);const r=document.querySelector('#view-phone-network .g').getBoundingClientRect();return JSON.stringify({id:n.id,x:s.x+r.left,y:s.y+r.top})})()`));
+  const hit = await ev(`(()=>{const e=document.elementFromPoint(${pos.x},${pos.y});return e?(e.tagName.toLowerCase()+'.'+(e.className||'')+(e.closest('.hd2')?' IN-HEADER':'')):'none'})()`);
   await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: pos.x, y: pos.y }); await send("Input.dispatchMouseEvent", { type: "mousePressed", x: pos.x, y: pos.y, button: "left", clickCount: 1 });
   for (let i = 1; i <= 12; i++) { await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: pos.x - 12 * i, y: pos.y + 16 * i, button: "left", buttons: 1 }); await sleep(30); }
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: pos.x - 144, y: pos.y + 192, button: "left", clickCount: 1 });
   const read = () => ev(`(()=>{const n=__phoneNet.nodes.find(n=>n.id==='${pos.id}');return {x:n.x,y:n.y,fx:n.fx,fy:n.fy,tx:n.tx,ty:n.ty}})()`);
   const a = await read(); await sleep(5500); const b = await read(); const away = Math.hypot(a.x - a.tx, a.y - a.ty), d = Math.hypot(a.x - b.x, a.y - b.y);
   await shot("network-" + mode + "-dragged");
-  return { dropped_px_from_layout_slot: Math.round(away), pinned_fx_fy_set: b.fx != null && b.fy != null, moved_in_5s_after_drop_px: +d.toFixed(3), stays_where_dropped: d < 1 && away > 20 && b.fx != null };
+  return { element_under_press: hit, dropped_px_from_layout_slot: Math.round(away), pinned_fx_fy_set: b.fx != null && b.fy != null, moved_in_5s_after_drop_px: +d.toFixed(3), stays_where_dropped: d < 1 && away > 20 && b.fx != null };
 }
 R.drag_stays = { flow: await dragTest("flow"), ego: await dragTest("ego") };
 R.net_interaction = {};
