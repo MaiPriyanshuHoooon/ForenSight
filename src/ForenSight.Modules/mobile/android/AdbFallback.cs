@@ -131,8 +131,8 @@ internal static class AdbFallback
                 rest = rest[(close + 1)..].Trim();
             }
             var mac = t[..17];
-            // Samsung appends the profiles: "Name (AudioSink,AvrcpController)".
-            var prof = Regex.Match(rest, @"\s*\(([A-Za-z_]+(?:,[A-Za-z_]+)*)\)$");
+            // Samsung appends the profiles, some as raw UUIDs: "Name (AudioSink,0000112e-0000-1000-8000-00805f9b34fb)".
+            var prof = Regex.Match(rest, @"\s*\(([A-Za-z0-9_-]+(?:,[A-Za-z0-9_-]+)*)\)$");
             var profiles = prof.Success ? prof.Groups[1].Value.Replace(",", ", ") : null;
             if (prof.Success) rest = rest[..prof.Index];
             yield return Line("bluetooth", w =>

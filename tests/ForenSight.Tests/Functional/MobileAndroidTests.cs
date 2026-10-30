@@ -191,8 +191,13 @@ public sealed class MobileAndroidTests
         Assert.Equal(2, accounts.Count);
         var bt = AdbFallback.BluetoothToAgentLines("Bonded devices:\n  AA:BB:CC:DD:EE:FF [ BR/EDR ] JBL Flip 5\n  11:22:33:44:55:66 [ LE ] Mi Band\nAdapterProperties\n").ToList();
         Assert.Equal(2, bt.Count);
+        var uuid = Parse(AdbFallback.BluetoothToAgentLines("  Bonded devices:\n    AA:BB:CC:DD:EE:01 [ DUAL ] Car Kit (Handsfree,HSP_AG,0000112e-0000-1000-8000-00805f9b34fb)\n").ToArray()).Facts.Single().Fields;
+        Assert.Equal(("Car Kit", "Dual mode", "Handsfree, HSP_AG, 0000112e-0000-1000-8000-00805f9b34fb"), (uuid["name"], uuid["device_type"], uuid["profiles"]));
         var p = Parse(accounts.Concat(bt).ToArray());
         Assert.Contains(p.Facts, f => f.SubArtifact == "Accounts" && f.Fields["application"] == "WhatsApp");
+        // Account types as a real Galaxy M21 / Android 12 reports them (field run 2026-10-30).
+        Assert.Equal(new[] { "Instagram", "Truecaller", "DigiLocker", "Google Meet (Duo)" },
+            new[] { "www.instagram.com", "com.truecaller.account", "digilocker", "com.google.android.apps.tachyon" }.Select(AndroidApps.AccountApp));
         Assert.Contains(p.Facts, f => f.SubArtifact == "Bluetooth Devices" && f.Fields["name"] == "JBL Flip 5" && f.Fields["address"] == "AA:BB:CC:DD:EE:FF");
     }
 
