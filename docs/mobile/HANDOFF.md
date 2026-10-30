@@ -16,8 +16,13 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
   - Open item 1, the viz hover audit (`1c2a8aa`): every name/number in every phone card has a tooltip.
     `check-phone-report.mjs` now audits it (`hover_audit_untipped_total`: 672 before, 0 after) and hovers each new tip kind. regen8 (`2026-CF-0105-regen8`): 6,847 facts, 0 JS errors.
   - Open item 3, GUI self-elevation (`4d121e5`). Root cause: hosted by the dotnet muxer (`dotnet ForenSight.Gui.dll`), `ProcessPath` is `dotnet`, so the elevated copy ran bare `dotnet` and exited. Fixed with the dll in the relaunch argv, plus a 3 s liveness check that otherwise carries on unprivileged.
-    Unprivileged repro confirmed old argv dies and new argv lives; **the root half (click Allow from VS Code) awaits the operator's confirmation.**
-- **Next:** the Android session (item 2 below).
+    Unprivileged repro confirmed old argv dies and new argv lives; **the root half (click Allow from VS Code) was confirmed by the operator on 2026-10-30.**
+- **Android session done** (Galaxy M21 / Android 12, cases 0106–0110). Details and counts are in `docs/MOBILE-DEVICE-PROGRESS.md`.
+  - 4 bugs fixed: `1dfc5d2`, `048067b`, `a00c98e`, `10fc439`.
+  - Android is VERIFIED for that one phone (`e2998f4`).
+  - The bugreport is on the SSD under `android-bugreport-2026-10-30/`.
+  - Report: `2026-CF-0110/report.html`.
+- **Next:** Phase 5 plan (item 3 below).
 
 ## STATE AT END OF SESSION 2026-10-30 (read this first)
 
