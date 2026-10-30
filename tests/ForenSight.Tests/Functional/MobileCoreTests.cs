@@ -138,6 +138,8 @@ public sealed class MobileCoreTests
         Assert.True(AdbText.DescribeState("device").Ready);
         Assert.False(AdbText.DescribeState("unauthorized").Ready);
         Assert.NotNull(AdbText.DescribeState("unauthorized").Action);
+        // Field run 2026-10-30: Allow without the tick lasted one adb server, so the scan after `devices` was refused.
+        Assert.Contains("Always allow from this computer", AdbText.DescribeState("unauthorized").Action);
     }
 
     [Fact]

@@ -96,7 +96,7 @@ internal static class AdbText
     public static (string State, bool Ready, string? Action) DescribeState(string adbState) => adbState switch
     {
         "device" => ("Ready, USB debugging allowed", true, null),
-        "unauthorized" => ("Waiting for USB debugging approval", false, "Unlock the phone and tap \"Allow\" on the USB debugging prompt"),
+        "unauthorized" => ("Waiting for USB debugging approval", false, "Unlock the phone, tick \"Always allow from this computer\" on the USB debugging prompt, then tap \"Allow\" (without the tick, the approval ends when adb restarts, which ForenSight does between commands)"),
         "offline" => ("Offline", false, "Reconnect the cable, then unlock the phone"),
         "no permissions" => ("No USB permission on this computer", false, "Give this user access to the USB device (udev rule), then refresh"),
         "recovery" or "sideload" or "bootloader" or "rescue" => ($"In {adbState} mode", false, "Boot the phone normally"),
