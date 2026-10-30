@@ -263,7 +263,8 @@ public sealed class MobileAndroidTests
             Assert.Contains(fake.Calls, c => c.Contains("uninstall app.forensight.collector"));
             Assert.Contains(fake.Calls, c => c.Contains("forward --remove"));
             Assert.Contains("Uninstalled the Collector app", log);
-            Assert.Contains("UNVERIFIED ON HARDWARE", log);
+            Assert.Contains("VERIFIED ON HARDWARE on one Samsung Galaxy M21", log);
+            Assert.Contains("Other makers and Android versions have not been verified", log);
             Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", "collector-stream.ndjson")));
             Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", "logcat.txt")));
 

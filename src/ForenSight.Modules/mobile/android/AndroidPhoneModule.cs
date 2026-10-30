@@ -11,13 +11,18 @@ namespace ForenSight.Modules.Mobile.Android;
 /// data never is); ADB is
 /// the per-artifact fallback; every row says which path produced it (<c>source</c>).
 ///
-/// UNVERIFIED ON HARDWARE. Every path here is exercised in CI against a fake <c>adb</c> replaying recorded
-/// output, which proves the pipeline, not the phone. The Real-Host Verification Gate (≥2 real phones,
-/// different OEMs, counts in docs/MOBILE-DEVICE-PROGRESS.md) has not been run. A scan discloses this.
+/// VERIFIED ON HARDWARE on one phone only (<see cref="VerificationNote"/>); CI replays a fake <c>adb</c>. The
+/// Real-Host Verification Gate wants ≥2 makers (docs/MOBILE-DEVICE-PROGRESS.md), so other makers stay unverified.
 /// </summary>
 public sealed class AndroidPhoneModule : ICollectorModule
 {
     public const string ModuleId = "mobile.android";
+
+    /// <summary>What has been verified on real hardware (Gateway #26 §8), stated with its limits.</summary>
+    internal const string VerificationNote = "Android Phone: VERIFIED ON HARDWARE on one Samsung Galaxy M21 (SM-M215F), Android 12 (2026-10-30; " +
+        "device identity, SMS, MMS, Call Log, Contacts, Calendar, apps, App Usage, Media, Accounts, paired Bluetooth and takeover access checked " +
+        "against the phone's own providers and dumpsys, docs/MOBILE-DEVICE-PROGRESS.md). Other makers and Android versions have not been verified " +
+        "yet; treat an empty or partial result from them with that in mind.";
 
     public string Id => ModuleId;
     public string DisplayName => "Android Phone";
@@ -44,8 +49,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             Disclose(context, "Android Phone: this run's target is not an Android phone, so nothing was collected.");
             return Array.Empty<Fact>();
         }
-        Disclose(context, "Android Phone: UNVERIFIED ON HARDWARE — this collector has been tested only against a recorded (fake) adb, " +
-            "not yet on real phones (Gateway #26 §8 Real-Host Verification Gate). Treat an empty or partial result with that in mind.");
+        Disclose(context, VerificationNote);
         Disclose(context, "Changes made to this phone (Gateway #26 §8, disclosed by design): USB debugging was enabled by the operator; this " +
             "computer's ADB public key is stored on the phone. When the Collector app runs, installing it WRITES to the phone: its APK and " +
             "compiled code under /data/app and /data/dalvik-cache (or the app's oat folder), the package manager's records (packages.xml / " +
@@ -192,19 +196,19 @@ public sealed class AndroidPhoneModule : ICollectorModule
         deviceFields["root_indicators"] = AdbSystemCollectors.RootIndicators(props, devicePackages.Count == 0 ? null : devicePackages);
         var policyText = await TryShellAsync(context, adb, cancellationToken, "dumpsys", "device_policy");
         var (deviceOwner, profileOwner) = AdbSystemCollectors.ParseDevicePolicy(policyText);
-        // Takeover access is not a granted permission: read the enabled-service settings and active admins instead (read-only, UNVERIFIED ON HARDWARE).
+        // Takeover access is not a granted permission: read the enabled-service settings and active admins instead (read-only; checked on the Galaxy M21).
         var accessibility = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_accessibility_services"));
         var listeners = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_notification_listeners"));
         var admins = AdbSystemCollectors.ParseActiveAdmins(policyText);
         for (var i = 0; i < facts.Count; i++)
             if (facts[i].SubArtifact == PhoneFacts.InstalledApplications && AndroidApps.WithTakeover(facts[i].Fields, accessibility, listeners, admins) is var withTakeover && !ReferenceEquals(withTakeover, facts[i].Fields))
                 facts[i] = facts[i] with { Fields = withTakeover };
-        Disclose(context, $"Android Phone: takeover access (accessibility service, notification listener, device admin) is read from 'settings get secure enabled_accessibility_services', 'enabled_notification_listeners' and the active admins in 'dumpsys device_policy' — {accessibility.Count:N0}, {listeners.Count:N0} and {admins.Count:N0} package(s) found. UNVERIFIED ON HARDWARE.");
+        Disclose(context, $"Android Phone: takeover access (accessibility service, notification listener, device admin) is read from 'settings get secure enabled_accessibility_services', 'enabled_notification_listeners' and the active admins in 'dumpsys device_policy' — {accessibility.Count:N0}, {listeners.Count:N0} and {admins.Count:N0} package(s) found.");
         deviceFields["device_owner"] = deviceOwner;
         deviceFields["profile_owner"] = profileOwner;
         if (deviceOwner is null)
             Disclose(context, "Android Phone: 'dumpsys device_policy' was refused or unreadable, so device-owner / work-profile (MDM) status is unknown. " +
-                "That parser is written against documented output and is UNVERIFIED on hardware.");
+                "That parser has read a real dump (Galaxy M21, no owner), but has not yet met a phone that HAS an owner.");
         deviceFields["connected_via"] = agent is null ? "USB (ADB)" : $"ADB + Collector app v{agent.AgentVersion ?? "?"}";
         deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
         facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));
