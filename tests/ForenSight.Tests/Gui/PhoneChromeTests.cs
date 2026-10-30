@@ -2,6 +2,7 @@ using ForenSight.Core;
 using ForenSight.Gui.Models;
 using ForenSight.Gui.ViewModels;
 using ForenSight.Modules;
+using ForenSight.Tests.Functional;
 using Xunit;
 
 namespace ForenSight.Tests.Gui;
