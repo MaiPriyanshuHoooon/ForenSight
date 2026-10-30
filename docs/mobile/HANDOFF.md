@@ -12,6 +12,12 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
 
 ## SESSION 2026-10-30 #2 (in progress — newest first)
 
+- **Android Syslogs (`mobile.android.syslogs`, 2026-10-31): built, code-reviewed (all findings fixed) and VERIFIED on the Galaxy M21** (case 2026-CF-0112; counts in `docs/MOBILE-DEVICE-PROGRESS.md`). Committed and pushed (branch and `main`) after the joint iOS + Android security audit (3 iOS findings fixed: phone-planted symlinks are never followed, extraction never overwrites, stock-daemon name reuse is not dropped) and the full suite. The gate also caught a concurrency bug (Android Phone and Syslogs shared one adb server; fixed with BulkOutput on Android Phone). The operator declined the combined Android report (2026-10-31). Next: unified logs work (order item 6).
+  - **Open items from this work:**
+    - Windows time zones: `FindZone` needs ICU for IANA ids, and `InvariantGlobalization=true` removes it, so zones likely fail on Windows. Syslogs falls back to the phone's `date +%z`; the shared `AdbSystemCollectors.FindZone` is unchanged. Add to the cross-OS check list (needs a Windows host).
+    - `facts.json` is JSON Lines, so a run with zero facts writes a 0-byte file, not `[]`. Pre-existing and by design (`ScanRunner.WriteFactsJsonAsync`); any reader expecting an array must handle it.
+    - DONE: dev `entitlements.bin` re-sealed with `mobile.android.syslogs` and `mobile.ios.sysdiagnose` (operator-approved, `license reseal-entitlements-dev`), dev pin updated in `Directory.Build.targets`. The PRODUCTION entitlements.bin must be re-sealed with both ids at the release ceremony.
+    - Full suite 2026-10-31: 6,271 passed, 3 failed. Fixed the anchor pin; `PiiTimestampFastPathTests` (regex timeout) and `ThumbnailStageTests.MultiFrameGif…` (7 min under load) pass alone. Both are load flakes, add them to the load-tolerant-wait list.
 - **Done, pushed (branch and `main`):**
   - Open item 1, the viz hover audit (`1c2a8aa`): every name/number in every phone card has a tooltip.
     `check-phone-report.mjs` now audits it (`hover_audit_untipped_total`: 672 before, 0 after) and hovers each new tip kind. regen8 (`2026-CF-0105-regen8`): 6,847 facts, 0 JS errors.
@@ -25,7 +31,7 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
 - **Next:** Phase 5 plan (item 3 below).
 - **Phase 5 iOS, PAUSED by the operator mid-task (UNCOMMITTED in the working tree):**
   - **Plan approved:**
-    - Android bugreport is an opt-in step, and its work waits until the operator has the phone.
+    - Android bugreport (Syslogs) is ON by default beside Android Phone (operator change 2026-10-31, supersedes opt-in), and its live run waits until the operator has the phone.
     - Severity: CriticalIoc for a running-process match, High for a historic match, Medium for the unusual-path heuristic.
   - **Built and reviewed twice, each round's fixes applied:**
     - The sysdiagnose parsers, in `mobile/ios/IosSysdiagnose*.cs`, `IosTarLite.cs` and `IosUnifiedLog.cs`. `IosTarLite` stays because System.Formats.Tar throws on a PAX uid of 4294967294.
@@ -48,7 +54,7 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
     - Shown to the operator.
   - **Order set by the operator (2026-10-31):**
     1. **Android "Syslogs" module.** The operator brings the Galaxy M21.
-       - Shown as "Syslogs"; internal id `mobile.android.syslogs`; opt-in.
+       - Shown as "Syslogs"; internal id `mobile.android.syslogs`; ON by default (ticked in the phone scope like the iOS sysdiagnose).
        - Reads `adb bugreport` plus a live `logcat -d`. The raw logcat capture moves out of AndroidPhoneModule into it.
        - Parsers: crash history (tombstones, dropbox, ANR), permission use (`dumpsys appops`), trusted ADB keys, plus logcat curation.
        - Matched by the existing STIX matcher. Files are found by name or section header, never fixed paths.
@@ -84,7 +90,7 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
     - The unified-log unusual-path pass is slow (~141 s of ~157 s).
     - The heuristic only fires on "Unusual path"; decide whether "Jailbreak component" should also be Medium.
     - A cross-OS tracev3 decoder (port logic from mandiant/macos-UnifiedLogs, Apache-2.0).
-    - Android Phase 5 as its own module shown as **"Syslogs"** (operator naming, 2026-10-31: bugreport + logcat together; internal id `mobile.android.syslogs`, opt-in; the operator brings the Android phone NEXT; the saved bugreport is on the SSD), when the operator has the phone.
+    - Android Phase 5 as its own module shown as **"Syslogs"** (operator naming, 2026-10-31: bugreport + logcat together; internal id `mobile.android.syslogs`, ON by default; the operator brings the Android phone NEXT; the saved bugreport is on the SSD), when the operator has the phone.
   - **Agent briefs:** relaunch fresh agents with the same rules:
     - Never print phone data, counts only.
     - Synthetic tests only.
@@ -388,7 +394,7 @@ counts only and keep local probes in `.git/info/exclude`):
 | RFU c) **iPhone** Real-Host Verification Gate | ✅ iPhone 15 Pro, iOS 26.3.1, run 5, operator-checked. See `docs/MOBILE-DEVICE-PROGRESS.md` |
 | RFU c) Android: APK build + sign + pin, then ≥2 Android makers | 🟨 APK built, signed and pinned (`a3b3e71`, SHA-256 `07c31b89…`); keystore in `keys/` (gitignored); never run on a phone yet |
 | RFU e) architecture, d) general artifacts, f) demo polish | ⬜ |
-| Item 26: re-seal PRODUCTION entitlements.bin with mobile.android/mobile.ios | ⬜ release ceremony |
+| Item 26: re-seal PRODUCTION entitlements.bin with mobile.android/mobile.ios (+ mobile.android.syslogs, mobile.ios.sysdiagnose) | ⬜ release ceremony |
 
 The iPhone scan says "VERIFIED ON HARDWARE on one iPhone 15 Pro, iOS 26.3.1 …; other models and
 versions not verified" (`IosPhoneModule.VerificationNote`). **Android stays UNVERIFIED ON HARDWARE.**

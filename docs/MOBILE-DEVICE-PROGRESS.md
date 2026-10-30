@@ -146,3 +146,25 @@ The network drag check flaked once in 4 runs (timing in the checker).
 
 Bugreport for Phase 5: `/Volumes/exFAT/forensight-phone-runs/android-bugreport-2026-10-30/` (26 MB zip,
 SHA-256 in `SHA256SUMS.txt`, 64 tombstone files, ANR traces).
+
+### Syslogs module (`mobile.android.syslogs`) — 2026-10-31, case 2026-CF-0112 — ✅ VERIFIED on this one phone
+
+Live `adb bugreport` plus `logcat -d` on the same Galaxy M21 (SM-M215F), Android 12. Counts only.
+
+| Item | Result |
+|---|---|
+| Total run | 185 s (the bugreport itself about 2.5 min); parse 1.1 s |
+| Bugreport zip | 25.1 MB, found by name pattern (`dumpstate-<date>.zip`); 9 wanted sections found |
+| Raw logcat | 280,581 lines kept in `phone/syslogs/` |
+| Long lines | 5 cut at 32,768 characters (disclosed) |
+| Crash History | 34 |
+| Permission Use | 274 |
+| Trusted ADB Keys | 1 |
+| Android Log Events | 21 |
+| Logged Process Starts | 79 |
+| Running Processes | 162 (46 with `name_truncated`) |
+| Indicator matcher | 19 bundles loaded, 0 hits |
+
+**Bug the gate caught (case 2026-CF-0111, first run):** Android Phone and Syslogs ran at the same time. Both ran `adb get-state` right after discovery's `adb kill-server`, got an empty answer, and each then ran `adb kill-server`, killing the other's server. Root cause: Android Phone declared no load, so ScanRunner's exclusive BulkOutput rule did not separate it from Syslogs. Fixed by `AndroidPhoneModule.LoadFor => BulkOutput`, a test that every phone module declares BulkOutput, and one retry of `get-state` before "not ready". In the same case Syslogs also saw "not ready" because the phone physically dropped off USB (macOS lost it too); the retry and the disclosure behaved correctly.
+
+Not verified: other makers and Android versions; Windows time zones under invariant globalization (see HANDOFF).
