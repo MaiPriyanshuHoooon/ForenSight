@@ -10,6 +10,15 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
 (131 at handoff, all passing).
 
 
+## SESSION 2026-10-30 #2 (in progress — newest first)
+
+- **Done, pushed (branch and `main`):**
+  - Open item 1, the viz hover audit (`1c2a8aa`): every name/number in every phone card has a tooltip.
+    `check-phone-report.mjs` now audits it (`hover_audit_untipped_total`: 672 before, 0 after) and hovers each new tip kind. regen8 (`2026-CF-0105-regen8`): 6,847 facts, 0 JS errors.
+  - Open item 3, GUI self-elevation (`4d121e5`). Root cause: hosted by the dotnet muxer (`dotnet ForenSight.Gui.dll`), `ProcessPath` is `dotnet`, so the elevated copy ran bare `dotnet` and exited. Fixed with the dll in the relaunch argv, plus a 3 s liveness check that otherwise carries on unprivileged.
+    Unprivileged repro confirmed old argv dies and new argv lives; **the root half (click Allow from VS Code) awaits the operator's confirmation.**
+- **Next:** the Android session (item 2 below).
+
 ## STATE AT END OF SESSION 2026-10-30 (read this first)
 
 **Pushed (branch and `main`):** everything up to the phone visualisations (`76f18ac`) and this handoff.
