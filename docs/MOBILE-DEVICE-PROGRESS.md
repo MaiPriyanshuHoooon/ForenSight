@@ -100,3 +100,49 @@ Open questions from run 5:
 
 Kept: the case folder 2026-CF-0105 (including the encrypted backup and its temporary password file)
 stays on `/Volumes/exFAT` as the operator's reference backup for later phases.
+
+## Samsung Galaxy M21 (SM-M215F), Android 12 / SDK 31, patch 2023-12-01 — 2026-10-30
+
+Conditions: USB debugging on; airplane mode OFF (disclosed as a warning); Bluetooth OFF; bootloader locked.
+Cases 2026-CF-0106 to 0109 on the SSD. A scan takes about 40 s.
+
+**Field trap: "Always allow".** If Allow is tapped without the tick, the approval lasts one adb server.
+ForenSight stops adb after every command, so the scan after `devices` was refused as unauthorized (0106).
+The "not ready" message now says to tick the box (`1dfc5d2`).
+
+Before a scan, also turn on Developer options → Stay awake, or set a long screen timeout. The Collector app is a
+foreground app, and a locked screen can pause it. A cut stream keeps what was streamed and falls back to ADB.
+None of the four runs hit this.
+
+Counts, scan vs the phone's own providers and dumpsys (counts only):
+
+| Artifact | Phone | Scan | Source |
+|---|---|---|---|
+| SMS | 273 | 273 ✅ | app |
+| MMS | 0 | 0 ✅ | app |
+| Call Log | 2,000 | 2,000 ✅ | app (Samsung keeps 2,000) |
+| Contacts | 322 distinct contact ids in Data (Contacts table view: 319) | 322 ✅ | app |
+| Calendar events | 5 | 5 ✅ | app |
+| Media | 990 images + 225 videos | 1,215 ✅ | app |
+| User apps | 53 (`pm list -3`) | 53 ✅ + 22 launchable preinstalled; 336 of 411 removed by the noise rule | app |
+| Accounts | 10 (dumpsys) | 4 ❌ → 10 ✅ | dumpsys (`048067b`) |
+| Paired Bluetooth | 10 (dumpsys) | 0 ❌ → 10 ✅ | dumpsys (`048067b`, `a00c98e`) |
+| Takeover access | 0 accessibility services, 4 listeners (all system), 1 admin (system Knox Guard), no owner | same ✅ | settings + dumpsys device_policy |
+| Device | 21 of 21 fields filled; bootloader locked; no root indicators | ✅ | getprop + app |
+
+Bugs found and fixed (each has a regression test):
+1. With Bluetooth off, the app's bonded list is empty. Since Android 8, an app sees only the accounts visible to it.
+   dumpsys is now read too, and wins when it lists more.
+2. Samsung appends the profiles to the device name, including raw service UUIDs. They are now a `profiles` field.
+3. Account types `www.instagram.com`, `com.truecaller.account`, `digilocker` and `com.google.android.apps.tachyon` are now named.
+4. The unauthorized message now asks for the "Always allow" tick.
+
+Not a bug: only 18 rows were named by the address-book step. The call log already carried a cached name on 1,020
+of the 2,000 calls, and 5 of 5 matchable SMS were named; the rest are bank and sender ids.
+
+Still unverified: a phone WITH a device or profile owner; MMS with parts; any other maker or Android version.
+Report (0109): 0 JS errors, 0 untipped names/numbers, Flow = Ego, drawers and full screen work.
+The network drag check flaked once in 4 runs (timing in the checker).
+
+Bugreport for Phase 5: `/Volumes/exFAT/forensight-phone-runs/android-bugreport-2026-10-30/` (26 MB zip,
+SHA-256 in `SHA256SUMS.txt`, 64 tombstone files, ANR traces).
