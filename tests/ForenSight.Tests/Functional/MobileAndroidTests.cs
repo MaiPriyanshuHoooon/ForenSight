@@ -278,6 +278,39 @@ public sealed class MobileAndroidTests
     }
 
     [Fact]
+    public async Task Accounts_and_bluetooth_take_dumpsys_when_it_lists_more_than_the_app_can_see()
+    {
+        // Field run 2026-10-30 (Galaxy M21, Android 12): Bluetooth OFF made the app's bonded list empty (dumpsys: 5),
+        // and account visibility gave the app 4 of the 10 accounts dumpsys lists.
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var agentLines = new[] { """{"t":"account","name":"raj.k@gmail.com","type":"com.google"}""" }
+            .Concat(new[] { "device", "sms", "mms", "calls", "contacts", "calendar", "apps", "usage", "media", "bluetooth", "accounts" }
+                .Select(a => $"{{\"t\":\"done\",\"artifact\":\"{a}\",\"count\":{(a == "accounts" ? 1 : 0)}}}")).Append("""{"t":"end"}""").ToArray();
+        var responses = SystemResponses.Concat(new[]
+        {
+            ("dumpsys account", "  Accounts: 2\n    Account {name=raj.k@gmail.com, type=com.google}\n    Account {name=+919876544102, type=com.whatsapp}\n"),
+            ("bluetooth_manager", "  Bonded devices:\n                AA:BB:CC:DD:EE:FF [BR/EDR] JBL Flip 5 (AudioSink,AvrcpController)\n  AdapterProperties\n"),
+        }).ToArray();
+        using var fake = new FakeAdb(dir.Path, responses, agentLines);
+        CollectorSession.PinnedApkSha256Override = fake.ApkSha256;
+        try
+        {
+            var (facts, footprint) = await RunModuleAsync(fake, Path.Combine(dir.Path, "out"));
+            Assert.Equal(2, facts.Count(f => f.SubArtifact == "Accounts"));
+            var bt = Assert.Single(facts, f => f.SubArtifact == "Bluetooth Devices").Fields;
+            Assert.Equal(("JBL Flip 5", "Classic", "AudioSink, AvrcpController"), (bt["name"], bt["device_type"], bt["profiles"]));
+            var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
+            Assert.Contains("bluetooth: 1 via ADB (dumpsys, the system's own list; the Collector app could see only 0)", log);
+            Assert.Contains("accounts: 2 via ADB", log);
+        }
+        finally
+        {
+            CollectorSession.PinnedApkSha256Override = null;
+        }
+    }
+
+    [Fact]
     public async Task Without_a_pinned_app_the_adb_fallback_runs_per_artifact_and_says_so()
     {
         if (OperatingSystem.IsWindows()) return;

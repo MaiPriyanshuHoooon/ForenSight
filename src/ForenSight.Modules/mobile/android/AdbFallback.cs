@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -130,11 +131,16 @@ internal static class AdbFallback
                 rest = rest[(close + 1)..].Trim();
             }
             var mac = t[..17];
+            // Samsung appends the profiles: "Name (AudioSink,AvrcpController)".
+            var prof = Regex.Match(rest, @"\s*\(([A-Za-z_]+(?:,[A-Za-z_]+)*)\)$");
+            var profiles = prof.Success ? prof.Groups[1].Value.Replace(",", ", ") : null;
+            if (prof.Success) rest = rest[..prof.Index];
             yield return Line("bluetooth", w =>
             {
                 w.WriteString("address", mac);
                 WriteOpt(w, "name", rest.Length > 0 ? rest : null);
                 WriteOpt(w, "type", type);
+                WriteOpt(w, "profiles", profiles);
             });
         }
     }

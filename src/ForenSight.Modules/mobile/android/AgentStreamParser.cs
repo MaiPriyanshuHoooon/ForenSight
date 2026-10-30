@@ -399,7 +399,12 @@ internal sealed class AgentStreamParser
     {
         ["name"] = Str(o, "name"),
         ["address"] = Str(o, "address"),
-        ["device_type"] = Long(o, "type") switch { 1 => "Classic", 2 => "Low Energy", 3 => "Dual mode", _ => Str(o, "type") },
+        ["device_type"] = Long(o, "type") switch
+        {
+            1 => "Classic", 2 => "Low Energy", 3 => "Dual mode",
+            _ => Str(o, "type") switch { "BR/EDR" => "Classic", "LE" => "Low Energy", "DUAL" => "Dual mode", var t => t },
+        },
+        ["profiles"] = Str(o, "profiles"),
     });
 
     private Fact Account(JsonElement o) => Make(PhoneFacts.Accounts, new()

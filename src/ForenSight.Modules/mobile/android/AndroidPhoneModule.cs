@@ -30,6 +30,10 @@ public sealed class AndroidPhoneModule : ICollectorModule
     /// <summary>Artifacts the ADB fallback can read when the app could not.</summary>
     private static readonly string[] FallbackArtifacts = { "sms", "calls", "contacts", "calendar", "apps", "accounts", "bluetooth" };
 
+    /// <summary>The app sees what Android shows an ordinary app: only the accounts visible to it (Android 8+), and no bonded
+    /// devices while Bluetooth is off. dumpsys reads the system's own list, so it is read too and wins when it holds more.</summary>
+    private static readonly string[] SystemViewArtifacts = { "accounts", "bluetooth" };
+
     /// <summary>Artifacts only the app can read.</summary>
     private static readonly (string Artifact, string Name)[] AppOnly = { ("mms", "MMS messages"), ("usage", "App Usage"), ("media", "Media listing") };
 
@@ -134,6 +138,21 @@ public sealed class AndroidPhoneModule : ICollectorModule
         {
             if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
             {
+                if (SystemViewArtifacts.Contains(artifact))
+                {
+                    var system = AgentStreamParser.ForFallback(Id);
+                    var why = await RunFallbackAsync(adb, artifact, system, zone, offset, cancellationToken);
+                    var appCount = facts.Count(f => ArtifactOf(f) == artifact);
+                    if (system.Facts.Count > appCount)
+                    {
+                        facts.RemoveAll(f => ArtifactOf(f) == artifact);
+                        facts.AddRange(system.Facts);
+                        provenance.Add($"{artifact}: {system.Facts.Count:N0} via ADB (dumpsys, the system's own list; the Collector app could see only {appCount:N0})");
+                        continue;
+                    }
+                    provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app (dumpsys cross-check: {system.Facts.Count:N0}{(why is null ? "" : $", {why}")})");
+                    continue;
+                }
                 provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
                 continue;
             }
