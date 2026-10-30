@@ -275,6 +275,8 @@ internal static class AdbSystemCollectors
             || !int.TryParse(s.AsSpan(1, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var h)
             || !int.TryParse(s.AsSpan(3, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var m))
             return null;
+        if (m >= 60 || h * 60 + m > 14 * 60) // a real zone offset is under 60 minutes past the hour and within +-14 h; DateTimeOffset throws on anything else
+            return null;
         var span = new TimeSpan(h, m, 0);
         return s[0] == '-' ? -span : span;
     }

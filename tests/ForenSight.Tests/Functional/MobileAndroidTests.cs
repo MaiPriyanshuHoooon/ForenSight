@@ -266,13 +266,14 @@ public sealed class MobileAndroidTests
             Assert.Contains("VERIFIED ON HARDWARE on one Samsung Galaxy M21", log);
             Assert.Contains("Other makers and Android versions have not been verified", log);
             Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", "collector-stream.ndjson")));
-            Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", "logcat.txt")));
+            Assert.False(File.Exists(Path.Combine(dir.Path, "out", "phone", "logcat.txt"))); // Android Phone no longer captures logcat (Syslogs does)
+            Assert.DoesNotContain(fake.Calls, c => c.Contains("logcat"));
 
-            // Evidence manifest: the stream, logcat and APK digests are those of the bytes on disk.
+            // Evidence manifest: the stream and APK digests are those of the bytes on disk.
             var manifest = File.ReadAllText(Path.Combine(dir.Path, "out", "phone", "evidence-manifest.csv"));
             string Sha(params string[] rel) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(rel)))).ToLowerInvariant();
             Assert.Contains(Sha(dir.Path, "out", "phone", "collector-stream.ndjson") + ",", manifest);
-            Assert.Contains(Sha(dir.Path, "out", "phone", "logcat.txt") + ",", manifest);
+            Assert.DoesNotContain("logcat", manifest);
             Assert.Contains(fake.ApkSha256 + ",", manifest);
             Assert.Contains("phone/collector-stream.ndjson", manifest);
             Assert.Contains("(installed on the phone by this scan)", manifest);

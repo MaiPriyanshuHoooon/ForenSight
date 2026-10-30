@@ -42,6 +42,7 @@ public static class ModuleRegistration
         registry.Register(new LinuxContainersLabModule());
         // Phone triage (Gateways #26/#27): offered only for a --device target, never in a computer run.
         registry.Register(new AndroidPhoneModule());
+        registry.Register(new AndroidSyslogsModule());
         registry.Register(new IosPhoneModule());
         registry.Register(new IosSysdiagnoseModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());

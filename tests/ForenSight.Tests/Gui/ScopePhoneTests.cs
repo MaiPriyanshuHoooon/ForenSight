@@ -84,9 +84,9 @@ public sealed class ScopePhoneTests
         Assert.DoesNotContain(vm.Modules, m => m.Id.StartsWith("mobile.", StringComparison.Ordinal));
 
         vm.SetTargetKind(TargetKind.AndroidDevice);
-        Assert.Equal(new[] { "mobile.android" }, vm.Modules.Select(m => m.Id));
+        Assert.Equal(new[] { "mobile.android", "mobile.android.syslogs" }, vm.Modules.Select(m => m.Id));
         Assert.True(vm.IsValid);                           // phone modules are ticked
-        Assert.Equal(new[] { "mobile.android" }, vm.SelectedModules.Select(m => m.Id));
+        Assert.Equal(new[] { "mobile.android", "mobile.android.syslogs" }, vm.SelectedModules.Select(m => m.Id));
 
         vm.SetTargetKind(TargetKind.IosDevice);
         Assert.Equal(new[] { "mobile.ios", "mobile.ios.sysdiagnose" }, vm.SelectedModules.Select(m => m.Id));

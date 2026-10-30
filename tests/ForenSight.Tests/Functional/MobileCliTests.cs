@@ -131,7 +131,7 @@ public sealed class MobileCliTests
         Assert.Contains(Path.Combine(dir.Path, "examiner-home", ".android", "adbkey"), footprint);
         Assert.DoesNotContain(fake.Calls, c => c.Contains(" install "));
         Assert.Equal("kill-server", fake.Calls[^1]);
-        Assert.True(File.Exists(Path.Combine(caseFolder, "phone", "logcat.txt")));
+        Assert.False(File.Exists(Path.Combine(caseFolder, "phone", "logcat.txt"))); // logcat moved to the Syslogs module (phone/syslogs/)
     }
 
     [Fact]

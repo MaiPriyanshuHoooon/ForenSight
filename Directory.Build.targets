@@ -22,7 +22,7 @@
                            DevSha256="80fb99af82c872197d6743d5a0fb2951b454a1361bf4f219f6285c2e0590727c"
                            ReleaseSha256="83c3e60ba92c950f51bb3c074b8da590ec580a3755f7d7ffeb91375b4721e1da" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/entitlements.bin"
-                           DevSha256="a60195dfe4ac2d01f0128f47c1e1244aa8b54a5a28123eef02cf4ff2d46ca6c3"
+                           DevSha256="a3120ec58718740cb606b5600067b9c4f11e5e4252e9709617a4be77863facd7"
                            ReleaseSha256="94916b461f86c3521e2225506bd8b36166051d5d8e6fb26bccb9d6ba1c8e6b01" />
     <!-- DenylistExempt: this file is {acquirer name -> sha256 of that binary}, so it is byte-identical in
          dev and production whenever the pinned acquirers are unchanged. There is no private half to a list

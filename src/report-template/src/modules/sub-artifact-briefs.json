@@ -1591,9 +1591,9 @@
     "matters": "Spyware that hides in the phone's system folders often shows up here because it keeps running during shutdown. A program outside the places Apple's own software lives is worth a look, and so is one that delays many restarts."
   },
   "Running Processes": {
-    "summary": "The programs running on the phone at the moment the sysdiagnose was taken. Apple's own system programs are left out.",
+    "summary": "The programs running on the phone at the moment the sysdiagnose (iPhone) or bugreport (Android) was taken. On an iPhone, Apple's own system programs are left out; on Android, kernel threads are left out.",
     "shows": [
-      "The program name and where it lives on the phone",
+      "The program name (and, on an iPhone, where it lives on the phone)",
       "Which account started it and when",
       "Whether it is a downloaded app or sits somewhere unusual"
     ],
@@ -1662,5 +1662,50 @@
       "The message text, the app (SMS, MMS, iMessage) and any attachment names"
     ],
     "matters": "Records what the owner said and to whom. The Communications view shows the same messages as conversations, with keyword and PII hits highlighted."
+  },
+  "Crash History": {
+    "summary": "Every crash and hang the Android bugreport remembers: native crashes (tombstones), apps that stopped responding, and crash entries in the system's drop box. A crash saved in two files is one row.",
+    "shows": [
+      "Which program crashed, its package, and when",
+      "The signal or reason, and the library the crash happened in",
+      "Which files the row came from"
+    ],
+    "matters": "Crashes are kept for days, longer than the live log. Repeated crashes in media or messaging code can be a break-in attempt, and a crashed program that matches a known spyware name is a strong sign of compromise."
+  },
+  "Permission Use": {
+    "summary": "Which apps actually used (or were refused) a sensitive capability, such as the camera, microphone, location, text messages, contacts or call log, and when they last did. Preinstalled apps are labelled, not hidden.",
+    "shows": [
+      "The app and the capability",
+      "When it was last allowed and last refused",
+      "Whether the app is user-installed or came with the phone, and its current setting"
+    ],
+    "matters": "Spy apps need these capabilities. An app that read messages or used the microphone at an odd hour, or a user-installed app using many of them, is worth a closer look. Granted-but-never-used settings and the phone's own system processes are left out."
+  },
+  "Trusted ADB Keys": {
+    "summary": "The computers this Android phone has been told to trust for USB debugging, with a fingerprint for each and whether one was connected when the bugreport was taken.",
+    "shows": [
+      "The name of each trusted computer, as the computer labelled itself",
+      "A fingerprint that identifies each computer's key",
+      "Whether that computer was connected at capture, and the last connection time where the phone records it"
+    ],
+    "matters": "A trusted computer can read most of the phone without the owner's PIN. A computer the owner does not recognise means someone else has had, or still has, debugging access."
+  },
+  "Android Log Events": {
+    "summary": "A short list of things a person did, picked from the Android system log: screen on and off, unlock, apps installed, updated or uninstalled, USB cable connected or removed, and a trusted computer using USB debugging. Related log lines are merged into one row.",
+    "shows": [
+      "What happened and when",
+      "The app involved, for installs and removals",
+      "How many log lines made up the row, and every original line"
+    ],
+    "matters": "Places a person's actions on a timeline: when the phone was handled, when an app appeared or vanished, and when a computer was plugged in. The rest of the log (background traffic) stays only in the raw bugreport."
+  },
+  "Logged Process Starts": {
+    "summary": "Each app process the Android system log shows starting, one row per program with the first and last start and a count. System programs are left out.",
+    "shows": [
+      "The program name and its app",
+      "First and last time it started, and how often",
+      "Why it started (service, broadcast, activity)"
+    ],
+    "matters": "Apps start themselves, so this is an inventory, not proof of use. It exists so a program that matches a known spyware name is caught even if it was uninstalled before the scan."
   }
 }

@@ -312,12 +312,12 @@ internal sealed class PhoneIndicators
     {
         string Where(Kind k) => k switch
         {
-            Kind.Process => "process names and image paths (running processes, power log, crash logs, shutdown delays, unified log)",
+            Kind.Process => "process names and image paths (running processes, power log, crash logs, shutdown delays, unified log; on Android also the bugreport's crash history, logged process starts and running processes)",
             Kind.Domain => "hosts of URLs in browsing history, message bodies and unified-log messages only (no DNS or network log is collected)",
             Kind.Url => "URLs in browsing history, message bodies and unified-log messages",
             Kind.FileName or Kind.FilePath => "process image paths and shutdown-delay paths only (no phone file listing is collected)",
             Kind.Hash => "message-attachment SHA-256 only (hashes of other files and app binaries are not collected)",
-            Kind.AppId => "installed-application and install-history package ids, and power-log bundle ids",
+            Kind.AppId => "installed-application and install-history package ids, power-log bundle ids, and (Android) the bugreport's crash-history, permission-use, log-event and process-start package ids",
             Kind.Email => "account names, contact e-mails and message counterparts",
             Kind.Ip => "URL hosts that are IP addresses only (no connection log is collected)",
             Kind.Profile => "mdm_profile_ids on the iPhone device record",

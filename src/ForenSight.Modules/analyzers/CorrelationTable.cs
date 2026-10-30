@@ -1190,6 +1190,23 @@ internal static class CorrelationTable
                 Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Action|action", "Removed by|requested_by")),
             new Projection(ActKind.Deleted, TimeKind.Undated, When: f => f.Fields.GetValueOrDefault("action") == "removed" && !Zoned(f), Group: Triage.Hiding,
                 Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Action|action", "Removed by|requested_by", "Local time|timestamp_local")));
+        // Phase 5 Android Syslogs: the log's install and uninstall bursts name a person's act (the package broadcast). Install and uninstall carry a join key; unlock and USB rows project without one; screen on/off, boot and the 'removed to be replaced' step record no act kind here.
+        static bool Android(Fact f, params string[] events) => events.Contains(f.Fields.GetValueOrDefault("event")) && !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("package"));
+        static bool Dated(Fact f) => !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("timestamp_utc"));
+        Add(new[] { "mobile.android.syslogs" }, "Android Log Events",
+            new Projection(ActKind.Installed, TimeKind.Exact, F("timestamp_utc"), When: f => Android(f, "App installed", "App updated") && Dated(f),
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Event|event", "Log lines|record_count"), Sig: Sig.Family | Sig.Package),
+            new Projection(ActKind.Installed, TimeKind.Undated, When: f => Android(f, "App installed", "App updated") && !Dated(f),
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Event|event", "Local time|timestamp_local")),
+            new Projection(ActKind.Deleted, TimeKind.Exact, F("timestamp_utc"), When: f => Android(f, "App uninstalled") && Dated(f), Group: Triage.Hiding,
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Event|event", "Log lines|record_count")),
+            new Projection(ActKind.Deleted, TimeKind.Undated, When: f => Android(f, "App uninstalled") && !Dated(f), Group: Triage.Hiding,
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Event|event", "Local time|timestamp_local")),
+            // A person unlocking the phone is a logon (the macOS Screen Unlocked row does the same); a cable or a trusted computer appearing is a device connecting. Dated rows only: an undated one cannot order a step.
+            new Projection(ActKind.LoggedOn, TimeKind.Exact, F("timestamp_utc"), When: f => f.Fields.GetValueOrDefault("event") == "Phone unlocked" && Dated(f),
+                Item: F("event"), Detail: F("Log lines|record_count"), Group: Triage.Accounts),
+            new Projection(ActKind.DeviceConnected, TimeKind.Exact, F("timestamp_utc"), When: f => f.Fields.GetValueOrDefault("event") is "USB cable connected" or "USB debugging used by a trusted computer" && Dated(f),
+                Item: F("event"), Detail: F("Log lines|record_count"), Group: Triage.Removable));
         Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));
 
         Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
@@ -1387,6 +1404,10 @@ internal static class CorrelationTable
         ["Running Processes"] = State, ["Process Activity"] = "power-log telemetry of every program the phone ran; apps and the OS launch themselves, so it records no act by a person",
         ["Activation History"] = "activation-service bookkeeping; names no actor (an erase or re-activation is read from the row itself)",
         ["iPhone Unified Log Events"] = "curated system-log entries written by the OS and its services; names no actor",
+        ["Crash History"] = "crashes and hangs are written by the OS whether or not anyone is present; read by the indicator matcher, records no act by a person",
+        ["Permission Use"] = "an app's use of a permission is made by the app (often in the background), not by a person; read by the indicator matcher",
+        ["Trusted ADB Keys"] = "a trust setting stored on the phone; the time the owner approved a computer is not kept in the bugreport text, so it records no dated act",
+        ["Logged Process Starts"] = "the phone starts app processes by itself; an inventory read by the indicator matcher, records no act by a person",
     };
 
     /// <summary>Sub-artifacts waiting for a projection. Empty since P5/W2 and kept so a macOS or Linux sub-artifact added without one lands in Unknown, never silently (a test pins it empty).</summary>

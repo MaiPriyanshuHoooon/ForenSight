@@ -28,6 +28,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
     public string DisplayName => "Android Phone";
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
     public TargetKind TargetKind => TargetKind.AndroidDevice;
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.BulkOutput; // shares the one adb server with Syslogs, which each kills at its end: never run together
 
     /// <summary>A provider read over adb streams for as long as this (years of SMS on a slow phone), not the 60 s default.</summary>
     private static readonly TimeSpan ContentQueryTimeout = TimeSpan.FromMinutes(30);
@@ -79,7 +80,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
     {
         var progress = context.Progress;
         progress.SetActivity("Android: checking the phone");
-        if (await TryAsync(context, "adb get-state", () => adb.RunAsync("Device", new[] { "get-state" }, cancellationToken, TimeSpan.FromSeconds(30)),
+        if (await TryAsync(context, "adb get-state", () => adb.GetStateAsync(cancellationToken),
                 cancellationToken) is not var (stateExit, state, _))
             return Array.Empty<Fact>();
         if (stateExit != 0 || state.Trim() != "device")
@@ -221,9 +222,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         // 5. Name the other party from the phone's own address book.
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
 
-        // 6. Raw logcat into the case folder only (Phase 1: no facts from it).
-        progress.SetActivity("Android: saving logcat");
-        await CaptureLogcatAsync(context, adb, phoneFolder, evidence, cancellationToken);
+        // The raw logcat capture moved to the Syslogs module (mobile.android.syslogs), which parses the bugreport's own log sections.
         evidence.Write(context, Id, phoneFolder);
 
         Disclose(context, "Android Phone: what was collected and how — " + string.Join("; ", provenance) +
@@ -370,40 +369,6 @@ public sealed class AndroidPhoneModule : ICollectorModule
             "also reports as SYSTEM; an installed app is never removed for its name). Messages, calls and contacts are never filtered." +
             (ownRows > 0 ? $" {ownRows:N0} row(s) about ForenSight's own Collector app ({CollectorSession.Package}), present only because this scan installed it, were removed." : ""));
         return kept;
-    }
-
-    private async Task CaptureLogcatAsync(CollectionContext context, AdbClient adb, string phoneFolder, PhoneEvidenceManifest evidence, CancellationToken ct)
-    {
-        try
-        {
-            Directory.CreateDirectory(phoneFolder);
-            var path = Path.Combine(phoneFolder, "logcat.txt");
-            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long lines = 0, total = 0;
-            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
-            {
-                var (exit, _, stderr) = await adb.RunAsync("System Log", new[] { "logcat", "-d", "-v", "threadtime", "-v", "UTC", "-v", "year" }, ct, TimeSpan.FromMinutes(2),
-                    stdoutLineSink: line =>
-                    {
-                        var bytes = Encoding.UTF8.GetBytes(line + "\n");
-                        sha.AppendData(bytes);
-                        file.Write(bytes);
-                        lines++;
-                        total += bytes.Length;
-                    });
-                if (exit != 0)
-                    Disclose(context, $"Android Phone: logcat exited {exit}: {MobileTools.Trim(stderr)}");
-            }
-            var logSha = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
-            evidence.Add("logcat buffer (adb logcat -d)", "log text as this computer saved it (re-encoded line by line)", logSha, total, evidence.StoredAs(path), "kept as a raw capture; not parsed");
-            Disclose(context, $"Android Phone: the phone's current log buffer (logcat -d, read-only, the buffer is not cleared) was saved to '{path}' " +
-                $"({lines.ToString("N0", CultureInfo.InvariantCulture)} line(s), SHA-256 {logSha}). " +
-                "Phase 1 keeps it as a raw capture only; it is not parsed into facts.");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Disclose(context, $"Android Phone: logcat could not be saved — {ex.GetType().Name}: {ex.Message}.");
-        }
     }
 
     private void DiscloseAgent(CollectionContext context, AgentStreamParser agent)

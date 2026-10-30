@@ -50,7 +50,7 @@ internal static class DevProvisioning
             "crossplatform.ramacquisition",
             "windows.artifacts", "windows.eventlogs", "macos.artifacts", "linux.artifacts", "linux.containers",
             // Phone triage (Gateways #26/#27) is on-scene work. Re-seal entitlements.bin locally to ship it.
-            "mobile.android", "mobile.ios", "mobile.ios.sysdiagnose",
+            "mobile.android", "mobile.android.syslogs", "mobile.ios", "mobile.ios.sysdiagnose",
         };
         // Lab Mode's heavy, HQ-only modules on top of LIVE.
         var lab = new List<string>(live)

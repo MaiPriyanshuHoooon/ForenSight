@@ -70,6 +70,17 @@ internal sealed partial class AdbClient
             timeout ?? DefaultTimeout, environment: QuietEnvironment, stdoutLineSink: stdoutLineSink);
     }
 
+    /// <summary><c>adb get-state</c>, retried once after a short wait when it is not "device": the first spawn after a <c>kill-server</c> (the discovery step's cleanup)
+    /// starts the server, and the phone can take a moment to re-enumerate, so an empty answer then is not yet "not ready".</summary>
+    public async Task<(int ExitCode, string StdOut, string StdErr)> GetStateAsync(CancellationToken ct, TimeSpan? retryDelay = null)
+    {
+        var first = await RunAsync("Device", new[] { "get-state" }, ct, TimeSpan.FromSeconds(30));
+        if (first.ExitCode == 0 && first.StdOut.Trim() == "device")
+            return first;
+        await Task.Delay(retryDelay ?? TimeSpan.FromSeconds(3), ct);
+        return await RunAsync("Device", new[] { "get-state" }, ct, TimeSpan.FromSeconds(30));
+    }
+
     /// <summary><c>adb kill-server</c>: stops the host-side server adb started, so nothing keeps listening on
     /// 127.0.0.1:5037 after ForenSight is done. Never throws (it runs from cleanup paths).</summary>
     public async Task StopServerAsync()
