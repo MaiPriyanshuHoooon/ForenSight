@@ -1177,6 +1177,19 @@ internal static class CorrelationTable
             Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), Group: Triage.Internet, Tag: "interaction", NoCount: true));
         Add(new[] { "mobile.ios" }, "Notes", new Projection(ActKind.Wrote, TimeKind.Range, F("created_utc"), Item: F("title"), Detail: F("Folder|folder", "Locked|locked", "Deleted|deleted"),
             EndFields: F("modified_utc"), Group: Triage.Internet));
+        // Phase 5 sysdiagnose: the installer journal names a person's install or removal. Exact when the phone's zone is known (a DST shift before capture can move a line by 1 h, disclosed in the footprint:
+        // Bound would take every install out of ordering and the heatmap, a far bigger loss); a row with only timestamp_local (no zone) is Undated, never ordered as UTC.
+        static bool Zoned(Fact f) => !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("timestamp_utc"));
+        static bool Installed(Fact f) => f.Fields.GetValueOrDefault("action") is "installed" or "updated" or "installed or updated";
+        Add(new[] { "mobile.ios.sysdiagnose" }, "App Install History",
+            new Projection(ActKind.Installed, TimeKind.Exact, F("timestamp_utc"), When: f => Installed(f) && Zoned(f),
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Action|action", "Installer|installer", "Version|version"), Sig: Sig.Family | Sig.Package),
+            new Projection(ActKind.Installed, TimeKind.Undated, When: f => Installed(f) && !Zoned(f),
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Action|action", "Installer|installer", "Local time|timestamp_local"), Sig: Sig.Family | Sig.Package),
+            new Projection(ActKind.Deleted, TimeKind.Exact, F("timestamp_utc"), When: f => f.Fields.GetValueOrDefault("action") == "removed" && Zoned(f), Group: Triage.Hiding,
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Action|action", "Removed by|requested_by")),
+            new Projection(ActKind.Deleted, TimeKind.Undated, When: f => f.Fields.GetValueOrDefault("action") == "removed" && !Zoned(f), Group: Triage.Hiding,
+                Keys: Ks(K(JoinKind.Name, Norm.Raw, "package")), Item: F("package"), Detail: F("Action|action", "Removed by|requested_by", "Local time|timestamp_local")));
         Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));
 
         Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
@@ -1350,6 +1363,7 @@ internal static class CorrelationTable
         ["External IP"] = "operator-initiated lookup by the tool itself", ["Desktop Screenshot"] = "captured by the tool itself",
         ["Log Integrity"] = Diag,
         ["Phone Watchlist Hit"] = "single-record signal; the call, message or device row it names is projected on its own", ["Known Stalkerware Package"] = "single-record signal; the Installed Applications row it names is projected on its own",
+        ["Phone Indicator Match"] = "single-record signal; the phone row it names is projected on its own where it records an act", ["Phone Indicator Heuristic"] = "single-record signal; the Shutdown Delays row it names records no act",
         [FindingSub] = "the correlation engine's own output; never read back", [ActivitySub] = "the correlation engine's own output; never read back", [CoverageSub] = "the correlation engine's own output; never read back",
         ["User Accounts"] = "identity directory used to resolve SIDs; records no act", ["Hardware Footprint"] = State, ["OS Install Info"] = State,
         ["Saved Wi-Fi Networks"] = Auto, ["Wi-Fi Networks (Visible)"] = State, ["Connected Devices (ARP)"] = State, ["Firewall"] = Inventory,
@@ -1369,6 +1383,10 @@ internal static class CorrelationTable
         [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
+        ["Shutdown Delays"] = "reboot record of the phone; updates and automatic restarts write it too, so a restart is not a person's act (the lingering-program fields are read by the indicator matcher)",
+        ["Running Processes"] = State, ["Process Activity"] = "power-log telemetry of every program the phone ran; apps and the OS launch themselves, so it records no act by a person",
+        ["Activation History"] = "activation-service bookkeeping; names no actor (an erase or re-activation is read from the row itself)",
+        ["iPhone Unified Log Events"] = "curated system-log entries written by the OS and its services; names no actor",
     };
 
     /// <summary>Sub-artifacts waiting for a projection. Empty since P5/W2 and kept so a macOS or Linux sub-artifact added without one lands in Unknown, never silently (a test pins it empty).</summary>

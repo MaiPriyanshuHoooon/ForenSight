@@ -408,6 +408,22 @@
     ],
     "matters": "Links this machine to cryptocurrency addresses already of interest to the investigation."
   },
+  "Phone Indicator Match": {
+    "summary": "A match between something on the phone and a known-spyware or stalkerware indicator list you supplied.",
+    "shows": [
+      "Which malware or campaign the indicator belongs to, and which indicator file it came from",
+      "What matched (a program, app id, web address, file name or e-mail) and in which record",
+      "A program still running when the phone was captured is marked Critical; an older trace is High"
+    ],
+    "matters": "These lists name infrastructure and programs tied to known spyware. A match is a strong lead to confirm, not a verdict. No match means none of the supplied indicators were found, not that the phone is safe."
+  },
+  "Phone Indicator Heuristic": {
+    "summary": "A shutdown-log entry that points at a program in an unusual place, with no known indicator behind it.",
+    "shows": [
+      "The reboot record and why it was flagged"
+    ],
+    "matters": "Only a hint. Spyware has been seen blocking shutdown from odd paths, but updates and tools can too. It never rises above Medium without an indicator match."
+  },
   "Phone Watchlist Hit": {
     "summary": "A phone number, payment (UPI) id or device number (IMEI) from the investigator's watchlist found in a call, message, contact or device record.",
     "shows": [
@@ -1563,6 +1579,62 @@
       "The report file name in the case folder"
     ],
     "matters": "Shows apps that were present and running at a given time, even if they have since been removed."
+  },
+  "Shutdown Delays": {
+    "summary": "One row per time the iPhone restarted, from its shutdown log, with the programs that were still running and slowed the shutdown.",
+    "shows": [
+      "When the phone restarted",
+      "Which programs refused to quit in time, and where on the phone they live",
+      "How long the shutdown waited",
+      "How many restarts each program has delayed"
+    ],
+    "matters": "Spyware that hides in the phone's system folders often shows up here because it keeps running during shutdown. A program outside the places Apple's own software lives is worth a look, and so is one that delays many restarts."
+  },
+  "Running Processes": {
+    "summary": "The programs running on the phone at the moment the sysdiagnose was taken. Apple's own system programs are left out.",
+    "shows": [
+      "The program name and where it lives on the phone",
+      "Which account started it and when",
+      "Whether it is a downloaded app or sits somewhere unusual"
+    ],
+    "matters": "A program running from an unusual folder, or one that matches a known spyware name, is a sign the phone may be compromised."
+  },
+  "App Install History": {
+    "summary": "Every app install, update and removal the phone's installer logged, one row per event.",
+    "shows": [
+      "Which app was installed, updated or removed, and when",
+      "Which store or source it came from",
+      "Who asked for a removal (for example the home screen)"
+    ],
+    "matters": "Shows apps that came and went, including ones deleted before the scan. An app from an unexpected source, or one removed shortly before the phone was handed over, is worth asking about."
+  },
+  "Activation History": {
+    "summary": "Activation, reset and erase events from the phone's activation service. Routine certificate and carrier checks are left out.",
+    "shows": [
+      "Changes in activation state",
+      "Reset or erase style events and when they happened"
+    ],
+    "matters": "A phone that was erased, re-activated or had its activation bypassed may have been wiped or tampered with. No rows means the log held nothing of that kind."
+  },
+  "Process Activity": {
+    "summary": "Every program the phone's power log saw run in the last day or two, with its first and last time and how much data it sent.",
+    "shows": [
+      "Program name and the app it belongs to",
+      "First and last time seen, how often it started and stopped",
+      "Wi-Fi and mobile data sent and received",
+      "Filter columns: kind of program, whether it used the network, whether it was running at capture, and whether it also runs from Apple's stock location"
+    ],
+    "matters": "Catches a program that ran recently even if it is gone now. A name that matches known spyware, or an unfamiliar program sending a lot of data, is a lead. The kind of program is only a label taken from the bundle id, which the program declares about itself, so it is never used to hide a row."
+  },
+  "iPhone Unified Log Events": {
+    "summary": "A short list of compromise-relevant entries picked from the phone's full system log. Only a Mac can read this log today.",
+    "shows": [
+      "Configuration profile or remote-management activity",
+      "App installs and removals",
+      "Crashes of the programs that read incoming messages, images and web pages",
+      "Programs running from outside the places Apple's software lives"
+    ],
+    "matters": "These are the entries attackers tend to leave behind. A profile you did not expect, or a message-parser crash just before odd behaviour, is worth following up."
   },
   "Device": {
     "summary": "The phone's identity and settings, as reported by the phone itself.",

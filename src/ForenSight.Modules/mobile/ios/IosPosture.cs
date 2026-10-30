@@ -22,9 +22,40 @@ internal static class IosPosture
         ["com.tigisoftware.Filza"] = "Filza",
         ["science.xnu.undecimus"] = "unc0ver",
         ["com.opa334.Dopamine"] = "Dopamine",
+        ["com.opa334.TrollStore"] = "TrollStore",
     };
 
-    public sealed record Profile(string Identifier, string? Name, string? Organisation, string? InstalledUtc, bool Mdm);
+    // App folders a jailbreak leaves under /Applications or an app container.
+    private static readonly string[] JailbreakAppDirs = { "Cydia.app", "Sileo.app", "Zebra.app", "Filza.app", "Installer.app", "unc0ver.app", "Dopamine.app", "TrollStore.app", "palera1n.app", "checkra1n.app" };
+
+    // Programs stock iOS does not ship; a rootful jailbreak writes them into /bin, /usr/bin, /usr/sbin, /usr/libexec.
+    internal static readonly string[] JailbreakBinaries =
+    {
+        "bash", "zsh", "sshd", "ssh", "scp", "sftp", "dropbear", "frida-server", "substrated", "substitute-server", "ellekit", "cynject", "cycript", "dpkg", "apt", "apt-get", "sudo", "su",
+    };
+
+    // The rootless jailbreak prefix (palera1n rootless, Dopamine).
+    internal static readonly string[] JailbreakPrefixes = { "/var/jb", "/private/var/jb" };
+
+    /// <summary>Why a program path is a jailbreak component, or null. A binary name only counts outside an App Store container.</summary>
+    internal static string? JailbreakPathReason(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return null;
+        foreach (var prefix in JailbreakPrefixes)
+            if (path == prefix || path.StartsWith(prefix + "/", StringComparison.Ordinal))
+                return "rootless jailbreak prefix " + prefix;
+        var segs = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segs.FirstOrDefault(sg => JailbreakAppDirs.Contains(sg, StringComparer.OrdinalIgnoreCase)) is { } dir)
+            return "jailbreak app folder " + dir;
+        var name = segs.Length > 0 ? segs[^1] : "";
+        if (!path.StartsWith("/private/var/containers/Bundle/", StringComparison.Ordinal) && !path.StartsWith("/var/containers/Bundle/", StringComparison.Ordinal)
+            && JailbreakBinaries.Contains(name, StringComparer.OrdinalIgnoreCase))
+            return $"'{name}' is not shipped with iOS";
+        return null;
+    }
+
+    public sealed record Profile(string Identifier, string? Name, string? Organisation, string? InstalledUtc, bool Mdm, string? Uuid = null);
 
     /// <summary>Known jailbreak apps among the bundle ids, e.g. "Cydia (com.saurik.Cydia)"; null when none.</summary>
     public static string? Jailbreak(IEnumerable<string> bundleIds)
@@ -46,7 +77,7 @@ internal static class IosPosture
                 var content = d.GetValueOrDefault("PayloadContent") as List<object?>;
                 var mdm = content?.OfType<Dictionary<string, object?>>().Any(p => p.GetValueOrDefault("PayloadType") as string == "com.apple.mdm") == true;
                 var installed = (d.GetValueOrDefault("InstallDate") ?? d.GetValueOrDefault("MCInstallDate")) is DateTimeOffset t ? PhoneFacts.Utc(t) : null;
-                into.Add(new Profile(id, d.GetValueOrDefault("PayloadDisplayName") as string, d.GetValueOrDefault("PayloadOrganization") as string, installed, mdm));
+                into.Add(new Profile(id, d.GetValueOrDefault("PayloadDisplayName") as string, d.GetValueOrDefault("PayloadOrganization") as string, installed, mdm, d.GetValueOrDefault("PayloadUUID") as string));
                 return;
             }
             foreach (var v in d.Values)
@@ -115,6 +146,8 @@ internal static class IosPosture
         if (unreadable > 0)
             described = (described == "none installed" ? "" : described + "\n") + $"{unreadable} profile file(s) unreadable (could not be extracted or parsed)";
         fields["mdm_profiles"] = described;
+        // Identifiers and UUIDs, so an indicator naming a profile by either can match.
+        fields["mdm_profile_ids"] = PhoneFacts.Join(profiles.SelectMany(p => new[] { p.Identifier, p.Uuid }).Concat(ordered).Distinct(StringComparer.OrdinalIgnoreCase));
         return fields;
     }
 }

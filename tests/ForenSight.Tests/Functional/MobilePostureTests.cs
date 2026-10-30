@@ -135,6 +135,7 @@ public sealed class MobilePostureTests
         var f = IosPosture.Read(IosBackup.Open(withStore, null, Path.Combine(dir.Path, "s1")), Array.Empty<string>());
         Assert.Equal("Cydia (com.saurik.Cydia)", f["jailbreak_indicators"]);
         Assert.Contains("com.corp.mdm [com.corp.mdm] (MDM enrolment)", f["mdm_profiles"]);
+        Assert.Equal("com.corp.mdm", f["mdm_profile_ids"]);   // the field STIX configuration-profile indicators match
         Assert.DoesNotContain("must.be.ignored", f["mdm_profiles"]);
         Assert.Equal("true", f["supervised"]);
 

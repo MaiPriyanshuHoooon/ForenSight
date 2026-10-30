@@ -89,7 +89,7 @@ public sealed class ScopePhoneTests
         Assert.Equal(new[] { "mobile.android" }, vm.SelectedModules.Select(m => m.Id));
 
         vm.SetTargetKind(TargetKind.IosDevice);
-        Assert.Equal(new[] { "mobile.ios" }, vm.SelectedModules.Select(m => m.Id));
+        Assert.Equal(new[] { "mobile.ios", "mobile.ios.sysdiagnose" }, vm.SelectedModules.Select(m => m.Id));
 
         vm.SetTargetKind(TargetKind.Computer);
         Assert.DoesNotContain(vm.Modules, m => m.Id.StartsWith("mobile.", StringComparison.Ordinal));

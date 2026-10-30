@@ -43,6 +43,7 @@ public static class ModuleRegistration
         // Phone triage (Gateways #26/#27): offered only for a --device target, never in a computer run.
         registry.Register(new AndroidPhoneModule());
         registry.Register(new IosPhoneModule());
+        registry.Register(new IosSysdiagnoseModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         registry.RegisterAnalyzer(new LiveIocAnalyzer());

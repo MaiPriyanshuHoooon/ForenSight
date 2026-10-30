@@ -23,6 +23,12 @@ internal static class PhoneFacts
     public const string Device = "Device";
     public const string BrowsingHistory = "Browsing History";
     public const string CrashLogs = "Crash Logs";
+    public const string ShutdownDelays = "Shutdown Delays";
+    public const string RunningProcesses = "Running Processes";
+    public const string AppInstallHistory = "App Install History";
+    public const string ActivationHistory = "Activation History";
+    public const string ProcessActivity = "Process Activity";
+    public const string UnifiedLogEvents = "iPhone Unified Log Events";
 
     /// <summary>One collector fact. Severity is never set here (collectors never score).</summary>
     public static Fact Make(string moduleId, string subArtifact, Dictionary<string, string?> fields) =>
