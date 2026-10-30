@@ -288,6 +288,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var isPhoneScan = context.Facts.Any(f => f.ModuleId.StartsWith("mobile.", StringComparison.Ordinal));
             var phoneWatch = isPhoneScan ? PhoneWatchlist.Load(context, Id) : new PhoneWatchlist();
             var stalkerware = isPhoneScan ? StalkerwareList.Load(context, Id) : new StalkerwareList();
+            var phoneIndicators = isPhoneScan ? PhoneIndicators.Load(context, Id) : new PhoneIndicators();
+            var phoneIndicatorHits = 0;
+            var stalkerwareSkipped = 0;
+            var shutdownRows = new List<Fact>();
+            var phoneFactsChecked = 0;
             cryptoWatchlist.AddWallets(phoneWatch.Wallets);
             var attachmentHashes = 0;
             var attachmentHits = 0;
@@ -485,7 +490,15 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     }
                     if (phoneWatch.HasScannable)
                         foreach (var m in phoneWatch.MatchFact(fact)) { phoneWatchHits++; findings.Add(phoneWatch.BuildHit(Id, fact, m)); }
-                    if (stalkerware.Check(Id, fact) is { } sw) { stalkerwareHits++; findings.Add(sw); }
+                    if (stalkerware.Check(Id, fact) is { } sw)
+                    {
+                        if (phoneIndicators.Runnable && phoneIndicators.HasAppId(sw.Fields.GetValueOrDefault("package"))) stalkerwareSkipped++; // the STIX feed reports this package already
+                        else { stalkerwareHits++; findings.Add(sw); }
+                    }
+                    phoneFactsChecked++;
+                                        if (phoneIndicators.Runnable)
+                        foreach (var ih in phoneIndicators.Check(Id, fact)) { phoneIndicatorHits++; findings.Add(ih); }
+                    if (fact.SubArtifact == "Shutdown Delays") shutdownRows.Add(fact);
                 }
 
                 // ---- hash matching: known-good suppression checked before known-bad (§4A); both
@@ -653,6 +666,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     : phoneWatch.ReadFailed
                         ? $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} exists but could not be read (see the earlier line). Zero watchlist hits means 'not checked', NOT 'checked and clean'."
                         : $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} is absent. Zero watchlist hits means 'not checked', NOT 'checked and clean'.");
+                findings.AddRange(phoneIndicators.Heuristics(Id, shutdownRows));
+                context.Footprint.Record(FootprintKind.Other, Id, phoneIndicators.Summary(phoneIndicatorHits, phoneFactsChecked));
+                if (phoneIndicators.Runnable) context.Footprint.Record(FootprintKind.Other, Id, phoneIndicators.Coverage());
+                if (stalkerwareSkipped > 0)
+                    context.Footprint.Record(FootprintKind.Other, Id, $"Stalkerware list: {stalkerwareSkipped} package match(es) not reported again because a STIX indicator bundle already names the same package id.");
                 context.Footprint.Record(FootprintKind.Other, Id, stalkerware.Present
                     ? $"Stalkerware list: {stalkerware.Entries} families, {stalkerware.PackageCount:N0} package name(s) loaded; {stalkerwareHits} installed app(s) matched (Android packages only; iOS bundle ids not checked). " +
                       $"The file's {stalkerware.Certificates:N0} certificate hash(es) were NOT matched - the phone collector does not record app signing certificates."

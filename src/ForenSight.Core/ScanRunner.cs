@@ -58,6 +58,9 @@ public sealed record ScanRunResult(
 /// </summary>
 public static class ScanRunner
 {
+    /// <summary>Field a finding sets to "module|sub|process_name" to keep the stamped row it names through DropSystemNoise.</summary>
+    public const string RescueKeyField = "rescue_key";
+
     /// <summary>Single-collector convenience overload — a thin wrapper over the multi-collector
     /// path so existing single-module callers (GUI, tests) are unchanged.</summary>
     public static Task<ScanRunResult> RunAsync(
@@ -1682,9 +1685,12 @@ public static class ScanRunner
         // pays off only because deleted records now carry a real full-content digest at all
         // (MftDeletedCollector.TryHashContent) — before that this set would have had nothing to match.
         var scoredHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var scoredKeys = new HashSet<string>(StringComparer.Ordinal); // a finding's explicit "module|sub|process_name" pointer at its source row (phone indicator hits)
         foreach (var fact in facts)
         {
             if (!RescueBar(fact)) continue;
+            if (fact.Fields.TryGetValue(RescueKeyField, out var rk) && !string.IsNullOrWhiteSpace(rk))
+                scoredKeys.Add(rk);
             if (fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
                 scoredPaths.Add(p);
             foreach (var key in new[] { "sha256", "md5" })
@@ -1727,12 +1733,16 @@ public static class ScanRunner
             return false;
         }
 
-        bool ScoredElsewhere(Fact f) => RescuableStamp(f) && (ScoredByPath(f) || ScoredByHash(f));
+        bool ScoredByKey(Fact f) =>
+            f.Fields.TryGetValue("process_name", out var n) && !string.IsNullOrWhiteSpace(n) && scoredKeys.Contains($"{f.ModuleId}|{f.SubArtifact}|{n}");
+
+        bool ScoredElsewhere(Fact f) => RescuableStamp(f) && (ScoredByPath(f) || ScoredByHash(f) || ScoredByKey(f));
 
         var kept = new List<Fact>(facts.Count);
         var droppedCarves = new List<Fact>();
         var dropped = new Dictionary<(string Module, string Sub), int>();
         var rescued = 0;
+        var rescuedByKey = 0;
         var cited = 0;
         foreach (var fact in facts)
         {
@@ -1747,6 +1757,7 @@ public static class ScanRunner
                 if (ScoredElsewhere(fact))
                 {
                     rescued++;
+                    if (!ScoredByPath(fact) && !ScoredByHash(fact)) rescuedByKey++;
                     kept.Add(fact);
                     continue;
                 }
@@ -1784,6 +1795,11 @@ public static class ScanRunner
                 "AppData, temp staging, third-party sandboxes — are unaffected and still rescue normally, " +
                 "which is the case §2a classifies rather than hard-excludes precisely so a planted artifact " +
                 "surfaces.");
+
+        if (rescuedByKey > 0)
+            footprint.Record(FootprintKind.Other, "report",
+                $"System-noise drop: {rescuedByKey:N0} of those rescued fact(s) were kept by the process-name key (rescue_key), not by a path or hash: " +
+                "a phone indicator match names the process row it came from, and that row has no file path to match on.");
 
         if (cited > 0)
             footprint.Record(FootprintKind.Other, "report",

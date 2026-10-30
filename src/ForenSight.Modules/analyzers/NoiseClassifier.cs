@@ -88,6 +88,8 @@ public static class NoiseClassifier
     /// Scheduler's own <c>\Microsoft\</c> namespace with no masquerading signal — see
     /// <see cref="ScheduledTaskMicrosoftNoiseReason"/>.</summary>
     public const string ClassStockScheduledTask = "stock-scheduled-task";
+    public const string ClassPhoneDaemon = "phone-system-daemon";
+    public const string ClassPhoneStock = "phone-stock-binary";
 
     public const string RuleFileName = "noise-rules.json";
     private const string ResourceName = "ForenSight.Modules.Resources.noise-rules.json";
@@ -147,6 +149,8 @@ public static class NoiseClassifier
         var lifecycleCount = 0;
         var stockServiceCount = 0;
         var stockScheduledTaskCount = 0;
+        var phoneDaemonCount = 0;
+        var phoneStockCount = 0;
         var staleCount = 0;
 
         // Each fact's verdict is a pure function of the fact, so verdicts are computed in parallel and
@@ -165,16 +169,26 @@ public static class NoiseClassifier
                 case NoiseKind.Lifecycle: lifecycleCount++; break;
                 case NoiseKind.StockService: stockServiceCount++; break;
                 case NoiseKind.StockTask: stockScheduledTaskCount++; break;
+                case NoiseKind.PhoneDaemon: phoneDaemonCount++; break;
+                case NoiseKind.PhoneStock: phoneStockCount++; break;
                 case NoiseKind.Content: contentNoiseCounts[key!] = contentNoiseCounts.GetValueOrDefault(key!) + 1; break;
                 case NoiseKind.Stale: staleCount++; break;
             }
         }
 
+        if (phoneDaemonCount > 0)
+            footprint.Record(FootprintKind.Other, "analyzers",
+                $"Noise classification: {phoneDaemonCount} iPhone Process Activity row(s) classified '{ClassPhoneDaemon}' - powerlog processes whose name also ran from a sealed stock path at capture (runs_at_stock_path=true) are OS daemons, not user acts. " +
+                "They are removed from the output unless an analyzer scored a finding on the same process (a known-indicator match keeps its row); the indicator check reads every name before the drop.");
+        if (phoneStockCount > 0)
+            footprint.Record(FootprintKind.Other, "analyzers",
+                $"Noise classification: {phoneStockCount} iPhone Running Processes row(s) classified '{ClassPhoneStock}' - the binary sits on Apple's Signed System Volume. " +
+                "They are removed unless an analyzer scored a finding on the same process; third-party, unusual-path, no-path and jailbreak rows are never classified this way.");
         Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, stockServiceCount, stockScheduledTaskCount, staleCount, staleBefore, facts.Count);
         return result;
     }
 
-    private enum NoiseKind { None, Churn, Principal, Directory, Lifecycle, StockService, StockTask, Content, Stale }
+    private enum NoiseKind { None, Churn, Principal, Directory, Lifecycle, StockService, StockTask, PhoneDaemon, PhoneStock, Content, Stale }
 
     /// <summary>One fact's classification, first matching class wins. Pure: reads only its arguments.</summary>
     private static (Fact, NoiseKind, string?) Decide(
@@ -199,6 +213,11 @@ public static class NoiseClassifier
         if (ScheduledTaskMicrosoftNoiseReason(fact) is { } stockTaskReason)
             return (WithNoise(fact, ClassStockScheduledTask, stockTaskReason), NoiseKind.StockTask, null);
 
+        if (PhoneStockNoiseReason(fact) is { } stockBinaryReason)
+            return (WithNoise(fact, ClassPhoneStock, stockBinaryReason), NoiseKind.PhoneStock, null);
+        if (PhoneDaemonNoiseReason(fact) is { } daemonReason)
+            return (WithNoise(fact, ClassPhoneDaemon, daemonReason), NoiseKind.PhoneDaemon, null);
+
         // Content noise runs AFTER the path rules, and only ever looks at extracted document
         // bodies so it can never touch another module's facts. A path rule that names the
         // directory ("Android resource value tables — UI theme declarations") tells an examiner
@@ -219,6 +238,18 @@ public static class NoiseClassifier
 
         return (fact, NoiseKind.None, null);
     }
+
+    /// <summary>iPhone ps row whose collector path_class is exactly "stock"; every other class (jailbreak, unusual, no path, third-party app) is never stamped.</summary>
+    internal static string? PhoneStockNoiseReason(Fact fact) =>
+        fact.ModuleId == "mobile.ios.sysdiagnose" && fact.SubArtifact == "Running Processes" && fact.Fields.GetValueOrDefault("path_class") == "stock"
+            ? "[phone-stock-binary] The binary sits on Apple's Signed System Volume (stock path). Kept only if a finding scored the same process."
+            : null;
+
+    /// <summary>iPhone powerlog Process Activity row whose name also ran from a sealed stock path in ps.txt (runs_at_stock_path). Never keyed on bundle_id: the binary declares that itself.</summary>
+    internal static string? PhoneDaemonNoiseReason(Fact fact) =>
+        fact.ModuleId == "mobile.ios.sysdiagnose" && fact.SubArtifact == "Process Activity" && fact.Fields.GetValueOrDefault("runs_at_stock_path") == "true"
+            ? "[phone-system-daemon] The same process name ran from a sealed stock path in the phone's process list at capture, so this is an OS daemon, not a user act. Kept only if a finding scored the same process."
+            : null;
 
     /// <summary>The <c>crossplatform.contentextraction</c> module id, matched rather than imported
     /// so this analyzer keeps no compile-time dependency on a collector.</summary>
