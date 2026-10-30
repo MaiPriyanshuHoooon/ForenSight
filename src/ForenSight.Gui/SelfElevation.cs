@@ -73,15 +73,42 @@ internal static class SelfElevation
         // backgrounding is the portable equivalent, and there is no SIGHUP to survive precisely
         // because there is no terminal to close.
         // Output goes to /dev/null: a root-written log in the user-owned $TMPDIR is a target write and a symlink-clobber vector.
+        // `echo $!` hands back the child's pid so this process can check it actually started.
+        var argv = RelaunchArgv(exe, Environment.GetCommandLineArgs());
         var inner =
             $"{AttemptedVariable}=1 HOME={ShellQuote(home)} SUDO_USER={ShellQuote(user)} "
-            + $"{ShellQuote(exe)} </dev/null >/dev/null 2>&1 &";
+            + string.Join(' ', argv.Select(ShellQuote)) + " </dev/null >/dev/null 2>&1 & echo $!";
 
         var script = $"do shell script {AppleScriptQuote(inner)} with administrator privileges "
                      + $"with prompt {AppleScriptQuote(Prompt)}";
 
-        return Run("/usr/bin/osascript", new[] { "-e", script });
+        // Allowed is not enough: if the elevated copy dies at startup, exiting here leaves the operator with no app at all.
+        return Run("/usr/bin/osascript", new[] { "-e", script }, true, out var pid)
+               && int.TryParse(pid.Trim(), out var child)
+               && SurvivesStartup(child, TimeSpan.FromSeconds(3));
     }
+
+    /// <summary>The command that restarts this app. Hosted by the dotnet muxer (`dotnet ForenSight.Gui.dll`, as an IDE
+    /// may launch it), the process path is the muxer itself, and relaunching that alone prints its help and exits.</summary>
+    internal static IReadOnlyList<string> RelaunchArgv(string processPath, string[] commandLine)
+    {
+        var muxer = Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        return [processPath, .. (muxer ? commandLine : commandLine.Skip(1))];
+    }
+
+    /// <summary>True when the process is still running after <paramref name="window"/>.</summary>
+    internal static bool SurvivesStartup(int pid, TimeSpan window)
+    {
+        for (var end = DateTime.UtcNow + window; DateTime.UtcNow < end; Thread.Sleep(100))
+            if (!IsAlive(pid)) return false;
+        return IsAlive(pid);
+    }
+
+    // Signal 0 probes without signalling; EPERM means it exists but belongs to root, which is the elevated case.
+    internal static bool IsAlive(int pid) => pid > 0 && (Kill(pid, 0) == 0 || Marshal.GetLastPInvokeError() == 1);
+
+    [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
+    private static extern int Kill(int pid, int signal);
 
     /// <summary>Linux: pkexec raises the desktop's own graphical prompt. The display variables must be
     /// carried over explicitly — pkexec resets the environment, and without them the elevated process
@@ -134,13 +161,17 @@ internal static class SelfElevation
 
     /// <summary>Spawns the elevation helper with an argument ARRAY (Planning.md §4: never a shell
     /// string) and reports whether the operator authorised it.</summary>
-    private static bool Run(string file, IReadOnlyList<string> arguments)
+    private static bool Run(string file, IReadOnlyList<string> arguments) => Run(file, arguments, false, out _);
+
+    private static bool Run(string file, IReadOnlyList<string> arguments, bool capture, out string stdout)
     {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardError = true };
+        stdout = "";
+        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = capture };
         foreach (var a in arguments) info.ArgumentList.Add(a);
 
         using var process = Process.Start(info);
         if (process is null) return false;
+        if (capture) stdout = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
 
         // A non-zero exit is the operator cancelling, or no authorisation agent being present.
