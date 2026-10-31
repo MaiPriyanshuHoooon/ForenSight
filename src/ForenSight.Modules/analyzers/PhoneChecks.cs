@@ -23,7 +23,7 @@ internal sealed class PhoneWatchlist
     public bool HasScannable => _entries.Count > 0;
 
     // Bounded, \b-style lookarounds, with a timeout: message bodies are untrusted.
-    private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(1);   // a busy machine must not drop a match (see PhoneKeys)
     private static readonly Regex PhoneRx = new(@"(?<!\d)\+?\d(?:[ \-.]?\d){7,14}(?!\d)", RegexOptions.Compiled, Timeout);
     private static readonly Regex UpiRx = new(@"(?<![A-Za-z0-9._\-])[A-Za-z0-9._\-]{2,64}@[A-Za-z][A-Za-z0-9]{1,31}(?![A-Za-z0-9@])", RegexOptions.Compiled, Timeout);
     // Only shapes the PII engine can detect (BTC, ETH) can ever match; others are counted as rejected.

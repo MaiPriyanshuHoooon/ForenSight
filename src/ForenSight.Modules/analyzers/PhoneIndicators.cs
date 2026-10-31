@@ -15,7 +15,7 @@ internal sealed class PhoneIndicators
     public const string Subdir = "mobile", DirName = "indicators", HitSubArtifact = "Phone Indicator Match", HeuristicSubArtifact = "Phone Indicator Heuristic";
     public const long MaxFileBytes = 64L << 20;
     private const int MaxPatternChars = 4096;
-    private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(1);   // a busy machine must not drop a match (see PhoneKeys)
     private static readonly Regex CmpRx = new(@"\G\s*(?<o>[A-Za-z0-9\-]+):(?<p>[A-Za-z0-9_.'\-]+)\s*=\s*'(?<v>(?:[^'\\]|\\.)*)'", RegexOptions.Compiled, Timeout);
     private static readonly Regex OrRx = new(@"\G\s*OR\s*", RegexOptions.Compiled | RegexOptions.IgnoreCase, Timeout);
     private static readonly Regex EndRx = new(@"\G\s*\]\s*$", RegexOptions.Compiled, Timeout);

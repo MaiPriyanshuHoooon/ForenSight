@@ -9,7 +9,7 @@ namespace ForenSight.Modules.Common;
 internal static class PhoneKeys
 {
     private const RegexOptions O = RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-    private static readonly TimeSpan T = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan T = TimeSpan.FromSeconds(1);   // bounded patterns on a 4,000-char cap; 100 ms dropped a real payee on a slow osx-x64 runner (v0.9.10)
     private const int MaxBody = 4000;
 
     private static readonly Regex CodeWording = new(@"\botp\b|one[- ]time|verification code|\b(?:whatsapp|telegram|signal) code", O, T);
