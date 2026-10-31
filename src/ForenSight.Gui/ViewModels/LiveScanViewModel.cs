@@ -247,14 +247,36 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// <summary>The ring's centre. A RAM capture runs first and alone and produces no facts for its whole
     /// run, so while it is the only module the ring shows the gigabytes it has written or hashed instead
     /// of a frozen "0 artifacts".</summary>
-    public string RingValue => _ramRing switch
+    public string RingValue => _phoneRing?.Value ?? _ramRing switch
     {
         null => DisplayedItemsProcessed.ToString("N0"),
         { Label: "CAPTURING MEMORY" } => "RAM",
         _ => $"{_ramShown / 100.0:0.00} GiB",
     };
 
-    public string RingLabel => _ramRing?.Label ?? "ARTIFACTS";
+    public string RingLabel => _phoneRing?.Label ?? _ramRing?.Label ?? "ARTIFACTS";
+
+    // A phone backup / sysdiagnose / Collector stream produces no facts until it is parsed, so the ring shows its progress instead.
+    private (string Value, string Label)? _phoneRing;
+
+    private static readonly System.Text.RegularExpressions.Regex PhoneActivity =
+        new(@"^(?<what>[^:]{3,40}): (?:(?<pct>\d{1,3})%|(?<size>[\d.,]+ [KMG]?B) (?:received|copied))", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    internal void UpdatePhoneRing(IReadOnlyDictionary<string, string> running)
+    {
+        (string, string)? ring = null;
+        foreach (var (id, activity) in running)
+            if (id.StartsWith("mobile.", StringComparison.Ordinal) && PhoneActivity.Match(activity) is { Success: true } m)
+            {
+                ring = (m.Groups["pct"].Success ? m.Groups["pct"].Value + "%" : m.Groups["size"].Value, m.Groups["what"].Value.ToUpperInvariant());
+                break;
+            }
+        if (ring == _phoneRing)
+            return;
+        _phoneRing = ring;
+        OnPropertyChanged(nameof(RingValue));
+        OnPropertyChanged(nameof(RingLabel));
+    }
 
     // GiB in hundredths so the same odometer that rolls the artifact count rolls the RAM figure.
     private (long Hundredths, string Label)? _ramRing;
@@ -783,6 +805,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             var running = progress.RunningModules;
             RefreshRunningModules(running, progress.FinishedModules);
             UpdateRamRing(running);
+            UpdatePhoneRing(running);
         }
 
         while (_pendingPhases.TryDequeue(out var phase))

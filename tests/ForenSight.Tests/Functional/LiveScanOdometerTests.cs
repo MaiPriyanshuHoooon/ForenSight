@@ -112,4 +112,17 @@ public sealed class LiveScanOdometerTests
         vm.TickOdometerForTest();
         Assert.Equal(("MEMORY HASHED", $"{0.05:0.00} GiB"), (vm.RingLabel, vm.RingValue)); // a new phase snaps
     }
+
+    // A phone backup produces no facts until parsed, so the ring shows its progress instead of "0 artifacts".
+    [Fact]
+    public void Ring_shows_phone_acquisition_progress_instead_of_zero_artifacts()
+    {
+        var vm = Vm();
+        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.ios"] = "iPhone backup: 21% · 523.4 MB of 2.4 GB" });
+        Assert.Equal(("21%", "IPHONE BACKUP"), (vm.RingValue, vm.RingLabel));
+        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.ios.sysdiagnose"] = "iPhone sysdiagnose: 120.4 MB copied" });
+        Assert.Equal(("120.4 MB", "IPHONE SYSDIAGNOSE"), (vm.RingValue, vm.RingLabel));
+        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.android"] = "Android: checking the phone" });
+        Assert.Equal("ARTIFACTS", vm.RingLabel);
+    }
 }

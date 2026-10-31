@@ -96,10 +96,44 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
 
     public bool SelectedIsIphone => SelectedPhone?.Device.Target.Kind == TargetKind.IosDevice;
 
-    /// <summary>The three things to confirm on the phone, worded for the selected platform.</summary>
-    public IReadOnlyList<string> Checklist => SelectedIsIphone
-        ? new[] { "iPhone unlocked", "Airplane mode on", "\"Trust this computer\" tapped" }
-        : new[] { "Phone unlocked", "Airplane mode on", "\"Allow USB debugging\" accepted" };
+    /// <summary>The steps to get an Android phone ready, each checked live against what discovery sees.</summary>
+    public IReadOnlyList<SetupStep> AndroidSteps
+    {
+        get
+        {
+            var p = PhoneOf(TargetKind.AndroidDevice);
+            return new SetupStep[]
+            {
+                new("Turn on USB debugging (Settings › Developer options) and connect the data cable", p is not null),
+                new("Unlock the phone, tick \"Always allow from this computer\" and tap Allow", p?.Ready == true),
+                new("Turn on Airplane mode", p?.Device.AirplaneMode == true),
+            };
+        }
+    }
+
+    /// <summary>The iPhone steps. "Unlocked" turns green only on proof: trusted, or showing the Trust prompt (which needs an unlocked phone).</summary>
+    public IReadOnlyList<SetupStep> IphoneSteps
+    {
+        get
+        {
+            var p = PhoneOf(TargetKind.IosDevice);
+            return new SetupStep[]
+            {
+                new("Connect the iPhone with a data cable", p is not null),
+                new("Unlock the iPhone", p is { Ready: true } || p?.Device.State == "Waiting for \"Trust\""),
+                new("Tap \"Trust\" on the iPhone and enter its passcode", p?.Ready == true),
+            };
+        }
+    }
+
+    public bool ShowAndroidSteps => Phones.Count == 0 || Phones.Any(p => p.Device.Target.Kind == TargetKind.AndroidDevice);
+    public bool ShowIphoneSteps => Phones.Count == 0 || Phones.Any(p => p.Device.Target.Kind == TargetKind.IosDevice);
+
+    /// <summary>The kept name for the old checklist: every step's text, for callers that only read the words.</summary>
+    public IReadOnlyList<string> Checklist => (SelectedIsIphone ? IphoneSteps : AndroidSteps).Select(s => s.Text).ToList();
+
+    private PhoneItem? PhoneOf(TargetKind kind) =>
+        SelectedPhone?.Device.Target.Kind == kind ? SelectedPhone : Phones.FirstOrDefault(p => p.Device.Target.Kind == kind);
 
     /// <summary>What the scan changes on the phone — disclosed here before it happens and in the report after.</summary>
     public IReadOnlyList<string> PhoneChanges => SelectedIsIphone
@@ -138,12 +172,75 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         if (IsRefreshingPhones)
             return;
         IsRefreshingPhones = true;
+        try { await DiscoverAsync(); }
+        finally { IsRefreshingPhones = false; }
+    }
+
+    private Task? _discovery;
+    private bool _adbLeftRunning;
+    private CancellationTokenSource? _poll;
+    internal static TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2.5);
+
+    /// <summary>Re-runs discovery every couple of seconds while the Scope step is on screen, so the steps turn green without a Refresh.</summary>
+    public void StartPolling()
+    {
+        if (_poll is not null)
+            return;
+        _poll = new CancellationTokenSource();
+        _ = PollAsync(_poll.Token);
+    }
+
+    /// <summary>Stops the live poll (the Scope step left the screen) and any adb server it left up for an Allow prompt.</summary>
+    public void StopPolling()
+    {
+        _poll?.Cancel();
+        _poll = null;
+        if (_adbLeftRunning)
+        {
+            _adbLeftRunning = false;
+            _ = DeviceDiscovery.StopAdbServerAsync(SidecarBase.Resolve(SidecarPath), new FootprintLog());
+        }
+    }
+
+    private async Task PollAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (IsPhone)
+                    await DiscoverAsync(ct);
+                await Task.Delay(PollInterval, ct);
+            }
+        }
+        catch (OperationCanceledException) { /* the step left the screen */ }
+    }
+
+    // A Refresh during a poll joins the run in flight rather than starting a second adb.
+    private Task DiscoverAsync(CancellationToken ct = default) =>
+        _discovery is { IsCompleted: false } running ? running : _discovery = DiscoverOnceAsync(ct);
+
+    private async Task DiscoverOnceAsync(CancellationToken ct)
+    {
         try
         {
             var previous = SelectedPhone?.Device.Target;
             var footprint = new FootprintLog();
-            var result = await Task.Run(() => DeviceDiscovery.ListAsync(SidecarBase.Resolve(SidecarPath), footprint, CancellationToken.None));
+            var result = await Task.Run(() => DeviceDiscovery.ListAsync(SidecarBase.Resolve(SidecarPath), footprint, ct, keepAdbWhileApproving: true), ct);
+            if (ct.IsCancellationRequested)
+            {
+                if (result.AdbServerLeftRunning)
+                    await DeviceDiscovery.StopAdbServerAsync(SidecarBase.Resolve(SidecarPath), footprint);
+                return;
+            }
+            _adbLeftRunning = result.AdbServerLeftRunning;
             DiscoveryFootprint = footprint.Snapshot();
+            DiscoveryNote = result.Devices.Count == 0 && result.Notes.Count == 0
+                ? "No phone found yet. Follow the steps below; this list updates by itself."
+                : string.Join("\n", result.Notes);
+            // Same phones in the same state: leave the cards alone so a poll never flickers the selection.
+            if (result.Devices.SequenceEqual(Phones.Select(p => p.Device)))
+                return;
             Phones.Clear();
             foreach (var device in result.Devices)
             {
@@ -163,17 +260,14 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             var keep = Phones.FirstOrDefault(p => p.Device.Target == previous) ?? (Phones.Count(p => p.Ready) == 1 ? Phones.First(p => p.Ready) : null);
             if (keep is not null)
                 keep.IsSelected = true;
-            DiscoveryNote = result.Devices.Count == 0 && result.Notes.Count == 0
-                ? "No phone found. Connect it with a data cable, unlock it, and press Refresh."
-                : string.Join("\n", result.Notes);
         }
+        catch (OperationCanceledException) { /* the step left the screen */ }
         catch (Exception ex)
         {
             DiscoveryNote = $"Phone discovery failed: {ex.Message}";
         }
         finally
         {
-            IsRefreshingPhones = false;
             OnPropertyChanged(nameof(PhonesHeading));
             OnPhoneSelectionChanged();
         }
@@ -190,6 +284,10 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         OnPropertyChanged(nameof(SelectedPhone));
         OnPropertyChanged(nameof(SelectedIsIphone));
         OnPropertyChanged(nameof(Checklist));
+        OnPropertyChanged(nameof(AndroidSteps));
+        OnPropertyChanged(nameof(IphoneSteps));
+        OnPropertyChanged(nameof(ShowAndroidSteps));
+        OnPropertyChanged(nameof(ShowIphoneSteps));
         OnPropertyChanged(nameof(PhoneChanges));
         OnPropertyChanged(nameof(IsValid));
     }
@@ -389,6 +487,9 @@ public sealed partial class PhoneItem(ConnectedDevice device) : ObservableObject
     [ObservableProperty]
     private bool _isSelected;
 }
+
+/// <summary>One phone-setup step on the Scope screen: red radar pulse until discovery sees it done, then green.</summary>
+public sealed record SetupStep(string Text, bool Done);
 
 /// <summary>One folder a folder-walking module may be narrowed to.</summary>
 public sealed partial class HashRootItem : ObservableObject

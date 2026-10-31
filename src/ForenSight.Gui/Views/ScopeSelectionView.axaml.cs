@@ -8,6 +8,19 @@ public partial class ScopeSelectionView : UserControl
 {
     public ScopeSelectionView() => InitializeComponent();
 
+    // The phone list re-checks itself only while this step is on screen; leaving it (Next, sidebar) stops the poll before a scan can start.
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        (DataContext as ScopeSelectionViewModel)?.StartPolling();
+    }
+
+    protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        (DataContext as ScopeSelectionViewModel)?.StopPolling();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     // Tapping anywhere on a volume row toggles it — same whole-card affordance the module and
     // template cards already use, so no screen makes the operator hunt for the checkbox.
     private void OnDriveCardTapped(object? sender, TappedEventArgs e)

@@ -66,7 +66,10 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
             Directory.CreateDirectory(crashFolder);
             context.Progress.SetActivity("iPhone: copying the sysdiagnose");
             // -k KEEPS it on the phone (the default MOVES it off, deleting evidence); -f limits the copy to sysdiagnose files. If the iPhone module runs later it may copy the same file again (a disclosed duplicate, never a conflict).
-            var (exit, _, err) = await idevice.RunAsync("idevicecrashreport", "Sysdiagnose", PullArgs(crashFolder), cancellationToken, TimeSpan.FromMinutes(15));
+            (int ExitCode, string StdOut, string StdErr) run;
+            using (MobileTools.ReportGrowth(crashFolder, "iPhone sysdiagnose", context.Progress))
+                run = await idevice.RunAsync("idevicecrashreport", "Sysdiagnose", PullArgs(crashFolder), cancellationToken, TimeSpan.FromMinutes(15));
+            var (exit, _, err) = run;
             if (exit != 0)
                 Disclose(context, $"Sysdiagnose: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
             Disclose(context, "Sysdiagnose: no copy from the iPhone module was present, so the sysdiagnose was pulled by this module into phone/sysdiagnose-pull. " +

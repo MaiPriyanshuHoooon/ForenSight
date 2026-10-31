@@ -37,6 +37,7 @@ public sealed class ScopePhoneTests
         {
             ("devices -l", "List of devices attached\nR58N91XYZAB device usb:1-1 model:SM_A546E\nZY22ABC unauthorized usb:1-2\n"),
             ("shell getprop", "[ro.product.marketname]: [Galaxy A54 5G]\n[ro.product.manufacturer]: [samsung]\n[ro.build.version.release]: [14]\n"),
+            ("airplane_mode_on", "0\n"),
         }, agentLines: null, withApk: false);
 
         Run(async () =>
@@ -59,6 +60,10 @@ public sealed class ScopePhoneTests
             Assert.True(vm.IsValid);
             Assert.Contains(vm.PhoneChanges, c => c.Contains("Collector app"));
             Assert.Contains(vm.Checklist, c => c.Contains("USB debugging"));
+            // Live steps: debugging on and allowed are proven by the ready phone; airplane mode reads "0", so it stays red.
+            Assert.Equal(new[] { true, true, false }, vm.AndroidSteps.Select(s => s.Done));
+            Assert.True(vm.ShowAndroidSteps);
+            Assert.False(vm.ShowIphoneSteps);
 
             var unauthorized = vm.Phones.Single(p => !p.Ready);
             unauthorized.IsSelected = true;

@@ -586,6 +586,63 @@
        twice as a shape/bounding-box problem; the shape was never the issue.
        The glow is declared first (behind the ring) and animates opacity only — never size or
        position, so it cannot contribute any movement. -->
+  <!-- Phone setup steps (Scope screen): a red dot sending out radar rings until the step is done, then a still
+       green dot. The rings carry the animation only while their class matches, i.e. only while the step is pending. -->
+  <Style Selector="Ellipse.radarDot">
+    <Setter Property="Fill" Value="{DynamicResource CriticalRedBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Ellipse.radarDot.done">
+    <Setter Property="Fill" Value="{DynamicResource SuccessEmeraldBrush}" />
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.stepDone">
+    <Setter Property="Foreground" Value="{DynamicResource SuccessEmeraldBrush}" />
+  </Style>
+  <Style Selector="Ellipse.radarRing">
+    <Setter Property="Stroke" Value="{DynamicResource CriticalRedBrush}" />
+    <Setter Property="StrokeThickness" Value="1.5" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform">
+      <ScaleTransform ScaleX="0.35" ScaleY="0.35" />
+    </Setter>
+  </Style>
+  <Style Selector="Ellipse.radarRing:not(.late)">
+    <Style.Animations>
+      <Animation Duration="0:0:1.8" IterationCount="INFINITE">
+        <KeyFrame Cue="0%">
+          <Setter Property="ScaleTransform.ScaleX" Value="0.35" />
+          <Setter Property="ScaleTransform.ScaleY" Value="0.35" />
+          <Setter Property="Opacity" Value="0.9" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="ScaleTransform.ScaleX" Value="1" />
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
+          <Setter Property="Opacity" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Ellipse.radarRing.late">
+    <Style.Animations>
+      <Animation Duration="0:0:1.8" Delay="0:0:0.9" IterationCount="INFINITE">
+        <KeyFrame Cue="0%">
+          <Setter Property="ScaleTransform.ScaleX" Value="0.35" />
+          <Setter Property="ScaleTransform.ScaleY" Value="0.35" />
+          <Setter Property="Opacity" Value="0.9" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="ScaleTransform.ScaleX" Value="1" />
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
+          <Setter Property="Opacity" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
   <Style Selector="Ellipse.spinnerGlow">
     <Setter Property="Fill" Value="{DynamicResource SpinnerGlowBrush}" />
     <Setter Property="Opacity" Value="0.4" />

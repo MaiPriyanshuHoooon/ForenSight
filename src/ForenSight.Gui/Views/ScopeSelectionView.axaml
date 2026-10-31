@@ -80,24 +80,47 @@
           <SelectableTextBlock Text="{Binding DiscoveryNote}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasDiscoveryNote}" />
         </StackPanel>
 
-        <Border Classes="glassCard" Padding="16" IsVisible="{Binding SelectedPhone, Converter={x:Static ObjectConverters.IsNotNull}}">
-          <StackPanel Spacing="8">
-            <SelectableTextBlock Text="BEFORE YOU SCAN" Classes="microLabel" />
-            <ItemsControl ItemsSource="{Binding Checklist}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="32" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
+        <!-- Live setup steps: each pulses red until discovery (re-run every few seconds while this step is
+             on screen) sees it done, then turns green. No Refresh needed. -->
+        <Border Classes="glassCard" Padding="16">
+          <StackPanel Spacing="12">
+            <SelectableTextBlock Text="GET THE PHONE READY · CHECKED LIVE" Classes="microLabel" />
+            <StackPanel Spacing="4" IsVisible="{Binding ShowAndroidSteps}">
+              <TextBlock Text="Android" Classes="cardHeading" />
+              <ItemsControl ItemsSource="{Binding AndroidSteps}">
               <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="✓" Classes="pillOk" />
-                    <TextBlock Text="{Binding}" Classes="body" />
-                  </StackPanel>
+                <DataTemplate x:DataType="vm:SetupStep">
+                  <Grid ColumnDefinitions="30,*" Margin="0,3">
+                    <Panel Grid.Column="0" Width="26" Height="26" HorizontalAlignment="Left">
+                      <Ellipse Width="26" Height="26" Classes="radarRing" IsVisible="{Binding !Done}" />
+                      <Ellipse Width="26" Height="26" Classes="radarRing late" IsVisible="{Binding !Done}" />
+                      <Ellipse Width="10" Height="10" Classes="radarDot" Classes.done="{Binding Done}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" Text="{Binding Text}" Classes="body" Classes.stepDone="{Binding Done}"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
-            </ItemsControl>
+              </ItemsControl>
+            </StackPanel>
+            <StackPanel Spacing="4" IsVisible="{Binding ShowIphoneSteps}">
+              <TextBlock Text="iPhone" Classes="cardHeading" />
+              <ItemsControl ItemsSource="{Binding IphoneSteps}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SetupStep">
+                  <Grid ColumnDefinitions="30,*" Margin="0,3">
+                    <Panel Grid.Column="0" Width="26" Height="26" HorizontalAlignment="Left">
+                      <Ellipse Width="26" Height="26" Classes="radarRing" IsVisible="{Binding !Done}" />
+                      <Ellipse Width="26" Height="26" Classes="radarRing late" IsVisible="{Binding !Done}" />
+                      <Ellipse Width="10" Height="10" Classes="radarDot" Classes.done="{Binding Done}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" Text="{Binding Text}" Classes="body" Classes.stepDone="{Binding Done}"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </StackPanel>
         </Border>
 

@@ -117,6 +117,7 @@ internal sealed class CollectorSession
             Footprint($"Installing the ForenSight Collector app ({Package}, SHA-256 {actual}) with runtime permissions granted (-g). " +
                       "The phone's package manager records this install and the uninstall that follows.");
             installAttempted = true;
+            _context.Progress.SetActivity("Android: installing the Collector app");
             // No -r: if a copy appeared since the probe above, the install fails rather than replacing it.
             var (exit, stdout, stderr) = await _adb.RunAsync("Collector app", new[] { "install", "-g", apk }, ct, TimeSpan.FromMinutes(3));
             if (exit != 0 || !stdout.Contains("Success", StringComparison.Ordinal))
@@ -198,7 +199,7 @@ internal sealed class CollectorSession
         await using var raw = new FileStream(streamPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         // The RAW bytes the phone sent are what is saved and hashed (a tee), never lines re-encoded by this host.
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        long lines = 0, bytes = 0;
+        long lines = 0, bytes = 0, lastShown = 0;
         string? interrupted = null;
         var deadline = DateTime.UtcNow + ConnectWindow;
         var hello = Encoding.ASCII.GetBytes(secret + "\n");
@@ -231,6 +232,11 @@ internal sealed class CollectorSession
                     sha.AppendData(buffer, 0, n);
                     await raw.WriteAsync(buffer.AsMemory(0, n), timeout.Token);
                     bytes += n;
+                    if (Environment.TickCount64 - lastShown >= 1000)
+                    {
+                        lastShown = Environment.TickCount64;
+                        _context.Progress.SetActivity($"Android Collector app: {MobileTools.Size(bytes)} received");
+                    }
                     var start = 0;
                     for (var i = 0; i < n && !stop; i++)
                     {

@@ -20,15 +20,24 @@ public static class DeviceDiscovery
     /// <summary>How long one iPhone may take to answer each discovery probe. Settable only as a test seam.</summary>
     internal static TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
-    public sealed record Result(IReadOnlyList<ConnectedDevice> Devices, IReadOnlyList<string> Notes);
+    public sealed record Result(IReadOnlyList<ConnectedDevice> Devices, IReadOnlyList<string> Notes, bool AdbServerLeftRunning = false);
 
-    public static async Task<Result> ListAsync(string sidecarBase, FootprintLog footprint, CancellationToken ct)
+    /// <summary><paramref name="keepAdbWhileApproving"/>: the GUI's live poll leaves the adb server up while a phone shows the
+    /// "Allow USB debugging?" prompt, so restarting it every poll cannot keep re-raising that prompt; the caller stops it later.</summary>
+    public static async Task<Result> ListAsync(string sidecarBase, FootprintLog footprint, CancellationToken ct, bool keepAdbWhileApproving = false)
     {
         var devices = new List<ConnectedDevice>();
         var notes = new List<string>();
-        await ListAndroidAsync(sidecarBase, footprint, devices, notes, ct);
+        var adbLeft = await ListAndroidAsync(sidecarBase, footprint, devices, notes, ct, keepAdbWhileApproving);
         await ListIosAsync(sidecarBase, footprint, devices, notes, ct);
-        return new Result(devices, notes);
+        return new Result(devices, notes, adbLeft);
+    }
+
+    /// <summary>Stops the adb server a <c>keepAdbWhileApproving</c> poll left running.</summary>
+    public static async Task StopAdbServerAsync(string sidecarBase, FootprintLog footprint)
+    {
+        if (AdbClient.Create(sidecarBase, serial: null, footprint, ModuleId) is { } adb)
+            await adb.StopServerAsync();
     }
 
     /// <summary>One device's discovery record, for a scan that was given its id directly. The id is matched without
@@ -42,21 +51,22 @@ public static class DeviceDiscovery
                                                      && string.Equals(d.Target.Identifier, target.Identifier, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static async Task ListAndroidAsync(string sidecarBase, FootprintLog footprint, List<ConnectedDevice> devices, List<string> notes, CancellationToken ct)
+    private static async Task<bool> ListAndroidAsync(string sidecarBase, FootprintLog footprint, List<ConnectedDevice> devices, List<string> notes, CancellationToken ct, bool keepWhileApproving)
     {
         var adb = AdbClient.Create(sidecarBase, serial: null, footprint, ModuleId);
         if (adb is null)
         {
             notes.Add("Android: " + MobileTools.Missing("adb", MobileTools.AdbFolder));
-            return;
+            return false;
         }
+        var approving = false;
         try
         {
             var (exit, stdout, stderr) = await adb.RunAsync("Device discovery", new[] { "devices", "-l" }, ct, TimeSpan.FromSeconds(30));
             if (exit != 0)
             {
                 notes.Add($"Android: 'adb devices' failed (exit {exit}): {MobileTools.Trim(stderr)}");
-                return;
+                return false;
             }
             foreach (var line in AdbText.ParseDevices(stdout))
             {
@@ -69,8 +79,10 @@ public static class DeviceDiscovery
                 var network = AdbText.Transport(line, OperatingSystem.IsWindows()) == AdbText.AdbTransport.Network;
                 if (network)
                     (state, ready, action) = ("Network adb (refused)", false, AdbText.NetworkRefusal);
+                approving |= line.State == "unauthorized";
                 string? model = line.Props.TryGetValue("model", out var m) ? m.Replace('_', ' ') : null;
                 string? maker = null, os = null;
+                bool? airplane = null;
                 if (ready)
                 {
                     var device = AdbClient.Create(sidecarBase, line.Serial, footprint, ModuleId)!;
@@ -81,9 +93,10 @@ public static class DeviceDiscovery
                         maker = map.GetValueOrDefault("ro.product.manufacturer");
                         os = AdbText.OsVersion(map);
                     }
+                    airplane = AdbSystemCollectors.AirplaneOn(await device.ShellAsync("Device discovery", ct, "settings", "get", "global", "airplane_mode_on"));
                 }
                 devices.Add(new ConnectedDevice(new DeviceTarget(TargetKind.AndroidDevice, line.Serial),
-                    model, maker, os, state, ready, action, network ? "Network (ADB over TCP)" : "USB (ADB)"));
+                    model, maker, os, state, ready, action, network ? "Network (ADB over TCP)" : "USB (ADB)", airplane));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -93,8 +106,10 @@ public static class DeviceDiscovery
         finally
         {
             footprint.Record(FootprintKind.Other, ModuleId, AdbClient.HostFootprint());
-            await adb.StopServerAsync();
+            if (!(keepWhileApproving && approving))
+                await adb.StopServerAsync();
         }
+        return keepWhileApproving && approving;
     }
 
     private static async Task ListIosAsync(string sidecarBase, FootprintLog footprint, List<ConnectedDevice> devices, List<string> notes, CancellationToken ct)

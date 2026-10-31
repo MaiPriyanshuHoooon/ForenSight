@@ -63,6 +63,32 @@ public static class MobileTools
     /// <summary>A tool's stderr/stdout cut to 300 characters for a footprint line.</summary>
     internal static string Trim(string s) => s.Length <= 300 ? s.Trim() : s[..300].Trim() + "…";
 
+    /// <summary>A tool's progress line ("[=====   ]  45% (1.2 MB/3.4 GB)", "[ 45%] generating …") as "45% · 1.2 MB of 3.4 GB"; null without a percentage.</summary>
+    public static string? ProgressText(string line)
+    {
+        var pct = System.Text.RegularExpressions.Regex.Match(line, @"(\d{1,3})(?:\.\d+)?\s*%");
+        if (!pct.Success)
+            return null;
+        var size = System.Text.RegularExpressions.Regex.Match(line, @"([\d.,]+\s*[KMGT]?i?B)\s*/\s*([\d.,]+\s*[KMGT]?i?B)");
+        return pct.Groups[1].Value + "%" + (size.Success ? $" · {size.Groups[1].Value} of {size.Groups[2].Value}" : "");
+    }
+
+    /// <summary>Bytes as "523.4 MB" / "1.21 GB" for the live scan readout.</summary>
+    public static string Size(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.00} GB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MB",
+        _ => $"{bytes / 1024.0:0} KB",
+    };
+
+    /// <summary>Reports a folder's growing size once a second as "{what}: 120.4 MB copied" until disposed, for a copy whose tool prints no progress.</summary>
+    public static IDisposable ReportGrowth(string folder, string what, ForenSight.Core.ProgressBroadcaster progress) =>
+        new Timer(_ =>
+        {
+            try { progress.SetActivity($"{what}: {Size(new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length))} copied"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the next tick tries again */ }
+        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+
     /// <summary>The operator-facing sentence for a tool that could not be found.</summary>
     public static string Missing(string tool, string folder) =>
         $"'{tool}' was not found on the tool medium (sidecar/mobile/{folder}/{Rid}/) or on this computer's PATH, " +

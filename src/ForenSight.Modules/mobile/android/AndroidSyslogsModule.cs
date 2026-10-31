@@ -105,7 +105,7 @@ public sealed class AndroidSyslogsModule : ICollectorModule
         try
         {
             var (exit, _, err) = await adb.RunAsync("Bugreport", new[] { "bugreport", folder + Path.DirectorySeparatorChar }, ct, BugreportTimeout,
-                stdoutLineSink: l => { if (l.Contains('%')) context.Progress.SetActivity("Android: bugreport " + MobileTools.Trim(l)); });
+                stdoutLineSink: l => { if (l.Contains('%')) context.Progress.SetActivity("Android bugreport: " + (MobileTools.ProgressText(l) ?? MobileTools.Trim(l))); });
             if (exit == 0 && NewZip() is { } good) zipPath = good;
             else failure = $"'adb bugreport' exited {exit} and {(NewZip() is null ? "saved no zip" : "saved a zip")}: {MobileTools.Trim(err)}";
         }

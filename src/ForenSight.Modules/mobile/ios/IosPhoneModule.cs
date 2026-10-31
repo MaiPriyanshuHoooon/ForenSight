@@ -259,8 +259,8 @@ public sealed class IosPhoneModule : ICollectorModule
             Task<(int ExitCode, string StdOut, string StdErr)> RunBackupAsync() => idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
                 stdoutLineSink: line =>
                 {
-                    if (line.Contains('%'))
-                        context.Progress.SetActivity("iPhone backup: " + line.Trim());
+                    if (MobileTools.ProgressText(line) is { } shown)
+                        context.Progress.SetActivity("iPhone backup: " + shown);
                     else if (line.Trim().Length > 0)
                     {
                         lock (lastLines)
@@ -433,7 +433,10 @@ public sealed class IosPhoneModule : ICollectorModule
         Directory.CreateDirectory(folder);
         context.Progress.SetActivity("iPhone: copying crash reports");
         // -k KEEPS the reports on the phone (the default MOVES them off it, deleting evidence); -e extracts.
-        var (exit, _, err) = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10));
+        (int ExitCode, string StdOut, string StdErr) run;
+        using (MobileTools.ReportGrowth(folder, "iPhone crash reports", context.Progress))
+            run = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10));
+        var (exit, _, err) = run;
         if (exit != 0)
             Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
         return IosParsers.CrashLogs(Id, folder, evidence, n => Disclose(context, "iPhone: " + PhoneFiles.LinkNote(n)));
