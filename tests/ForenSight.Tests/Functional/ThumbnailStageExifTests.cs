@@ -7,8 +7,13 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-public sealed class ThumbnailStageExifTests
+public sealed class ThumbnailStageExifTests : IDisposable
 {
+    // Not about the 10 s render watchdog; a loaded CI runner can starve it (see ThumbnailStageTests).
+    private readonly TimeSpan _deadline = ThumbnailStage.RenderDeadline;
+    public ThumbnailStageExifTests() => ThumbnailStage.RenderDeadline = TimeSpan.FromSeconds(120);
+    public void Dispose() => ThumbnailStage.RenderDeadline = _deadline;
+
     private static Fact Flagged(string path, Severity? severity = Severity.High) =>
         severity is null
             ? new Fact("test.module", "Files", FactClassification.SystemContextMetric,

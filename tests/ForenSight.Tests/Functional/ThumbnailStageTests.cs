@@ -14,8 +14,13 @@ namespace ForenSight.Tests.Functional;
 /// alternative to driving a whole CLI scan). Everything under test is on a generated scratch
 /// directory: no real case data, no real image ever leaves a fixture.
 /// </summary>
-public sealed class ThumbnailStageTests
+public sealed class ThumbnailStageTests : IDisposable
 {
+    // No test here is about the 10 s render watchdog, and a loaded osx runner took 17 s on one GIF frame (v0.9.10 run 1).
+    private readonly TimeSpan _deadline = ThumbnailStage.RenderDeadline;
+    public ThumbnailStageTests() => ThumbnailStage.RenderDeadline = TimeSpan.FromSeconds(120);
+    public void Dispose() => ThumbnailStage.RenderDeadline = _deadline;
+
     private static Fact Flagged(string path, Severity severity = Severity.High) =>
         new("test.module", "Hash Set Match", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?> { ["path"] = path, ["reason"] = "synthetic" }, severity);
@@ -326,12 +331,7 @@ public sealed class ThumbnailStageTests
         // other read-only-pillar test in the repo.
         var before = FileStat.Capture(path);
 
-        // This test is about timestamps, not speed: a busy CI runner once starved the 10 s render watchdog.
-        var deadline = ThumbnailStage.RenderDeadline;
-        ThumbnailStage.RenderDeadline = TimeSpan.FromSeconds(120);
-        IReadOnlyList<Fact> result;
-        try { result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None); }
-        finally { ThumbnailStage.RenderDeadline = deadline; }
+        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
         Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
 
         var after = FileStat.Capture(path);

@@ -8,6 +8,7 @@ namespace ForenSight.Tests.Functional;
 /// <summary>The phone commands as the real CLI runs them, out of process, against the fake adb / idevice*
 /// scripts (Gateways #26/#27, docs/mobile/HANDOFF.md step 7). Proves the pipeline end to end, not the phone.</summary>
 [Collection(CollectorApkPin.Name)]
+[Trait("RequiresBoundMedia", "true")] // mints a licence bound to this host's storage serial; a CI runner has none
 public sealed class MobileCliTests
 {
     [Fact]
