@@ -166,6 +166,13 @@ jobs:
             tail -80 test-output.log
             exit "$status"
           fi
+          # Zero tests is a failure, not a pass: an antivirus that quarantines ForenSight.Tests.dll (Defender flagged it
+          # on a Windows VM, 2026-10-31) makes xUnit skip the assembly and dotnet test still exits 0.
+          if ! grep -qE 'Total tests: *[1-9]|Total: *[1-9]' test-output.log; then
+            echo "::error::No tests ran (the test assembly was skipped, quarantined, or the filter matched nothing)."
+            tail -40 test-output.log
+            exit 1
+          fi
           echo "::notice::excluded $(dotnet test tests/ForenSight.Tests -c Release --no-build \
             --list-tests --filter "RequiresBoundMedia=true|RequiresRealHost=true" 2>/dev/null \
             | grep -c '^    ') host-bound test(s) — a CI VM has no storage serial to bind to and no real user history"
