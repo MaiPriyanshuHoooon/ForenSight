@@ -17,3 +17,7 @@
 
 src/ForenSight.Modules/Resources/forensight-acquirers.manifest -text
 assets/release-anchors/forensight-acquirers.manifest           -text
+
+# 3. HASH-PINNED TEXT. The BIP-39 wordlist is pinned to the official file's SHA-256 (PhonePlainChecksTests);
+#    a CRLF checkout changed every line and failed both Windows runners in v0.9.10 run 2.
+src/ForenSight.Modules/Resources/bip39-english.txt -text
