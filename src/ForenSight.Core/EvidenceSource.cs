@@ -150,7 +150,6 @@ public sealed record EvidenceSource(
 /// <param name="State">"Ready", "Unauthorized", "Not trusted", "Offline", … — the transport's own state, worded for an operator.</param>
 /// <param name="Ready">True when a scan can start now.</param>
 /// <param name="Action">What the operator must do on the phone when not ready (e.g. "Unlock the iPhone and tap \"Trust\"").</param>
-/// <param name="AirplaneMode">Android only, read once USB debugging is allowed; null when unknown.</param>
 public sealed record ConnectedDevice(
     DeviceTarget Target,
     string? Model,
@@ -159,5 +158,4 @@ public sealed record ConnectedDevice(
     string State,
     bool Ready,
     string? Action,
-    string ConnectedVia,
-    bool? AirplaneMode = null);
+    string ConnectedVia);

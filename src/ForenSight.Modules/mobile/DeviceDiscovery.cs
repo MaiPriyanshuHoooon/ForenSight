@@ -82,7 +82,6 @@ public static class DeviceDiscovery
                 approving |= line.State == "unauthorized";
                 string? model = line.Props.TryGetValue("model", out var m) ? m.Replace('_', ' ') : null;
                 string? maker = null, os = null;
-                bool? airplane = null;
                 if (ready)
                 {
                     var device = AdbClient.Create(sidecarBase, line.Serial, footprint, ModuleId)!;
@@ -93,10 +92,9 @@ public static class DeviceDiscovery
                         maker = map.GetValueOrDefault("ro.product.manufacturer");
                         os = AdbText.OsVersion(map);
                     }
-                    airplane = AdbSystemCollectors.AirplaneOn(await device.ShellAsync("Device discovery", ct, "settings", "get", "global", "airplane_mode_on"));
                 }
                 devices.Add(new ConnectedDevice(new DeviceTarget(TargetKind.AndroidDevice, line.Serial),
-                    model, maker, os, state, ready, action, network ? "Network (ADB over TCP)" : "USB (ADB)", airplane));
+                    model, maker, os, state, ready, action, network ? "Network (ADB over TCP)" : "USB (ADB)"));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

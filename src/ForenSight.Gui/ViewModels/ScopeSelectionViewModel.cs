@@ -106,7 +106,6 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             {
                 new("Turn on USB debugging (Settings › Developer options) and connect the data cable", p is not null),
                 new("Unlock the phone, tick \"Always allow from this computer\" and tap Allow", p?.Ready == true),
-                new("Turn on Airplane mode", p?.Device.AirplaneMode == true),
             };
         }
     }
