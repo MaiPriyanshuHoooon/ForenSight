@@ -118,11 +118,24 @@ public sealed class LiveScanOdometerTests
     public void Ring_shows_phone_acquisition_progress_instead_of_zero_artifacts()
     {
         var vm = Vm();
-        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.ios"] = "iPhone backup: 21% · 523.4 MB of 2.4 GB" });
-        Assert.Equal(("21%", "IPHONE BACKUP"), (vm.RingValue, vm.RingLabel));
-        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.ios.sysdiagnose"] = "iPhone sysdiagnose: 120.4 MB copied" });
+        // Before the backup reports anything, the ring names the stage — never "0 artifacts".
+        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.ios"] = "iPhone: reading device identity" });
+        Assert.Equal(("0%", "STARTING BACKUP"), (vm.RingValue, vm.RingLabel));
+        // The backup percentage rolls up from the stage's 0% rather than jumping.
+        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.ios"] = "iPhone backup: 21% · 523.4 MB copied · 1,204 files" });
+        Assert.Equal("IPHONE BACKUP", vm.RingLabel);
+        vm.TickOdometerForTest();
+        vm.TickOdometerForTest();
+        Assert.NotEqual("21%", vm.RingValue);
+        for (var i = 0; i < 200; i++) vm.TickOdometerForTest();
+        Assert.Equal("21%", vm.RingValue);
+
+        vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.ios.sysdiagnose"] = "iPhone sysdiagnose: 120.4 MB copied · 12 files" });
+        for (var i = 0; i < 200; i++) vm.TickOdometerForTest();
         Assert.Equal(("120.4 MB", "IPHONE SYSDIAGNOSE"), (vm.RingValue, vm.RingLabel));
+
         vm.UpdatePhoneRing(new Dictionary<string, string> { ["mobile.android"] = "Android: checking the phone" });
-        Assert.Equal("ARTIFACTS", vm.RingLabel);
+        vm.TickOdometerForTest();
+        Assert.Equal(("0 KB", "STARTING COLLECTOR"), (vm.RingValue, vm.RingLabel));
     }
 }

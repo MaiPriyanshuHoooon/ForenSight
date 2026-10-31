@@ -81,13 +81,30 @@ public static class MobileTools
         _ => $"{bytes / 1024.0:0} KB",
     };
 
-    /// <summary>Reports a folder's growing size once a second as "{what}: 120.4 MB copied" until disposed, for a copy whose tool prints no progress.</summary>
-    public static IDisposable ReportGrowth(string folder, string what, ForenSight.Core.ProgressBroadcaster progress) =>
-        new Timer(_ =>
+    /// <summary>Reports a folder's growth once a second as "{what}: {lead}120.4 MB copied · 1,234 files{tail}" until disposed.
+    /// <paramref name="lead"/> carries a tool's own percentage, <paramref name="tail"/> the file it is on; either may return "".</summary>
+    public static IDisposable ReportGrowth(string folder, string what, ForenSight.Core.ProgressBroadcaster progress, Func<string>? lead = null, Func<string>? tail = null)
+    {
+        var busy = 0;
+        return new Timer(_ =>
         {
-            try { progress.SetActivity($"{what}: {Size(new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length))} copied"); }
+            // A tick still walking a large backup is not overlapped by the next one.
+            if (Interlocked.Exchange(ref busy, 1) == 1)
+                return;
+            try
+            {
+                long bytes = 0, files = 0;
+                foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    bytes += f.Length;
+                    files++;
+                }
+                progress.SetActivity($"{what}: {lead?.Invoke()}{Size(bytes)} copied · {files:N0} files{tail?.Invoke()}");
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the next tick tries again */ }
+            finally { Volatile.Write(ref busy, 0); }
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
 
     /// <summary>The operator-facing sentence for a tool that could not be found.</summary>
     public static string Missing(string tool, string folder) =>

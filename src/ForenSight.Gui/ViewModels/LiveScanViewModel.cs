@@ -247,35 +247,75 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// <summary>The ring's centre. A RAM capture runs first and alone and produces no facts for its whole
     /// run, so while it is the only module the ring shows the gigabytes it has written or hashed instead
     /// of a frozen "0 artifacts".</summary>
-    public string RingValue => _phoneRing?.Value ?? _ramRing switch
-    {
-        null => DisplayedItemsProcessed.ToString("N0"),
-        { Label: "CAPTURING MEMORY" } => "RAM",
-        _ => $"{_ramShown / 100.0:0.00} GiB",
-    };
+    public string RingValue => _phoneRing is { } phone
+        ? phone.Percent ? $"{_phoneShown}%" : KbText(_phoneShown)
+        : _ramRing switch
+        {
+            null => DisplayedItemsProcessed.ToString("N0"),
+            { Label: "CAPTURING MEMORY" } => "RAM",
+            _ => $"{_ramShown / 100.0:0.00} GiB",
+        };
 
     public string RingLabel => _phoneRing?.Label ?? _ramRing?.Label ?? "ARTIFACTS";
 
-    // A phone backup / sysdiagnose / Collector stream produces no facts until it is parsed, so the ring shows its progress instead.
-    private (string Value, string Label)? _phoneRing;
+    // A phone backup / sysdiagnose / Collector stream produces no facts until it is parsed, so the ring rolls its progress instead.
+    private (long Target, bool Percent, string Label)? _phoneRing;
+    private readonly Odometer _phoneOdometer = new();
+    private long _phoneShown;
 
     private static readonly System.Text.RegularExpressions.Regex PhoneActivity =
-        new(@"^(?<what>[^:]{3,40}): (?:(?<pct>\d{1,3})%|(?<size>[\d.,]+ [KMG]?B) (?:received|copied))", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        new(@"^(?<what>[^:]{3,40}): (?:(?<pct>\d{1,3})%|(?<size>[\d.,]+) (?<unit>[KMG]?B) (?:received|copied))", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static string KbText(long kb) => kb switch
+    {
+        >= 1L << 20 => $"{kb / (double)(1L << 20):0.00} GB",
+        >= 1L << 10 => $"{kb / 1024.0:0.0} MB",
+        _ => $"{kb} KB",
+    };
 
     internal void UpdatePhoneRing(IReadOnlyDictionary<string, string> running)
     {
-        (string, string)? ring = null;
-        foreach (var (id, activity) in running)
-            if (id.StartsWith("mobile.", StringComparison.Ordinal) && PhoneActivity.Match(activity) is { Success: true } m)
+        (long, bool, string)? ring = null;
+        // Shortest id first, so the backup / Collector module names the stage over its log sibling.
+        foreach (var (id, activity) in running.OrderBy(r => r.Key.Length))
+        {
+            if (!id.StartsWith("mobile.", StringComparison.Ordinal) || id == "mobile.discovery")
+                continue;
+            if (PhoneActivity.Match(activity) is { Success: true } m)
             {
-                ring = (m.Groups["pct"].Success ? m.Groups["pct"].Value + "%" : m.Groups["size"].Value, m.Groups["what"].Value.ToUpperInvariant());
+                var label = m.Groups["what"].Value.ToUpperInvariant();
+                if (m.Groups["pct"].Success)
+                    ring = (long.Parse(m.Groups["pct"].Value, System.Globalization.CultureInfo.InvariantCulture), true, label);
+                else if (double.TryParse(m.Groups["size"].Value.Replace(",", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n))
+                    ring = ((long)(n * m.Groups["unit"].Value switch { "GB" => 1 << 20, "MB" => 1 << 10, "KB" => 1, _ => 1.0 / 1024 }), false, label);
                 break;
             }
+            // Before the first fact the phone is still being acquired — say so rather than show "0 artifacts".
+            if (ItemsProcessed == 0)
+                ring ??= id switch
+                {
+                    "mobile.ios" => (0, true, activity.Contains("waiting for the phone", StringComparison.Ordinal) ? "UNLOCK THE PHONE" : "STARTING BACKUP"),
+                    "mobile.android" => (0, false, "STARTING COLLECTOR"),
+                    "mobile.ios.sysdiagnose" => (0, false, "IPHONE SYSDIAGNOSE"),
+                    _ => (0, false, "ANDROID LOGS"),
+                };
+        }
         if (ring == _phoneRing)
             return;
+        // A switch between percent and size restarts the roll; "STARTING BACKUP 0%" → "IPHONE BACKUP 21%" rolls on.
+        if (ring is not { } r || _phoneRing is not { } old || r.Item2 != old.Percent)
+            _phoneShown = _phoneOdometer.Snap(ring?.Item1 ?? 0);
         _phoneRing = ring;
         OnPropertyChanged(nameof(RingValue));
         OnPropertyChanged(nameof(RingLabel));
+    }
+
+    private void StepPhoneRing()
+    {
+        if (_phoneRing is not { } ring || _phoneShown == ring.Target)
+            return;
+        _phoneShown = _phoneOdometer.Step(ring.Target);
+        OnPropertyChanged(nameof(RingValue));
     }
 
     // GiB in hundredths so the same odometer that rolls the artifact count rolls the RAM figure.
@@ -774,6 +814,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         DisplayedItemsProcessed = _itemsOdometer.Step(ItemsProcessed);
         DisplayedHits = _hitsOdometer.Step(Hits);
         StepRamRing();
+        StepPhoneRing();
         foreach (var item in ModuleChecklist)
             item.DisplayedCount = item.Odometer.Step(item.Count);
         foreach (var row in Activity)

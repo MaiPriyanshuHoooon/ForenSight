@@ -256,11 +256,19 @@ public sealed class IosPhoneModule : ICollectorModule
                 Disclose(context, $"iPhone: the backup service refused {starts - 1} start(s) (protocol version exchange) before " +
                     (bExit == 0 ? "accepting one" : "the retry window ended") + "; the phone was waiting for its passcode or still busy.");
 
-            Task<(int ExitCode, string StdOut, string StdErr)> RunBackupAsync() => idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
+            async Task<(int ExitCode, string StdOut, string StdErr)> RunBackupAsync()
+            {
+                // idevicebackup2 prints the WHOLE backup's progress as "[===] 45% Finished"; its "(1.2 MB/3.4 MB)" bars are one batch of files each.
+                var overall = "0%";
+                using var growth = MobileTools.ReportGrowth(backupRoot, "iPhone backup", context.Progress, () => overall + " · ");
+                return await idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
                 stdoutLineSink: line =>
                 {
                     if (MobileTools.ProgressText(line) is { } shown)
-                        context.Progress.SetActivity("iPhone backup: " + shown);
+                    {
+                        if (line.Contains("Finished", StringComparison.Ordinal))
+                            overall = shown;
+                    }
                     else if (line.Trim().Length > 0)
                     {
                         lock (lastLines)
@@ -270,6 +278,7 @@ public sealed class IosPhoneModule : ICollectorModule
                         }
                     }
                 });
+            }
 
             var backupDir = FindBackupDir(backupRoot, device.Identifier);
             if (bExit != 0 || backupDir is null)
@@ -434,8 +443,11 @@ public sealed class IosPhoneModule : ICollectorModule
         context.Progress.SetActivity("iPhone: copying crash reports");
         // -k KEEPS the reports on the phone (the default MOVES them off it, deleting evidence); -e extracts.
         (int ExitCode, string StdOut, string StdErr) run;
-        using (MobileTools.ReportGrowth(folder, "iPhone crash reports", context.Progress))
-            run = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10));
+        // idevicecrashreport names each file as it copies it ("Copy: Analytics/JetsamEvent-….ips"); the phone gives no total, so no percentage exists.
+        var current = "";
+        using (MobileTools.ReportGrowth(folder, "iPhone crash reports", context.Progress, tail: () => current))
+            run = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10),
+                stdoutLineSink: line => { if (line.StartsWith("Copy: ", StringComparison.Ordinal)) current = " · " + Path.GetFileName(line[6..].Trim()); });
         var (exit, _, err) = run;
         if (exit != 0)
             Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
