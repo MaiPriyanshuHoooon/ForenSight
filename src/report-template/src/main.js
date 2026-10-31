@@ -117,7 +117,7 @@ function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf
     viewIds.add("communications");
     const deviceView = el("section", { id: "view-device", class: "view" });
     contentPane.appendChild(deviceView);
-    lazyViews.register("device", () => renderDeviceSummary(deviceView, { scanMetadata, facts: readAllFacts() }), whenAll);
+    lazyViews.register("device", () => renderDeviceSummary(deviceView, { scanMetadata, facts: readAllFacts(), footprintEntries }), whenAll);
     const commsView = el("section", { id: "view-communications", class: "view" });
     contentPane.appendChild(commsView);
     lazyViews.register("communications", () => renderCommunications(commsView, { facts: readAllFacts() }), whenAll);

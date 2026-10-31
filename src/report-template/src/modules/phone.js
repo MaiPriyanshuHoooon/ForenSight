@@ -44,8 +44,62 @@ export function deviceCard(meta) {
   ]);
 }
 
+/** Reads the indicator analyzer's footprint lines into one verdict: what was checked and whether anything matched. */
+export function indicatorCheck(footprintEntries, facts) {
+  const lines = (footprintEntries ?? []).map((e) => e.Detail ?? "").filter((d) => d.startsWith("Phone indicators"));
+  const summary = lines.find((d) => /^Phone indicators: (No |\d|[\d,]+ known)/.test(d));
+  if (!summary) return null;
+  const num = (s) => Number(String(s).replace(/,/g, ""));
+  const m = summary.match(/\(([\d,]+) indicators from (\d+) files checked against ([\d,]+) facts\)/);
+  const hits = facts.filter((f) => f.SubArtifact === "Phone Indicator Match");
+  const files = lines.map((d) => d.match(/^Phone indicators: '([^']+)' - (.*?); \d+ malformed/)).filter(Boolean)
+    .map(([, name, types]) => ({ name, total: [...types.matchAll(/=(\d+)/g)].reduce((n, x) => n + num(x[1]), 0) }));
+  const state = /No indicator files supplied|0 usable indicators/.test(summary) ? "not-run" : hits.length > 0 || /known-indicator match/.test(summary) ? "hit" : "clean";
+  return { state, summary, hits, files, indicators: m ? num(m[1]) : 0, fileCount: m ? num(m[2]) : 0, factsChecked: m ? num(m[3]) : 0 };
+}
+
+/** The spyware / stalkerware check as a card: a clean result must be as visible as a hit, never buried in the footprint. */
+export function indicatorCard(check) {
+  const tone = {
+    clean: ["text-success-emerald", "border-success-emerald/40", "bg-success-emerald/10", "✓", "No known spyware or stalkerware indicators found"],
+    hit: ["text-critical-red", "border-critical-red/60", "bg-critical-red/10", "!", `${check.hits.length.toLocaleString()} known-indicator match(es)`],
+    "not-run": ["text-warning-amber", "border-warning-amber/40", "bg-warning-amber/10", "–", "Indicator check not run"],
+  }[check.state];
+  const [text, border, wash, glyph, headline] = tone;
+  const stat = (k, v) => el("div", {}, [
+    el("p", { class: "text-[20px] font-semibold text-text-primary mono" }, v.toLocaleString()),
+    el("p", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted" }, k),
+  ]);
+  return el("div", { class: `glass-card p-5 mb-5 border ${border}`, dataset: { role: "indicator-check" } }, [
+    el("p", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted mb-3" }, "Known spyware & stalkerware indicators"),
+    el("div", { class: "flex items-center gap-3 mb-4" }, [
+      el("span", { class: `w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-[18px] font-semibold ${text} ${wash}`, "aria-hidden": "true" }, glyph),
+      el("h3", { class: `text-[17px] font-semibold ${text}` }, headline),
+    ]),
+    check.state === "not-run"
+      ? el("p", { class: "text-[13px] text-text-secondary" }, check.summary.replace(/^Phone indicators: /, ""))
+      : el("div", { class: "grid grid-cols-3 gap-4 mb-4" }, [
+          stat("indicators checked", check.indicators),
+          stat("indicator files", check.fileCount),
+          stat("phone records compared", check.factsChecked),
+        ]),
+    ...check.hits.slice(0, 10).map((f) =>
+      el("p", { class: "text-[13px] text-text-primary mono break-all" },
+        `${f.Fields?.malwareName ?? "Indicator"} — ${f.Fields?.matchedValue ?? ""} (${f.Fields?.sourceSubArtifact ?? f.SubArtifact})`)),
+    check.files.length > 0
+      ? el("div", { class: "flex flex-wrap gap-2 mb-3" }, check.files.map((x) =>
+          el("span", { class: "text-[11px] px-2 py-0.5 rounded-md border border-border-rest text-text-secondary mono" },
+            `${x.name.replace(/\.stix2$/, "")} · ${x.total.toLocaleString()}`)))
+      : null,
+    check.state === "clean"
+      ? el("p", { class: "text-[12px] text-text-muted" },
+          "Offline Amnesty MVT indicator bundles (STIX 2.1) compared with this phone's apps, processes, URLs, domains, e-mail addresses and attachment hashes. A clean result means none of these known indicators appeared in what was collected — it is not proof the phone is uncompromised. Coverage per indicator type is in Scan Integrity.")
+      : null,
+  ].filter(Boolean));
+}
+
 /** Device summary: the phone's own Device record, its accounts, and what each artifact yielded. */
-export function renderDeviceSummary(container, { scanMetadata, facts }) {
+export function renderDeviceSummary(container, { scanMetadata, facts, footprintEntries }) {
   clear(container);
   container.appendChild(el("h1", { class: "text-[24px] font-semibold text-text-primary mb-1" }, "Device"));
   container.appendChild(
@@ -53,6 +107,8 @@ export function renderDeviceSummary(container, { scanMetadata, facts }) {
       "The phone this report describes, read over USB. Logical extraction: what the phone's own interfaces return — no deleted-data recovery, no app sandboxes.")
   );
   container.appendChild(deviceCard(scanMetadata));
+  const check = indicatorCheck(footprintEntries, facts);
+  if (check) container.appendChild(indicatorCard(check));
 
   const phoneFacts = facts.filter((f) => isPhoneModule(f.ModuleId));
   const device = phoneFacts.find((f) => f.SubArtifact === "Device");

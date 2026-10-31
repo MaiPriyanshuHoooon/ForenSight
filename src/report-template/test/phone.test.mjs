@@ -40,3 +40,18 @@ test("span index keys a masked seed phrase by message and original span", () => 
   const idx = messageSpanIndex([f, { ...f, Fields: { ...f.Fields, matchLength: undefined } }]);
   assert.deepEqual(idx.get("mobile.ios:7"), [{ start: 11, len: 71, severity: "High", kind: "CRYPTO_SEED_PHRASE" }]);
 });
+
+test("indicator check: a clean run, a hit and a skipped run each get their own verdict", async () => {
+  const { indicatorCheck } = await import("../src/modules/phone.js");
+  const fp = (d) => ({ ModuleId: "analyzers.keywordhash", Detail: d });
+  const files = [fp("Phone indicators: 'pegasus.stix2' - domain-name:value=1438, process:name=81; 0 malformed object(s) rejected; 0 unsupported pattern(s) not matched.")];
+  const clean = indicatorCheck([...files, fp("Phone indicators: No known indicators found (10,978 indicators from 19 files checked against 571 facts). This is not a statement that the phone is uncompromised.")], []);
+  assert.equal(clean.state, "clean");
+  assert.deepEqual([clean.indicators, clean.fileCount, clean.factsChecked], [10978, 19, 571]);
+  assert.deepEqual(clean.files, [{ name: "pegasus.stix2", total: 1519 }]);
+  const hit = indicatorCheck([fp("Phone indicators: 2 known-indicator match(es) (100 indicators from 1 files checked against 50 facts).")],
+    [{ ModuleId: "analyzers.keywordhash", SubArtifact: "Phone Indicator Match", Fields: { malwareName: "Pegasus", matchedValue: "bh" } }]);
+  assert.equal(hit.state, "hit");
+  assert.equal(indicatorCheck([fp("Phone indicators: No indicator files supplied — compromise check not run.")], []).state, "not-run");
+  assert.equal(indicatorCheck([], []), null); // a computer report: no card at all
+});
