@@ -48,13 +48,13 @@
           <!-- Auto shows the recommended numbers dimmed; editing either one switches to Custom. -->
           <StackPanel Orientation="Horizontal" Spacing="24">
             <StackPanel Spacing="6">
-              <SelectableTextBlock Text="MODULES AT ONCE (1–16)" Classes="microLabel" />
-              <NumericUpDown Value="{Binding ModulesValue}" Minimum="1" Maximum="16" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
+              <SelectableTextBlock Text="{Binding ModulesRangeLabel}" Classes="microLabel" />
+              <NumericUpDown Value="{Binding ModulesValue}" Minimum="1" Maximum="{Binding MaxModules}" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
                              AutomationProperties.Name="Modules at once" />
             </StackPanel>
             <StackPanel Spacing="6">
-              <SelectableTextBlock Text="WORKER THREADS (1–64)" Classes="microLabel" />
-              <NumericUpDown Value="{Binding WorkersValue}" Minimum="1" Maximum="64" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
+              <SelectableTextBlock Text="{Binding WorkersRangeLabel}" Classes="microLabel" />
+              <NumericUpDown Value="{Binding WorkersValue}" Minimum="1" Maximum="{Binding MaxWorkers}" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
                              AutomationProperties.Name="Worker threads" />
             </StackPanel>
           </StackPanel>

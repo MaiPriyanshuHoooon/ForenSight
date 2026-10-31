@@ -187,7 +187,7 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         Assert.Equal(new[] { "mobile.android", "mobile.android.syslogs" }, registry.ForHost(HostOs.MacOS, TargetKind.AndroidDevice).Select(m => m.Id));
         Assert.DoesNotContain("mobile.android.syslogs", registry.ForHost(HostOs.MacOS, TargetKind.IosDevice).Select(m => m.Id));
         var m = new AndroidSyslogsModule();
-        Assert.Equal(("Syslogs", ModuleLoad.BulkOutput, TargetKind.AndroidDevice), (m.DisplayName, m.LoadFor(new CollectionContext { TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() }), m.TargetKind));
+        Assert.Equal(("Syslogs", ModuleLoad.None, TargetKind.AndroidDevice), (m.DisplayName, m.LoadFor(new CollectionContext { TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() }), m.TargetKind));
     }
 
     [Fact]
@@ -542,12 +542,26 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Every_phone_module_declares_BulkOutput_so_two_never_share_the_one_adb_or_idevice_session()
+    public async Task Sibling_phone_modules_share_one_crash_copy_and_the_last_one_out_stops_adb()
     {
-        var ctx = new CollectionContext { TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() };
-        var phone = new ModuleRegistry().RegisterDefaults().ForHost(null, TargetKind.AndroidDevice).Concat(new ModuleRegistry().RegisterDefaults().ForHost(null, TargetKind.IosDevice)).ToList();
-        Assert.True(phone.Count >= 4);
-        Assert.All(phone, m => Assert.True(m.LoadFor(ctx).HasFlag(ModuleLoad.BulkOutput), m.Id + " must declare BulkOutput"));
+        var run = new HashSet<string> { "mobile.ios", "mobile.ios.sysdiagnose" };
+        CollectionContext Ctx() => new() { TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), ModuleIdsInRun = run };
+        var starts = 0;
+        Task<(int, string, string)> Pull() { starts++; return Task.FromResult((0, "", "")); }
+        var a = PhoneRun.CrashPull(Ctx(), Pull, out var firstStarted);
+        var b = PhoneRun.CrashPull(Ctx(), Pull, out var secondStarted);
+        Assert.Same(a, b);
+        Assert.Equal((1, true, false), (starts, firstStarted, secondStarted));
+        await a;
+
+        // Another run is a separate key: its own copy.
+        PhoneRun.CrashPull(new CollectionContext { TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() }, Pull, out var otherRun);
+        Assert.True(otherRun);
+
+        PhoneRun.EnterAdb(Ctx());
+        PhoneRun.EnterAdb(Ctx());
+        Assert.False(PhoneRun.LeaveAdb(Ctx()));   // the sibling is still on the server
+        Assert.True(PhoneRun.LeaveAdb(Ctx()));    // last one out stops it
     }
 
     // The fake phone answers the first get-state with nothing (the server was just killed), then "device".

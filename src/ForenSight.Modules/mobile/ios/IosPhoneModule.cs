@@ -78,6 +78,10 @@ public sealed class IosPhoneModule : ICollectorModule
         facts.Add(deviceFact);
         var posture = new Dictionary<string, string?>();
 
+        // 4 starts now: crash reports come over their own service (crashreportcopymobile), so they copy while the apps list and the backup run.
+        var crash = new CrashCopy();
+        var crashPull = StartCrashReports(context, idevice, phoneFolder, crash, cancellationToken);
+
         // 2. Installed (user) apps — Apple's own apps are not listed by installation_proxy's user list (§7).
         if (idevice.Tool("ideviceinstaller") is not null)
         {
@@ -103,7 +107,7 @@ public sealed class IosPhoneModule : ICollectorModule
         BackupInventory? backupInventory = null;
         try
         {
-            var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, cancellationToken);
+            var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, crash, cancellationToken);
             facts.AddRange(parsed.Facts);
             backupInventory = parsed.Inventory;
         }
@@ -121,8 +125,11 @@ public sealed class IosPhoneModule : ICollectorModule
         }
         facts[facts.IndexOf(deviceFact)] = deviceFact with { Fields = new Dictionary<string, string?>(deviceFact.Fields.Concat(posture)) };
 
-        // 4. Crash and diagnostic reports, copied with -k so they stay on the phone.
-        try { facts.AddRange(await CrashReportsAsync(context, idevice, phoneFolder, evidence, cancellationToken)); }
+        // 4. Crash and diagnostic reports, copied with -k so they stay on the phone; the copy started before the backup.
+        crash.Solo = true;
+        if (crash.Line.Length > 0 && !crashPull.IsCompleted)
+            progress.SetActivity(crash.Line);
+        try { facts.AddRange(await CrashReportsAsync(context, crashPull, phoneFolder, evidence)); }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Disclose(context, $"iPhone: copying crash reports failed — {ex.GetType().Name}: {ex.Message}.");
@@ -158,7 +165,7 @@ public sealed class IosPhoneModule : ICollectorModule
         });
     }
 
-    private async Task<BackupParse> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, PhoneEvidenceManifest evidence, CancellationToken ct)
+    private async Task<BackupParse> BackupAndParseAsync(CollectionContext context, IdeviceClient idevice, DeviceTarget device, string phoneFolder, Dictionary<string, string?> posture, List<string> installedIds, PhoneEvidenceManifest evidence, CrashCopy crash, CancellationToken ct)
     {
         var facts = new List<Fact>();
         BackupInventory? inventory = null;
@@ -260,7 +267,7 @@ public sealed class IosPhoneModule : ICollectorModule
             {
                 // idevicebackup2 prints the WHOLE backup's progress as "[===] 45% Finished"; its "(1.2 MB/3.4 MB)" bars are one batch of files each.
                 var overall = "0%";
-                using var growth = MobileTools.ReportGrowth(backupRoot, "iPhone backup", context.Progress, () => overall + " · ");
+                using var growth = MobileTools.ReportGrowth(backupRoot, "iPhone backup", context.Progress.SetActivity, () => overall + " · ", () => crash.Running ? " | " + crash.Line : "");
                 return await idevice.RunAsync("idevicebackup2", "Backup", new[] { "backup", "--full", backupRoot }, ct, BackupTimeout,
                 stdoutLineSink: line =>
                 {
@@ -431,24 +438,58 @@ public sealed class IosPhoneModule : ICollectorModule
         return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
     }
 
-    private async Task<List<Fact>> CrashReportsAsync(CollectionContext context, IdeviceClient idevice, string phoneFolder, PhoneEvidenceManifest evidence, CancellationToken ct)
+    /// <summary>Where the crash-report copy has got to, so the backup's status line can carry it while both run.</summary>
+    internal sealed class CrashCopy
+    {
+        public volatile string Line = "";
+        public volatile bool Running;
+        /// <summary>Set once the backup is over: from then on the copy reports on its own line.</summary>
+        public volatile bool Solo;
+    }
+
+    /// <summary>Starts (or joins) the run's one crash-report copy — the Sysdiagnose module shares it (PhoneRun).</summary>
+    private Task<(int ExitCode, string StdOut, string StdErr)> StartCrashReports(CollectionContext context, IdeviceClient idevice, string phoneFolder, CrashCopy crash, CancellationToken ct)
     {
         if (idevice.Tool("idevicecrashreport") is null)
+            return Task.FromResult((-1, "", MobileTools.Missing("idevicecrashreport", MobileTools.LibimobiledeviceFolder)));
+        var task = PhoneRun.CrashPull(context, () => PullAllCrashReportsAsync(context, idevice, Path.Combine(phoneFolder, "crash-reports"), line =>
         {
-            Disclose(context, "iPhone: " + MobileTools.Missing("idevicecrashreport", MobileTools.LibimobiledeviceFolder));
-            return new List<Fact>();
+            crash.Line = line;
+            if (crash.Solo)
+                context.Progress.SetActivity(line);
+        }, ct), out var started);
+        if (started)
+        {
+            crash.Running = true;
+            _ = task.ContinueWith(_ => crash.Running = false, TaskScheduler.Default);
         }
-        var folder = Path.Combine(phoneFolder, "crash-reports");
+        else
+            Disclose(context, "iPhone: the crash-report copy was already started by the Sysdiagnose module in this run; this module reuses it (one transfer from the phone).");
+        return task;
+    }
+
+    /// <summary>Copies every crash and diagnostic report (sysdiagnose archives included) with -k, reporting size, file count and the file being copied.</summary>
+    internal static async Task<(int ExitCode, string StdOut, string StdErr)> PullAllCrashReportsAsync(CollectionContext context, IdeviceClient idevice, string folder, Action<string> publish, CancellationToken ct)
+    {
         Directory.CreateDirectory(folder);
-        context.Progress.SetActivity("iPhone: copying crash reports");
-        // -k KEEPS the reports on the phone (the default MOVES them off it, deleting evidence); -e extracts.
-        (int ExitCode, string StdOut, string StdErr) run;
+        publish("iPhone: copying crash reports");
         // idevicecrashreport names each file as it copies it ("Copy: Analytics/JetsamEvent-….ips"); the phone gives no total, so no percentage exists.
         var current = "";
-        using (MobileTools.ReportGrowth(folder, "iPhone crash reports", context.Progress, tail: () => current))
-            run = await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10),
+        using (MobileTools.ReportGrowth(folder, "iPhone crash reports", publish, tail: () => current))
+            // -k KEEPS the reports on the phone (the default MOVES them off it, deleting evidence); -e extracts.
+            return await idevice.RunAsync("idevicecrashreport", "Crash Logs", CrashReportArgs(folder), ct, TimeSpan.FromMinutes(10),
                 stdoutLineSink: line => { if (line.StartsWith("Copy: ", StringComparison.Ordinal)) current = " · " + Path.GetFileName(line[6..].Trim()); });
-        var (exit, _, err) = run;
+    }
+
+    private async Task<List<Fact>> CrashReportsAsync(CollectionContext context, Task<(int ExitCode, string StdOut, string StdErr)> pull, string phoneFolder, PhoneEvidenceManifest evidence)
+    {
+        var (exit, _, err) = await pull;
+        var folder = Path.Combine(phoneFolder, "crash-reports");
+        if (exit == -1 && !Directory.Exists(folder))
+        {
+            Disclose(context, "iPhone: " + err);
+            return new List<Fact>();
+        }
         if (exit != 0)
             Disclose(context, $"iPhone: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
         return IosParsers.CrashLogs(Id, folder, evidence, n => Disclose(context, "iPhone: " + PhoneFiles.LinkNote(n)));

@@ -498,9 +498,10 @@ public sealed class ScanRunnerConcurrencyTests
     [Theory]
     [InlineData(8, 8)]
     [InlineData(0, 1)]
-    [InlineData(99, 64)]
-    public void Explicit_workers_are_clamped_to_1_through_64(int requested, int expected)
+    [InlineData(100_000, -1)]
+    public void Explicit_workers_are_clamped_to_1_through_twice_the_cores(int requested, int expected)
     {
+        if (expected == -1) expected = Environment.ProcessorCount * 2;
         var (cap, reason) = ScanRunner.ResolveWorkers(requested, rotational: true, "fixture");
         Assert.Equal(expected, cap);
         Assert.Equal($"{expected} (operator --workers)", reason);

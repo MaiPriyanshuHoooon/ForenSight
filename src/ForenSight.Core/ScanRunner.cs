@@ -964,7 +964,7 @@ public static class ScanRunner
     {
         if (requested is { } n)
         {
-            var cap = Math.Max(1, n);
+            var cap = Math.Clamp(n, 1, MaxParallelModules);
             return (cap, $"{cap} (operator --parallel-modules)");
         }
         return rotational switch
@@ -975,13 +975,17 @@ public static class ScanRunner
         };
     }
 
-    /// <summary>Worker threads per module's inner loops: an explicit request (clamped 1..64) wins; a rotational
+    /// <summary>Highest --workers / --parallel-modules a machine accepts: twice / once its logical cores, so a many-core host is never held to a fixed ceiling.</summary>
+    public static int MaxWorkers => Math.Max(2, Environment.ProcessorCount * 2);
+    public static int MaxParallelModules => Math.Max(1, Environment.ProcessorCount);
+
+    /// <summary>Worker threads per module's inner loops: an explicit request (clamped 1..MaxWorkers) wins; a rotational
     /// target gets 2 (more readers only add seeks); otherwise one fewer than the logical cores, 1..16.</summary>
     public static (int Cap, string Reason) ResolveWorkers(int? requested, bool? rotational, string mediaDetail)
     {
         if (requested is { } n)
         {
-            var cap = Math.Clamp(n, 1, 64);
+            var cap = Math.Clamp(n, 1, MaxWorkers);
             return (cap, $"{cap} (operator --workers)");
         }
         if (rotational == true)

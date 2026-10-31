@@ -83,7 +83,7 @@ public static class MobileTools
 
     /// <summary>Reports a folder's growth once a second as "{what}: {lead}120.4 MB copied · 1,234 files{tail}" until disposed.
     /// <paramref name="lead"/> carries a tool's own percentage, <paramref name="tail"/> the file it is on; either may return "".</summary>
-    public static IDisposable ReportGrowth(string folder, string what, ForenSight.Core.ProgressBroadcaster progress, Func<string>? lead = null, Func<string>? tail = null)
+    public static IDisposable ReportGrowth(string folder, string what, Action<string> publish, Func<string>? lead = null, Func<string>? tail = null)
     {
         var busy = 0;
         return new Timer(_ =>
@@ -99,7 +99,7 @@ public static class MobileTools
                     bytes += f.Length;
                     files++;
                 }
-                progress.SetActivity($"{what}: {lead?.Invoke()}{Size(bytes)} copied · {files:N0} files{tail?.Invoke()}");
+                publish($"{what}: {lead?.Invoke()}{Size(bytes)} copied · {files:N0} files{tail?.Invoke()}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the next tick tries again */ }
             finally { Volatile.Write(ref busy, 0); }

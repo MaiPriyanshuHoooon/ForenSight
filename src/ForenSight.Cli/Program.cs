@@ -447,7 +447,7 @@ var recoverMemorySwapFilesOption = new Option<bool>("--recover-memory-swap-files
 var parallelModulesOption = new Option<int?>("--parallel-modules")
 {
     Description = "How many collector modules may run at the same time (default 4). 1 runs them one at a " +
-                  "time in registry order (a physical RAM capture always runs first, alone). When omitted, " +
+                  "time in registry order (a physical RAM capture always runs first, alone); at most this machine's logical cores. When omitted, " +
                   "a target disk that reports itself as rotational (an HDD) gets 1 automatically; the cap " +
                   "used and why is stated in the footprint log and the report's scan settings.",
 };
@@ -456,7 +456,7 @@ var workersOption = new Option<int?>("--workers")
     Description = "Worker threads each module may use for its inner work — file hashing, YARA scanning and " +
                   "$MFT deleted-file hashing — and an upper limit on loops that already scale with the core " +
                   "count. A cost control: lower it to leave the machine responsive, raise it on a many-core " +
-                  "workstation. 1 to 64 (larger values are lowered to 64). When omitted: logical cores minus " +
+                  "workstation. 1 to twice this machine's logical cores (larger values are lowered to that). When omitted: logical cores minus " +
                   "one, capped at 16, or 2 when the target disk reports itself as rotational (an HDD). The " +
                   "value used and why is stated in the footprint log and the report's scan settings.",
 };

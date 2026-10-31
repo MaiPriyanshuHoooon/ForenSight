@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Mobile.Ios;
 
 /// <summary>
 /// Gateway #27 Phase 5: the compromise check on a sysdiagnose, as its own collector so the operator can run it without the backup.
-/// BulkOutput, so ScanRunner never runs it beside the iPhone module (which pulls the crash reports): no race on the shared crash-report folder.
+/// Runs beside the iPhone module: both await the run's ONE crash-report copy (PhoneRun), so the folder is never written twice.
 /// UNVERIFIED ON HARDWARE as a standalone module until the live check; the parsers were verified against one real iOS 26.3.1 bundle.
 /// </summary>
 public sealed class IosSysdiagnoseModule : ICollectorModule
@@ -16,7 +16,7 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
     public string DisplayName => "Sysdiagnose";
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
     public TargetKind TargetKind => TargetKind.IosDevice;
-    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.BulkOutput; // ~0.6 GB of the archive is written into --output
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.None; // overlaps the backup: the log decode is CPU on this machine while the backup waits on the phone
 
     public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
@@ -45,9 +45,20 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { /* the version only labels disclosures */ }
 
-        // The iPhone module runs first when both are selected (registry order, never together), so its crash-report copy is reused; either order is correct.
         var crashFolder = Path.Combine(phoneFolder, "crash-reports");
-        if (Directory.Exists(crashFolder) && IosSysdiagnose.FindArchives(crashFolder).Count > 0)
+        if (context.ModuleIdsInRun.Contains(IosPhoneModule.ModuleId) && idevice is not null && idevice.Tool("idevicecrashreport") is not null)
+        {
+            // Beside the iPhone module: ONE crash-report copy for both (PhoneRun), started by whichever module gets there first.
+            context.Progress.SetActivity("iPhone sysdiagnose: waiting for the crash-report copy");
+            var pull = PhoneRun.CrashPull(context, () => IosPhoneModule.PullAllCrashReportsAsync(context, idevice, crashFolder, context.Progress.SetActivity, cancellationToken), out var started);
+            var (exit, _, err) = await pull;
+            if (exit != 0)
+                Disclose(context, $"Sysdiagnose: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
+            Disclose(context, started
+                ? "Sysdiagnose: this module started the run's one crash-report copy (phone/crash-reports); the iPhone module reuses it."
+                : "Sysdiagnose: reused the crash-report copy the iPhone module pulled (phone/crash-reports); no second transfer from the phone.");
+        }
+        else if (Directory.Exists(crashFolder) && IosSysdiagnose.FindArchives(crashFolder).Count > 0)
             Disclose(context, "Sysdiagnose: reused the copy the iPhone module pulled (phone/crash-reports); no second transfer from the phone.");
         else
         {
@@ -65,15 +76,14 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
             Disclose(context, IdeviceClient.HostFootprint());
             Directory.CreateDirectory(crashFolder);
             context.Progress.SetActivity("iPhone: copying the sysdiagnose");
-            // -k KEEPS it on the phone (the default MOVES it off, deleting evidence); -f limits the copy to sysdiagnose files. If the iPhone module runs later it may copy the same file again (a disclosed duplicate, never a conflict).
+            // -k KEEPS it on the phone (the default MOVES it off, deleting evidence); -f limits the copy to sysdiagnose files.
             (int ExitCode, string StdOut, string StdErr) run;
-            using (MobileTools.ReportGrowth(crashFolder, "iPhone sysdiagnose", context.Progress))
+            using (MobileTools.ReportGrowth(crashFolder, "iPhone sysdiagnose", context.Progress.SetActivity))
                 run = await idevice.RunAsync("idevicecrashreport", "Sysdiagnose", PullArgs(crashFolder), cancellationToken, TimeSpan.FromMinutes(15));
             var (exit, _, err) = run;
             if (exit != 0)
                 Disclose(context, $"Sysdiagnose: idevicecrashreport exited {exit}: {MobileTools.Trim(err)}");
-            Disclose(context, "Sysdiagnose: no copy from the iPhone module was present, so the sysdiagnose was pulled by this module into phone/sysdiagnose-pull. " +
-                "If the iPhone module runs after this one it may copy the same file again into phone/crash-reports; that duplicate is not an error.");
+            Disclose(context, "Sysdiagnose: the iPhone module is not in this run, so the sysdiagnose was pulled by this module (sysdiagnose files only) into phone/sysdiagnose-pull.");
         }
 
         var facts = await ParseAsync(context, crashFolder, phoneFolder, evidence, iosVersion, cancellationToken);

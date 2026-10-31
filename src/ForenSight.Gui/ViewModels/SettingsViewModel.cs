@@ -17,8 +17,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
 {
     public const string AutoLabel = "Auto (this machine)";
     public const string CustomLabel = "Custom";
-    public const int MaxModules = 16;
-    public const int MaxWorkers = 64;
+    // Ceilings follow this machine's logical cores (ScanRunner applies the same limits).
+    public int MaxModules { get; } = ScanRunner.MaxParallelModules;
+    public int MaxWorkers { get; } = ScanRunner.MaxWorkers;
+    public string ModulesRangeLabel => $"MODULES AT ONCE (1–{MaxModules})";
+    public string WorkersRangeLabel => $"WORKER THREADS (1–{MaxWorkers})";
 
     private readonly string _presetsFile;
     private List<PerformancePreset> _presets = new();

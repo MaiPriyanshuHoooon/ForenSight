@@ -45,38 +45,44 @@ export function buildVerdict(coverage, facts, activityFacts) {
 
 const reason = (s) => String(s ?? "").replace(/^not evaluable:?\s*/i, "") || "no reason recorded";
 const list = (items) => el("ul", { class: "text-[12px] text-text-secondary list-disc pl-5 space-y-0.5" }, items.map((t) => el("li", {}, t)));
-const head = (t) => el("p", { class: "text-[12px] font-medium text-text-primary mt-3 mb-1" }, t);
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
-/** Renders the verdict card into `host`; `goActivity` scrolls to the Activity card (omitted when it has no days). */
+/** Renders the verdict card into `host`; `goActivity` scrolls to the Activity card (omitted when it has no days).
+ *  Minimal on screen: a headline, one line of counts, the detail lists behind count toggles (open in print), then where to look. */
 export function renderVerdict(host, v, goActivity) {
   const clean = v.state === "clean";
   const tone = clean ? "text-success-emerald" : "text-warning-amber";
-  const noData = v.phone && v.notEval.length ? ` ${v.notEval.length} phone rule${v.notEval.length === 1 ? "" : "s"} had no data to check.` : "";
-  const headline = clean ? `No linked findings: ${v.evaluated.length} rule${v.evaluated.length === 1 ? "" : "s"} checked, none matched.${noData}`
-    : v.hasCoverage ? "Not assessed: no correlation rule could be checked on this scan." : "Not assessed: this report has no Correlation Coverage record.";
+  const meta = clean
+    ? [`${plural(v.evaluated.length, "rule")} checked, none matched`, v.acts != null ? `${v.acts.toLocaleString()} dated acts` : null, v.span].filter(Boolean).join(" · ")
+    : v.hasCoverage ? "No rule could be checked, so nothing was ruled out." : "This report has no Correlation Coverage record, so nothing was ruled out.";
   host.appendChild(el("div", { class: "flex items-start gap-3" }, [
     el("span", { class: `cor-verdict-icon ${tone}`, "aria-hidden": "true" }, clean ? "✓" : "!"),
     el("div", {}, [
-      el("h2", { class: `text-[16px] font-semibold ${tone}` }, headline),
-      v.acts != null ? el("p", { class: "text-[12px] text-text-secondary mt-1" }, `Checked against ${v.acts.toLocaleString()} dated acts${v.sources ? ` across ${v.sources}` : ""}${v.span ? ` (${v.span})` : ""}`) : null,
-      clean ? null : el("p", { class: "text-[12px] text-text-muted mt-1" }, "This is not a clean result: nothing was ruled out."),
+      el("h2", { class: `text-[16px] font-semibold ${tone}` }, clean ? "No linked findings" : "Not assessed"),
+      el("p", { class: "text-[12px] text-text-secondary mt-1" }, meta),
     ]),
   ]));
-  if (v.evaluated.length) { host.appendChild(head("What was checked")); host.appendChild(list(v.evaluated.map((r) => `${r.name ?? r.rule_id}: ${r.checked || "found 0"}`))); }
-  const cant = [...v.notEval.map((r) => `${r.name ?? r.rule_id}: ${reason(r.status)}`), ...v.limits];
-  if (cant.length) { host.appendChild(head("What could not be checked, and why")); host.appendChild(list(cant)); }
-  if (v.na.length) {
-    // the shared cor-shut pattern: collapsed on screen, open in print
-    const body = el("div", { class: "cor-checks-body cor-shut mt-1" }, list(v.na.map((r) => r.name ?? r.rule_id)));
-    const btn = el("button", { type: "button", class: "text-[12px] text-text-muted hover-glow", "aria-expanded": "false", onClick: () => { const open = body.classList.toggle("cor-shut") === false; btn.setAttribute("aria-expanded", String(open)); } },
-      `${v.na.length} computer rule${v.na.length === 1 ? "" : "s"}: not applicable to a phone`);
-    host.appendChild(el("div", { class: "mt-2" }, [btn, body]));
-  }
+
+  // Each list sits behind its count (the shared cor-shut pattern: collapsed on screen, open in print).
+  const toggles = el("div", { class: "flex flex-wrap gap-2 mt-3" });
+  const bodies = el("div", {});
+  let folds = 0;
+  const fold = (label, items) => {
+    if (!items.length) return;
+    const body = el("div", { class: "cor-checks-body cor-shut mt-2" }, [el("p", { class: "text-[12px] font-medium text-text-primary mb-1" }, label), list(items)]);
+    const btn = el("button", { type: "button", class: "filter-chip", "aria-expanded": "false", onClick: () => { const open = body.classList.toggle("cor-shut") === false; btn.setAttribute("aria-expanded", String(open)); } }, `${label} ▾`);
+    toggles.appendChild(btn);
+    folds++;
+    bodies.appendChild(body);
+  };
+  fold(`${v.evaluated.length} checked`, [...v.evaluated.map((r) => `${r.name ?? r.rule_id}: ${r.checked || "found 0"}`), ...(v.sources ? [`Sources: ${v.sources}`] : [])]);
+  fold(`${v.notEval.length + v.limits.length} not checked`, [...v.notEval.map((r) => `${r.name ?? r.rule_id}: ${reason(r.status)}`), ...v.limits]);
+  fold(`${v.na.length} not applicable to a phone`, v.na.map((r) => r.name ?? r.rule_id));
+  if (folds) { host.appendChild(toggles); host.appendChild(bodies); }
+
   const next = [
-    goActivity ? el("button", { type: "button", class: "filter-chip", onClick: goActivity }, "Activity") : null,
-    ...v.pages.map((p) => el("a", { class: "filter-chip", href: p.href }, p.label)),
+    goActivity ? el("button", { type: "button", class: "filter-chip", onClick: goActivity }, "Activity →") : null,
+    ...v.pages.map((p) => el("a", { class: "filter-chip", href: p.href }, `${p.label} →`)),
   ].filter(Boolean);
-  host.appendChild(head("What to look at next"));
-  if (next.length) host.appendChild(el("div", { class: "flex flex-wrap gap-2 no-print" }, next));
-  host.appendChild(el("p", { class: "text-[12px] text-text-muted mt-2" }, "Unlinked signals appear here when any exist."));
+  if (next.length) host.appendChild(el("div", { class: "flex flex-wrap gap-2 mt-3 no-print" }, next));
 }

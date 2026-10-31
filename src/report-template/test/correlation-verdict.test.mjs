@@ -36,15 +36,16 @@ test("clean phone scan: headline, sub-line, checked lines, limits, links", () =>
   const host = document.createElement("div");
   renderVerdict(host, v, () => {});
   const t = text(host);
-  assert.match(t, /No linked findings: 2 rules checked, none matched\./);
-  assert.match(t, /Checked against 3,500 dated acts across Messages 1327; Call Log 2009 \(2024-01-01 → 2024-03-01\)/);
+  assert.match(t, /No linked findings/);
+  assert.match(t, /2 rules checked, none matched · 3,500 dated acts · 2024-01-01 → 2024-03-01/);
+  assert.match(t, /Sources: Messages 1327; Call Log 2009/);
   assert.match(t, /Code then payment: 163 code messages received; 0 sent on/);
   assert.match(t, /Bare rule: found 0/);
   assert.match(t, /Needs Prefetch: no Prefetch source/);
-  assert.match(t, /2 computer rules: not applicable to a phone/);
+  assert.match(t, /2 not applicable to a phone/);
   assert.match(t, /App use: an iPhone backup holds no app-usage history/);
   assert.match(t, /WhatsApp, Telegram/);
-  assert.match(t, /Unlinked signals appear here/);
+  assert.doesNotMatch(t, /Unlinked signals appear here/);
   assert.deepEqual(v.pages.map((p) => p.href), ["#sub-mobile-ios-messages", "#sub-mobile-ios-call-log"]);
   assert.equal(findAll(host, "a").length, 2);
 });
@@ -80,7 +81,7 @@ test("every rule not evaluable is Not assessed, never the clean state", () => {
   renderVerdict(host, v, null);
   const t = text(host);
   assert.match(t, /Not assessed/);
-  assert.doesNotMatch(t, /No linked findings: /);
+  assert.doesNotMatch(t, /No linked findings/);
   assert.equal(buildVerdict(null, [], []).state, "not-assessed");
 });
 
@@ -109,12 +110,12 @@ test("desktop Machine Summary keeps its Programs filter", () => {
 test("Correlation page: no findings shows the verdict; with a finding the verdict is absent", () => {
   const c = document.createElement("div");
   renderCorrelation(c, ctx([phone("Messages"), cov(RULES), day("2024-01-01")]));
-  assert.match(text(c), /No linked findings: 2 rules checked/);
+  assert.match(text(c), /No linked findings/);
   assert.match(text(c), /Storyline, Flow and Graph appear when there are linked findings/);
   const d = document.createElement("div");
   const finding = { ModuleId: COR, SubArtifact: "Correlated Finding", Severity: "High", Fields: { finding_id: "COR-1", rule_id: "COR-X", title: "Copied to USB", steps: "[]", evidence: "e" } };
   renderCorrelation(d, ctx([{ ModuleId: "windows.artifacts", SubArtifact: "Prefetch", Fields: {} }, cov(RULES), finding]));
-  assert.doesNotMatch(text(d), /No linked findings: /);
+  assert.doesNotMatch(text(d), /No linked findings/);
   assert.doesNotMatch(text(d), /appear when there are linked findings/);
   assert.match(text(d), /Copied to USB/);
 });

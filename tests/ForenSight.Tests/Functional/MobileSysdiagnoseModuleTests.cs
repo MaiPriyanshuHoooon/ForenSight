@@ -36,7 +36,7 @@ public sealed class MobileSysdiagnoseModuleTests
         Assert.Equal(new[] { "mobile.ios", "mobile.ios.sysdiagnose" }, ids);
         Assert.DoesNotContain("mobile.ios.sysdiagnose", registry.ForHost(HostOs.MacOS, TargetKind.AndroidDevice).Select(m => m.Id));
         var m = new IosSysdiagnoseModule();
-        Assert.Equal(("Sysdiagnose", ModuleLoad.BulkOutput), (m.DisplayName, m.LoadFor(new CollectionContext { TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() })));
+        Assert.Equal(("Sysdiagnose", ModuleLoad.None), (m.DisplayName, m.LoadFor(new CollectionContext { TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() })));
         Assert.Equal(new[] { "-k", "-f", "sysdiagnose", "/x" }, IosSysdiagnoseModule.PullArgs("/x"));
     }
 

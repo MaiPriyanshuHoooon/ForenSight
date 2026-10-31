@@ -419,7 +419,7 @@ internal static class IosSysdiagnose
               "in the case folder, because 'log show --archive' needs a directory. Those files are covered by the archive's SHA-256, not hashed one by one.");
             try
             {
-                var rows = await IosUnifiedLog.RunAsync(moduleId, bundle.LogArchiveDir, bundle.LogArchiveRel, footprint, Math.Max(1, workers / 2), ct, logBinary);
+                var rows = await IosUnifiedLog.RunAsync(moduleId, bundle.LogArchiveDir, bundle.LogArchiveRel, footprint, Math.Max(1, workers), ct, logBinary);
                 facts.AddRange(rows);
                 D($"{PhoneFacts.UnifiedLogEvents}: {rows.Count:N0} curated event row(s) (never a full dump) — " +
                   (rows.Count == 0 ? "none matched on this phone" : string.Join(", ", rows.GroupBy(r => r.Fields["event_class"]).Select(g => $"{g.Count():N0} {g.Key}"))) + ".");

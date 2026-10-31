@@ -28,7 +28,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
     public string DisplayName => "Android Phone";
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
     public TargetKind TargetKind => TargetKind.AndroidDevice;
-    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.BulkOutput; // shares the one adb server with Syslogs, which each kills at its end: never run together
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.None; // runs beside its Android sibling: the phone, not this disk, sets the pace, and the adb server is shared (PhoneRun)
 
     /// <summary>A provider read over adb streams for as long as this (years of SMS on a slow phone), not the 60 s default.</summary>
     private static readonly TimeSpan ContentQueryTimeout = TimeSpan.FromMinutes(30);
@@ -66,13 +66,18 @@ public sealed class AndroidPhoneModule : ICollectorModule
         }
         Disclose(context, $"Android Phone: using adb at '{adb.AdbPath}' (from {adb.Origin}).");
         Disclose(context, AdbClient.HostFootprint());
+        PhoneRun.EnterAdb(context);
         try
         {
             return await CollectFromAsync(context, device, adb, cancellationToken);
         }
         finally
         {
-            await adb.StopServerAsync();
+            // The sibling Android module may still be on the same adb server; the last one out stops it.
+            if (PhoneRun.LeaveAdb(context))
+                await adb.StopServerAsync();
+            else
+                Disclose(context, "Android Phone: the adb server was left running for the other Android module still collecting; it stops the server when it finishes.");
         }
     }
 
