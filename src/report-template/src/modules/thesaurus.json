@@ -29,7 +29,14 @@
       "gif",
       "bmp",
       "tiff",
-      "screenshot"
+      "screenshot",
+      "camera",
+      "camera roll",
+      "cameraroll",
+      "photo library",
+      "dcim",
+      "selfie",
+      "live photo"
     ],
     [
       "video",
@@ -235,7 +242,10 @@
       "coordinates",
       "latitude",
       "longitude",
-      "geotag"
+      "geotag",
+      "gps_latitude",
+      "gps_longitude",
+      "geotagged"
     ],
     [
       "financial",
