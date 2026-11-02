@@ -1,6 +1,6 @@
-# Gateway #28 (PROPOSED, not approved): deleted-row recovery for non-browser SQLite stores
+# Gateway #28 (APPROVED 2026-11-03, Option B): deleted-row recovery for non-browser SQLite stores
 
-> **Status: PROPOSED 2026-11-03, NOT APPROVED.** No implementation code exists or is authorised by this document.
+> **Status: APPROVED by the operator 2026-11-03 — Option B as written** (Lab-only carving over the in-scope stores; Live "Deletion Indicators" layer; separate "(Recovered)" sub-artifacts; Android deferred to its own amendment).
 >
 > **What this amends.** It takes the engine approved for browsers in `browser-artifacts.md` §5 #8
 > (`common/SqliteDeletedRecords.cs`, Lab Mode only) and proposes running it over SQLite stores that other gateways already read:
