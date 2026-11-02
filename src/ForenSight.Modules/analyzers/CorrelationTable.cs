@@ -1176,6 +1176,15 @@ internal static class CorrelationTable
         Add(new[] { "mobile.ios" }, "Photos", new Projection(ActKind.Captured, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "original_file_name", "file_name")),
             Item: F("file_name"), Detail: F("Kind|kind", "Type|type", "Saved by|saved_by", "Deleted|deleted"), Group: Triage.Matches,
             When: f => f.Fields.GetValueOrDefault("origin") is null or { Length: 0 }));   // an "Other source (saved type N)" row is also held back until that type is measured on a real phone
+        // iPhone Wi-Fi: a manual join (user_joined_utc) is the person choosing a network, and a removal is the networks list being changed; an automatic join is the phone reconnecting on its own (machinery), so it is not an act.
+        // A mass removal (dozens in one hour) is the shape of a network-settings reset, and the engine's removal-burst check will say so.
+        Add(new[] { "mobile.ios" }, "iPhone Wi-Fi Networks",
+            new Projection(ActKind.Connected, TimeKind.Exact, F("user_joined_utc"), Keys: Ks(K(JoinKind.Name, Norm.Name, "ssid")), Item: F("ssid"),
+                Detail: F("Security|security_type", "Access points|bssid", "How it was added|how_it_was_added"), Group: Triage.Internet, NoCount: true,
+                When: f => !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("user_joined_utc"))),
+            new Projection(ActKind.Deleted, TimeKind.Exact, F("removed_utc"), Keys: Ks(K(JoinKind.Name, Norm.Name, "ssid")), Item: F("ssid"),
+                Detail: F("Security|security_type", "Status|status"), Group: Triage.Hiding, NoCount: true,
+                When: f => f.Fields.GetValueOrDefault("status") is { } st && st.StartsWith("Removed", StringComparison.Ordinal) && !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("removed_utc"))));
         // One row per app, kind, direction and person or group: times_utc lists every event start (a List, like Prefetch); NoCount because Messages and Call Log already count the acts they hold.
         Add(new[] { "mobile.ios" }, "Contact Interactions", new Projection(ActKind.Communicated, TimeKind.List, F("times_utc", "first_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name"),
             Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), Group: Triage.Internet, Tag: "interaction", NoCount: true));

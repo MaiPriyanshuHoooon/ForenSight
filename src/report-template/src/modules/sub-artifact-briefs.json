@@ -1537,6 +1537,16 @@
     ],
     "matters": "Puts a person at a place and a time, and shows what they saved from other apps. Recently Deleted and hidden items are often the ones someone wanted out of sight."
   },
+  "iPhone Wi-Fi Networks": {
+    "summary": "The Wi-Fi networks the iPhone has joined, and the networks that were removed from its list.",
+    "shows": [
+      "The network name, its security type and the access points (hardware addresses) seen",
+      "When it was last joined, whether the owner chose it or the phone reconnected on its own, and how it was added",
+      "Where the phone was when it last joined (the access point's recorded location), where Apple kept one",
+      "Networks removed from the phone's list, with the time, and the private address the phone used on a network"
+    ],
+    "matters": "Places the phone at homes, offices and other locations, and shows which networks were removed and when. The Wi-Fi password is not in these records, because the phone keeps it in the keychain. A removal time shared by many networks at once points to the network settings being reset."
+  },
   "Notes": {
     "summary": "Notes written in the iPhone Notes app.",
     "shows": [

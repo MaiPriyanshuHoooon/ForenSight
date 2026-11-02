@@ -175,6 +175,13 @@ Screen recording...), `timestamp_utc` (the act time: capture time for a Camera s
 the phone recorded no location), `origin` (only for shared or other-source items), `hidden`, `favorite`, `deleted`, `deleted_utc` (Recently Deleted), `saved_by` (the app that
 saved it, with its bundle id), `name_warning` (only when a name holds hidden direction/format characters, shown as `<U+202E>` tags; the names themselves are kept verbatim), `record_id`, `source`.
 
+### `iPhone Wi-Fi Networks` — act: manual join (Exact), network removed from the list (Exact), iPhone
+
+One row per network. Same names as macOS `Saved Wi-Fi Networks` where they fit: `ssid`, `security_type`, `bssid` (all access points, `; `-joined), `first_seen_utc`,
+`last_connected_utc`, `connect_mode`, `user_joined_utc`, `auto_joined_utc`, `how_it_was_added`, `hidden_network`. Plus `status` (Saved on the phone / Removed from the phone's list /
+Private-address record only), `captive_portal`, `removed_utc`, `gps_latitude`/`gps_longitude`/`location_utc` (the recorded place of the access point last joined), `private_mac_address`,
+`record_count`, `source`. Only `user_joined_utc` (a person chose the network) and `removed_utc` project as acts; an automatic join is the phone reconnecting by itself. No password: the phone keeps it in the keychain.
+
 ### `Bluetooth Devices` — not an act
 
 `name`, `address`, `device_type`, `source`.

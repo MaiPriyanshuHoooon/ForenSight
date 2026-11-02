@@ -417,6 +417,16 @@ public sealed class IosPhoneModule : ICollectorModule
         foreach (var rows in rowsBySlot)
             if (rows is not null)
                 facts.AddRange(rows);
+        try
+        {
+            var (wifi, line) = IosWifi.Read(backup, Id);
+            facts.AddRange(wifi);
+            Disclose(context, line);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"iPhone Wi-Fi networks could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
+        }
         var results = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < registry.Count; i++)
             results[registry[i].AppId] = coverage[i];

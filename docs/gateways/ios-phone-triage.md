@@ -108,7 +108,7 @@ These are within this family.
 
 - **Phase 3:** camera roll listing and hashing through AFC.
 - **Phase 4:** WhatsApp `ChatStorage.sqlite` (`AppDomainGroup-group.net.whatsapp.WhatsApp.shared`,
-  `ZWAMESSAGE`), Notes, Wi-Fi.
+  `ZWAMESSAGE`), Notes, Wi-Fi. (Notes built 2026-10-30; **Wi-Fi built 2026-11-03** as `iPhone Wi-Fi Networks`.)
 - **Phase 5:** sysdiagnose / unified logs (operator triggers it on the phone; pulled with
   `idevicecrashreport -k`), curated like `MacUnifiedLogCollector`.
   - **Built (iOS half, 2026-10-30):** `IosSysdiagnose` reads the newest `sysdiagnose_*.tar.gz` in-process and finds files by name pattern

@@ -312,7 +312,7 @@ internal static partial class IosParsers
     }
 
     /// <summary>A latitude/longitude pair, or null for Photos' "no location" sentinel (-180), an out-of-range value or the 0,0 default.</summary>
-    private static (string? Lat, string? Lon) PhotoCoordinates(double? lat, double? lon) =>
+    internal static (string? Lat, string? Lon) PhotoCoordinates(double? lat, double? lon) =>
         lat is not { } la || lon is not { } lo || la is < -90 or > 90 || lo is < -180 or > 180 || (la == 0 && lo == 0) || double.IsNaN(la) || double.IsNaN(lo)
             ? (null, null) : (la.ToString("0.######", CultureInfo.InvariantCulture), lo.ToString("0.######", CultureInfo.InvariantCulture));
 

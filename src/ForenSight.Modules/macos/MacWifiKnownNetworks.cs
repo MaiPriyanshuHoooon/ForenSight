@@ -124,7 +124,7 @@ internal static class MacWifiKnownNetworks
 
     /// <summary>Prefers the raw `SSID` bytes over the dictionary key: an SSID containing a '.' makes
     /// the `wifi.network.ssid.&lt;name&gt;` key ambiguous, the byte copy never is.</summary>
-    private static string? ResolveSsid(string key, Dictionary<string, object?> entry)
+    internal static string? ResolveSsid(string key, Dictionary<string, object?> entry)
     {
         if (entry.GetValueOrDefault("SSID") is byte[] { Length: > 0 } bytes)
         {
@@ -135,7 +135,7 @@ internal static class MacWifiKnownNetworks
         return key.StartsWith(KeyPrefix, StringComparison.Ordinal) ? key[KeyPrefix.Length..] : null;
     }
 
-    private static WifiHistory ReadEntry(string ssid, Dictionary<string, object?> entry)
+    internal static WifiHistory ReadEntry(string ssid, Dictionary<string, object?> entry)
     {
         var osSpecific = entry.GetValueOrDefault("__OSSpecific__") as Dictionary<string, object?>;
 

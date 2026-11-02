@@ -11,7 +11,9 @@ public sealed class MobileRfuD3D5Tests
 {
     private const string Password = "test-password-1";
 
-    private static (List<Fact> Facts, string Line) Parse(params (string Domain, string Path, byte[] Bytes)[] extra)
+    private static (List<Fact> Facts, string Line) Parse(params (string Domain, string Path, byte[] Bytes)[] extra) => ParseAll(false, extra);
+
+    private static (List<Fact> Facts, string Line) ParseAll(bool allLines, params (string Domain, string Path, byte[] Bytes)[] extra)
     {
         using var dir = new TempDirectory();
         var backupDir = Path.Combine(dir.Path, "backup");
@@ -23,7 +25,7 @@ public sealed class MobileRfuD3D5Tests
             Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid),
         };
         var parsed = new IosPhoneModule().ParseBackup(context, backupDir, Password);
-        return (parsed.Facts, footprint.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail);
+        return (parsed.Facts, allLines ? string.Join("\n", footprint.Snapshot().Select(e => e.Detail)) : footprint.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail);
     }
 
     [Fact]
@@ -453,5 +455,69 @@ public sealed class MobileRfuD3D5Tests
         Assert.Contains("only_in_wal.jpg", names);
         Assert.Contains("main.jpg", names);
         Assert.Contains("write-ahead log applied", line);
+    }
+
+    private static string B64(string s) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s));
+
+    private static byte[] Plist(string body) => System.Text.Encoding.UTF8.GetBytes($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>{body}</dict></plist>");
+
+    private static string KnownEntry(string ssid, string extra = "") => $"""
+        <key>wifi.network.ssid.{ssid}</key><dict>
+          <key>SSID</key><data>{B64(ssid)}</data>
+          <key>SupportedSecurityTypes</key><string>WPA2 Personal</string>
+          <key>AddedAt</key><date>2023-01-02T00:00:00Z</date>
+          <key>AddReason</key><string>WiFi Settings</string>
+          <key>JoinedByUserAt</key><date>2023-01-02T01:00:00Z</date>
+          <key>JoinedBySystemAt</key><date>2023-01-05T01:00:00Z</date>
+          <key>CaptiveProfile</key><dict><key>CaptiveNetwork</key><true/></dict>
+          <key>BSSList</key><array>
+            <dict><key>BSSID</key><string>02:00:00:00:00:01</string><key>LastAssociatedAt</key><date>2023-01-02T01:00:00Z</date>
+              <key>Location</key><dict><key>LocationLatitude</key><real>10.5</real><key>LocationLongitude</key><real>20.25</real><key>LocationTimestamp</key><date>2023-01-02T01:00:00Z</date></dict></dict>
+            <dict><key>BSSID</key><string>02:00:00:00:00:02</string>
+              <key>Location</key><dict><key>LocationLatitude</key><real>-180</real><key>LocationLongitude</key><real>-180</real><key>LocationTimestamp</key><date>2023-01-09T01:00:00Z</date></dict></dict>
+          </array>
+          <key>__OSSpecific__</key><dict><key>PRIVATE_MAC_ADDRESS</key><dict><key>PRIVATE_MAC_ADDRESS_VALUE</key><data>{Convert.ToBase64String(new byte[] { 2, 0, 0, 0, 0, 9 })}</data></dict></dict>
+          {extra}
+        </dict>
+        """;
+
+    private static string RemovedEntry(string ssid, string when) => $"""
+        <key>wifi.network.ssid.{ssid}</key><dict><key>SSID</key><data>{B64(ssid)}</data><key>SupportedSecurityTypes</key><string>WPA2 Personal</string><key>RemovedAt</key><date>{when}</date></dict>
+        """;
+
+    [Fact]
+    public void Wifi_one_row_per_network_across_known_removed_and_private_lists_with_no_password()
+    {
+        var (facts, line) = ParseAll(true,
+            ("SystemPreferencesDomain", "com.apple.wifi.known-networks.plist", Plist(KnownEntry("TestNet-1"))),
+            ("HomeDomain", "Library/Preferences/com.apple.wifi.removed-networks.plist", Plist(RemovedEntry("TestNet-2", "2023-02-01T00:00:00Z") + RemovedEntry("TestNet-1", "2022-01-01T00:00:00Z"))),
+            ("SystemPreferencesDomain", "SystemConfiguration/com.apple.wifi.plist", Plist("<key>Version</key><integer>1</integer>")),
+            ("HomeDomain", "Library/Preferences/com.apple.wifi.nearby-recommended-networks.plist", Plist("")));
+        var rows = facts.Where(f => f.SubArtifact == "iPhone Wi-Fi Networks").ToDictionary(f => f.Fields["ssid"]!, f => f.Fields);
+        Assert.Equal(2, rows.Count);
+        var saved = rows["TestNet-1"];
+        Assert.Equal(("Saved on the phone", "WPA2 Personal", "02:00:00:00:00:01; 02:00:00:00:00:02", "yes", "02:00:00:00:00:09", "2"),
+            (saved["status"], saved["security_type"], saved["bssid"], saved["captive_portal"], saved["private_mac_address"], saved["record_count"]));
+        Assert.Equal(("2023-01-02T01:00:00Z", "2023-01-05T01:00:00Z", "auto-joined by system", "2023-01-02T00:00:00Z"),
+            (saved["user_joined_utc"], saved["auto_joined_utc"], saved["connect_mode"], saved["first_seen_utc"]));
+        Assert.Equal(("10.5", "20.25", "2023-01-02T01:00:00Z"), (saved["gps_latitude"], saved["gps_longitude"], saved["location_utc"]));
+        Assert.Equal("2022-01-01T00:00:00Z", saved["removed_utc"]);
+        var gone = rows["TestNet-2"];
+        Assert.Equal(("Removed from the phone's list", "2023-02-01T00:00:00Z", null), (gone["status"], gone["removed_utc"], gone["last_connected_utc"]));
+        Assert.All(facts.Where(f => f.SubArtifact == "iPhone Wi-Fi Networks"), f => { Assert.Null(f.Severity); Assert.DoesNotContain("password", f.Fields.Keys); });
+        Assert.Contains("1 saved, 2 removed", line);
+        Assert.Contains("keychain", line);
+    }
+
+    [Fact]
+    public void Wifi_entries_missing_expected_keys_are_disclosed_and_a_missing_file_is_not_a_failure()
+    {
+        var (facts, line) = ParseAll(true, ("SystemPreferencesDomain", "com.apple.wifi.known-networks.plist", Plist(
+            "<key>wifi.network.ssid.TestNet-3</key><dict><key>SSID</key><data>" + B64("TestNet-3") + "</data></dict>")));
+        var row = Assert.Single(facts, f => f.SubArtifact == "iPhone Wi-Fi Networks").Fields;
+        Assert.Equal("TestNet-3", row["ssid"]);
+        Assert.Null(row["security_type"]);
+        Assert.Contains("1 entr(ies) without AddedAt, 1 without SupportedSecurityTypes", line);
+        Assert.Contains("removed networks: not in the backup", line);
     }
 }
