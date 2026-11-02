@@ -1542,10 +1542,10 @@
     "shows": [
       "The network name, its security type and the access points (hardware addresses) seen",
       "When it was last joined, whether the owner chose it or the phone reconnected on its own, and how it was added",
-      "Where the phone was when it last joined (the access point's recorded location), where Apple kept one",
+      "The phone's recorded position when it associated with each access point, where Apple kept one (the newest is shown as the location)",
       "Networks removed from the phone's list, with the time, and the private address the phone used on a network"
     ],
-    "matters": "Places the phone at homes, offices and other locations, and shows which networks were removed and when. The Wi-Fi password is not in these records, because the phone keeps it in the keychain. A removal time shared by many networks at once points to the network settings being reset."
+    "matters": "Places the phone at homes, offices and other locations, and shows which networks were removed and when. The Wi-Fi password is not in these records, because the phone keeps it in the keychain. Many networks removed in the same minute point to the network settings being reset, a restore or a migration; the list does not say who removed them."
   },
   "Notes": {
     "summary": "Notes written in the iPhone Notes app.",

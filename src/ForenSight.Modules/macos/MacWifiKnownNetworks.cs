@@ -150,13 +150,14 @@ internal static class MacWifiKnownNetworks
         // carries — it is NOT a join count, and is reported under its own name so it cannot be read
         // as one.
         var channels = new List<int>();
+        var seenChannels = new HashSet<int>();
         var observations = 0;
         if (osSpecific?.GetValueOrDefault("ChannelHistory") is List<object?> history)
             foreach (var hop in history)
                 if (hop is Dictionary<string, object?> h && h.GetValueOrDefault("Channel") is long channel)
                 {
                     observations++;
-                    if (!channels.Contains((int)channel))
+                    if (seenChannels.Add((int)channel))
                         channels.Add((int)channel);
                 }
 

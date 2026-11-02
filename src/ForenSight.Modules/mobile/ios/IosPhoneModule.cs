@@ -419,7 +419,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 facts.AddRange(rows);
         try
         {
-            var (wifi, line) = IosWifi.Read(backup, Id);
+            var (wifi, line) = IosWifi.Read(backup, Id, ct);
             facts.AddRange(wifi);
             Disclose(context, line);
         }

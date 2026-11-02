@@ -119,6 +119,7 @@ These are within this family.
     Logic drawn from iLEAPP (MIT) and Kaspersky's iShutdown research; MVT and EC-DIGIT-CSIRC/sysdiagnose used as a map only.
 - **Amendment (operator, 2026-10-29), RFU d3/d4:** `Accounts3.sqlite` (HomeDomain `Library/Accounts/`), `interactionC.db` (CoreDuet), `NoteStore.sqlite` and the keyboard learned-words file, read from the same encrypted backup by the same method. Each is checked present in a real backup before it is built.
 - **Amendment (operator, 2026-10-30), RFU d5:** `Media/PhotoData/Photos.sqlite` (CameraRollDomain) for per-asset GPS latitude/longitude, capture time and file name, read from the same encrypted backup by the same method. Approved only because it is cheaper than an EXIF reader; no media bytes are hashed or opened (Phase 3 stays separate). **Built 2026-11-02** as the `Photos` sub-artifact.
+- **PROPOSED (not approved), 2026-11-03: deleted-row recovery** for the parsed backup databases and WhatsApp `ChatStorage.sqlite` — see `sqlite-deleted-row-recovery.md` (Gateway #28, Part A). Measured on the kept backup: 0 freelist pages and zeroed free space in all nine databases; the value is in Recently Deleted/tombstone rows and key gaps.
 - **Phase 5 indicator matching (2026-10-30):** offline STIX 2.1 indicator matching (operator-supplied `mobile/indicators/*.stix2`, never fetched) is part of the operator-approved Phase 5 plan, inside this gateway; no new gateway is needed.
 
 ## 7. Noise and relevance

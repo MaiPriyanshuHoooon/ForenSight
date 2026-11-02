@@ -303,11 +303,13 @@ internal static partial class IosParsers
         inLibraryScope ? "Shared library (may be another participant's)" : inShare ? "Shared album" : isMyAsset == 0 ? "Added by another iCloud user"
         : savedType is { } t and not 3 ? $"Other source (saved type {t})" : null;
 
-    /// <summary>Shows hidden direction/format characters (U+202E and the like) as visible tags; the evidentiary value itself is never altered. Null when there are none.</summary>
-    private static string? HiddenCharWarning(params string?[] values)
+    private static bool IsHidden(char c) => CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.Control;
+
+    /// <summary>Shows hidden direction/format characters (U+202E and the like) and control characters (NUL, CR/LF, ESC) as visible tags; the evidentiary value itself is never altered. Null when there are none.</summary>
+    internal static string? HiddenCharWarning(params string?[] values)
     {
-        var shown = values.Where(v => v is not null && v.Any(c => CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format))
-            .Select(v => string.Concat(v!.Select(c => CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format ? $"<U+{(int)c:X4}>" : c.ToString()))).ToList();
+        var shown = values.Where(v => v is not null && v.Any(IsHidden))
+            .Select(v => string.Concat(v!.Select(c => IsHidden(c) ? $"<U+{(int)c:X4}>" : c.ToString()))).ToList();
         return shown.Count == 0 ? null : "Name contains hidden direction/format characters: " + string.Join("; ", shown);
     }
 
