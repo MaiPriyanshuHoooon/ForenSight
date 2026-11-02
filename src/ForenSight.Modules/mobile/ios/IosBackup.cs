@@ -203,7 +203,7 @@ internal sealed class IosBackup
     {
         using var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
         conn.Open();
-        Guard(conn, ct, null);
+        SqliteGuard.Apply(conn, ct);
         using var cmd = conn.CreateCommand();
         // The checkpoint overwrites older page versions in the scratch copy; any future deleted-row carving must read the log before this runs.
         // PASSIVE reports the frames in the log and the frames moved (TRUNCATE reports 0 once it has emptied the log); the TRUNCATE after it leaves no log behind.
@@ -268,9 +268,6 @@ internal sealed class IosBackup
             record is not null && _decryptor is not null ? "decrypted copy (what ForenSight read)" : "stored copy (what ForenSight read; not decrypted)");
     }
 
-    /// <summary>The longest any one phone database may be read for. A real sms.db of years of messages reads in seconds.</summary>
-    internal static TimeSpan QueryBudget { get; set; } = TimeSpan.FromMinutes(10);
-
     /// <summary>Read-only connection with no pooling (so the handle closes and the scratch copy can be purged) and
     /// <c>trusted_schema</c> off. Every phone database is opened through here.
     ///
@@ -285,21 +282,7 @@ internal sealed class IosBackup
             DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
         }.ToString());
         conn.Open();
-        Guard(conn, ct, budget);
+        SqliteGuard.Apply(conn, ct, budget);
         return conn;
-    }
-
-    /// <summary>The time budget (SQLite's progress handler) and <c>trusted_schema</c> off, on any connection to a phone database.</summary>
-    private static void Guard(SqliteConnection conn, CancellationToken ct, TimeSpan? budget)
-    {
-        var deadline = System.Diagnostics.Stopwatch.StartNew();
-        var limit = budget ?? QueryBudget;
-        SQLitePCL.raw.sqlite3_progress_handler(conn.Handle, 10_000,
-            _ => deadline.Elapsed > limit || ct.IsCancellationRequested ? 1 : 0, null);
-        // The databases come from the phone: no view or trigger in them may call an application-defined or
-        // side-effecting function (SQLite's own defence against a hostile schema).
-        using var pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA trusted_schema = OFF;";
-        pragma.ExecuteNonQuery();
     }
 }

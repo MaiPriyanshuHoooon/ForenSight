@@ -34,49 +34,73 @@ internal static class BrowserSqliteAcquisition
         string moduleId,
         string subArtifact,
         FootprintLog footprint,
-        CancellationToken ct)
+        CancellationToken ct,
+        TimeSpan? queryBudget = null)
     {
         if (!File.Exists(dbPath))
             return null;
 
         var walPath = dbPath + "-wal";
         var shmPath = dbPath + "-shm";
+        var journalPath = dbPath + "-journal";
+        var hasWal = File.Exists(walPath);
+        // A non-empty rollback journal with no WAL is a hot journal: an immutable open ignores it and can read a torn mid-transaction state.
+        var hotJournal = !hasWal && File.Exists(journalPath) && new FileInfo(journalPath).Length > 0;
 
         try
         {
-            if (File.Exists(walPath) && !string.IsNullOrEmpty(scratchDir))
+            if ((hasWal || hotJournal) && !string.IsNullOrEmpty(scratchDir))
             {
                 var scratchMain = Path.Combine(scratchDir, Guid.NewGuid().ToString("N") + "_" + SafeFileName(dbPath));
                 try
                 {
-                    await CopyReadOnlyAsync(dbPath, scratchMain, ct);
-                    await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
-                    if (File.Exists(shmPath))
-                        await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
+                    // Main-then-companion is not atomic on a live store: re-stat main afterwards, retry once, then disclose.
+                    var stable = false;
+                    for (var attempt = 0; attempt < 2 && !stable; attempt++)
+                    {
+                        var before = Stamp(dbPath);
+                        await CopyReadOnlyAsync(dbPath, scratchMain, ct);
+                        if (hasWal)
+                        {
+                            await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
+                            if (File.Exists(shmPath))
+                                await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
+                        }
+                        else
+                            await CopyReadOnlyAsync(journalPath, scratchMain + "-journal", ct);
+                        stable = Stamp(dbPath) == before;
+                    }
 
-                    footprint.Record(FootprintKind.Other, moduleId,
-                        $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
-                        "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
-                        "there; the on-target path was only ever read, never opened read-write.");
+                    footprint.Record(FootprintKind.Other, moduleId, hasWal
+                        ? $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
+                          "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
+                          "there; the on-target path was only ever read, never opened read-write."
+                        : $"{subArtifact}: hot rollback journal beside '{Path.GetFileName(dbPath)}' — byte-copied main+journal into " +
+                          "ephemeral scratch and opened the COPY read-write so SQLite rolls the interrupted transaction back there " +
+                          "(no torn mid-transaction read); the on-target path was only ever read, never opened read-write.");
+                    if (!stable)
+                        footprint.Record(FootprintKind.Other, moduleId,
+                            $"{subArtifact}: '{Path.GetFileName(dbPath)}' changed size or modified time while it was being copied (live store), " +
+                            "even after one retry — the scratch copy may mix two moments in time; treat rows near the scan time as unsettled.");
 
                     // Pooling=False: a pooled handle would keep the scratch copy undeletable on Windows (§3).
                     var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = scratchMain, Pooling = false }.ToString());
                     await conn.OpenAsync(ct);
-                    try { TempStoreInMemory(conn); } catch { conn.Dispose(); throw; }
+                    try { Harden(conn, ct, queryBudget); } catch { conn.Dispose(); throw; }
                     return conn;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
                 {
                     footprint.Record(FootprintKind.Other, moduleId,
                         $"{subArtifact}: scratch copy of '{Path.GetFileName(dbPath)}' failed ({ex.GetType().Name}: {ex.Message}) — " +
-                        "falling back to the immutable read-only open; rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included.");
+                        "falling back to the immutable read-only open; rows (or whole tables, which then read as 'no such table') still pending in the WAL or hot journal are NOT included.");
                 }
             }
-            else if (File.Exists(walPath))
+            else if (hasWal || hotJournal)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"{subArtifact}: no scratch area available for live WAL-mode DB '{Path.GetFileName(dbPath)}' — " +
-                    "opened immutable read-only; rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included.");
+                    $"{subArtifact}: no scratch area available for live DB '{Path.GetFileName(dbPath)}' (WAL or hot journal) — " +
+                    "opened immutable read-only; rows (or whole tables, which then read as 'no such table') still pending in the WAL or journal are NOT included.");
             }
 
             // Closed-browser fast path: immutable=1 — no locks, no checkpoint, no -wal/-shm creation on the target; Pooling=False so no handle outlives this scope.
@@ -84,7 +108,7 @@ internal static class BrowserSqliteAcquisition
             var uri = new Uri(dbPath).AbsoluteUri.Replace(";", "%3B", StringComparison.Ordinal);
             var roConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = uri + "?mode=ro&immutable=1", Pooling = false }.ToString());
             await roConn.OpenAsync(ct);
-            try { TempStoreInMemory(roConn); } catch { roConn.Dispose(); throw; }
+            try { Harden(roConn, ct, queryBudget); } catch { roConn.Dispose(); throw; }
             return roConn;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -95,6 +119,19 @@ internal static class BrowserSqliteAcquisition
                 "machinery, not yet built) to recover; not attempted this round.");
             return null;
         }
+    }
+
+    private static (long Length, DateTime Mtime) Stamp(string path)
+    {
+        var f = new FileInfo(path);
+        return (f.Length, f.LastWriteTimeUtc);
+    }
+
+    // temp_store in RAM plus the hostile-schema guard (trusted_schema off, time budget) on every connection handed out.
+    private static void Harden(SqliteConnection conn, CancellationToken ct, TimeSpan? budget)
+    {
+        TempStoreInMemory(conn);
+        SqliteGuard.Apply(conn, ct, budget);
     }
 
     // Sort/temp-index spill stays in RAM — SQLite would otherwise write it to the OS temp dir, i.e. the target.

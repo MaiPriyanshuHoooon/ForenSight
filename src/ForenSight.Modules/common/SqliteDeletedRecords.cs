@@ -91,7 +91,8 @@ internal static class SqliteDeletedRecords
 {
     public const int DefaultMaxRecords = 2_000;
     private const long MaxJournalOrWalBytes = 128L * 1024 * 1024;
-    private const long MaxAllocatedPagesScanned = 65_536;
+    // Raised from 65,536 (256 MB at 4 KB): the scan is raw sequential reads, so 4 GB of pages costs seconds; past it the shortfall is disclosed.
+    internal static long MaxAllocatedPagesScanned { get; set; } = 1_048_576; // settable for tests only
     private const int MaxFreelistTrunkPages = 4_000;
 
     public sealed record FreelistMeasurement(int LeafPageCount, int NonZeroLeafPageCount, bool NotScanned = false);
@@ -126,7 +127,8 @@ internal static class SqliteDeletedRecords
         FreelistMeasurement Freelist,
         JournalMeasurement Journal,
         WalMeasurement Wal,
-        int UndecodableCells = 0);
+        int UndecodableCells = 0,
+        string? PageBudgetNote = null);
 
     private static readonly FreelistMeasurement EmptyFreelist = new(0, 0);
     private static readonly FreelistMeasurement NotReachedFreelist = new(0, 0, NotScanned: true);
@@ -227,6 +229,7 @@ internal static class SqliteDeletedRecords
         var wal = ScanWal(walPath, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, ct);
 
         var notReached = new List<string>();
+        string? pageBudgetNote = null;
 
         FreelistMeasurement freelist;
         if (capHit)
@@ -241,7 +244,7 @@ internal static class SqliteDeletedRecords
             if (capHit)
                 notReached.Add("freeblock chains and cell-pointer/content gaps of allocated pages");
             else
-                ScanAllocatedPageFreeSpace(mainDbPath, pageSize, pageCount, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, failures, ct);
+                ScanAllocatedPageFreeSpace(mainDbPath, pageSize, pageCount, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, failures, ref pageBudgetNote, ct);
         }
 
         if (notReached.Count > 0)
@@ -251,7 +254,7 @@ internal static class SqliteDeletedRecords
 
         var freeSpaceFailure = failures.Count > 0 ? string.Join(" | ", failures) : null;
 
-        return new ScanOutcome(cells, skippedOverflow, capHit, true, freeSpaceFailure, freelist, journal, wal, undecodable);
+        return new ScanOutcome(cells, skippedOverflow, capHit, true, freeSpaceFailure, freelist, journal, wal, undecodable, pageBudgetNote);
     }
 
     // ---- Main-DB free space: freelist leaf pages -------------------------------------------
@@ -320,13 +323,15 @@ internal static class SqliteDeletedRecords
     // ---- Main-DB free space: per-allocated-page freeblock chain + cell-ptr/content gap ------
     private static void ScanAllocatedPageFreeSpace(
         string mainDbPath, int pageSize, long pageCount,
-        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, List<string> failures, CancellationToken ct)
+        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, List<string> failures, ref string? pageBudgetNote, CancellationToken ct)
     {
         try
         {
             using var stream = OpenReadOnly(mainDbPath);
             var buffer = new byte[pageSize];
             long budgetPages = Math.Min(pageCount, MaxAllocatedPagesScanned);
+            if (budgetPages < pageCount)
+                pageBudgetNote = ($"scanned {budgetPages:N0} of {pageCount:N0} pages for freeblocks and page gaps (budget reached) — deleted records in the remaining pages were NOT examined");
 
             for (long pgno = 1; pgno <= budgetPages; pgno++)
             {
@@ -965,6 +970,9 @@ internal static class SqliteDeletedRecords
         if (outcome.FailureReason is { } partialFailure)
             fields["partial_read_failure"] = partialFailure;
 
+        if (outcome.PageBudgetNote is { } budgetNote)
+            fields["page_budget_note"] = budgetNote;
+
         fields["journal_present"] = outcome.Journal.Present.ToString();
         if (outcome.Journal.ReadFailure is { } journalFailure)
         {
@@ -1029,6 +1037,9 @@ internal static class SqliteDeletedRecords
         if (outcome.MainDbPresent && outcome.FailureReason is { } reason)
             footprint.Record(FootprintKind.Other, moduleId,
                 $"{subArtifact} ({browserFamily}, {profile}): deleted-record recovery could not read this store — {reason}");
+
+        if (outcome.MainDbPresent && outcome.PageBudgetNote is { } budgetNote)
+            footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact} ({browserFamily}, {profile}): {budgetNote}");
 
         if (outcome.Journal.Present && outcome.Journal.ReadFailure is { } journalReason)
             footprint.Record(FootprintKind.Other, moduleId,
