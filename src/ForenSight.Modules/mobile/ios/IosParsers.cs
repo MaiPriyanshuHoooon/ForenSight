@@ -59,6 +59,10 @@ internal static partial class IosParsers
         new("com.apple.mobilenotes", "AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite", PhoneFacts.Notes, "Notes (NoteStore.sqlite)", Verified, Schema(
             ("ZICCLOUDSYNCINGOBJECT", "Z_PK Z_ENT ZTITLE1 ZTITLE2 ZNAME ZFOLDER ZFOLDERTYPE ZACCOUNT7 ZCREATIONDATE3 ZMODIFICATIONDATE1 ZISPASSWORDPROTECTED ZMARKEDFORDELETION"),
             ("ZICNOTEDATA", "ZNOTE ZDATA"), ("Z_PRIMARYKEY", "Z_ENT Z_NAME")), NotesDb),
+        // ZASSET (iOS 14+) or ZGENERICASSET (older): whichever exists is read; the attributes table only adds the original name and the saving app.
+        new("com.apple.mobileslideshow", "CameraRollDomain", "Media/PhotoData/Photos.sqlite", PhoneFacts.Photos, "Photos (Photos.sqlite)", Verified, Schema(
+            ("ZASSET?", "Z_PK ZFILENAME ZDIRECTORY ZKIND ZKINDSUBTYPE ZDATECREATED ZADDEDDATE ZMODIFICATIONDATE ZLATITUDE ZLONGITUDE ZHIDDEN ZFAVORITE ZTRASHEDSTATE ZTRASHEDDATE ZISDETECTEDSCREENSHOT"),
+            ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), PhotosDb),
     };
 
     private static IReadOnlyDictionary<string, string[]> Schema(params (string Table, string Columns)[] tables) =>

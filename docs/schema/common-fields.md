@@ -168,6 +168,13 @@ when the provider still holds an event marked deleted, otherwise empty), `source
 `gps_longitude`, `sha256` (Phase 3), `source`. (A `camera` make/model field is NOT emitted yet; it needs
 EXIF, which is Phase 3.)
 
+### `Photos` — act: photo / video taken or saved into the camera roll (Exact, iPhone)
+
+`file_name`, `original_file_name` (only when it differs), `folder`, `kind` (Photo / Video), `type` (Screenshot, Live Photo,
+Screen recording...), `taken_utc`, `added_utc`, `modified_utc`, `gps_latitude`, `gps_longitude` (same names as `Media`; empty when
+the phone recorded no location), `hidden`, `favorite`, `deleted`, `deleted_utc` (Recently Deleted), `saved_by` (the app that
+saved it), `record_id`, `source`.
+
 ### `Bluetooth Devices` — not an act
 
 `name`, `address`, `device_type`, `source`.

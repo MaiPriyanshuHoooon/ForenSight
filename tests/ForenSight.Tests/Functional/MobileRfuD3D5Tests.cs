@@ -276,4 +276,58 @@ public sealed class MobileRfuD3D5Tests
         Assert.Null(IosParsers.NoteBody(Gzip(new byte[] { 0x12, 0xff, 0x01 }))); // length runs past the end
         Assert.Null(IosParsers.NoteBody(Gzip(new byte[5 * 1024 * 1024]))); // over the 4 MiB inflate cap
     }
+
+    private static (List<Fact> Facts, string Line) Photos(string sql) => Parse(("CameraRollDomain", "Media/PhotoData/Photos.sqlite", IosBackupFixture.SqliteBytes(sql)));
+
+    private const string PhotoTables = """
+        CREATE TABLE ZADDITIONALASSETATTRIBUTES (Z_PK INTEGER PRIMARY KEY, ZASSET INTEGER, ZORIGINALFILENAME TEXT, ZIMPORTEDBYDISPLAYNAME TEXT, ZIMPORTEDBYBUNDLEIDENTIFIER TEXT);
+        CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZFILENAME TEXT, ZDIRECTORY TEXT, ZKIND INTEGER, ZKINDSUBTYPE INTEGER, ZISDETECTEDSCREENSHOT INTEGER, ZDATECREATED REAL, ZADDEDDATE REAL,
+            ZMODIFICATIONDATE REAL, ZLATITUDE REAL, ZLONGITUDE REAL, ZHIDDEN INTEGER, ZFAVORITE INTEGER, ZTRASHEDSTATE INTEGER, ZTRASHEDDATE REAL);
+        """;
+
+    [Fact]
+    public void Photos_decode_kind_type_time_and_gps_and_flag_deleted_and_hidden()
+    {
+        var (facts, line) = Photos(PhotoTables + """
+            INSERT INTO ZASSET VALUES (1, 'IMG_0003.HEIC', 'DCIM/100APPLE', 0, 0, 0, 733071189.673, 733071200, 733071300, 28.681155, 76.914816, 0, 1, 0, NULL);
+            INSERT INTO ZASSET VALUES (2, 'IMG_0002.PNG', 'DCIM/100APPLE', 0, 10, 1, 733070820, 733070820, 733070820, -180, -180, 1, 0, 1, 733080000);
+            INSERT INTO ZASSET VALUES (3, 'IMG_0004.MOV', 'DCIM/100APPLE', 1, 103, 0, 733070900, 733070900, 733070900, 0, 0, 0, 0, 0, NULL);
+            INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (1, 1, 'IMG_0003.HEIC', 'Camera', 'com.apple.camera');
+            INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (2, 2, 'Screenshot.png', NULL, 'com.apple.springboard');
+            """);
+        var photos = facts.Where(f => f.SubArtifact == "Photos").ToDictionary(f => f.Fields["file_name"]!);
+        Assert.Equal(3, photos.Count);
+        var shot = photos["IMG_0003.HEIC"].Fields;
+        Assert.Equal(("Photo", null, "28.681155", "76.914816", "Camera", "true"), (shot["kind"], shot["original_file_name"], shot["gps_latitude"], shot["gps_longitude"], shot["saved_by"], shot["favorite"]));
+        Assert.Equal("2024-03-25T14:53:09Z", shot["taken_utc"]);
+        var gone = photos["IMG_0002.PNG"].Fields;
+        Assert.Equal(("Screenshot", "true", "true", "Screenshot.png", "com.apple.springboard"), (gone["type"], gone["deleted"], gone["hidden"], gone["original_file_name"], gone["saved_by"]));
+        Assert.Null(gone["gps_latitude"]);
+        Assert.NotNull(gone["deleted_utc"]);
+        Assert.Equal(("Video", "Screen recording", null), (photos["IMG_0004.MOV"].Fields["kind"], photos["IMG_0004.MOV"].Fields["type"], photos["IMG_0004.MOV"].Fields["gps_latitude"]));
+        Assert.Contains("2 of 3 asset(s) have no location", line);
+        Assert.All(photos.Values, f => Assert.Null(f.Severity));
+    }
+
+    [Fact]
+    public void Photos_without_optional_columns_or_the_attributes_table_still_list_the_asset()
+    {
+        var (facts, line) = Photos("""
+            CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZFILENAME TEXT, ZDATECREATED REAL);
+            INSERT INTO ZASSET VALUES (1, 'IMG_1.JPG', 733071189);
+            """);
+        var f = Assert.Single(facts, f => f.SubArtifact == "Photos");
+        Assert.Equal("IMG_1.JPG", f.Fields["file_name"]);
+        Assert.NotNull(f.Fields["taken_utc"]);
+        Assert.Null(f.Fields["gps_latitude"]);
+        Assert.Contains("Photos (Photos.sqlite)", line);
+    }
+
+    [Fact]
+    public void Photos_database_without_an_asset_table_reports_a_failed_slot_not_zero_photos()
+    {
+        var (facts, line) = Photos("CREATE TABLE ZSOMETHING (Z_PK INTEGER PRIMARY KEY);");
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Photos");
+        Assert.Contains("Photos (Photos.sqlite): FAILED", line);
+    }
 }
