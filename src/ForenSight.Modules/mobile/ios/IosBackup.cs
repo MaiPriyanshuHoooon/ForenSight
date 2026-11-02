@@ -68,16 +68,22 @@ internal sealed class IosBackup
         var manifestKey = plist.GetValueOrDefault("ManifestKey") as byte[] ?? throw new InvalidDataException("Manifest.plist has no ManifestKey.");
         var decryptor = BackupDecryptor.Unlock(keybag, password); // CryptographicException here = wrong password
         var plainDb = Path.Combine(scratchDir, "Manifest.db");
-        byte[] plain;
-        try { plain = decryptor.DecryptManifestDb(manifestKey, File.ReadAllBytes(manifestDb)); }
+        using var plainHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long plainLength;
+        try
+        {
+            // streamed: a real Manifest.db is hundreds of MB, and the whole thing never sits in memory
+            using var input = new FileStream(manifestDb, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var output = new FileStream(plainDb, FileMode.Create, FileAccess.Write, FileShare.None);
+            plainLength = BackupDecryptor.DecryptCbcTo(decryptor.UnwrapKey(manifestKey), input, output, plainHash);
+        }
         catch (System.Security.Cryptography.CryptographicException ex)
         {
             // The password already opened the keybag, so a failure past it is damage, not a wrong password.
             throw new InvalidDataException("Manifest.db could not be decrypted although the password opened the keybag: " + ex.Message, ex);
         }
-        File.WriteAllBytes(plainDb, plain);
-        evidence?.Add("Manifest.db (the backup's file index)", "decrypted copy (what ForenSight read)", Convert.ToHexString(SHA256.HashData(plain)).ToLowerInvariant(),
-            plain.Length, evidence.StoredAs(manifestDb), "locating every other file in the backup");
+        evidence?.Add("Manifest.db (the backup's file index)", "decrypted copy (what ForenSight read)", Convert.ToHexString(plainHash.GetHashAndReset()).ToLowerInvariant(),
+            plainLength, evidence.StoredAs(manifestDb), "locating every other file in the backup");
         return new IosBackup(backupDir, scratchDir, decryptor, plainDb, lockdown, apps, evidence);
     }
 
@@ -110,9 +116,37 @@ internal sealed class IosBackup
         return counts;
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _walApplied = new();
+
+    /// <summary>True when a write-ahead log came with this extracted database and was folded into the scratch copy.</summary>
+    public bool WalApplied(string extractedPath) => _walApplied.ContainsKey(extractedPath);
+
     /// <summary>A decrypted copy of <paramref name="domain"/>/<paramref name="relativePath"/>, or null when the
-    /// backup does not hold it.</summary>
+    /// backup does not hold it. Streamed (a chunk at a time, hashed as it goes), so a large database never sits whole in memory. If the Manifest also holds
+    /// "&lt;path&gt;-wal", that log is extracted beside the scratch copy and checkpointed into it (scratch only; the backup is never touched).</summary>
     public string? Extract(string domain, string relativePath, string usedFor = "backup read")
+    {
+        var target = ExtractCore(domain, relativePath, usedFor, null);
+        if (target is null || relativePath.EndsWith("-wal", StringComparison.Ordinal) || relativePath.EndsWith("-shm", StringComparison.Ordinal))
+            return target;
+        var wal = ExtractCore(domain, relativePath + "-wal", usedFor + " (write-ahead log)", target + "-wal");
+        if (wal is not null && new FileInfo(wal).Length > 0)
+        {
+            try
+            {
+                using var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "PRAGMA trusted_schema = OFF; PRAGMA wal_checkpoint(TRUNCATE);";
+                cmd.ExecuteNonQuery();
+                _walApplied[target] = true;
+            }
+            catch (SqliteException) { /* an unreadable log leaves the main file as stored */ }
+        }
+        return target;
+    }
+
+    private string? ExtractCore(string domain, string relativePath, string usedFor, string? targetPath)
     {
         string? fileId = null;
         byte[]? record = null;
@@ -134,14 +168,29 @@ internal sealed class IosBackup
         var source = Path.Combine(_backupDir, fileId[..2], fileId);
         if (!File.Exists(source))
             return null;
-        var bytes = File.ReadAllBytes(source);
-        if (_decryptor is not null && record is not null)
-            bytes = _decryptor.DecryptFile(bytes, record);
+        var target = targetPath ?? Path.Combine(_scratchDir, fileId + Path.GetExtension(relativePath));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long length;
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash) : CopyHashed(input, output, hash);
         _evidence?.Add($"{domain}/{relativePath}", record is not null && _decryptor is not null ? "decrypted copy (what ForenSight read)" : "stored copy (what ForenSight read; not decrypted)",
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), bytes.Length, _evidence.StoredAs(source), usedFor);
-        var target = Path.Combine(_scratchDir, fileId + Path.GetExtension(relativePath));
-        File.WriteAllBytes(target, bytes);
+            Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), length, _evidence.StoredAs(source), usedFor);
         return target;
+    }
+
+    private static long CopyHashed(Stream input, Stream output, IncrementalHash hash)
+    {
+        var buf = new byte[1 << 20];
+        long total = 0;
+        int r;
+        while ((r = input.Read(buf, 0, buf.Length)) > 0)
+        {
+            output.Write(buf, 0, r);
+            hash.AppendData(buf.AsSpan(0, r));
+            total += r;
+        }
+        return total;
     }
 
     /// <summary>The longest any one phone database may be read for. A real sms.db of years of messages reads in seconds.</summary>

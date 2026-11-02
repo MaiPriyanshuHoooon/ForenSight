@@ -402,4 +402,56 @@ public sealed class MobileRfuD3D5Tests
         Assert.DoesNotContain(facts, f => f.SubArtifact == "Photos");
         Assert.Contains("Photos (Photos.sqlite)", line); Assert.Contains("SCHEMA NOT RECOGNISED", line); Assert.Contains("ZASSET", line);
     }
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(2_621_445, true)]   // spans three 1 MiB chunks, not block-aligned
+    [InlineData(2_621_445, false)]  // PKCS#7 removed without a recorded size
+    [InlineData(1_048_576, false)]  // exactly one chunk; the padding block lands in the next read
+    [InlineData(0, false)]
+    public void Streamed_decryption_matches_the_in_memory_path_and_hashes_the_same_bytes(int length, bool withSize)
+    {
+        var key = new byte[32];
+        new Random(7).NextBytes(key);
+        var plain = new byte[length];
+        new Random(9).NextBytes(plain);
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key;
+        var cipher = aes.EncryptCbc(plain, new byte[16], System.Security.Cryptography.PaddingMode.PKCS7);
+        long? size = withSize ? length : null;
+        var expected = BackupDecryptor.DecryptCbc(key, cipher, size);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        using var output = new MemoryStream();
+        var written = BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, hash, size);
+        Assert.Equal(expected, output.ToArray());
+        Assert.Equal(expected.Length, written);
+        Assert.Equal(System.Security.Cryptography.SHA256.HashData(expected), hash.GetHashAndReset());
+        Assert.Equal(plain, expected);
+    }
+
+    [Fact]
+    public void A_write_ahead_log_beside_a_database_is_extracted_applied_and_disclosed()
+    {
+        using var dir = new TempDirectory();
+        var src = Path.Combine(dir.Path, "src.sqlite");
+        byte[] db, wal;
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={src};Pooling=False"))
+        {
+            c.Open();
+            void Run(string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
+            Run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+            Run("CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZFILENAME TEXT, ZDATECREATED REAL); INSERT INTO ZASSET VALUES (1, 'main.jpg', 700000000);");
+            Run("PRAGMA wal_checkpoint(TRUNCATE);");
+            Run("INSERT INTO ZASSET VALUES (2, 'only_in_wal.jpg', 700000100);");
+            File.Copy(src, src + ".copy");
+            File.Copy(src + "-wal", src + ".walcopy");
+            db = File.ReadAllBytes(src + ".copy");
+            wal = File.ReadAllBytes(src + ".walcopy");
+        }
+        var (facts, line) = Parse(("CameraRollDomain", "Media/PhotoData/Photos.sqlite", db), ("CameraRollDomain", "Media/PhotoData/Photos.sqlite-wal", wal));
+        var names = facts.Where(f => f.SubArtifact == "Photos").Select(f => f.Fields["file_name"]).ToList();
+        Assert.Contains("only_in_wal.jpg", names);
+        Assert.Contains("main.jpg", names);
+        Assert.Contains("write-ahead log applied", line);
+    }
 }
