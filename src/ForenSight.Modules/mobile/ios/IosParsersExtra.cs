@@ -286,53 +286,72 @@ internal static partial class IosParsers
 
     // ---- Photos: CameraRollDomain Media/PhotoData/Photos.sqlite -------------------------------------
 
+    // Only the subtypes confirmed on a real iPhone are named (2 by its video complement, 10 by Photos' own screenshot flag, 101 by its high-frame-rate state, 103 by "Screen Recording" file names); the rest stay numbers.
     private static string? PhotoType(long? subtype, bool detectedScreenshot) => subtype switch
     {
         null or 0 => detectedScreenshot ? "Screenshot (detected by Photos)" : null,
-        1 => "Panorama", 2 => "Live Photo", 10 => "Screenshot", 100 => "Streamed video", 101 => "Slo-mo video",
-        102 => "Time-lapse video", 103 => "Screen recording", 104 => "Cinematic video",
+        2 => "Live Photo", 10 => "Screenshot", 101 => "Slo-mo video", 103 => "Screen recording",
         var n => $"other (subtype {n})",
     };
+
+    /// <summary>Photos stores times as Core Data seconds, and a few assets carry a bogus pre-2001 value (a 1980 image date); a negative value after 1900 is a date, not a sentinel.</summary>
+    private static string? PhotoTime(double? v) =>
+        v is < 0 and > -3.1e9 ? PhoneFacts.Utc(PhoneFacts.AppleEpoch.AddSeconds(v.Value)) : PhoneFacts.FromAppleTime(v);
+
+    /// <summary>Plain-language origin, set only when the asset is NOT simply this phone's own library item: shared-library and shared-album items, another iCloud user's, or a saved type not seen on a real phone (3 is this device's library).</summary>
+    private static string? PhotoOrigin(long? savedType, bool inLibraryScope, bool inShare, long? isMyAsset) =>
+        inLibraryScope ? "Shared library (may be another participant's)" : inShare ? "Shared album" : isMyAsset == 0 ? "Added by another iCloud user"
+        : savedType is { } t and not 3 ? $"Other source (saved type {t})" : null;
 
     /// <summary>A latitude/longitude pair, or null for Photos' "no location" sentinel (-180), an out-of-range value or the 0,0 default.</summary>
     private static (string? Lat, string? Lon) PhotoCoordinates(double? lat, double? lon) =>
         lat is not { } la || lon is not { } lo || la is < -90 or > 90 || lo is < -180 or > 180 || (la == 0 && lo == 0) || double.IsNaN(la) || double.IsNaN(lo)
             ? (null, null) : (la.ToString("0.######", CultureInfo.InvariantCulture), lo.ToString("0.######", CultureInfo.InvariantCulture));
 
-    /// <summary>One row per camera-roll asset (photo or video), metadata only: no media bytes are opened. Every asset is a person's capture, save or download, so none is removed;
-    /// the Recently Deleted ones are kept and flagged.</summary>
+    /// <summary>One row per camera-roll asset (photo or video), metadata only: no media bytes are opened. Assets are not removed (on the real backup all 4,980 were the library's own);
+    /// shared and other-user assets would be labelled by <c>origin</c>, and Recently Deleted ones are kept and flagged.</summary>
     public static (List<Fact> Rows, string? Removed) PhotosDb(string moduleId, string db)
     {
         using var conn = IosBackup.OpenReadOnly(db);
-        var tables = Tables(conn);
-        var assetTable = tables.Contains("ZASSET") ? "ZASSET" : tables.Contains("ZGENERICASSET") ? "ZGENERICASSET" : throw new InvalidDataException("neither 'ZASSET' nor 'ZGENERICASSET' is a table in this database.");
-        var a = Columns(conn, assetTable);
-        var hasAttrs = tables.Contains("ZADDITIONALASSETATTRIBUTES");
+        RequireTables(conn, "ZASSET");
+        var a = Columns(conn, "ZASSET");
+        var hasAttrs = Tables(conn).Contains("ZADDITIONALASSETATTRIBUTES");
         var x = hasAttrs ? Columns(conn, "ZADDITIONALASSETATTRIBUTES") : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!x.Contains("ZASSET"))
+            x.Clear(); // without the join column the attributes cannot be matched: those fields degrade to empty, the read does not fail
         string A(params string[] c) => Pick(a, "a", c);
         string X(params string[] c) => Pick(x, "x", c);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
             SELECT a.Z_PK, {A("ZFILENAME")}, {X("ZORIGINALFILENAME")}, {A("ZDIRECTORY")}, {A("ZKIND")}, {A("ZKINDSUBTYPE")}, {A("ZISDETECTEDSCREENSHOT")},
-                   {A("ZDATECREATED")}, {A("ZADDEDDATE")}, {A("ZMODIFICATIONDATE")}, {A("ZLATITUDE")}, {A("ZLONGITUDE")},
-                   {A("ZHIDDEN")}, {A("ZFAVORITE")}, {A("ZTRASHEDSTATE")}, {A("ZTRASHEDDATE")}, {X("ZIMPORTEDBYDISPLAYNAME")}, {X("ZIMPORTEDBYBUNDLEIDENTIFIER")}
-            FROM {Quote(assetTable)} a {(hasAttrs ? "LEFT JOIN ZADDITIONALASSETATTRIBUTES x ON x.ZASSET = a.Z_PK" : "")}
+                   {A("ZDATECREATED")}, {A("ZADDEDDATE")}, {A("ZLATITUDE")}, {A("ZLONGITUDE")},
+                   {A("ZHIDDEN")}, {A("ZFAVORITE")}, {A("ZTRASHEDSTATE")}, {A("ZTRASHEDDATE")}, {X("ZIMPORTEDBYDISPLAYNAME")}, {X("ZIMPORTEDBYBUNDLEIDENTIFIER")},
+                   {A("ZSAVEDASSETTYPE")}, {A("ZLIBRARYSCOPE")}, {A("ZMOMENTSHARE")}, {A("ZCOLLECTIONSHARE")}, {A("ZCLOUDISMYASSET")}
+            FROM ZASSET a {(x.Count > 0 ? "LEFT JOIN ZADDITIONALASSETATTRIBUTES x ON x.ZASSET = a.Z_PK" : "")}
             ORDER BY {A("ZDATECREATED")} DESC
             """;
         var facts = new List<Fact>();
-        long noLocation = 0, defaultLocation = 0;
+        long noLocation = 0, defaultLocation = 0, notOwn = 0;
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            var (lat, lon) = PhotoCoordinates(Double(r, 10), Double(r, 11));
+            var (lat, lon) = PhotoCoordinates(Double(r, 9), Double(r, 10));
             if (lat is null)
             {
                 noLocation++;
-                defaultLocation += Double(r, 10) == 0 && Double(r, 11) == 0 ? 1 : 0;
+                defaultLocation += Double(r, 9) == 0 && Double(r, 10) == 0 ? 1 : 0;
             }
             var name = Str(r, 1);
             var original = Str(r, 2);
-            var app = Str(r, 16)?.Replace("\u200e", "").Trim();
+            var label = StripFormatChars(Str(r, 15));
+            var bundle = Str(r, 16);
+            var savedBy = string.IsNullOrEmpty(label) ? bundle : string.IsNullOrEmpty(bundle) || label == bundle ? label : $"{label} ({bundle})";
+            var taken = PhotoTime(Double(r, 7));
+            var added = PhotoTime(Double(r, 8));
+            // trashed state is the flag; a leftover trashed date alone (state 0) means it was restored
+            var deleted = a.Contains("ZTRASHEDSTATE") ? Long(r, 13) is > 0 : Double(r, 14) is > 0;
+            var origin = PhotoOrigin(Long(r, 17), !r.IsDBNull(18), !r.IsDBNull(19) || !r.IsDBNull(20), Long(r, 21));
+            notOwn += origin is null ? 0 : 1;
             facts.Add(Make(moduleId, PhoneFacts.Photos, new()
             {
                 ["file_name"] = name,
@@ -340,20 +359,26 @@ internal static partial class IosParsers
                 ["folder"] = Str(r, 3),
                 ["kind"] = Long(r, 4) switch { 0 => "Photo", 1 => "Video", null => null, var k => $"other (kind {k})" },
                 ["type"] = PhotoType(Long(r, 5), Long(r, 6) == 1),
-                ["taken_utc"] = PhoneFacts.FromAppleTime(Double(r, 7)),
-                ["added_utc"] = PhoneFacts.FromAppleTime(Double(r, 8)),
-                ["modified_utc"] = PhoneFacts.FromAppleTime(Double(r, 9)),
+                // the person's act time: the capture time for a Camera shot, else when it reached the library (a saved or received image keeps its original capture time)
+                ["timestamp_utc"] = bundle == "com.apple.camera" ? taken ?? added : added ?? taken,
+                ["taken_utc"] = taken,
+                ["added_utc"] = added,
                 ["gps_latitude"] = lat,
                 ["gps_longitude"] = lon,
-                ["hidden"] = Long(r, 12) == 1 ? "true" : null,
-                ["favorite"] = Long(r, 13) == 1 ? "true" : null,
-                ["deleted"] = Long(r, 14) is > 0 || Double(r, 15) is > 0 ? "true" : null,
-                ["deleted_utc"] = PhoneFacts.FromAppleTime(Double(r, 15)),
-                ["saved_by"] = string.IsNullOrEmpty(app) ? Str(r, 17) : app,
+                ["origin"] = origin,
+                ["hidden"] = Long(r, 11) == 1 ? "true" : null,
+                ["favorite"] = Long(r, 12) == 1 ? "true" : null,
+                ["deleted"] = deleted ? "true" : null,
+                ["deleted_utc"] = deleted ? PhotoTime(Double(r, 14)) : null,
+                ["saved_by"] = savedBy,
                 ["record_id"] = r.GetInt64(0).ToString(CultureInfo.InvariantCulture),
             }));
         }
-        var notes = new[] { noLocation > 0 ? $"{noLocation} of {facts.Count} asset(s) have no location (Photos' -180 marker or empty{(defaultLocation > 0 ? $"; {defaultLocation} stored as 0,0, treated as none" : "")})" : null };
+        var notes = new[]
+        {
+            noLocation > 0 ? $"{noLocation} of {facts.Count} asset(s) have no location (Photos' -180 marker or empty{(defaultLocation > 0 ? $"; {defaultLocation} stored as 0,0, treated as none" : "")})" : null,
+            notOwn > 0 ? $"{notOwn} asset(s) are shared or from another source (see Origin)" : null,
+        };
         return (facts, PhoneFacts.Join(notes));
     }
 }

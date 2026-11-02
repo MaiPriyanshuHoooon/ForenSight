@@ -171,9 +171,9 @@ EXIF, which is Phase 3.)
 ### `Photos` — act: photo / video taken or saved into the camera roll (Exact, iPhone)
 
 `file_name`, `original_file_name` (only when it differs), `folder`, `kind` (Photo / Video), `type` (Screenshot, Live Photo,
-Screen recording...), `taken_utc`, `added_utc`, `modified_utc`, `gps_latitude`, `gps_longitude` (same names as `Media`; empty when
-the phone recorded no location), `hidden`, `favorite`, `deleted`, `deleted_utc` (Recently Deleted), `saved_by` (the app that
-saved it), `record_id`, `source`.
+Screen recording...), `timestamp_utc` (the act time: capture time for a Camera shot, else when it reached the library), `taken_utc`, `added_utc`, `gps_latitude`, `gps_longitude` (same names as `Media`; empty when
+the phone recorded no location), `origin` (only for shared or other-source items), `hidden`, `favorite`, `deleted`, `deleted_utc` (Recently Deleted), `saved_by` (the app that
+saved it, with its bundle id), `record_id`, `source`.
 
 ### `Bluetooth Devices` — not an act
 

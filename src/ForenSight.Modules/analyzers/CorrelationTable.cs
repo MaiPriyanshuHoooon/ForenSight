@@ -1172,8 +1172,10 @@ internal static class CorrelationTable
             EndFields: F("end_utc"), Group: Triage.Internet));
         Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
             Item: F("path", "file_name"), Detail: F("Camera|camera", "Size (bytes)|size_bytes"), Group: Triage.Matches));
-        Add(new[] { "mobile.ios" }, "Photos", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc", "added_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
-            Item: F("file_name"), Detail: F("Kind|kind", "Type|type", "Saved by|saved_by", "Deleted|deleted"), Group: Triage.Matches));   // a capture, screenshot or save into the camera roll; a Recently Deleted row is still the act
+        // timestamp_utc is the capture time for a Camera shot and the time it reached the library otherwise; an asset with an origin (shared library or album, another iCloud user) is not this person's act.
+        Add(new[] { "mobile.ios" }, "Photos", new Projection(ActKind.Captured, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "original_file_name", "file_name")),
+            Item: F("file_name"), Detail: F("Kind|kind", "Type|type", "Saved by|saved_by", "Deleted|deleted"), Group: Triage.Matches,
+            When: f => f.Fields.GetValueOrDefault("origin") is null or { Length: 0 }));   // an "Other source (saved type N)" row is also held back until that type is measured on a real phone
         // One row per app, kind, direction and person or group: times_utc lists every event start (a List, like Prefetch); NoCount because Messages and Call Log already count the acts they hold.
         Add(new[] { "mobile.ios" }, "Contact Interactions", new Projection(ActKind.Communicated, TimeKind.List, F("times_utc", "first_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name"),
             Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), Group: Triage.Internet, Tag: "interaction", NoCount: true));

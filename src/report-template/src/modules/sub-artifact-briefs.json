@@ -1532,7 +1532,8 @@
     "shows": [
       "The file name, folder, and whether it is a photo, video, screenshot, Live Photo or screen recording",
       "When it was taken and added, and the GPS location where the phone recorded one",
-      "The app that saved it (Camera, WhatsApp, Snapchat), and whether it is hidden, a favourite or in Recently Deleted"
+      "The app that saved it (Camera, WhatsApp, Snapchat), and whether it is hidden, a favourite or in Recently Deleted",
+      "Whether it came from a shared library, a shared album or another person, when the phone says so"
     ],
     "matters": "Puts a person at a place and a time, and shows what they saved from other apps. Recently Deleted and hidden items are often the ones someone wanted out of sight."
   },
