@@ -654,4 +654,17 @@ public sealed class MobileRfuD3D5Tests
         Assert.False(p.When!(Row(("ssid", "TestNet-1"), ("auto_joined_utc", "2023-01-02T01:00:00.0000000Z"))));   // the Mac reconnecting is not an act
         Assert.False(p.When!(Row(("ssid", "TestNet-1"), ("last_connected_utc", "2023-01-02T01:00:00.0000000Z"))));   // a Windows or Linux row has no manual-join time
     }
+
+    [Fact]
+    public void An_over_cap_backup_property_list_is_disclosed_and_not_read_into_memory()
+    {
+        var (facts, line) = ParseAll(true, backupDir =>
+        {
+            using var f = new FileStream(Path.Combine(backupDir, "Manifest.plist"), FileMode.Create);
+            f.SetLength(IosBackup.PlistCap + 1); // sparse: only its size matters, it is never read
+        });
+        Assert.Empty(facts);
+        Assert.Contains("larger than the 16 MiB size cap", line);
+        Assert.Contains("the backup could not be opened", line);
+    }
 }

@@ -36,7 +36,7 @@ internal static class IosWifi
     }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    private const long PlistCap = 16 * 1024 * 1024;
+    private const long PlistCap = IosBackup.PlistCap;
 
     /// <summary>Zero-padded lowercase xx:xx:xx:xx:xx:xx, or null for any other shape (iOS may write a pair without its leading zero).</summary>
     internal static string? NormBssid(string? raw)

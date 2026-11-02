@@ -11,6 +11,9 @@ namespace ForenSight.Modules.Mobile.Ios;
 /// </summary>
 internal sealed class IosBackup
 {
+    /// <summary>The largest property list read whole into memory (a real one is KBs; a planted one must not force a huge allocation).</summary>
+    internal const long PlistCap = 16 * 1024 * 1024;
+
     private readonly string _backupDir;
     private readonly string _scratchDir;
     private readonly BackupDecryptor? _decryptor;
@@ -42,7 +45,16 @@ internal sealed class IosBackup
     public static IosBackup Open(string backupDir, string? password, string scratchDir, PhoneEvidenceManifest? evidence = null)
     {
         var manifestPlist = Path.Combine(backupDir, "Manifest.plist");
-        var plistBytes = File.ReadAllBytes(manifestPlist);
+        byte[] plistBytes;
+        try
+        {
+            using var plistStream = new FileStream(manifestPlist, FileMode.Open, FileAccess.Read, FileShare.Read);
+            plistBytes = BoundedFileReader.ReadAllBytesCapped(plistStream, PlistCap);
+        }
+        catch (InvalidDataException)
+        {
+            throw new InvalidDataException($"Manifest.plist is larger than the {PlistCap / (1024 * 1024)} MiB size cap for a backup property list — not read.");
+        }
         var plist = PlistReader.ParseAny(plistBytes) as Dictionary<string, object?>
             ?? throw new InvalidDataException("Manifest.plist is not a dictionary.");
         var lockdown = plist.GetValueOrDefault("Lockdown") as Dictionary<string, object?> ?? new Dictionary<string, object?>();

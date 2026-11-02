@@ -119,6 +119,7 @@ internal static class IosPosture
         var profiles = new List<Profile>();
         var ordered = new List<string>();
         var unreadable = 0;
+        var oversized = 0;
         foreach (var rel in files)
         {
             var name = rel[ProfileDir.Length..];
@@ -132,7 +133,12 @@ internal static class IosPosture
                 continue;
             }
             object? plist;
-            try { plist = PlistReader.ParseAny(File.ReadAllBytes(path)); }
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                plist = PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(stream, IosBackup.PlistCap));
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains("size cap", StringComparison.Ordinal)) { oversized++; continue; } // never read into memory
             catch (Exception) { unreadable++; continue; } // a damaged plist costs only itself
             if (name == "CloudConfigurationDetails.plist")
                 fields["supervised"] = Supervised(plist);
@@ -145,6 +151,8 @@ internal static class IosPosture
         var described = DescribeProfiles(profiles, ordered);
         if (unreadable > 0)
             described = (described == "none installed" ? "" : described + "\n") + $"{unreadable} profile file(s) unreadable (could not be extracted or parsed)";
+        if (oversized > 0)
+            described = (described == "none installed" ? "" : described + "\n") + $"{oversized} profile file(s) larger than the {IosBackup.PlistCap / (1024 * 1024)} MiB size cap, not read";
         fields["mdm_profiles"] = described;
         // Identifiers and UUIDs, so an indicator naming a profile by either can match.
         fields["mdm_profile_ids"] = PhoneFacts.Join(profiles.SelectMany(p => new[] { p.Identifier, p.Uuid }).Concat(ordered).Distinct(StringComparer.OrdinalIgnoreCase));
