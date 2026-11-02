@@ -83,7 +83,7 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 | `counterpart` | The other party's address exactly as stored: phone number, e-mail, short code ("VK-HDFCBK"). |
 | `counterpart_name` | Contact name for `counterpart`, when the address book has one. |
 | `body` | The text. Never truncated in `facts.json`. |
-| `app` | `SMS` · `MMS` · `iMessage` · `RCS` · later `WhatsApp`… |
+| `app` | `SMS` · `MMS` · `iMessage` · `RCS` · `WhatsApp` (iPhone, from the backup) |
 | `thread_id` | Conversation id — the report groups bubbles by it. |
 | `read` | `true` / `false`. |
 | `read_utc` | When it was read, where the platform records it. |
@@ -92,6 +92,13 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 | `attachment_count`, `attachment_names`, `attachment_sha256` | MMS parts / iMessage attachments; hashes `;`-separated in part order. The hash-set analyzer checks each part (see `report-data-contract.md`, phone plain checks). |
 | `sent_by_sender_utc` | Incoming only: when the sender's phone sent it (SMS `date_sent`), next to the received time in `timestamp_utc`. |
 | `record_count` | Rows merged into this one (an MMS and its parts are one act, §2c). |
+| `chat_type` | WhatsApp: `one-to-one` · `group` · `broadcast list` · `status` · `channel` (or `other (chat type N)`). |
+| `message_type` | WhatsApp: `Text`, `Image`, `Video`, `Voice or audio`, `Contact card`, `Location`, `Link`, `Document`, `GIF`, `Sticker`, `Deleted for everyone`, or `other (type N)` for a code not corroborated. |
+| `attachment_path`, `attachment_type`, `attachment_size_bytes`, `media_title`, `duration_seconds` | WhatsApp media referenced from the message row: the stored path (relative to the app container), mime type, size, title or caption, audio/video length. The media file itself is never opened. |
+| `gps_latitude`, `gps_longitude` | WhatsApp location messages only. |
+| `shared_contact`, `shared_contact_numbers` | WhatsApp contact card: the name and the numbers in its vCard. |
+| `starred`, `deleted`, `chat_hidden`, `chat_archived` | WhatsApp, emitted only when `true`. `deleted` = deleted for everyone: the row is kept, its text is whatever the app left. |
+| `whatsapp_id` | WhatsApp address that did not resolve to a number (a privacy id); empty when `counterpart` is a number. |
 | `source` | Provenance (rule 5). |
 
 ### `Call Log` — act: call (Exact)
@@ -101,7 +108,7 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 `app` (`Phone`, `FaceTime`, `WhatsApp`, … — the VoIP provider where the platform records it),
 `subscription_id` (the phone's subscription id for the SIM that carried it — not a slot number),
 `location` (the place the phone's own geocoder gave the number, e.g. "Mumbai, India" — about the number,
-not where the phone was), `source`.
+not where the phone was), `source`. WhatsApp calls (iPhone) add `call_type` (`voice` · `video`), `group_call` (`true`), `participants` (`; `-separated numbers of a group call; `counterpart` is empty for it) and `whatsapp_id` (an unresolved privacy id).
 
 `direction` is `unknown` (Messages and Call Log) when the platform's type code is one ForenSight does not
 know; the code itself is kept in `raw_type`.

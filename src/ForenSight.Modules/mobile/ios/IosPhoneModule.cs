@@ -401,7 +401,7 @@ public sealed class IosPhoneModule : ICollectorModule
                     counts[i] = coverage[i] = $"{name}: {gap.Describe(false, parser.VerifiedOn)}";
                     return;
                 }
-                var (rows, rm) = parser.Parse(Id, plain);
+                var (rows, rm) = parser.ParseWithBackup is { } withBackup ? withBackup(backup, Id, plain, ct) : parser.Parse(Id, plain);
                 rowsBySlot[i] = rows;
                 var note = (gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})") + (backup.WalNote(plain) is { } wal ? $" ({wal})" : "");
                 var removed = rm is null ? "" : $" [{rm}]";
@@ -429,7 +429,13 @@ public sealed class IosPhoneModule : ICollectorModule
         }
         var results = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < registry.Count; i++)
-            results[registry[i].AppId] = coverage[i];
+        {
+            // an app with several databases: one that is simply not in the backup says nothing, so the app falls back to its file counts when none was read
+            var appId = registry[i].AppId;
+            if (registry.Count(x => x.AppId == appId) > 1 && coverage[i].EndsWith(": not in the backup", StringComparison.Ordinal))
+                continue;
+            results[appId] = results.TryGetValue(appId, out var earlier) ? earlier + "; " + coverage[i] : coverage[i];
+        }
         if (posture is not null)
         {
             try

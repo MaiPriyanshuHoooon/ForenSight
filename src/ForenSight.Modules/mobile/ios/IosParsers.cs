@@ -10,7 +10,8 @@ namespace ForenSight.Modules.Mobile.Ios;
 /// parser reads (a missing table means no parse, a missing column is disclosed), and the parser itself. A table name
 /// ending in '?' is optional: absent is fine, present with a missing column is disclosed.</summary>
 internal sealed record IosParser(string AppId, string Domain, string Path, string SubArtifact, string Name, string VerifiedOn,
-    IReadOnlyDictionary<string, string[]> Schema, Func<string, string, (List<Fact> Rows, string? Removed)> Parse);
+    IReadOnlyDictionary<string, string[]> Schema, Func<string, string, (List<Fact> Rows, string? Removed)> Parse,
+    Func<IosBackup, string, string, CancellationToken, (List<Fact> Rows, string? Removed)>? ParseWithBackup = null);
 
 /// <summary>What a database lacks against a parser's schema: absent tables (nothing is parsed) and absent columns
 /// ("table.column"; parsed, the field is empty). Columns the database has beyond the schema are ignored.</summary>
@@ -63,6 +64,15 @@ internal static partial class IosParsers
         new("com.apple.mobileslideshow", "CameraRollDomain", "Media/PhotoData/Photos.sqlite", PhoneFacts.Photos, "Photos (Photos.sqlite)", Verified, Schema(
             ("ZASSET", "Z_PK ZFILENAME ZDIRECTORY ZKIND ZKINDSUBTYPE ZDATECREATED ZADDEDDATE ZLATITUDE ZLONGITUDE ZHIDDEN ZFAVORITE ZTRASHEDSTATE ZTRASHEDDATE ZISDETECTEDSCREENSHOT ZSAVEDASSETTYPE ZLIBRARYSCOPE ZMOMENTSHARE ZCOLLECTIONSHARE ZCLOUDISMYASSET"),
             ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), PhotosDb),
+        // WhatsApp's shared container: the chat and call databases; the parsers also read ContactsV2.sqlite and LID.sqlite (via WaIdentity) to turn privacy ids back into numbers and names.
+        new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "ChatStorage.sqlite", PhoneFacts.Messages, "WhatsApp Messages (ChatStorage.sqlite)", Verified, Schema(
+            ("ZWAMESSAGE", "Z_PK ZMESSAGETYPE ZTEXT ZMESSAGEDATE ZSENTDATE ZISFROMME ZSTARRED ZCHATSESSION ZGROUPMEMBER ZMEDIAITEM"),
+            ("ZWACHATSESSION", "Z_PK ZCONTACTJID ZPARTNERNAME ZSESSIONTYPE ZHIDDEN ZARCHIVED"), ("ZWAGROUPMEMBER?", "Z_PK ZMEMBERJID ZCONTACTNAME"),
+            ("ZWAMEDIAITEM?", "Z_PK ZMEDIALOCALPATH ZFILESIZE ZMOVIEDURATION ZLATITUDE ZLONGITUDE ZTITLE ZVCARDNAME ZVCARDSTRING"), ("ZWAPROFILEPUSHNAME?", "ZJID ZPUSHNAME")),
+            (m, p) => WhatsAppChats(m, p), (b, m, p, ct) => WhatsAppChats(m, p, WaIdentity.For(b, ct))),
+        new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "CallHistory.sqlite", PhoneFacts.CallLog, "WhatsApp Calls (CallHistory.sqlite)", Verified, Schema(
+            ("ZWACDCALLEVENT", "Z_PK ZDATE ZDURATION ZGROUPJIDSTRING"), ("ZWAAGGREGATECALLEVENT?", "Z_PK ZINCOMING ZMISSED ZVIDEO"), ("ZWACDCALLEVENTPARTICIPANT?", "Z_PK ZJIDSTRING")),
+            (m, p) => WhatsAppCalls(m, p), (b, m, p, ct) => WhatsAppCalls(m, p, WaIdentity.For(b, ct))),
     };
 
     private static IReadOnlyDictionary<string, string[]> Schema(params (string Table, string Columns)[] tables) =>

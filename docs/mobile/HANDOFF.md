@@ -109,6 +109,7 @@ Phone tests: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQuali
   - Signed-out accounts are kept, with a `status` column.
   - The `IosParsers.Removed` static is gone.
 - iPhone Wi-Fi networks (Gateway #27 Phase 4), **Built 2026-11-03**: 66 networks (2 saved, 64 removed); see RFU-PLAN.md d6.
+- iPhone WhatsApp (Gateway #27 Phase 4), **Built 2026-11-03**: 344,141 messages in 418 chats into `Messages` (app = WhatsApp), 276 calls into `Call Log`; numbers and names resolved through ContactsV2 and LID.sqlite; media referenced, never opened; see RFU-PLAN.md d7. Not yet committed by the builder; 358k-row parse takes 7 to 9 s.
 - Gateway #27 amendment for Photos.sqlite GPS (d5). Approved; **Built 2026-11-02** (4,980 assets, 2,578 with GPS, 75 Recently Deleted, 102 hidden; see RFU-PLAN.md d5).
 - `docs/mobile/CHEATSHEET-MAPPING.md` maps the SANS FOR585 poster onto our routes (backup / sysdiagnose / adb / full-FS-only). Use it when planning Phase 5 and later phases.
 - **Phone visualisations built into the real report** (`32a1551`, `d735f1b`, `76f18ac`), all approved by the operator:

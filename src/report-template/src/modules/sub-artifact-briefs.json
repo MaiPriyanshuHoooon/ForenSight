@@ -1675,11 +1675,11 @@
     "matters": "Shows when and where pictures were taken, and points to files worth copying for review."
   },
   "Messages": {
-    "summary": "Text messages on the phone — SMS, MMS and iMessage — sent, received, drafted or failed.",
+    "summary": "Messages on the phone — SMS, MMS, iMessage and WhatsApp chats — sent, received, drafted or failed. A WhatsApp message deleted for everyone is kept and flagged.",
     "shows": [
       "When it was sent or received, and in which direction",
       "The other party's number or address, and their name from the phone's contacts",
-      "The message text, the app (SMS, MMS, iMessage) and any attachment names"
+      "The message text, the app (SMS, MMS, iMessage, WhatsApp) and any attachment names. For WhatsApp, also the kind of message and the stored name and size of any photo, video or document it points to (the file itself is not opened)"
     ],
     "matters": "Records what the owner said and to whom. The Communications view shows the same messages as conversations, with keyword and PII hits highlighted."
   },
