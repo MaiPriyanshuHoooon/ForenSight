@@ -164,6 +164,19 @@
       "program"
     ],
     [
+      "wifi",
+      "wi-fi",
+      "wlan",
+      "wireless",
+      "ssid",
+      "bssid",
+      "router",
+      "hotspot",
+      "access point",
+      "known network",
+      "private address"
+    ],
+    [
       "network",
       "connection",
       "socket",
