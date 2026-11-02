@@ -134,27 +134,9 @@ internal sealed class BackupDecryptor
         return AesKeyWrap.Unwrap(classKey, classPrefixedWrappedKey.AsSpan(4).ToArray());
     }
 
-    /// <summary>AES-256-CBC, zero IV. <paramref name="size"/> (the recorded plaintext length) truncates;
-    /// otherwise PKCS#7 padding is removed when present.</summary>
-    public static byte[] DecryptCbc(byte[] key, byte[] cipherText, long? size = null)
-    {
-        if (cipherText.Length % 16 != 0)
-            throw new InvalidDataException("Encrypted backup data is not a whole number of AES blocks.");
-        RequireAesKey(key);
-        using var aes = Aes.Create();
-        aes.Key = key;
-        var plain = aes.DecryptCbc(cipherText, new byte[16], PaddingMode.None);
-        if (size is { } n && n >= 0 && n <= plain.Length)
-            return plain.AsSpan(0, (int)n).ToArray();
-        var pad = plain.Length > 0 ? plain[^1] : 0;
-        if (pad is >= 1 and <= 16 && plain.AsSpan(plain.Length - pad).ToArray().All(b => b == pad))
-            return plain.AsSpan(0, plain.Length - pad).ToArray();
-        return plain;
-    }
-
     private const int StreamChunk = 1 << 20; // a multiple of 16
 
-    /// <summary>The streaming form of <see cref="DecryptCbc"/>: same bytes out (truncated to <paramref name="size"/>, else PKCS#7 removed when present), but a chunk at a time,
+    /// <summary>AES-256-CBC, zero IV, a chunk at a time (truncated to <paramref name="size"/>, the recorded plaintext length, else PKCS#7 removed when present),
     /// so a large database never sits whole in memory. Every plaintext byte written is also fed to <paramref name="hash"/>. Returns the plaintext length.</summary>
     public static long DecryptCbcTo(byte[] key, Stream encrypted, Stream target, IncrementalHash? hash, long? size = null)
     {
@@ -212,20 +194,23 @@ internal sealed class BackupDecryptor
         var (cls, wrapped, size) = ReadFileRecord(fileRecordBlob);
         if (wrapped is not null)
             return DecryptCbcTo(UnwrapKey(wrapped, cls), encrypted, target, hash, size);
+        return CopyHashed(encrypted, target, hash);
+    }
+
+    /// <summary>A stored copy (no key), chunk by chunk, hashed as it goes. Returns the length.</summary>
+    internal static long CopyHashed(Stream input, Stream output, IncrementalHash? hash)
+    {
         var buf = new byte[StreamChunk];
         long total = 0;
         int r;
-        while ((r = encrypted.Read(buf, 0, buf.Length)) > 0)
+        while ((r = input.Read(buf, 0, buf.Length)) > 0)
         {
-            target.Write(buf, 0, r);
+            output.Write(buf, 0, r);
             hash?.AppendData(buf.AsSpan(0, r));
             total += r;
         }
         return total;
     }
-
-    /// <summary>Decrypts Manifest.db's bytes with Manifest.plist's ManifestKey.</summary>
-    public byte[] DecryptManifestDb(byte[] manifestKey, byte[] encryptedDb) => DecryptCbc(UnwrapKey(manifestKey), encryptedDb);
 
     /// <summary>The protection class and wrapped key from a Manifest.db <c>Files.file</c> blob (an
     /// NSKeyedArchiver <c>MBFile</c>), plus the recorded size. Null key = the file is not encrypted.</summary>
@@ -250,15 +235,6 @@ internal sealed class BackupDecryptor
                 _ => null,
             };
         return (cls, wrapped, size);
-    }
-
-    /// <summary>Decrypts one backup file given its Manifest.db record.</summary>
-    public byte[] DecryptFile(byte[] encrypted, byte[] fileRecordBlob)
-    {
-        var (cls, wrapped, size) = ReadFileRecord(fileRecordBlob);
-        if (wrapped is null)
-            return encrypted;
-        return DecryptCbc(UnwrapKey(wrapped, cls), encrypted, size);
     }
 
     /// <summary>A key unwrapped from evidence can have any multiple-of-8 length; only an AES size may reach Aes.Key

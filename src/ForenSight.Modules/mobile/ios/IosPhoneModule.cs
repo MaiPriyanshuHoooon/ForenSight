@@ -384,7 +384,7 @@ public sealed class IosPhoneModule : ICollectorModule
             SchemaGap? gap = null;
             try
             {
-                var plain = backup.Extract(parser.Domain, parser.Path, parser.SubArtifact);
+                var plain = backup.Extract(parser.Domain, parser.Path, parser.SubArtifact, applyWal: true, ct);
                 if (plain is null)
                 {
                     counts[i] = coverage[i] = $"{name}: not in the backup";
@@ -403,7 +403,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 }
                 var (rows, rm) = parser.Parse(Id, plain);
                 rowsBySlot[i] = rows;
-                var note = (gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})") + (backup.WalApplied(plain) ? " (write-ahead log applied)" : "");
+                var note = (gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})") + (backup.WalNote(plain) is { } wal ? $" ({wal})" : "");
                 var removed = rm is null ? "" : $" [{rm}]";
                 counts[i] = $"{name}: {rows.Count:N0}" + removed + note;
                 coverage[i] = $"parsed — {name} ({rows.Count:N0} rows{(gap.None ? "" : "; " + gap.Describe(true, parser.VerifiedOn))})";

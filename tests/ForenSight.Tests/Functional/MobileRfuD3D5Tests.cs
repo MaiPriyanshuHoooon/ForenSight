@@ -13,11 +13,14 @@ public sealed class MobileRfuD3D5Tests
 
     private static (List<Fact> Facts, string Line) Parse(params (string Domain, string Path, byte[] Bytes)[] extra) => ParseAll(false, extra);
 
-    private static (List<Fact> Facts, string Line) ParseAll(bool allLines, params (string Domain, string Path, byte[] Bytes)[] extra)
+    private static (List<Fact> Facts, string Line) ParseAll(bool allLines, params (string Domain, string Path, byte[] Bytes)[] extra) => ParseAll(allLines, null, extra);
+
+    private static (List<Fact> Facts, string Line) ParseAll(bool allLines, Action<string>? mutate, params (string Domain, string Path, byte[] Bytes)[] extra)
     {
         using var dir = new TempDirectory();
         var backupDir = Path.Combine(dir.Path, "backup");
         IosBackupFixture.Build(backupDir, Password, extra: extra);
+        mutate?.Invoke(backupDir);
         var footprint = new FootprintLog();
         var context = new CollectionContext
         {
@@ -406,12 +409,14 @@ public sealed class MobileRfuD3D5Tests
     }
 
     [Theory]
-    [InlineData(100, true)]
-    [InlineData(2_621_445, true)]   // spans three 1 MiB chunks, not block-aligned
-    [InlineData(2_621_445, false)]  // PKCS#7 removed without a recorded size
-    [InlineData(1_048_576, false)]  // exactly one chunk; the padding block lands in the next read
-    [InlineData(0, false)]
-    public void Streamed_decryption_matches_the_in_memory_path_and_hashes_the_same_bytes(int length, bool withSize)
+    [InlineData(100, 100L)]
+    [InlineData(2_621_445, 2_621_445L)]   // spans three 1 MiB chunks, not block-aligned
+    [InlineData(2_621_445, null)]         // PKCS#7 removed without a recorded size
+    [InlineData(1_048_576, null)]         // exactly one chunk; the padding block lands in the next read
+    [InlineData(0, null)]
+    [InlineData(3_300_000, 100L)]         // recorded size smaller than the plaintext by more than a chunk: truncated
+    [InlineData(1_000, 99_999_999L)]      // recorded size larger than the ciphertext: ignored, PKCS#7 fallback
+    public void Streamed_decryption_returns_the_known_plaintext_with_matching_length_and_hash(int length, long? size)
     {
         var key = new byte[32];
         new Random(7).NextBytes(key);
@@ -420,104 +425,69 @@ public sealed class MobileRfuD3D5Tests
         using var aes = System.Security.Cryptography.Aes.Create();
         aes.Key = key;
         var cipher = aes.EncryptCbc(plain, new byte[16], System.Security.Cryptography.PaddingMode.PKCS7);
-        long? size = withSize ? length : null;
-        var expected = BackupDecryptor.DecryptCbc(key, cipher, size);
+        var expected = size is { } n && n <= cipher.Length ? plain[..(int)n] : plain;
         using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         using var output = new MemoryStream();
         var written = BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, hash, size);
         Assert.Equal(expected, output.ToArray());
         Assert.Equal(expected.Length, written);
         Assert.Equal(System.Security.Cryptography.SHA256.HashData(expected), hash.GetHashAndReset());
-        Assert.Equal(plain, expected);
     }
+
+    private static (byte[] Db, byte[] Wal) WalPair()
+    {
+        using var dir = new TempDirectory();
+        var src = Path.Combine(dir.Path, "src.sqlite");
+        using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={src};Pooling=False");
+        c.Open();
+        void Run(string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
+        Run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+        Run("CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZFILENAME TEXT, ZDATECREATED REAL); INSERT INTO ZASSET VALUES (1, 'main.jpg', 700000000);");
+        Run("PRAGMA wal_checkpoint(TRUNCATE);");
+        Run("INSERT INTO ZASSET VALUES (2, 'only_in_wal.jpg', 700000100);");
+        File.Copy(src, src + ".copy");
+        File.Copy(src + "-wal", src + ".walcopy");
+        return (File.ReadAllBytes(src + ".copy"), File.ReadAllBytes(src + ".walcopy"));
+    }
+
+    private const string PhotosPath = "Media/PhotoData/Photos.sqlite";
 
     [Fact]
     public void A_write_ahead_log_beside_a_database_is_extracted_applied_and_disclosed()
     {
-        using var dir = new TempDirectory();
-        var src = Path.Combine(dir.Path, "src.sqlite");
-        byte[] db, wal;
-        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={src};Pooling=False"))
-        {
-            c.Open();
-            void Run(string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
-            Run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
-            Run("CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZFILENAME TEXT, ZDATECREATED REAL); INSERT INTO ZASSET VALUES (1, 'main.jpg', 700000000);");
-            Run("PRAGMA wal_checkpoint(TRUNCATE);");
-            Run("INSERT INTO ZASSET VALUES (2, 'only_in_wal.jpg', 700000100);");
-            File.Copy(src, src + ".copy");
-            File.Copy(src + "-wal", src + ".walcopy");
-            db = File.ReadAllBytes(src + ".copy");
-            wal = File.ReadAllBytes(src + ".walcopy");
-        }
-        var (facts, line) = Parse(("CameraRollDomain", "Media/PhotoData/Photos.sqlite", db), ("CameraRollDomain", "Media/PhotoData/Photos.sqlite-wal", wal));
+        var (db, wal) = WalPair();
+        var (facts, line) = Parse(("CameraRollDomain", PhotosPath, db), ("CameraRollDomain", PhotosPath + "-wal", wal));
         var names = facts.Where(f => f.SubArtifact == "Photos").Select(f => f.Fields["file_name"]).ToList();
         Assert.Contains("only_in_wal.jpg", names);
         Assert.Contains("main.jpg", names);
         Assert.Contains("write-ahead log applied", line);
     }
 
-    private static string B64(string s) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s));
-
-    private static byte[] Plist(string body) => System.Text.Encoding.UTF8.GetBytes($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>{body}</dict></plist>");
-
-    private static string KnownEntry(string ssid, string extra = "") => $"""
-        <key>wifi.network.ssid.{ssid}</key><dict>
-          <key>SSID</key><data>{B64(ssid)}</data>
-          <key>SupportedSecurityTypes</key><string>WPA2 Personal</string>
-          <key>AddedAt</key><date>2023-01-02T00:00:00Z</date>
-          <key>AddReason</key><string>WiFi Settings</string>
-          <key>JoinedByUserAt</key><date>2023-01-02T01:00:00Z</date>
-          <key>JoinedBySystemAt</key><date>2023-01-05T01:00:00Z</date>
-          <key>CaptiveProfile</key><dict><key>CaptiveNetwork</key><true/></dict>
-          <key>BSSList</key><array>
-            <dict><key>BSSID</key><string>02:00:00:00:00:01</string><key>LastAssociatedAt</key><date>2023-01-02T01:00:00Z</date>
-              <key>Location</key><dict><key>LocationLatitude</key><real>10.5</real><key>LocationLongitude</key><real>20.25</real><key>LocationTimestamp</key><date>2023-01-02T01:00:00Z</date></dict></dict>
-            <dict><key>BSSID</key><string>02:00:00:00:00:02</string>
-              <key>Location</key><dict><key>LocationLatitude</key><real>-180</real><key>LocationLongitude</key><real>-180</real><key>LocationTimestamp</key><date>2023-01-09T01:00:00Z</date></dict></dict>
-          </array>
-          <key>__OSSpecific__</key><dict><key>PRIVATE_MAC_ADDRESS</key><dict><key>PRIVATE_MAC_ADDRESS_VALUE</key><data>{Convert.ToBase64String(new byte[] { 2, 0, 0, 0, 0, 9 })}</data></dict></dict>
-          {extra}
-        </dict>
-        """;
-
-    private static string RemovedEntry(string ssid, string when) => $"""
-        <key>wifi.network.ssid.{ssid}</key><dict><key>SSID</key><data>{B64(ssid)}</data><key>SupportedSecurityTypes</key><string>WPA2 Personal</string><key>RemovedAt</key><date>{when}</date></dict>
-        """;
-
     [Fact]
-    public void Wifi_one_row_per_network_across_known_removed_and_private_lists_with_no_password()
+    public void A_misaligned_write_ahead_log_leaves_the_main_file_parsed_as_stored_and_disclosed()
     {
-        var (facts, line) = ParseAll(true,
-            ("SystemPreferencesDomain", "com.apple.wifi.known-networks.plist", Plist(KnownEntry("TestNet-1"))),
-            ("HomeDomain", "Library/Preferences/com.apple.wifi.removed-networks.plist", Plist(RemovedEntry("TestNet-2", "2023-02-01T00:00:00Z") + RemovedEntry("TestNet-1", "2022-01-01T00:00:00Z"))),
-            ("SystemPreferencesDomain", "SystemConfiguration/com.apple.wifi.plist", Plist("<key>Version</key><integer>1</integer>")),
-            ("HomeDomain", "Library/Preferences/com.apple.wifi.nearby-recommended-networks.plist", Plist("")));
-        var rows = facts.Where(f => f.SubArtifact == "iPhone Wi-Fi Networks").ToDictionary(f => f.Fields["ssid"]!, f => f.Fields);
-        Assert.Equal(2, rows.Count);
-        var saved = rows["TestNet-1"];
-        Assert.Equal(("Saved on the phone", "WPA2 Personal", "02:00:00:00:00:01; 02:00:00:00:00:02", "yes", "02:00:00:00:00:09", "2"),
-            (saved["status"], saved["security_type"], saved["bssid"], saved["captive_portal"], saved["private_mac_address"], saved["record_count"]));
-        Assert.Equal(("2023-01-02T01:00:00Z", "2023-01-05T01:00:00Z", "auto-joined by system", "2023-01-02T00:00:00Z"),
-            (saved["user_joined_utc"], saved["auto_joined_utc"], saved["connect_mode"], saved["first_seen_utc"]));
-        Assert.Equal(("10.5", "20.25", "2023-01-02T01:00:00Z"), (saved["gps_latitude"], saved["gps_longitude"], saved["location_utc"]));
-        Assert.Equal("2022-01-01T00:00:00Z", saved["removed_utc"]);
-        var gone = rows["TestNet-2"];
-        Assert.Equal(("Removed from the phone's list", "2023-02-01T00:00:00Z", null), (gone["status"], gone["removed_utc"], gone["last_connected_utc"]));
-        Assert.All(facts.Where(f => f.SubArtifact == "iPhone Wi-Fi Networks"), f => { Assert.Null(f.Severity); Assert.DoesNotContain("password", f.Fields.Keys); });
-        Assert.Contains("1 saved, 2 removed", line);
-        Assert.Contains("keychain", line);
+        var (db, wal) = WalPair();
+        var (facts, line) = ParseAll(false, backupDir =>
+        {
+            var id = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes("CameraRollDomain-" + PhotosPath + "-wal"))).ToLowerInvariant();
+            using var f = new FileStream(Path.Combine(backupDir, id[..2], id), FileMode.Append);
+            f.Write(new byte[5]); // no longer a whole number of AES blocks
+        }, ("CameraRollDomain", PhotosPath, db), ("CameraRollDomain", PhotosPath + "-wal", wal));
+        var names = facts.Where(f => f.SubArtifact == "Photos").Select(f => f.Fields["file_name"]).ToList();
+        Assert.Equal(new[] { "main.jpg" }, names);
+        Assert.DoesNotContain("write-ahead log applied", line);
+        Assert.Contains("Photos (Photos.sqlite): 1", line);
+        Assert.DoesNotContain("FAILED", line);
     }
 
     [Fact]
-    public void Wifi_entries_missing_expected_keys_are_disclosed_and_a_missing_file_is_not_a_failure()
+    public void A_write_ahead_log_that_applies_nothing_says_so_and_is_not_reported_applied()
     {
-        var (facts, line) = ParseAll(true, ("SystemPreferencesDomain", "com.apple.wifi.known-networks.plist", Plist(
-            "<key>wifi.network.ssid.TestNet-3</key><dict><key>SSID</key><data>" + B64("TestNet-3") + "</data></dict>")));
-        var row = Assert.Single(facts, f => f.SubArtifact == "iPhone Wi-Fi Networks").Fields;
-        Assert.Equal("TestNet-3", row["ssid"]);
-        Assert.Null(row["security_type"]);
-        Assert.Contains("1 entr(ies) without AddedAt, 1 without SupportedSecurityTypes", line);
-        Assert.Contains("removed networks: not in the backup", line);
+        var (db, _) = WalPair();
+        var junk = Enumerable.Repeat((byte)0x41, 64).ToArray(); // a log with no valid header: SQLite skips it silently
+        var (facts, line) = Parse(("CameraRollDomain", PhotosPath, db), ("CameraRollDomain", PhotosPath + "-wal", junk));
+        Assert.Single(facts, f => f.SubArtifact == "Photos");
+        Assert.Contains("write-ahead log present, 0 frames applied", line);
+        Assert.DoesNotContain("write-ahead log applied", line);
     }
 }

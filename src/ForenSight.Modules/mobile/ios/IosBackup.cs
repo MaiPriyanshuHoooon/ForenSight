@@ -70,17 +70,24 @@ internal sealed class IosBackup
         var plainDb = Path.Combine(scratchDir, "Manifest.db");
         using var plainHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long plainLength;
+        var decrypted = false;
         try
         {
             // streamed: a real Manifest.db is hundreds of MB, and the whole thing never sits in memory
             using var input = new FileStream(manifestDb, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var output = new FileStream(plainDb, FileMode.Create, FileAccess.Write, FileShare.None);
             plainLength = BackupDecryptor.DecryptCbcTo(decryptor.UnwrapKey(manifestKey), input, output, plainHash);
+            decrypted = true;
         }
         catch (System.Security.Cryptography.CryptographicException ex)
         {
             // The password already opened the keybag, so a failure past it is damage, not a wrong password.
             throw new InvalidDataException("Manifest.db could not be decrypted although the password opened the keybag: " + ex.Message, ex);
+        }
+        finally
+        {
+            if (!decrypted)
+                TryDelete(plainDb); // no partial plaintext is left in scratch
         }
         evidence?.Add("Manifest.db (the backup's file index)", "decrypted copy (what ForenSight read)", Convert.ToHexString(plainHash.GetHashAndReset()).ToLowerInvariant(),
             plainLength, evidence.StoredAs(manifestDb), "locating every other file in the backup");
@@ -116,37 +123,98 @@ internal sealed class IosBackup
         return counts;
     }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _walApplied = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _walNotes = new();
 
-    /// <summary>True when a write-ahead log came with this extracted database and was folded into the scratch copy.</summary>
-    public bool WalApplied(string extractedPath) => _walApplied.ContainsKey(extractedPath);
+    /// <summary>What happened to a write-ahead log that came with this extracted database ("write-ahead log applied", "...0 frames applied", "...unreadable..."), or null when none came.</summary>
+    public string? WalNote(string extractedPath) => _walNotes.GetValueOrDefault(extractedPath);
 
-    /// <summary>A decrypted copy of <paramref name="domain"/>/<paramref name="relativePath"/>, or null when the
-    /// backup does not hold it. Streamed (a chunk at a time, hashed as it goes), so a large database never sits whole in memory. If the Manifest also holds
-    /// "&lt;path&gt;-wal", that log is extracted beside the scratch copy and checkpointed into it (scratch only; the backup is never touched).</summary>
-    public string? Extract(string domain, string relativePath, string usedFor = "backup read")
+    private static void TryDelete(string path)
     {
-        var target = ExtractCore(domain, relativePath, usedFor, null);
-        if (target is null || relativePath.EndsWith("-wal", StringComparison.Ordinal) || relativePath.EndsWith("-shm", StringComparison.Ordinal))
-            return target;
-        var wal = ExtractCore(domain, relativePath + "-wal", usedFor + " (write-ahead log)", target + "-wal");
-        if (wal is not null && new FileInfo(wal).Length > 0)
-        {
-            try
-            {
-                using var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
-                conn.Open();
-                using var cmd = conn.CreateCommand();
-                cmd.CommandText = "PRAGMA trusted_schema = OFF; PRAGMA wal_checkpoint(TRUNCATE);";
-                cmd.ExecuteNonQuery();
-                _walApplied[target] = true;
-            }
-            catch (SqliteException) { /* an unreadable log leaves the main file as stored */ }
-        }
-        return target;
+        try { File.Delete(path); }
+        catch (IOException) { /* scratch is purged at the end of the run anyway */ }
+        catch (UnauthorizedAccessException) { }
     }
 
-    private string? ExtractCore(string domain, string relativePath, string usedFor, string? targetPath)
+    private sealed record Extracted(string Path, string Sha256, long Length, string StoredAs, string Label);
+
+    /// <summary>A decrypted copy of <paramref name="domain"/>/<paramref name="relativePath"/>, or null when the
+    /// backup does not hold it. Streamed (a chunk at a time, hashed as it goes), so a large database never sits whole in memory. With <paramref name="applyWal"/>, a
+    /// "&lt;path&gt;-wal" in the same domain is extracted beside the scratch copy and checkpointed into it (scratch only; the backup is never touched); a log that cannot be
+    /// read or applies nothing leaves the main file as stored, and <see cref="WalNote"/> says so.</summary>
+    public string? Extract(string domain, string relativePath, string usedFor = "backup read", bool applyWal = false, CancellationToken ct = default)
+    {
+        var main = ExtractCore(domain, relativePath, usedFor, null);
+        if (main is null)
+            return null;
+        var applied = false;
+        if (applyWal)
+        {
+            var wal = main.Path + "-wal";
+            var shm = main.Path + "-shm";
+            try
+            {
+                if (ExtractCore(domain, relativePath + "-wal", usedFor + " (write-ahead log)", wal) is { } log)
+                {
+                    _evidence?.Add($"{domain}/{relativePath}-wal", log.Label, log.Sha256, log.Length, log.StoredAs, usedFor + " (write-ahead log)");
+                    if (log.Length > 0)
+                    {
+                        applied = Checkpoint(main.Path, ct, out var frames);
+                        _walNotes[main.Path] = applied ? $"write-ahead log applied ({frames:N0} frame(s))" : "write-ahead log present, 0 frames applied";
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _walNotes[main.Path] = "write-ahead log present but unreadable — main file parsed as stored";
+            }
+            if (!applied)
+            {
+                TryDelete(wal);
+                TryDelete(shm); // otherwise a later read-only open would retry the log
+            }
+        }
+        if (applied)
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var after = new FileStream(main.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var length = BackupDecryptor.CopyHashed(after, Stream.Null, hash);
+            _evidence?.Add($"{domain}/{relativePath}", "decrypted copy, before write-ahead log", main.Sha256, main.Length, main.StoredAs, usedFor);
+            _evidence?.Add($"{domain}/{relativePath}", "decrypted copy (what ForenSight read; main + write-ahead log)", Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), length, main.StoredAs, usedFor);
+        }
+        else
+            _evidence?.Add($"{domain}/{relativePath}", main.Label, main.Sha256, main.Length, main.StoredAs, usedFor);
+        return main.Path;
+    }
+
+    /// <summary>Folds the log into the scratch copy. True only when frames were really moved (busy 0, log and checkpointed above 0); a database in rollback mode answers 0|-1|-1.</summary>
+    private static bool Checkpoint(string target, CancellationToken ct, out long frames)
+    {
+        using var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
+        conn.Open();
+        Guard(conn, ct, null);
+        using var cmd = conn.CreateCommand();
+        // The checkpoint overwrites older page versions in the scratch copy; any future deleted-row carving must read the log before this runs.
+        // PASSIVE reports the frames in the log and the frames moved (TRUNCATE reports 0 once it has emptied the log); the TRUNCATE after it leaves no log behind.
+        cmd.CommandText = "PRAGMA wal_checkpoint(PASSIVE);";
+        long busy = -1, log = -1, done = -1;
+        using (var r = cmd.ExecuteReader())
+            if (r.Read())
+            {
+                busy = r.GetInt64(0);
+                log = r.GetInt64(1);
+                done = r.GetInt64(2);
+            }
+        frames = done;
+        if (busy == 0 && log > 0 && done > 0)
+        {
+            cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            cmd.ExecuteNonQuery();
+            return true;
+        }
+        return false;
+    }
+
+    private Extracted? ExtractCore(string domain, string relativePath, string usedFor, string? targetPath)
     {
         string? fileId = null;
         byte[]? record = null;
@@ -171,26 +239,21 @@ internal sealed class IosBackup
         var target = targetPath ?? Path.Combine(_scratchDir, fileId + Path.GetExtension(relativePath));
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long length;
-        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
-            length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash) : CopyHashed(input, output, hash);
-        _evidence?.Add($"{domain}/{relativePath}", record is not null && _decryptor is not null ? "decrypted copy (what ForenSight read)" : "stored copy (what ForenSight read; not decrypted)",
-            Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), length, _evidence.StoredAs(source), usedFor);
-        return target;
-    }
-
-    private static long CopyHashed(Stream input, Stream output, IncrementalHash hash)
-    {
-        var buf = new byte[1 << 20];
-        long total = 0;
-        int r;
-        while ((r = input.Read(buf, 0, buf.Length)) > 0)
+        var done = false;
+        try
         {
-            output.Write(buf, 0, r);
-            hash.AppendData(buf.AsSpan(0, r));
-            total += r;
+            using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+            length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash) : BackupDecryptor.CopyHashed(input, output, hash);
+            done = true;
         }
-        return total;
+        finally
+        {
+            if (!done)
+                TryDelete(target); // a failed decrypt leaves no partial plaintext in scratch
+        }
+        return new Extracted(target, Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), length, _evidence?.StoredAs(source) ?? source,
+            record is not null && _decryptor is not null ? "decrypted copy (what ForenSight read)" : "stored copy (what ForenSight read; not decrypted)");
     }
 
     /// <summary>The longest any one phone database may be read for. A real sms.db of years of messages reads in seconds.</summary>
@@ -210,17 +273,21 @@ internal sealed class IosBackup
             DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
         }.ToString());
         conn.Open();
+        Guard(conn, ct, budget);
+        return conn;
+    }
+
+    /// <summary>The time budget (SQLite's progress handler) and <c>trusted_schema</c> off, on any connection to a phone database.</summary>
+    private static void Guard(SqliteConnection conn, CancellationToken ct, TimeSpan? budget)
+    {
         var deadline = System.Diagnostics.Stopwatch.StartNew();
         var limit = budget ?? QueryBudget;
         SQLitePCL.raw.sqlite3_progress_handler(conn.Handle, 10_000,
             _ => deadline.Elapsed > limit || ct.IsCancellationRequested ? 1 : 0, null);
         // The databases come from the phone: no view or trigger in them may call an application-defined or
         // side-effecting function (SQLite's own defence against a hostile schema).
-        using (var pragma = conn.CreateCommand())
-        {
-            pragma.CommandText = "PRAGMA trusted_schema = OFF;";
-            pragma.ExecuteNonQuery();
-        }
-        return conn;
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA trusted_schema = OFF;";
+        pragma.ExecuteNonQuery();
     }
 }
