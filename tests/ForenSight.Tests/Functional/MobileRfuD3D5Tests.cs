@@ -641,4 +641,17 @@ public sealed class MobileRfuD3D5Tests
         CorrelationKit.Run(facts, fp);
         Assert.Contains("0 burst(s)", string.Join(" ", fp.Snapshot().Select(e => e.Detail)));
     }
+
+    [Fact]
+    public void Macos_saved_wifi_projects_a_manual_join_as_a_counted_act_and_is_no_longer_listed_as_not_an_act()
+    {
+        Assert.Equal(CorrelationTable.Coverage.Projected, CorrelationTable.StatusOf("Saved Wi-Fi Networks"));
+        Assert.False(CorrelationTable.NotAnAct.ContainsKey("Saved Wi-Fi Networks"));
+        var p = Assert.Single(CorrelationTable.Projections[("crossplatform.osmetrics", "Saved Wi-Fi Networks")]);
+        Assert.Equal((ActKind.Connected, TimeKind.Exact, false), (p.Kind, p.Time, p.NoCount));
+        Fact Row(params (string K, string V)[] f) => new("crossplatform.osmetrics", "Saved Wi-Fi Networks", FactClassification.SystemContextMetric, f.ToDictionary(x => x.K, x => (string?)x.V));
+        Assert.True(p.When!(Row(("ssid", "TestNet-1"), ("user_joined_utc", "2023-01-02T01:00:00.0000000Z"))));
+        Assert.False(p.When!(Row(("ssid", "TestNet-1"), ("auto_joined_utc", "2023-01-02T01:00:00.0000000Z"))));   // the Mac reconnecting is not an act
+        Assert.False(p.When!(Row(("ssid", "TestNet-1"), ("last_connected_utc", "2023-01-02T01:00:00.0000000Z"))));   // a Windows or Linux row has no manual-join time
+    }
 }

@@ -922,9 +922,9 @@
     "shows": [
       "The network name",
       "Security type",
-      "When it was last used, where known"
+      "When it was last used, and on a Mac whether the owner chose the network or the computer reconnected on its own"
     ],
-    "matters": "Can place the machine at homes, workplaces or other locations."
+    "matters": "Can place the machine at homes, workplaces or other locations. A join the owner chose is treated as their act; an automatic reconnection is not."
   },
   "USB Device History": {
     "summary": "USB devices, such as memory sticks and phones, that have been plugged into the machine.",

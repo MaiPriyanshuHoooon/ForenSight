@@ -1186,6 +1186,12 @@ internal static class CorrelationTable
             new Projection(ActKind.Deleted, TimeKind.Exact, F("removed_utc"), Keys: Ks(K(JoinKind.Name, Norm.Name, "ssid")), Item: F("ssid"),
                 Detail: F("Security|security_type", "Status|status", "Removed with|removed_with_others"), Group: Triage.Hiding, NoCount: true,
                 When: f => !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("removed_utc"))));
+        // Saved Wi-Fi Networks (macOS known-networks store): user_joined_utc (JoinedByUserAt) is the person choosing the network, as on the iPhone; the automatic join (auto_joined_utc) is the Mac reconnecting and is not projected.
+        // Windows and Linux rows carry no user_joined_utc, so they project nothing.
+        Add(new[] { "crossplatform.osmetrics" }, "Saved Wi-Fi Networks",
+            new Projection(ActKind.Connected, TimeKind.Exact, F("user_joined_utc"), Keys: Ks(K(JoinKind.Name, Norm.Name, "ssid")), Item: F("ssid"),
+                Detail: F("Security|security_type", "Access point|bssid", "How it was added|how_it_was_added"), Group: Triage.Internet,
+                When: f => !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("user_joined_utc"))));
         // One row per app, kind, direction and person or group: times_utc lists every event start (a List, like Prefetch); NoCount because Messages and Call Log already count the acts they hold.
         Add(new[] { "mobile.ios" }, "Contact Interactions", new Projection(ActKind.Communicated, TimeKind.List, F("times_utc", "first_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name"),
             Detail: F("Direction|direction", "App|app", "Kind|kind", "Interactions|record_count"), Group: Triage.Internet, Tag: "interaction", NoCount: true));
@@ -1397,7 +1403,7 @@ internal static class CorrelationTable
         ["Phone Indicator Match"] = "single-record signal; the phone row it names is projected on its own where it records an act", ["Phone Indicator Heuristic"] = "single-record signal; the Shutdown Delays row it names records no act",
         [FindingSub] = "the correlation engine's own output; never read back", [ActivitySub] = "the correlation engine's own output; never read back", [CoverageSub] = "the correlation engine's own output; never read back",
         ["User Accounts"] = "identity directory used to resolve SIDs; records no act", ["Hardware Footprint"] = State, ["OS Install Info"] = State,
-        ["Saved Wi-Fi Networks"] = Auto, ["Wi-Fi Networks (Visible)"] = State, ["Connected Devices (ARP)"] = State, ["Firewall"] = Inventory,
+        ["Wi-Fi Networks (Visible)"] = State, ["Connected Devices (ARP)"] = State, ["Firewall"] = Inventory,
         ["Mapped Network Drives"] = Inventory, ["Mounted Devices"] = Inventory, ["Device Events"] = Auto,
         ["Volume Shadow Copies"] = State, ["FDE Volume State"] = State, ["Volume Header Signature"] = State, ["BitLocker Recovery Key"] = Inventory,
         ["Page & Hibernation Files"] = State, ["Page & Hibernation Files — Export"] = State, ["Hardware Memory"] = State, ["Memory Pressure"] = State,
