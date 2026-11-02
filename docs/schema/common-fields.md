@@ -173,7 +173,7 @@ EXIF, which is Phase 3.)
 `file_name`, `original_file_name` (only when it differs), `folder`, `kind` (Photo / Video), `type` (Screenshot, Live Photo,
 Screen recording...), `timestamp_utc` (the act time: capture time for a Camera shot, else when it reached the library), `taken_utc`, `added_utc`, `gps_latitude`, `gps_longitude` (same names as `Media`; empty when
 the phone recorded no location), `origin` (only for shared or other-source items), `hidden`, `favorite`, `deleted`, `deleted_utc` (Recently Deleted), `saved_by` (the app that
-saved it, with its bundle id), `record_id`, `source`.
+saved it, with its bundle id), `name_warning` (only when a name holds hidden direction/format characters, shown as `<U+202E>` tags; the names themselves are kept verbatim), `record_id`, `source`.
 
 ### `Bluetooth Devices` — not an act
 

@@ -303,6 +303,14 @@ internal static partial class IosParsers
         inLibraryScope ? "Shared library (may be another participant's)" : inShare ? "Shared album" : isMyAsset == 0 ? "Added by another iCloud user"
         : savedType is { } t and not 3 ? $"Other source (saved type {t})" : null;
 
+    /// <summary>Shows hidden direction/format characters (U+202E and the like) as visible tags; the evidentiary value itself is never altered. Null when there are none.</summary>
+    private static string? HiddenCharWarning(params string?[] values)
+    {
+        var shown = values.Where(v => v is not null && v.Any(c => CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format))
+            .Select(v => string.Concat(v!.Select(c => CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format ? $"<U+{(int)c:X4}>" : c.ToString()))).ToList();
+        return shown.Count == 0 ? null : "Name contains hidden direction/format characters: " + string.Join("; ", shown);
+    }
+
     /// <summary>A latitude/longitude pair, or null for Photos' "no location" sentinel (-180), an out-of-range value or the 0,0 default.</summary>
     private static (string? Lat, string? Lon) PhotoCoordinates(double? lat, double? lon) =>
         lat is not { } la || lon is not { } lo || la is < -90 or > 90 || lo is < -180 or > 180 || (la == 0 && lo == 0) || double.IsNaN(la) || double.IsNaN(lo)
@@ -371,6 +379,7 @@ internal static partial class IosParsers
                 ["deleted"] = deleted ? "true" : null,
                 ["deleted_utc"] = deleted ? PhotoTime(Double(r, 14)) : null,
                 ["saved_by"] = savedBy,
+                ["name_warning"] = HiddenCharWarning(name, original, Str(r, 3), bundle),
                 ["record_id"] = r.GetInt64(0).ToString(CultureInfo.InvariantCulture),
             }));
         }
