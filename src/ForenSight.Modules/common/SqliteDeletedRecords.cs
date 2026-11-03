@@ -90,9 +90,9 @@ internal sealed record SqliteRecoveredCell(
 internal static class SqliteDeletedRecords
 {
     public const int DefaultMaxRecords = 2_000;
-    private const long MaxJournalOrWalBytes = 128L * 1024 * 1024;
+    internal const long MaxJournalOrWalBytes = 128L * 1024 * 1024;
     // Raised from 65,536 (256 MB at 4 KB): the scan is raw sequential reads, so 4 GB of pages costs seconds; past it the shortfall is disclosed.
-    internal static long MaxAllocatedPagesScanned { get; set; } = 1_048_576; // settable for tests only
+    public const long DefaultMaxAllocatedPages = 1_048_576;
     private const int MaxFreelistTrunkPages = 4_000;
 
     public sealed record FreelistMeasurement(int LeafPageCount, int NonZeroLeafPageCount, bool NotScanned = false);
@@ -155,11 +155,11 @@ internal static class SqliteDeletedRecords
     /// corrupt main DB is reported as a non-null <see cref="ScanOutcome.FailureReason"/> — neither
     /// case is conflated with a genuine zero-recovery measurement.
     /// </summary>
-    public static ScanOutcome Scan(string mainDbPath, CancellationToken ct, int maxRecords = DefaultMaxRecords)
+    public static ScanOutcome Scan(string mainDbPath, CancellationToken ct, int maxRecords = DefaultMaxRecords, long maxPages = DefaultMaxAllocatedPages)
     {
         try
         {
-            return ScanCore(mainDbPath, maxRecords, ct);
+            return ScanCore(mainDbPath, maxRecords, maxPages, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -167,7 +167,7 @@ internal static class SqliteDeletedRecords
         }
     }
 
-    private static ScanOutcome ScanCore(string mainDbPath, int maxRecords, CancellationToken ct)
+    private static ScanOutcome ScanCore(string mainDbPath, int maxRecords, long maxPages, CancellationToken ct)
     {
         if (!File.Exists(mainDbPath))
             return NotPresentOutcome;
@@ -210,7 +210,8 @@ internal static class SqliteDeletedRecords
         {
             return FailureOutcome($"{ex.GetType().Name}: {ex.Message}");
         }
-        long pageCount = declaredPageCount > 0 ? declaredPageCount : fileLength / pageSize;
+        // A hostile header can declare more pages than the file holds; never walk past the file.
+        long pageCount = declaredPageCount > 0 ? Math.Min(declaredPageCount, fileLength / pageSize) : fileLength / pageSize;
         if (pageCount <= 0)
             return FailureOutcome("could not determine the main DB's page count.");
 
@@ -244,7 +245,7 @@ internal static class SqliteDeletedRecords
             if (capHit)
                 notReached.Add("freeblock chains and cell-pointer/content gaps of allocated pages");
             else
-                ScanAllocatedPageFreeSpace(mainDbPath, pageSize, pageCount, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, failures, ref pageBudgetNote, ct);
+                ScanAllocatedPageFreeSpace(mainDbPath, pageSize, pageCount, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, failures, ref pageBudgetNote, maxPages, ct);
         }
 
         if (notReached.Count > 0)
@@ -323,15 +324,15 @@ internal static class SqliteDeletedRecords
     // ---- Main-DB free space: per-allocated-page freeblock chain + cell-ptr/content gap ------
     private static void ScanAllocatedPageFreeSpace(
         string mainDbPath, int pageSize, long pageCount,
-        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, List<string> failures, ref string? pageBudgetNote, CancellationToken ct)
+        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, List<string> failures, ref string? pageBudgetNote, long maxPages, CancellationToken ct)
     {
         try
         {
             using var stream = OpenReadOnly(mainDbPath);
             var buffer = new byte[pageSize];
-            long budgetPages = Math.Min(pageCount, MaxAllocatedPagesScanned);
+            long budgetPages = Math.Min(pageCount, maxPages);
             if (budgetPages < pageCount)
-                pageBudgetNote = ($"scanned {budgetPages:N0} of {pageCount:N0} pages for freeblocks and page gaps (budget reached) — deleted records in the remaining pages were NOT examined");
+                pageBudgetNote = $"scanned {budgetPages:N0} of {pageCount:N0} pages for freeblocks and page gaps (budget reached) — deleted records in the remaining pages were NOT examined";
 
             for (long pgno = 1; pgno <= budgetPages; pgno++)
             {

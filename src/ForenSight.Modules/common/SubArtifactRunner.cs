@@ -55,6 +55,11 @@ internal static class SubArtifactRunner
         {
             throw;
         }
+        catch (Microsoft.Data.Sqlite.SqliteException) when (ct.IsCancellationRequested)
+        {
+            // The guard's progress handler interrupted the statement because the scan was cancelled.
+            throw new OperationCanceledException(ct);
+        }
         catch (Exception ex)
         {
             // Covers TCC/FDA denials, locked files, malformed SQLite/JSON/plist/LZ4 — never

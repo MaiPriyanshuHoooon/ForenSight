@@ -43,44 +43,48 @@ internal static class BrowserSqliteAcquisition
         var walPath = dbPath + "-wal";
         var shmPath = dbPath + "-shm";
         var journalPath = dbPath + "-journal";
-        var hasWal = File.Exists(walPath);
-        // A non-empty rollback journal with no WAL is a hot journal: an immutable open ignores it and can read a torn mid-transaction state.
-        var hotJournal = !hasWal && File.Exists(journalPath) && new FileInfo(journalPath).Length > 0;
+        // A zero-length -wal is either empty (no rows to replay) or a FIFO/device (opening it would hang): never copied.
+        var hasWal = File.Exists(walPath) && new FileInfo(walPath).Length > 0;
+        // Lab modules get the long per-statement budget; Live the short one.
+        queryBudget ??= moduleId.Contains(".lab", StringComparison.OrdinalIgnoreCase) ? SqliteGuard.LabBudget : SqliteGuard.LiveBudget;
 
         try
         {
-            if ((hasWal || hotJournal) && !string.IsNullOrEmpty(scratchDir))
+            string? walRefusal = null;
+            if (hasWal)
+            {
+                if (string.IsNullOrEmpty(scratchDir))
+                    walRefusal = "no scratch area is available";
+                else if (new FileInfo(walPath).Length > SqliteDeletedRecords.MaxJournalOrWalBytes)
+                    walRefusal = $"the WAL exceeds the {SqliteDeletedRecords.MaxJournalOrWalBytes / (1024 * 1024)} MB copy cap";
+                else if (IsSymlink(walPath) || (File.Exists(shmPath) && IsSymlink(shmPath)))
+                    walRefusal = "the -wal/-shm companion is a symbolic link (not followed)";
+            }
+
+            if (hasWal && walRefusal is null)
             {
                 var scratchMain = Path.Combine(scratchDir, Guid.NewGuid().ToString("N") + "_" + SafeFileName(dbPath));
                 try
                 {
-                    // Main-then-companion is not atomic on a live store: re-stat main afterwards, retry once, then disclose.
+                    // Main-then-WAL is not atomic on a live store: compare the header change counter and WAL salts before and after, retry once, then disclose.
                     var stable = false;
                     for (var attempt = 0; attempt < 2 && !stable; attempt++)
                     {
-                        var before = Stamp(dbPath);
+                        var before = Fingerprint(dbPath, walPath);
                         await CopyReadOnlyAsync(dbPath, scratchMain, ct);
-                        if (hasWal)
-                        {
-                            await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
-                            if (File.Exists(shmPath))
-                                await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
-                        }
-                        else
-                            await CopyReadOnlyAsync(journalPath, scratchMain + "-journal", ct);
-                        stable = Stamp(dbPath) == before;
+                        await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
+                        if (File.Exists(shmPath) && new FileInfo(shmPath).Length > 0)
+                            await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
+                        stable = Fingerprint(dbPath, walPath) == before;
                     }
 
-                    footprint.Record(FootprintKind.Other, moduleId, hasWal
-                        ? $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
-                          "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
-                          "there; the on-target path was only ever read, never opened read-write."
-                        : $"{subArtifact}: hot rollback journal beside '{Path.GetFileName(dbPath)}' — byte-copied main+journal into " +
-                          "ephemeral scratch and opened the COPY read-write so SQLite rolls the interrupted transaction back there " +
-                          "(no torn mid-transaction read); the on-target path was only ever read, never opened read-write.");
+                    footprint.Record(FootprintKind.Other, moduleId,
+                        $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
+                        "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
+                        "there; the on-target path was only ever read, never opened read-write.");
                     if (!stable)
                         footprint.Record(FootprintKind.Other, moduleId,
-                            $"{subArtifact}: '{Path.GetFileName(dbPath)}' changed size or modified time while it was being copied (live store), " +
+                            $"{subArtifact}: '{Path.GetFileName(dbPath)}' (database change counter or WAL salts) changed while it was being copied (live store), " +
                             "even after one retry — the scratch copy may mix two moments in time; treat rows near the scan time as unsettled.");
 
                     // Pooling=False: a pooled handle would keep the scratch copy undeletable on Windows (§3).
@@ -93,17 +97,19 @@ internal static class BrowserSqliteAcquisition
                 {
                     footprint.Record(FootprintKind.Other, moduleId,
                         $"{subArtifact}: scratch copy of '{Path.GetFileName(dbPath)}' failed ({ex.GetType().Name}: {ex.Message}) — " +
-                        "falling back to the immutable read-only open; rows (or whole tables, which then read as 'no such table') still pending in the WAL or hot journal are NOT included.");
+                        "falling back to the immutable read-only open; rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included.");
                 }
             }
-            else if (hasWal || hotJournal)
+            else if (hasWal)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"{subArtifact}: no scratch area available for live DB '{Path.GetFileName(dbPath)}' (WAL or hot journal) — " +
-                    "opened immutable read-only; rows (or whole tables, which then read as 'no such table') still pending in the WAL or journal are NOT included.");
+                    $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' opened immutable read-only because {walRefusal}; " +
+                    "rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included.");
             }
+            else if (JournalDisclosure(journalPath) is { } journalNote)
+                footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: '{Path.GetFileName(dbPath)}' {journalNote}");
 
-            // Closed-browser fast path: immutable=1 — no locks, no checkpoint, no -wal/-shm creation on the target; Pooling=False so no handle outlives this scope.
+            // Closed-browser fast path: immutable=1 — no locks, no checkpoint, no -wal/-shm creation on the target, and the rollback journal is never read or played back; Pooling=False so no handle outlives this scope.
             // Uri escapes '?' and '#'; ';' is escaped by hand and the builder quotes the value, so a hostile path cannot inject connection-string keywords.
             var uri = new Uri(dbPath).AbsoluteUri.Replace(";", "%3B", StringComparison.Ordinal);
             var roConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = uri + "?mode=ro&immutable=1", Pooling = false }.ToString());
@@ -121,11 +127,51 @@ internal static class BrowserSqliteAcquisition
         }
     }
 
-    private static (long Length, DateTime Mtime) Stamp(string path)
+    private static bool IsSymlink(string path) => new FileInfo(path).LinkTarget is not null;
+
+    // SQLite header change counter (bytes 24-27) plus the WAL header salts (bytes 16-23): what moves when a live store changes under the copy.
+    private static string Fingerprint(string dbPath, string walPath)
     {
-        var f = new FileInfo(path);
-        return (f.Length, f.LastWriteTimeUtc);
+        static byte[] Head(string path, int skip, int take)
+        {
+            var buf = new byte[skip + take];
+            try
+            {
+                using var s = UnlockedFileReader.OpenRead(path, 4096);
+                var n = 0;
+                while (n < buf.Length && s.Read(buf, n, buf.Length - n) is var r and > 0)
+                    n += r;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return buf[skip..];
+        }
+        return Convert.ToHexString(Head(dbPath, 24, 4)) + Convert.ToHexString(Head(walPath, 16, 8));
     }
+
+    // Journal beside a store opened immutable: the journal is never read by SQLite or applied; say what its presence means.
+    private static string? JournalDisclosure(string journalPath)
+    {
+        try
+        {
+            if (!File.Exists(journalPath) || new FileInfo(journalPath).Length == 0)
+                return null;
+            if (IsSymlink(journalPath))
+                return "has a symbolic-linked journal beside it that was not followed or applied.";
+            var magic = new byte[8];
+            using (var s = UnlockedFileReader.OpenRead(journalPath, 512))
+                if (s.Read(magic, 0, 8) < 8)
+                    magic = new byte[8];
+            return magic.AsSpan().SequenceEqual(JournalMagic)
+                ? "has a rollback journal from an interrupted transaction beside it; this read may include that transaction's uncommitted rows and may lack pages it overwrote; the journal itself was not applied."
+                : "has a journal file beside it with no active transaction (zeroed header); it was not applied.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "has a rollback journal beside it that could not be inspected; it was not applied.";
+        }
+    }
+
+    private static readonly byte[] JournalMagic = { 0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7 };
 
     // temp_store in RAM plus the hostile-schema guard (trusted_schema off, time budget) on every connection handed out.
     private static void Harden(SqliteConnection conn, CancellationToken ct, TimeSpan? budget)

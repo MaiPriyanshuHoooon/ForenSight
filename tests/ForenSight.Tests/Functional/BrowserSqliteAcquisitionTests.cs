@@ -152,7 +152,7 @@ public sealed class BrowserSqliteAcquisitionTests
     }
 
     [Fact]
-    public async Task Corrupt_db_without_wal_opens_but_fails_on_first_query_which_SubArtifactRunner_catches_without_throwing()
+    public async Task Corrupt_db_without_wal_is_refused_at_open_with_a_disclosure()
     {
         // SQLite's immutable=1 open (the no-wal "closed browser" fast path) does not validate
         // the file header at OPEN time — it defers that to the first actual page read, so
@@ -173,31 +173,9 @@ public sealed class BrowserSqliteAcquisitionTests
         var acquisitionFootprint = new FootprintLog();
         var acquired = await BrowserSqliteAcquisition.OpenAsync(
             dbPath, scratch.Path, ModuleId, SubArtifact, acquisitionFootprint, CancellationToken.None);
-        Assert.NotNull(acquired);
-        Assert.Empty(acquisitionFootprint.Snapshot()); // acquisition itself saw nothing wrong yet
-
-        var context = new CollectionContext
-        {
-            TargetPath = target.Path,
-            OutputDirectory = scratch.Path,
-            Progress = new ProgressBroadcaster(),
-            Footprint = new FootprintLog(),
-        };
-        var facts = new List<Fact>();
-
-        await SubArtifactRunner.RunAsync(ModuleId, context, facts, SubArtifact,
-            async () =>
-            {
-                await using var cmd = acquired!.CreateCommand();
-                cmd.CommandText = "SELECT url FROM urls;"; // triggers SQLite's header validation
-                await using var reader = await cmd.ExecuteReaderAsync();
-                return (IReadOnlyList<Fact>)Array.Empty<Fact>();
-            },
-            CancellationToken.None);
-        await acquired!.DisposeAsync();
-
-        Assert.Empty(facts); // module completes with nothing from this sub-artifact, not a crash
-        var entry = Assert.Single(context.Footprint.Snapshot());
+        // The hostile-schema guard reads the schema at open, so a corrupt header is refused there, disclosed, never thrown.
+        Assert.Null(acquired);
+        var entry = Assert.Single(acquisitionFootprint.Snapshot());
         Assert.Contains(SubArtifact, entry.Detail);
         Assert.Contains("skipped", entry.Detail);
 
