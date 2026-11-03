@@ -122,7 +122,7 @@ public sealed class MobileRfuTests
         var facts = new List<Fact> { App("net.whatsapp.WhatsApp"), App("org.whispersystems.signal"), App("com.example.game"), App("com.apple.MobileSMS") };
         var line = PhoneCoverage.ApplyIos(facts, inv);
         string Cov(int i) => facts[i].Fields[PhoneCoverage.Field]!;
-        Assert.Equal("in the backup, no parser yet (2 files)", Cov(0));
+        Assert.StartsWith("parser ready, but the database(s) it reads are not in the backup (2", Cov(0)); // WhatsApp has a parser; its databases are absent
         Assert.StartsWith("not in the backup — Signal", Cov(1));
         Assert.Equal("not in the backup", Cov(2));
         Assert.StartsWith("parsed — Messages", Cov(3));
@@ -298,7 +298,7 @@ public sealed class MobileRfuTests
         var (_, _, inv) = ParseAll(
             ("AppDomainPlugin-net.whatsapp.WhatsApp.ShareExtension", "x", new byte[] { 1 }),
             ("AppDomainGroup-group.net.whatsapp.WhatsAppSMB.shared", "y", new byte[] { 2 }));
-        Assert.Equal("in the backup, no parser yet (1 files)", PhoneCoverage.Ios("net.whatsapp.WhatsApp", inv));
+        Assert.StartsWith("parser ready, but the database(s) it reads are not in the backup (1", PhoneCoverage.Ios("net.whatsapp.WhatsApp", inv));
     }
 
     [Fact]

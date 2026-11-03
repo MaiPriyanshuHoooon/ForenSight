@@ -376,6 +376,7 @@ public sealed class IosPhoneModule : ICollectorModule
         var counts = new string[registry.Count];
         var coverage = new string[registry.Count];
         var workers = Math.Max(1, context.CapWorkers(Math.Min(registry.Count, Environment.ProcessorCount)));
+        var waIdentity = new Lazy<IosParsers.WaIdentity>(() => IosParsers.WaIdentity.Load(backup, ct));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         Parallel.For(0, registry.Count, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct }, i =>
         {
@@ -401,7 +402,7 @@ public sealed class IosPhoneModule : ICollectorModule
                     counts[i] = coverage[i] = $"{name}: {gap.Describe(false, parser.VerifiedOn)}";
                     return;
                 }
-                var (rows, rm) = parser.ParseWithBackup is { } withBackup ? withBackup(backup, Id, plain, ct) : parser.Parse(Id, plain);
+                var (rows, rm) = parser.Parse(Id, plain, waIdentity, ct);
                 rowsBySlot[i] = rows;
                 var note = (gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})") + (backup.WalNote(plain) is { } wal ? $" ({wal})" : "");
                 var removed = rm is null ? "" : $" [{rm}]";
@@ -417,6 +418,8 @@ public sealed class IosPhoneModule : ICollectorModule
         foreach (var rows in rowsBySlot)
             if (rows is not null)
                 facts.AddRange(rows);
+        if (IosParsers.MergeWhatsAppCalls(facts) is var mergedCalls and > 0)
+            Disclose(context, $"iPhone: {mergedCalls:N0} WhatsApp call(s) were in both the system call log and WhatsApp's own call history; each is one row (WhatsApp's, with record_count 2 and both sources named).");
         try
         {
             var (wifi, line) = IosWifi.Read(backup, Id, ct);

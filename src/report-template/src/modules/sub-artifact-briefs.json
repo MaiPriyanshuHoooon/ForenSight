@@ -1574,7 +1574,7 @@
     "matters": "Shows planned meetings and appointments, and who else was expected to be there."
   },
   "Call Log": {
-    "summary": "The phone's record of calls made, received, missed or rejected, including internet calls such as WhatsApp or FaceTime where the phone records them.",
+    "summary": "The phone's record of calls made, received, missed or rejected, including internet calls such as WhatsApp or FaceTime where the phone records them. A WhatsApp call found in both the system log and WhatsApp's own history is one row, with both sources named.",
     "shows": [
       "When the call happened and its direction",
       "The number and contact name",
@@ -1727,5 +1727,23 @@
       "Why it started (service, broadcast, activity)"
     ],
     "matters": "Apps start themselves, so this is an inventory, not proof of use. It exists so a program that matches a known spyware name is caught even if it was uninstalled before the scan."
+  },
+  "WhatsApp Group Events": {
+    "summary": "Every group and chat notice WhatsApp recorded in a chat, one row per notice: members joined or added, removed or left, subject changes and other system messages. Each is its own event with its time.",
+    "shows": [
+      "When it happened and the chat it belongs to",
+      "What happened, who did it (when the record names them) and who it affected, with privacy ids turned back into numbers and names where the backup allows",
+      "Whether the phone's owner caused it; a notice the app does not name stays 'group event (type N)' or 'chat notice (type N)' with its raw code, and the notice text is kept"
+    ],
+    "matters": "Shows who was added to or removed from a group and when, who changed its name, and when the owner themselves did it, including members who have since left. The meaning of each code was read from how the codes behave in a real backup, not from WhatsApp documentation; codes not read are left as the raw number."
+  },
+  "WhatsApp Group Summary": {
+    "summary": "One row per WhatsApp group chat that has notices: a roll-up of its individual notice rows.",
+    "shows": [
+      "How many members joined or were added, were removed or left, and who",
+      "Each subject change with its date",
+      "The first and last notice time and the number of notices rolled up (the individual rows are in WhatsApp Group Events)"
+    ],
+    "matters": "Gives the shape of a group's membership history at a glance; nothing is lost, because every notice is still its own row."
   }
 }

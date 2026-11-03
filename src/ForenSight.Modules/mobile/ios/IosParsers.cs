@@ -10,8 +10,7 @@ namespace ForenSight.Modules.Mobile.Ios;
 /// parser reads (a missing table means no parse, a missing column is disclosed), and the parser itself. A table name
 /// ending in '?' is optional: absent is fine, present with a missing column is disclosed.</summary>
 internal sealed record IosParser(string AppId, string Domain, string Path, string SubArtifact, string Name, string VerifiedOn,
-    IReadOnlyDictionary<string, string[]> Schema, Func<string, string, (List<Fact> Rows, string? Removed)> Parse,
-    Func<IosBackup, string, string, CancellationToken, (List<Fact> Rows, string? Removed)>? ParseWithBackup = null);
+    IReadOnlyDictionary<string, string[]> Schema, Func<string, string, Lazy<IosParsers.WaIdentity>, CancellationToken, (List<Fact> Rows, string? Removed)> Parse);
 
 /// <summary>What a database lacks against a parser's schema: absent tables (nothing is parsed) and absent columns
 /// ("table.column"; parsed, the field is empty). Columns the database has beyond the schema are ignored.</summary>
@@ -45,34 +44,34 @@ internal static partial class IosParsers
         new("com.apple.MobileSMS", "HomeDomain", "Library/SMS/sms.db", PhoneFacts.Messages, "Messages (sms.db)", Verified, Schema(
             ("message", "ROWID text attributedBody date date_read is_from_me service is_read handle_id"),
             ("handle", "ROWID id"), ("chat_message_join", "chat_id message_id"), ("chat", "ROWID chat_identifier display_name"),
-            ("attachment?", "ROWID transfer_name filename"), ("message_attachment_join?", "message_id attachment_id")), (m, p) => (Messages(m, p), null)),
+            ("attachment?", "ROWID transfer_name filename"), ("message_attachment_join?", "message_id attachment_id")), (m, p, _, _) => (Messages(m, p), null)),
         new("com.apple.mobilephone", "HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", PhoneFacts.CallLog, "Call Log (CallHistory.storedata)", Verified, Schema(
-            ("ZCALLRECORD", "Z_PK ZDATE ZDURATION ZORIGINATED ZANSWERED ZADDRESS ZSERVICE_PROVIDER ZNAME ZLOCATION")), (m, p) => (Calls(m, p), null)),
+            ("ZCALLRECORD", "Z_PK ZDATE ZDURATION ZORIGINATED ZANSWERED ZADDRESS ZSERVICE_PROVIDER ZNAME ZLOCATION")), (m, p, _, _) => (Calls(m, p), null)),
         new("com.apple.MobileAddressBook", "HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", PhoneFacts.Contacts, "Contacts (AddressBook.sqlitedb)", Verified, Schema(
-            ("ABPerson", "ROWID First Middle Last Organization Nickname"), ("ABMultiValue", "record_id property value")), (m, p) => (Contacts(m, p), null)),
+            ("ABPerson", "ROWID First Middle Last Organization Nickname"), ("ABMultiValue", "record_id property value")), (m, p, _, _) => (Contacts(m, p), null)),
         new("com.apple.mobilesafari", "HomeDomain", "Library/Safari/History.db", PhoneFacts.BrowsingHistory, "Browsing History (Safari History.db)", Verified, Schema(
-            ("history_visits", "history_item visit_time title"), ("history_items", "id url")), (m, p) => (SafariHistory(m, p), null)),
+            ("history_visits", "history_item visit_time title"), ("history_items", "id url")), (m, p, _, _) => (SafariHistory(m, p), null)),
         new("com.apple.accountsd", "HomeDomain", "Library/Accounts/Accounts3.sqlite", PhoneFacts.Accounts, "Accounts (Accounts3.sqlite)", Verified, Schema(
-            ("ZACCOUNT", "Z_PK ZACCOUNTTYPE ZPARENTACCOUNT ZUSERNAME ZOWNINGBUNDLEID ZDATE ZACTIVE ZAUTHENTICATED ZVISIBLE"), ("ZACCOUNTTYPE", "Z_PK ZIDENTIFIER ZACCOUNTTYPEDESCRIPTION")), AccountsDb),
+            ("ZACCOUNT", "Z_PK ZACCOUNTTYPE ZPARENTACCOUNT ZUSERNAME ZOWNINGBUNDLEID ZDATE ZACTIVE ZAUTHENTICATED ZVISIBLE"), ("ZACCOUNTTYPE", "Z_PK ZIDENTIFIER ZACCOUNTTYPEDESCRIPTION")), (m, p, _, _) => AccountsDb(m, p)),
         new("com.apple.coreduet", "HomeDomain", "Library/CoreDuet/People/interactionC.db", PhoneFacts.Interactions, "Contact Interactions (interactionC.db)", Verified, Schema(
             ("ZINTERACTIONS", "Z_PK ZBUNDLEID ZMECHANISM ZDIRECTION ZSENDER ZGROUPNAME ZSTARTDATE ZENDDATE"), ("ZCONTACTS", "Z_PK ZIDENTIFIER ZDISPLAYNAME"),
-            ("Z_2INTERACTIONRECIPIENT?", "Z_2RECIPIENTS Z_3INTERACTIONRECIPIENT")), InteractionsDb),
+            ("Z_2INTERACTIONRECIPIENT?", "Z_2RECIPIENTS Z_3INTERACTIONRECIPIENT")), (m, p, _, _) => InteractionsDb(m, p)),
         new("com.apple.mobilenotes", "AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite", PhoneFacts.Notes, "Notes (NoteStore.sqlite)", Verified, Schema(
             ("ZICCLOUDSYNCINGOBJECT", "Z_PK Z_ENT ZTITLE1 ZTITLE2 ZNAME ZFOLDER ZFOLDERTYPE ZACCOUNT7 ZCREATIONDATE3 ZMODIFICATIONDATE1 ZISPASSWORDPROTECTED ZMARKEDFORDELETION"),
-            ("ZICNOTEDATA", "ZNOTE ZDATA"), ("Z_PRIMARYKEY", "Z_ENT Z_NAME")), NotesDb),
+            ("ZICNOTEDATA", "ZNOTE ZDATA"), ("Z_PRIMARYKEY", "Z_ENT Z_NAME")), (m, p, _, _) => NotesDb(m, p)),
         // The attributes table only adds the original name and the saving app; a drifted one degrades those fields.
         new("com.apple.mobileslideshow", "CameraRollDomain", "Media/PhotoData/Photos.sqlite", PhoneFacts.Photos, "Photos (Photos.sqlite)", Verified, Schema(
             ("ZASSET", "Z_PK ZFILENAME ZDIRECTORY ZKIND ZKINDSUBTYPE ZDATECREATED ZADDEDDATE ZLATITUDE ZLONGITUDE ZHIDDEN ZFAVORITE ZTRASHEDSTATE ZTRASHEDDATE ZISDETECTEDSCREENSHOT ZSAVEDASSETTYPE ZLIBRARYSCOPE ZMOMENTSHARE ZCOLLECTIONSHARE ZCLOUDISMYASSET"),
-            ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), PhotosDb),
+            ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), (m, p, _, _) => PhotosDb(m, p)),
         // WhatsApp's shared container: the chat and call databases; the parsers also read ContactsV2.sqlite and LID.sqlite (via WaIdentity) to turn privacy ids back into numbers and names.
         new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "ChatStorage.sqlite", PhoneFacts.Messages, "WhatsApp Messages (ChatStorage.sqlite)", Verified, Schema(
             ("ZWAMESSAGE", "Z_PK ZMESSAGETYPE ZTEXT ZMESSAGEDATE ZSENTDATE ZISFROMME ZSTARRED ZCHATSESSION ZGROUPMEMBER ZMEDIAITEM"),
             ("ZWACHATSESSION", "Z_PK ZCONTACTJID ZPARTNERNAME ZSESSIONTYPE ZHIDDEN ZARCHIVED"), ("ZWAGROUPMEMBER?", "Z_PK ZMEMBERJID ZCONTACTNAME"),
             ("ZWAMEDIAITEM?", "Z_PK ZMEDIALOCALPATH ZFILESIZE ZMOVIEDURATION ZLATITUDE ZLONGITUDE ZTITLE ZVCARDNAME ZVCARDSTRING"), ("ZWAPROFILEPUSHNAME?", "ZJID ZPUSHNAME")),
-            (m, p) => WhatsAppChats(m, p), (b, m, p, ct) => WhatsAppChats(m, p, WaIdentity.For(b, ct))),
+            (m, p, wa, _) => WhatsAppChats(m, p, wa.Value)),
         new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "CallHistory.sqlite", PhoneFacts.CallLog, "WhatsApp Calls (CallHistory.sqlite)", Verified, Schema(
             ("ZWACDCALLEVENT", "Z_PK ZDATE ZDURATION ZGROUPJIDSTRING"), ("ZWAAGGREGATECALLEVENT?", "Z_PK ZINCOMING ZMISSED ZVIDEO"), ("ZWACDCALLEVENTPARTICIPANT?", "Z_PK ZJIDSTRING")),
-            (m, p) => WhatsAppCalls(m, p), (b, m, p, ct) => WhatsAppCalls(m, p, WaIdentity.For(b, ct))),
+            (m, p, wa, ct) => WhatsAppCalls(m, p, wa.Value, ct)),
     };
 
     private static IReadOnlyDictionary<string, string[]> Schema(params (string Table, string Columns)[] tables) =>

@@ -1140,10 +1140,10 @@ internal static class CorrelationTable
 
         // -- Phones (Gateways #26/#27). Field names are the shared vocabulary (docs/schema/common-fields.md), so one row serves both platforms.
         string[] Ph = { "mobile.android", "mobile.ios" };
-        var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), K(JoinKind.Payee, Norm.PayeeSelf, "counterpart"));   // the payee slot carries the number itself so a payment message can name it
+        var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart", "whatsapp_id"), K(JoinKind.Payee, Norm.PayeeSelf, "counterpart"));   // the payee slot carries the number itself so a payment message can name it
         Projection Body(string tag, Func<Fact, bool> when, params Key[] key) => new(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(new[] { K(JoinKind.Name, Norm.Counterpart, "counterpart") }.Concat(key).ToArray()),
             When: when, Item: F("counterpart_name", "counterpart"), Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: tag, NoCount: true);
-        Add(Ph, "Messages", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
+        Add(Ph, "Messages", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name", "whatsapp_id"),
             Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"),
             Body("msgcode", f => HasBody(f) && Dir(f) is "incoming" or "outgoing", K(JoinKind.Code, Norm.Code, "body", "direction"), K(JoinKind.User, Norm.Sender, "counterpart")),
             Body("msgalert", f => HasBody(f) && Dir(f) == "incoming" && AlertWords.Any(w => f.Fields["body"]!.Contains(w, StringComparison.OrdinalIgnoreCase)), K(JoinKind.User, Norm.Sender, "counterpart")),
@@ -1151,8 +1151,15 @@ internal static class CorrelationTable
             Body("payment", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.Payee, "body")),
             Body("payid", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.PayId, "body")),
             Body("msgmedia", f => Dir(f) == "outgoing" && !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("attachment_sha256")), K(JoinKind.Code, Norm.AttachHash, "attachment_sha256")));
-        Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart"),
+        Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name", "whatsapp_id", "participants"),
             Detail: F("Direction|direction", "Duration (s)|duration_seconds", "App|app"), Group: Triage.Internet, Tag: "call"));
+        // A WhatsApp group or chat notice (one row per notice): one the owner caused (from_me) is the person's act and counts; a notice another member caused is attributed to that actor (a join, a removal, a
+        // subject change by someone else) and is NoCount, because it would have been written had the owner been asleep. Neither joins the message or call playbooks (own tag).
+        Add(new[] { "mobile.ios" }, "WhatsApp Group Events",
+            new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Item: F("chat_name", "action"),
+                Detail: F("Action|action", "Affected|affected_members", "Group|chat_name"), Group: Triage.Internet, Tag: "wagroup", When: f => f.Fields.GetValueOrDefault("from_me") == "true"),
+            new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart", "whatsapp_id")), Item: F("counterpart_name", "counterpart", "whatsapp_id", "chat_name"),
+                Detail: F("Action|action", "Affected|affected_members", "Group|chat_name"), Group: Triage.Internet, Tag: "wagroup", NoCount: true, When: f => f.Fields.GetValueOrDefault("from_me") != "true"));
         // A user install's firstInstallTime is the moment the person installed it (Exact). A preinstalled package's is the
         // factory image or the first boot, so it only bounds when the app existed (Bound), never a person's act.
         Add(new[] { "mobile.android" }, "Installed Applications",
@@ -1418,6 +1425,7 @@ internal static class CorrelationTable
         ["Package History RPMDB"] = State, ["System Log (syslog/messages)"] = "ambient system logging; the user-intent events (logons, sudo, cron) are projected from the auth, journald and audit sources",
         ["Docker Registry Credentials"] = Inventory,
         [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
+        ["WhatsApp Group Summary"] = "per-chat roll-up of the WhatsApp Group Events rows, which carry each notice's own time and actor; it counts them and records no act of its own",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
         ["Shutdown Delays"] = "reboot record of the phone; updates and automatic restarts write it too, so a restart is not a person's act (the lingering-program fields are read by the indicator matcher)",

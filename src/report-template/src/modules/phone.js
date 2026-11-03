@@ -194,8 +194,11 @@ export function groupThreads(messages) {
     t.messages.sort((a, b) => ts(a) - ts(b));
     const last = t.messages[t.messages.length - 1];
     const named = t.messages.find((m) => m.Fields?.counterpart_name);
-    t.title = named?.Fields?.counterpart_name ?? t.messages.find((m) => m.Fields?.chat_name)?.Fields?.chat_name ?? last.Fields?.counterpart ?? "(unknown)";
-    t.number = last.Fields?.counterpart ?? "";
+    const groupName = t.messages.find((m) => m.Fields?.chat_name)?.Fields?.chat_name;
+    const isGroup = t.messages.some((m) => m.Fields?.chat_type === "group");
+    // a group is titled by its own name, never by whoever spoke last or first
+    t.title = isGroup ? groupName ?? "(unnamed group)" : named?.Fields?.counterpart_name ?? groupName ?? last.Fields?.counterpart ?? "(unknown)";
+    t.number = isGroup ? "group chat" : last.Fields?.counterpart ?? "";
     t.app = last.Fields?.app ?? "";
     t.lastAt = ts(last);
     t.preview = last.Fields?.body ?? (last.Fields?.attachment_names ? `📎 ${last.Fields.attachment_names}` : "");
@@ -251,7 +254,8 @@ function bubble(m, hits, spanIndex = new Map()) {
   const out = f.direction === "outgoing";
   const spans = (spanIndex.get(`${m.ModuleId}:${f.record_id}`) ?? []).filter((s) => s.start + s.len <= (f.body ?? "").length);
   const found = [...[...hits.keys()].filter((k) => (f.body ?? "").includes(k)).map((k) => `${hits.get(k).kind} (${hits.get(k).severity})`), ...spans.map((s) => `${s.kind} (${s.severity})`)];
-  const meta = [fmtInstant(f.timestamp_utc) || "time unknown", DIRECTION_WORD[f.direction] ?? f.direction, f.app, ...found].filter(Boolean).join(" · ");
+  const sender = f.chat_type === "group" && f.direction === "incoming" ? f.counterpart_name ?? f.counterpart ?? f.sender_chosen_name ?? f.whatsapp_id : null;
+  const meta = [fmtInstant(f.timestamp_utc) || "time unknown", DIRECTION_WORD[f.direction] ?? f.direction, f.app, sender, ...found].filter(Boolean).join(" · ");
   return el("div", { class: `flex ${out ? "justify-end" : "justify-start"}` }, [
     el("div", { class: `max-w-[75%] rounded-xl px-3.5 py-2.5 ${out ? "bg-accent-cyan/15 border border-accent-cyan/30" : "bg-bg-tertiary/60 border border-border-rest"}` }, [
       el("p", { class: "text-[14px] text-text-primary whitespace-pre-wrap break-words" }, highlightedBody(f.body ?? "", hits, spans)),

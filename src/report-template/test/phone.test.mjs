@@ -26,6 +26,18 @@ test("messages group by thread, newest thread first, oldest message first, named
   assert.equal(threads[1].preview, "second");
 });
 
+test("a WhatsApp chat sharing its number with an iMessage chat stays its own conversation and a group is titled by its name", () => {
+  const wa = (thread, ts, body, extra = {}) => msg(thread, ts, "incoming", body, { app: "WhatsApp", ...extra });
+  const threads = groupThreads([
+    msg("5", "2026-10-25T09:00:00Z", "incoming", "sms"),
+    wa("wa:5", "2026-10-25T10:00:00Z", "g1", { chat_type: "group", chat_name: "Test Group", counterpart_name: "Speaker One", counterpart: "+10000000001" }),
+    wa("wa:5", "2026-10-25T11:00:00Z", "g2", { chat_type: "group", chat_name: "Test Group", counterpart_name: "Speaker Two", counterpart: "+10000000002" }),
+  ]);
+  assert.equal(threads.length, 2);
+  const group = threads.find((t) => t.app === "WhatsApp");
+  assert.deepEqual([group.title, group.number], ["Test Group", "group chat"]);
+});
+
 test("hit index keeps only analyzer hits on phone messages, at their highest severity", () => {
   const hit = (sev, value, sub = "Messages", mod = "mobile.android") => ({
     Severity: sev, Fields: { matchKind: "pii:upi", matchedValue: value, sourceModuleId: mod, sourceSubArtifact: sub, entityType: "IN_UPI_ID" },

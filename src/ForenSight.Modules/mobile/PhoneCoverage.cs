@@ -52,6 +52,8 @@ internal static class PhoneCoverage
         if (backup.DomainFiles is null)
             return "backup read, but its file list could not be counted — this app's files were not checked";
         var files = AppFiles(bundleId, backup);
+        if (files > 0 && IosParsers.Registry.Any(x => string.Equals(x.AppId, bundleId, StringComparison.OrdinalIgnoreCase)))
+            return $"parser ready, but the database(s) it reads are not in the backup ({files.ToString("N0", CultureInfo.InvariantCulture)} other files of the app are); nothing was read";
         if (files > 0)
             return $"in the backup, no parser yet ({files.ToString("N0", CultureInfo.InvariantCulture)} files)";
         return "not in the backup" + (NotInBackupReason.TryGetValue(bundleId, out var why) ? " — " + why : "");
