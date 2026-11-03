@@ -10,7 +10,7 @@ namespace ForenSight.Modules.Common;
 /// - No "-wal" companion (browser closed / cleanly checkpointed) → immutable, read-only URI
 ///   open directly against the target path. SQLite takes no locks, performs no checkpoint,
 ///   creates nothing on the target (Option A "closed-browser fast path").
-/// - "-wal" present (browser live) → byte-copy the main+wal(+shm) triad into a scratch-scoped
+/// - "-wal" present (browser live) → byte-copy the main+wal pair into a scratch-scoped
 ///   temp location (never the target volume; deleted before this collector returns) and open
 ///   THAT copy read-write, so SQLite legitimately replays/checkpoints the WAL against the
 ///   copy — never the target. Captures WAL-pending rows a pure immutable-open would miss.
@@ -41,26 +41,34 @@ internal static class BrowserSqliteAcquisition
             return null;
 
         var walPath = dbPath + "-wal";
-        var shmPath = dbPath + "-shm";
         var journalPath = dbPath + "-journal";
-        // A zero-length -wal is either empty (no rows to replay) or a FIFO/device (opening it would hang): never copied.
-        var hasWal = File.Exists(walPath) && new FileInfo(walPath).Length > 0;
-        // Lab modules get the long per-statement budget; Live the short one.
-        queryBudget ??= moduleId.Contains(".lab", StringComparison.OrdinalIgnoreCase) ? SqliteGuard.LabBudget : SqliteGuard.LiveBudget;
+        // The tier is passed by the caller (Lab callers pass SqliteGuard.LabBudget); the default is the Live budget.
+        queryBudget ??= SqliteGuard.LiveBudget;
 
         try
         {
-            string? walRefusal = null;
-            if (hasWal)
+            // The main DB is vetted on an opened handle BEFORE SQLite sees it: a FIFO/device would hang the open, a symlink could point anywhere.
+            long mainLength;
+            using (var main = UnlockedFileReader.OpenRegular(dbPath, 1, requireContent: true))
+                mainLength = main.Length;
+
+            var hasWal = false;
+            if (File.Exists(walPath))
             {
-                if (string.IsNullOrEmpty(scratchDir))
-                    walRefusal = "no scratch area is available";
-                else if (new FileInfo(walPath).Length > SqliteDeletedRecords.MaxJournalOrWalBytes)
-                    walRefusal = $"the WAL exceeds the {SqliteDeletedRecords.MaxJournalOrWalBytes / (1024 * 1024)} MB copy cap";
-                else if (IsSymlink(walPath) || (File.Exists(shmPath) && IsSymlink(shmPath)))
-                    walRefusal = "the -wal/-shm companion is a symbolic link (not followed)";
+                try
+                {
+                    using var w = UnlockedFileReader.OpenRegular(walPath, 1, requireContent: true);
+                    hasWal = true;
+                }
+                catch (FileNotFoundException) { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    footprint.Record(FootprintKind.Other, moduleId,
+                        $"{subArtifact}: '{Path.GetFileName(dbPath)}' has a -wal that is present but empty, a symbolic link or not a regular file; it was not replayed.");
+                }
             }
 
+            string? walRefusal = hasWal && string.IsNullOrEmpty(scratchDir) ? "no scratch area is available" : null;
             if (hasWal && walRefusal is null)
             {
                 var scratchMain = Path.Combine(scratchDir, Guid.NewGuid().ToString("N") + "_" + SafeFileName(dbPath));
@@ -71,17 +79,15 @@ internal static class BrowserSqliteAcquisition
                     for (var attempt = 0; attempt < 2 && !stable; attempt++)
                     {
                         var before = Fingerprint(dbPath, walPath);
-                        await CopyReadOnlyAsync(dbPath, scratchMain, ct);
-                        await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
-                        if (File.Exists(shmPath) && new FileInfo(shmPath).Length > 0)
-                            await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
+                        await UnlockedFileReader.CopyRegularAsync(dbPath, scratchMain, MaxMainCopyBytes, ct);
+                        await UnlockedFileReader.CopyRegularAsync(walPath, scratchMain + "-wal", SqliteDeletedRecords.MaxJournalOrWalBytes, ct);
                         stable = Fingerprint(dbPath, walPath) == before;
                     }
 
                     footprint.Record(FootprintKind.Other, moduleId,
-                        $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
-                        "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
-                        "there; the on-target path was only ever read, never opened read-write.");
+                        $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal pair " +
+                        "into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
+                        "there (it rebuilds the -shm itself); the on-target path was only ever read, never opened read-write.");
                     if (!stable)
                         footprint.Record(FootprintKind.Other, moduleId,
                             $"{subArtifact}: '{Path.GetFileName(dbPath)}' (database change counter or WAL salts) changed while it was being copied (live store), " +
@@ -90,11 +96,18 @@ internal static class BrowserSqliteAcquisition
                     // Pooling=False: a pooled handle would keep the scratch copy undeletable on Windows (§3).
                     var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = scratchMain, Pooling = false }.ToString());
                     await conn.OpenAsync(ct);
-                    try { Harden(conn, ct, queryBudget); } catch { conn.Dispose(); throw; }
+                    try { Harden(conn, ct, queryBudget, footprint, moduleId, subArtifact); } catch { conn.Dispose(); throw; }
                     return conn;
+                }
+                catch (FileNotFoundException)
+                {
+                    DeleteScratch(scratchMain);
+                    footprint.Record(FootprintKind.Other, moduleId,
+                        $"{subArtifact}: the -wal of '{Path.GetFileName(dbPath)}' was gone while copying (the browser closed and likely checkpointed it into the main file); opened the main file immutable read-only.");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
                 {
+                    DeleteScratch(scratchMain);
                     footprint.Record(FootprintKind.Other, moduleId,
                         $"{subArtifact}: scratch copy of '{Path.GetFileName(dbPath)}' failed ({ex.GetType().Name}: {ex.Message}) — " +
                         "falling back to the immutable read-only open; rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included.");
@@ -109,12 +122,12 @@ internal static class BrowserSqliteAcquisition
             else if (JournalDisclosure(journalPath) is { } journalNote)
                 footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: '{Path.GetFileName(dbPath)}' {journalNote}");
 
-            // Closed-browser fast path: immutable=1 — no locks, no checkpoint, no -wal/-shm creation on the target, and the rollback journal is never read or played back; Pooling=False so no handle outlives this scope.
+            // Closed-browser fast path: immutable=1 — no locks, no checkpoint, no -wal/-shm creation on the target, and SQLite never reads or applies the rollback journal; Pooling=False so no handle outlives this scope.
             // Uri escapes '?' and '#'; ';' is escaped by hand and the builder quotes the value, so a hostile path cannot inject connection-string keywords.
             var uri = new Uri(dbPath).AbsoluteUri.Replace(";", "%3B", StringComparison.Ordinal);
             var roConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = uri + "?mode=ro&immutable=1", Pooling = false }.ToString());
             await roConn.OpenAsync(ct);
-            try { Harden(roConn, ct, queryBudget); } catch { roConn.Dispose(); throw; }
+            try { Harden(roConn, ct, queryBudget, footprint, moduleId, subArtifact); } catch { roConn.Dispose(); throw; }
             return roConn;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -127,7 +140,14 @@ internal static class BrowserSqliteAcquisition
         }
     }
 
-    private static bool IsSymlink(string path) => new FileInfo(path).LinkTarget is not null;
+    // Largest main DB copied into scratch for a WAL replay; bigger opens immutable and the shortfall is disclosed.
+    private const long MaxMainCopyBytes = 4L << 30;
+
+    private static void DeleteScratch(string scratchMain)
+    {
+        foreach (var f in new[] { scratchMain, scratchMain + "-wal", scratchMain + "-shm" })
+            try { File.Delete(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     // SQLite header change counter (bytes 24-27) plus the WAL header salts (bytes 16-23): what moves when a live store changes under the copy.
     private static string Fingerprint(string dbPath, string walPath)
@@ -137,7 +157,7 @@ internal static class BrowserSqliteAcquisition
             var buf = new byte[skip + take];
             try
             {
-                using var s = UnlockedFileReader.OpenRead(path, 4096);
+                using var s = UnlockedFileReader.OpenRegular(path, 4096);
                 var n = 0;
                 while (n < buf.Length && s.Read(buf, n, buf.Length - n) is var r and > 0)
                     n += r;
@@ -148,36 +168,41 @@ internal static class BrowserSqliteAcquisition
         return Convert.ToHexString(Head(dbPath, 24, 4)) + Convert.ToHexString(Head(walPath, 16, 8));
     }
 
-    // Journal beside a store opened immutable: the journal is never read by SQLite or applied; say what its presence means.
+    // Journal beside a store opened immutable: SQLite never reads or applies it; say what its presence means (first 8 bytes read through the strict open).
     private static string? JournalDisclosure(string journalPath)
     {
         try
         {
             if (!File.Exists(journalPath) || new FileInfo(journalPath).Length == 0)
                 return null;
-            if (IsSymlink(journalPath))
-                return "has a symbolic-linked journal beside it that was not followed or applied.";
             var magic = new byte[8];
-            using (var s = UnlockedFileReader.OpenRead(journalPath, 512))
+            using (var s = UnlockedFileReader.OpenRegular(journalPath, 512, requireContent: true))
                 if (s.Read(magic, 0, 8) < 8)
                     magic = new byte[8];
             return magic.AsSpan().SequenceEqual(JournalMagic)
                 ? "has a rollback journal from an interrupted transaction beside it; this read may include that transaction's uncommitted rows and may lack pages it overwrote; the journal itself was not applied."
                 : "has a journal file beside it with no active transaction (zeroed header); it was not applied.";
         }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return "has a rollback journal beside it that could not be inspected; it was not applied.";
+            return "has a journal beside it that is empty, a symbolic link, not a regular file or unreadable; it was not read or applied.";
         }
     }
 
     private static readonly byte[] JournalMagic = { 0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7 };
 
-    // temp_store in RAM plus the hostile-schema guard (trusted_schema off, time budget) on every connection handed out.
-    private static void Harden(SqliteConnection conn, CancellationToken ct, TimeSpan? budget)
+    // temp_store in RAM plus the hostile-schema guard (trusted_schema off, time budget, value limit) on every connection handed out; views found are disclosed.
+    private static void Harden(SqliteConnection conn, CancellationToken ct, TimeSpan? budget, FootprintLog footprint, string moduleId, string subArtifact)
     {
         TempStoreInMemory(conn);
-        SqliteGuard.Apply(conn, ct, budget);
+        var views = SqliteGuard.Apply(conn, ct, budget);
+        if (views.Count > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"{subArtifact}: the store defines view(s) {string.Join(", ", views.Select(v => $"'{v}'"))}; a collector reads tables only, so any read through a view is refused and that table is not read.");
     }
 
     // Sort/temp-index spill stays in RAM — SQLite would otherwise write it to the OS temp dir, i.e. the target.
@@ -186,18 +211,6 @@ internal static class BrowserSqliteAcquisition
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "PRAGMA temp_store=MEMORY;";
         cmd.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// Read-only, share-permissive copy of one file into the ephemeral scratch area. Never
-    /// opens the source read-write; the destination is our own scratch file, not the target.
-    /// </summary>
-    private static async Task CopyReadOnlyAsync(string source, string destination, CancellationToken ct)
-    {
-        await using var src = UnlockedFileReader.OpenRead(source);
-        await using var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None,
-            bufferSize: 81920, useAsync: true);
-        await src.CopyToAsync(dst, ct);
     }
 
     private static string SafeFileName(string path) =>

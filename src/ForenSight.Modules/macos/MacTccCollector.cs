@@ -52,7 +52,7 @@ internal static class MacTccCollector
     private static async Task<IReadOnlyList<Fact>> ReadTccAsync(
         string moduleId, string scratchDir, string dbPath, string scope, CollectionContext context, CancellationToken ct)
     {
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(dbPath, scratchDir, moduleId, Sub, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(dbPath, scratchDir, moduleId, Sub, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>();
 
@@ -60,7 +60,7 @@ internal static class MacTccCollector
         {
             return await ReadAccessRowsAsync(conn, moduleId, scope, dbPath, ct);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
         {
             // Hostile/corrupt DB, or a schema drift on a future macOS version — isolate, never crash.
             context.Footprint.Record(FootprintKind.Other, moduleId,

@@ -148,7 +148,7 @@ internal static class WalletFileParser
     private static async Task<IReadOnlyList<Fact>> ParseBitcoinCoreSqliteAsync(
         string moduleId, string app, string path, string scratchDir, CollectionContext context, CancellationToken ct)
     {
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubArtifact, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubArtifact, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>();
 

@@ -840,7 +840,7 @@ internal static class SqliteDeletedRecords
     private static long ReadUInt32BE(byte[] buf, int offset) =>
         ((long)buf[offset] << 24) | ((long)buf[offset + 1] << 16) | ((long)buf[offset + 2] << 8) | buf[offset + 3];
 
-    private static FileStream OpenReadOnly(string path) => UnlockedFileReader.OpenRead(path);
+    private static FileStream OpenReadOnly(string path) => UnlockedFileReader.OpenRegular(path);
 
     private static long SafeLength(string path)
     {

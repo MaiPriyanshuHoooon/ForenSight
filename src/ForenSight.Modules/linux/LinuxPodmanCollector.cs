@@ -90,7 +90,7 @@ internal static class LinuxPodmanCollector
     {
         var result = new Dictionary<string, PodmanStateInfo>(StringComparer.Ordinal);
         var dbPath = Path.Combine(storageRoot, "db.sql");
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(dbPath, scratchDir, moduleId, SubContainer, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(dbPath, scratchDir, moduleId, SubContainer, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return result;
 
@@ -114,7 +114,7 @@ internal static class LinuxPodmanCollector
                 catch (JsonException) { } // one malformed state blob — isolate, keep other containers' state
             }
         }
-        catch (SqliteException ex)
+        catch (SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubContainer}: querying ContainerState in '{dbPath}' failed ({ex.GetType().Name}) — " +

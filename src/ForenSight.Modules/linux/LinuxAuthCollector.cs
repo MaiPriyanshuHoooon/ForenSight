@@ -808,7 +808,7 @@ internal static class LinuxAuthCollector
         if (!File.Exists(path))
             return Array.Empty<Fact>();
 
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubSqliteLogons, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubSqliteLogons, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>();
 
@@ -818,7 +818,7 @@ internal static class LinuxAuthCollector
                 ? await ReadWtmpdbRowsAsync(conn, moduleId, path, ct)
                 : await ReadLastlog2RowsAsync(conn, moduleId, path, ct);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubSqliteLogons}: '{path}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped. " +

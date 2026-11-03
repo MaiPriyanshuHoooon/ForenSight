@@ -157,7 +157,7 @@ internal static class SafariBrowserCollector
 
         var containerSafari = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Safari");
         using (var tabsConn = await BrowserSqliteAcquisition.OpenAsync(
-                   Path.Combine(containerSafari, "SafariTabs.db"), scratchDir, moduleId, SubSessions, context.Footprint, ct))
+                   Path.Combine(containerSafari, "SafariTabs.db"), scratchDir, moduleId, SubSessions, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (tabsConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
@@ -167,7 +167,7 @@ internal static class SafariBrowserCollector
         var cachePath = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data",
                                      "Library", "Caches", "com.apple.Safari", "Cache.db");
         using (var cacheConn = await BrowserSqliteAcquisition.OpenAsync(
-                   cachePath, scratchDir, moduleId, SubCache, context.Footprint, ct))
+                   cachePath, scratchDir, moduleId, SubCache, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (cacheConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCache,
@@ -203,7 +203,7 @@ internal static class SafariBrowserCollector
                 return null;
             }
         }
-        return await BrowserSqliteAcquisition.OpenAsync(dbPath, scratchDir, moduleId, subArtifact, context.Footprint, ct);
+        return await BrowserSqliteAcquisition.OpenAsync(dbPath, scratchDir, moduleId, subArtifact, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
     }
 
     // ---- History.db (SQLite) ------------------------------------------------------------------
@@ -670,7 +670,7 @@ internal static class SafariBrowserCollector
             cmd.CommandText = $"SELECT request_key, time_stamp FROM cfurl_cache_response LIMIT {RowCap};";
             SqliteDataReader reader;
             try { reader = cmd.ExecuteReader(); }
-            catch (SqliteException) { return Array.Empty<Fact>(); }
+            catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23)) { return Array.Empty<Fact>(); }
 
             using (reader)
             {

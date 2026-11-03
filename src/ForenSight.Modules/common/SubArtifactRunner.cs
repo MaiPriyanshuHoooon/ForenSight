@@ -60,6 +60,12 @@ internal static class SubArtifactRunner
             // The guard's progress handler interrupted the statement because the scan was cancelled.
             throw new OperationCanceledException(ct);
         }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is 9 or 23)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, ex.SqliteErrorCode == 9
+                ? $"{subArtifact}: skipped — stopped at the time budget (a hostile or runaway statement was interrupted); rows read so far are not reported."
+                : $"{subArtifact}: skipped — a view or trigger in this store stood in for a table the collector reads (refused, not executed); not read.");
+        }
         catch (Exception ex)
         {
             // Covers TCC/FDA denials, locked files, malformed SQLite/JSON/plist/LZ4 — never

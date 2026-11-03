@@ -110,7 +110,7 @@ internal sealed class IosBackup
     public List<string> List(string domain, string prefix)
     {
         var list = new List<string>();
-        using var conn = OpenReadOnly(_manifestDbPath);
+        using var conn = OpenReadOnly(_manifestDbPath, immutable: true);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT relativePath FROM Files WHERE domain = $d AND flags = 1 AND substr(relativePath, 1, $n) = $p ORDER BY relativePath";
         cmd.Parameters.AddWithValue("$d", domain);
@@ -126,7 +126,7 @@ internal sealed class IosBackup
     public Dictionary<string, int> DomainFileCounts()
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        using var conn = OpenReadOnly(_manifestDbPath);
+        using var conn = OpenReadOnly(_manifestDbPath, immutable: true);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT domain, COUNT(*) FROM Files WHERE flags = 1 AND domain IS NOT NULL GROUP BY domain";
         using var r = cmd.ExecuteReader();
@@ -230,7 +230,7 @@ internal sealed class IosBackup
     {
         string? fileId = null;
         byte[]? record = null;
-        using (var conn = OpenReadOnly(_manifestDbPath))
+        using (var conn = OpenReadOnly(_manifestDbPath, immutable: true))
         using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = "SELECT fileID, file FROM Files WHERE domain = $d AND relativePath = $p AND flags = 1 LIMIT 1";
@@ -275,11 +275,13 @@ internal sealed class IosBackup
     /// <c>trusted_schema</c> does not stop it. So every statement on the connection runs under a time budget
     /// enforced by SQLite's progress handler; past it, or once <paramref name="ct"/> fires, SQLite interrupts
     /// the statement and the read fails (disclosed per database), never the scan.</summary>
-    public static SqliteConnection OpenReadOnly(string path, CancellationToken ct = default, TimeSpan? budget = null)
+    public static SqliteConnection OpenReadOnly(string path, CancellationToken ct = default, TimeSpan? budget = null, bool immutable = false)
     {
+        // immutable=1: SQLite never reads the stored Manifest.db-journal and never creates a -shm beside the evidence; ';' is escaped so the path cannot inject keywords.
         var conn = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+            DataSource = immutable ? new Uri(Path.GetFullPath(path)).AbsoluteUri.Replace(";", "%3B", StringComparison.Ordinal) + "?mode=ro&immutable=1" : path,
+            Mode = immutable ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly, Pooling = false,
         }.ToString());
         conn.Open();
         SqliteGuard.Apply(conn, ct, budget);

@@ -62,7 +62,7 @@ internal static class MacExecutionUsageCollector
         string moduleId, string scratchDir, string home, CollectionContext context, CancellationToken ct)
     {
         var path = Path.Combine(home, "Library", "Application Support", "Knowledge", "knowledgeC.db");
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubUsage, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubUsage, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         return conn is null ? Array.Empty<Fact>() : await ReadKnowledgeCAsync(conn, moduleId, ct);
     }
 
@@ -206,7 +206,7 @@ internal static class MacExecutionUsageCollector
         // is a genuine SQLite database despite the ".../Preferences/..." path), NOT under
         // "Application Support/Quarantine" as an unverified guess might assume.
         var path = Path.Combine(home, "Library", "Preferences", "com.apple.LaunchServices.QuarantineEventsV2");
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubQuarantine, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubQuarantine, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>();
 

@@ -237,7 +237,7 @@ internal static class ChromiumBrowserCollector
     {
         var historyPath = System.IO.Path.Combine(profileDir, "History");
         using (var historyConn = await BrowserSqliteAcquisition.OpenAsync(
-                   historyPath, scratchDir, moduleId, SubHistory, context.Footprint, ct))
+                   historyPath, scratchDir, moduleId, SubHistory, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (historyConn is not null)
             {
@@ -278,7 +278,7 @@ internal static class ChromiumBrowserCollector
         if (!File.Exists(cookiesPath))
             cookiesPath = System.IO.Path.Combine(profileDir, "Cookies");
         using (var cookiesConn = await BrowserSqliteAcquisition.OpenAsync(
-                   cookiesPath, scratchDir, moduleId, SubCookies, context.Footprint, ct))
+                   cookiesPath, scratchDir, moduleId, SubCookies, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (cookiesConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
@@ -286,7 +286,7 @@ internal static class ChromiumBrowserCollector
         }
 
         using (var webDataConn = await BrowserSqliteAcquisition.OpenAsync(
-                   System.IO.Path.Combine(profileDir, "Web Data"), scratchDir, moduleId, SubAutofill, context.Footprint, ct))
+                   System.IO.Path.Combine(profileDir, "Web Data"), scratchDir, moduleId, SubAutofill, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (webDataConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubAutofill,
@@ -294,7 +294,7 @@ internal static class ChromiumBrowserCollector
         }
 
         using (var loginConn = await BrowserSqliteAcquisition.OpenAsync(
-                   System.IO.Path.Combine(profileDir, "Login Data"), scratchDir, moduleId, SubLogins, context.Footprint, ct))
+                   System.IO.Path.Combine(profileDir, "Login Data"), scratchDir, moduleId, SubLogins, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (loginConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubLogins,
@@ -355,7 +355,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException)
+        catch (SqliteException sqlEx358) when (sqlEx358.SqliteErrorCode is not (9 or 23))
         {
             // Older/newer schema without this exact column set — skip this sub-artifact only.
         }
@@ -381,7 +381,7 @@ internal static class ChromiumBrowserCollector
                           reader.IsDBNull(1) ? null : reader.GetString(1),
                           BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))));
         }
-        catch (SqliteException)
+        catch (SqliteException sqlEx384) when (sqlEx384.SqliteErrorCode is not (9 or 23))
         {
             // A schema variant without urls.last_visit_time must cost the TIMESTAMP, not every
             // search term in the profile — dropping the whole sub-artifact over one missing column
@@ -397,7 +397,7 @@ internal static class ChromiumBrowserCollector
                               reader.IsDBNull(1) ? null : reader.GetString(1),
                               null));
             }
-            catch (SqliteException)
+            catch (SqliteException sqlEx400) when (sqlEx400.SqliteErrorCode is not (9 or 23))
             {
                 return facts;
             }
@@ -447,7 +447,7 @@ internal static class ChromiumBrowserCollector
     {
         var ranked = new List<(string Url, long Rank, string? Title)>();
         using (var topConn = await BrowserSqliteAcquisition.OpenAsync(
-                   System.IO.Path.Combine(profileDir, "Top Sites"), scratchDir, moduleId, SubTopSites, context.Footprint, ct))
+                   System.IO.Path.Combine(profileDir, "Top Sites"), scratchDir, moduleId, SubTopSites, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (topConn is not null)
             {
@@ -462,7 +462,7 @@ internal static class ChromiumBrowserCollector
                                         reader.IsDBNull(1) ? 0 : reader.GetInt64(1),
                                         reader.IsDBNull(2) ? null : reader.GetString(2)));
                 }
-                catch (SqliteException)
+                catch (SqliteException sqlEx465) when (sqlEx465.SqliteErrorCode is not (9 or 23))
                 {
                     // Schema older/newer than top_sites(url, url_rank, title) — fall through to History.
                 }
@@ -577,7 +577,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException)
+        catch (SqliteException sqlEx580) when (sqlEx580.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;
@@ -611,7 +611,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException)
+        catch (SqliteException sqlEx614) when (sqlEx614.SqliteErrorCode is not (9 or 23))
         {
             // Login Data is frequently locked more aggressively than History; a query-level
             // failure here degrades just this sub-artifact.
@@ -1152,7 +1152,7 @@ internal static class ChromiumBrowserCollector
         {
             ct.ThrowIfCancellationRequested();
             using var conn = await BrowserSqliteAcquisition.OpenAsync(
-                System.IO.Path.Combine(profileDir, file), scratchDir, moduleId, SubResidue, context.Footprint, ct);
+                System.IO.Path.Combine(profileDir, file), scratchDir, moduleId, SubResidue, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
             if (conn is null)
                 continue;
 
@@ -1160,7 +1160,7 @@ internal static class ChromiumBrowserCollector
             cmd.CommandText = query;
             SqliteDataReader reader;
             try { reader = cmd.ExecuteReader(); }
-            catch (SqliteException) { continue; } // schema variant without this table — skip this source only
+            catch (SqliteException sqlEx1163) when (sqlEx1163.SqliteErrorCode is not (9 or 23)) { continue; } // schema variant without this table — skip this source only
 
             using (reader)
             {

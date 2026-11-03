@@ -65,7 +65,7 @@ public sealed class SqliteHardeningTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_journal_beside_the_target_is_never_applied_or_read_and_a_super_journal_victim_survives(bool activeHeader)
+    public async Task SQLite_never_reads_or_applies_a_journal_beside_the_target_and_a_super_journal_victim_survives(bool activeHeader)
     {
         using var target = new TempDirectory();
         using var scratch = new TempDirectory();
@@ -137,6 +137,120 @@ public sealed class SqliteHardeningTests
         await using var conn = await open;
         Assert.NotNull(conn);
         Assert.Equal("https://a.test/", Scalar(conn!, "SELECT url FROM urls"));
+    }
+
+    private static async Task<SqliteConnection?> Open(string db, string scratch, FootprintLog fp, TimeSpan? budget = null)
+    {
+        var open = BrowserSqliteAcquisition.OpenAsync(db, scratch, "t", "Browsing History", fp, CancellationToken.None, budget);
+        Assert.Same(open, await Task.WhenAny(open, Task.Delay(TimeSpan.FromSeconds(20))));
+        return await open;
+    }
+
+    private static void Mkfifo(string path)
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mkfifo") { ArgumentList = { path } })!;
+        p.WaitForExit();
+    }
+
+    [Fact]
+    public async Task A_fifo_as_the_main_db_is_skipped_within_a_bound_and_disclosed()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var target = new TempDirectory();
+        using var scratch = new TempDirectory();
+        var db = Path.Combine(target.Path, "History");
+        Mkfifo(db);
+        var fp = new FootprintLog();
+        Assert.Null(await Open(db, scratch.Path, fp));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("skipped") && e.Detail.Contains("not a regular"));
+    }
+
+    [Fact]
+    public async Task A_symlinked_main_db_and_a_huge_sparse_main_db_never_fill_scratch_and_are_disclosed()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var target = new TempDirectory();
+        using var scratch = new TempDirectory();
+        var fp = new FootprintLog();
+        var linked = Path.Combine(target.Path, "Linked");
+        File.CreateSymbolicLink(linked, "/dev/zero");
+        File.WriteAllBytes(linked + "-wal", new byte[1]);
+        Assert.Null(await Open(linked, scratch.Path, fp));
+
+        var sparse = MakeDb(target.Path, "Sparse");
+        using (var f = new FileStream(sparse, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            f.SetLength(5L << 30); // sparse 5 GB: over the 4 GB main-copy cap
+        File.WriteAllBytes(sparse + "-wal", new byte[40]);
+        using (var c = await Open(sparse, scratch.Path, fp))
+            Assert.NotNull(c);
+        Assert.Empty(Directory.GetFiles(scratch.Path));
+        var notes = string.Join("\n", fp.Snapshot().Select(e => e.Detail));
+        Assert.Contains("copy cap", notes);
+        Assert.Contains("symbolic link", notes);
+    }
+
+    [Fact]
+    public async Task A_zeroblob_generated_column_fails_fast_instead_of_allocating()
+    {
+        using var target = new TempDirectory();
+        using var scratch = new TempDirectory();
+        var db = MakeDb(target.Path);
+        using (var c = new SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            c.Open();
+            Exec(c, "CREATE TABLE g(a, x AS (zeroblob(900000000)))");
+            for (var i = 0; i < 6; i++)
+                Exec(c, "INSERT INTO g(a) VALUES (1)");
+        }
+        await using var conn = await Open(db, scratch.Path, new FootprintLog());
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var ex = Assert.ThrowsAny<SqliteException>(() => Scalar(conn!, "SELECT x FROM g"));
+        Assert.Contains("too big", ex.Message);
+        // printf past the limit either errors or returns a truncated string; it must never hold 900 MB.
+        try { Assert.True(Scalar(conn!, "SELECT printf('%*d', 900000000, 1)") is not string r || r.Length <= 64 * 1024 * 1024); }
+        catch (SqliteException) { }
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Count_over_a_recursive_view_is_denied_fast_and_a_view_standing_in_for_a_table_is_disclosed()
+    {
+        using var target = new TempDirectory();
+        using var scratch = new TempDirectory();
+        var db = MakeDb(target.Path);
+        using (var c = new SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            c.Open();
+            Exec(c, "CREATE VIEW downloads AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r) SELECT n FROM r");
+        }
+        var fp = new FootprintLog();
+        await using var conn = await Open(db, scratch.Path, fp, TimeSpan.FromSeconds(60));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.ThrowsAny<SqliteException>(() => Scalar(conn!, "SELECT count(*) FROM downloads"));
+        Assert.ThrowsAny<SqliteException>(() => Scalar(conn!, "SELECT EXISTS(SELECT 1 FROM downloads)"));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("'downloads'") && e.Detail.Contains("view"));
+    }
+
+    [Fact]
+    public void A_stored_manifest_db_is_opened_immutable_and_no_shm_appears_beside_it()
+    {
+        using var dir = new TempDirectory();
+        var db = Path.Combine(dir.Path, "Manifest.db");
+        using (var c = new SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            c.Open();
+            Exec(c, "PRAGMA journal_mode=WAL");
+            Exec(c, "CREATE TABLE Files (fileID TEXT)");
+            Exec(c, "INSERT INTO Files VALUES ('ab')");
+        }
+        foreach (var f in Directory.GetFiles(dir.Path).Where(f => f != db))
+            File.Delete(f);
+        using (var conn = ForenSight.Modules.Mobile.Ios.IosBackup.OpenReadOnly(db, immutable: true))
+            Assert.Equal("ab", Scalar(conn, "SELECT fileID FROM Files"));
+        Assert.Equal(new[] { db }, Directory.GetFiles(dir.Path));
     }
 
     [Fact]

@@ -99,7 +99,7 @@ internal static class LinuxPackageHistoryCollector
             return Array.Empty<Fact>();
         }
 
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(sqlitePath, scratchDir, moduleId, SubRpmDb, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(sqlitePath, scratchDir, moduleId, SubRpmDb, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>();
 
@@ -107,7 +107,7 @@ internal static class LinuxPackageHistoryCollector
         {
             return await ReadRpmPackagesAsync(conn, moduleId, ct);
         }
-        catch (SqliteException ex)
+        catch (SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubRpmDb}: query against '{sqlitePath}' failed ({ex.GetType().Name}: {ex.Message}) — " +

@@ -11,23 +11,22 @@ internal static class SqliteGuard
     /// <summary>Per-statement budget for Lab scans and phone databases (years of messages read in seconds, so this is generous).</summary>
     internal static readonly TimeSpan LabBudget = TimeSpan.FromMinutes(10);
 
-    // Process-wide (SQLite offers no per-connection heap cap); generous so the ephemeral fact store never meets it.
-    private const long HeapCeilingBytes = 6L * 1024 * 1024 * 1024;
-    private static readonly object HeapOnce = new();
-    private static bool _heapSet;
+    /// <summary>The budget tier for a scan: Lab gets the long one.</summary>
+    internal static TimeSpan BudgetFor(bool labMode) => labMode ? LabBudget : LiveBudget;
 
-    /// <summary>Per-statement time budget (the clock restarts at each statement start), <c>trusted_schema</c> off, a heap ceiling, and every
-    /// view in the store made unreadable: a collector reads real tables, so a view standing in for one is hostile and fails that read
-    /// (SqliteException "not authorized") instead of running attacker SQL. Past the budget, or once <paramref name="ct"/> fires, SQLite
-    /// interrupts the statement; the read fails (disclosed per sub-artifact), never the scan.</summary>
-    public static void Apply(SqliteConnection conn, CancellationToken ct, TimeSpan? budget = null)
+    // One value, blob or SQL string over this fails with "string or blob too big" instead of allocating (zeroblob / printf bombs); per connection, so the shared SQLite heap is never capped.
+    private const int MaxValueBytes = 64 * 1024 * 1024;
+    private const int SqliteLimitLength = 0;
+    private const int SqliteRecursive = 33;
+
+    /// <summary>Per-statement time budget (the clock restarts at each statement start) plus a cumulative in-statement ceiling of four budgets per connection,
+    /// <c>trusted_schema</c> off, a value-size limit, and an authorizer that denies every view or trigger body (any call whose innermost view/trigger is set), view
+    /// reads and recursive CTEs: a collector reads real tables, so a view standing in for one fails that read (SqliteException "not authorized") instead of
+    /// running attacker SQL. Past the budget, or once <paramref name="ct"/> fires, SQLite interrupts the statement; the read fails (disclosed per sub-artifact),
+    /// never the scan. Returns the names of any views found, for disclosure.</summary>
+    public static IReadOnlyList<string> Apply(SqliteConnection conn, CancellationToken ct, TimeSpan? budget = null)
     {
-        lock (HeapOnce)
-            if (!_heapSet)
-            {
-                SQLitePCL.raw.sqlite3_hard_heap_limit64(HeapCeilingBytes);
-                _heapSet = true;
-            }
+        SQLitePCL.raw.sqlite3_limit(conn.Handle, SqliteLimitLength, MaxValueBytes);
 
         var views = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using (var q = conn.CreateCommand())
@@ -40,16 +39,26 @@ internal static class SqliteGuard
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var limit = budget ?? LabBudget;
+        var ceiling = limit * 4;
+        long last = System.Diagnostics.Stopwatch.GetTimestamp();
+        var busy = TimeSpan.Zero;
         // Statement start (v1 trace) restarts the clock; the progress handler interrupts only inside a running statement.
-        SQLitePCL.raw.sqlite3_trace(conn.Handle, (object _, string _) => clock.Restart(), null);
-        SQLitePCL.raw.sqlite3_progress_handler(conn.Handle, 10_000,
-            _ => clock.Elapsed > limit || ct.IsCancellationRequested ? 1 : 0, null);
-        if (views.Count > 0)
-            SQLitePCL.raw.sqlite3_set_authorizer(conn.Handle,
-                (_, action, p1, _, _, _) => action == SQLitePCL.raw.SQLITE_READ && p1.utf8_to_string() is { } t && views.Contains(t) ? SQLitePCL.raw.SQLITE_DENY : SQLitePCL.raw.SQLITE_OK,
-                null);
+        SQLitePCL.raw.sqlite3_trace(conn.Handle, (object _, string _) => { clock.Restart(); last = System.Diagnostics.Stopwatch.GetTimestamp(); }, null);
+        SQLitePCL.raw.sqlite3_progress_handler(conn.Handle, 10_000, _ =>
+        {
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            busy += System.Diagnostics.Stopwatch.GetElapsedTime(last, now);
+            last = now;
+            return clock.Elapsed > limit || busy > ceiling || ct.IsCancellationRequested ? 1 : 0;
+        }, null);
+        SQLitePCL.raw.sqlite3_set_authorizer(conn.Handle,
+            (_, action, p1, _, _, inner) => action == SqliteRecursive || inner.utf8_to_string() is not null
+                || (action == SQLitePCL.raw.SQLITE_READ && p1.utf8_to_string() is { } t && views.Contains(t))
+                ? SQLitePCL.raw.SQLITE_DENY : SQLitePCL.raw.SQLITE_OK,
+            null);
         using var pragma = conn.CreateCommand();
         pragma.CommandText = "PRAGMA trusted_schema = OFF;";
         pragma.ExecuteNonQuery();
+        return views.ToList();
     }
 }

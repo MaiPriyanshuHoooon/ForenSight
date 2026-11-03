@@ -258,14 +258,14 @@ internal static class MacInstallLogCollector
             "denial on SystemPolicy is expected unelevated (skip + disclose), not a crash. Schema per " +
             "public DFIR documentation, not locally hardware-verified (no root on this dev host).");
         var policyPath = Path.Combine(baseDir, "SystemPolicy");
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(policyPath, scratchDir, moduleId, SubGatekeeper, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(policyPath, scratchDir, moduleId, SubGatekeeper, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is not null)
         {
             try
             {
                 facts.AddRange(await ReadAuthorityRowsAsync(conn, moduleId, policyPath, ct));
             }
-            catch (Microsoft.Data.Sqlite.SqliteException ex)
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{SubGatekeeper}: 'authority' query failed ({ex.GetType().Name}: {ex.Message}) — schema " +

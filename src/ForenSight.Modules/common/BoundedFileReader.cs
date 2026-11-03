@@ -30,8 +30,16 @@ internal static class BoundedFileReader
                 $"'{(stream as FileStream)?.Name ?? stream.GetType().Name}' is {stream.Length:N0} bytes, " +
                 $"exceeding the {maxBytes / (1024 * 1024)}MB size cap for this file type — not read into memory.");
 
-        using var mem = new MemoryStream(capacity: (int)stream.Length);
-        stream.CopyTo(mem);
+        // Read at most maxBytes+1 so a file that grew past the sampled length still trips the cap.
+        using var mem = new MemoryStream(capacity: (int)Math.Min(stream.Length, maxBytes));
+        var buf = new byte[81920];
+        int n;
+        while ((n = stream.Read(buf, 0, (int)Math.Min(buf.Length, maxBytes + 1 - mem.Length))) > 0)
+        {
+            mem.Write(buf, 0, n);
+            if (mem.Length > maxBytes)
+                throw new InvalidDataException($"the file grew past the {maxBytes / (1024 * 1024)}MB size cap while being read — not read into memory.");
+        }
         return mem.ToArray();
     }
 }

@@ -223,7 +223,7 @@ internal static class FirefoxBrowserCollector
     {
         var placesPath = Path.Combine(profileDir, "places.sqlite");
         using (var placesConn = await BrowserSqliteAcquisition.OpenAsync(
-                   placesPath, scratchDir, moduleId, SubHistory, context.Footprint, ct))
+                   placesPath, scratchDir, moduleId, SubHistory, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (placesConn is not null)
             {
@@ -247,7 +247,7 @@ internal static class FirefoxBrowserCollector
         }
 
         using (var cookiesConn = await BrowserSqliteAcquisition.OpenAsync(
-                   Path.Combine(profileDir, "cookies.sqlite"), scratchDir, moduleId, SubCookies, context.Footprint, ct))
+                   Path.Combine(profileDir, "cookies.sqlite"), scratchDir, moduleId, SubCookies, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (cookiesConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
@@ -255,7 +255,7 @@ internal static class FirefoxBrowserCollector
         }
 
         using (var formConn = await BrowserSqliteAcquisition.OpenAsync(
-                   Path.Combine(profileDir, "formhistory.sqlite"), scratchDir, moduleId, SubFormHistory, context.Footprint, ct))
+                   Path.Combine(profileDir, "formhistory.sqlite"), scratchDir, moduleId, SubFormHistory, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode)))
         {
             if (formConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubFormHistory,
@@ -495,7 +495,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException)
+        catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;
@@ -528,7 +528,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException)
+        catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;
@@ -605,7 +605,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException)
+        catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;

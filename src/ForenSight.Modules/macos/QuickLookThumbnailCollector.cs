@@ -156,7 +156,7 @@ internal static class QuickLookThumbnailCollector
             $"{Sub}: opening '{indexPath}' read-only. It lives inside a 'mount_apfs -o ro' snapshot mount, so " +
             "this read canNOT update its atime — the kernel refuses writes to that mount. The thumbnailed " +
             "source files themselves are never opened, so their timestamps are untouched.");
-        using var conn = await BrowserSqliteAcquisition.OpenAsync(indexPath, scratchDir, moduleId, Sub, context.Footprint, ct);
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(indexPath, scratchDir, moduleId, Sub, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>(); // OpenAsync already disclosed why
 
@@ -164,7 +164,7 @@ internal static class QuickLookThumbnailCollector
         {
             return await ReadRowsAsync(conn, moduleId, cacheDir, mountPoint, cachedUser, context, ct);
         }
-        catch (SqliteException ex)
+        catch (SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: '{indexPath}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped, other caches unaffected.");
@@ -306,6 +306,8 @@ internal static class QuickLookThumbnailCollector
                            $"ON t.{Q(fkCol)} = f.{Q(fsIdCol)} LIMIT {RowCap + 1}";
         using var reader = await cmd.ExecuteReaderAsync(ct);
         int rowsSeen = 0;
+        // Buffer first, probe the filesystem after the statement is done: probing per row would run inside the statement's time budget.
+        var raw = new List<(string? Src, string? Vol, string? Hit, long? Off, long? Len, long? W, long? H)>();
         while (await reader.ReadAsync(ct))
         {
             ct.ThrowIfCancellationRequested();
@@ -331,8 +333,12 @@ internal static class QuickLookThumbnailCollector
             long? width = widthCol is not null ? AsInt64(reader["w"]) : null;
             long? height = heightCol is not null ? AsInt64(reader["h"]) : null;
 
-            var (stillExists, note) = ResolveLiveness(srcPath, mountPoint);
-            rows.Add(new QuickLookRow(srcPath, vol, stillExists, hitDate, offset, length, width, height, cacheDir, note));
+            raw.Add((srcPath, vol, hitDate, offset, length, width, height));
+        }
+        foreach (var r in raw)
+        {
+            var (stillExists, note) = ResolveLiveness(r.Src, mountPoint);
+            rows.Add(new QuickLookRow(r.Src, r.Vol, stillExists, r.Hit, r.Off, r.Len, r.W, r.H, cacheDir, note));
         }
         return rows;
     }
