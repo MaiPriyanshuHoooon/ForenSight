@@ -60,7 +60,9 @@
       "aac",
       "m4a",
       "voice",
-      "recording"
+      "recording",
+      "voice note",
+      "voice message"
     ],
     [
       "document",
@@ -129,7 +131,10 @@
       "discord",
       "slack",
       "imessage",
-      "dm"
+      "dm",
+      "group chat",
+      "sticker",
+      "link preview"
     ],
     [
       "vpn",
@@ -217,7 +222,8 @@
       "carved",
       "carving",
       "undeleted",
-      "recovered"
+      "recovered",
+      "deleted for everyone"
     ],
     [
       "torrent",
@@ -258,7 +264,8 @@
       "geotag",
       "gps_latitude",
       "gps_longitude",
-      "geotagged"
+      "geotagged",
+      "location share"
     ],
     [
       "financial",
@@ -357,6 +364,25 @@
       "escort",
       "camsite",
       "onlyfans"
+    ],
+    [
+      "voice call",
+      "video call",
+      "missed call",
+      "call log",
+      "call history",
+      "facetime"
+    ],
+    [
+      "contact card",
+      "vcard",
+      "address book",
+      "contacts"
+    ],
+    [
+      "starred",
+      "favourite",
+      "favorite"
     ]
   ]
 }
