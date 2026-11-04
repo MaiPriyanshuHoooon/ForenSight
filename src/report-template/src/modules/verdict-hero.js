@@ -15,7 +15,7 @@ export function parseVerdict(fact) {
   const tier = F.verdict === "SEIZE" || F.verdict === "LOW" ? F.verdict : "REVIEW";
   const lenses = parseJ(F.lenses, []).map((l) => ({ ...l, score: num(l.score), raw: num(l.raw), indicators: l.indicators ?? [], state: l.state ?? "assessed" }));
   return {
-    id: F.finding_id ?? "TRIAGE-VERDICT-01#1", tier, word: WORDS[tier], text: F.verdict_text ?? "", override: F.override === "critical_ioc", score: num(F.score), lenses,
+    id: F.finding_id ?? "TRIAGE-VERDICT-01#1", tier, word: WORDS[tier], text: F.verdict_text ?? "", override: F.override === "critical_ioc", seizeMatch: F.override === "seize_on_match", score: num(F.score), lenses,
     reasons: parseJ(F.reasons, []), explain: F.tier_explanation ?? "", actions: parseJ(F.actions, []), handling: parseJ(F.handling_flags, {}) ?? {},
     confidence: F.confidence ?? "", confMods: String(F.confidence_modules ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     notExamined: parseJ(F.not_examined, []), caveat: F.caveat || FIXED_CAVEAT, label: F.label || DEFAULT_LABEL,
@@ -32,12 +32,12 @@ const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = pol(cx, cy, r, a0), [x1, y
 
 function lensRows(V, l) {
   if (l.state === "unassessed") return [["Not assessed", l.state_note || "The modules or lists this area needs were not available."], ["", "It adds nothing to the score and is not a zero."]];
-  const rows = l.indicators.length ? l.indicators.map((x) => [`${x.label}${x.superseded_by ? " (replaced by a stronger one)" : ""}`, `+${x.pts}`]) : [["No indicator found", "0"]];
+  const rows = l.indicators.length ? l.indicators.map((x) => x.superseded_by ? [x.label, `0, counted under ${x.superseded_by}`] : [x.label, `+${x.pts}`]) : [["No indicator found", "0"]];
   if (l.raw > l.score) rows.push(["Capped", `raw ${l.raw}, capped at 20`]);
   if (l.state === "partial") rows.push(["Partly assessed", l.state_note || "Some inputs were missing."]);
   return rows;
 }
-const scoreTip = (V) => tip(`Score ${V.score} out of 100`, V.lenses.flatMap((l) => [[l.name, l.state === "unassessed" ? "not assessed" : String(l.score)], ...(l.state === "unassessed" ? [] : l.indicators.map((x) => [`  + ${x.label}`, String(x.pts)]))]));
+const scoreTip = (V) => tip(`Score ${V.score} out of 100`, V.lenses.flatMap((l) => [[l.name, l.state === "unassessed" ? "not assessed" : String(l.score)], ...(l.state === "unassessed" ? [] : l.indicators.map((x) => [`  + ${x.label}`, x.superseded_by ? `0, counted under ${x.superseded_by}` : String(x.pts)]))]));
 const lensTip = (V, l) => tip(l.state === "unassessed" ? `${l.name}: not assessed` : `${l.name}: ${l.score}`, lensRows(V, l));
 
 function lensDrawer(V, l) {
@@ -46,7 +46,7 @@ function lensDrawer(V, l) {
     l.state_note ? h("p", { class: "iv-note" }, l.state_note) : null,
     dlab("Indicators that earned points"),
     l.indicators.length ? l.indicators.map((x) => h("div", { class: "iv-ind" }, [
-      kv([["Indicator", x.label], ["Points", `+${x.pts}`], ["Kind", CLASS_NAME[x.class] ?? x.class], ["Records behind it", x.rows], ["Replaced by", x.superseded_by]]),
+      kv([["Indicator", x.label], ["Points", x.superseded_by ? `0, counted under ${x.superseded_by}` : `+${x.pts}`], ["Kind", CLASS_NAME[x.class] ?? x.class], ["Records behind it", x.rows], ["Replaced by", x.superseded_by]]),
       ...(x.finding_ids ?? []).slice(0, 3).map((id) => btn("Open the finding ›", () => { closeDrawer(); goToFinding(id); })),
     ])) : none("No indicator found in this area"),
     l.raw > l.score ? h("p", { class: "iv-note" }, `Raw ${l.raw}, capped at 20.`) : null,
@@ -55,7 +55,7 @@ function lensDrawer(V, l) {
 
 function reasonDrawer(V, r) {
   const ind = V.lenses.flatMap((l) => l.indicators).find((x) => x.id === r.reason_id);
-  const cited = (ind?.cited ?? []).map((c) => (typeof c === "string" ? c : JSON.stringify(c)));
+  const cited = (ind?.cited ?? []).map((c) => (typeof c === "string" ? c : [c.sub_artifact, c.text].filter(Boolean).join(" · ")));
   drawer(CLASS_NAME[r.class] ?? "Reason", lensName(V, r.lens), [
     h("h3", { class: "text-[17px] font-semibold text-text-primary mt-3" }, r.text),
     kv([["Area", lensName(V, r.lens)], ["Points", `+${r.pts}`], ["Kind", CLASS_NAME[r.class] ?? r.class], ["Records behind it", ind?.rows]]),
@@ -126,6 +126,7 @@ export function mountVerdictHero(host, fact) {
         h("div", { class: "iv-sub" }, V.text.includes("—") ? V.text.split("—").slice(1).join("—").trim() : V.text),
         conf ? h("div", { class: "iv-conf", ...tip(`Confidence: ${conf}`, [["Independent modules", String(V.confMods.length)], ...V.confMods.map((m) => ["", m]), ["", "Analyzers do not count as independent sources."]]) }, [`Confidence `, h("b", {}, conf.toUpperCase()), ` · ${plural(V.confMods.length, "independent module")}`]) : h("div", { class: "iv-conf" }, `Areas assessed: ${V.lenses.filter((l) => l.state !== "unassessed").map((l) => l.name).join(", ") || "none"}`),
         V.override ? h("div", { class: "iv-note" }, "A live Critical indicator sets this recommendation.") : null,
+        V.seizeMatch ? h("div", { class: "iv-note" }, `Matched a seize-on-match list${V.reasons[0]?.text ? `: ${V.reasons[0].text}` : ""}`) : null,
         V.explain ? h("div", { class: "iv-note", ...tip("Why this tier", [["", V.explain]]) }, V.explain) : null,
       ]),
       sw.get() === "bar" ? stacked(V) : gauge(V),
@@ -147,9 +148,9 @@ export function mountVerdictHero(host, fact) {
   cards.push(reasons);
 
   cards.push(Card(row2, { title: "What to do now", mode: "dom", cls: "iv", draw(zi) {
-    const fde = V.handling?.fde_volumes ?? V.handling?.fde ?? [];
+    const fde = V.handling?.fde_volumes ?? [], enc = V.handling?.running_encryptors ?? [];
     const kids = [];
-    if (fde.length && !V.actions.some((a) => /power off/i.test(a.text))) kids.push(h("div", { class: "iv-act act" }, [h("span", { class: "ic" }, "!"), h("span", {}, `Do not power off: full-disk encryption is active on ${[].concat(fde).join(", ")}.`)]));
+    if ((fde.length || enc.length) && !V.actions.some((a) => /power off/i.test(a.text))) kids.push(h("div", { class: "iv-act act" }, [h("span", { class: "ic" }, "!"), h("span", {}, fde.length ? `Do not power off: full-disk encryption is active on ${fde.join(", ")}.` : `Do not power off: an encryption program is running (${enc.join(", ")}).`)]));
     V.actions.forEach((a) => {
       const r = a.reason_id && V.reasons.find((x) => x.reason_id === a.reason_id);
       kids.push(h(r ? "button" : "div", { ...(r ? { type: "button", onClick: () => reasonDrawer(V, r), ...tip("Why this action", [["", "Click for the evidence behind it"]]) } : {}), class: `iv-act ${a.level === "act" ? "act" : "info"}` }, [h("span", { class: "ic" }, a.level === "act" ? "!" : "i"), h("span", {}, a.text)]));
