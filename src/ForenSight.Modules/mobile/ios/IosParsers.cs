@@ -68,7 +68,7 @@ internal static partial class IosParsers
             ("ZWAMESSAGE", "Z_PK ZMESSAGETYPE ZTEXT ZMESSAGEDATE ZSENTDATE ZISFROMME ZSTARRED ZCHATSESSION ZGROUPMEMBER ZMEDIAITEM"),
             ("ZWACHATSESSION", "Z_PK ZCONTACTJID ZPARTNERNAME ZSESSIONTYPE ZHIDDEN ZARCHIVED"), ("ZWAGROUPMEMBER?", "Z_PK ZMEMBERJID ZCONTACTNAME"),
             ("ZWAMEDIAITEM?", "Z_PK ZMEDIALOCALPATH ZFILESIZE ZMOVIEDURATION ZLATITUDE ZLONGITUDE ZTITLE ZVCARDNAME ZVCARDSTRING"), ("ZWAPROFILEPUSHNAME?", "ZJID ZPUSHNAME")),
-            (m, p, wa, _) => WhatsAppChats(m, p, wa.Value)),
+            (m, p, wa, ct) => WhatsAppChats(m, p, wa.Value, ct)),
         new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "CallHistory.sqlite", PhoneFacts.WhatsAppCalls, "WhatsApp Calls (CallHistory.sqlite)", Verified, Schema(
             ("ZWACDCALLEVENT", "Z_PK ZDATE ZDURATION ZGROUPJIDSTRING"), ("ZWAAGGREGATECALLEVENT?", "Z_PK ZINCOMING ZMISSED ZVIDEO"), ("ZWACDCALLEVENTPARTICIPANT?", "Z_PK ZJIDSTRING")),
             (m, p, wa, ct) => WhatsAppCalls(m, p, wa.Value, ct)),

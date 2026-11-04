@@ -70,6 +70,7 @@ const FIELD_LABELS = {
   noise_reason: "Why Hidden",
   change_types: "Change Types",
   record_count: "Records Merged",
+  notice_count: "Notices Rolled Up",
   // ext4 jbd2 deleted-file recovery. `full_path` and `deleted_time_utc` are the same concepts the
   // $MFT tier above already labels as "File Path" and "Deleted" under different keys — labelled
   // here too so the two deleted-file tiers read identically rather than one saying "Full Path".

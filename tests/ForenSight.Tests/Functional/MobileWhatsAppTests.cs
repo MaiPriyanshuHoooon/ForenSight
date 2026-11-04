@@ -322,7 +322,7 @@ public sealed class MobileWhatsAppTests
         Assert.Null(events.Single(f => f.Fields.GetValueOrDefault("record_id") == "wa:6").Fields.GetValueOrDefault("counterpart")); // the owner's own act names no other person
         Assert.Equal("chat notice (type 5)", V("7", "action"));
         var summary = Assert.Single(facts, f => f.SubArtifact == "WhatsApp Group Summary"); // only the group is rolled up
-        Assert.Equal(("6", "2", "1", "1", "1", "1", "1"), (summary.Fields.GetValueOrDefault("record_count"), summary.Fields.GetValueOrDefault("members_joined_or_added_count"), summary.Fields.GetValueOrDefault("members_removed_count"),
+        Assert.Equal(("6", "2", "1", "1", "1", "1", "1"), (summary.Fields.GetValueOrDefault("notice_count"), summary.Fields.GetValueOrDefault("members_joined_or_added_count"), summary.Fields.GetValueOrDefault("members_removed_count"),
             summary.Fields.GetValueOrDefault("members_left_count"), summary.Fields.GetValueOrDefault("subject_changes_count"), summary.Fields.GetValueOrDefault("other_notices_count"), summary.Fields.GetValueOrDefault("owner_caused_count")));
         Assert.Contains("+10000000005", summary.Fields.GetValueOrDefault("members_removed"));
         Assert.True(string.CompareOrdinal(summary.Fields.GetValueOrDefault("first_utc"), summary.Fields.GetValueOrDefault("last_utc")) < 0);
@@ -343,17 +343,153 @@ public sealed class MobileWhatsAppTests
             CREATE TABLE ZWACDCALLEVENTPARTICIPANT (Z_PK INTEGER PRIMARY KEY, Z1PARTICIPANTS INTEGER, Z_FOK_1PARTICIPANTS INTEGER, ZJIDSTRING TEXT);
             INSERT INTO ZWAAGGREGATECALLEVENT VALUES (1, 1, 0, 0);
             INSERT INTO ZWACDCALLEVENT VALUES (1, 1, 0, {t} + 3601.5, 1023.2, NULL, 0), (2, 1, 0, {t} + 3600, 7, NULL, 0);
-            INSERT INTO ZWACDCALLEVENTPARTICIPANT VALUES (1, 1, 0, '10000000001@s.whatsapp.net');
+            INSERT INTO ZWACDCALLEVENTPARTICIPANT VALUES (1, 1, 0, '447700900123@s.whatsapp.net');
             """);
         var (facts, log) = ParseLog(("CallHistory.sqlite", calls));
         var wa = facts.Where(f => f.SubArtifact is "Call Log" or "WhatsApp Calls" && f.Fields.GetValueOrDefault("app") == "WhatsApp").ToList();
         Assert.Equal(2, wa.Count); // the fixture's system WhatsApp call and WhatsApp's two events are three records of two calls
         var merged = Assert.Single(wa, f => f.Fields.GetValueOrDefault("record_count") == "2");
-        Assert.Equal(("wa:1", "1", "+10000000001"), (merged.Fields.GetValueOrDefault("record_id"), merged.Fields.GetValueOrDefault("system_call_record_id"), merged.Fields.GetValueOrDefault("counterpart")));
+        Assert.Equal(("wa:1", "1", "+447700900123"), (merged.Fields.GetValueOrDefault("record_id"), merged.Fields.GetValueOrDefault("system_call_record_id"), merged.Fields.GetValueOrDefault("counterpart")));
         Assert.Contains("system call log", merged.Fields.GetValueOrDefault("sources"));
         Assert.Contains(wa, f => f.Fields.GetValueOrDefault("record_id") == "wa:2" && !f.Fields.ContainsKey("record_count")); // a different duration is a different call
         Assert.Contains(facts, f => f.SubArtifact == "Call Log" && f.Fields.GetValueOrDefault("app") == "Phone");
         Assert.Contains(log, l => l.Contains("1 WhatsApp call(s) were in both"));
+    }
+
+    private const string RosterTables = """
+        CREATE TABLE ZWACHATSESSION (Z_PK INTEGER PRIMARY KEY, ZCONTACTJID TEXT, ZPARTNERNAME TEXT, ZSESSIONTYPE INTEGER, ZHIDDEN INTEGER, ZARCHIVED INTEGER);
+        CREATE TABLE ZWAMESSAGE (Z_PK INTEGER PRIMARY KEY, ZMESSAGETYPE INTEGER, ZTEXT TEXT, ZMESSAGEDATE REAL, ZSENTDATE REAL, ZISFROMME INTEGER, ZSTARRED INTEGER, ZCHATSESSION INTEGER, ZGROUPMEMBER INTEGER, ZMEDIAITEM INTEGER, ZGROUPEVENTTYPE INTEGER);
+        INSERT INTO ZWACHATSESSION VALUES (1, '20000000002-1700000000@g.us', 'Roster Group', 1, 0, 0), (2, '10000000001@s.whatsapp.net', 'Asha Test', 0, 0, 0);
+        """;
+
+    private const string FullMemberTable = "CREATE TABLE ZWAGROUPMEMBER (Z_PK INTEGER PRIMARY KEY, ZMEMBERJID TEXT, ZCONTACTNAME TEXT, ZCHATSESSION INTEGER, ZISACTIVE INTEGER, ZISADMIN INTEGER);";
+
+    private static List<Fact> Summaries(string extraSql, out string line, string memberTable = FullMemberTable)
+    {
+        var (facts, l) = Parse(("ChatStorage.sqlite", IosBackupFixture.SqliteBytes(RosterTables + memberTable + extraSql)));
+        line = l;
+        return facts.Where(f => f.SubArtifact == "WhatsApp Group Summary").ToList();
+    }
+
+    [Fact]
+    public void A_group_with_a_roster_and_no_notices_gets_a_summary_with_current_admin_and_former_members()
+    {
+        var s = Assert.Single(Summaries("""
+            INSERT INTO ZWAGROUPMEMBER VALUES (1, '10000000011@s.whatsapp.net', 'Zed Test', 1, 1, 1), (2, '10000000012@s.whatsapp.net', 'Amy Test', 1, 1, 0), (3, '10000000013@s.whatsapp.net', NULL, 1, 0, 0),
+                (4, '10000000011@s.whatsapp.net', 'Zed Test', 1, 1, 1), (5, '10000000099@s.whatsapp.net', 'Other Chat', 2, 1, 0);
+            CREATE TABLE ZWAGROUPINFO (Z_PK INTEGER PRIMARY KEY, ZCHATSESSION INTEGER, ZCREATIONDATE REAL, ZCREATORJID TEXT);
+            INSERT INTO ZWAGROUPINFO VALUES (1, 1, 780000000, '10000000012@s.whatsapp.net');
+            """, out var line));
+        Assert.Equal("Roster Group", s.Fields["chat_name"]);
+        Assert.Equal("2", s.Fields["current_members_count"]);
+        Assert.Equal("Amy Test (+10000000012); Zed Test (+10000000011) [admin]", s.Fields["current_members"]);
+        Assert.Equal("1", s.Fields["admins_count"]);
+        Assert.Equal(("1", "+10000000013"), (s.Fields["former_members_count"], s.Fields["former_members"]));
+        Assert.Equal("Amy Test (+10000000012)", s.Fields["group_created_by"]);
+        Assert.NotNull(s.Fields.GetValueOrDefault("group_created_utc"));
+        Assert.Equal("0", s.Fields["notice_count"]);
+        Assert.Contains("ZWAGROUPMEMBERSCHANGE is not read", line);
+    }
+
+    [Fact]
+    public void A_roster_summary_degrades_when_group_info_or_the_admin_column_is_missing()
+    {
+        var s = Assert.Single(Summaries("INSERT INTO ZWAGROUPMEMBER VALUES (1, '10000000011@s.whatsapp.net', 'Zed Test', 1, 1);", out _, "CREATE TABLE ZWAGROUPMEMBER (Z_PK INTEGER PRIMARY KEY, ZMEMBERJID TEXT, ZCONTACTNAME TEXT, ZCHATSESSION INTEGER, ZISACTIVE INTEGER);"));
+        Assert.Equal("1", s.Fields["current_members_count"]);
+        Assert.Equal("0", s.Fields["admins_count"]);
+        Assert.DoesNotContain("group_created_utc", s.Fields.Keys);
+        Assert.DoesNotContain("group_created_by", s.Fields.Keys);
+    }
+
+    [Fact]
+    public void A_roster_list_is_capped_at_1100_people_and_the_cap_is_disclosed()
+    {
+        var s = Assert.Single(Summaries("""
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+            INSERT INTO ZWAGROUPMEMBER SELECT i, '2' || printf('%010d', i) || '@s.whatsapp.net', NULL, 1, 1, 0 FROM n;
+            """, out var line));
+        Assert.Equal("1200", s.Fields["current_members_count"]);
+        Assert.EndsWith("(+100 more)", s.Fields["current_members"]);
+        Assert.Contains("1 group(s) hit the 1,100-person list cap", line);
+    }
+
+    private static Fact Call(string sub, string id, string time, string direction, string? counterpart, string? dur = "30", bool group = false, string? participants = null) =>
+        new("mobile.ios", sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+        {
+            ["app"] = "WhatsApp", ["record_id"] = id, ["timestamp_utc"] = time, ["direction"] = direction, ["counterpart"] = counterpart, ["duration_seconds"] = dur,
+            ["group_call"] = group ? "true" : null, ["participants"] = participants, ["answered"] = "true",
+        }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value));
+
+    [Fact]
+    public void A_merged_call_keeps_the_system_rows_own_direction_counterpart_and_answered()
+    {
+        var facts = new List<Fact> { Call("WhatsApp Calls", "wa:1", "2026-01-01T10:00:00Z", "incoming", null), Call("Call Log", "7", "2026-01-01T10:00:01Z", "incoming", "+10000000001") };
+        Assert.Equal(1, IosParsers.MergeWhatsAppCalls(facts, out var conflicts));
+        Assert.Equal(0, conflicts);
+        var m = Assert.Single(facts).Fields;
+        Assert.Equal(("+10000000001", "+10000000001", "incoming", "true"), (m["counterpart"], m["system_counterpart"], m["system_direction"], m["system_answered"]));
+    }
+
+    [Fact]
+    public void A_pair_that_disagrees_in_direction_or_counterpart_stays_two_rows_and_is_counted()
+    {
+        var facts = new List<Fact>
+        {
+            Call("WhatsApp Calls", "wa:1", "2026-01-01T10:00:00Z", "outgoing", "+10000000001"), Call("Call Log", "7", "2026-01-01T10:00:01Z", "incoming", "+10000000001"),
+            Call("WhatsApp Calls", "wa:2", "2026-01-01T11:00:00Z", "incoming", "+10000000001"), Call("Call Log", "8", "2026-01-01T11:00:01Z", "incoming", "+10000000002"),
+        };
+        Assert.Equal(0, IosParsers.MergeWhatsAppCalls(facts, out var conflicts));
+        Assert.Equal((4, 2), (facts.Count, conflicts));
+    }
+
+    [Fact]
+    public void A_group_call_never_takes_the_system_counterpart_and_an_absent_one_cannot_block_a_merge()
+    {
+        var facts = new List<Fact>
+        {
+            Call("WhatsApp Calls", "wa:1", "2026-01-01T10:00:00Z", "incoming", null, group: true, participants: "+10000000001, +10000000002"), Call("Call Log", "7", "2026-01-01T10:00:01Z", "incoming", "+10000000001"),
+            Call("WhatsApp Calls", "wa:2", "2026-01-01T12:00:00Z", "incoming", null, group: true, participants: "+10000000001"), Call("Call Log", "9", "2026-01-01T12:00:01Z", "incoming", "(withheld)"),
+        };
+        Assert.Equal(2, IosParsers.MergeWhatsAppCalls(facts, out _));
+        Assert.All(facts, f => Assert.DoesNotContain("counterpart", f.Fields.Keys));
+        Assert.All(facts, f => Assert.Contains("system_counterpart", f.Fields.Keys));
+    }
+
+    [Fact]
+    public void A_notice_keeps_its_text_unless_it_was_read_as_the_actor_or_the_subject_and_warns_on_hidden_characters()
+    {
+        var (facts, _) = Parse(("ChatStorage.sqlite", IosBackupFixture.SqliteBytes(NoticeTables.Replace("INSERT INTO ZWAMESSAGE VALUES (3, 6, NULL,", "INSERT INTO ZWAMESSAGE VALUES (3, 6, 'left note \u202e text',").Replace("\u202e", "\u202e")
+            .Replace("'left note \u202e text'", "'left note ' || char(8238) || ' text'"))));
+        var ev = facts.Where(f => f.SubArtifact == "WhatsApp Group Events").ToDictionary(f => f.Fields["record_id"]!);
+        Assert.Contains("left note", ev["wa:3"].Fields["notice_text"]);
+        Assert.Contains("U+202E", ev["wa:3"].Fields["name_warning"]);
+        Assert.DoesNotContain("notice_text", ev["wa:2"].Fields.Keys); // read as the acting admin's id
+        Assert.DoesNotContain("notice_text", ev["wa:1"].Fields.Keys); // read as the subject
+    }
+
+    [Fact]
+    public void A_broadcast_list_gets_its_own_summary_labelled_as_a_broadcast_list_with_its_recipients()
+    {
+        var (facts, line) = Parse(("ChatStorage.sqlite", IosBackupFixture.SqliteBytes(RosterTables + FullMemberTable + """
+            INSERT INTO ZWACHATSESSION VALUES (3, '1700000000@broadcast', 'My List', 2, 0, 0);
+            INSERT INTO ZWAGROUPMEMBER VALUES (1, '10000000021@s.whatsapp.net', 'Rec One', 3, 1, 0), (2, '10000000022@s.whatsapp.net', 'Rec Two', 3, 1, 0), (3, '10000000023@s.whatsapp.net', 'Stray', 2, 1, 0);
+            """)));
+        var b = Assert.Single(facts, f => f.SubArtifact == "WhatsApp Group Summary" && f.Fields.GetValueOrDefault("chat_type") == "broadcast list");
+        Assert.Equal(("My List", "2"), (b.Fields["chat_name"], b.Fields["current_members_count"]));
+        Assert.DoesNotContain("group_created_utc", b.Fields.Keys);
+        Assert.Contains("1 member row(s) on one-to-one chats", line);
+        Assert.Contains("broadcast list", line);
+    }
+
+    [Fact]
+    public void A_protocol_row_with_no_text_is_removed_unless_it_names_a_group_member()
+    {
+        var (facts, _) = Parse(("ChatStorage.sqlite", Chat(rows: ChatRows + """
+            INSERT INTO ZWAMESSAGE VALUES (16, 12, NULL, 780000900, NULL, 0, 0, 2, 1, NULL);
+            INSERT INTO ZWAMESSAGE VALUES (17, 12, NULL, 780000960, NULL, 0, 0, 2, NULL, NULL);
+            """)));
+        Assert.Contains(Msgs(facts), f => f.Fields["record_id"] == "wa:16");
+        Assert.DoesNotContain(Msgs(facts), f => f.Fields["record_id"] == "wa:17");
     }
 
     [Fact]

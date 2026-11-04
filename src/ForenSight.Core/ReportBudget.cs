@@ -49,7 +49,9 @@ public sealed record FactTruncation(string ModuleId, string SubArtifact, int Car
 /// Browsing History table held Chrome (50 facts), Brave (6,306) and Safari (10,000) in that emission
 /// order, so the first 5,000 slots went to Chrome and Brave and **every one of Safari's 10,000 rows
 /// was dropped from the exhibit** — the largest browser on the machine, invisible, behind a banner
-/// that only said "5,000 of 16,356". See <see cref="AllocateFairShare"/>.
+/// that only said "5,000 of 16,356". See <see cref="AllocateFairShare"/>. Phone message/call tables
+/// split the same way per chat (`thread_id`, operator decision 2026-11-04): 342,815 WhatsApp
+/// messages in 414 chats once showed only the newest 5,000, so whole chats vanished from the exhibit.
 ///
 /// `facts.json` is written separately and stays COMPLETE. Anything trimmed here is still in the record
 /// on disk, and every trimmed table says so on its face.
@@ -335,7 +337,10 @@ public static class ReportBudget
     /// the group wins; a sub-artifact carrying none of them keeps the original first-N-by-index fill.
     /// Deliberately a short explicit list — a wrong guess here silently changes which evidence reaches
     /// the exhibit.</summary>
-    private static readonly string[] GroupingFields = { "browser" };
+    private static readonly string[] GroupingFields = { "browser", ThreadField };
+
+    /// <summary>Phone chat/thread id — a grouping field whose banner is summarised, not listed per key.</summary>
+    private const string ThreadField = "thread_id";
 
     private static string? ResolveGroupingField(List<Fact> group) =>
         GroupingFields.FirstOrDefault(f => group.Any(x => x.Fields.TryGetValue(f, out var v) && !string.IsNullOrWhiteSpace(v)));
@@ -396,8 +401,25 @@ public static class ReportBudget
         }
         if (counts.Count < 2)
             return null;
+        if (sourceField == ThreadField)
+            return DescribePerThread(counts.Values);
         return string.Join("; ", counts.OrderByDescending(c => c.Value.Total)
             .Select(c => $"{c.Key} {c.Value.Kept:N0} of {c.Value.Total:N0}"));
+    }
+
+    /// <summary>"split across 414 chats: every chat keeps its newest messages, up to 12 per chat; 300
+    /// chat(s) shown in full" — one sentence, because 414 per-chat entries would be unreadable.</summary>
+    private static string DescribePerThread(IEnumerable<(int Kept, int Total)> chats)
+    {
+        var list = chats.ToList();
+        var full = list.Count(c => c.Kept == c.Total);
+        var cut = list.Where(c => c.Kept < c.Total).ToList();
+        var none = list.Count(c => c.Kept == 0);
+        var text = $"split across {list.Count:N0} chats: " +
+                   (none == 0 ? "every chat keeps its newest messages" : "chats keep their newest messages") +
+                   (cut.Count == 0 ? "" : $", up to {cut.Max(c => c.Kept):N0} per chat") +
+                   $"; {full:N0} chat(s) shown in full";
+        return none == 0 ? text : text + $"; {none:N0} chat(s) not shown (more chats than slots)";
     }
 
     /// <summary>Footprint wording for a run, whether or not anything was trimmed — the absence of a
@@ -422,7 +444,7 @@ public static class ReportBudget
                "Where a sub-artifact's findings ALONE exceed the cap, the remainder is in facts.json and " +
                "nowhere else in this exhibit; read that file, not this page, to enumerate them. Each trimmed " +
                "table states its own carried/total counts on the page. Where a table is fed by several " +
-               "sources (e.g. more than one browser), the budget is split fairly across them — every source " +
+               "sources (e.g. more than one browser, or many chats in a phone message table), the budget is split fairly across them — every source " +
                "gets an equal share, unused slots are redistributed to the sources that want more, and each " +
                "source keeps its NEWEST rows — so a large source can never push a smaller one out of the " +
                "exhibit entirely, and vice versa.";

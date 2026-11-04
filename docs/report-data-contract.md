@@ -194,6 +194,14 @@ sub-artifact's carried `Count` plus the sum of `Total - Carried` over EVERY trun
 (module, sub-artifact) — so a sub-artifact split into several partitions, some untrimmed (no record),
 still reports its true complete count.
 
+`PerSource` is a plain-text note, `null` unless the trimmed table draws on two or more sources. The
+budget splits a table fairly across its sources, and each source keeps its newest rows. The source
+is named by the first grouping field the facts carry: `browser` first, then `thread_id` (a phone
+chat). A `browser` note lists every source, e.g. `"Safari 2,475 of 10,000; Chrome 50 of 50"`. A
+`thread_id` note is one sentence, e.g. `"split across 414 chats: every chat keeps its newest
+messages, up to 12 per chat; 300 chat(s) shown in full"`. Listing all 414 chats would be
+unreadable. The footprint log carries this note. The front-end does not render it.
+
 `View` is `null` for an ordinary sub-artifact. It is `"document"` when the partition is hits an
 analyzer attributed to a file the content-extraction module opened (`Fields.sourceModuleId ==
 "crossplatform.contentextraction"`) — `main.js`'s document-hit reshape moves exactly those rows

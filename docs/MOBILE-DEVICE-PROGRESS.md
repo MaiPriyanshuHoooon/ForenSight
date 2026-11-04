@@ -168,3 +168,10 @@ Live `adb bugreport` plus `logcat -d` on the same Galaxy M21 (SM-M215F), Android
 **Bug the gate caught (case 2026-CF-0111, first run):** Android Phone and Syslogs ran at the same time. Both ran `adb get-state` right after discovery's `adb kill-server`, got an empty answer, and each then ran `adb kill-server`, killing the other's server. Root cause: Android Phone declared no load, so ScanRunner's exclusive BulkOutput rule did not separate it from Syslogs. Fixed by `AndroidPhoneModule.LoadFor => BulkOutput`, a test that every phone module declares BulkOutput, and one retry of `get-state` before "not ready". In the same case Syslogs also saw "not ready" because the phone physically dropped off USB (macOS lost it too); the retry and the disclosure behaved correctly.
 
 Not verified: other makers and Android versions; Windows time zones under invariant globalization (see HANDOFF).
+
+## WhatsApp (iPhone) group summary round, 2026-11-04
+
+- `WhatsApp Group Summary` now lists the roster as the phone last synced it (`ZWAGROUPMEMBER`: current members, admins, former members; `ZWAGROUPINFO`: created time and creator) for every group chat, and a summary per broadcast list (`chat_type` broadcast list, recipients). The notice total is `notice_count` (renamed from `record_count`). `ZWAGROUPMEMBERSCHANGE` is still not read.
+- Real backup (aggregates only, run with `FS_WA=1`): see the round's report; groups over 1,100 people are capped and disclosed.
+- Call merge: WhatsApp's own call row and the system log row merge only when direction class and counterpart agree; the system row's direction, counterpart, name and answered are carried as `system_*`; a group call never takes the system counterpart; disagreements stay two rows and are counted in the footprint.
+- Row counts: the probe's WhatsApp message count (344,137) and the regen's Messages total (344,142) are different things. The regen total is WhatsApp (342,815) plus SMS (1,327) under one sub-artifact name, and the probe reads a later backup of the same phone (taken 2026-10-31) than the regen (2026-10-29); no rows are lost between them.

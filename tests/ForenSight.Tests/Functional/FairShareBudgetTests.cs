@@ -110,6 +110,67 @@ public class FairShareBudgetTests
         Assert.Contains(carried, f => f.Fields["url"] == "https://known-bad.test");
     }
 
+    private static Fact Message(string thread, DateTimeOffset sent) =>
+        new("mobile.ios", "WhatsApp Messages", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["thread_id"] = thread,
+                ["body"] = $"synthetic {thread} {sent.Ticks}",
+                ["timestamp_utc"] = sent.ToString("o"),
+            });
+
+    // Skewed: one huge chat emitted first, 99 mid-size chats, 100 tiny ones — 200 chats in all.
+    private static List<Fact> Chats()
+    {
+        var basis = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var facts = new List<Fact>();
+        for (var i = 0; i < 20000; i++) facts.Add(Message("wa:0", basis.AddMinutes(i)));
+        for (var t = 1; t < 100; t++)
+            for (var i = 0; i < 300; i++) facts.Add(Message($"wa:{t}", basis.AddMinutes(i)));
+        for (var t = 100; t < 200; t++)
+            for (var i = 0; i < 5; i++) facts.Add(Message($"wa:{t}", basis.AddMinutes(i)));
+        return facts;
+    }
+
+    [Fact]
+    public void Every_chat_is_carried_with_its_newest_messages_and_the_total_is_the_cap()
+    {
+        var (carried, truncations) = ReportBudget.Apply(Chats());
+        var basis = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(ReportBudget.DefaultPerSubArtifactCap, carried.Count);
+        var byThread = carried.GroupBy(f => f.Fields["thread_id"]!).ToDictionary(g => g.Key, g => g.ToList());
+        Assert.Equal(200, byThread.Count);
+
+        // 100 tiny chats keep all 5; the remaining 4,500 split over 100 big chats, 45 each.
+        for (var t = 100; t < 200; t++) Assert.Equal(5, byThread[$"wa:{t}"].Count);
+        for (var t = 0; t < 100; t++)
+        {
+            var total = t == 0 ? 20000 : 300;
+            var kept = byThread[$"wa:{t}"].Select(f => DateTimeOffset.Parse(f.Fields["timestamp_utc"]!)).ToList();
+            Assert.Equal(45, kept.Count);
+            Assert.Equal(basis.AddMinutes(total - 1), kept.Max());
+            Assert.Equal(basis.AddMinutes(total - 45), kept.Min());
+        }
+
+        var truncation = Assert.Single(truncations);
+        Assert.Equal("split across 200 chats: every chat keeps its newest messages, up to 45 per chat; 100 chat(s) shown in full",
+            truncation.PerSource);
+    }
+
+    [Fact]
+    public void More_chats_than_slots_says_some_chats_are_not_shown()
+    {
+        var basis = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var facts = Enumerable.Range(0, 30).SelectMany(t => new[] { Message($"wa:{t}", basis), Message($"wa:{t}", basis.AddMinutes(1)) }).ToList();
+        var (carried, truncations) = ReportBudget.Apply(facts, perSubArtifactCap: 20);
+
+        Assert.Equal(20, carried.Count);
+        var note = Assert.Single(truncations).PerSource!;
+        Assert.StartsWith("split across 30 chats: chats keep their newest messages", note);
+        Assert.EndsWith("chat(s) not shown (more chats than slots)", note);
+    }
+
     [Fact]
     public void Fewer_slots_than_sources_still_lands_exactly_on_the_budget()
     {

@@ -418,8 +418,10 @@ public sealed class IosPhoneModule : ICollectorModule
         foreach (var rows in rowsBySlot)
             if (rows is not null)
                 facts.AddRange(rows);
-        if (IosParsers.MergeWhatsAppCalls(facts) is var mergedCalls and > 0)
-            Disclose(context, $"iPhone: {mergedCalls:N0} WhatsApp call(s) were in both the system call log and WhatsApp's own call history; each is one row (WhatsApp's, with record_count 2 and both sources named).");
+        if (IosParsers.MergeWhatsAppCalls(facts, out var callConflicts) is var mergedCalls and > 0)
+            Disclose(context, $"iPhone: {mergedCalls:N0} WhatsApp call(s) were in both the system call log and WhatsApp's own call history; each is one row (WhatsApp's, with record_count 2, both sources named and the system log's direction, counterpart and answered kept as system_* fields).");
+        if (callConflicts > 0)
+            Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call(s) matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
         try
         {
             var (wifi, line) = IosWifi.Read(backup, Id, ct);

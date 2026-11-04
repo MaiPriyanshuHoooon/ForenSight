@@ -1738,14 +1738,16 @@
     "matters": "Shows who was added to or removed from a group and when, who changed its name, and when the owner themselves did it, including members who have since left. The meaning of each code was read from how the codes behave in a real backup, not from WhatsApp documentation; codes not read are left as the raw number."
   },
   "WhatsApp Group Summary": {
-    "summary": "One row per WhatsApp group chat that has notices: a roll-up of its individual notice rows.",
+    "summary": "One row per WhatsApp group chat and per broadcast list: the member list (for a broadcast list, its recipients) as the phone last knew it, plus a roll-up of the group's notices.",
     "shows": [
-      "How many members joined or were added, were removed or left, and who",
-      "Each subject change with its date",
-      "The first and last notice time and the number of notices rolled up (the individual rows are in WhatsApp Group Events)"
+      "Who is in the group now, who is an admin, and who is a former member, including people who joined before this phone did",
+      "When the group was created and by whom, where the phone holds it",
+      "How many members joined or were added, were removed or left after the phone joined, and each subject change with its date",
+      "The first and last notice time and the number of notices rolled up (the individual rows are in WhatsApp Group Events); a broadcast list is labelled as one and is not a group"
     ],
-    "matters": "Gives the shape of a group's membership history at a glance; nothing is lost, because every notice is still its own row."
+    "matters": "The member list is the phone's last-synced copy, not a history, so it can differ from the group today; the notice counts only cover changes seen after the phone joined. Nothing is lost, because every notice is still its own row."
   },
+
   "WhatsApp Messages": {
     "summary": "WhatsApp chats on the phone, one row per message, sent or received, in one-to-one chats, groups and channels. A message deleted for everyone is kept and flagged.",
     "shows": [
