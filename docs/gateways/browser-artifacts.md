@@ -166,3 +166,23 @@ Combine the *right acquisition primitive per OS* (answering the lock + `atime` g
 ---
 
 Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
+
+---
+
+## Amendment 2026-11-04 — closed-browser fast path retired (operator approved)
+
+Decision 3's "`-wal` absent → `immutable=1` open in place" is **superseded**. Every guarded SQLite store
+(browser and OS) is now opened once as a vetted regular file (`UnlockedFileReader.OpenRegular`:
+`O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC`, `fstat` S_ISREG), **copied through that same handle into scratch**,
+and SQLite opens only the copy (commit `4a7c564`).
+
+- **Why:** opening in place lets SQLite reopen the target *by name* after the handle was vetted, so a
+  file swapped in between (FIFO, symlink) reached SQLite — a TOCTOU race found in the 58fe1d2 audit.
+  `SQLITE_OPEN_NOFOLLOW` cannot be passed through Microsoft.Data.Sqlite, and `/dev/fd/<n>` resolves
+  back to the original name on Linux, so the copy is the only fix that closes it.
+- **Fallback (disclosed):** no scratch area, or a main DB over the 4 GB copy cap → the old in-place
+  immutable open, recorded in the footprint log.
+- **Cost:** one extra read + scratch write per store. Not yet measured against `reports/lab-timing*` —
+  an open performance item until it is.
+- Invariant 1 (never open a target store read-write) is unchanged; scratch copies are deleted when the
+  connection closes.
