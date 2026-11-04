@@ -17,7 +17,7 @@ The laptop report no longer just shows data. It answers **"is this machine worth
 | Calibration test (trait `Calibration`) | `tests/.../TriageVerdictCalibrationTests.cs` | `b0f297a` |
 | Report: Dashboard verdict hero (Dashboard only, never on Correlation); "Story" page; "User Activity" page; data movement (Sankey ⇄ graph); Win/mac/Linux source mapping | `src/report-template/src/modules/{verdict-hero,insight-story,user-activity,data-movement,insight-views,insight-kit}.js`, `insight.css` | `89e81d3`, `34484cf`, `a620e9e` |
 | GUI verdict card above "Open report" | `ResultHandoffView.axaml`, `ResultHandoffViewModel.cs` | `9bd3c31` |
-| Preview generator: replays saved facts.json into a real `report.html` | `tests/.../VerdictPreviewTests.cs`, writing to `reports/verdict-preview/{vm-windows,laptop,mac-lab}/` | **check whether committed** |
+| Preview generator: replays saved facts.json into a real `report.html` | `tests/.../VerdictPreviewTests.cs`, writing to `reports/verdict-preview/{vm-windows,laptop,mac-lab}/` | `3add4d6` |
 
 ## Calibration (replay over saved sweeps, nothing tuned)
 
@@ -49,10 +49,18 @@ The laptop report no longer just shows data. It answers **"is this machine worth
 
 ## State at handoff
 
-- **UI fix round 1 was sent to the report-frontend agent.** If its result is not committed, re-run the brief below.
-  - A gap between the "What to do now" card and the verdict card.
-  - Strip the redundant hours, sites and programs from User Activity.
-  - No empty card holes on Dashboard, Machine Summary or the new pages. The "Why we say this" card on LOW PRIORITY folds into the hero.
+- **UI fix round 1 is NOT done.** The operator stopped it before any edit landed; the tree was clean at `3add4d6`. **Start the next session with it.** Use the report-frontend brief below. The operator's own feedback on the preview reports (2026-11-05):
+  1. **Dashboard.** "What to do now" and the SEIZE card have no padding between them. Add the gap.
+  2. **User Activity.** Remove the redundant activity hours, sites and programs. Correlation and Machine Summary already show them.
+  3. **Machine Summary.** The UI is not good: cards leave empty space when they are not filled.
+  4. **Dashboard.** The "Why we say this" card stays empty and keeps its space when it has nothing. Fix it.
+  5. **Card placement.** Research on the web how to size and place cards. The research done so far:
+     - `repeat(auto-fit, minmax(..,1fr))` collapses empty tracks, while auto-fill leaves holes;
+     - `align-items:start` makes cards size to their content;
+     - wide charts get an explicit `span`;
+     - `grid-auto-flow: dense` where order allows;
+     - important cards go top-left, and narratives get their own full-width row.
+- **Preview reports.** The pre-fix previews are in `reports/verdict-preview/`. Regenerate them after the fix with `VerdictPreviewTests` (rebuild first so the new template is embedded), then show the operator.
 - **Known ceiling.** The Not-examined list omits failed or trimmed modules. That is a small analyzer follow-up.
 - **Known flake.** The full suite showed 4 timing failures under load: Linux USB, Linux log target, Apple bookmark budget, catastrophic-regex. All four pass when run alone.
 
@@ -64,7 +72,7 @@ The laptop report no longer just shows data. It answers **"is this machine worth
 
 ## Paste-ready agent briefs
 
-**report-frontend (UI round, if not landed):**
+**report-frontend (UI round 1 — START HERE):**
 > Read docs/HANDOFF-TRIAGE-VERDICT.md. In src/report-template, make these fixes:
 > 1. Add the standard grid gap between the Dashboard "What to do now" card and the verdict card.
 > 2. Remove the hours heatmap, sites/searches and programs from user-activity.js. They are redundant with Correlation and Machine Summary.
