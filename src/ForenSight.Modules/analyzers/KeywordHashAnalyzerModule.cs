@@ -198,6 +198,24 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         [("Device", "identifier")] = new[] { PiiKind.Imei, PiiKind.Phone },
     };
 
+    // WhatsApp roster/identifier list fields hold "Name (+number)" runs: concatenated digits also read as Aadhaar/card/IMEI, so those kinds are skipped too; notice_text stays scanned.
+    private static readonly PiiKind[] RosterKinds = { PiiKind.Phone, PiiKind.Email, PiiKind.IndianAadhaar, PiiKind.CreditCard, PiiKind.Imei };
+    private static readonly (string Sub, string[] Fields)[] WhatsAppRosterFields =
+    {
+        ("WhatsApp Group Events", new[] { "counterpart", "counterpart_name", "affected_members", "involved_members", "chat_name", "name_warning" }),
+        ("WhatsApp Group Summary", new[] { "current_members", "former_members", "members_joined_or_added", "members_removed", "members_left", "group_created_by", "chat_name", "name_warning" }),
+        ("WhatsApp Calls", new[] { "system_counterpart", "system_counterpart_name", "participants" }),
+        ("WhatsApp Messages", new[] { "system_counterpart", "system_counterpart_name", "participants", "chat_name", "name_warning" }),
+        ("Messages", new[] { "system_counterpart", "system_counterpart_name", "participants", "chat_name", "name_warning" }),
+    };
+
+    static KeywordHashAnalyzerModule()
+    {
+        foreach (var (sub, fields) in WhatsAppRosterFields)
+            foreach (var f in fields)
+                PhoneOwnIdentifiers[(sub, f)] = RosterKinds;
+    }
+
     /// <summary>True for a mobile.* fact whose matched field is the record's own identifier; message bodies never qualify.</summary>
     internal static bool IsPhoneRecordIdentifier(Fact fact, string fieldName, PiiKind kind) =>
         fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal)

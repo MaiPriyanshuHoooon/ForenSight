@@ -30,6 +30,33 @@ public sealed class PiiPhoneIdentifierFieldTests
         Assert.DoesNotContain(findings, f => f.SubArtifact == "PII Hit");
     }
 
+    [Theory]
+    [InlineData("WhatsApp Group Events", "affected_members")]
+    [InlineData("WhatsApp Group Events", "chat_name")]
+    [InlineData("WhatsApp Group Summary", "current_members")]
+    [InlineData("WhatsApp Group Summary", "former_members")]
+    [InlineData("WhatsApp Group Summary", "group_created_by")]
+    [InlineData("WhatsApp Calls", "participants")]
+    public async Task WhatsApp_roster_numbers_and_digit_runs_are_not_PII_hits(string sub, string field)
+    {
+        var roster = "Asha (+91 98765 43210), Ravi (+91 91234 56780), Meena (+44 7911 123456)";
+        Assert.DoesNotContain(await AnalyzeAsync("mobile.ios", sub, field, roster), f => f.SubArtifact == "PII Hit");
+    }
+
+    [Fact]
+    public async Task WhatsApp_group_notice_text_number_is_still_a_PII_hit()
+    {
+        var findings = await AnalyzeAsync("mobile.ios", "WhatsApp Group Events", "notice_text", $"changed their number to {Number}");
+        Assert.Contains(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:Phone");
+    }
+
+    [Fact]
+    public async Task WhatsApp_roster_field_outside_a_mobile_module_is_still_a_PII_hit()
+    {
+        var findings = await AnalyzeAsync("crossplatform.filecategory", "WhatsApp Group Summary", "current_members", $"Asha ({Number})");
+        Assert.Contains(findings, f => f.SubArtifact == "PII Hit");
+    }
+
     [Fact]
     public async Task Contact_email_in_emails_field_is_not_a_PII_hit()
     {
