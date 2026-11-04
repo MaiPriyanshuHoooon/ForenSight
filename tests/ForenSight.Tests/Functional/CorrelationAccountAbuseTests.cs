@@ -23,7 +23,7 @@ public sealed class CorrelationAccountAbuseTests
         Assert.Equal("3 of 4 steps (1 optional)", f.Fields["completeness"]);
         Assert.Equal(3, all.Count(x => x.ModuleId != Corr && !string.IsNullOrEmpty(x.Fields.GetValueOrDefault(ReportBudget.FindingRefsField))));
         Assert.All(all.Where(x => x.ModuleId != Corr && x.Fields.ContainsKey(ReportBudget.FindingRefsField)),
-            x => Assert.Equal(f.Fields["finding_id"], x.Fields[ReportBudget.FindingRefsField]));
+            x => Assert.Equal(new[] { f.Fields["finding_id"] }, x.Fields[ReportBudget.FindingRefsField]!.Split(',').Where(r => !r.StartsWith("TRIAGE-VERDICT-01#")).ToArray()));   // the verdict may also cite the rows
         var steps = System.Text.Json.JsonDocument.Parse(f.Fields["steps"]).RootElement.EnumerateArray().ToList();
         Assert.Equal(3, steps.Count);
         Assert.Equal(new[] { null, "identity", "identity" }, steps.Select(s => s.GetProperty("link_type").GetString()));

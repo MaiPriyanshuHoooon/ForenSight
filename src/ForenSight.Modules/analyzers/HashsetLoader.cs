@@ -216,6 +216,7 @@ internal static class HashsetLoader
     /// does for a hashset — one convention, one implementation.</summary>
     internal static (string Name, Severity Severity) ParseSeveritySuffix(string stem, Severity fallback)
     {
+        stem = SidecarPaths.StripSeize(stem, out _);
         var lastDot = stem.LastIndexOf('.');
         if (lastDot < 0)
             return (stem, fallback);

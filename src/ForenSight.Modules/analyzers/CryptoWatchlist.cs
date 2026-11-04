@@ -39,7 +39,7 @@ internal sealed class CryptoWatchlist
 
         foreach (var path in SidecarPaths.ListFiles(directory))
         {
-            var stem = Path.GetFileNameWithoutExtension(path);
+            var stem = SidecarPaths.StripSeize(Path.GetFileNameWithoutExtension(path), out _);
             var (name, severity) = ParseSeveritySuffix(stem);
 
             int loaded = 0;
@@ -84,7 +84,7 @@ internal sealed class CryptoWatchlist
     public (string ListName, Severity Severity)? Match(string address) =>
         _addresses.TryGetValue(address.Trim(), out var entry) ? entry : null;
 
-    private static (string Name, Severity Severity) ParseSeveritySuffix(string stem)
+    internal static (string Name, Severity Severity) ParseSeveritySuffix(string stem)
     {
         var lastDot = stem.LastIndexOf('.');
         if (lastDot <= 0)

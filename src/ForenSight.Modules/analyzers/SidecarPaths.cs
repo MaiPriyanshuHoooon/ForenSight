@@ -31,6 +31,13 @@ internal static class SidecarPaths
     public static string IocC2DomainsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "c2-domains");
     public static string IocFilenamePatternsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "filename-patterns");
 
+    /// <summary>Operator flag: a list file named "&lt;name&gt;[.high].seize.&lt;ext&gt;" is seize-on-match (a hit forces the SEIZE verdict). Strips the ".seize" stem token; the list name is unchanged.</summary>
+    public static string StripSeize(string stem, out bool seize)
+    {
+        seize = stem.EndsWith(".seize", StringComparison.OrdinalIgnoreCase);
+        return seize ? stem[..^".seize".Length] : stem;
+    }
+
     /// <summary>Every regular file directly under <paramref name="dir"/>, or empty if the folder
     /// doesn't exist — never throws (a bare sidecar tree, or none at all, is a normal shape).
     ///

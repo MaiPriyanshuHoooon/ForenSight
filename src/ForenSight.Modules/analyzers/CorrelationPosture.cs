@@ -10,7 +10,7 @@ namespace ForenSight.Modules.Analyzers;
 /// <summary>One scored concealment signal: its label, weight, the record count and the first records that name it.</summary>
 internal sealed record PostureSignal(string Key, string Label, int Weight, int Count, string Sample, int[] Cited, bool HasHigh);
 
-internal sealed record PostureResult(Fact? Finding, int[] Cited, string Status, IReadOnlyList<Fact> OffHost);
+internal sealed record PostureResult(Fact? Finding, int[] Cited, string Status, IReadOnlyList<Fact> OffHost, IReadOnlyList<PostureSignal>? Signals = null);   // Signals: every signal found, before supersession (the verdict applies its own table)
 
 internal static class CorrelationPosture
 {
@@ -136,7 +136,7 @@ internal static class CorrelationPosture
                 ["posture_signals"] = counted.Count.ToString(),
                 ["not_examined"] = string.Join(",", missing),
             }, severity);
-        return new PostureResult(finding, citedAll, $"evaluated, 1 found" + (missing.Length > 0 ? $"; not examined: {string.Join(", ", missing)}" : ""), offHost);
+        return new PostureResult(finding, citedAll, $"evaluated, 1 found" + (missing.Length > 0 ? $"; not examined: {string.Join(", ", missing)}" : ""), offHost, found);
     }
 
     private static string Steps(List<PostureSignal> signals, IReadOnlyList<Fact> facts)

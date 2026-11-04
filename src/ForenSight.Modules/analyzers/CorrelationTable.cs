@@ -1426,6 +1426,7 @@ internal static class CorrelationTable
         ["Package History (dnf/yum)"] = "package-manager transaction log; names no actor, and the installs a user chose already show in Installed Applications and in the sudo command",
         ["Package History RPMDB"] = State, ["System Log (syslog/messages)"] = "ambient system logging; the user-intent events (logons, sudo, cron) are projected from the auth, journald and audit sources",
         ["Docker Registry Credentials"] = Inventory,
+        [CorrelationVerdict.Sub] = "the correlation engine's own summary of what it found; records no act",
         [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
         ["WhatsApp Group Summary"] = "per-chat roll-up of the WhatsApp Group Events rows, which carry each notice's own time and actor; it counts them and records no act of its own",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",

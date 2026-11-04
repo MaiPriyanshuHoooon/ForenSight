@@ -108,7 +108,7 @@ public sealed class CorrelationPostureTests
     public void Contributing_records_carry_the_finding_ref()
     {
         var o = Run(new[] { Tor(), Wiper() });
-        Assert.Equal(2, o.Count(f => f.Fields.GetValueOrDefault("finding_refs") == "COR-POSTURE-01#1"));
+        Assert.Equal(2, o.Count(f => f.Fields.GetValueOrDefault("finding_refs")?.Split(',').Contains("COR-POSTURE-01#1") == true));
     }
 
     [Fact]

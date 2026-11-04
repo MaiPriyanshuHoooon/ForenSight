@@ -358,6 +358,12 @@ the view reads ordinary facts from the islands (gateway `correlation-engine.md` 
     machine's zone, so the two agree whenever the display zone is the machine's.
   - **Silent stretch**: 3 or more zero-count display-zone days with an active day on both sides. Display only, never a
     finding, worded exactly "No records — the PC was off, or records were removed; this view alone cannot tell which".
+- **`Triage Verdict`** (one fact, `Severity` null, `Classification` SystemContextMetric; gateway `triage-verdict.md` §6.9). Computed once in C#; the report and GUI never re-score. Fields (all strings; JSON fields are strings holding JSON):
+  `verdict` (`SEIZE`|`REVIEW`|`LOW`), `verdict_text` (one of three fixed strings), `override` (`critical_ioc`|`seize_on_match`|empty), `score` (0-100),
+  `lenses` (`[{key,name,state:assessed|partial|unassessed,state_note,score,raw,capped,indicators:[{id,label,class:H|A|P|X,pts,rows,superseded_by?,finding_ids[],cited:[{module,sub_artifact,text}]}]}]`, fixed order compromise, concealment, data, money, content; a superseded indicator is listed with `pts` 0 and `superseded_by`),
+  `reasons` (`[{reason_id,lens,class,pts,text,finding_ids[],modules[]}]`, at most 5, `reason_id` = indicator id), `tier_explanation`, `actions` (`[{level:act|info,text,reason_id?,source_ref?}]`),
+  `handling_flags` (`{fde_volumes[],running_encryptors[]}`), `confidence` (`Strong`|`Moderate`|`Weak`|empty on LOW), `confidence_modules` (comma-joined collector ids), `not_examined` (JSON array of lines), `caveat`, `points_table_sha256`, `label`, `finding_id` (`TRIAGE-VERDICT-01#1`).
+  Up to three cited records per scoring indicator carry `TRIAGE-VERDICT-01#<indicator id>` in `finding_refs`. `Correlation Coverage.rules` gains `TRIAGE-VERDICT-01` (`evaluated, <tier> <score>`). No verdict is emitted for a phone-only scan (status `not evaluated: phone-only scan`).
 - **`Correlation Coverage`** (one fact): `rules` (JSON array of `{rule_id, name, status, found, checked?}`; `checked` is a plain-language count of what the rule considered, e.g. "163 code messages received; 0 sent on", omitted when the rule has none), `facts_observed`,
   `dated_acts_counted`, `linked_findings`, `unlinked_signals`, `bursts`, `listing_note`, `subartifacts_projected`,
   `subartifacts_not_an_act`, `subartifacts_deferred_w2`, `deferred_w2_facts_seen`, `unknown_subartifacts`,

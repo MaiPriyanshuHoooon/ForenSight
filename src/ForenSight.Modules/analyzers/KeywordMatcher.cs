@@ -167,7 +167,7 @@ internal static class KeywordListLoader
             if (lines.Count == 0)
                 continue;
 
-            var stem = Path.GetFileNameWithoutExtension(file);
+            var stem = SidecarPaths.StripSeize(Path.GetFileNameWithoutExtension(file), out _);
             var wholeWord = !stem.EndsWith(SubstringSuffix, StringComparison.OrdinalIgnoreCase);
             var name = wholeWord ? stem : stem[..^SubstringSuffix.Length];
 

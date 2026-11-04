@@ -1501,6 +1501,16 @@
     ],
     "matters": "This evidence has to be seized or requested separately before leaving. It is a pointer, not a sign of wrongdoing, and it is never counted in any score."
   },
+  "Triage Verdict": {
+    "summary": "The tool's single recommendation on whether this computer is worth seizing, with the reasons behind it.",
+    "shows": [
+      "A verdict (seize, review on scene, or low priority) and a score out of 100",
+      "Five areas, each scored out of 20, with whether each area was fully, partly or not examined",
+      "The reasons in plain language, each tied to the records that earned the points",
+      "What to do on scene, and what was not examined"
+    ],
+    "matters": "A low score is not evidence of innocence. It describes only what was examined, so read the not-examined list beside it. The recommendation is for handling this device and is not an opinion of any person."
+  },
   "Correlation Coverage": {
     "summary": "A record of which correlation rules ran, which could not, and which parts of the scan were counted.",
     "shows": [

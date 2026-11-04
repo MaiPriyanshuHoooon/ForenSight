@@ -260,7 +260,7 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
             }
 
             return new MappedFileHashSetStore(mmf, accessor, (int)width, (long)count, recordsAt, prefix,
-                                              Path.GetFileNameWithoutExtension(path), knownGood);
+                                              SidecarPaths.StripSeize(Path.GetFileNameWithoutExtension(path), out _), knownGood);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
