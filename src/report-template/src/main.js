@@ -18,6 +18,9 @@ import { isCarvedRecoverySubArtifact, renderCarvedFilesView } from "./modules/ca
 import { PHONE_VIEWS, hasPhoneViz, mountPhoneView } from "./modules/phone-views.js";
 import { drawForPrint } from "./modules/phone-viz-kit.js";
 import "./modules/phone-viz.css";
+import "./modules/insight.css";
+import { INSIGHT_VIEWS, mountStory, mountUserActivity } from "./modules/insight-views.js";
+import { mountVerdictHero } from "./modules/verdict-hero.js";
 import { initRouter } from "./modules/router.js";
 import { drawPrintCharts } from "./modules/kebab.js";
 import { createLazyViewBuilder } from "./modules/lazy-views.js";
@@ -100,6 +103,10 @@ function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArti
   const viewIds = new Set(["dashboard", "correlation", "machine-summary", "modules-overview", "critical-hits", "malware-detection", "filter-search", "scan-integrity"]);
   // Every cross-module view reads the whole exhibit, so it waits on every island.
   const whenAll = whenModules(modules.map((m) => m.Id));
+  // The Triage Verdict fact rides in the correlation island only as transport; it is read here and nowhere else.
+  const hasCorrelation = modules.some((m) => m.Id === CORRELATION_MODULE);
+  const whenVerdict = hasCorrelation ? whenModules([CORRELATION_MODULE]) : () => true;
+  const verdictFact = () => (moduleFactsNow(CORRELATION_MODULE) ?? []).find((f) => f.SubArtifact === "Triage Verdict") ?? null;
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
   contentPane.appendChild(dashboardView);
@@ -108,6 +115,18 @@ function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArti
   const correlationView = el("section", { id: "view-correlation", class: "view" });
   contentPane.appendChild(correlationView);
   lazyViews.register("correlation", () => renderCorrelation(correlationView, { facts: readAllFacts(), modules, truncations, scanMetadata }), whenAll);
+
+  if (!isPhoneReport(scanMetadata)) {
+    // Computer scans: Story (story + data movement) and User Activity sit beside Dashboard and Correlation.
+    const storyView = el("section", { id: "view-story", class: "view" });
+    contentPane.appendChild(storyView);
+    viewIds.add("story");
+    lazyViews.register("story", () => mountStory(storyView, readAllFacts(), verdictFact()), whenAll);
+    const activityView = el("section", { id: "view-user-activity", class: "view" });
+    contentPane.appendChild(activityView);
+    viewIds.add("user-activity");
+    lazyViews.register("user-activity", () => mountUserActivity(activityView, readAllFacts()), whenAll);
+  }
 
   if (isPhoneReport(scanMetadata)) {
     // A phone has no machine summary; the Device summary and the Communications view take its place
@@ -218,7 +237,11 @@ function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArti
   // No island needed: the footprint log rides in the shell island beside the metadata.
   lazyViews.register("scan-integrity", () => renderScanIntegrity(integrityView, { scanMetadata, footprintEntries }));
 
-  renderDashboard(dashboardView, { scanMetadata, summary, footprintCount, elevationCount });
+  renderDashboard(dashboardView, {
+    scanMetadata, summary, footprintCount, elevationCount,
+    // Computer scans lead with the triage verdict; it fills in once the correlation island has decoded.
+    onHero: isPhoneReport(scanMetadata) ? null : (hero) => Promise.resolve(whenVerdict()).then(() => mountVerdictHero(hero, verdictFact())).catch(() => {}),
+  });
 
   // All views start hidden; the router (below) unhides exactly one. Class-
   // based, not the `hidden` attribute — see router.js's apply() for why.
@@ -376,6 +399,8 @@ async function renderReport(root, shell) {
   }
 
   const rawIndex = indexFromStats(stats);
+  // The verdict is a Dashboard hero, not a correlation record: no count, no table, no sub-artifact anywhere.
+  rawIndex.get(CORRELATION_MODULE)?.delete("Triage Verdict");
   const viewIndex = new Map();
   for (const [moduleId, subs] of rawIndex) viewIndex.set(moduleId, splitGroups.has(moduleId) ? indexFromFacts(splitGroups.get(moduleId)) : subs);
   for (const [moduleId, subs] of viewIndex) if (subs.size === 0) viewIndex.delete(moduleId);
@@ -402,7 +427,7 @@ async function renderReport(root, shell) {
   // RAW arrays, pre-split: the cross-module views and the exports have always read every fact as
   // collected, not the display regrouping.
   let allFacts;
-  const readAllFacts = () => (allFacts ??= modules.flatMap((m) => moduleFactsNow(m.Id) ?? []));
+  const readAllFacts = () => (allFacts ??= modules.flatMap((m) => moduleFactsNow(m.Id) ?? []).filter((f) => f.SubArtifact !== "Triage Verdict"));
   // A view's data dependency: `true` once every island it needs is resident (so a beforeprint
   // flush can build it synchronously), otherwise the promise that makes them resident.
   const whenModules = (ids) => () => (ids.every((id) => moduleFactsNow(id) !== undefined) ? true : Promise.all(ids.map(readModuleFacts)));
@@ -451,7 +476,7 @@ async function renderReport(root, shell) {
     elevationCount,
   });
 
-  const { setActiveView } = renderSidebar(sidebar, { modules: shown, viewIndex, rawIndex, phone: isPhoneReport(scanMetadata), phoneViews: hasPhoneViz(viewIndex) ? PHONE_VIEWS : [] });
+  const { setActiveView } = renderSidebar(sidebar, { modules: shown, viewIndex, rawIndex, phone: isPhoneReport(scanMetadata), phoneViews: hasPhoneViz(viewIndex) ? PHONE_VIEWS : [], insightViews: isPhoneReport(scanMetadata) ? [] : INSIGHT_VIEWS });
 
   // View-switching, not scroll anchors (§4): the router shows exactly one
   // `.view` and keeps the sidebar's active-link styling in sync. #hash deep

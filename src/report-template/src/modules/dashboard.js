@@ -39,7 +39,7 @@ function scanStatHeader(meta) {
 /** Dashboard view (Planning.md §12.2 / UI.md §4 v2.1): leads with KPIs +
  * summary charts only. All meta-prose (disclosure, footprint log, elevation
  * notes) lives in the Scan Integrity view instead — see scan-integrity.js. */
-export function renderDashboard(container, { scanMetadata, summary, footprintCount, elevationCount }) {
+export function renderDashboard(container, { scanMetadata, summary, footprintCount, elevationCount, onHero }) {
   // Every number here comes from the shell island's precomputed per-sub-artifact counts
   // (data.js's summarizeIndex), never from walking facts — that is what lets the Dashboard paint
   // before any module's facts island has been decoded.
@@ -53,6 +53,12 @@ export function renderDashboard(container, { scanMetadata, summary, footprintCou
     )
   );
 
+  // A computer scan leads with the triage verdict hero; main.js fills the host once the correlation records are decoded.
+  if (onHero) {
+    const hero = el("div", { id: "verdict-hero", class: "mb-5" });
+    container.appendChild(hero);
+    onHero(hero);
+  }
   // A phone report leads with the device card: what was examined, and how (Gateways #26/#27).
   if (isPhoneReport(scanMetadata)) container.appendChild(deviceCard(scanMetadata));
   container.appendChild(scanStatHeader(scanMetadata ?? {}));

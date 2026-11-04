@@ -99,17 +99,20 @@ export function openPerson(id) {
 }
 
 // ---- cards -----------------------------------------------------------------------------------
+/** Click and hover for any [data-pid]/[data-ent] element: phone people by default; a card may pass o.entity = {open(id), tip(id) -> [title, rows]}. */
+K.entity = { open: (id) => openPerson(id), tip: (id) => [people()[id].l, personRows(id)] };
 export const CARDS = [];
 /** Filter strip for one card. spec: date, ch (channel names), sv, b3, dir, mdir, src (list), amt, nob, d0/d1 (bounds). */
 export function mkFilter(host, spec, cb) {
-  const ds = K.ds, chAll = [...ds.CH, "SMS"];
-  const days = ds.EV.map((e) => e.dn), lo = spec.d0 ?? Math.min(...days), hi = spec.d1 ?? Math.max(...days);
-  const F = { d0: null, d1: null, chs: new Set((spec.ch || []).map((c) => chAll.indexOf(c))), sv: "all", dirs: new Set([0, 1, 2]), mdirs: new Set(["i", "o"]), src: new Set(spec.src || []), amin: 0 };
+  const ds = K.ds, chAll = ds ? [...ds.CH, "SMS"] : [];
+  const ent = spec.ent ?? ((id) => ds.PP[id]); // entity lookup by id: phone people by default, any {saved,k} record otherwise
+  const days = ds ? ds.EV.map((e) => e.dn) : [], lo = spec.d0 ?? Math.min(...days), hi = spec.d1 ?? Math.max(...days);
+  const F = { g: Object.fromEntries((spec.groups || []).map((g) => [g.key, g.def ?? g.opts[0][0]])), d0: null, d1: null, chs: new Set((spec.ch || []).map((c) => chAll.indexOf(c))), sv: "all", dirs: new Set([0, 1, 2]), mdirs: new Set(["i", "o"]), src: new Set(spec.src || []), amin: 0 };
   const full = { chs: F.chs.size, src: F.src.size };
   const svOk = (p) => (spec.nob && p.k === "b" ? false : F.sv === "all" || (F.sv === "s" ? p.saved : F.sv === "u" ? (spec.b3 ? p.k === "u" : !p.saved) : p.k === "b"));
-  F.active = () => (F.d0 != null || F.d1 != null ? 1 : 0) + (F.chs.size < full.chs ? 1 : 0) + (F.sv !== "all" ? 1 : 0) + (F.dirs.size < 3 ? 1 : 0) + (F.mdirs.size < 2 ? 1 : 0) + (F.src.size < full.src ? 1 : 0) + (F.amin > 0 ? 1 : 0);
+  F.active = () => (F.d0 != null || F.d1 != null ? 1 : 0) + (F.chs.size < full.chs ? 1 : 0) + (F.sv !== "all" ? 1 : 0) + (F.dirs.size < 3 ? 1 : 0) + (F.mdirs.size < 2 ? 1 : 0) + (F.src.size < full.src ? 1 : 0) + (F.amin > 0 ? 1 : 0) + (spec.groups || []).filter((g) => F.g[g.key] !== (g.def ?? g.opts[0][0])).length;
   F.day = (dn) => (F.d0 == null || dn >= F.d0) && (F.d1 == null || dn <= F.d1);
-  F.okE = (e) => F.day(e.dn) && (!spec.ch || F.chs.has(e.ch)) && (!spec.dir || F.dirs.has(e.d)) && (!spec.sv || svOk(ds.PP[e.p])) && !(spec.nob && ds.PP[e.p].k === "b");
+  F.okE = (e) => F.day(e.dn) && (!spec.ch || F.chs.has(e.ch)) && (!spec.dir || F.dirs.has(e.d)) && (!spec.sv || svOk(ent(e.p))) && !(spec.nob && ent(e.p).k === "b");
   F.okT = (x) => F.day(x.dn) && (!spec.mdir || F.mdirs.has(x.k)) && (!spec.src || F.src.has(x.b)) && x.a >= F.amin;
   const kids = [];
   const dateIn = (key, label) => h("label", { class: "fd" }, [label, h("input", { type: "date", class: "cor-input", "data-f": key, min: ymd(lo), max: ymd(hi), "aria-label": `${label} date`, onChange: (e) => { F[key] = e.target.value ? dayOfYmd(e.target.value) : null; upd(); } })]);
@@ -121,14 +124,19 @@ export function mkFilter(host, spec, cb) {
   if (spec.mdir) kids.push(h("span", { class: "fg", role: "group", "aria-label": "Direction of money" }, [["i", "Money in"], ["o", "Money out"]].map(([k, l]) => toggle(l, F.mdirs, k, "data-md"))));
   if (spec.src) kids.push(h("span", { class: "fg", role: "group", "aria-label": "Source" }, spec.src.map((s) => toggle(s, F.src, s, "data-src"))));
   if (spec.amt) kids.push(h("label", { class: "fd" }, ["At least ₹", h("input", { type: "number", class: "cor-input", min: 0, step: 100, value: 0, "data-f": "amin", style: "width:84px", "aria-label": "Minimum amount", onChange: (e) => { F.amin = Math.max(0, +e.target.value || 0); upd(); } })]));
-  const fr = h("button", { type: "button", class: "chip sm fr", hidden: "hidden", onClick: () => {
+  // generic option groups: spec.groups = [{key, label, opts: [[value, text]], def}], read as F.g[key]
+  (spec.groups || []).forEach((g) => kids.push(h("span", { class: "fg", role: "group", "aria-label": g.label }, [h("span", { class: "mut" }, `${g.label} `), h("span", { class: "seg" }, g.opts.map(([v, t]) => h("button", { type: "button", "data-g": `${g.key}:${v}`, "aria-pressed": String(v === F.g[g.key]), onClick: () => { F.g[g.key] = v; host.querySelectorAll(`[data-g^="${g.key}:"]`).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.g === `${g.key}:${v}`))); upd(); } }, t)))])));
+  const clear_ = () => {
+    (spec.groups || []).forEach((g) => { F.g[g.key] = g.def ?? g.opts[0][0]; host.querySelectorAll(`[data-g^="${g.key}:"]`).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.g === `${g.key}:${F.g[g.key]}`))); });
     F.d0 = F.d1 = null; F.sv = "all"; F.amin = 0; F.dirs = new Set([0, 1, 2]); F.mdirs = new Set(["i", "o"]);
     if (spec.ch) F.chs = new Set(spec.ch.map((c) => chAll.indexOf(c)));
     F.src = new Set(spec.src || []);
     host.querySelectorAll("input").forEach((i) => { i.value = i.dataset.f === "amin" ? 0 : ""; });
-    host.querySelectorAll("[aria-pressed]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sv ? b.dataset.sv === "all" : true)));
+    host.querySelectorAll("[aria-pressed]").forEach((b) => { if (!b.dataset.g) b.setAttribute("aria-pressed", String(b.dataset.sv ? b.dataset.sv === "all" : true)); });
     upd();
-  } }, "Reset filters");
+  };
+  F.clear = clear_;
+  const fr = h("button", { type: "button", class: "chip sm fr", hidden: "hidden", onClick: clear_ }, "Reset filters");
   const upd = () => { fr.hidden = !F.active(); cb(); };
   host.replaceChildren(h("div", { class: "flt no-print", role: "group", "aria-label": "Filters" }, [...kids, fr]));
   return F;
@@ -155,7 +163,7 @@ export function Card(host, o) {
   c.zb = zb; c.head = el_.querySelector(".chead");
   const apply = () => { if (o.mode === "svg") zi.style.width = `${c.z * 100}%`; else if (o.mode === "dom") zi.style.setProperty("--tz", c.z); };
   c.zoomBy = (f) => (o.zoom ? o.zoom(f) : (c.z = Math.max(0.5, Math.min(4, c.z * f)), apply()));
-  c.reset = () => { if (o.reset) return o.reset(); c.z = 1; apply(); zb.scrollTo?.(0, 0); };
+  c.reset = () => { c.F?.clear?.(); o.onReset?.(); if (o.reset) return o.reset(); c.z = 1; apply(); zb.scrollTo?.(0, 0); };
   c.W = () => c.forceW || Math.max(280, zb.clientWidth - 2);
   c.vis = () => zb.clientWidth > 0 && el_.isConnected;
   c.tt = (title, rows, color) => `${c.tips.push([title, rows, color]) - 1}`;
@@ -165,14 +173,14 @@ export function Card(host, o) {
   el_.addEventListener("click", (ev) => {
     const b = ev.target.closest?.(".cor-gtools [data-a]");
     if (b) { const a = b.dataset.a; if (a === "in") c.zoomBy(1.25); else if (a === "out") c.zoomBy(0.8); else if (a === "rs") c.reset(); else if (a === "fs") c.toggleFull(); return; }
-    const p = ev.target.closest?.("[data-pid]");
-    if (p) { ev.preventDefault(); openPerson(+p.dataset.pid); }
+    const p = ev.target.closest?.("[data-pid],[data-ent]");
+    if (p) { ev.preventDefault(); (o.entity ?? K.entity).open(p.dataset.ent ?? +p.dataset.pid); }
   });
-  el_.addEventListener("keydown", (ev) => { if (ev.key !== "Enter") return; const p = ev.target.closest?.("[data-pid]"); if (p && p.tagName !== "BUTTON") openPerson(+p.dataset.pid); });
+  el_.addEventListener("keydown", (ev) => { if (ev.key !== "Enter") return; const p = ev.target.closest?.("[data-pid],[data-ent]"); if (p && p.tagName !== "BUTTON") (o.entity ?? K.entity).open(p.dataset.ent ?? +p.dataset.pid); });
   el_.addEventListener("mousemove", (ev) => {
     if (c.pinTip) return;
-    const p = ev.target.closest?.("[data-pid],[data-ptip]");
-    if (p) { showTip(ev, people()[+(p.dataset.pid ?? p.dataset.ptip)].l, personRows(+(p.dataset.pid ?? p.dataset.ptip))); return; }
+    const p = ev.target.closest?.("[data-pid],[data-ptip],[data-ent]");
+    if (p) { const id = p.dataset.ent ?? +(p.dataset.pid ?? p.dataset.ptip), [tt, rr] = (o.entity ?? K.entity).tip(id); showTip(ev, tt, rr); return; }
     const t = ev.target.closest?.("[data-tt]");
     if (t && c.tips[+t.dataset.tt]) { const x = c.tips[+t.dataset.tt]; showTip(ev, x[0], x[1], x[2]); return; }
     const q = ev.target.closest?.("[data-tip]");
@@ -194,9 +202,13 @@ let wired = false;
 /** Called once per dataset: zone flips and theme flips redraw every card; a window resize redraws the non-graph ones. */
 export function useDataset(ds) {
   K.ds = ds;
+  wireKit();
+}
+/** The zone/theme/resize redraws, with no phone dataset needed (the computer insight views call this alone). */
+export function wireKit() {
   if (wired) return;
   wired = true;
-  onDisplayTimezoneChange(() => { relocalize(K.ds); CARDS.forEach((c) => c.vis() && (c.o.onZone ? c.o.onZone() : c.draw())); });
+  onDisplayTimezoneChange(() => { if (K.ds) relocalize(K.ds); CARDS.forEach((c) => c.vis() && (c.o.onZone ? c.o.onZone() : c.draw())); });
   onThemeChange(() => CARDS.forEach((c) => c.vis() && c.o.mode !== "graph" && c.draw()));
   let t;
   window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => CARDS.forEach((c) => c.vis() && c.o.mode !== "graph" && c.draw()), 70); });
