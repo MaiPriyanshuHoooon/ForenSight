@@ -68,7 +68,7 @@ public sealed class BrowserSqliteAcquisitionTests
         // a read shortly after mtime (the documented relatime exception) — a known, disclosed
         // limitation, not a target write. mtime/ctime unchanged is the load-bearing guarantee.
 
-        // The closed-browser fast path (immutable=1, in-place) never needs a scratch copy.
+        // The scratch copy SQLite read is deleted when the connection closes.
         Assert.Empty(Directory.GetFileSystemEntries(scratch.Path));
     }
 
@@ -128,8 +128,8 @@ public sealed class BrowserSqliteAcquisitionTests
             // atime not asserted strictly equal — same disclosed macOS/Linux relatime caveat as above.
         }
 
-        // The triad copy legitimately lands in scratch — that's where the WAL checkpoint happens.
-        Assert.NotEmpty(Directory.GetFileSystemEntries(scratch.Path));
+        // The triad copy lands in scratch (where the WAL checkpoint happens) and is deleted when the connection closes.
+        Assert.Empty(Directory.GetFileSystemEntries(scratch.Path));
 
         var entry = Assert.Single(footprint.Snapshot());
         Assert.Contains("byte-copied", entry.Detail);

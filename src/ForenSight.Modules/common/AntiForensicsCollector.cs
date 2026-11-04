@@ -118,7 +118,7 @@ internal static class AntiForensicsCollector
             XDocument document;
             try
             {
-                using var stream = UnlockedFileReader.OpenRead(path);
+                using var stream = UnlockedFileReader.OpenRegular(path);
                 var bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxConfigBytes);
                 using var reader = System.Xml.XmlReader.Create(new MemoryStream(bytes),
                     new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
@@ -164,7 +164,7 @@ internal static class AntiForensicsCollector
         List<string> lines;
         try
         {
-            using var stream = UnlockedFileReader.OpenRead(path);
+            using var stream = UnlockedFileReader.OpenRegular(path);
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxConfigBytes);
             lines = System.Text.Encoding.UTF8.GetString(bytes)
                 .Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();

@@ -31,13 +31,13 @@ public class TargetReadLockingTests
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            Assert.Throws<IOException>(() => UnlockedFileReader.OpenRead(path));
+            Assert.Throws<IOException>(() => UnlockedFileReader.OpenRegular(path));
             return;
         }
 
         Assert.Throws<IOException>(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
 
-        using var stream = UnlockedFileReader.OpenRead(path);
+        using var stream = UnlockedFileReader.OpenRegular(path);
         var actual = new byte[expected.Length];
         stream.ReadExactly(actual);
 

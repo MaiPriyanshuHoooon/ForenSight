@@ -104,7 +104,7 @@ internal static class TorStateCollector
             return null;
         try
         {
-            using var stream = UnlockedFileReader.OpenRead(path);
+            using var stream = UnlockedFileReader.OpenRegular(path);
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxConfigBytes);
             return System.Text.Encoding.UTF8.GetString(bytes)
                 .Split('\n')

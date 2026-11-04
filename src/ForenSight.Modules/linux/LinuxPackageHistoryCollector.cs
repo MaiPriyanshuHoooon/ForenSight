@@ -107,7 +107,7 @@ internal static class LinuxPackageHistoryCollector
         {
             return await ReadRpmPackagesAsync(conn, moduleId, ct);
         }
-        catch (SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException ex) when (!ct.IsCancellationRequested)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubRpmDb}: query against '{sqlitePath}' failed ({ex.GetType().Name}: {ex.Message}) — " +

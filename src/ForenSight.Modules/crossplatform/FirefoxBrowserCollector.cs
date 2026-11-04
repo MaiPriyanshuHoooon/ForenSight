@@ -230,9 +230,9 @@ internal static class FirefoxBrowserCollector
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
                     () => Task.FromResult(ReadHistory(placesConn, moduleId, profileDir)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
-                    () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir, ct)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
-                    () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir, ct)), ct, publishLive: false);
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
@@ -259,7 +259,7 @@ internal static class FirefoxBrowserCollector
         {
             if (formConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubFormHistory,
-                    () => Task.FromResult(ReadFormHistory(formConn, moduleId, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadFormHistory(formConn, moduleId, profileDir, ct)), ct, publishLive: false);
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
@@ -468,7 +468,7 @@ internal static class FirefoxBrowserCollector
         return BrowsingHistoryGrouping.Collapse(facts, moduleId, SubHistory);
     }
 
-    private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string profileDir)
+    private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string profileDir, CancellationToken ct)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
@@ -495,13 +495,13 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException) when (!ct.IsCancellationRequested)
         {
         }
         return facts;
     }
 
-    private static IReadOnlyList<Fact> ReadBookmarks(SqliteConnection conn, string moduleId, string profileDir)
+    private static IReadOnlyList<Fact> ReadBookmarks(SqliteConnection conn, string moduleId, string profileDir, CancellationToken ct)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
@@ -528,7 +528,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException) when (!ct.IsCancellationRequested)
         {
         }
         return facts;
@@ -582,7 +582,7 @@ internal static class FirefoxBrowserCollector
     }
 
     // ---- Form history / autofill (metadata only) ---------------------------------------------
-    private static IReadOnlyList<Fact> ReadFormHistory(SqliteConnection conn, string moduleId, string profileDir)
+    private static IReadOnlyList<Fact> ReadFormHistory(SqliteConnection conn, string moduleId, string profileDir, CancellationToken ct)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
@@ -605,7 +605,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException) when (!ct.IsCancellationRequested)
         {
         }
         return facts;

@@ -60,7 +60,7 @@ internal static class MacTccCollector
         {
             return await ReadAccessRowsAsync(conn, moduleId, scope, dbPath, ct);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested)
         {
             // Hostile/corrupt DB, or a schema drift on a future macOS version — isolate, never crash.
             context.Footprint.Record(FootprintKind.Other, moduleId,

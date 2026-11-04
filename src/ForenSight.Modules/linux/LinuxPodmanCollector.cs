@@ -114,7 +114,7 @@ internal static class LinuxPodmanCollector
                 catch (JsonException) { } // one malformed state blob — isolate, keep other containers' state
             }
         }
-        catch (SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException ex) when (!ct.IsCancellationRequested)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubContainer}: querying ContainerState in '{dbPath}' failed ({ex.GetType().Name}) — " +

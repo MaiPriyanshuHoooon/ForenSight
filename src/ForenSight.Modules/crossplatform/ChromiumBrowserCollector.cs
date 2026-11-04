@@ -244,9 +244,9 @@ internal static class ChromiumBrowserCollector
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
                     () => Task.FromResult(ReadHistory(historyConn, moduleId, browser, profileDir)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
-                    () => Task.FromResult(ReadDownloads(historyConn, moduleId, browser, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadDownloads(historyConn, moduleId, browser, profileDir, ct)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSearchTerms,
-                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId, browser, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId, browser, profileDir, ct)), ct, publishLive: false);
 
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubTopSites,
                     () => ReadTopSitesAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct, publishLive: false);
@@ -290,7 +290,7 @@ internal static class ChromiumBrowserCollector
         {
             if (webDataConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubAutofill,
-                    () => Task.FromResult(ReadAutofill(webDataConn, moduleId, browser, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadAutofill(webDataConn, moduleId, browser, profileDir, ct)), ct, publishLive: false);
         }
 
         using (var loginConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -298,7 +298,7 @@ internal static class ChromiumBrowserCollector
         {
             if (loginConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubLogins,
-                    () => Task.FromResult(ReadLogins(loginConn, moduleId, browser, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadLogins(loginConn, moduleId, browser, profileDir, ct)), ct, publishLive: false);
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
@@ -331,7 +331,7 @@ internal static class ChromiumBrowserCollector
         return BrowsingHistoryGrouping.Collapse(facts, moduleId, SubHistory);
     }
 
-    private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string browser, string profileDir, CancellationToken ct)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
@@ -355,7 +355,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException sqlEx358) when (sqlEx358.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException) when (!ct.IsCancellationRequested)
         {
             // Older/newer schema without this exact column set — skip this sub-artifact only.
         }
@@ -367,7 +367,7 @@ internal static class ChromiumBrowserCollector
     // row per term, first URL shown, the rest carried in `other_urls` for the report's expand-row.
     private const int OtherUrlCap = 50;
 
-    private static IReadOnlyList<Fact> ReadSearchTerms(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    private static IReadOnlyList<Fact> ReadSearchTerms(SqliteConnection conn, string moduleId, string browser, string profileDir, CancellationToken ct)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
@@ -381,7 +381,7 @@ internal static class ChromiumBrowserCollector
                           reader.IsDBNull(1) ? null : reader.GetString(1),
                           BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))));
         }
-        catch (SqliteException sqlEx384) when (sqlEx384.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException) when (!ct.IsCancellationRequested)
         {
             // A schema variant without urls.last_visit_time must cost the TIMESTAMP, not every
             // search term in the profile — dropping the whole sub-artifact over one missing column
@@ -397,7 +397,7 @@ internal static class ChromiumBrowserCollector
                               reader.IsDBNull(1) ? null : reader.GetString(1),
                               null));
             }
-            catch (SqliteException sqlEx400) when (sqlEx400.SqliteErrorCode is not (9 or 23))
+            catch (SqliteException) when (!ct.IsCancellationRequested)
             {
                 return facts;
             }
@@ -462,7 +462,7 @@ internal static class ChromiumBrowserCollector
                                         reader.IsDBNull(1) ? 0 : reader.GetInt64(1),
                                         reader.IsDBNull(2) ? null : reader.GetString(2)));
                 }
-                catch (SqliteException sqlEx465) when (sqlEx465.SqliteErrorCode is not (9 or 23))
+                catch (SqliteException) when (!ct.IsCancellationRequested)
                 {
                     // Schema older/newer than top_sites(url, url_rank, title) — fall through to History.
                 }
@@ -554,7 +554,7 @@ internal static class ChromiumBrowserCollector
         return facts;
     }
 
-    private static IReadOnlyList<Fact> ReadAutofill(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    private static IReadOnlyList<Fact> ReadAutofill(SqliteConnection conn, string moduleId, string browser, string profileDir, CancellationToken ct)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
@@ -577,13 +577,13 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException sqlEx580) when (sqlEx580.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException) when (!ct.IsCancellationRequested)
         {
         }
         return facts;
     }
 
-    private static IReadOnlyList<Fact> ReadLogins(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    private static IReadOnlyList<Fact> ReadLogins(SqliteConnection conn, string moduleId, string browser, string profileDir, CancellationToken ct)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
@@ -611,7 +611,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException sqlEx614) when (sqlEx614.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException) when (!ct.IsCancellationRequested)
         {
             // Login Data is frequently locked more aggressively than History; a query-level
             // failure here degrades just this sub-artifact.
@@ -1160,7 +1160,7 @@ internal static class ChromiumBrowserCollector
             cmd.CommandText = query;
             SqliteDataReader reader;
             try { reader = cmd.ExecuteReader(); }
-            catch (SqliteException sqlEx1163) when (sqlEx1163.SqliteErrorCode is not (9 or 23)) { continue; } // schema variant without this table — skip this source only
+            catch (SqliteException) when (!ct.IsCancellationRequested) { continue; } // schema variant without this table — skip this source only
 
             using (reader)
             {

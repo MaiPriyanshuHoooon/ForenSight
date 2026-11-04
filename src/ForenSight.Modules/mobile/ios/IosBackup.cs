@@ -48,7 +48,7 @@ internal sealed class IosBackup
         byte[] plistBytes;
         try
         {
-            using var plistStream = new FileStream(manifestPlist, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var plistStream = UnlockedFileReader.OpenRegular(manifestPlist);
             plistBytes = BoundedFileReader.ReadAllBytesCapped(plistStream, PlistCap);
         }
         catch (InvalidDataException)
@@ -65,10 +65,11 @@ internal sealed class IosBackup
         var manifestDb = Path.Combine(backupDir, "Manifest.db");
         evidence?.Add("Manifest.plist (the backup's settings and key bag)", "backup file, read as stored", Convert.ToHexString(SHA256.HashData(plistBytes)).ToLowerInvariant(),
             plistBytes.Length, evidence.StoredAs(manifestPlist), "backup settings, key bag and application list");
-        if (evidence is not null && File.Exists(manifestDb))
+        if (File.Exists(manifestDb))
         {
-            using var stored = new FileStream(manifestDb, FileMode.Open, FileAccess.Read, FileShare.Read);
-            evidence.Add("Manifest.db (the backup's file index - as stored)", "backup file, read as stored", Convert.ToHexString(SHA256.HashData(stored)).ToLowerInvariant(),
+            // A symlinked or non-regular Manifest.db is refused here, before SQLite ever opens it by name.
+            using var stored = UnlockedFileReader.OpenRegular(manifestDb);
+            evidence?.Add("Manifest.db (the backup's file index - as stored)", "backup file, read as stored", Convert.ToHexString(SHA256.HashData(stored)).ToLowerInvariant(),
                 stored.Length, evidence.StoredAs(manifestDb), "locating every other file in the backup");
         }
         if (!encrypted)
@@ -86,7 +87,7 @@ internal sealed class IosBackup
         try
         {
             // streamed: a real Manifest.db is hundreds of MB, and the whole thing never sits in memory
-            using var input = new FileStream(manifestDb, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var input = UnlockedFileReader.OpenRegular(manifestDb);
             using var output = new FileStream(plainDb, FileMode.Create, FileAccess.Write, FileShare.None);
             plainLength = BackupDecryptor.DecryptCbcTo(decryptor.UnwrapKey(manifestKey), input, output, plainHash);
             decrypted = true;
@@ -188,7 +189,7 @@ internal sealed class IosBackup
         if (applied)
         {
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using var after = new FileStream(main.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var after = UnlockedFileReader.OpenRegular(main.Path);
             var length = BackupDecryptor.CopyHashed(after, Stream.Null, hash);
             _evidence?.Add($"{domain}/{relativePath}", "decrypted copy, before write-ahead log", main.Sha256, main.Length, main.StoredAs, usedFor);
             _evidence?.Add($"{domain}/{relativePath}", "decrypted copy (what ForenSight read; main + write-ahead log)", Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), length, main.StoredAs, usedFor);
@@ -254,7 +255,7 @@ internal sealed class IosBackup
         var done = false;
         try
         {
-            using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var input = UnlockedFileReader.OpenRegular(source);
             using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
             length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash) : BackupDecryptor.CopyHashed(input, output, hash);
             done = true;
@@ -277,12 +278,10 @@ internal sealed class IosBackup
     /// the statement and the read fails (disclosed per database), never the scan.</summary>
     public static SqliteConnection OpenReadOnly(string path, CancellationToken ct = default, TimeSpan? budget = null, bool immutable = false)
     {
-        // immutable=1: SQLite never reads the stored Manifest.db-journal and never creates a -shm beside the evidence; ';' is escaped so the path cannot inject keywords.
-        var conn = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = immutable ? new Uri(Path.GetFullPath(path)).AbsoluteUri.Replace(";", "%3B", StringComparison.Ordinal) + "?mode=ro&immutable=1" : path,
-            Mode = immutable ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly, Pooling = false,
-        }.ToString());
+        // immutable=1: SQLite never reads the stored Manifest.db-journal and never creates a -shm beside the evidence.
+        var conn = new SqliteConnection(immutable
+            ? SqliteGuard.ImmutableConnectionString(path)
+            : new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         conn.Open();
         SqliteGuard.Apply(conn, ct, budget);
         return conn;

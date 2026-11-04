@@ -164,7 +164,7 @@ internal static class QuickLookThumbnailCollector
         {
             return await ReadRowsAsync(conn, moduleId, cacheDir, mountPoint, cachedUser, context, ct);
         }
-        catch (SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
+        catch (SqliteException ex) when (!ct.IsCancellationRequested)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: '{indexPath}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped, other caches unaffected.");

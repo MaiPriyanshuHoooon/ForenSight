@@ -171,7 +171,7 @@ internal static class SafariBrowserCollector
         {
             if (cacheConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCache,
-                    () => Task.FromResult(ReadCache(cacheConn, moduleId, home)), ct, publishLive: false);
+                    () => Task.FromResult(ReadCache(cacheConn, moduleId, home, ct)), ct, publishLive: false);
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
@@ -660,7 +660,7 @@ internal static class SafariBrowserCollector
     /// them, so no domain can be attributed to those entries without reading body content — which
     /// this tool does not do on-scene. Both facts are disclosed on the summary row.
     /// </summary>
-    private static IReadOnlyList<Fact> ReadCache(SqliteConnection conn, string moduleId, string home)
+    private static IReadOnlyList<Fact> ReadCache(SqliteConnection conn, string moduleId, string home, CancellationToken ct)
     {
         var domains = new Dictionary<string, (long Entries, long Documents, long Images, long Media, DateTimeOffset? Recent)>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
@@ -670,7 +670,7 @@ internal static class SafariBrowserCollector
             cmd.CommandText = $"SELECT request_key, time_stamp FROM cfurl_cache_response LIMIT {RowCap};";
             SqliteDataReader reader;
             try { reader = cmd.ExecuteReader(); }
-            catch (SqliteException sqlEx) when (sqlEx.SqliteErrorCode is not (9 or 23)) { return Array.Empty<Fact>(); }
+            catch (SqliteException) when (!ct.IsCancellationRequested) { return Array.Empty<Fact>(); }
 
             using (reader)
             {

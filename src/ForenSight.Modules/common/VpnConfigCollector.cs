@@ -108,7 +108,7 @@ internal static class VpnConfigCollector
         List<string> lines;
         try
         {
-            using var stream = UnlockedFileReader.OpenRead(path);
+            using var stream = UnlockedFileReader.OpenRegular(path);
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxConfigBytes);
             lines = System.Text.Encoding.UTF8.GetString(bytes)
                 .Split('\n').Select(l => l.Trim())

@@ -80,7 +80,7 @@ internal static class CloudSyncCollector
         object? parsed;
         try
         {
-            using var stream = UnlockedFileReader.OpenRead(path);
+            using var stream = UnlockedFileReader.OpenRegular(path);
             parsed = PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(stream, MaxConfigBytes));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -134,7 +134,7 @@ internal static class CloudSyncCollector
             JsonDocument document;
             try
             {
-                using var stream = UnlockedFileReader.OpenRead(path);
+                using var stream = UnlockedFileReader.OpenRegular(path);
                 document = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream, MaxConfigBytes));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)

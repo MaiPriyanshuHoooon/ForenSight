@@ -71,7 +71,7 @@ public sealed class ReportNoiseReductionTests
 
         await using var read = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly");
         await read.OpenAsync();
-        var facts = InvokePrivateReader(typeof(ChromiumBrowserCollector), "ReadSearchTerms", read, "test.module", "Chrome", dir.Path);
+        var facts = InvokePrivateReader(typeof(ChromiumBrowserCollector), "ReadSearchTerms", read, "test.module", "Chrome", dir.Path, CancellationToken.None);
 
         Assert.Equal(2, facts.Count); // three 'youtube' rows, one fact — not three
         var youtube = facts.Single(f => string.Equals(f.Fields["term"], "youtube", StringComparison.OrdinalIgnoreCase));
@@ -109,7 +109,7 @@ public sealed class ReportNoiseReductionTests
 
         await using var read = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly");
         await read.OpenAsync();
-        var facts = InvokePrivateReader(typeof(ChromiumBrowserCollector), "ReadSearchTerms", read, "test.module", "Chrome", dir.Path);
+        var facts = InvokePrivateReader(typeof(ChromiumBrowserCollector), "ReadSearchTerms", read, "test.module", "Chrome", dir.Path, CancellationToken.None);
 
         var fact = Assert.Single(facts);
         Assert.Equal("vpn", fact.Fields["term"]);

@@ -265,7 +265,7 @@ internal static class MacInstallLogCollector
             {
                 facts.AddRange(await ReadAuthorityRowsAsync(conn, moduleId, policyPath, ct));
             }
-            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{SubGatekeeper}: 'authority' query failed ({ex.GetType().Name}: {ex.Message}) — schema " +

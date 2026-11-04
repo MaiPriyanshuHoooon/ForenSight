@@ -21,45 +21,54 @@ internal static class UnlockedFileReader
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int SysOpen(string path, int flags);
 
-    public static FileStream OpenRead(string path) => OpenRead(path, DefaultBufferSize);
+    [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+    private static extern int SysFstat(int fd, byte[] buf);
 
-    public static FileStream OpenRead(string path, int bufferSize)
+    // glibc before 2.33 exports fstat only as __fxstat(version, fd, buf).
+    [DllImport("libc", EntryPoint = "__fxstat", SetLastError = true)]
+    private static extern int SysFxstat(int version, int fd, byte[] buf);
+
+    // O_NONBLOCK / O_NOFOLLOW / O_CLOEXEC differ by OS and by Linux arch.
+    private static int NonBlock => OperatingSystem.IsMacOS() ? 0x4 : 0x800;
+    private static int CloExec => OperatingSystem.IsMacOS() ? 0x1000000 : 0x80000;
+    private static bool LinuxArm64 => RuntimeInformation.ProcessArchitecture is Architecture.Arm64;
+    private static int NoFollow => OperatingSystem.IsMacOS() ? 0x100 : LinuxArm64 ? 0x8000 : 0x20000;
+
+    // st_mode offset in struct stat: macOS 4 (uint16), Linux x64 24, Linux arm64 16 (uint32). Null when no fstat entry point exists.
+    private static bool? IsRegularFd(int fd)
     {
-        if (OperatingSystem.IsWindows())
-            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize, useAsync: false);
-
-        int fd = SysOpen(path, O_RDONLY);
-        if (fd >= 0)
-            return new FileStream(new SafeFileHandle((IntPtr)fd, ownsHandle: true), FileAccess.Read, bufferSize);
-
-        int errno = Marshal.GetLastPInvokeError();
-        throw errno switch
+        var buf = new byte[512];
+        int rc;
+        try { rc = SysFstat(fd, buf); }
+        catch (EntryPointNotFoundException) when (OperatingSystem.IsLinux())
         {
-            ENOENT => new FileNotFoundException($"'{path}' does not exist.", path),
-            EACCES or EPERM => new UnauthorizedAccessException($"Access to '{path}' is denied (errno {errno})."),
-            _ => new IOException($"open('{path}') failed with errno {errno}."),
-        };
+            try { rc = SysFxstat(LinuxArm64 ? 0 : 1, fd, buf); }
+            catch (EntryPointNotFoundException) { return null; }
+        }
+        if (rc != 0)
+            return false;
+        var mode = OperatingSystem.IsMacOS() ? BitConverter.ToUInt16(buf, 4) : BitConverter.ToUInt32(buf, LinuxArm64 ? 16 : 24);
+        return (mode & 0xF000) == 0x8000;
     }
 
-    // O_NONBLOCK / O_NOFOLLOW differ by OS and by Linux arch.
-    private static int NonBlock => OperatingSystem.IsMacOS() ? 0x4 : 0x800;
-    private static int NoFollow => OperatingSystem.IsMacOS() ? 0x100
-        : System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture is System.Runtime.InteropServices.Architecture.Arm64 ? 0x8000 : 0x20000;
+    [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+    private static extern int SysClose(int fd);
 
     /// <summary>Strict open of a TARGET file: the final path component is never followed (symlink / Windows reparse point refused), a FIFO cannot block the open,
-    /// and only a regular seekable file is returned (FIFO, socket, device refused) — optionally non-empty. The decision is made on the handle actually opened.</summary>
+    /// the fd is close-on-exec, and only a regular file (fstat S_ISREG on Unix, seekable everywhere) is returned — optionally non-empty. The decision is made on the handle actually opened.</summary>
     public static FileStream OpenRegular(string path, int bufferSize = DefaultBufferSize, bool requireContent = false)
     {
         FileStream fs;
         if (OperatingSystem.IsWindows())
         {
-            if (new FileInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            // GetAttributes throws FileNotFound for a missing file; FileInfo.Attributes would return -1, which reads as every flag set.
+            if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException($"'{path}' is a reparse point (not followed).");
             fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize, useAsync: false);
         }
         else
         {
-            int fd = SysOpen(path, O_RDONLY | NonBlock | NoFollow);
+            int fd = SysOpen(path, O_RDONLY | NonBlock | NoFollow | CloExec);
             if (fd < 0)
             {
                 int errno = Marshal.GetLastPInvokeError();
@@ -69,6 +78,11 @@ internal static class UnlockedFileReader
                     EACCES or EPERM => new UnauthorizedAccessException($"Access to '{path}' is denied (errno {errno})."),
                     _ => new IOException($"'{path}' is a symbolic link or cannot be opened (errno {errno}); not followed."),
                 };
+            }
+            if (IsRegularFd(fd) == false)
+            {
+                SysClose(fd);
+                throw new IOException($"'{path}' is not a regular file (FIFO, socket or device); not read.");
             }
             fs = new FileStream(new SafeFileHandle((IntPtr)fd, ownsHandle: true), FileAccess.Read, bufferSize);
         }
@@ -80,31 +94,41 @@ internal static class UnlockedFileReader
         return fs;
     }
 
-    /// <summary>Copies at most the length sampled at open (a growing or sparse file cannot extend it), refusing over <paramref name="maxBytes"/> or when the destination volume lacks room.</summary>
-    public static async Task<long> CopyRegularAsync(string source, string destination, long maxBytes, CancellationToken ct)
+    // Bytes being copied into scratch right now, across every caller, so parallel copies cannot each pass the free-space check against the same room.
+    private static long _inFlight;
+
+    /// <summary>Copies an already-vetted handle from its start, at most the length sampled now (a growing or sparse file cannot extend it), refusing over
+    /// <paramref name="maxBytes"/> or when the destination's own volume lacks room for it plus every copy in flight. The path is never reopened by name.</summary>
+    public static async Task CopyRegularAsync(FileStream source, string destination, long maxBytes, CancellationToken ct)
     {
-        await using var src = OpenRegular(source, requireContent: true);
-        var length = src.Length;
+        var length = source.Length;
+        var name = Path.GetFileName(source.Name);
         if (length > maxBytes)
-            throw new IOException($"'{Path.GetFileName(source)}' is {length:N0} bytes, over the {maxBytes / (1024 * 1024)} MB copy cap.");
+            throw new IOException($"'{name}' is {length:N0} bytes, over the {maxBytes / (1024 * 1024)} MB copy cap.");
+        long? free = null;
+        try { free = new DriveInfo(Path.GetDirectoryName(Path.GetFullPath(destination))!).AvailableFreeSpace; }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { }
+        var reserved = Interlocked.Add(ref _inFlight, length);
         try
         {
-            if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(destination))!).AvailableFreeSpace < length + (256L << 20))
-                throw new IOException($"not enough free space in the scratch area to copy '{Path.GetFileName(source)}' ({length:N0} bytes).");
+            if (free < reserved + (256L << 20))
+                throw new IOException($"not enough free space in the scratch area to copy '{name}' ({length:N0} bytes).");
+            source.Position = 0;
+            await using var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            var buf = new byte[81920];
+            long left = length;
+            while (left > 0)
+            {
+                var n = await source.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)), ct);
+                if (n == 0)
+                    break;
+                await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                left -= n;
+            }
         }
-        catch (ArgumentException) { }
-        catch (UnauthorizedAccessException) { }
-        await using var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-        var buf = new byte[81920];
-        long left = length;
-        while (left > 0)
+        finally
         {
-            var n = await src.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)), ct);
-            if (n == 0)
-                break;
-            await dst.WriteAsync(buf.AsMemory(0, n), ct);
-            left -= n;
+            Interlocked.Add(ref _inFlight, -length);
         }
-        return length - left;
     }
 }

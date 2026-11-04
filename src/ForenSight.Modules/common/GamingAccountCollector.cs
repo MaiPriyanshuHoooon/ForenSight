@@ -77,7 +77,7 @@ internal static class GamingAccountCollector
         Vdf.Node root;
         try
         {
-            using var stream = UnlockedFileReader.OpenRead(path);
+            using var stream = UnlockedFileReader.OpenRegular(path);
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxConfigBytes);
             root = Vdf.Parse(System.Text.Encoding.UTF8.GetString(bytes));
         }

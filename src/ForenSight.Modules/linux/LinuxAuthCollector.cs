@@ -818,7 +818,7 @@ internal static class LinuxAuthCollector
                 ? await ReadWtmpdbRowsAsync(conn, moduleId, path, ct)
                 : await ReadLastlog2RowsAsync(conn, moduleId, path, ct);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is not (9 or 23))
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubSqliteLogons}: '{path}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped. " +

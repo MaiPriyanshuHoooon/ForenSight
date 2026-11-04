@@ -97,7 +97,7 @@ internal static class TorrentResumeCollector
         byte[] bytes;
         try
         {
-            using var stream = UnlockedFileReader.OpenRead(path);
+            using var stream = UnlockedFileReader.OpenRegular(path);
             bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxResumeBytes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
