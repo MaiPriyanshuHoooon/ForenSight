@@ -1,11 +1,17 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ForenSight.Gui.Models;
 
 namespace ForenSight.Gui.ViewModels;
+
+public sealed record VerdictLens(string Name, string ScoreText, double Value, double BarOpacity, string? Note);
 
 /// <summary>UI.md §9.6 — result handoff: where the report landed, and a button that opens it
 /// in the OS default browser. No divergent report logic here — <see cref="ScanSession.Result"/>
@@ -48,6 +54,21 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
     [ObservableProperty]
     private string? _statusMessage;
 
+    // Triage Verdict card (triage-verdict.md §6.9) — read from the fact, never recomputed here.
+    [ObservableProperty] private bool _hasVerdict;
+    [ObservableProperty] private string _verdictWord = "";
+    [ObservableProperty] private string _verdictText = "";
+    [ObservableProperty] private string _verdictScore = "";
+    [ObservableProperty] private string _verdictConfidence = "";
+    [ObservableProperty] private string _verdictLabel = "";
+    [ObservableProperty] private string _verdictCaveat = "";
+    [ObservableProperty] private string _verdictNotExamined = "";
+    [ObservableProperty] private string _verdictTierNote = "";
+    [ObservableProperty] private IBrush _verdictBrush = Brushes.Gray;
+    [ObservableProperty] private IReadOnlyList<VerdictLens> _verdictLenses = [];
+    [ObservableProperty] private IReadOnlyList<string> _verdictReasons = [];
+    [ObservableProperty] private IReadOnlyList<string> _verdictActions = [];
+
     public event Action? StartNewScanRequested;
 
     public ResultHandoffViewModel(ScanSession session)
@@ -84,6 +105,63 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         _odometerTimer.Start();
         ElapsedText = FormatElapsed(result.Metadata.ScanEndUtc - result.Metadata.ScanStartUtc);
         StatusMessage = null;
+        LoadVerdict(result.Facts);
+    }
+
+    private static IBrush Token(string key, IBrush fallback) =>
+        Application.Current?.TryFindResource(key, Application.Current.ActualThemeVariant, out var v) == true && v is IBrush b ? b : fallback;
+
+    private static IEnumerable<JsonElement> Items(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) yield break;
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(json); } catch (JsonException) { yield break; }
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) yield break;
+        foreach (var e in doc.RootElement.EnumerateArray()) yield return e;
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v.ToString() : null;
+
+    private static double Num(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.TryGetDouble(out var d) ? d : 0;
+
+    private void LoadVerdict(IReadOnlyList<ForenSight.Core.Fact> facts)
+    {
+        var fact = facts.FirstOrDefault(f => f.ModuleId == "analyzers.correlation" && f.SubArtifact == "Triage Verdict");
+        HasVerdict = fact is not null;
+        if (fact is null) return;
+
+        string F(string k) => fact.Fields.TryGetValue(k, out var v) ? v ?? "" : "";
+        var verdict = F("verdict");
+        VerdictWord = verdict switch { "SEIZE" => "SEIZE", "REVIEW" => "REVIEW ON SCENE", "LOW" => "LOW PRIORITY", _ => verdict };
+        VerdictText = F("verdict_text");
+        VerdictScore = F("score");
+        VerdictLabel = F("label");
+        VerdictTierNote = F("tier_explanation");
+        VerdictCaveat = verdict == "LOW" ? F("caveat") : "";
+        var conf = F("confidence");
+        VerdictConfidence = conf.Length > 0 ? $"{conf} confidence" : "";
+        VerdictBrush = verdict switch
+        {
+            "SEIZE" when F("override") == "critical_ioc" => Token("CriticalRedBrush", Brushes.Red),
+            "SEIZE" => Token("HighRoseBrush", Brushes.IndianRed),
+            "REVIEW" => Token("WarningAmberBrush", Brushes.Orange),
+            _ => Token("SuccessEmeraldBrush", Brushes.SeaGreen),
+        };
+
+        VerdictLenses = Items(F("lenses")).Select(l =>
+        {
+            var state = Str(l, "state");
+            var note = Str(l, "state_note");
+            var un = state == "unassessed";
+            return new VerdictLens(Str(l, "name") ?? "", un ? "—" : $"{Num(l, "score"):0}", Num(l, "score"),
+                state == "partial" ? 0.55 : 1, string.IsNullOrEmpty(note) ? null : note);
+        }).ToList();
+        VerdictReasons = Items(F("reasons")).Select(r => Str(r, "text") ?? "").Where(t => t.Length > 0).Take(3).ToList();
+        VerdictActions = Items(F("actions")).Select(a => Str(a, "text") ?? "").Where(t => t.Length > 0).ToList();
+        var notExamined = Items(F("not_examined")).Select(n => n.ToString()).Where(t => t.Length > 0).ToList();
+        VerdictNotExamined = notExamined.Count > 0 ? "Not examined: " + string.Join(" · ", notExamined) : "";
     }
 
     /// <summary>Same shape the report's own Elapsed tile uses, so the two read identically.</summary>

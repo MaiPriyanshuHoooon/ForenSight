@@ -39,6 +39,69 @@
       </Border>
     </Grid>
 
+    <!-- Triage Verdict (triage-verdict.md §6.10) — static post-scan card, glass blur is fine; hidden when no verdict fact exists. -->
+    <Border Classes="glassCard" Padding="24" IsVisible="{Binding HasVerdict}">
+      <StackPanel Spacing="18">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="4">
+            <SelectableTextBlock Text="{Binding VerdictWord}" Foreground="{Binding VerdictBrush}" FontSize="24" FontWeight="SemiBold" />
+            <SelectableTextBlock Text="{Binding VerdictText}" Classes="body" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding VerdictConfidence}" Classes="caption"
+                                 IsVisible="{Binding VerdictConfidence, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
+            <SelectableTextBlock Text="{Binding VerdictScore}" Classes="heroMetric" Foreground="{Binding VerdictBrush}" />
+            <SelectableTextBlock Text="/100" Classes="caption" VerticalAlignment="Bottom" Margin="0,0,0,6" />
+          </StackPanel>
+        </Grid>
+
+        <ItemsControl ItemsSource="{Binding VerdictLenses}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:VerdictLens">
+              <Grid ColumnDefinitions="150,*,32" Margin="0,5" ToolTip.Tip="{Binding Note}">
+                <SelectableTextBlock Text="{Binding Name}" Classes="body" VerticalAlignment="Center" />
+                <ProgressBar Grid.Column="1" Minimum="0" Maximum="20" Value="{Binding Value}" Height="4" MinHeight="4"
+                             CornerRadius="2" Margin="12,0" Opacity="{Binding BarOpacity}"
+                             Foreground="{DynamicResource AccentCyanBrush}" Background="{DynamicResource BgTertiaryBrush}" />
+                <SelectableTextBlock Grid.Column="2" Text="{Binding ScoreText}" Classes="mono caption" HorizontalAlignment="Right" VerticalAlignment="Center" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Spacing="6">
+          <SelectableTextBlock Text="WHY" Classes="microLabel" />
+          <ItemsControl ItemsSource="{Binding VerdictReasons}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Margin="0,0,0,4" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <StackPanel Spacing="6" IsVisible="{Binding VerdictActions.Count}">
+          <SelectableTextBlock Text="WHAT TO DO NOW" Classes="microLabel" />
+          <ItemsControl ItemsSource="{Binding VerdictActions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Margin="0,0,0,4" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <StackPanel Spacing="4">
+          <SelectableTextBlock Text="{Binding VerdictNotExamined}" Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding VerdictNotExamined, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+          <SelectableTextBlock Text="{Binding VerdictCaveat}" Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding VerdictCaveat, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+          <SelectableTextBlock Text="{Binding VerdictLabel}" Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding VerdictLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
     <Border Classes="glassCard" Padding="18">
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="REPORT" Classes="microLabel" />
