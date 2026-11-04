@@ -115,7 +115,7 @@ internal static partial class IosParsers
     // ---- Messages: ChatStorage.sqlite ---------------------------------------------------------------
 
     // Hard ceilings on what one parser may emit and hold: a hostile database cannot exhaust memory, and the disclosure says when one was hit.
-    private const int MaxWhatsAppRows = 2_000_000, MaxCallParticipants = 256, MaxListedPeople = 50, MaxKeptPeople = 200, MaxRoster = 1_100, MaxNameChars = 256, MaxJidChars = 128;
+    private const int MaxWhatsAppRows = 2_000_000, MaxCallParticipants = 256, MaxListedPeople = 50, MaxKeptPeople = 200, MaxRoster = 1_100, MaxNameChars = 256, MaxSideRows = 1_000_000, MaxSessionRows = 200_000, MaxJidChars = 128;
 
     // ZMESSAGETYPE codes read on a real backup (iOS 26.3.1, WhatsApp 2.26): each carries what its name says (a mime and file for 1/2/3/8/11/15, a URL and page title for 7, coordinates for 5, a vCard for 4).
     private static string? WaMessageType(long? t) => t switch
@@ -126,7 +126,8 @@ internal static partial class IosParsers
 
     private static bool WaIsGroup(WaSession? s) => s is not null && (WaChatType(s.Type) == "group" || (s.Jid?.EndsWith("@g.us", StringComparison.Ordinal) ?? false));
 
-    private static bool WaIsBroadcast(WaSession? s) => s is not null && (s.Type == 2 || (s.Jid?.EndsWith("@broadcast", StringComparison.Ordinal) ?? false)) && !WaIsGroup(s);
+    // the Status session (type 3, status@broadcast) is not a broadcast list
+    private static bool WaIsBroadcast(WaSession? s) => s is not null && !WaIsGroup(s) && (s.Type == 2 || (s.Type is null && s.Jid is { } j && j.EndsWith("@broadcast", StringComparison.Ordinal) && j != "status@broadcast"));
 
     /// <summary>The chat kind off the group flag first, so a group whose type code is unfamiliar still reads as a group.</summary>
     private static string? WaKind(WaSession? s) => WaIsGroup(s) ? "group" : WaIsBroadcast(s) ? "broadcast list" : WaChatType(s?.Type);
@@ -150,12 +151,11 @@ internal static partial class IosParsers
 
     private static string? Trunc(string? s, int n) => s is null || s.Length <= n ? s : s[..n];
 
-    /// <summary>Hidden-character warnings of every value, joined and capped so a hostile long name cannot bloat a row.</summary>
+    /// <summary>Hidden-character warning over the full values; only the rendered warning is capped.</summary>
     private static string? Warn(params string?[] values)
     {
-        var w = new[] { HiddenCharWarning(values.Select(v => Trunc(v, MaxNameChars)).ToArray()) }.Where(x => x is not null).ToList();
-        var joined = string.Join(" | ", w);
-        return joined.Length == 0 ? null : joined.Length > 2_000 ? joined[..2_000] + " (truncated)" : joined;
+        var j = HiddenCharWarning(values);
+        return j is { Length: > 2_000 } ? j[..2_000] + " (truncated)" : j;
     }
 
     private static string? NonEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
@@ -164,7 +164,7 @@ internal static partial class IosParsers
 
     /// <summary>Bidi override, embedding and isolate controls only: the characters that can make a body read as something it is not (a ZWJ inside an emoji is ordinary and not flagged).</summary>
     private static string? BodyWarning(string? body) =>
-        body is not null && body.Any(c => c is >= '‪' and <= '‮' or >= '⁦' and <= '⁩') ? HiddenCharWarning(Cap(body, 160)) : null;
+        body is not null && body.Any(c => c is >= '‪' and <= '‮' or >= '⁦' and <= '⁩') ? HiddenCharWarning(body) : null;
 
     /// <summary>Drops empty fields: a WhatsApp history is hundreds of thousands of rows and most of the ~30 columns are empty on any one row (the report and analyzers read a missing key as empty).</summary>
     private static Fact WaMake(string moduleId, string sub, Dictionary<string, string?> fields)
@@ -174,7 +174,7 @@ internal static partial class IosParsers
         return Make(moduleId, sub, fields);
     }
 
-    private sealed class WaTally { public long BadRows, DuplicateKeys; }
+    private sealed class WaTally { public long BadRows, DuplicateKeys, DuplicateInfo; public readonly SortedDictionary<string, long> Capped = new(StringComparer.Ordinal); }
 
     private sealed record WaSession(string? Jid, string? Partner, long? Type, long? Hidden, long? Archived);
     private sealed record WaMember(string? Jid, string? Name, long? Session, long? Active, long? Admin);
@@ -184,14 +184,14 @@ internal static partial class IosParsers
     private sealed class WaRoster
     {
         public readonly Dictionary<string, (string? Name, bool Admin)> Current = new(StringComparer.Ordinal), Former = new(StringComparer.Ordinal);
-        public readonly HashSet<string> Seen = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, (bool Current, bool Admin)> Seen = new(StringComparer.Ordinal);
         public int CurrentOver, FormerOver;
     }
     private sealed record WaMedia(string? Path, long? Size, double? Duration, double? Lat, double? Lon, string? Title, string? VName, string? VCard, bool VCardTooBig);
 
     /// <summary>One side table as a Z_PK lookup, read once: a join on a table whose Z_PK is not unique (a hostile file may declare it without PRIMARY KEY) would multiply every message row,
     /// so the first row of a key wins and the rest are counted; a NULL key is counted and skipped.</summary>
-    private static Dictionary<long, T> WaById<T>(SqliteConnection c, string table, string[] wanted, WaTally tally, Func<SqliteDataReader, T> make)
+    private static Dictionary<long, T> WaById<T>(SqliteConnection c, string table, string[] wanted, WaTally tally, Func<SqliteDataReader, T> make, int maxRows = int.MaxValue)
     {
         var map = new Dictionary<long, T>();
         if (!Tables(c).Contains(table) || Columns(c, table) is var have && !have.Contains("Z_PK"))
@@ -201,6 +201,11 @@ internal static partial class IosParsers
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
+            if (map.Count >= maxRows)
+            {
+                tally.Capped[table] = tally.Capped.GetValueOrDefault(table) + 1;
+                continue;
+            }
             if (Long(r, 0) is not { } pk)
                 tally.BadRows++;
             else if (!map.TryAdd(pk, make(r)))
@@ -249,18 +254,18 @@ internal static partial class IosParsers
     public static (List<Fact> Rows, string? Removed) WhatsAppChats(string moduleId, string db, WaIdentity? identity = null, CancellationToken ct = default)
     {
         identity ??= WaIdentity.Empty;
-        using var conn = IosBackup.OpenReadOnly(db);
+        using var conn = IosBackup.OpenReadOnly(db, ct);
         RequireTables(conn, "ZWAMESSAGE", "ZWACHATSESSION");
         var m = Columns(conn, "ZWAMESSAGE");
         var tally = new WaTally();
         var sessions = WaById(conn, "ZWACHATSESSION", new[] { "ZCONTACTJID", "ZPARTNERNAME", "ZSESSIONTYPE", "ZHIDDEN", "ZARCHIVED" }, tally,
-            rd => new WaSession(Trunc(Str(rd, 1), MaxJidChars), Trunc(Str(rd, 2), MaxNameChars), Long(rd, 3), Long(rd, 4), Long(rd, 5)));
+            rd => new WaSession(Trunc(Str(rd, 1), MaxJidChars), Trunc(Str(rd, 2), MaxNameChars), Long(rd, 3), Long(rd, 4), Long(rd, 5)), MaxSessionRows);
         var members = WaById(conn, "ZWAGROUPMEMBER", new[] { "ZMEMBERJID", "ZCONTACTNAME", "ZCHATSESSION", "ZISACTIVE", "ZISADMIN" }, tally,
-            rd => new WaMember(Trunc(Str(rd, 1), MaxJidChars), Trunc(Str(rd, 2), MaxNameChars), Long(rd, 3), Long(rd, 4), Long(rd, 5)));
+            rd => new WaMember(Trunc(Str(rd, 1), MaxJidChars), Trunc(Str(rd, 2), MaxNameChars), Long(rd, 3), Long(rd, 4), Long(rd, 5)), MaxSideRows);
         var groupInfo = new Dictionary<long, WaInfo>();
-        foreach (var gi in WaById(conn, "ZWAGROUPINFO", new[] { "ZCHATSESSION", "ZCREATIONDATE", "ZCREATORJID" }, tally, rd => new WaInfo(Long(rd, 1), Double(rd, 2), Trunc(Str(rd, 3), MaxJidChars))).Values)
-            if (gi.Session is { } gs)
-                groupInfo.TryAdd(gs, gi);
+        foreach (var gi in WaById(conn, "ZWAGROUPINFO", new[] { "ZCHATSESSION", "ZCREATIONDATE", "ZCREATORJID" }, tally, rd => new WaInfo(Long(rd, 1), Double(rd, 2), Trunc(Str(rd, 3), MaxJidChars)), MaxSessionRows).Values)
+            if (gi.Session is { } gs && !groupInfo.TryAdd(gs, gi))
+                tally.DuplicateInfo++;
         var media = WaById(conn, "ZWAMEDIAITEM", new[] { "ZMEDIALOCALPATH", "ZFILESIZE", "ZMOVIEDURATION", "ZLATITUDE", "ZLONGITUDE", "ZTITLE", "ZVCARDNAME", "ZVCARDSTRING" }, tally, rd =>
         {
             var card = Str(rd, 8);
@@ -287,6 +292,8 @@ internal static partial class IosParsers
         {
             if (personMemo.TryGetValue((jid, savedName), out var hit))
                 return hit;
+            if (personMemo.Count >= 100_000)
+                personMemo.Clear();
             var (num, name) = Who(jid, savedName);
             return personMemo[(jid, savedName)] = name is not null && num is not null ? $"{name} ({num})" : name ?? num ?? jid;
         }
@@ -415,9 +422,8 @@ internal static partial class IosParsers
             var title = NonEmpty(mediaRow?.Title);
             var size = mediaRow?.Size;
             var vcard = mediaRow?.VCard;
-            // a no-text, no-media row that names a group member is kept; the event code alone is not enough (on the measured backup every protocol row carries one)
             var known = type is 0 or 1 or 2 or 3 or 4 or 5 or 7 or 8 or 11 or 14 or 15;
-            if (!known && string.IsNullOrEmpty(text) && path is null && title is null && size is not > 0 && string.IsNullOrEmpty(vcard) && member is null)
+            if (!known && string.IsNullOrEmpty(text) && path is null && title is null && size is not > 0 && string.IsNullOrEmpty(vcard))
             {
                 bookkeeping[type ?? -1] = bookkeeping.GetValueOrDefault(type ?? -1) + 1;
                 continue;
@@ -475,7 +481,7 @@ internal static partial class IosParsers
                 ["chat_archived"] = session?.Archived == 1 ? "true" : null,
                 // an address that is not a number (an unresolved privacy id) is kept so two people stay two people
                 ["whatsapp_id"] = id,
-                ["name_warning"] = Warn(chatName, name, chosen, attachName, isMedia ? path : null, mediaTitle, sharedContact, id, text is not null && BodyWarning(text) is not null ? Cap(text, 160) : null),
+                ["name_warning"] = Warn(chatName, name, chosen, attachName, isMedia ? path : null, mediaTitle, sharedContact, id) is { } w ? w + (BodyWarning(text) is { } bw ? " | " + bw : "") : BodyWarning(text),
                 ["record_id"] = recordId,
             }));
         }
@@ -496,17 +502,34 @@ internal static partial class IosParsers
             }
             if (!rosters.TryGetValue(rs, out var ro))
                 rosters[rs] = ro = new WaRoster();
-            var former = mem.Active == 0;
-            var side = former ? ro.Former : ro.Current;
-            if (ro.Seen.Contains(mj))
-                continue;
+            var cur = mem.Active != 0;
+            var adm = mem.Admin == 1 && cur;
+            if (ro.Seen.TryGetValue(mj, out var st))
+            {
+                // a repeated person counts once; a current row outranks a former one
+                if (st.Current)
+                {
+                    if (adm && !st.Admin)
+                    {
+                        ro.Seen[mj] = (true, true);
+                        if (ro.Current.TryGetValue(mj, out var held))
+                            ro.Current[mj] = (held.Name, true);
+                    }
+                    continue;
+                }
+                if (!cur)
+                    continue;
+                if (!ro.Former.Remove(mj))
+                    ro.FormerOver--;
+            }
+            ro.Seen[mj] = (cur, adm);
+            var side = cur ? ro.Current : ro.Former;
             if (side.Count >= MaxRoster)
             {
-                if (former) ro.FormerOver++; else ro.CurrentOver++;
-                continue;
+                if (cur) ro.CurrentOver++; else ro.FormerOver++;
             }
-            ro.Seen.Add(mj);
-            side[mj] = (mem.Name, mem.Admin == 1);
+            else
+                side[mj] = (mem.Name, adm);
         }
         string? Roster(Dictionary<string, (string? Name, bool Admin)> side, int over, bool marks, List<string> shown)
         {
@@ -545,7 +568,7 @@ internal static partial class IosParsers
                 ["group_created_by"] = creator,
                 ["current_members_count"] = ro is null ? null : (ro.Current.Count + ro.CurrentOver).ToString(CultureInfo.InvariantCulture),
                 ["current_members"] = current,
-                ["admins_count"] = ro is null ? null : ro.Current.Values.Count(v => v.Admin).ToString(CultureInfo.InvariantCulture),
+                ["admins_count"] = ro is null ? null : ro.Seen.Values.Count(v => v.Current && v.Admin).ToString(CultureInfo.InvariantCulture),
                 ["former_members_count"] = ro is null ? null : (ro.Former.Count + ro.FormerOver).ToString(CultureInfo.InvariantCulture),
                 ["former_members"] = formerList,
                 ["first_utc"] = c.First,
@@ -581,6 +604,10 @@ internal static partial class IosParsers
         note += $"; {groupPks.Count:N0} group summary row(s), one per group chat with notices, a member list or group info, plus one per broadcast list (recipients, not a group); the member list is ZWAGROUPMEMBER, the phone's last-synced membership (not a history; a missing active flag reads as current) and ZWAGROUPMEMBERSCHANGE is not read";
         if (nonGroupMembers > 0)
             note += $"; {nonGroupMembers:N0} member row(s) on one-to-one chats or unknown sessions not summarised";
+        foreach (var (table, n) in tally.Capped)
+            note += $"; STOPPED reading {table} at its row limit, {n:N0} further row(s) not read";
+        if (tally.DuplicateInfo > 0)
+            note += $"; {tally.DuplicateInfo:N0} repeated group-info row(s) for one chat ignored (the first is used)";
         if (rosterCapHit > 0)
             note += $"; {rosterCapHit:N0} group(s) hit the {MaxRoster:N0}-person list cap (the rest only counted)";
         if (tally.DuplicateKeys + tally.BadRows > 0)
@@ -616,7 +643,7 @@ internal static partial class IosParsers
     public static (List<Fact> Rows, string? Removed) WhatsAppCalls(string moduleId, string db, WaIdentity? identity = null, CancellationToken ct = default)
     {
         identity ??= WaIdentity.Empty;
-        using var conn = IosBackup.OpenReadOnly(db);
+        using var conn = IosBackup.OpenReadOnly(db, ct);
         RequireTables(conn, "ZWACDCALLEVENT");
         var tables = Tables(conn);
         var e = Columns(conn, "ZWACDCALLEVENT");
@@ -716,7 +743,12 @@ internal static partial class IosParsers
         return (facts, note);
     }
 
-    private static string DigitsOf(string? s) => s is null ? "" : new string(s.Where(char.IsAsciiDigit).ToArray());
+    // the last 9 digits, so "07..." and "+447..." forms of one number compare equal (a shorter number compares whole)
+    private static string Tail(string? s)
+    {
+        var d = s is null ? "" : new string(s.Where(char.IsAsciiDigit).ToArray());
+        return d.Length > 9 ? d[^9..] : d;
+    }
 
     /// <summary>A WhatsApp call is in the system call log (app = WhatsApp) and in WhatsApp's own history. Same app, a start within 2 s, the same rounded duration, the same direction class (outgoing or inbound) and no
     /// conflicting counterpart is one call (§2c): the richer WhatsApp row stays with <c>record_count</c> 2, both sources named and the system row's own direction, counterpart and answered carried as <c>system_*</c>.
@@ -730,12 +762,12 @@ internal static partial class IosParsers
         // a withheld or absent system counterpart cannot disagree; a group call's participants are searched instead of one number
         static bool CounterpartAgrees(IReadOnlyDictionary<string, string?> wa, IReadOnlyDictionary<string, string?> sys)
         {
-            var sc = DigitsOf(sys.GetValueOrDefault("counterpart"));
+            var sc = Tail(sys.GetValueOrDefault("counterpart"));
             if (sc.Length == 0)
                 return true;
             if (wa.GetValueOrDefault("group_call") == "true")
-                return DigitsOf(wa.GetValueOrDefault("participants")).Contains(sc, StringComparison.Ordinal);
-            var wc = DigitsOf(wa.GetValueOrDefault("counterpart"));
+                return (wa.GetValueOrDefault("participants") ?? "").Split(';').Any(p => Tail(p) == sc);
+            var wc = Tail(wa.GetValueOrDefault("counterpart"));
             return wc.Length == 0 || wc == sc;
         }
         var system = new List<(int Index, DateTimeOffset At)>();
@@ -767,7 +799,8 @@ internal static partial class IosParsers
                 var sf = facts[system[k].Index].Fields;
                 if (taken.Contains(system[k].Index) || sf.GetValueOrDefault("duration_seconds") != dur)
                     continue;
-                if (Class(waFields.GetValueOrDefault("direction")) is not { } wc || wc != Class(sf.GetValueOrDefault("direction")) || !CounterpartAgrees(waFields, sf))
+                // an unknown WhatsApp direction (no aggregate row) cannot disagree
+                if ((Class(waFields.GetValueOrDefault("direction")) is { } wc && wc != Class(sf.GetValueOrDefault("direction"))) || !CounterpartAgrees(waFields, sf))
                 {
                     rejected = true;
                     continue;
@@ -793,6 +826,8 @@ internal static partial class IosParsers
                 ["system_direction"] = sys.GetValueOrDefault("direction"),
                 ["system_answered"] = sys.GetValueOrDefault("answered"),
             };
+            if (Class(merged.GetValueOrDefault("direction")) is null && sys.GetValueOrDefault("direction") is { } sd)
+                merged["direction"] = sd;
             var groupCall = merged.GetValueOrDefault("group_call") == "true";
             if (!groupCall && !merged.ContainsKey("counterpart") && sys.GetValueOrDefault("counterpart") is { } sc && sc != "(withheld)")
                 merged["counterpart"] = sc;
@@ -800,6 +835,8 @@ internal static partial class IosParsers
                 merged["counterpart_name"] = sn;
             if (sys.GetValueOrDefault("location") is { Length: > 0 } loc)
                 merged["location"] = loc;
+            if (Warn(merged.GetValueOrDefault("system_counterpart"), merged.GetValueOrDefault("system_counterpart_name")) is { } sysWarn)
+                merged["name_warning"] = merged.GetValueOrDefault("name_warning") is { } own ? own + " | " + sysWarn : sysWarn;
             foreach (var k in merged.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList())
                 merged.Remove(k);
             facts[i] = facts[i] with { Fields = merged };

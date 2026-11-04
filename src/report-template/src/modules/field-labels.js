@@ -71,6 +71,17 @@ const FIELD_LABELS = {
   change_types: "Change Types",
   record_count: "Records Merged",
   notice_count: "Notices Rolled Up",
+  group_created_utc: "Group Created",
+  group_created_by: "Created By",
+  current_members: "Current Members",
+  current_members_count: "Current Members (count)",
+  admins_count: "Admins (count)",
+  former_members: "Former Members",
+  former_members_count: "Former Members (count)",
+  system_counterpart: "Other Party (system log)",
+  system_counterpart_name: "Other Party Name (system log)",
+  system_direction: "Direction (system log)",
+  system_answered: "Answered (system log)",
   // ext4 jbd2 deleted-file recovery. `full_path` and `deleted_time_utc` are the same concepts the
   // $MFT tier above already labels as "File Path" and "Deleted" under different keys — labelled
   // here too so the two deleted-file tiers read identically rather than one saying "Full Path".

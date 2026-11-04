@@ -407,7 +407,7 @@ public static class ReportBudget
             .Select(c => $"{c.Key} {c.Value.Kept:N0} of {c.Value.Total:N0}"));
     }
 
-    /// <summary>"split across 414 chats: every chat keeps its newest messages, up to 12 per chat; 300
+    /// <summary>"split across 414 chats: every chat keeps its newest rows, up to 12 per chat; 300
     /// chat(s) shown in full" — one sentence, because 414 per-chat entries would be unreadable.</summary>
     private static string DescribePerThread(IEnumerable<(int Kept, int Total)> chats)
     {
@@ -416,7 +416,7 @@ public static class ReportBudget
         var cut = list.Where(c => c.Kept < c.Total).ToList();
         var none = list.Count(c => c.Kept == 0);
         var text = $"split across {list.Count:N0} chats: " +
-                   (none == 0 ? "every chat keeps its newest messages" : "chats keep their newest messages") +
+                   (none == 0 ? "every chat keeps its newest rows" : "chats keep their newest rows") +
                    (cut.Count == 0 ? "" : $", up to {cut.Max(c => c.Kept):N0} per chat") +
                    $"; {full:N0} chat(s) shown in full";
         return none == 0 ? text : text + $"; {none:N0} chat(s) not shown (more chats than slots)";

@@ -154,7 +154,7 @@ public class FairShareBudgetTests
         }
 
         var truncation = Assert.Single(truncations);
-        Assert.Equal("split across 200 chats: every chat keeps its newest messages, up to 45 per chat; 100 chat(s) shown in full",
+        Assert.Equal("split across 200 chats: every chat keeps its newest rows, up to 45 per chat; 100 chat(s) shown in full",
             truncation.PerSource);
     }
 
@@ -167,7 +167,7 @@ public class FairShareBudgetTests
 
         Assert.Equal(20, carried.Count);
         var note = Assert.Single(truncations).PerSource!;
-        Assert.StartsWith("split across 30 chats: chats keep their newest messages", note);
+        Assert.StartsWith("split across 30 chats: chats keep their newest rows", note);
         Assert.EndsWith("chat(s) not shown (more chats than slots)", note);
     }
 
