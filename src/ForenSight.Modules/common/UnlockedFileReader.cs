@@ -24,6 +24,10 @@ internal static class UnlockedFileReader
     [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
     private static extern int SysFstat(int fd, byte[] buf);
 
+    // macOS: plain "fstat" on x86_64 is the legacy 32-bit-inode layout (st_mode at 8); fstat64 is the 64-bit-inode layout (st_mode at 4) on both arches.
+    [DllImport("libc", EntryPoint = "fstat64", SetLastError = true)]
+    private static extern int SysFstat64(int fd, byte[] buf);
+
     // glibc before 2.33 exports fstat only as __fxstat(version, fd, buf).
     [DllImport("libc", EntryPoint = "__fxstat", SetLastError = true)]
     private static extern int SysFxstat(int version, int fd, byte[] buf);
@@ -39,7 +43,7 @@ internal static class UnlockedFileReader
     {
         var buf = new byte[512];
         int rc;
-        try { rc = SysFstat(fd, buf); }
+        try { rc = OperatingSystem.IsMacOS() ? SysFstat64(fd, buf) : SysFstat(fd, buf); }
         catch (EntryPointNotFoundException) when (OperatingSystem.IsLinux())
         {
             try { rc = SysFxstat(LinuxArm64 ? 0 : 1, fd, buf); }
@@ -94,12 +98,14 @@ internal static class UnlockedFileReader
         return fs;
     }
 
-    // Bytes being copied into scratch right now, across every caller, so parallel copies cannot each pass the free-space check against the same room.
-    private static long _inFlight;
+    // Scratch bytes reserved by copies in progress AND copies still held (released by DeleteCopy), so concurrent copies cannot each pass the free-space check against the same room.
+    private static readonly Dictionary<string, long> Held = new(StringComparer.Ordinal);
+    private static long _reserved;
 
     /// <summary>Copies an already-vetted handle from its start, at most the length sampled now (a growing or sparse file cannot extend it), refusing over
-    /// <paramref name="maxBytes"/> or when the destination's own volume lacks room for it plus every copy in flight. The path is never reopened by name.</summary>
-    public static async Task CopyRegularAsync(FileStream source, string destination, long maxBytes, CancellationToken ct)
+    /// <paramref name="maxBytes"/> or when the destination's own volume lacks room for it plus every copy in flight or held. The path is never reopened by name.
+    /// The reservation lasts until <see cref="DeleteCopy"/>; a free-space check that cannot run is told to <paramref name="note"/>, not skipped silently.</summary>
+    public static async Task CopyRegularAsync(FileStream source, string destination, long maxBytes, CancellationToken ct, Action<string>? note = null)
     {
         var length = source.Length;
         var name = Path.GetFileName(source.Name);
@@ -107,10 +113,20 @@ internal static class UnlockedFileReader
             throw new IOException($"'{name}' is {length:N0} bytes, over the {maxBytes / (1024 * 1024)} MB copy cap.");
         long? free = null;
         try { free = new DriveInfo(Path.GetDirectoryName(Path.GetFullPath(destination))!).AvailableFreeSpace; }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { }
-        var reserved = Interlocked.Add(ref _inFlight, length);
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            note?.Invoke($"free space on the scratch volume could not be checked before copying '{name}' ({ex.GetType().Name}); copied anyway.");
+        }
+        long reserved;
+        lock (Held)
+        {
+            _reserved += length - Held.GetValueOrDefault(destination);
+            Held[destination] = length;
+            reserved = _reserved;
+        }
         try
         {
+            // ponytail: conservative — held copies already on disk are counted again; exact accounting if a near-full scratch ever refuses real stores.
             if (free < reserved + (256L << 20))
                 throw new IOException($"not enough free space in the scratch area to copy '{name}' ({length:N0} bytes).");
             source.Position = 0;
@@ -126,9 +142,20 @@ internal static class UnlockedFileReader
                 left -= n;
             }
         }
-        finally
+        catch
         {
-            Interlocked.Add(ref _inFlight, -length);
+            DeleteCopy(destination);
+            throw;
         }
+    }
+
+    /// <summary>Deletes a scratch copy made by <see cref="CopyRegularAsync"/> and releases its free-space reservation.</summary>
+    public static void DeleteCopy(string path)
+    {
+        lock (Held)
+            if (Held.Remove(path, out var length))
+                _reserved -= length;
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

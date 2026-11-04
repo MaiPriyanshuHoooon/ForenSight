@@ -355,7 +355,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             // Older/newer schema without this exact column set — skip this sub-artifact only.
         }
@@ -381,7 +381,7 @@ internal static class ChromiumBrowserCollector
                           reader.IsDBNull(1) ? null : reader.GetString(1),
                           BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))));
         }
-        catch (SqliteException) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             // A schema variant without urls.last_visit_time must cost the TIMESTAMP, not every
             // search term in the profile — dropping the whole sub-artifact over one missing column
@@ -397,7 +397,7 @@ internal static class ChromiumBrowserCollector
                               reader.IsDBNull(1) ? null : reader.GetString(1),
                               null));
             }
-            catch (SqliteException) when (!ct.IsCancellationRequested)
+            catch (SqliteException inner) when (!ct.IsCancellationRequested && inner.SqliteErrorCode is not (9 or 23))
             {
                 return facts;
             }
@@ -462,7 +462,7 @@ internal static class ChromiumBrowserCollector
                                         reader.IsDBNull(1) ? 0 : reader.GetInt64(1),
                                         reader.IsDBNull(2) ? null : reader.GetString(2)));
                 }
-                catch (SqliteException) when (!ct.IsCancellationRequested)
+                catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
                 {
                     // Schema older/newer than top_sites(url, url_rank, title) — fall through to History.
                 }
@@ -577,7 +577,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;
@@ -611,7 +611,7 @@ internal static class ChromiumBrowserCollector
                     }));
             }
         }
-        catch (SqliteException) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             // Login Data is frequently locked more aggressively than History; a query-level
             // failure here degrades just this sub-artifact.
@@ -1160,7 +1160,7 @@ internal static class ChromiumBrowserCollector
             cmd.CommandText = query;
             SqliteDataReader reader;
             try { reader = cmd.ExecuteReader(); }
-            catch (SqliteException) when (!ct.IsCancellationRequested) { continue; } // schema variant without this table — skip this source only
+            catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23)) { continue; } // schema variant without this table — skip this source only
 
             using (reader)
             {

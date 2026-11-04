@@ -54,14 +54,12 @@ internal static class SqliteGuard
 
     private static readonly ConcurrentDictionary<IntPtr, Meter> Meters = new();
 
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int TraceCallback(uint type, IntPtr ctx, IntPtr p, IntPtr x);
-
     [DllImport("e_sqlite3", EntryPoint = "sqlite3_trace_v2", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int TraceV2(IntPtr db, uint mask, IntPtr callback, IntPtr ctx);
+    private static extern unsafe int TraceV2(IntPtr db, uint mask, delegate* unmanaged[Cdecl]<uint, IntPtr, IntPtr, IntPtr, int> callback, IntPtr ctx);
 
-    // Kept in a static so the native side never calls a collected delegate.
-    private static readonly TraceCallback OnTrace = (type, ctx, _, _) =>
+    // Native trace_v2 callback (NativeAOT-safe, no delegate marshalling): statement start resets the statement clock, a row or statement end pauses it.
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static int OnTrace(uint type, IntPtr ctx, IntPtr p, IntPtr x)
     {
         if (type == TraceClose)
             Meters.TryRemove(ctx, out _);
@@ -77,16 +75,14 @@ internal static class SqliteGuard
                 m.Paused = true;
         }
         return 0;
-    };
-
-    private static readonly IntPtr OnTracePtr = Marshal.GetFunctionPointerForDelegate(OnTrace);
+    }
 
     /// <summary>Per-statement time budget plus a ceiling of four budgets per connection, both counting SQLite statement time only, <c>trusted_schema</c> off,
     /// a value-size limit, and an authorizer that denies every view or trigger body (any call whose innermost view/trigger is set), view reads and recursive CTEs:
-    /// a collector reads real tables, so a view standing in for one fails that read (SqliteException "not authorized") instead of running attacker SQL. Past the
-    /// budget, or once <paramref name="ct"/> fires, SQLite interrupts the statement; the read fails, never the scan. <paramref name="disclose"/> is told once per
-    /// connection about the first budget stop and the first refusal — the one place a hostile store is disclosed. Returns the names of any views found.</summary>
-    public static IReadOnlyList<string> Apply(SqliteConnection conn, CancellationToken ct, TimeSpan? budget = null, Action<string>? disclose = null)
+    /// a collector reads real tables, so a view standing in for one fails that read (SqliteException 23, "not authorized") instead of running attacker SQL. Past the
+    /// budget, or once <paramref name="ct"/> fires, SQLite interrupts the statement (SqliteException 9); the read fails and the sub-artifact runner discloses it, never
+    /// the scan. Returns the names of any views found, for up-front disclosure.</summary>
+    public static unsafe IReadOnlyList<string> Apply(SqliteConnection conn, CancellationToken ct, TimeSpan? budget = null)
     {
         SQLitePCL.raw.sqlite3_limit(conn.Handle, SqliteLimitLength, MaxValueBytes);
 
@@ -103,49 +99,21 @@ internal static class SqliteGuard
         var meter = new Meter();
         var ceiling = TimeSpan.FromTicks(limit.Ticks * 4);
         var db = conn.Handle!.DangerousGetHandle();
-        try
-        {
-            Meters[db] = meter;
-            TraceV2(db, TraceStmt | TraceProfile | TraceRow | TraceClose, OnTracePtr, db);
-        }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
-        {
-            // No trace_v2 binding: statement starts still reset the clock, rows cannot pause it, so the connection ceiling is dropped rather than misfire on C# time.
-            Meters.TryRemove(db, out _);
-            ceiling = TimeSpan.MaxValue;
-            SQLitePCL.raw.sqlite3_trace(conn.Handle, (object _, string _) => { meter.Statement = 0; meter.Paused = true; }, null);
-        }
+        Meters[db] = meter;
+        // No fallback: a missing trace_v2 binding throws here and fails every SQLite test, rather than silently counting C# time.
+        TraceV2(db, TraceStmt | TraceProfile | TraceRow | TraceClose, &OnTrace, db);
 
-        var stopped = false;
-        var refused = false;
         SQLitePCL.raw.sqlite3_progress_handler(conn.Handle, 10_000, _ =>
         {
             if (ct.IsCancellationRequested)
                 return 1;
             meter.Run(Stopwatch.GetTimestamp());
-            if (Stopwatch.GetElapsedTime(0, meter.Statement) <= limit && Stopwatch.GetElapsedTime(0, meter.Connection) <= ceiling)
-                return 0;
-            if (!stopped)
-            {
-                stopped = true;
-                disclose?.Invoke($"a statement was stopped at the time budget ({limit.TotalSeconds:0.#} s per statement, {ceiling.TotalSeconds:0.#} s per store; hostile or runaway SQL), so that read is incomplete or empty.");
-            }
-            return 1;
+            return Stopwatch.GetElapsedTime(0, meter.Statement) <= limit && Stopwatch.GetElapsedTime(0, meter.Connection) <= ceiling ? 0 : 1;
         }, null);
         SQLitePCL.raw.sqlite3_set_authorizer(conn.Handle,
-            (_, action, p1, _, _, inner) =>
-            {
-                var via = inner.utf8_to_string();
-                var table = p1.utf8_to_string();
-                var deny = action == SqliteRecursive || via is not null || (action == SQLitePCL.raw.SQLITE_READ && table is not null && views.Contains(table));
-                if (deny && !refused)
-                {
-                    refused = true;
-                    var what = via is not null ? $"view or trigger '{via}'" : action == SqliteRecursive ? "recursive query" : $"view '{table}'";
-                    disclose?.Invoke($"a {what} stood in for a table the collector reads; it was refused, not executed, so that read is empty.");
-                }
-                return deny ? SQLitePCL.raw.SQLITE_DENY : SQLitePCL.raw.SQLITE_OK;
-            },
+            (_, action, p1, _, _, inner) => action == SqliteRecursive || inner.utf8_to_string() is not null
+                || (action == SQLitePCL.raw.SQLITE_READ && p1.utf8_to_string() is { } t && views.Contains(t))
+                ? SQLitePCL.raw.SQLITE_DENY : SQLitePCL.raw.SQLITE_OK,
             null);
         using var pragma = conn.CreateCommand();
         pragma.CommandText = "PRAGMA trusted_schema = OFF;";

@@ -670,7 +670,7 @@ internal static class SafariBrowserCollector
             cmd.CommandText = $"SELECT request_key, time_stamp FROM cfurl_cache_response LIMIT {RowCap};";
             SqliteDataReader reader;
             try { reader = cmd.ExecuteReader(); }
-            catch (SqliteException) when (!ct.IsCancellationRequested) { return Array.Empty<Fact>(); }
+            catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23)) { return Array.Empty<Fact>(); }
 
             using (reader)
             {

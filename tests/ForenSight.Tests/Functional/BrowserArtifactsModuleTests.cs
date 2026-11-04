@@ -143,6 +143,13 @@ public sealed class BrowserArtifactsModuleTests
 
         var facts = await new BrowserArtifactsModule().CollectAsync(context, CancellationToken.None);
 
+        if (!OperatingSystem.IsMacOS())
+        {
+            // Linux: with no scratch copy the store is refused, never reopened by name (only macOS can read the vetted descriptor via /dev/fd).
+            Assert.DoesNotContain(facts, f => f.SubArtifact == "Browsing History");
+            Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("NOT read") && e.Detail.Contains("by name is refused"));
+            return;
+        }
         var sibling = facts.Where(f => f.SubArtifact == "Browsing History" && f.Fields["profile"] == "Profile 1").ToList();
         Assert.Single(sibling);
         Assert.Equal(Path.GetFileName(home.Path), sibling[0].Fields["home_folder"]);

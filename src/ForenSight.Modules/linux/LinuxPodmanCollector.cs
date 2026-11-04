@@ -114,11 +114,16 @@ internal static class LinuxPodmanCollector
                 catch (JsonException) { } // one malformed state blob — isolate, keep other containers' state
             }
         }
-        catch (SqliteException ex) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubContainer}: querying ContainerState in '{dbPath}' failed ({ex.GetType().Name}) — " +
                 "running/exit-code state omitted, identity facts unaffected.");
+        }
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
+        {
+            // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubContainer}: '{dbPath}' skipped — {why}");
         }
         return result;
     }

@@ -60,11 +60,9 @@ internal static class SubArtifactRunner
             // The guard's progress handler interrupted the statement because the scan was cancelled.
             throw new OperationCanceledException(ct);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode is 9 or 23)
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (HostileReason(ex) is { } why)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, ex.SqliteErrorCode == 9
-                ? $"{subArtifact}: skipped — stopped at the time budget (a hostile or runaway statement was interrupted); rows read so far are not reported."
-                : $"{subArtifact}: skipped — a view or trigger in this store stood in for a table the collector reads (refused, not executed); not read.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: skipped — {why}");
         }
         catch (Exception ex)
         {
@@ -74,4 +72,13 @@ internal static class SubArtifactRunner
                 $"{subArtifact}: skipped — {ex.GetType().Name}: {ex.Message}");
         }
     }
+
+    /// <summary>Plain-language reason for SqliteGuard's two hostile-store stops (9 time budget, 23 refused view/trigger), else null. Shared by the runner and by
+    /// tier-level store reads that are not wrapped in a runner, so one store's stop costs that sub-artifact only.</summary>
+    public static string? HostileReason(Microsoft.Data.Sqlite.SqliteException ex) => ex.SqliteErrorCode switch
+    {
+        9 => "stopped at the time budget (a hostile or runaway statement was interrupted); rows read so far are not reported.",
+        23 => "a view or trigger in this store stood in for a table the collector reads (refused, not executed); not read.",
+        _ => null,
+    };
 }

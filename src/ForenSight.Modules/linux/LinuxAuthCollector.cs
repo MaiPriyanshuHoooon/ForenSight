@@ -818,11 +818,17 @@ internal static class LinuxAuthCollector
                 ? await ReadWtmpdbRowsAsync(conn, moduleId, path, ct)
                 : await ReadLastlog2RowsAsync(conn, moduleId, path, ct);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested)
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubSqliteLogons}: '{path}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped. " +
                 "Schema drift is possible; this reader targets the upstream wtmpdb/lastlog2 schemas.");
+            return Array.Empty<Fact>();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
+        {
+            // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubSqliteLogons}: '{path}' skipped — {why}");
             return Array.Empty<Fact>();
         }
     }

@@ -164,10 +164,16 @@ internal static class QuickLookThumbnailCollector
         {
             return await ReadRowsAsync(conn, moduleId, cacheDir, mountPoint, cachedUser, context, ct);
         }
-        catch (SqliteException ex) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: '{indexPath}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped, other caches unaffected.");
+            return Array.Empty<Fact>();
+        }
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
+        {
+            // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{indexPath}' skipped — {why}");
             return Array.Empty<Fact>();
         }
     }

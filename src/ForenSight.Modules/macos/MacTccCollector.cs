@@ -60,11 +60,17 @@ internal static class MacTccCollector
         {
             return await ReadAccessRowsAsync(conn, moduleId, scope, dbPath, ct);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested)
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             // Hostile/corrupt DB, or a schema drift on a future macOS version — isolate, never crash.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: '{dbPath}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped.");
+            return Array.Empty<Fact>();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
+        {
+            // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{dbPath}' skipped — {why}");
             return Array.Empty<Fact>();
         }
     }

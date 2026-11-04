@@ -180,9 +180,11 @@ and SQLite opens only the copy (commit `4a7c564`).
   file swapped in between (FIFO, symlink) reached SQLite — a TOCTOU race found in the 58fe1d2 audit.
   `SQLITE_OPEN_NOFOLLOW` cannot be passed through Microsoft.Data.Sqlite, and `/dev/fd/<n>` resolves
   back to the original name on Linux, so the copy is the only fix that closes it.
-- **Fallback (disclosed):** no scratch area, or a main DB over the 4 GB copy cap → the old in-place
-  immutable open, recorded in the footprint log.
-- **Cost:** one extra read + scratch write per store. Not yet measured against `reports/lab-timing*` —
-  an open performance item until it is.
+- **Fallback (disclosed):** no scratch area, a main DB over the 4 GB copy cap, or a failed copy →
+  macOS opens the store immutable through the already-vetted descriptor (`/dev/fd/N`, same inode);
+  Linux and Windows REFUSE the store, because SQLite resolves `/proc/self/fd/N` back to the path name.
+  The target path is never reopened by name. Either outcome is recorded in the footprint log.
+- **Cost:** measured on the Mac (median of 3, before vs after): crossplatform.browser 8.56 s → 8.65 s,
+  macos.artifacts 30.51 s → 30.53 s — within run-to-run noise.
 - Invariant 1 (never open a target store read-write) is unchanged; scratch copies are deleted when the
   connection closes.

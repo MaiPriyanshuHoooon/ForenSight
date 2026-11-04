@@ -107,11 +107,17 @@ internal static class LinuxPackageHistoryCollector
         {
             return await ReadRpmPackagesAsync(conn, moduleId, ct);
         }
-        catch (SqliteException ex) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubRpmDb}: query against '{sqlitePath}' failed ({ex.GetType().Name}: {ex.Message}) — " +
                 "unexpected schema (future RPM version?) or a hostile/corrupt db file. Skipped.");
+            return Array.Empty<Fact>();
+        }
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
+        {
+            // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubRpmDb}: '{sqlitePath}' skipped — {why}");
             return Array.Empty<Fact>();
         }
     }

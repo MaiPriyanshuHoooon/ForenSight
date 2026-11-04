@@ -65,15 +65,27 @@ internal sealed class IosBackup
         var manifestDb = Path.Combine(backupDir, "Manifest.db");
         evidence?.Add("Manifest.plist (the backup's settings and key bag)", "backup file, read as stored", Convert.ToHexString(SHA256.HashData(plistBytes)).ToLowerInvariant(),
             plistBytes.Length, evidence.StoredAs(manifestPlist), "backup settings, key bag and application list");
-        if (File.Exists(manifestDb))
+        if (!encrypted)
         {
-            // A symlinked or non-regular Manifest.db is refused here, before SQLite ever opens it by name.
+            if (!File.Exists(manifestDb))
+                return new IosBackup(backupDir, scratchDir, null, manifestDb, lockdown, apps, evidence);
+            // SQLite opens only this scratch copy, made through the vetted handle (symlink/FIFO/device refused), never the backup's Manifest.db by name; hashed only for an evidence manifest.
+            var copy = Path.Combine(scratchDir, "Manifest.db");
+            using var storedHash = evidence is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long storedLength;
+            using (var stored = UnlockedFileReader.OpenRegular(manifestDb))
+            using (var output = new FileStream(copy, FileMode.Create, FileAccess.Write, FileShare.None))
+                storedLength = BackupDecryptor.CopyHashed(stored, output, storedHash);
+            evidence?.Add("Manifest.db (the backup's file index - as stored)", "backup file, read as stored", Convert.ToHexString(storedHash!.GetHashAndReset()).ToLowerInvariant(),
+                storedLength, evidence.StoredAs(manifestDb), "locating every other file in the backup");
+            return new IosBackup(backupDir, scratchDir, null, copy, lockdown, apps, evidence);
+        }
+        if (evidence is not null && File.Exists(manifestDb))
+        {
             using var stored = UnlockedFileReader.OpenRegular(manifestDb);
-            evidence?.Add("Manifest.db (the backup's file index - as stored)", "backup file, read as stored", Convert.ToHexString(SHA256.HashData(stored)).ToLowerInvariant(),
+            evidence.Add("Manifest.db (the backup's file index - as stored)", "backup file, read as stored", Convert.ToHexString(SHA256.HashData(stored)).ToLowerInvariant(),
                 stored.Length, evidence.StoredAs(manifestDb), "locating every other file in the backup");
         }
-        if (!encrypted)
-            return new IosBackup(backupDir, scratchDir, null, manifestDb, lockdown, apps, evidence);
 
         if (password is null)
             throw new InvalidOperationException("The backup is encrypted and no password was supplied.");

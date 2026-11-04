@@ -7,6 +7,8 @@
     <IsAotCompatible>true</IsAotCompatible>
     <!-- No framework logging/telemetry in release builds (Planning.md §3-4) -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- SqliteGuard's trace_v2 hook uses an [UnmanagedCallersOnly] function pointer (NativeAOT-safe) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

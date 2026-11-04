@@ -15,8 +15,9 @@ namespace ForenSight.Modules.Common;
 ///   read-only: no locks, no checkpoint, the rollback journal never read or applied.
 /// - "-wal" present (browser live) → the main+wal pair is copied and THAT copy opened read-write,
 ///   so SQLite legitimately replays/checkpoints the WAL against the copy — never the target.
-/// - No scratch area, or a main DB over the copy cap → immutable read-only open of the target
-///   path in place (disclosed; WAL-pending rows are then not included).
+/// - No copy possible (no scratch, over the copy cap, scratch full) → the target is never reopened
+///   by name: macOS reads the vetted descriptor itself via /dev/fd immutable; Linux and Windows
+///   refuse the store. Both disclosed (WAL-pending rows are not included on the macOS path).
 ///
 /// Copies use a read-only, share-permissive FileStream (FileShare.ReadWrite|Delete) so a live
 /// browser holding the file open does not block the read. If even that is denied (a hard
@@ -60,15 +61,16 @@ internal static class BrowserSqliteAcquisition
                 // SQLite only ever opens this scratch copy by name, so a file swapped in on the target after the vetting cannot reach it.
                 var scratchMain = Path.Combine(scratchDir, Guid.NewGuid().ToString("N") + "_" + SafeFileName(dbPath));
                 var stable = false;
+                void Note(string n) => footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: {n}");
                 try
                 {
                     // Main-then-WAL is not atomic on a live store: compare the header change counter and WAL salts before and after, retry once, then disclose.
                     for (var attempt = 0; attempt < 2 && !stable; attempt++)
                     {
                         var before = Fingerprint(main, wal);
-                        await UnlockedFileReader.CopyRegularAsync(main, scratchMain, MaxMainCopyBytes, ct);
+                        await UnlockedFileReader.CopyRegularAsync(main, scratchMain, MaxMainCopyBytes, ct, Note);
                         if (wal is not null)
-                            await UnlockedFileReader.CopyRegularAsync(wal, scratchMain + "-wal", SqliteDeletedRecords.MaxJournalOrWalBytes, ct);
+                            await UnlockedFileReader.CopyRegularAsync(wal, scratchMain + "-wal", SqliteDeletedRecords.MaxJournalOrWalBytes, ct, Note);
                         stable = Fingerprint(main, wal) == before;
                     }
                 }
@@ -77,22 +79,16 @@ internal static class BrowserSqliteAcquisition
                     DeleteScratch(scratchMain);
                     copyRefusal = $"its scratch copy failed ({ex.GetType().Name}: {ex.Message})";
                 }
+                catch
+                {
+                    DeleteScratch(scratchMain); // cancellation or anything unexpected: no partial copy (up to 4 GB) is left behind
+                    throw;
+                }
 
                 if (copyRefusal is null)
                 {
-                    if (wal is not null)
-                        footprint.Record(FootprintKind.Other, moduleId,
-                            $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal pair " +
-                            "into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
-                            "there (it rebuilds the -shm itself); the on-target path was only ever read, never opened read-write.");
-                    if (!stable)
-                        footprint.Record(FootprintKind.Other, moduleId,
-                            $"{subArtifact}: '{Path.GetFileName(dbPath)}' (database change counter or WAL salts) changed while it was being copied (live store), " +
-                            "even after one retry — the scratch copy may mix two moments in time; treat rows near the scan time as unsettled.");
-                    if (wal is null)
-                        DiscloseJournal(journalPath, dbPath, moduleId, subArtifact, footprint);
-
                     // Pooling=False: a pooled handle would keep the scratch copy undeletable on Windows (§3); the copy is deleted as soon as the connection closes.
+                    // A copy SQLite cannot open holds the same bytes as the target, so there is no fallback: the store is skipped and disclosed below.
                     var conn = new SqliteConnection(wal is not null
                         ? new SqliteConnectionStringBuilder { DataSource = scratchMain, Pooling = false }.ToString()
                         : SqliteGuard.ImmutableConnectionString(scratchMain));
@@ -108,19 +104,41 @@ internal static class BrowserSqliteAcquisition
                         DeleteScratch(scratchMain);
                         throw;
                     }
+                    // Disclosed only once the copy actually opened, so a store SQLite rejects gets one "skipped" line, not a copy line too.
+                    footprint.Record(FootprintKind.Other, moduleId, wal is not null
+                        ? $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal pair ({main.Length + wal.Length:N0} bytes) " +
+                          "through the vetted handles into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
+                          "there (it rebuilds the -shm itself); the on-target path was only ever read, never opened read-write."
+                        : $"{subArtifact}: '{Path.GetFileName(dbPath)}' ({main.Length:N0} bytes) byte-copied through the vetted handle into ephemeral scratch; " +
+                          "the copy was read immutable and deleted when its connection closed — SQLite never opened the target path.");
+                    if (!stable)
+                        footprint.Record(FootprintKind.Other, moduleId,
+                            $"{subArtifact}: '{Path.GetFileName(dbPath)}' (database change counter or WAL salts) changed while it was being copied (live store), " +
+                            "even after one retry — the scratch copy may mix two moments in time; treat rows near the scan time as unsettled.");
+                    if (wal is null)
+                        DiscloseJournal(journalPath, dbPath, moduleId, subArtifact, footprint);
+
                     return conn;
                 }
             }
 
+            // No copy (no scratch, over the cap, scratch full — all attacker-forceable): the target path is never reopened BY NAME, since a file swapped in after the vetting would reach SQLite.
+            var missing = wal is not null ? " Rows (or whole tables, which then read as 'no such table') still pending in its WAL are NOT included." : "";
+            if (!OperatingSystem.IsMacOS())
+            {
+                // Linux /proc/self/fd/N is a symlink SQLite resolves back to the path name, and Windows has no equivalent, so the store is refused rather than reopened.
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"{subArtifact}: '{Path.GetFileName(dbPath)}' NOT read — {copyRefusal}, and opening it in place by name is refused because a file swapped onto that " +
+                    "path after it was vetted (FIFO, symlink) could reach SQLite. A sparse store over the copy cap or a full scratch volume can force this; free scratch space and re-run to read it.");
+                return null;
+            }
+
+            // macOS: /dev/fd/N reopens the vetted descriptor itself (verified: a FIFO swapped onto the path afterwards is never seen); immutable=1 takes no locks and creates nothing.
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: '{Path.GetFileName(dbPath)}' opened immutable read-only in place because {copyRefusal}" +
-                (wal is not null ? "; rows (or whole tables, which then read as 'no such table') still pending in the WAL are NOT included." : "."));
+                $"{subArtifact}: '{Path.GetFileName(dbPath)}' read immutable through its already-vetted descriptor (/dev/fd) instead of a scratch copy because {copyRefusal}.{missing}");
             if (wal is null)
                 DiscloseJournal(journalPath, dbPath, moduleId, subArtifact, footprint);
-
-            // Fallback only: immutable=1 by name — no locks, no checkpoint, no -wal/-shm creation on the target, and SQLite never reads or applies the rollback journal.
-            // ponytail: this by-name open can race a swap after the vetting above; it runs only without scratch or past the copy cap — the copy path is race-free.
-            var roConn = new SqliteConnection(SqliteGuard.ImmutableConnectionString(dbPath));
+            var roConn = new SqliteConnection(SqliteGuard.ImmutableConnectionString($"/dev/fd/{main.SafeFileHandle.DangerousGetHandle()}"));
             await roConn.OpenAsync(ct);
             try { Harden(roConn, ct, queryBudget, footprint, moduleId, subArtifact, dbPath); } catch { roConn.Dispose(); throw; }
             return roConn;
@@ -167,8 +185,9 @@ internal static class BrowserSqliteAcquisition
 
     private static void DeleteScratch(string scratchMain)
     {
-        foreach (var f in new[] { scratchMain, scratchMain + "-wal", scratchMain + "-shm" })
-            try { File.Delete(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        UnlockedFileReader.DeleteCopy(scratchMain);
+        UnlockedFileReader.DeleteCopy(scratchMain + "-wal");
+        UnlockedFileReader.DeleteCopy(scratchMain + "-shm");
     }
 
     // SQLite header change counter (bytes 24-27) plus the WAL header salts (bytes 16-23), read through the vetted handles: what moves when a live store changes under the copy.
@@ -212,11 +231,14 @@ internal static class BrowserSqliteAcquisition
 
     private static readonly byte[] JournalMagic = { 0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7 };
 
-    // temp_store in RAM plus the hostile-schema guard (trusted_schema off, time budget, value limit) on every connection handed out; a refused view or a budget stop is disclosed when it happens.
+    // temp_store in RAM plus the hostile-schema guard (trusted_schema off, time budget, value limit) on every connection handed out; views are disclosed up front, and a refused read or budget stop is disclosed per sub-artifact by SubArtifactRunner.
     private static void Harden(SqliteConnection conn, CancellationToken ct, TimeSpan? budget, FootprintLog footprint, string moduleId, string subArtifact, string dbPath)
     {
         TempStoreInMemory(conn);
-        SqliteGuard.Apply(conn, ct, budget, note => footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: '{Path.GetFileName(dbPath)}': {note}"));
+        var views = SqliteGuard.Apply(conn, ct, budget);
+        if (views.Count > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"{subArtifact}: '{Path.GetFileName(dbPath)}' defines view(s) {string.Join(", ", views.Select(v => $"'{v}'"))}; a collector reads tables only, so any read through a view is refused and that sub-artifact is skipped (disclosed per sub-artifact).");
     }
 
     // Sort/temp-index spill stays in RAM — SQLite would otherwise write it to the OS temp dir, i.e. the target.

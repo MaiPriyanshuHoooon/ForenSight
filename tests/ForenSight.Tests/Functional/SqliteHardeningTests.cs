@@ -184,7 +184,7 @@ public sealed class SqliteHardeningTests
             f.SetLength(5L << 30); // sparse 5 GB: over the 4 GB main-copy cap
         File.WriteAllBytes(sparse + "-wal", new byte[40]);
         using (var c = await Open(sparse, scratch.Path, fp))
-            Assert.NotNull(c);
+            Assert.Equal(OperatingSystem.IsMacOS(), c is not null); // over the cap: macOS reads the vetted descriptor, Linux refuses rather than reopen by name
         Assert.Empty(Directory.GetFiles(scratch.Path));
         var notes = string.Join("\n", fp.Snapshot().Select(e => e.Detail));
         Assert.Contains("copy cap", notes);
@@ -312,7 +312,7 @@ public sealed class SqliteHardeningTests
         var fp = new FootprintLog();
         await using (var conn = await Open(db, scratch.Path, fp))
             Assert.Equal("https://a.test/", Scalar(conn!, "SELECT url FROM urls"));
-        Assert.Empty(fp.Snapshot());
+        Assert.DoesNotContain(fp.Snapshot(), e => e.Detail.Contains("wal", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class SqliteHardeningTests
     }
 
     [Fact]
-    public async Task A_hostile_view_costs_only_its_own_read_and_sibling_sub_artifacts_survive()
+    public async Task Two_hostile_views_on_one_history_are_each_disclosed_per_sub_artifact_and_history_survives()
     {
         using var home = new TempDirectory();
         var profile = Path.Combine(home.Path, "AppData", "Local", "Google", "Chrome", "User Data", "Default");
@@ -368,33 +368,118 @@ public sealed class SqliteHardeningTests
             c.Open();
             Exec(c, "CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER)");
             Exec(c, "INSERT INTO urls (url, title, visit_count, typed_count, last_visit_time) VALUES ('https://kept.test/', 'Kept', 3, 1, 13300000000000000)");
-            Exec(c, "CREATE VIEW downloads AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r) SELECT n AS target_path, n AS tab_url, n AS start_time, n AS end_time, n AS received_bytes, n AS total_bytes FROM r");
-        }
-        using (var c = new SqliteConnection($"Data Source={Path.Combine(profile, "Top Sites")};Pooling=False"))
-        {
-            c.Open();
-            Exec(c, "CREATE VIEW top_sites AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r) SELECT 'x' AS url, n AS url_rank, 'y' AS title FROM r");
+            Exec(c, "CREATE VIEW downloads AS SELECT url AS target_path, url AS tab_url, 1 AS start_time, 1 AS end_time, 1 AS received_bytes, 1 AS total_bytes FROM urls");
+            Exec(c, "CREATE VIEW keyword_search_terms AS SELECT 1 AS keyword_id, id AS url_id, url AS term, url AS normalized_term FROM urls");
         }
 
-        using var output = new TempDirectory();
-        var context = new CollectionContext
+        var context = Context(home.Path, out var output);
+        using (output)
+        {
+            var facts = await new ForenSight.Modules.Crossplatform.BrowserArtifactsModule().CollectAsync(context, CancellationToken.None);
+            Assert.Contains(facts, f => f.SubArtifact == "Browsing History" && f.Fields.Values.Contains("https://kept.test/"));
+            Assert.DoesNotContain(facts, f => f.SubArtifact is "Downloads" or "Search Terms");
+        }
+        var notes = context.Footprint.Snapshot().Select(e => e.Detail).ToList();
+        Assert.Contains(notes, n => n.StartsWith("Downloads: skipped") && n.Contains("view"));
+        Assert.Contains(notes, n => n.StartsWith("Search Terms: skipped") && n.Contains("view")); // refused, so the schema-variant fallback never ran
+        Assert.Contains(notes, n => n.Contains("'downloads'") && n.Contains("'keyword_search_terms'")); // up-front view list
+    }
+
+    [Fact]
+    public async Task Crossing_the_per_store_ceiling_discloses_every_sub_artifact_it_stops()
+    {
+        using var target = new TempDirectory();
+        using var scratch = new TempDirectory();
+        var db = Path.Combine(target.Path, "big.db");
+        using (var c = new SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            c.Open();
+            Exec(c, "CREATE TABLE t (id INTEGER PRIMARY KEY)");
+            Exec(c, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200) INSERT INTO t SELECT i FROM n");
+        }
+        const string heavy = "SELECT count(*) FROM t a, t b";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        using (var c = new SqliteConnection($"Data Source={db};Pooling=False;Mode=ReadOnly"))
+        {
+            c.Open();
+            Scalar(c, heavy);
+        }
+        // Each statement fits its budget (3x its measured time); the store ceiling (4 budgets) is crossed after ~12 of the 24.
+        var budget = TimeSpan.FromTicks(Math.Max(sw.Elapsed.Ticks * 3, TimeSpan.FromMilliseconds(30).Ticks));
+
+        var context = Context(target.Path, out var output);
+        using (output)
+        {
+            await using var conn = await BrowserSqliteAcquisition.OpenAsync(db, scratch.Path, "t", "Store", context.Footprint, CancellationToken.None, budget);
+            var facts = new List<Fact>();
+            var subs = Enumerable.Range(0, 24).Select(i => $"Part {i:00}").ToList();
+            foreach (var sub in subs)
+                await SubArtifactRunner.RunAsync("t", context, facts, sub, () =>
+                {
+                    Scalar(conn!, heavy);
+                    return Task.FromResult<IReadOnlyList<Fact>>(new[] { new Fact("t", sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>()) });
+                }, CancellationToken.None);
+            var notes = context.Footprint.Snapshot().Select(e => e.Detail).ToList();
+            var stopped = subs.Where(sub => notes.Any(n => n.StartsWith($"{sub}: skipped") && n.Contains("time budget"))).ToList();
+            Assert.NotEmpty(stopped);
+            Assert.All(subs, sub => Assert.True(facts.Any(f => f.SubArtifact == sub) ^ stopped.Contains(sub), sub)); // every sub-artifact is either read or disclosed, never silently lost
+            Assert.Equal(subs.TakeLast(3), stopped.TakeLast(3)); // once crossed, every later one is stopped and disclosed
+        }
+    }
+
+    [Fact]
+    public void Strict_open_reads_a_known_regular_file_on_every_host()
+    {
+        // Tripwire for a wrong stat layout (e.g. the 32-bit-inode fstat on Intel macOS), which refuses ordinary files as FIFO/device.
+        var self = typeof(SqliteHardeningTests).Assembly.Location;
+        using var s = UnlockedFileReader.OpenRegular(self);
+        Assert.Equal(new FileInfo(self).Length, s.Length);
+    }
+
+    [Fact]
+    public async Task Without_a_scratch_copy_the_target_is_never_reopened_by_name()
+    {
+        using var target = new TempDirectory();
+        var db = MakeDb(target.Path);
+        var fp = new FootprintLog();
+        await using var conn = await Open(db, string.Empty, fp);
+        if (!OperatingSystem.IsMacOS())
+        {
+            Assert.Null(conn); // Linux /proc/self/fd is resolved back to the path by SQLite, so the store is refused
+            Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("NOT read") && e.Detail.Contains("by name is refused"));
+            return;
+        }
+        Assert.StartsWith("/dev/fd/", (string)Scalar(conn!, "SELECT file FROM pragma_database_list WHERE name = 'main'")!);
+        File.Delete(db);
+        Mkfifo(db); // a swap after the open never reaches SQLite: it holds the vetted descriptor
+        Assert.Equal("https://a.test/", Scalar(conn!, "SELECT url FROM urls"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("/dev/fd"));
+    }
+
+    [Fact]
+    public async Task A_cancelled_copy_leaves_no_partial_file_in_scratch()
+    {
+        using var target = new TempDirectory();
+        using var scratch = new TempDirectory();
+        var db = MakeDb(target.Path);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => BrowserSqliteAcquisition.OpenAsync(db, scratch.Path, "t", "Browsing History", new FootprintLog(), cts.Token));
+        Assert.Empty(Directory.GetFiles(scratch.Path));
+    }
+
+    private static CollectionContext Context(string home, out TempDirectory output)
+    {
+        output = new TempDirectory();
+        return new CollectionContext
         {
             TargetPath = output.Path,
             OutputDirectory = output.Path,
             Progress = new ProgressBroadcaster(),
             Footprint = new FootprintLog(),
             HostOs = HostOs.Windows,
-            HomeDirectoryOverride = home.Path,
+            HomeDirectoryOverride = home,
             PublishFacts = _ => { },
         };
-        var facts = await new ForenSight.Modules.Crossplatform.BrowserArtifactsModule().CollectAsync(context, CancellationToken.None);
-
-        Assert.Contains(facts, f => f.SubArtifact == "Browsing History" && f.Fields.Values.Contains("https://kept.test/"));
-        // top_sites is a view: refused, and the Top Sites reader falls back to History instead of losing the sub-artifact.
-        Assert.Contains(facts, f => f.SubArtifact == "Top Sites" && f.Fields["url"] == "https://kept.test/");
-        var notes = string.Join("\n", context.Footprint.Snapshot().Select(e => e.Detail));
-        Assert.Contains("'top_sites'", notes);
-        Assert.Contains("'downloads'", notes);
-        Assert.Contains("refused", notes);
     }
 }

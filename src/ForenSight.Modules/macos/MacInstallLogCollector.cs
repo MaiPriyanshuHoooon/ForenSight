@@ -265,11 +265,16 @@ internal static class MacInstallLogCollector
             {
                 facts.AddRange(await ReadAuthorityRowsAsync(conn, moduleId, policyPath, ct));
             }
-            catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested)
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{SubGatekeeper}: 'authority' query failed ({ex.GetType().Name}: {ex.Message}) — schema " +
                     "may differ from the documented layout on this macOS version. Skipped.");
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
+            {
+                // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubGatekeeper}: '{policyPath}' skipped — {why}");
             }
         }
 

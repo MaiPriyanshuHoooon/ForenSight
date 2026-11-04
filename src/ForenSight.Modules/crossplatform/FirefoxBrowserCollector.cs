@@ -495,7 +495,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;
@@ -528,7 +528,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;
@@ -605,7 +605,7 @@ internal static class FirefoxBrowserCollector
                     }));
             }
         }
-        catch (SqliteException) when (!ct.IsCancellationRequested)
+        catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
         }
         return facts;
