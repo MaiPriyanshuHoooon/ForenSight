@@ -1,0 +1,94 @@
+# Handoff: Laptop Triage Verdict + Insight Layer
+
+Written 2026-11-05, for the next chat. Branch: `feature/mobile-triage`.
+
+## What it is
+
+The laptop report no longer just shows data. It answers **"is this machine worth seizing, and why?"**
+
+- **Spec, approved.** `docs/gateways/triage-verdict.md` is approved with Option C. §10 holds the operator rulings and §6.12 the sidecar flags.
+- **Design picks.** The operator chose the designs from the mockups in `reports/insight-mockups/final.html` (gitignored).
+
+| Piece | Where | Commit |
+|---|---|---|
+| Verdict analyzer: score, lenses, tier gate, reasons, actions | `src/ForenSight.Modules/analyzers/CorrelationVerdict.cs`, hooked into `CorrelationEngine.cs`. It emits one `Triage Verdict` fact in the `analyzers.correlation` island. No new module id, so no reseal. | `b0f297a` |
+| Seize-on-match lists (a `.seize` token in the file name, e.g. `csam.seize.txt`); YARA `meta: forensight_lens` | `HashsetLoader`, `CryptoWatchlist`, `KeywordMatcher`, `SidecarPaths` | `b0f297a` |
+| COR-CHAIN-01 hub fix: parent edges to stock-tree launchers are no longer added | `CorrelationEngine.cs` | `b0f297a` |
+| Calibration test (trait `Calibration`) | `tests/.../TriageVerdictCalibrationTests.cs` | `b0f297a` |
+| Report: Dashboard verdict hero (Dashboard only, never on Correlation); "Story" page; "User Activity" page; data movement (Sankey ⇄ graph); Win/mac/Linux source mapping | `src/report-template/src/modules/{verdict-hero,insight-story,user-activity,data-movement,insight-views,insight-kit}.js`, `insight.css` | `89e81d3`, `34484cf`, `a620e9e` |
+| GUI verdict card above "Open report" | `ResultHandoffView.axaml`, `ResultHandoffViewModel.cs` | `9bd3c31` |
+| Preview generator: replays saved facts.json into a real `report.html` | `tests/.../VerdictPreviewTests.cs`, writing to `reports/verdict-preview/{vm-windows,laptop,mac-lab}/` | **check whether committed** |
+
+## Calibration (replay over saved sweeps, nothing tuned)
+
+| Sweep | Score | Tier |
+|---|---|---|
+| Seeded Windows VM | 77 | SEIZE (Strong) |
+| Real laptop (3 sweeps) | 0 | LOW PRIORITY |
+| Mac live / Mac lab | 26 / 43 | REVIEW ON SCENE |
+| Linux VM | — | the saved sweep predates correlation, so it needs the final sweep |
+
+## Operator rules to carry (all of them apply to every viz card)
+
+- **Verdict:** wording SEIZE / REVIEW ON SCENE / LOW PRIORITY. Colours: rose; red only when `override=critical_ioc`; amber; **emerald**. The verdict appears on the **Dashboard only**.
+- **Viz rules:** see memory `viz-interaction-standard.md` and `docs/mobile/HANDOFF.md`.
+  - zoom, reset (which also clears filters) and full screen on every card;
+  - dragged nodes stay where dropped;
+  - hover details on every name and number, and click opens details;
+  - filters on every chart;
+  - names first;
+  - plain counts;
+  - nothing-found is one green line;
+  - flows run left to right;
+  - a ⋮ structure switcher on every chart.
+- **Design:** professional and uncongested. Apply the `apple-design` skill (`~/.claude/skills/apple-design/`). **UI.md wins every conflict.**
+- **No empty holes.** Empty cards collapse or become a one-line state. Use an auto-fit grid with `align-items:start`.
+- **No duplication.** User Activity carries nothing that Correlation or Machine Summary already shows: hours, sites, programs.
+- **Phones: parked by the operator.** A phone scan emits no verdict, and the GUI card stays hidden.
+- **Commits:** commit and push after every finished feature, without asking. No Co-Authored-By.
+
+## State at handoff
+
+- **UI fix round 1 was sent to the report-frontend agent.** If its result is not committed, re-run the brief below.
+  - A gap between the "What to do now" card and the verdict card.
+  - Strip the redundant hours, sites and programs from User Activity.
+  - No empty card holes on Dashboard, Machine Summary or the new pages. The "Why we say this" card on LOW PRIORITY folds into the hero.
+- **Known ceiling.** The Not-examined list omits failed or trimmed modules. That is a small analyzer follow-up.
+- **Known flake.** The full suite showed 4 timing failures under load: Linux USB, Linux log target, Apple bookmark budget, catastrophic-regex. All four pass when run alone.
+
+## Sessions left: about 2
+
+1. **Next session.** Operator review of the regenerated previews, and one more UI round if needed. Then **one batch** of test-engineer → code-reviewer → security-auditor over the whole diff (`9bd3c31..HEAD`). Fixes go back to the same dev agent type. Commit.
+2. **Final session.** The one final real-host sweep: Windows VM, real laptop, Mac, and the Linux VM re-run. Check each verdict against the calibration table, then run the cross-OS test suite before any tag.
+   - **+1 session** if a fresh sweep misses calibration, for example the Mac reaching SEIZE.
+
+## Paste-ready agent briefs
+
+**report-frontend (UI round, if not landed):**
+> Read docs/HANDOFF-TRIAGE-VERDICT.md. In src/report-template, make these fixes:
+> 1. Add the standard grid gap between the Dashboard "What to do now" card and the verdict card.
+> 2. Remove the hours heatmap, sites/searches and programs from user-activity.js. They are redundant with Correlation and Machine Summary.
+> 3. Leave no empty card holes on Dashboard, Machine Summary or the new pages. Empty cards hide, or become a one-line state. On LOW PRIORITY, fold "Why we say this" into the hero. Use `repeat(auto-fit,minmax(..,1fr))` and `align-items:start`, wide cards span, important cards top-left.
+>
+> Apply the apple-design skill, with UI.md winning. Rebuild template.html and copy it to Resources. Rebuild the solution, regenerate the previews with VerdictPreviewTests, and verify headless (never drive the operator's browser). Do not commit.
+
+**test-engineer:**
+> Read docs/gateways/triage-verdict.md §6, §7 and §10. Write xUnit tests with SYNTHETIC facts for CorrelationVerdict. Cover:
+> - each tier;
+> - the CriticalIoc override;
+> - seize_on_match;
+> - FDE as a handling flag that earns no points;
+> - Not assessed vs partly assessed, and that neither is 0;
+> - presence-only facts never reaching SEIZE;
+> - one lens per indicator;
+> - PII limited to card/IBAN/crypto in user files;
+> - keyword hits in URLs not scoring;
+> - the YARA `forensight_lens` meta;
+> - the COR-CHAIN-01 stock-launcher bridge regression.
+>
+> Add a forensic-integrity check that the verdict path opens no socket and writes nothing.
+
+**code-reviewer / security-auditor:** review or audit `git diff 9bd3c31^..HEAD`. Focus areas:
+- verdict determinism and point traceability;
+- the `.seize` file-name parsing in the sidecar (path traversal, odd names);
+- report rendering that uses textContent only, never innerHTML on fact text.
