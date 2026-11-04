@@ -6,30 +6,32 @@ import { SER, ms, when, none, kv, dlab, drawer, pre, segTool, plural, base } fro
 
 const COL = { src: SER[0], arch: SER[1], exit: SER[2], usb: SER[3], cloud: SER[4] };
 const ARCH = /\.(zip|7z|rar|tar|gz|tgz)$/i;
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const short = (s) => String(s ?? "").replace(/ \(serial.*/, "");
 
 export function buildFlow(facts) {
   const links = [], seen = new Set();
   for (const f of facts) {
-    if (!/LNK|Jump ?List/i.test(f.SubArtifact)) continue;
-    const F = f.Fields ?? {}, t = F.target_path;
+    if (!/LNK|Jump ?List|^Recent Files \(XBEL\)$|^Recent Items \(MRU\)$/i.test(f.SubArtifact)) continue;
+    const F = f.Fields ?? {}, t = F.target_path ?? F.path ?? (F.href ? safeDecode(String(F.href).replace(/^file:\/\//, "")) : null);
     if (!t || seen.has(t.toLowerCase())) continue;
     seen.add(t.toLowerCase());
     links.push({ t, vol: F.volume_label, ser: F.volume_serial_number, at: ms(F.accessed_utc) });
   }
-  const usb = facts.filter((f) => f.SubArtifact === "USB Device History").map((f) => ({ dev: f.Fields?.physical_device, serial: f.Fields?.serial_number, vol: f.Fields?.volume_name })).filter((u) => u.dev);
+  const usb = facts.filter((f) => f.SubArtifact === "USB Device History").map((f) => ({ dev: f.Fields?.physical_device || f.Fields?.device_name || f.Fields?.volume_name, serial: f.Fields?.serial_number, vol: f.Fields?.volume_name })).filter((u) => u.dev);
   const src = new Map(), arch = [], exits = new Map();
   for (const l of links) {
-    const um = /^[A-Za-z]:[\\/]Users[\\/][^\\/]+[\\/]([^\\/]+)[\\/]/i.exec(l.t);
+    const um = /^(?:[A-Za-z]:[\\/]Users|\/Users|\/home)[\\/][^\\/]+[\\/]([^\\/]+)[\\/]/i.exec(l.t);
     if (um) {
       const folder = ["Downloads", "Documents", "Desktop"].includes(um[1]) ? um[1] : "Other user folders";
       const s = src.get(folder) ?? src.set(folder, { name: folder, files: 0, ex: [] }).get(folder);
       s.files++; if (s.ex.length < 5) s.ex.push(l.t);
       if (ARCH.test(l.t)) arch.push({ ...l, folder });
     }
-    const dm = /^([D-Za-z]):[\\/]/.exec(l.t);
-    if (dm && dm[1].toUpperCase() !== "C") {
-      const k = `${dm[1]}|${l.ser}`, e = exits.get(k) ?? exits.set(k, { drive: `${dm[1].toUpperCase()}:`, vol: l.vol, ser: l.ser, files: 0, ex: [], last: null }).get(k);
+    const dm = /^([D-Za-z]):[\\/]/.exec(l.t), nx = /^\/(?:Volumes|mnt|media\/[^/]+|run\/media\/[^/]+)\/([^/]+)\//.exec(l.t);
+    if ((dm && dm[1].toUpperCase() !== "C") || (nx && nx[1] !== "Macintosh HD")) {
+      const drive = dm ? `${dm[1].toUpperCase()}:` : nx[1], vol = dm ? l.vol : nx[1];
+      const k = `${drive}|${l.ser}`, e = exits.get(k) ?? exits.set(k, { drive, vol, ser: l.ser, files: 0, ex: [], last: null }).get(k);
       e.files++; if (e.ex.length < 4) e.ex.push(l.t); if (l.at && l.at > (e.last ?? 0)) e.last = l.at;
     }
   }
@@ -38,7 +40,7 @@ export function buildFlow(facts) {
   const cloud = facts.filter((f) => f.SubArtifact === "Cloud-Sync" && f.Fields?.record_type === "installed item").map((f) => f.Fields);
   const cov = facts.find((f) => f.SubArtifact === "Correlation Coverage" && f.ModuleId === "analyzers.correlation");
   const rules = parseRules(cov).filter((r) => /USBOUT|USBRUN|ARCHIVESTAGE/.test(r.rule_id ?? "")).map((r) => `${r.rule_id}: ${String(r.status ?? "").split(";")[0]}`);
-  return { sources: [...src.values()], arch, archBy, exits: exitList, onedrive: links.filter((l) => /[\\/]OneDrive[\\/]/i.test(l.t)).length, cloud, usb, rules, total: links.length };
+  return { sources: [...src.values()], arch, archBy, exits: exitList, onedrive: links.filter((l) => /[\\/](OneDrive|Dropbox|Google Drive|iCloud Drive|CloudStorage)[\\/]/i.test(l.t)).length, cloud, usb, rules, total: links.length };
 }
 
 function model(D, F) {
@@ -47,7 +49,7 @@ function model(D, F) {
   const archs = Object.entries(D.archBy).filter(([k]) => g.folder === "all" || k === g.folder).map(([k, n]) => ({ id: `a:${k}`, type: "arch", label: `Archives in ${k}`, v: n, folder: k, col: COL.arch, raw: { files: D.arch.filter((a) => a.folder === k).map((a) => a.t) } }));
   const ex = D.exits.filter((e) => e.files >= +g.min && (g.exit === "all" || (g.exit === "usb" ? e.usb.length > 0 : g.exit === "fixed" ? e.usb.length === 0 : false)));
   const exits = ex.map((e) => ({ id: `e:${e.drive}${e.ser}`, type: "exit", label: `${e.drive} ${e.vol || "unnamed volume"}`, sub: e.usb.length ? short(e.usb[0].dev) : "no matching USB history", v: e.files, col: COL.exit, raw: e }));
-  if ((g.exit === "all" || g.exit === "cloud") && D.onedrive) exits.push({ id: "c:onedrive", type: "cloud", label: "OneDrive folder", sub: "account not bound", v: D.onedrive, col: COL.cloud, raw: { cloud: D.cloud } });
+  if ((g.exit === "all" || g.exit === "cloud") && D.onedrive) exits.push({ id: "c:cloud", type: "cloud", label: "Cloud-sync folder", sub: "account not shown here", v: D.onedrive, col: COL.cloud, raw: { cloud: D.cloud } });
   const edges = [];
   archs.forEach((a) => { const sn = srcs.find((s) => s.label === a.folder); if (sn) edges.push({ a: sn.id, b: a.id, v: a.v, rec: true, tip: [`${plural(a.v, "archive")} seen in ${a.folder}`, [["Recorded", "yes: the user opened these archives"]]] }); });
   if (g.gap === "show") archs.forEach((a) => exits.forEach((e) => edges.push({ a: a.id, b: e.id, v: 0, rec: false, tip: [`Not recorded: ${a.label} to ${e.label}`, [["", "No copy from these archives to this place was recorded. The dashed link only marks where a copy would land."], ...D.rules.map((r) => ["Check", r])]] })));

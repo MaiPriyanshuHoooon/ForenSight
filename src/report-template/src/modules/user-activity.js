@@ -6,10 +6,11 @@ import { weekdayOf, dayIndex, toLocal } from "./correlation-ui.js";
 import { SER, ms, hm, dkey, dlabel, when, base, none, kv, dlab, drawer, pre, plural } from "./insight-kit.js";
 
 const DAY = 864e5, WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], WD_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const KIND = { Ran: SER[0], Opened: SER[1], Web: SER[2], USB: SER[3], Search: SER[4] };
+const KIND = { Ran: SER[0], Opened: SER[1], Web: SER[2], USB: SER[3], Search: SER[4], Login: SER[5], Deleted: "var(--color-glow-blue)" };
 const RANGES = [["all", "All time", Infinity], ["d90", "Last 90 days", 90], ["d30", "Last 30 days", 30], ["d7", "Last 7 days", 7]];
 const acctOfPath = (p) => /[\\/](?:Users|home)[\\/]([^\\/]+)/i.exec(p ?? "")?.[1] ?? "";
 const DOC = /\.(docx?|xlsx?|pptx?|pdf|txt|rtf|zip|7z|rar|odt|csv|jpe?g|png|mp4|mpg|m4a|py|md)$/i;
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const list = (v) => String(v ?? "").split(";").map((s) => s.trim()).filter(Boolean);
 
 export function buildPerson(facts) {
@@ -23,6 +24,15 @@ export function buildPerson(facts) {
     progs.push({ exe: F.executable, path: F.executable_path, runs: Number(F.run_count) || times.length, times });
     times.forEach((t) => events.push({ t, kind: "Ran", text: F.executable, acct: "" }));
   }
+  // macOS App Usage and shell histories (macOS and Linux): a person ran something
+  for (const f of by("App Usage")) { const F = f.Fields ?? {}, t = ms(F.start_utc); if (t && F.app) events.push({ t, kind: "Ran", text: F.app, acct: "" }); }
+  for (const f of by("Shell Command History")) { const F = f.Fields ?? {}, t = ms(F.timestamp_utc); if (t && F.command) events.push({ t, kind: "Ran", text: String(F.command).slice(0, 90), acct: acctOfPath(F.source_file) }); }
+  // logons and sudo (Linux): the account is the actor
+  for (const f of by("Auth / Logons (wtmp/btmp/utmp)")) { const F = f.Fields ?? {}, t = ms(F.timestamp_utc); if (t && F.type === "USER_PROCESS" && F.user) events.push({ t, kind: "Login", text: `${F.user} signed in${F.remote_host_or_addr && F.remote_host_or_addr !== "local" ? ` from ${F.remote_host_or_addr}` : ""}`, acct: F.user }); }
+  for (const f of by("Auth / Logons (journald)")) { const F = f.Fields ?? {}, t = ms(F.timestamp_utc); if (t && /login|sudo/i.test(F.event_type ?? "")) events.push({ t, kind: "Login", text: F.event_type === "sudo" ? `${F.user} ran sudo: ${String(F.detail ?? "").slice(0, 70)}` : `${F.user} signed in`, acct: F.user ?? "" }); }
+  for (const f of by("Trash")) { const F = f.Fields ?? {}, t = ms(F.deletion_time_utc); if (t && F.original_path) events.push({ t, kind: "Deleted", text: base(F.original_path), acct: acctOfPath(F.user_home ?? F.original_path) }); }
+  for (const f of by("Downloads")) { const F = f.Fields ?? {}, t = ms(F.start_utc); if (t && F.target_path) events.push({ t, kind: "Web", text: `Downloaded ${base(F.target_path)}`, acct: base(F.home_folder) }); }
+  for (const f of by("Download Provenance (Quarantine)")) { const F = f.Fields ?? {}, t = ms(F.quarantined_utc); if (t && F.file_name) events.push({ t, kind: "Web", text: `Downloaded ${F.file_name}`, acct: "" }); }
   for (const f of by("Browsing History")) {
     const F = f.Fields ?? {}; let host = "";
     try { host = new URL(F.url).hostname.replace(/^www\./, ""); } catch { continue; }
@@ -38,15 +48,15 @@ export function buildPerson(facts) {
     if (t) events.push({ t, kind: "Search", text: `“${F.term}”`, acct: base(F.home_folder) });
   }
   for (const f of facts) {
-    if (!/LNK|Jump ?List/i.test(f.SubArtifact)) continue;
-    const F = f.Fields ?? {}, p = F.target_path;
+    if (!/LNK|Jump ?List|^Recent Files \(XBEL\)$|^Recent Items \(MRU\)$/i.test(f.SubArtifact)) continue;
+    const F = f.Fields ?? {}, p = F.target_path ?? F.path ?? (F.href ? safeDecode(String(F.href).replace(/^file:\/\//, "")) : null);
     if (!p || !DOC.test(p) || seenDoc.has(p.toLowerCase())) continue;
     seenDoc.add(p.toLowerCase());
-    const t = ms(F.accessed_utc) ?? ms(F.modified_utc) ?? ms(F.created_utc), a = acctOfPath(F.source_file);
+    const t = ms(F.accessed_utc) ?? ms(F.visited_utc) ?? ms(F.modified_utc) ?? ms(F.created_utc), a = acctOfPath(F.source_file);
     docs.push({ path: p, t, acct: a, src: f.SubArtifact, vol: F.volume_label });
     if (t) events.push({ t, kind: "Opened", text: base(p), acct: a });
   }
-  const usb = by("USB Device History").map((f) => { const F = f.Fields ?? {}; return { dev: String(F.physical_device ?? "USB device").replace(/ \(serial.*/, ""), vendor: F.vendor, product: F.product, serial: F.serial_number, cap: F.capacity, mount: F.mount_point, vol: F.volume_name, first: ms(F.first_connected), last: ms(F.last_connected), removed: ms(F.last_removed), count: Number(F.connection_count) || 0, times: list(F.connect_times).map(ms).filter((t) => t != null) }; });
+  const usb = by("USB Device History").map((f) => { const F = f.Fields ?? {}; return { dev: String(F.physical_device || F.device_name || F.volume_name || "USB device").replace(/ \(serial.*/, ""), vendor: F.vendor, product: F.product, serial: F.serial_number, cap: F.capacity, mount: F.mount_point, vol: F.volume_name, first: ms(F.first_connected) ?? ms(F.last_connected), last: ms(F.last_connected), removed: ms(F.last_removed), count: Number(F.connection_count) || 0, times: list(F.connect_times).map(ms).filter((t) => t != null) }; });
   usb.forEach((u) => { u.times.forEach((t) => events.push({ t, kind: "USB", text: `${u.dev} connected`, acct: "" })); if (u.removed) events.push({ t: u.removed, kind: "USB", text: `${u.dev} removed`, acct: "" }); });
   const cloud = by("Cloud-Sync").map((f) => f.Fields ?? {});
   events.sort((a, b) => b.t - a.t);
