@@ -42,7 +42,7 @@ function metaRow(label, value) {
 }
 
 function metadataCard(meta) {
-  const modulesListed = Array.isArray(meta.ModulesRun) ? meta.ModulesRun : [];
+  const modulesListed = Array.isArray(meta.ModulesRunCollectors) ? meta.ModulesRunCollectors : Array.isArray(meta.ModulesRun) ? meta.ModulesRun : [];
   // Superseded/unentitled modules are listed so the report names them, but they did not run.
   const modulesRun = modulesListed.filter((m) => !m.NotRun);
   const notRun = modulesListed.length - modulesRun.length;

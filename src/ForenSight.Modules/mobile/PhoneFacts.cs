@@ -11,6 +11,8 @@ internal static class PhoneFacts
 {
     public const string Messages = "Messages";
     public const string CallLog = "Call Log";
+    public const string WhatsAppMessages = "WhatsApp Messages";
+    public const string WhatsAppCalls = "WhatsApp Calls";
     public const string Contacts = "Contacts";
     public const string Calendar = "Calendar";
     public const string InstalledApplications = "Installed Applications";
@@ -84,7 +86,7 @@ internal static class PhoneFacts
         for (var i = 0; i < facts.Count; i++)
         {
             var f = facts[i];
-            if (f.SubArtifact is not (Messages or CallLog))
+            if (f.SubArtifact is not (Messages or CallLog or WhatsAppMessages or WhatsAppCalls))
                 continue;
             if (f.Fields.TryGetValue("counterpart_name", out var existing) && !string.IsNullOrEmpty(existing))
                 continue;

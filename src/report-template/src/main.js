@@ -10,7 +10,7 @@ import { renderScanIntegrity } from "./modules/scan-integrity.js";
 import { renderFilterSearch } from "./modules/filter-search.js";
 import { renderCriticalHits } from "./modules/critical-hits.js";
 import { renderMalwareDetection } from "./modules/malware-detection.js";
-import { renderCorrelation } from "./modules/correlation.js";
+import { renderCorrelation, CORRELATION_MODULE } from "./modules/correlation.js";
 import { renderMachineSummary } from "./modules/correlation-machine.js";
 import { isPhoneReport, renderDeviceSummary, renderCommunications } from "./modules/phone.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
@@ -96,7 +96,7 @@ function renderFatalState(root, error) {
  * counts — so the whole skeleton exists before a single facts island is decoded. Each registration
  * declares which modules' islands it needs (`whenModules`); lazyViews awaits those before running
  * the builder, and says so on screen if one will not decode. */
-function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf, readAllFacts, whenModules, footprintEntries, scanMetadata, truncations, summary, footprintCount, elevationCount }) {
+function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArtifactsOf, readAllFacts, whenModules, footprintEntries, scanMetadata, truncations, summary, footprintCount, elevationCount }) {
   const viewIds = new Set(["dashboard", "correlation", "machine-summary", "modules-overview", "critical-hits", "malware-detection", "filter-search", "scan-integrity"]);
   // Every cross-module view reads the whole exhibit, so it waits on every island.
   const whenAll = whenModules(modules.map((m) => m.Id));
@@ -146,11 +146,11 @@ function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf
   lazyViews.register(
     "modules-overview",
     // Every module the operator selected gets a tile, including one that found nothing.
-    () => renderModulesOverview(modulesOverviewView, { modules, factsByModule: new Map(modules.map((m) => [m.Id, subArtifactsOf(m.Id)])) }),
+    () => renderModulesOverview(modulesOverviewView, { modules: shown, factsByModule: new Map(shown.map((m) => [m.Id, subArtifactsOf(m.Id)])) }),
     whenAll
   );
 
-  modules.forEach((mod) => {
+  shown.forEach((mod) => {
     // A module with no facts still gets its Level-2 view, which says why it is empty.
     const subArtifacts = viewIndex.get(mod.Id) ?? new Map();
     const moduleSlug = slug(mod.Id);
@@ -381,7 +381,9 @@ async function renderReport(root, shell) {
   for (const [moduleId, subs] of viewIndex) if (subs.size === 0) viewIndex.delete(moduleId);
 
   const modules = resolveModules(scanMetadata, rawIndex);
-  const summary = summarizeIndex(rawIndex, viewIndex, modules);
+  // The correlation records stay loaded for the Correlation view but are not a module anywhere else.
+  const shown = modules.filter((m) => m.Id !== CORRELATION_MODULE);
+  const summary = summarizeIndex(rawIndex, viewIndex, shown);
   const elevationCount = footprintEntries.filter((e) => e.Kind === "Elevation").length;
 
   // A module's facts, grouped sub-artifact -> Fact[], built once its island is resident. Callers
@@ -436,6 +438,7 @@ async function renderReport(root, shell) {
 
   const viewIds = buildViews(contentPane, lazyViews, {
     modules,
+    shown,
     viewIndex,
     subArtifactsOf,
     readAllFacts,
@@ -448,7 +451,7 @@ async function renderReport(root, shell) {
     elevationCount,
   });
 
-  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex, rawIndex, phone: isPhoneReport(scanMetadata), phoneViews: hasPhoneViz(viewIndex) ? PHONE_VIEWS : [] });
+  const { setActiveView } = renderSidebar(sidebar, { modules: shown, viewIndex, rawIndex, phone: isPhoneReport(scanMetadata), phoneViews: hasPhoneViz(viewIndex) ? PHONE_VIEWS : [] });
 
   // View-switching, not scroll anchors (§4): the router shows exactly one
   // `.view` and keeps the sidebar's active-link styling in sync. #hash deep

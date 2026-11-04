@@ -39,6 +39,15 @@ public class CorrelationPhoneTests
     }
 
     [Fact]
+    public void Ph1_whatsapp_rows_in_their_own_sub_artifacts_join_like_messages_and_calls()
+    {
+        var wa = OtpScenario().Select(f => f.SubArtifact switch { "Messages" => f with { SubArtifact = "WhatsApp Messages" }, "Call Log" => f with { SubArtifact = "WhatsApp Calls" }, _ => f }).ToList();
+        Assert.Contains(wa, f => f.SubArtifact == "WhatsApp Messages");
+        Assert.Contains(wa, f => f.SubArtifact == "WhatsApp Calls");
+        Assert.Equal(Severity.High, Assert.Single(Rule(wa, "COR-PH1-01")).Severity);
+    }
+
+    [Fact]
     public void Ph1_saved_recipient_is_Medium_and_no_call_is_Medium()
     {
         Assert.Equal(Severity.Medium, Assert.Single(Rule(OtpScenario(contact: true), "COR-PH1-01")).Severity);

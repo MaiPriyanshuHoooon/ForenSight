@@ -144,7 +144,7 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
   // its id rather than being left out.
   const moduleNames = new Map(modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
   const moduleCounts = new Map();
-  for (const f of facts) moduleCounts.set(f.ModuleId, (moduleCounts.get(f.ModuleId) ?? 0) + 1);
+  for (const f of facts) if (f.ModuleId !== "analyzers.correlation") moduleCounts.set(f.ModuleId, (moduleCounts.get(f.ModuleId) ?? 0) + 1);
   const moduleRow = el("div", { class: "no-print flex flex-wrap items-center gap-2 mb-3" });
   const moduleButtons = [];
 

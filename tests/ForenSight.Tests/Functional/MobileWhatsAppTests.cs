@@ -81,7 +81,7 @@ public sealed class MobileWhatsAppTests
         INSERT INTO ZWAADDRESSBOOKCONTACT VALUES (1, '30000000003@lid', '555 0100', '10000000003@s.whatsapp.net', 'Saved Lid Person');
         """);
 
-    private static List<Fact> Msgs(List<Fact> facts) => facts.Where(f => f.SubArtifact == "Messages" && f.Fields.GetValueOrDefault("app") == "WhatsApp").ToList();
+    private static List<Fact> Msgs(List<Fact> facts) => facts.Where(f => f.SubArtifact == "WhatsApp Messages" && f.Fields.GetValueOrDefault("app") == "WhatsApp").ToList();
 
     private static Fact Row(List<Fact> facts, string id) => Msgs(facts).Single(f => f.Fields.GetValueOrDefault("record_id") == id);
 
@@ -217,7 +217,7 @@ public sealed class MobileWhatsAppTests
             INSERT INTO ZWACDCALLEVENTPARTICIPANT VALUES (1, 1, 0, '10000000001@s.whatsapp.net'), (2, 2, 0, '10000000001@s.whatsapp.net'), (3, 3, 0, '30000000003@lid'), (4, 4, 0, '10000000001@s.whatsapp.net'), (5, 4, 1, '30000000003@lid');
             """);
         var (facts, line) = Parse(("CallHistory.sqlite", calls), ("LID.sqlite", Lid));
-        var rows = facts.Where(f => f.SubArtifact == "Call Log" && f.Fields.ContainsKey("call_type")).OrderBy(f => f.Fields.GetValueOrDefault("timestamp_utc")).ToList();
+        var rows = facts.Where(f => f.SubArtifact == "WhatsApp Calls" && f.Fields.ContainsKey("call_type")).OrderBy(f => f.Fields.GetValueOrDefault("timestamp_utc")).ToList();
         Assert.Equal(5, rows.Count);
         Assert.Equal(("incoming", "+10000000001", "61", "true", "voice"), (rows[0].Fields.GetValueOrDefault("direction"), rows[0].Fields.GetValueOrDefault("counterpart"), rows[0].Fields.GetValueOrDefault("duration_seconds"), rows[0].Fields.GetValueOrDefault("answered"), rows[0].Fields.GetValueOrDefault("call_type")));
         Assert.Equal(("missed", "false", "video"), (rows[1].Fields.GetValueOrDefault("direction"), rows[1].Fields.GetValueOrDefault("answered"), rows[1].Fields.GetValueOrDefault("call_type")));
@@ -280,7 +280,7 @@ public sealed class MobileWhatsAppTests
     public void Ids_that_repeat_sms_db_ids_stay_separate_conversations_and_records()
     {
         var (facts, _) = Parse(("ChatStorage.sqlite", Chat()));
-        var messages = facts.Where(f => f.SubArtifact == "Messages").ToList();
+        var messages = facts.Where(f => f.SubArtifact is "Messages" or "WhatsApp Messages").ToList();
         Assert.Contains(messages, f => f.Fields.GetValueOrDefault("app") != "WhatsApp"); // the iMessage rows are there, with ROWIDs 1 and 2 like the WhatsApp ones
         Assert.Empty(messages.GroupBy(f => f.Fields.GetValueOrDefault("record_id")).Where(g => g.Count() > 1));
         var wa = messages.Where(f => f.Fields.GetValueOrDefault("app") == "WhatsApp").Select(f => f.Fields.GetValueOrDefault("thread_id")).ToHashSet();
@@ -328,7 +328,7 @@ public sealed class MobileWhatsAppTests
         Assert.True(string.CompareOrdinal(summary.Fields.GetValueOrDefault("first_utc"), summary.Fields.GetValueOrDefault("last_utc")) < 0);
         Assert.Contains("7 group and chat notice(s) kept as individual event rows", line);
         // the owner's own channel post is kept; someone else's is removed and counted
-        Assert.Contains(facts, f => f.SubArtifact == "Messages" && f.Fields.GetValueOrDefault("body") == "my own channel post");
+        Assert.Contains(facts, f => f.SubArtifact == "WhatsApp Messages" && f.Fields.GetValueOrDefault("body") == "my own channel post");
         Assert.DoesNotContain(facts, f => f.Fields.GetValueOrDefault("body") == "someone else channel post");
         Assert.Contains("1 incoming channel post(s)", line);
     }
@@ -346,7 +346,7 @@ public sealed class MobileWhatsAppTests
             INSERT INTO ZWACDCALLEVENTPARTICIPANT VALUES (1, 1, 0, '10000000001@s.whatsapp.net');
             """);
         var (facts, log) = ParseLog(("CallHistory.sqlite", calls));
-        var wa = facts.Where(f => f.SubArtifact == "Call Log" && f.Fields.GetValueOrDefault("app") == "WhatsApp").ToList();
+        var wa = facts.Where(f => f.SubArtifact is "Call Log" or "WhatsApp Calls" && f.Fields.GetValueOrDefault("app") == "WhatsApp").ToList();
         Assert.Equal(2, wa.Count); // the fixture's system WhatsApp call and WhatsApp's two events are three records of two calls
         var merged = Assert.Single(wa, f => f.Fields.GetValueOrDefault("record_count") == "2");
         Assert.Equal(("wa:1", "1", "+10000000001"), (merged.Fields.GetValueOrDefault("record_id"), merged.Fields.GetValueOrDefault("system_call_record_id"), merged.Fields.GetValueOrDefault("counterpart")));
@@ -414,7 +414,7 @@ public sealed class MobileWhatsAppTests
             CREATE TABLE ZWAADDRESSBOOKCONTACT (Z_PK INTEGER PRIMARY KEY, ZLID TEXT, ZPHONENUMBER TEXT, ZWHATSAPPID TEXT, ZFULLNAME TEXT);
             INSERT INTO ZWAADDRESSBOOKCONTACT VALUES (1, '70000000007@lid', NULL, '10000000007@s.whatsapp.net', 'Evil' || char(8238) || 'Name');
             """)));
-        var call = Assert.Single(facts, f => f.SubArtifact == "Call Log" && f.Fields.GetValueOrDefault("record_id") == "wa:1");
+        var call = Assert.Single(facts, f => f.SubArtifact == "WhatsApp Calls" && f.Fields.GetValueOrDefault("record_id") == "wa:1");
         Assert.Contains("U+202E", call.Fields.GetValueOrDefault("name_warning"));
     }
 

@@ -64,12 +64,12 @@ internal static partial class IosParsers
             ("ZASSET", "Z_PK ZFILENAME ZDIRECTORY ZKIND ZKINDSUBTYPE ZDATECREATED ZADDEDDATE ZLATITUDE ZLONGITUDE ZHIDDEN ZFAVORITE ZTRASHEDSTATE ZTRASHEDDATE ZISDETECTEDSCREENSHOT ZSAVEDASSETTYPE ZLIBRARYSCOPE ZMOMENTSHARE ZCOLLECTIONSHARE ZCLOUDISMYASSET"),
             ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), (m, p, _, _) => PhotosDb(m, p)),
         // WhatsApp's shared container: the chat and call databases; the parsers also read ContactsV2.sqlite and LID.sqlite (via WaIdentity) to turn privacy ids back into numbers and names.
-        new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "ChatStorage.sqlite", PhoneFacts.Messages, "WhatsApp Messages (ChatStorage.sqlite)", Verified, Schema(
+        new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "ChatStorage.sqlite", PhoneFacts.WhatsAppMessages, "WhatsApp Messages (ChatStorage.sqlite)", Verified, Schema(
             ("ZWAMESSAGE", "Z_PK ZMESSAGETYPE ZTEXT ZMESSAGEDATE ZSENTDATE ZISFROMME ZSTARRED ZCHATSESSION ZGROUPMEMBER ZMEDIAITEM"),
             ("ZWACHATSESSION", "Z_PK ZCONTACTJID ZPARTNERNAME ZSESSIONTYPE ZHIDDEN ZARCHIVED"), ("ZWAGROUPMEMBER?", "Z_PK ZMEMBERJID ZCONTACTNAME"),
             ("ZWAMEDIAITEM?", "Z_PK ZMEDIALOCALPATH ZFILESIZE ZMOVIEDURATION ZLATITUDE ZLONGITUDE ZTITLE ZVCARDNAME ZVCARDSTRING"), ("ZWAPROFILEPUSHNAME?", "ZJID ZPUSHNAME")),
             (m, p, wa, _) => WhatsAppChats(m, p, wa.Value)),
-        new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "CallHistory.sqlite", PhoneFacts.CallLog, "WhatsApp Calls (CallHistory.sqlite)", Verified, Schema(
+        new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "CallHistory.sqlite", PhoneFacts.WhatsAppCalls, "WhatsApp Calls (CallHistory.sqlite)", Verified, Schema(
             ("ZWACDCALLEVENT", "Z_PK ZDATE ZDURATION ZGROUPJIDSTRING"), ("ZWAAGGREGATECALLEVENT?", "Z_PK ZINCOMING ZMISSED ZVIDEO"), ("ZWACDCALLEVENTPARTICIPANT?", "Z_PK ZJIDSTRING")),
             (m, p, wa, ct) => WhatsAppCalls(m, p, wa.Value, ct)),
     };

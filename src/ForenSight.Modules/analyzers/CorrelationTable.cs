@@ -1143,7 +1143,8 @@ internal static class CorrelationTable
         var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart", "whatsapp_id"), K(JoinKind.Payee, Norm.PayeeSelf, "counterpart"));   // the payee slot carries the number itself so a payment message can name it
         Projection Body(string tag, Func<Fact, bool> when, params Key[] key) => new(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(new[] { K(JoinKind.Name, Norm.Counterpart, "counterpart") }.Concat(key).ToArray()),
             When: when, Item: F("counterpart_name", "counterpart"), Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: tag, NoCount: true);
-        Add(Ph, "Messages", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name", "whatsapp_id"),
+        foreach (var msgSub in new[] { "Messages", "WhatsApp Messages" })   // WhatsApp rows are their own sub-artifact, same projection
+        Add(Ph, msgSub, new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name", "whatsapp_id"),
             Detail: F("Direction|direction", "App|app", "Number|counterpart"), Group: Triage.Internet, Tag: "message"),
             Body("msgcode", f => HasBody(f) && Dir(f) is "incoming" or "outgoing", K(JoinKind.Code, Norm.Code, "body", "direction"), K(JoinKind.User, Norm.Sender, "counterpart")),
             Body("msgalert", f => HasBody(f) && Dir(f) == "incoming" && AlertWords.Any(w => f.Fields["body"]!.Contains(w, StringComparison.OrdinalIgnoreCase)), K(JoinKind.User, Norm.Sender, "counterpart")),
@@ -1151,7 +1152,8 @@ internal static class CorrelationTable
             Body("payment", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.Payee, "body")),
             Body("payid", f => HasBody(f) && Dir(f) == "incoming", K(JoinKind.Payee, Norm.PayId, "body")),
             Body("msgmedia", f => Dir(f) == "outgoing" && !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("attachment_sha256")), K(JoinKind.Code, Norm.AttachHash, "attachment_sha256")));
-        Add(Ph, "Call Log", new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name", "whatsapp_id", "participants"),
+        foreach (var callSub in new[] { "Call Log", "WhatsApp Calls" })
+        Add(Ph, callSub, new Projection(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: counterpart, Item: F("counterpart_name", "counterpart", "chat_name", "whatsapp_id", "participants"),
             Detail: F("Direction|direction", "Duration (s)|duration_seconds", "App|app"), Group: Triage.Internet, Tag: "call"));
         // A WhatsApp group or chat notice (one row per notice): one the owner caused (from_me) is the person's act and counts; a notice another member caused is attributed to that actor (a join, a removal, a
         // subject change by someone else) and is NoCount, because it would have been written had the owner been asleep. Neither joins the message or call playbooks (own tag).
@@ -1272,7 +1274,7 @@ internal static class CorrelationTable
             new(ActKind.Flagged, Keys: hasPath ? Ks(K(JoinKind.Path, Norm.CommandPath, "path", "subject")) : null,
                 Item: item.Length > 0 ? item : F("path", "subject"), Group: g, Sig: Sig.Analyzer);
         var MediaHash = new Projection(ActKind.Flagged, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), K(JoinKind.Code, Norm.AttachHash, "sha256")),
-            When: f => f.Fields.GetValueOrDefault("sourceSubArtifact") == "Messages" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal),
+            When: f => f.Fields.GetValueOrDefault("sourceSubArtifact") is "Messages" or "WhatsApp Messages" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal),
             Item: F("sha256", "counterpart"), Group: Triage.Matches, Tag: "mediahash", NoCount: true);   // a flagged message attachment; the Hash Match row stays its own signal
         foreach (var sub in new[] { "Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "YARA Scan Result", "Hash Match", "Hash Match (Conflict)",
                      "Known-Bad Process Image", "Known-Bad Image (Conflict)" })

@@ -400,7 +400,7 @@ internal static partial class IosParsers
             var numbers = type == 4 ? VCardNumbers(vcard, mediaRow?.VCardTooBig == true, out skipped) : null;
             cardsSkipped += type == 4 && skipped ? 1 : 0;
             var id = number is null && otherJid is not null ? otherJid : null;
-            facts.Add(WaMake(moduleId, PhoneFacts.Messages, new()
+            facts.Add(WaMake(moduleId, PhoneFacts.WhatsAppMessages, new()
             {
                 ["timestamp_utc"] = when,
                 ["direction"] = fromMe ? "outgoing" : "incoming",
@@ -573,7 +573,7 @@ internal static partial class IosParsers
                 joined = who is null ? null : who.Joined ??= PhoneFacts.Join(who.Jids.Select(j => identity.Number(j) ?? j));
             var direction = agg is null ? "unknown" : !agg.Incoming ? "outgoing" : duration > 0 ? "incoming" : outcome is { } o ? (o == 0 ? "incoming" : "missed") : agg.Missed ? "missed" : "incoming";
             var id = number is null ? one : null;
-            facts.Add(WaMake(moduleId, PhoneFacts.CallLog, new()
+            facts.Add(WaMake(moduleId, PhoneFacts.WhatsAppCalls, new()
             {
                 ["timestamp_utc"] = PhoneFacts.FromAppleTime(Double(r, 1)),
                 ["direction"] = direction,
@@ -610,7 +610,7 @@ internal static partial class IosParsers
     internal static int MergeWhatsAppCalls(List<Fact> facts)
     {
         static DateTimeOffset? At(Fact f) => DateTimeOffset.TryParse(f.Fields.GetValueOrDefault("timestamp_utc"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t : null;
-        static bool Wa(Fact f) => f.SubArtifact == PhoneFacts.CallLog && f.Fields.GetValueOrDefault("app") == "WhatsApp";
+        static bool Wa(Fact f) => f.SubArtifact is PhoneFacts.CallLog or PhoneFacts.WhatsAppCalls && f.Fields.GetValueOrDefault("app") == "WhatsApp";
         var system = new List<(int Index, DateTimeOffset At)>();
         for (var i = 0; i < facts.Count; i++)
             if (Wa(facts[i]) && facts[i].Fields.GetValueOrDefault("record_id") is not null and var rid0 && !rid0.StartsWith("wa:", StringComparison.Ordinal) && At(facts[i]) is { } t)

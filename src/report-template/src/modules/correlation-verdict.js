@@ -7,11 +7,12 @@ import { ABSENT } from "./correlation-ui.js";
 
 const NOT_APPLICABLE = /^not applicable/i;
 const COMPUTER = /^(windows|macos|linux|crossplatform)\./;
-const PHONE_PAGES = ["Messages", "Call Log", "Installed Applications", "Browsing History", "Contacts"];
+const PHONE_PAGES = ["Messages", "Call Log", "WhatsApp Messages", "WhatsApp Calls", "Installed Applications", "Browsing History", "Contacts"];
 /** Derived limits: when(ctx) -> show text; edit here. ctx = { ios, phone, subs } */
 export const LIMITS = [
   { when: (c) => c.ios && !c.subs.has("App Usage"), text: "App use: an iPhone backup holds no app-usage history." },
-  { when: (c) => c.phone, text: "WhatsApp, Telegram and other app chats: not parsed yet (only SMS/iMessage and call logs)." },
+  { when: (c) => c.phone && !c.subs.has("WhatsApp Messages"), text: "WhatsApp, Telegram and other app chats: not parsed yet (only SMS/iMessage and call logs)." },
+  { when: (c) => c.phone && c.subs.has("WhatsApp Messages"), text: "Telegram, Instagram and other app chats: not parsed yet (SMS/iMessage, calls and WhatsApp only)." },
 ];
 
 export const isPhone = (facts) => facts.some((f) => f.ModuleId?.startsWith("mobile."));
@@ -30,7 +31,7 @@ export function buildVerdict(coverage, facts, activityFacts) {
   const days = activityFacts.map((f) => f.Fields?.day_utc).filter(Boolean).sort();
   const span = !ABSENT(F.checked_span) ? String(F.checked_span) : days.length ? `${days[0]} → ${days.at(-1)}` : null;
   const subs = new Set(facts.map((f) => f.SubArtifact));
-  const ctx = { ios: facts.some((f) => f.ModuleId === "mobile.ios"), phone: isPhone(facts), subs };
+  const ctx = { ios: facts.some((f) => (f.CollectorModuleId ?? f.ModuleId) === "mobile.ios"), phone: isPhone(facts), subs };
   const pages = [];
   for (const f of facts) {
     const key = `${f.ModuleId}|${f.SubArtifact}`;

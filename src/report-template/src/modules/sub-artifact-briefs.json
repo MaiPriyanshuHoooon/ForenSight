@@ -1574,7 +1574,7 @@
     "matters": "Shows planned meetings and appointments, and who else was expected to be there."
   },
   "Call Log": {
-    "summary": "The phone's record of calls made, received, missed or rejected, including internet calls such as WhatsApp or FaceTime where the phone records them. A WhatsApp call found in both the system log and WhatsApp's own history is one row, with both sources named.",
+    "summary": "The phone's record of calls made, received, missed or rejected, including internet calls such as WhatsApp or FaceTime where the system call log records them. A WhatsApp call also found in WhatsApp's own history is one row in WhatsApp Calls, with both sources named.",
     "shows": [
       "When the call happened and its direction",
       "The number and contact name",
@@ -1675,11 +1675,11 @@
     "matters": "Shows when and where pictures were taken, and points to files worth copying for review."
   },
   "Messages": {
-    "summary": "Messages on the phone — SMS, MMS, iMessage and WhatsApp chats — sent, received, drafted or failed. A WhatsApp message deleted for everyone is kept and flagged.",
+    "summary": "Messages on the phone — SMS, MMS and iMessage — sent, received, drafted or failed. WhatsApp chats are in the WhatsApp module.",
     "shows": [
       "When it was sent or received, and in which direction",
       "The other party's number or address, and their name from the phone's contacts",
-      "The message text, the app (SMS, MMS, iMessage, WhatsApp) and any attachment names. For WhatsApp, also the kind of message and the stored name and size of any photo, video or document it points to (the file itself is not opened)"
+      "The message text, the app (SMS, MMS, iMessage) and any attachment names"
     ],
     "matters": "Records what the owner said and to whom. The Communications view shows the same messages as conversations, with keyword and PII hits highlighted."
   },
@@ -1745,5 +1745,23 @@
       "The first and last notice time and the number of notices rolled up (the individual rows are in WhatsApp Group Events)"
     ],
     "matters": "Gives the shape of a group's membership history at a glance; nothing is lost, because every notice is still its own row."
+  },
+  "WhatsApp Messages": {
+    "summary": "WhatsApp chats on the phone, one row per message, sent or received, in one-to-one chats, groups and channels. A message deleted for everyone is kept and flagged.",
+    "shows": [
+      "When it was sent or received, and in which direction",
+      "The other party's number and name, the chat or group name, and who spoke in a group",
+      "The message text, the kind of message and the stored name and size of any photo, video or document it points to (the file itself is not opened)"
+    ],
+    "matters": "Records what the owner said on WhatsApp and to whom. The Communications view shows the same messages as conversations, with keyword and PII hits highlighted."
+  },
+  "WhatsApp Calls": {
+    "summary": "WhatsApp's own record of voice and video calls, one row per call. A call also in the system call log is merged into one row with both sources named.",
+    "shows": [
+      "When the call happened, its direction and whether it was answered",
+      "The other party or the group, and how long it lasted",
+      "Whether it was a voice or a video call"
+    ],
+    "matters": "Shows who the owner spoke to on WhatsApp and when, including calls no message thread mentions."
   }
 }

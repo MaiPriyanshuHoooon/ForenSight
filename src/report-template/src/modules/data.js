@@ -4,6 +4,7 @@
 // backend follows (Planning.md §2.4): this is purely a reshape for display.
 
 import { severityTier } from "./theme.js";
+import REPORT_GROUPS from "./report-groups.json";
 
 const DATA_ELEMENT_ID = "forensight-data";
 
@@ -59,33 +60,93 @@ async function decodeIsland(elementId) {
   return parsed;
 }
 
+/** The report module a (collector module, sub-artifact) pair is shown under, or null to keep the collector module. Display only: facts.json keeps the real ModuleId. */
+export function reportModuleOf(moduleId, sub) {
+  return REPORT_GROUPS.map[moduleId]?.[sub] ?? null;
+}
+
+// parent report module id -> the collector module ids whose islands feed it (empty for a module that is not a regroup target)
+let sourcesByModule = new Map();
+const regroupedReal = new Set();
+
+/** Re-files the shell's module list, counts and truncations under the report groups; the islands are regrouped on decode. */
+export function regroupShell(parsed) {
+  sourcesByModule = new Map();
+  regroupedReal.clear();
+  const md = parsed.ScanMetadata;
+  const stats = Array.isArray(md?.SubArtifactStats) ? md.SubArtifactStats : [];
+  const ownLeft = new Set();
+  for (const s of stats) {
+    const g = reportModuleOf(s.ModuleId, s.SubArtifact);
+    if (!g) { ownLeft.add(s.ModuleId); continue; }
+    regroupedReal.add(s.ModuleId);
+    if (!sourcesByModule.has(g)) sourcesByModule.set(g, new Set());
+    sourcesByModule.get(g).add(s.ModuleId);
+    s.CollectorModuleId = s.ModuleId;
+    s.ModuleId = g;
+  }
+  for (const t of Array.isArray(parsed.Truncations) ? parsed.Truncations : []) {
+    const g = reportModuleOf(t.ModuleId, t.SubArtifact);
+    if (g) t.ModuleId = g;
+  }
+  for (const [g, from] of sourcesByModule) sourcesByModule.set(g, [...from]);
+  if (!Array.isArray(md?.ModulesRun)) return;
+  md.ModulesRunCollectors = md.ModulesRun;   // the licensed collector list, for Scan Integrity
+  md.ModulesRun = md.ModulesRun.flatMap((m) => {
+    if (!regroupedReal.has(m.Id)) return [m];
+    const parents = Object.keys(REPORT_GROUPS.parents).filter((g) => sourcesByModule.get(g)?.includes(m.Id)).map((g) => ({ ...m, Id: g, CollectorModuleId: m.Id, DisplayName: REPORT_GROUPS.parents[g] }));
+    return ownLeft.has(m.Id) ? [m, ...parents] : parents;
+  });
+}
+
 async function decodeInjectedData() {
   try {
     const parsed = await decodeIsland(DATA_ELEMENT_ID);
     if (!parsed || typeof parsed !== "object") return null;
     islandIdByModule = new Map((parsed.ModuleIslands ?? []).map((m) => [m.ModuleId, m.ElementId]));
+    regroupShell(parsed);
     return parsed;
   } catch {
     return null;
   }
 }
 
-// One module's facts, memoized as the PROMISE (same reason the shell is) plus its RESOLVED value,
+// One collector island's facts, memoized as the PROMISE (same reason the shell is) plus the regrouped
+// ModuleId already stamped on each fact (the real one is kept as CollectorModuleId).
+const realPromises = new Map();
+function readRealIsland(realId) {
+  let p = realPromises.get(realId);
+  if (!p) {
+    const elementId = islandIdByModule.get(realId);
+    p = elementId ? decodeIsland(elementId).then((facts) => (Array.isArray(facts) ? facts : [])) : Promise.resolve([]);
+    p = p.then((facts) => {
+      if (regroupedReal.has(realId))
+        for (const f of facts) {
+          const g = reportModuleOf(realId, f.SubArtifact);
+          if (g) { f.CollectorModuleId = realId; f.ModuleId = g; }
+        }
+      return facts;
+    });
+    realPromises.set(realId, p);
+  }
+  return p;
+}
+
+// One module's facts, memoized as the PROMISE plus its RESOLVED value,
 // which is what lets `beforeprint` — a handler that cannot await anything — still build a view
 // whose island has already landed.
 const moduleFactsPromises = new Map();
 const moduleFactsResolved = new Map();
 
-/** Decodes one module's facts island on first request. Rejects if the island will not decode. */
+/** Decodes one module's facts on first request. Rejects if an island will not decode. */
 export function readModuleFacts(moduleId) {
   let promise = moduleFactsPromises.get(moduleId);
   if (!promise) {
-    const elementId = islandIdByModule.get(moduleId);
     // A module that ran and collected nothing has no island at all — that is an empty list, not a
     // failure, and the report must not shout about it.
-    promise = elementId
-      ? decodeIsland(elementId).then((facts) => (Array.isArray(facts) ? facts : []))
-      : Promise.resolve([]);
+    const regrouped = sourcesByModule.has(moduleId) || regroupedReal.has(moduleId);
+    promise = Promise.all((sourcesByModule.get(moduleId) ?? [moduleId]).map(readRealIsland))
+      .then((lists) => (regrouped ? lists.flat().filter((f) => f.ModuleId === moduleId) : lists.flat()));
     promise = promise.then((facts) => {
       moduleFactsResolved.set(moduleId, facts);
       return facts;

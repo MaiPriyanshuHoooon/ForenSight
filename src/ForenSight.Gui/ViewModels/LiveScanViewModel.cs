@@ -961,6 +961,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
         foreach (var group in groups)
         {
+            if (group.ModuleId == "analyzers.correlation") continue;   // its records live in the report's Correlation view, not a module row
             var key = (group.ModuleId, group.SubArtifact);
             if (_activityIndex.TryGetValue(key, out var row))
             {

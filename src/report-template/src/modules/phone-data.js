@@ -76,7 +76,7 @@ export function phoneDataset(facts) {
 export function buildPhoneDataset(facts) {
   const mob = facts.filter((f) => f.ModuleId?.startsWith("mobile."));
   const of = (name) => mob.filter((f) => f.SubArtifact === name).map((f) => f.Fields ?? {});
-  const callRows = of("Call Log"), msgRows = of("Messages");
+  const callRows = [...of("Call Log"), ...of("WhatsApp Calls")], msgRows = [...of("Messages"), ...of("WhatsApp Messages")];
   if (!callRows.length && !msgRows.length) return { empty: true, P: [], C: [], M: [], EV: [], TX: [], CH: [], cor: null };
 
   const contacts = new Map();
@@ -101,7 +101,7 @@ export function buildPhoneDataset(facts) {
   const calls = callRows.map((c) => ({ t: epoch(c.timestamp_utc), c })).filter((x) => x.t != null && (x.c.counterpart ?? "").trim()).sort(ts);
   const C = calls.map(({ t, c }) => ({ t, p: pid(c.counterpart.trim(), c.counterpart_name), ch: Math.max(0, CH.indexOf(c.app)), d: DIRS[c.direction] ?? 0, u: Math.trunc(Number(c.duration_seconds) || 0) }));
 
-  const hitList = facts.filter((f) => f.ModuleId === "analyzers.keywordhash" && f.Fields?.sourceSubArtifact === "Messages" && f.Fields?.matchedValue)
+  const hitList = facts.filter((f) => f.ModuleId === "analyzers.keywordhash" && (f.Fields?.sourceSubArtifact === "Messages" || f.Fields?.sourceSubArtifact === "WhatsApp Messages") && f.Fields?.matchedValue)
     .map((f) => [f.Fields.matchedValue, f.Fields.entityType || "REGEX", f.Severity]);
   const msgs = msgRows.map((m) => ({ t: epoch(m.timestamp_utc), m })).filter((x) => x.t != null).sort(ts);
   const M = [], TX = [], seen = [];

@@ -1,3 +1,4 @@
+import { reportModuleOf } from "./data.js";
 import { el, clear, onDisplayTimezoneChange, isZoneTimeDisplay, displayZoneName, fmtInstant } from "./dom.js";
 import { severityBadge, severityTier } from "./theme.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
@@ -35,7 +36,7 @@ export function parseFinding(fact) {
   const F = fact.Fields ?? {};
   let steps = [];
   try { steps = JSON.parse(F.steps ?? "[]"); } catch { steps = []; }
-  steps.forEach((s) => { s.ms = s.act_utc ? Date.parse(s.act_utc) : null; if (Number.isNaN(s.ms)) s.ms = null; });
+  steps.forEach((s) => { s.module = reportModuleOf(s.module, s.sub_artifact) ?? s.module; s.ms = s.act_utc ? Date.parse(s.act_utc) : null; if (Number.isNaN(s.ms)) s.ms = null; });
   const title = F.title ?? "Untitled finding";
   return {
     fact, id: F.finding_id ?? "", rule: F.rule_id ?? "", title, shortName: title.split(":")[0], group: F.triage_group ?? "",

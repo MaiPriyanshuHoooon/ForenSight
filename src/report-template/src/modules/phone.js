@@ -151,13 +151,16 @@ export function renderDeviceSummary(container, { scanMetadata, facts, footprintE
 
 const DIRECTION_WORD = { incoming: "received", outgoing: "sent", draft: "draft", failed: "failed", queued: "queued" };
 
+export const MESSAGE_SUBS = new Set(["Messages", "WhatsApp Messages"]);
+export const CALL_SUBS = new Set(["Call Log", "WhatsApp Calls"]);
+
 /** Analyzer hits found inside phone messages: matched text → highest severity, for in-bubble highlighting. */
 export function messageHitIndex(facts) {
   const rank = { Low: 0, Medium: 1, High: 2, CriticalFde: 3, CriticalIoc: 3 };
   const map = new Map();
   for (const f of facts) {
     const x = f.Fields ?? {};
-    if (!x.matchKind || !isPhoneModule(x.sourceModuleId) || x.sourceSubArtifact !== "Messages" || !x.matchedValue) continue;
+    if (!x.matchKind || !isPhoneModule(x.sourceModuleId) || !MESSAGE_SUBS.has(x.sourceSubArtifact) || !x.matchedValue) continue;
     const prev = map.get(x.matchedValue);
     if (!prev || (rank[f.Severity] ?? 0) > (rank[prev.severity] ?? 0))
       map.set(x.matchedValue, { severity: f.Severity ?? "Low", kind: x.entityType ?? x.listName ?? x.matchKind });
@@ -171,7 +174,7 @@ export function messageSpanIndex(facts) {
   for (const f of facts) {
     const x = f.Fields ?? {};
     const start = Number(x.offset), len = Number(x.matchLength);
-    if (!x.matchKind || !isPhoneModule(x.sourceModuleId) || x.sourceSubArtifact !== "Messages" || x.fieldName !== "body" || x.record_id == null || !(start >= 0) || !(len > 0)) continue;
+    if (!x.matchKind || !isPhoneModule(x.sourceModuleId) || !MESSAGE_SUBS.has(x.sourceSubArtifact) || x.fieldName !== "body" || x.record_id == null || !(start >= 0) || !(len > 0)) continue;
     const key = `${x.sourceModuleId}:${x.record_id}`;
     if (!map.has(key)) map.set(key, []);
     map.get(key).push({ start, len, severity: f.Severity ?? "Low", kind: x.entityType ?? x.matchKind });
@@ -252,7 +255,7 @@ function highlightedBody(text, hits, spans = []) {
 function bubble(m, hits, spanIndex = new Map()) {
   const f = m.Fields ?? {};
   const out = f.direction === "outgoing";
-  const spans = (spanIndex.get(`${m.ModuleId}:${f.record_id}`) ?? []).filter((s) => s.start + s.len <= (f.body ?? "").length);
+  const spans = (spanIndex.get(`${m.CollectorModuleId ?? m.ModuleId}:${f.record_id}`) ?? []).filter((s) => s.start + s.len <= (f.body ?? "").length);
   const found = [...[...hits.keys()].filter((k) => (f.body ?? "").includes(k)).map((k) => `${hits.get(k).kind} (${hits.get(k).severity})`), ...spans.map((s) => `${s.kind} (${s.severity})`)];
   const sender = f.chat_type === "group" && f.direction === "incoming" ? f.counterpart_name ?? f.counterpart ?? f.sender_chosen_name ?? f.whatsapp_id : null;
   const meta = [fmtInstant(f.timestamp_utc) || "time unknown", DIRECTION_WORD[f.direction] ?? f.direction, f.app, sender, ...found].filter(Boolean).join(" · ");
@@ -269,8 +272,8 @@ function bubble(m, hits, spanIndex = new Map()) {
 export function renderCommunications(container, { facts }) {
   clear(container);
   const phoneFacts = facts.filter((f) => isPhoneModule(f.ModuleId));
-  const messages = phoneFacts.filter((f) => f.SubArtifact === "Messages");
-  const calls = phoneFacts.filter((f) => f.SubArtifact === "Call Log");
+  const messages = phoneFacts.filter((f) => MESSAGE_SUBS.has(f.SubArtifact));
+  const calls = phoneFacts.filter((f) => CALL_SUBS.has(f.SubArtifact));
   const hits = messageHitIndex(facts);
   const spanIndex = messageSpanIndex(facts);
   const phoneHits = facts.filter((f) => f.Fields?.matchKind && isPhoneModule(f.Fields?.sourceModuleId));
@@ -343,7 +346,10 @@ export function renderCommunications(container, { facts }) {
   if (threads.length > 0) showThread(threads[0]);
 
   // The calls themselves live in the Call Log module page; a link avoids a second, partial copy here.
-  if (calls.length)
-    container.appendChild(el("a", { class: "filter-chip", href: `#sub-${slug(calls[0].ModuleId)}-${slug("Call Log")}` }, `All ${calls.length.toLocaleString()} calls → Call Log`));
+  for (const sub of CALL_SUBS) {
+    const own = calls.filter((c) => c.SubArtifact === sub);
+    if (own.length)
+      container.appendChild(el("a", { class: "filter-chip", href: `#sub-${slug(own[0].ModuleId)}-${slug(sub)}` }, `All ${own.length.toLocaleString()} calls → ${sub}`));
+  }
   return selected;
 }

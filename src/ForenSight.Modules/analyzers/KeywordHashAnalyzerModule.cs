@@ -185,6 +185,10 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         [("Call Log", "counterpart_name")] = new[] { PiiKind.Phone, PiiKind.Email },
         [("Messages", "counterpart")] = new[] { PiiKind.Phone, PiiKind.Email },
         [("Messages", "counterpart_name")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("WhatsApp Calls", "counterpart")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("WhatsApp Calls", "counterpart_name")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("WhatsApp Messages", "counterpart")] = new[] { PiiKind.Phone, PiiKind.Email },
+        [("WhatsApp Messages", "counterpart_name")] = new[] { PiiKind.Phone, PiiKind.Email },
         [("Contact Interactions", "counterpart")] = new[] { PiiKind.Phone, PiiKind.Email },
         [("Contact Interactions", "counterpart_name")] = new[] { PiiKind.Phone, PiiKind.Email },
         [("Accounts", "account_name")] = new[] { PiiKind.Phone, PiiKind.Email },
@@ -477,7 +481,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 // ---- phone plain checks: attachment hashes, watchlist, stalkerware (single-record signals) ----
                 if (fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal))
                 {
-                    if (hashMatcher.HasAnySets && fact.SubArtifact == "Messages"
+                    if (hashMatcher.HasAnySets && fact.SubArtifact is "Messages" or "WhatsApp Messages"
                         && fact.Fields.TryGetValue("attachment_sha256", out var attSha) && !string.IsNullOrEmpty(attSha))
                     {
                         foreach (var sha in attSha.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

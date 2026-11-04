@@ -1,0 +1,50 @@
+{
+ "parents": {
+  "mobile.ios/os": "OS Artifacts",
+  "mobile.ios/browser": "Browser Data",
+  "mobile.ios/comms": "Messages & Calls",
+  "mobile.ios/whatsapp": "WhatsApp",
+  "mobile.ios/photos": "Photos",
+  "mobile.ios/notes": "Notes",
+  "mobile.android/os": "OS Artifacts",
+  "mobile.android/comms": "Messages & Calls",
+  "mobile.android/whatsapp": "WhatsApp",
+  "mobile.android/photos": "Photos"
+ },
+ "map": {
+  "mobile.ios": {
+   "Device": "mobile.ios/os",
+   "Installed Applications": "mobile.ios/os",
+   "Accounts": "mobile.ios/os",
+   "iPhone Wi-Fi Networks": "mobile.ios/os",
+   "Crash Logs": "mobile.ios/os",
+   "Browsing History": "mobile.ios/browser",
+   "Messages": "mobile.ios/comms",
+   "Call Log": "mobile.ios/comms",
+   "Contacts": "mobile.ios/comms",
+   "Contact Interactions": "mobile.ios/comms",
+   "WhatsApp Messages": "mobile.ios/whatsapp",
+   "WhatsApp Calls": "mobile.ios/whatsapp",
+   "WhatsApp Group Events": "mobile.ios/whatsapp",
+   "WhatsApp Group Summary": "mobile.ios/whatsapp",
+   "Photos": "mobile.ios/photos",
+   "Notes": "mobile.ios/notes"
+  },
+  "mobile.android": {
+   "Device": "mobile.android/os",
+   "Installed Applications": "mobile.android/os",
+   "Accounts": "mobile.android/os",
+   "App Usage": "mobile.android/os",
+   "Bluetooth Devices": "mobile.android/os",
+   "Messages": "mobile.android/comms",
+   "Call Log": "mobile.android/comms",
+   "Contacts": "mobile.android/comms",
+   "Calendar": "mobile.android/comms",
+   "WhatsApp Messages": "mobile.android/whatsapp",
+   "WhatsApp Calls": "mobile.android/whatsapp",
+   "WhatsApp Group Events": "mobile.android/whatsapp",
+   "WhatsApp Group Summary": "mobile.android/whatsapp",
+   "Media": "mobile.android/photos"
+  }
+ }
+}

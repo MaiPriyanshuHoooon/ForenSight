@@ -16,7 +16,7 @@ export const PHONE_VIEWS = [
 
 /** True when the scan holds phone calls or messages to draw; the views are hidden on computer scans. */
 export function hasPhoneViz(viewIndex) {
-  for (const [id, subs] of viewIndex) if (id.startsWith("mobile.") && (subs.has("Call Log") || subs.has("Messages"))) return true;
+  for (const [id, subs] of viewIndex) if (id.startsWith("mobile.") && ["Call Log", "Messages", "WhatsApp Calls", "WhatsApp Messages"].some((s) => subs.has(s))) return true;
   return false;
 }
 
