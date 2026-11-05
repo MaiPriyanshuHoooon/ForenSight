@@ -4,6 +4,7 @@
 // backend follows (Planning.md §2.4): this is purely a reshape for display.
 
 import { severityTier } from "./theme.js";
+import { fieldLabelFor } from "./field-labels.js";
 import REPORT_GROUPS from "./report-groups.json";
 
 const DATA_ELEMENT_ID = "forensight-data";
@@ -449,7 +450,7 @@ export function pickValueOf(pick) {
 
 /** The pick's filter-bar/chart label. */
 export function pickLabel(pick) {
-  return pick.label ?? FILTER_FIELD_LABELS[pick.field] ?? pick.field.replace(/_/g, " ");
+  return pick.label ?? FILTER_FIELD_LABELS[pick.field] ?? (/[A-Z]/.test(pick.field) ? fieldLabelFor(pick.field) : pick.field.replace(/_/g, " "));
 }
 
 // A value short enough to be a setting rather than a path, an identifier or a body of text — the

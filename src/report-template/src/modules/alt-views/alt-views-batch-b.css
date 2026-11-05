@@ -95,14 +95,31 @@
 .abb-day-row { padding: 4px 6px; border-bottom: 1px solid var(--color-border-rest); display: flex; gap: 10px; }
 
 /* hits in context */
-.abb-hc-list { height: 560px; max-height: 100%; overflow: auto; }
-.abb-hc-head { height: 64px; padding: 8px 14px; border-bottom: 1px solid var(--color-border-rest); background: var(--color-bg-tertiary); display: flex; flex-direction: column; justify-content: center; gap: 2px; }
-.abb-hc-head .abb-v { color: var(--color-text-primary); font-family: var(--font-mono); font-weight: 600; display: flex; gap: 8px; align-items: center; }
-.abb-hc-occ { height: 64px; padding: 6px 14px 6px 28px; border-bottom: 1px solid var(--color-border-rest); }
+.abb-hc { container-type: inline-size; }
+.abb-hc-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); height: 560px; }
+.abb-hc-split > * { min-height: 0; min-width: 0; }
+.abb-hc-list { overflow: auto; height: 100%; }
+.abb-hc-panel { display: flex; flex-direction: column; border-left: 1px solid var(--color-border-rest); }
+.abb-hc-panel .abb-hc-list { flex: 1; height: auto; }
+.abb-hc-phead { padding: 8px 14px; border-bottom: 1px solid var(--color-border-rest); display: flex; flex-direction: column; gap: 2px; }
+.abb-hc-phead:empty { display: none; }
+.abb-hc-phead .abb-v, .abb-hc-head .abb-v { color: var(--color-text-primary); font-family: var(--font-mono); font-weight: 600; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.abb-hc-head { height: 64px; padding: 8px 14px; border-bottom: 1px solid var(--color-border-rest); border-left: 3px solid transparent; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.abb-hc-head.on { border-left-color: var(--color-accent-cyan); }
+.abb-hc-head.on .abb-v { color: var(--color-accent-cyan); }
+.abb-hc-pills { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.abb .abb-hc-list .abb-item:hover { background: none; }
+.abb .abb-hc-split .abb-pill { background: transparent; border: 1px solid var(--color-border-rest); }
+.abb .abb-hc-split .abb-pill.cyan { border-color: var(--color-accent-cyan); }
+.abb-hc-occ { height: 64px; padding: 6px 14px; border-bottom: 1px solid var(--color-border-rest); }
+@container (max-width: 760px) {
+  .abb-hc-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: 280px 340px; height: 620px; }
+  .abb-hc-panel { border-left: 0; border-top: 1px solid var(--color-border-rest); }
+}
 .abb-hc-snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; max-height: 36px; overflow-wrap: anywhere; }
 
 @media print {
-  .abb .abb-rec-list, .abb .abb-gr, .abb .abb-rd, .abb .abb-sb-list, .abb .abb-hc-list, .abb .abb-cal-months, .abb .abb-gr-scroll { height: auto !important; max-height: none !important; overflow: visible !important; }
+  .abb .abb-rec-list, .abb .abb-gr, .abb .abb-rd, .abb .abb-sb-list, .abb .abb-hc-list, .abb .abb-hc-split, .abb .abb-cal-months, .abb .abb-gr-scroll { height: auto !important; max-height: none !important; overflow: visible !important; }
   }
 
 /* group roster */

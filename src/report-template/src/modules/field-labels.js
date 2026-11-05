@@ -20,6 +20,15 @@ import { fmtInstant } from "./dom.js";
 
 /** Explicit headers where prettifying the key is not good enough. */
 const FIELD_LABELS = {
+  sourceModuleId: "Source Module",
+  sourceSubArtifact: "Found In",
+  matchKind: "Match Type",
+  listName: "List",
+  fieldName: "Field",
+  matchedValue: "Matched Value",
+  contextSnippet: "Context",
+  offset: "Offset",
+  occurrenceCount: "Occurrences",
   is_directory: "Item Type",
   // §4A: raw field names never ship as headers. These two are also easy to read as duplicates —
   // they are not. One hashes the FILE on disk, the other the text/bytes this tool extracted out of
@@ -136,6 +145,7 @@ const VALUE_LABELS = {
 /** Title-case a snake_case key, keeping short all-caps tokens (id, utc, sid) readable. */
 function prettify(key) {
   return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2") // camelCase analyzer keys read as words
     .split(/[_\s]+/)
     .filter(Boolean)
     .map((w) => {

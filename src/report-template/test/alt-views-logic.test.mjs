@@ -223,35 +223,36 @@ test("calendar heatmap: no dated rows says so; spans over 36 months keep only th
 const { groupHits, valueOf } = await import(new URL("hits-in-context.js", D));
 const hit = (sub, F) => fact(sub, F);
 
-test("hits in context: grouped by sub-artifact and matched value, ranked by places", () => {
+test("hits in context: grouped by sub-artifact and matched value, places = distinct records", () => {
   const g = groupHits([
     hit("Keyword Hit", { matchedValue: "alpha" }), hit("Keyword Hit", { matchedValue: "beta", occurrenceCount: "5" }), hit("Keyword Hit", { matchedValue: "alpha" }),
     hit("PII Hit", { matchedValue: "alpha", entityType: "Email" }), hit("YARA Hit", {}),
   ]);
-  assert.deepEqual(g.map((x) => [x.key, x.places]), [["Keyword Hit|beta", 5], ["Keyword Hit|alpha", 2], ["PII Hit|alpha", 1], ["YARA Hit|(no value)", 1]]);
+  assert.deepEqual(g.map((x) => [x.key, x.places, x.occurrences]), [["Keyword Hit|alpha", 2, 2], ["Keyword Hit|beta", 1, 5], ["PII Hit|alpha", 1, 1], ["YARA Hit|(no value)", 1, 1]]);
   assert.equal(g[2].kind, "Email");
   assert.equal(g[1].kind, "Keyword Hit");
   assert.equal(valueOf(hit("Hash Match", { address: "a", sha256: "b" })), "a");
 });
 
-test("hits in context: heads expand to occurrences with the matched value highlighted", () => {
-  const rows = [hit("Keyword Hit", { matchedValue: "secret", contextSnippet: "a SECRET b", path: "/x" })];
+test("hits in context: the selected head lists all its places, matched value plain", () => {
+  const rows = [hit("Keyword Hit", { matchedValue: "secret", contextSnippet: "a SECRET b", path: "/x" }), hit("Keyword Hit", { matchedValue: "secret", contextSnippet: "c secret d", path: "/y" }), hit("Keyword Hit", { matchedValue: "other", contextSnippet: "o other", path: "/z" })];
   const r = show("hits-in-context", rows, { subArtifact: "Keyword Hit" });
-  assert.equal(byClass(r.container, "abb-hc-occ").length, 0);
-  byClass(r.container, "abb-hc-head")[0].click();
+  assert.equal(byClass(r.container, "abb-hc-head").length, 2);
+  assert.equal(byClass(r.container, "abb-hc-occ").length, 2); // first head is selected: both of its places
+  byClass(r.container, "abb-hc-head")[1].click();
   assert.equal(byClass(r.container, "abb-hc-occ").length, 1);
-  assert.deepEqual(tags(r.container, "MARK").map((m) => m.textContent), ["SECRET"]);
-  assert.ok(tags(r.container, "MARK").every((m) => m.className === "abb-mark plain")); // the "plain" tone is bold + underline only, no fill
+  assert.deepEqual(tags(r.container, "MARK").map((m) => m.textContent), ["other"]);
+  assert.ok(tags(r.container, "MARK").every((m) => m.className === "abb-mark plain")); // bold + underline only, no fill
 });
 
-test("hits in context: a record with several occurrences says so, and the head counts stay honest", () => {
+test("hits in context: places count records, occurrences get their own pill", () => {
   const rows = [hit("PII Hit", { matchedValue: "a@b.c", contextSnippet: "x a@b.c y", occurrenceCount: "3" }), hit("PII Hit", { matchedValue: "a@b.c", contextSnippet: "z a@b.c", occurrenceCount: "2" })];
   const r = show("hits-in-context", rows, { subArtifact: "PII Hit" });
-  assert.match(r.container.textContent, /5 places/);
-  assert.match(r.container.textContent, /2 records, 5 occurrences/);
-  byClass(r.container, "abb-hc-head")[0].click();
+  assert.match(r.container.textContent, /2 places/);
+  assert.doesNotMatch(r.container.textContent, /5 places/);
+  assert.match(r.container.textContent, /5 occurrences/);
   assert.equal(byClass(r.container, "abb-hc-occ").length, 2);
-  assert.match(r.container.textContent, /3 occurrences in this place/);
+  assert.match(r.container.textContent, /3 occurrences/);
 });
 
 // ---------- browser sessions ----------

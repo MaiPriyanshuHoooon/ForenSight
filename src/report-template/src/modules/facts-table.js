@@ -12,6 +12,7 @@ import { subArtifactBrief } from "./sub-artifact-brief.js";
 import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "./column-filters.js";
 import { columnFilterButton } from "./column-filter-ui.js";
 import { createAltSet } from "./alt-views/registry.js";
+import { HIT_SUBS } from "./alt-views/hits-in-context.js";
 
 // Temporal clustering (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 6). A quiet hour is where one
 // sitting at the machine ends and the next begins, so that is where the table gets a visible break.
@@ -519,6 +520,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   });
   const detailRef = { fn: null }; // bound by renderFactsPanel once the detail columns are known
   const altSet = splittable ? null : createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAll, truncationOf, truncation, renderDetail: (f) => detailRef.fn(f) });
+  if (HIT_SUBS.includes(subArtifact)) container.classList.add("hit-plain"); // search matches stay plain in hit tables and drawers
   const timezoneNote = el("span", {}, "");
   container.appendChild(
     el("div", { class: "flex flex-wrap items-center gap-2 mb-1" }, [

@@ -5,6 +5,8 @@ import { el, val, pick, num, pill, sevTone, bdi, mark, clickable, search, facets
 const KIND = ["entityType", "matchKind", "chain", "listName"];
 const WHERE = ["path", "record_id", "fieldName", "counterpart"];
 
+export const HIT_SUBS = ["Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "Hash Match", "Crypto Address Watchlist Hit", "Phone Watchlist Hit", "Phone Indicator Match"];
+
 export const valueOf = (f) => val(f, "matchedValue", "address", "ruleName", "sha256", "path", "indicator", "value") || "(no value)";
 const kindOf = (f) => { const k = KIND.find((x) => pick(f.Fields, [x])); return k ? String(fieldValueFor(k, f.Fields[k])) : f.SubArtifact; };
 
@@ -12,12 +14,13 @@ export function groupHits(rows) {
   const g = new Map();
   for (const f of rows) {
     const k = f.SubArtifact + "|" + valueOf(f);
-    if (!g.has(k)) g.set(k, { key: k, value: valueOf(f), kind: kindOf(f), facts: [], places: 0 });
+    if (!g.has(k)) g.set(k, { key: k, value: valueOf(f), kind: kindOf(f), facts: [], places: 0, occurrences: 0 });
     const e = g.get(k);
     e.facts.push(f);
-    e.places += num(val(f, "occurrenceCount")) || 1;
+    e.places = e.facts.length;
+    e.occurrences += num(val(f, "occurrenceCount")) || 1;
   }
-  return [...g.values()].sort((a, b) => b.places - a.places);
+  return [...g.values()].sort((a, b) => b.places - a.places || b.occurrences - a.occurrences);
 }
 
 const sourceOf = (f) => {
@@ -25,52 +28,60 @@ const sourceOf = (f) => {
   return [val(f, "sourceSubArtifact") || f.SubArtifact, k && `${fieldLabelFor(k)}: ${f.Fields[k]}`].filter(Boolean).join(" | ");
 };
 
+const plural = (n, w) => `${fmtN(n)} ${w}${n === 1 ? "" : "s"}`;
+
 export const view = {
   id: "hits-in-context",
   label: "Hits in context",
-  subArtifacts: ["Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "Hash Match", "Crypto Address Watchlist Hit", "Phone Watchlist Hit", "Phone Indicator Match"],
+  subArtifacts: HIT_SUBS,
   render(container, ctx) {
-    let groups = [], vl = null;
-    const open = new Set();
+    let groups = [], vl = null, pvl = null, sel = null;
     const fb = facets(ctx.rows, [["Source", (f) => f.SubArtifact], ["Type", kindOf]], () => draw());
     const count = el("span", { class: "abb-muted" });
     let filter = "";
     const list = el("div", { class: "abb-hc-list" });
+    const phead = el("div", { class: "abb-hc-phead" });
+    const plist = el("div", { class: "abb-hc-list" });
+    const panel = el("div", { class: "abb-hc-panel" }, [phead, plist]);
     const bar = el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter by matched value"), count]);
-    container.replaceChildren(el("div", { class: "abb" }, [bar, fb.node, list]));
+    container.replaceChildren(el("div", { class: "abb abb-hc" }, [bar, fb.node, el("div", { class: "abb-hc-split" }, [list, panel])]));
+
+    const placeRow = (g) => (f) => {
+      const snip = mark(el("div", { class: "abb-hc-snip abb-mono", dir: "auto" }), val(f, "contextSnippet", "summary", "note") || g.value, [g.value], "plain");
+      const k = num(val(f, "occurrenceCount")) || 1;
+      const n = el("div", { class: "abb-hc-occ" }, [snip, el("div", { class: "abb-muted abb-trunc" }, [bdi(sourceOf(f)), k > 1 ? pill(`${fmtN(k)} occurrences`) : null, f.Severity ? pill(f.Severity, sevTone(f.Severity)) : null].filter(Boolean))]);
+      return clickable(n, ctx, f);
+    };
+    const drawPanel = (g) => {
+      if (!g) { pvl?.dispose(); pvl = null; phead.replaceChildren(); plist.replaceChildren(el("div", { class: "abb-empty" }, "Select a value to see every place it was found.")); return; }
+      phead.replaceChildren(el("div", { class: "abb-v" }, [el("span", { class: "abb-trunc" }, bdi(g.value)), pill(plural(g.places, "place"), "cyan"), g.occurrences > g.places ? pill(plural(g.occurrences, "occurrence")) : null].filter(Boolean)), el("div", { class: "abb-muted" }, "One row per record; click a place for its full record."));
+      if (pvl) { pvl.setItems(g.facts); plist.scrollTop = 0; return; }
+      pvl = ctx.virtualList(plist, g.facts, placeRow(g), { rowHeight: 64 });
+    };
 
     const draw = () => {
       const rows = ctx.rows.filter(fb.pass);
       groups = groupHits(rows);
-      count.textContent = `${rows.length} hits, ${groups.length} distinct values`;
-      const flat = [];
-      for (const g of groups) {
-        if (filter && !g.value.toLowerCase().includes(filter)) continue;
-        flat.push({ g });
-        if (open.has(g.key)) g.facts.forEach((f) => flat.push({ f, g }));
-      }
+      count.textContent = `${fmtN(rows.length)} hits, ${fmtN(groups.length)} distinct values`;
+      const flat = groups.filter((g) => !filter || g.value.toLowerCase().includes(filter));
       const top = list.scrollTop;
-      if (!flat.length) { vl?.dispose(); vl = null; list.replaceChildren(el("div", { class: "abb-empty" }, "No hits.")); return; }
-      // One list for the view's life: an expand/collapse swaps the items in place instead of tearing the list down and stacking a new scroller each click.
-      if (vl) { vl.setItems(flat); list.scrollTop = top; return; }
-      vl = ctx.virtualList(list, flat, (it) => {
-        if (it.f) {
-          const snip = mark(el("div", { class: "abb-hc-snip abb-mono", dir: "auto" }), val(it.f, "contextSnippet", "summary", "note") || it.g.value, [it.g.value], "plain"); // no fill: the match is bold + underlined only
-          const k = num(val(it.f, "occurrenceCount")) || 1;
-          const n = el("div", { class: "abb-hc-occ" }, [snip, el("div", { class: "abb-muted abb-trunc" }, [bdi(sourceOf(it.f)), k > 1 ? pill(`${fmtN(k)} occurrences in this place`) : null, it.f.Severity ? pill(it.f.Severity, sevTone(it.f.Severity)) : null].filter(Boolean))]);
-          return clickable(n, ctx, it.f);
-        }
-        const g = it.g, expanded = open.has(g.key);
-        const n = el("div", { class: "abb-hc-head abb-item", tabindex: "0", role: "button", "aria-expanded": String(expanded) }, [
-          el("div", { class: "abb-v" }, [el("span", { class: "abb-trunc" }, bdi(g.value)), pill(g.kind), pill(`${fmtN(g.places)} place${g.places === 1 ? "" : "s"}`, "cyan")]),
-          el("div", { class: "abb-muted" }, `${g.facts[0].SubArtifact} \u00b7 ${fmtN(g.facts.length)} record${g.facts.length === 1 ? "" : "s"}` + (g.places > g.facts.length ? `, ${fmtN(g.places)} occurrences (one snippet per record)` : "") + (expanded ? " (click to collapse)" : " (click to expand)")),
+      if (!flat.length) { vl?.dispose(); vl = null; pvl?.dispose(); pvl = null; phead.replaceChildren(); plist.replaceChildren(); list.replaceChildren(el("div", { class: "abb-empty" }, "No hits.")); return; }
+      if (!flat.some((g) => g.key === sel)) { sel = flat[0].key; if (pvl) pvl.dispose(), pvl = null; } // the shown value is always one that is in the list
+      const cur = flat.find((g) => g.key === sel);
+      const render = (g) => {
+        const on = g.key === sel;
+        const n = el("div", { class: "abb-hc-head abb-item" + (on ? " on" : ""), tabindex: "0", role: "button", "aria-pressed": String(on) }, [
+          el("div", { class: "abb-v" }, [el("span", { class: "abb-trunc" }, bdi(g.value)), pill(g.kind)]),
+          el("div", { class: "abb-hc-pills" }, [pill(plural(g.places, "place"), "cyan"), g.occurrences > g.places ? pill(plural(g.occurrences, "occurrence")) : null, el("span", { class: "abb-muted abb-trunc" }, g.facts[0].SubArtifact)].filter(Boolean)),
         ]);
-        const toggle = () => { open.has(g.key) ? open.delete(g.key) : open.add(g.key); draw(); };
-        n.addEventListener("click", toggle);
-        n.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+        const pick = () => { if (sel === g.key) return; sel = g.key; vl.refresh(); pvl?.dispose(); pvl = null; drawPanel(g); };
+        n.addEventListener("click", pick);
+        n.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
         return n;
-      }, { rowHeight: 64 });
+      };
+      if (vl) vl.setItems(flat); else vl = ctx.virtualList(list, flat, render, { rowHeight: 64 });
       list.scrollTop = top;
+      drawPanel(cur);
     };
     draw();
     return () => container.replaceChildren();
