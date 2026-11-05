@@ -1,7 +1,7 @@
 // Chat alternate view (WhatsApp Messages, mobile Messages): thread list + virtualised conversation pane over the table's own filtered rows.
 import { el, fmtInstant, displayParts, highlight } from "../dom.js";
 import { bdi, sevTone, dur as fmtDur, famChips, fieldValueFor } from "./util.js";
-import { buildThreads, indexSiblings, buildConversation, CHIPS, isOutbound, isDeleted, isGroup, bubbleKind, senderOf, hasHit, textOf } from "./chat-model.js";
+import { buildThreads, indexSiblings, buildConversation, peerKey, CHIPS, isOutbound, isDeleted, isGroup, bubbleKind, senderOf, hasHit, textOf } from "./chat-model.js";
 
 const ROW_H = 66; // thread row height, fixed
 const OVER = 700; // px rendered beyond the viewport each side
@@ -26,6 +26,7 @@ function render(host, ctx) {
   let visible = true, threads = [], shown = [], siblings = null;
   let chip = "all", tq = "", selKey = lastThread.get(ctx.moduleId) ?? null, conv = null, selFact = null, stick = true;
   let findQ = "", matches = [], cur = -1;
+  const start = ctx.takeState?.(); // { peer } when another view (a person card) sent the reader here
   const dayCache = new Map();
 
   // ---- DOM ----
@@ -325,8 +326,9 @@ function render(host, ctx) {
     siblings = indexSiblings(fam.rows.filter((f) => f.SubArtifact === "WhatsApp Group Events"), fam.rows.filter((f) => f.SubArtifact === "WhatsApp Calls"));
     famBox.replaceChildren(...famChips(fam, "cv-tag"));
     filterThreads();
+    if (start?.peer) { const pk = peerKey(start.peer); const hit = threads.find((t) => !t.group && t.peerKey === pk); if (hit) selKey = hit.key; }
     const keep = threads.find((t) => t.key === selKey) ?? threads[0];
-    if (keep) { empty.textContent = ""; openThread(keep, { keepFind: true }); }
+    if (keep) { empty.textContent = ""; openThread(keep, { keepFind: true }); const i = shown.indexOf(keep); if (i >= 0) tlist?.scrollToIndex(i, "center"); }
     else { empty.textContent = "No messages match the current filters."; hname.replaceChildren(); hsub.replaceChildren(); hav.textContent = ""; }
   }, 0)), 0);
 

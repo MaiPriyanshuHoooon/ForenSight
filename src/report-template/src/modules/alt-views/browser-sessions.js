@@ -1,4 +1,4 @@
-import { el, pick, tsOf, clock, dayOf, bdi, clickable, vlist, famChips, sevTone } from "./util.js";
+import { el, pick, tsOf, clock, dayOf, bdi, clickable, vlist, famChips, sevTone, facets } from "./util.js";
 
 const SUBS = ["Browsing History", "Search Terms", "Downloads", "Bookmarks", "Top Sites", "Open Tabs / Sessions", "Executable Download", "Download Provenance (Quarantine)"];
 const GAP = 30 * 60 * 1000;
@@ -15,48 +15,65 @@ function toEvent(f) {
   return { f, kind, t: tsOf(F, TIME), browser: pick(F, ["browser", "responsible_app", "downloaded_by"]) || "(unknown)", label: String(label ?? ""), url, exe: f.SubArtifact === "Executable Download" };
 }
 
+const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
+const KIND_LABEL = { visit: "Visit", search: "Search", download: "Download", bookmark: "Bookmark", site: "Top site", tab: "Open tab" };
+
 export const view = {
   id: "browser-sessions",
   label: "Browser sessions",
   subArtifacts: SUBS,
   render(container, ctx) {
-    const r = el("div", { class: "bc-root" });
+    const r = el("div", { class: "bc-root bs" });
     container.replaceChildren(r);
     const fam = ctx.family(SUBS);
     const ev = fam.rows.map(toEvent);
-    const timed = ev.filter((e) => !Number.isNaN(e.t)).sort((a, b) => a.t - b.t);
-    const undated = ev.filter((e) => Number.isNaN(e.t));
-    const byBrowser = new Map();
-    for (const e of timed) { if (!byBrowser.has(e.browser)) byBrowser.set(e.browser, []); byBrowser.get(e.browser).push(e); }
-    // sessions per browser: gap > 30 min starts a new one
-    const sessions = [];
-    for (const [b, list] of byBrowser) {
-      let cur = null;
-      for (const e of list) {
-        if (!cur || e.t - cur.end > GAP) { cur = { b, start: e.t, end: e.t, ev: [] }; sessions.push(cur); }
-        cur.ev.push(e); cur.end = e.t;
+    const stat = el("div", { class: "bc-bar" });
+    const fb = facets(ev, [["Browser", (e) => e.browser], ["Type", (e) => KIND_LABEL[e.kind]]], () => draw());
+    const holder = el("div", { class: "bs-holder" });
+    r.append(stat, ...(fb.node ? [fb.node] : []), holder);
+    const draw = () => {
+      holder.replaceChildren();
+      const shown = ev.filter(fb.pass);
+      const timed = shown.filter((e) => !Number.isNaN(e.t)).sort((a, b) => a.t - b.t);
+      const undated = shown.filter((e) => Number.isNaN(e.t));
+      const byBrowser = new Map();
+      for (const e of timed) { if (!byBrowser.has(e.browser)) byBrowser.set(e.browser, []); byBrowser.get(e.browser).push(e); }
+      // sessions per browser: gap > 30 min starts a new one
+      const sessions = [];
+      for (const [b, list] of byBrowser) {
+        let cur = null;
+        for (const e of list) {
+          if (!cur || e.t - cur.end > GAP) { cur = { b, start: e.t, end: e.t, ev: [] }; sessions.push(cur); }
+          cur.ev.push(e); cur.end = e.t;
+        }
       }
-    }
-    sessions.sort((a, b) => b.start - a.start);
-    const items = [];
-    let day = "";
-    for (const s of sessions) {
-      const d = dayOf(s.start);
-      if (d !== day) { items.push({ day: d }); day = d; }
-      const n = (k) => s.ev.filter((e) => e.kind === k).length;
-      items.push({ ses: s, text: ` · ${clock(s.start, true)}–${clock(s.end, true)} · ${n("visit")} visits, ${n("search")} searches, ${n("download")} downloads` });
-      s.ev.forEach((e) => items.push(e));
-    }
-    if (undated.length) { items.push({ day: "No timestamp" }); undated.forEach((e) => items.push(e)); }
-    r.appendChild(el("div", { class: "bc-bar" }, [el("span", { class: "bc-chip" }, `${ev.length} events`), el("span", { class: "bc-chip" }, `${sessions.length} sessions`), el("span", { class: "bc-chip" }, `${ev.filter((e) => e.exe).length} executable downloads`), ...famChips(fam, "bc-chip")]));
-    vlist(ctx, r, items, (it) => {
-      if (it.day) return el("div", { class: "bc-hd" }, it.day);
-      if (it.ses) return el("div", { class: "bc-hd bc-muted" }, [bdi(it.ses.b), it.text]);
-      const n = el("div", { class: "bc-item bc-mono" }, [el("span", { class: "bc-muted" }, (Number.isNaN(it.t) ? "--:--:--" : clock(it.t, true)) + " "), el("span", { class: it.kind === "search" ? "bc-prompt" : "" }, GLYPH[it.kind] + " "), bdi(it.label || it.url || "(untitled)")]);
-      if (it.exe) n.append(el("span", { class: "bc-tag " + sevTone(it.f.Severity) }, "executable"));
-      if (it.kind !== "visit") n.append(el("span", { class: "bc-tag" }, it.kind));
-      return clickable(n, ctx, it.f);
-    }, "", 24);
+      sessions.sort((a, b) => b.start - a.start);
+      const items = [];
+      let day = "";
+      for (const s of sessions) {
+        const d = dayOf(s.start);
+        if (d !== day) { items.push({ day: d }); day = d; }
+        const n = (k) => s.ev.filter((e) => e.kind === k).length;
+        items.push({ ses: s, text: `${clock(s.start, true)} to ${clock(s.end, true)}  ·  ${s.ev.length} item(s): ${n("visit")} visits, ${n("search")} searches, ${n("download")} downloads` });
+        s.ev.forEach((e) => items.push(e));
+      }
+      if (undated.length) { items.push({ day: "No timestamp" }); undated.forEach((e) => items.push(e)); }
+      stat.replaceChildren(el("span", { class: "bc-chip" }, `${shown.length} events`), el("span", { class: "bc-chip" }, `${sessions.length} sessions (a 30 minute gap starts a new one)`), el("span", { class: "bc-chip" }, `${shown.filter((e) => e.exe).length} executable downloads`), ...famChips(fam, "bc-chip"));
+      vlist(ctx, holder, items, (it) => {
+        if (it.day) return el("div", { class: "bs-day" }, it.day);
+        if (it.ses) return el("div", { class: "bs-ses" }, [el("b", {}, bdi(it.ses.b)), el("span", { class: "bc-muted" }, it.text)]);
+        const host = hostOf(it.url);
+        const n = el("div", { class: "bs-ev" }, [
+          el("span", { class: "bs-t" }, Number.isNaN(it.t) ? "--:--:--" : clock(it.t, true)),
+          el("span", { class: "bs-dot " + it.kind, "aria-hidden": "true" }, GLYPH[it.kind]),
+          el("span", { class: "bs-main" }, [el("span", { class: "bs-title" }, bdi(it.label || it.url || "(untitled)")), host && host !== it.label ? el("span", { class: "bs-host" }, bdi(host)) : null]),
+          it.kind !== "visit" ? el("span", { class: "bc-tag" }, KIND_LABEL[it.kind]) : null,
+          it.exe ? el("span", { class: "bc-tag " + sevTone(it.f.Severity) }, "executable") : null,
+        ]);
+        return clickable(n, ctx, it.f);
+      }, "bs-list", (it) => (it.day ? 52 : it.ses ? 40 : 56));
+    };
+    draw();
     return () => r.remove();
   },
 };

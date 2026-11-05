@@ -1,8 +1,8 @@
-// App shelf: installed software as icon-letter tiles grouped by the file-category sub-artifacts the facts already carry; the rest is "Other".
-import { el, val, fmtV, pill, sevTone, swatch, bdi, clickable, search, famChips, fieldLabelFor } from "./util.js";
+// App shelf: this sub-artifact's apps as icon-letter tiles, grouped by the file-category sub-artifacts that name the same app; the rest is "Other". Shows only its own rows.
+import { el, val, fmtV, pill, sevTone, swatch, bdi, clickable, search, facets, fld, fieldLabelFor } from "./util.js";
 
 const SHOW = 120;
-const SUBS = ["Installed Applications", "App Install History", "Known Stalkerware Package", "VPN Apps", "P2P Apps", "Dark-Web Apps", "Crypto Wallet Apps", "Messaging Apps", "Gaming Apps", "Virtual Machine Apps", "Extensions", "Browser Wallet Extensions"];
+const SUBS = ["Installed Applications", "App Install History"];
 const GROUPS = [
   ["stalkerware", "Stalkerware"], ["darkweb", "Dark-web"], ["vpn", "VPN"], ["crypto", "Crypto wallets"], ["messaging", "Messaging"],
   ["p2p", "P2P"], ["vm", "Virtual machines"], ["gaming", "Gaming"], ["ext", "Browser extensions"], ["other", "Other software"],
@@ -20,19 +20,20 @@ export const view = {
   label: "App shelf",
   subArtifacts: SUBS,
   render(container, ctx) {
-    const fam = ctx.family(SUBS);
-    const facts = fam.rows;
-    const byName = new Map();
-    for (const f of facts) if (SUB_GROUP[f.SubArtifact] && f.SubArtifact !== "Extensions") byName.set(nameOf(f).toLowerCase(), SUB_GROUP[f.SubArtifact]);
+    const all = ctx.rows;
+    const byName = new Map(); // lookup only: a category sub-artifact naming this app pins its group, it never adds rows
+    for (const f of ctx.allFacts) if (SUB_GROUP[f.SubArtifact] && f.SubArtifact !== "Extensions") byName.set(nameOf(f).toLowerCase(), SUB_GROUP[f.SubArtifact]);
     let filter = "";
+    const fb = facets(all, [fld("install_type"), fld("installer"), fld("browser"), fld("action")], () => draw());
     const body = el("div");
-    const root = el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter apps"), el("span", { class: "abb-muted" }, `${facts.length} entries`), ...famChips(fam, "abb-pill")]), body]);
-    container.replaceChildren(root);
+    container.replaceChildren(el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter apps"), el("span", { class: "abb-muted" }, `${all.length} entries`)]), fb.node, body]));
+    const facts = all;
 
     const draw = () => {
       body.replaceChildren();
       const buckets = new Map(GROUPS.map(([k]) => [k, []]));
       for (const f of facts) {
+        if (!fb.pass(f)) continue;
         const n = nameOf(f);
         if (!n || (filter && !n.toLowerCase().includes(filter))) continue;
         buckets.get(groupOf(f, byName)).push(f);

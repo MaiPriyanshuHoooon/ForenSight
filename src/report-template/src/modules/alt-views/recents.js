@@ -1,5 +1,5 @@
 // Recents: phone-style call list, missed marked with a cross, consecutive same-counterpart calls collapsed.
-import { el, val, fmtV, parseT, dur, pill, bdi, clickable, fieldValueFor } from "./util.js";
+import { el, val, fmtV, parseT, dur, pill, bdi, clickable, fieldValueFor, facets, fld } from "./util.js";
 
 // Missed = direction "missed", or an unanswered incoming call.
 const isMissed = (f) => val(f, "direction") === "missed" || (val(f, "direction") === "incoming" && val(f, "answered") === "false");
@@ -26,9 +26,10 @@ export const view = {
     let onlyMissed = false;
     const chip = el("button", { class: "abb-chip", "aria-pressed": "false" }, "Missed only");
     chip.addEventListener("click", () => { onlyMissed = !onlyMissed; chip.setAttribute("aria-pressed", String(onlyMissed)); draw(); });
-    const all = collapse(ctx.rows);
+    const fb = facets(ctx.rows, [fld("app"), fld("direction"), fld("call_type")], () => draw());
     const list = el("div", { class: "abb-rec-list" });
-    container.replaceChildren(el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [chip, el("span", { class: "abb-muted" }, `${ctx.rows.length} calls, ${all.length} entries after grouping consecutive calls`)]), list]));
+    const note = el("span", { class: "abb-muted" });
+    container.replaceChildren(el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [chip, note]), fb.node, list]));
 
     const renderItem = (it) => {
       const f = it.fact, d = val(f, "direction");
@@ -40,6 +41,8 @@ export const view = {
       return clickable(el("div", { class: "abb-rec-row" + (it.missed ? " missed" : "") }, [el("div", { class: "abb-rec-arrow" }, it.missed ? "✕" : d === "outgoing" ? "↗" : "↙"), name, right]), ctx, f);
     };
     const draw = () => {
+      const rows = ctx.rows.filter(fb.pass), all = collapse(rows);
+      note.textContent = `${rows.length} calls, ${all.length} entries after grouping consecutive calls`;
       const items = onlyMissed ? all.filter((i) => i.missed) : all;
       list.replaceChildren();
       if (!items.length) { list.append(el("div", { class: "abb-empty" }, "No calls.")); return; }

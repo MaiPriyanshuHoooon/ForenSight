@@ -1,4 +1,4 @@
-import { el, pick, tsOf, fmtT, bdi, clickable, vlist, famChips, fieldLabelFor } from "./util.js";
+import { el, pick, tsOf, fmtT, bdi, clickable, vlist, famChips, fieldLabelFor, facets } from "./util.js";
 
 const SUBS = ["Shell Command History", "Auth/Sudo Log", "Auth / Logons (journald)", "Audit Log (auditd)", "Suspicious Command Behaviour"];
 const CMD = ["command", "command_line", "decoded_command", "detail", "subject", "executable", "message"];
@@ -25,6 +25,8 @@ export const view = {
     const sel = el("select", { "aria-label": "User" }, [el("option", { value: "" }, `All users (${users.length})`), ...users.map((u) => el("option", { value: u }, u))]);
     const q = el("input", { placeholder: "Filter commands", "aria-label": "Filter commands" });
     r.appendChild(el("div", { class: "bc-bar" }, [sel, q, el("span", { class: "bc-chip" }, `${lines.length} lines`), ...famChips(fam, "bc-chip")]));
+    const fb = facets(lines, [["Source", (l) => l.sub], ["Elevated", (l) => (l.sudo ? "sudo" : "")]], () => draw());
+    if (fb.node) r.appendChild(fb.node);
     const holder = el("div");
     r.appendChild(holder);
     const draw = () => {
@@ -33,7 +35,7 @@ export const view = {
       const items = [];
       let last = null;
       for (const l of lines) {
-        if (sel.value && l.user !== sel.value) continue;
+        if (!fb.pass(l) || (sel.value && l.user !== sel.value)) continue;
         if (needle && !l.cmd.toLowerCase().includes(needle)) continue;
         const key = l.user + "\u0000" + l.sess;
         if (key !== last) { items.push({ k: "h", head: `${l.user}${l.sess ? " · " + l.sess : ""}` }); last = key; }

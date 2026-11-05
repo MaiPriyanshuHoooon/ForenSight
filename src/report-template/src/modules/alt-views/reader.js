@@ -1,5 +1,5 @@
 // Reader: list of notes/documents on the left, full text on the right with analyzer hits highlighted.
-import { el, val, fmtV, pill, bdi, mark, search, fieldLabelFor, fieldValueFor } from "./util.js";
+import { el, val, fmtV, pill, bdi, mark, search, facets, fieldLabelFor, fieldValueFor } from "./util.js";
 
 const BODY_CAP = 200000;
 const base = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
@@ -46,14 +46,15 @@ export const view = {
     let filter = "";
     let sel = null;
     bar.append(search((q) => { filter = q; drawList(); }, "Filter by title or folder"));
+    const fb = facets(items, [["Folder", (i) => i.folder], ["State", (i) => (i.deleted ? "deleted or recovered" : "")]], () => drawList());
     const left = el("div", { class: "abb-rd-left" });
-    left.append(bar, list);
+    left.append(bar, ...(fb.node ? [fb.node] : []), list);
     grid.append(left, pane);
     root.append(grid);
     container.replaceChildren(root);
 
     const drawList = () => {
-      const shown = items.filter((i) => !filter || (i.title + " " + i.folder).toLowerCase().includes(filter));
+      const shown = items.filter((i) => fb.pass(i) && (!filter || (i.title + " " + i.folder).toLowerCase().includes(filter)));
       const flat = [];
       let last = null;
       for (const i of shown) { if (i.folder !== last) { flat.push({ header: i.folder }); last = i.folder; } flat.push(i); }

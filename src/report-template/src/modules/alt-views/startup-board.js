@@ -1,5 +1,5 @@
 // Startup board: persistence entries laid out by when they fire (boot / login / scheduled / other).
-import { el, val, pill, bdi, clickable, famChips, fieldLabelFor } from "./util.js";
+import { el, val, pill, bdi, clickable, famChips, fieldLabelFor, facets } from "./util.js";
 
 const SUBS = ["Run Keys", "Scheduled Tasks", "Service Installs", "Persistence (cron)", "Persistence (systemd units)", "Persistence (XDG autostart)", "Persistence (rc.local)", "Persistence (On-Disk Catalog)", "Persistence (Live Snapshot)", "Persistence Path Evasion"];
 const COLS = [["boot", "At boot"], ["login", "At login"], ["sched", "Scheduled"], ["other", "Other"]];
@@ -52,25 +52,31 @@ export const view = {
   subArtifacts: SUBS,
   render(container, ctx) {
     const fam = ctx.family(SUBS);
-    const cols = new Map(COLS.map(([k]) => [k, []]));
-    for (const f of fam.rows) cols.get(columnOf(f)).push(f);
     const board = el("div", { class: "abb-sb" });
-    for (const [key, label] of COLS) {
-      const list = cols.get(key);
-      const body = el("div", { class: "abb-sb-list" });
-      board.append(el("div", { class: "abb-sb-col" }, [el("h4", {}, [label, pill(String(list.length), list.some((f) => val(f, "risk_indicator")) ? "violet" : "")]), body]));
-      if (!list.length) { body.append(el("div", { class: "abb-empty" }, "None")); continue; }
-      list.sort((a, b) => !!val(b, "risk_indicator") - !!val(a, "risk_indicator"));
-      ctx.virtualList(body, list, (f) => {
-        const flag = val(f, "risk_indicator");
-        const n = el("div", { class: "abb-sb-item" + (flag ? " flag" : ""), title: flag ? `${f.SubArtifact}: ${fieldLabelFor("risk_indicator")}: ${flag}` : f.SubArtifact }, [
-          el("div", { class: "abb-trunc" }, [bdi(title(f)), flag ? " ⚑" : ""]),
-          el("div", { class: "abb-muted abb-trunc" }, detail(f) ? bdi(detail(f)) : f.SubArtifact),
-        ]);
-        return clickable(n, ctx, f);
-      }, { rowHeight: 64 });
-    }
-    container.replaceChildren(el("div", { class: "abb" }, [famChips(fam, "abb-pill").some(Boolean) ? el("div", { class: "abb-bar" }, famChips(fam, "abb-pill")) : null, board]));
+    const fb = facets(fam.rows, [["Source", (f) => f.SubArtifact]], () => draw());
+    const chips = famChips(fam, "abb-pill");
+    container.replaceChildren(el("div", { class: "abb" }, [chips.length ? el("div", { class: "abb-bar" }, chips) : null, fb.node, board]));
+    const draw = () => {
+      board.replaceChildren();
+      const cols = new Map(COLS.map(([k]) => [k, []]));
+      for (const f of fam.rows) if (fb.pass(f)) cols.get(columnOf(f)).push(f);
+      for (const [key, label] of COLS) {
+        const list = cols.get(key);
+        const body = el("div", { class: "abb-sb-list" });
+        board.append(el("div", { class: "abb-sb-col" }, [el("h4", {}, [label, pill(String(list.length), list.some((f) => val(f, "risk_indicator")) ? "violet" : "")]), body]));
+        if (!list.length) { body.append(el("div", { class: "abb-empty" }, "None")); continue; }
+        list.sort((a, b) => !!val(b, "risk_indicator") - !!val(a, "risk_indicator"));
+        ctx.virtualList(body, list, (f) => {
+          const flag = val(f, "risk_indicator");
+          const n = el("div", { class: "abb-sb-item" + (flag ? " flag" : ""), title: flag ? `${f.SubArtifact}: ${fieldLabelFor("risk_indicator")}: ${flag}` : f.SubArtifact }, [
+            el("div", { class: "abb-trunc" }, [bdi(title(f)), flag ? " ⚑" : ""]),
+            el("div", { class: "abb-muted abb-trunc" }, detail(f) ? bdi(detail(f)) : f.SubArtifact),
+          ]);
+          return clickable(n, ctx, f);
+        }, { rowHeight: 64 });
+      }
+    };
+    draw();
     return () => container.replaceChildren();
   },
 };

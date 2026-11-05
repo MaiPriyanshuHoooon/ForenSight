@@ -1,6 +1,6 @@
-import { el, pick, bdi, clickable, vlist, famChips, sevTone, fieldLabelFor } from "./util.js";
+import { el, pick, bdi, clickable, vlist, famChips, sevTone, fieldLabelFor, facets } from "./util.js";
 
-const SUBS = ["Process Snapshot", "Running Processes", "Process Memory Footprint", "Running Encryptor Process", "Known-Bad Process Image"];
+const SUBS = ["Process Snapshot"]; // only the sub-artifact whose real data carries parent/child depth (the phone and memory-footprint lists are flat)
 const CROSS = ["Running Encryptor Process", "Known-Bad Process Image"]; // analyzer findings live in other modules
 const RISK = ["risk_indicator", "risk", "path_class_risk", "why_it_matters"];
 const INDENT_CAP = 60; // levels past this share one indent, nothing is hidden
@@ -40,21 +40,25 @@ export const view = {
   render(container, ctx) {
     const r = el("div", { class: "bc-root" });
     container.replaceChildren(r);
-    const fam = ctx.family(SUBS, { cross: CROSS });
+    const fam = ctx.family([...SUBS, ...CROSS], { cross: CROSS });
     const procs = fam.rows.map(toProc);
-    const roots = buildTree(procs);
-    const hot = procs.filter((p) => p.risk || p.bad).length;
-    const exp = el("button", { class: "bc-chip" }, "Expand all"), col = el("button", { class: "bc-chip" }, "Collapse all");
-    r.appendChild(el("div", { class: "bc-bar" }, [
-      el("span", { class: "bc-chip" }, `${procs.length} processes`), el("span", { class: "bc-chip" }, `${hot} flagged`),
-      el("span", { class: "bc-chip" }, fam.pending ? "known-bad: pending" : `${procs.filter((p) => p.bad).length} known-bad`),
-      ...famChips(fam, "bc-chip"), exp, col,
-    ]));
+    const stat = el("div", { class: "bc-bar" });
+    const fb = facets(procs, [["User", (p) => p.user]], () => draw());
     const holder = el("div");
-    r.appendChild(holder);
-    const open = new Set(roots.slice(0, 50));
+    r.append(stat, ...(fb.node ? [fb.node] : []), holder);
+    let open = new Set(), inited = false, roots = [];
     const draw = () => {
       holder.replaceChildren();
+      const shown = procs.filter(fb.pass);
+      for (const p of shown) { p.kids = []; p.up = null; }
+      roots = buildTree(shown);
+      if (!inited) { open = new Set(roots.slice(0, 50)); inited = true; }
+      const hot = shown.filter((p) => p.risk || p.bad).length;
+      const exp = el("button", { class: "bc-chip" }, "Expand all"), col = el("button", { class: "bc-chip" }, "Collapse all");
+      stat.replaceChildren(el("span", { class: "bc-chip" }, `${shown.length} processes`), el("span", { class: "bc-chip" }, `${hot} flagged`),
+        el("span", { class: "bc-chip" }, fam.pending ? "known-bad: pending" : `${shown.filter((p) => p.bad).length} known-bad`), ...famChips(fam, "bc-chip"), exp, col);
+      exp.addEventListener("click", () => { shown.forEach((p) => p.kids.length && open.add(p)); draw(); });
+      col.addEventListener("click", () => { open.clear(); draw(); });
       const flat = [], stack = roots.slice().reverse().map((p) => [p, 0]);
       while (stack.length) {
         const [p, depth] = stack.pop();
@@ -72,10 +76,8 @@ export const view = {
         if (p.bad) n.append(el("span", { class: "bc-tag " + sevTone(p.f.Severity) }, bdi(p.sub)));
         if (p.cmd) n.append(bdi(" " + p.cmd.slice(0, 120), "bc-muted"));
         return clickable(n, ctx, p.f);
-      }, "bc-tree", 22);
+      }, "bc-tree", 32);
     };
-    exp.addEventListener("click", () => { procs.forEach((p) => p.kids.length && open.add(p)); draw(); });
-    col.addEventListener("click", () => { open.clear(); draw(); });
     draw();
     return () => r.remove();
   },

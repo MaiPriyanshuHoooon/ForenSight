@@ -1,5 +1,5 @@
 // Hits in context: analyzer hits grouped by matched value, each occurrence a highlighted snippet with its source.
-import { el, val, pick, num, pill, sevTone, bdi, mark, clickable, search, fieldLabelFor, fieldValueFor } from "./util.js";
+import { el, val, pick, num, pill, sevTone, bdi, mark, clickable, search, facets, fieldLabelFor, fieldValueFor } from "./util.js";
 
 const KIND = ["entityType", "matchKind", "chain", "listName"];
 const WHERE = ["path", "record_id", "fieldName", "counterpart"];
@@ -27,16 +27,21 @@ const sourceOf = (f) => {
 export const view = {
   id: "hits-in-context",
   label: "Hits in context",
-  subArtifacts: ["Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "Hash Match", "Crypto Address Watchlist Hit", "Phone Watchlist Hit", "Phone Indicator Match", "Wallet Contents"],
+  subArtifacts: ["Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "Hash Match", "Crypto Address Watchlist Hit", "Phone Watchlist Hit", "Phone Indicator Match"],
   render(container, ctx) {
-    const groups = groupHits(ctx.rows);
+    let groups = [];
     const open = new Set();
+    const fb = facets(ctx.rows, [["Source", (f) => f.SubArtifact], ["Type", kindOf]], () => draw());
+    const count = el("span", { class: "abb-muted" });
     let filter = "";
     const list = el("div", { class: "abb-hc-list" });
-    const bar = el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter by matched value"), el("span", { class: "abb-muted" }, `${ctx.rows.length} hits, ${groups.length} distinct values`)]);
-    container.replaceChildren(el("div", { class: "abb" }, [bar, list]));
+    const bar = el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter by matched value"), count]);
+    container.replaceChildren(el("div", { class: "abb" }, [bar, fb.node, list]));
 
     const draw = () => {
+      const rows = ctx.rows.filter(fb.pass);
+      groups = groupHits(rows);
+      count.textContent = `${rows.length} hits, ${groups.length} distinct values`;
       const flat = [];
       for (const g of groups) {
         if (filter && !g.value.toLowerCase().includes(filter)) continue;
@@ -48,7 +53,7 @@ export const view = {
       if (!flat.length) { list.append(el("div", { class: "abb-empty" }, "No hits.")); return; }
       ctx.virtualList(list, flat, (it) => {
         if (it.f) {
-          const snip = mark(el("div", { class: "abb-hc-snip abb-mono", dir: "auto" }), val(it.f, "contextSnippet", "summary", "note") || it.g.value, [it.g.value]);
+          const snip = mark(el("div", { class: "abb-hc-snip abb-mono", dir: "auto" }), val(it.f, "contextSnippet", "summary", "note") || it.g.value, [it.g.value], sevTone(it.f.Severity));
           const n = el("div", { class: "abb-hc-occ" }, [snip, el("div", { class: "abb-muted abb-trunc" }, [bdi(sourceOf(it.f)), it.f.Severity ? pill(it.f.Severity, sevTone(it.f.Severity)) : null])]);
           return clickable(n, ctx, it.f);
         }

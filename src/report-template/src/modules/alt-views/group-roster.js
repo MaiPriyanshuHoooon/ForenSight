@@ -1,7 +1,6 @@
 // Group roster: per WhatsApp group, who created it and each member's membership bar over the group's lifespan.
-import { el, val, parseT, fmtV, fmtT, dayOf, pill, bdi, nameWarn, clickable, search, famChips } from "./util.js";
+import { el, val, parseT, fmtV, fmtT, pill, bdi, nameWarn, clickable, search, famChips, facets } from "./util.js";
 
-const MEMBER_CAP = 300;
 const split = (s) => (s ? s.split(";").map((x) => x.trim()).filter(Boolean) : []);
 // Join key = the last +number in the entry (summary entries mask the display number but carry the real one in parentheses).
 const keyOf = (s) => { const m = s.match(/\+\d+/g); return m ? m[m.length - 1] : s.toLowerCase(); };
@@ -34,6 +33,9 @@ export function buildRoster(summary, events) {
 
 // One group, one key: thread_id when both sides carry it (group names repeat), else the name.
 const groupKey = (f) => (val(f, "thread_id") ? `t:${val(f, "thread_id")}` : `n:${val(f, "chat_name")}`);
+const STATE = { active: "Current member", removed: "Removed", left: "Left", former: "Former member" };
+const ORDER = { active: 0, removed: 1, left: 2, former: 3 };
+const dateOf = (ms) => (Number.isFinite(ms) ? fmtT(ms) : "");
 
 export const view = {
   id: "group-roster",
@@ -62,7 +64,7 @@ export const view = {
       scroll.replaceChildren();
       if (!items.length) { scroll.append(el("div", { class: "abb-empty" }, "No groups.")); return; }
       ctx.virtualList(scroll, items, (f) => {
-        const n = el("div", { class: "abb-gr-item", "aria-selected": String(f === sel) }, [el("div", { class: "abb-trunc" }, [bdi(nameOf(f)), nameWarn(f)]), el("div", { class: "abb-muted abb-trunc" }, `${val(f, "current_members_count") || 0} members, ${val(f, "former_members_count") || 0} former`)]);
+        const n = el("div", { class: "abb-gr-item", "aria-selected": String(f === sel) }, [el("div", { class: "abb-trunc" }, [bdi(nameOf(f)), nameWarn(f)]), el("div", { class: "abb-muted abb-trunc" }, `${val(f, "current_members_count") || 0} current, ${val(f, "former_members_count") || 0} former`)]);
         n.addEventListener("click", () => { sel = f; drawList(); drawDetail(); });
         return n;
       }, { rowHeight: 52 });
@@ -73,45 +75,43 @@ export const view = {
       if (!sel) { detail.append(el("div", { class: "abb-empty" }, "Select a group.")); return; }
       const events = byGroup.get(groupKey(sel)) || [];
       const members = buildRoster(sel, events);
-      const t0 = ms(val(sel, "group_created_utc", "first_utc"));
-      const times = [t0, ms(val(sel, "last_utc")), ...events.map((e) => ms(val(e, "timestamp_utc")))].filter(Number.isFinite);
+      const creator = val(sel, "group_created_by");
+      const creatorKey = creator ? keyOf(creator) : null;
+      const rows = [...members.entries()].map(([k, m]) => ({ k, m, creator: k === creatorKey })).sort((a, b) => (b.creator - a.creator) || ORDER[a.m.state] - ORDER[b.m.state]);
       const open = el("button", { class: "abb-btn" }, "Open group record");
       open.addEventListener("click", () => ctx.openRecord(sel));
+      const admins = val(sel, "admins_count");
+      const stat = (label, key) => el("div", { class: "gr-stat" }, [el("b", {}, val(sel, key) || "0"), el("span", {}, label)]);
       detail.append(
         el("div", { class: "abb-gr-head" }, [bdi(nameOf(sel)), nameWarn(sel)]),
-        el("div", { class: "abb-muted" }, [
-          "Created ", bdi(fmtV(val(sel, "group_created_utc")) || "unknown"), " by ", bdi(val(sel, "group_created_by") || "unknown"), ". Last activity ", bdi(fmtV(val(sel, "last_utc")) || "unknown"), ". ",
-          pill(`${val(sel, "current_members_count") || 0} current`), " ", pill(`${val(sel, "members_removed_count") || 0} removed`, "violet"), " ", pill(`${val(sel, "members_left_count") || 0} left`, "slate"),
-        ]),
+        el("div", { class: "abb-muted" }, ["Created by ", bdi(creator || "unknown"), " on ", bdi(fmtV(val(sel, "group_created_utc")) || "an unknown date"), ". Last activity ", bdi(fmtV(val(sel, "last_utc")) || "unknown"), "."]),
+        el("div", { class: "gr-stats" }, [stat("current members", "current_members_count"), stat("former members", "former_members_count"), stat("joined or added", "members_joined_or_added_count"), stat("removed", "members_removed_count"), stat("left", "members_left_count")]),
+        el("div", { class: "abb-muted" }, admins ? `Admins: ${admins}. The backup records how many admins the group has, not who they are, so no member is marked admin.` : "The backup records no admin count for this group."),
+        el("div", { class: "abb-muted gr-legend" }, "Current = in the member list at backup. Removed / Left = a removal or leave event is recorded (dates below). Former = listed as a former member with no dated event. Joined and Left or removed dates come from the group events."),
         open,
       );
-      const order = { active: 0, removed: 1, left: 2, former: 3 };
-      const all = [...members.values()].sort((a, b) => order[a.state] - order[b.state]);
-      if (!times.length) detail.append(el("div", { class: "abb-muted" }, "No dated events for this group: membership states are listed without a timeline."));
-      const lo = Math.min(...times), t1 = Math.max(...times), span = Math.max(t1 - lo, 1);
-      if (times.length) detail.append(el("div", { class: "abb-muted" }, `Bar = membership period (${fmtT(lo)} to ${fmtT(t1)}). Hatched = join time unknown. Solid end = still a member, dashed end = removed or left.`));
-      const draw = (n) => {
-        for (const m of all.slice(0, n)) {
-          const track = el("div", { class: "abb-mem-track" });
-          if (times.length && (Number.isFinite(m.join) || Number.isFinite(m.end) || m.state === "active")) {
-            const known = Number.isFinite(m.join);
-            const s = known ? m.join : lo;
-            const e = m.state === "active" ? t1 : Number.isFinite(m.end) ? m.end : t1;
-            const b = el("div", { class: "abb-mem-bar" + (m.state === "removed" || m.state === "left" ? " " + m.state : "") + (known ? "" : " unk") });
-            b.style.left = (((s - lo) / span) * 100).toFixed(2) + "%";
-            b.style.width = Math.max(((e - s) / span) * 100, 0.8).toFixed(2) + "%";
-            track.append(b);
-          }
-          const row = el("div", { class: "abb-mem" }, [el("div", { class: "abb-trunc" }, bdi(m.label)), track, el("div", { class: "abb-muted" }, m.state + (Number.isFinite(m.end) && m.state !== "active" ? " " + dayOf(m.end) : ""))]);
-          detail.append(clickable(row, ctx, m.endFact || m.joinFact || sel));
-        }
+      const fb = facets(rows, [["Status", (x) => STATE[x.m.state]], ["Role", (x) => (x.creator ? "Creator" : "Member")]], () => drawRows());
+      if (fb.node) detail.append(fb.node);
+      detail.append(el("div", { class: "gr-row gr-head" }, ["Member", "Role", "Status", "Joined", "Left or removed"].map((t) => el("span", {}, t))));
+      const list = el("div", { class: "gr-list" });
+      detail.append(list);
+      const drawRows = () => {
+        const shown = rows.filter(fb.pass);
+        list.replaceChildren();
+        if (!shown.length) { list.append(el("div", { class: "abb-empty" }, "No members.")); return; }
+        ctx.virtualList(list, shown, (x) => {
+          const m = x.m;
+          const row = el("div", { class: "gr-row" }, [
+            el("span", { class: "abb-trunc" }, bdi(m.label)),
+            el("span", {}, x.creator ? "Creator" : "Member"),
+            el("span", {}, pill(STATE[m.state], m.state === "active" ? "cyan" : m.state === "removed" ? "violet" : "slate")),
+            el("span", { class: Number.isFinite(m.join) ? "" : "abb-muted" }, Number.isFinite(m.join) ? bdi(dateOf(m.join)) : "not recorded"),
+            el("span", { class: Number.isFinite(m.end) ? "" : "abb-muted" }, Number.isFinite(m.end) ? bdi(dateOf(m.end)) : m.state === "active" ? "still a member" : "not recorded"),
+          ]);
+          return clickable(row, ctx, m.endFact || m.joinFact || sel);
+        }, { rowHeight: 34 });
       };
-      draw(MEMBER_CAP);
-      if (all.length > MEMBER_CAP) {
-        const more = el("button", { class: "abb-btn abb-more" }, `Show all ${all.length} members`);
-        more.addEventListener("click", () => { more.remove(); detail.querySelectorAll(".abb-mem").forEach((n) => n.remove()); draw(all.length); });
-        detail.append(more);
-      }
+      drawRows();
     };
     sel = ctx.rows[0] || null;
     drawList();

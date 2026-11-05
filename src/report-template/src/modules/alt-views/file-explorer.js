@@ -1,4 +1,4 @@
-import { el, bdi, clickable, vlist, famChips } from "./util.js";
+import { el, bdi, clickable, vlist, famChips, facets } from "./util.js";
 
 const SUBS = ["NTFS $MFT (Deleted)", "Recycle Bin", "Trash", "ShellBags", "LNK Files", "JumpList (AutomaticDestinations)", "JumpList (CustomDestinations)", "Recent Items (MRU)", "Recent Files (XBEL)", "File Activity Timeline", "NTFS $UsnJrnl", "macOS FSEvents", "ext4 Journal (Deleted)", "XFS Log (Deleted)", "Btrfs Backup Roots / Orphaned Leaves (Deleted)"];
 const PATH = ["full_path", "path", "original_path", "target_path", "file_path", "resolved_path", "href", "file_name", "name", "deleted_name"];
@@ -44,12 +44,19 @@ export const view = {
     const r = el("div", { class: "bc-root" });
     container.replaceChildren(r);
     const fam = ctx.family(SUBS);
-    const top = buildTree(fam.rows);
-    r.appendChild(el("div", { class: "bc-bar" }, [el("span", { class: "bc-chip" }, `${top.n} paths`), el("span", { class: "bc-chip" }, `${top.del} deleted`), ...famChips(fam, "bc-chip")]));
-    const open = new Set([top]);
-    let n = top; while (n.kids.size === 1 && !n.files.length) { n = n.kids.values().next().value; open.add(n); }
+    const stat = el("div", { class: "bc-bar" });
+    const fb = facets(fam.rows, [["Source", (f) => f.SubArtifact]], () => rebuild());
     const holder = el("div");
-    r.appendChild(holder);
+    r.append(stat, ...(fb.node ? [fb.node] : []), holder);
+    let top = null;
+    const open = new Set();
+    const rebuild = () => {
+      top = buildTree(fam.rows.filter(fb.pass));
+      open.clear(); open.add(top);
+      let n = top; while (n.kids.size === 1 && !n.files.length) { n = n.kids.values().next().value; open.add(n); }
+      stat.replaceChildren(el("span", { class: "bc-chip" }, `${top.n} paths`), el("span", { class: "bc-chip" }, `${top.del} deleted`), ...famChips(fam, "bc-chip"));
+      draw();
+    };
     const draw = () => {
       const keep = holder.firstChild?.scrollTop;
       holder.replaceChildren();
@@ -76,7 +83,7 @@ export const view = {
       }, "bc-tree", 22);
       if (keep && box) box.scrollTop = keep;
     };
-    draw();
+    rebuild();
     return () => r.remove();
   },
 };

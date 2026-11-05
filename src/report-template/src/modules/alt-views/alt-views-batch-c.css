@@ -26,8 +26,9 @@
 .bc-card h4 { margin: 0 0 4px; color: var(--color-text-primary); font-size: 14px; }
 .bc-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
 .bc-svg { width: 100%; height: 520px; border: 1px solid var(--color-border-rest); border-radius: 8px; background: var(--well-bg); }
-.bc-svg text { fill: var(--color-text-secondary); font-size: 10px; font-family: var(--font-mono); }
+.bc-svg text { fill: var(--color-text-secondary); font-size: 12px; font-family: var(--font-mono); }
 .bc-tree { padding: 6px 4px; }
+.bc-tree .bc-node { font-size: 13.5px; line-height: 1.45; padding: 5px 8px; gap: 8px; }
 .bc-node { display: flex; gap: 6px; align-items: baseline; cursor: pointer; padding: 1px 4px; }
 .bc-node:hover { background: var(--nav-hover-bg); }
 .bc-tw { width: 14px; color: var(--color-accent-cyan); user-select: none; flex: none; }
@@ -35,3 +36,40 @@
 .bc-lane { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
 .bc-lane-l { width: 170px; flex: none; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bc-lane canvas { flex: 1; min-width: 0; height: 26px; background: var(--well-bg); border-radius: 4px; cursor: pointer; }
+
+/* browser sessions */
+.bc-root.bs{display:flex;flex-direction:column;height:100%}
+.bs-holder{flex:1;min-height:0}
+.bs-list{height:100%;border:0;background:transparent}
+.bs-day{font-size:15px;font-weight:600;color:var(--color-text-primary);padding:18px 14px 6px;border-bottom:1px solid var(--color-border-rest)}
+.bs-ses{display:flex;gap:12px;align-items:baseline;padding:10px 14px 4px 14px;font-size:12.5px;color:var(--color-text-secondary)}
+.bs-ses b{color:var(--color-accent-cyan)}
+.bs-ev{display:grid;grid-template-columns:76px 22px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 14px 8px 24px;min-height:52px;cursor:pointer;border-radius:8px}
+.bs-ev:hover,.bs-ev:focus-visible{background:var(--nav-hover-bg);outline:none}
+.bs-t{font-family:var(--font-mono);font-size:12px;color:var(--color-text-muted)}
+.bs-dot{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;background:var(--color-bg-tertiary);color:var(--color-text-secondary)}
+.bs-dot.search{background:var(--nav-active-bg);color:var(--color-accent-cyan)}
+.bs-dot.download{background:color-mix(in srgb,var(--color-secondary-violet) 25%,transparent);color:var(--color-secondary-violet)}
+.bs-main{display:flex;flex-direction:column;min-width:0;gap:1px}
+.bs-title{font-size:13.5px;color:var(--color-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bs-host{font-size:11.5px;color:var(--color-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* vertical timeline */
+.bc-root.vt{display:flex;flex-direction:column;height:100%}
+.vt-holder{flex:1;min-height:0}
+.vt-list{height:100%;border:0;background:transparent}
+.vt-hour{font-size:13px;font-weight:600;color:var(--color-text-primary);padding:14px 16px 6px 106px;border-bottom:1px solid var(--color-border-rest)}
+.vt-ev{display:grid;grid-template-columns:76px 20px minmax(0,1fr);gap:10px;min-height:58px;padding:0 16px;cursor:pointer}
+.vt-ev:hover,.vt-ev:focus-visible{background:var(--nav-hover-bg);outline:none}
+.vt-t{font-family:var(--font-mono);font-size:12.5px;color:var(--color-text-muted);padding-top:12px;text-align:right}
+.vt-rail{position:relative}
+.vt-rail::before{content:"";position:absolute;left:9px;top:0;bottom:0;width:2px;background:var(--color-border-rest)}
+.vt-rail i{position:absolute;left:4px;top:14px;width:12px;height:12px;border-radius:50%;background:var(--color-accent-cyan);box-shadow:0 0 0 3px var(--color-bg-surface)}
+.vt-main{display:flex;flex-direction:column;gap:2px;padding:9px 0;min-width:0}
+.vt-title{font-size:13.5px;color:var(--color-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vt-sub{font-size:11.5px;color:var(--color-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.bc-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bc-act{all:unset;cursor:pointer;font-size:12px;padding:3px 10px;border-radius:999px;color:var(--color-accent-cyan);background:var(--nav-active-bg);border:1px solid color-mix(in srgb,var(--color-accent-cyan) 45%,transparent)}
+.bc-act:hover{border-color:var(--color-accent-cyan)}
+.bc-act:focus-visible{outline:2px solid var(--color-accent-cyan);outline-offset:1px}
