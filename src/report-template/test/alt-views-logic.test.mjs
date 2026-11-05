@@ -14,19 +14,19 @@ const rowsText = (c, cls) => byClass(c, cls).map((n) => n.textContent);
 const { buildThreads, indexSiblings, buildConversation } = await import(new URL("chat-model.js", D));
 const mfact = (F, extra = {}) => fact("WhatsApp Messages", F, "mobile.ios", extra);
 
-test("chat: truncation banner appears only when the budget trimmed the sub-artifact", async () => {
+test("chat: trim note appears only when the budget trimmed the sub-artifact", async () => {
   const rows = [mfact({ thread_id: "a", timestamp_utc: "2026-01-01T10:00:00Z", body: "hi", counterpart: "+15550001" })];
   const trimmed = show("chat", rows, { subArtifact: "WhatsApp Messages", moduleId: "mobile.ios", truncation: { Carried: 10, Total: 25, PerSource: "per chat 10" } });
   await settle();
-  const banners = byClass(trimmed.container, "cv-trim");
-  assert.equal(banners.length, 2);
-  assert.match(banners[0].textContent, /Showing 10 of 25 messages/);
-  assert.match(banners[1].textContent, /Trimmed conversation/);
+  const banners = byClass(trimmed.container, "cv-trim-conv");
+  assert.equal(banners.length, 1);
+  assert.match(banners[0].textContent, /may have been trimmed/);
+  assert.match(banners[0].textContent, /per chat 10/);
   trimmed.dispose();
-  for (const truncation of [null, { Carried: 25, Total: 25 }]) {
+  for (const truncation of [null]) { // the registry normalises an untrimmed budget to null
     const r = show("chat", rows, { subArtifact: "WhatsApp Messages", moduleId: "mobile.ios", truncation });
     await settle();
-    assert.equal(byClass(r.container, "cv-trim").length, 0);
+    assert.equal(byClass(r.container, "cv-trim-conv").length, 0);
     r.dispose();
   }
 });
@@ -196,7 +196,7 @@ test("calendar heatmap: rows bucket by UTC day, busiest day selected, total_acts
   assert.equal(btns.filter((b) => b.attributes["aria-pressed"] === "true").length, 1);
   assert.equal(btns.find((b) => b.attributes["aria-pressed"] === "true").attributes["aria-label"].slice(0, 10), "2026-03-02");
   assert.match(byClass(r.container, "abb-bar")[0].textContent, /^2026-03-0210 events, 2 rows/);
-  assert.match(r.container.textContent, /rose bars are 00:00 to 05:59/);
+  assert.match(r.container.textContent, /violet bars are 00:00 to 05:59/);
   assert.equal(byClass(r.container, "abb-hours")[0].children.filter((b) => b.className === "q").length, 6);
 });
 
@@ -251,14 +251,14 @@ test("browser sessions: a gap of more than 30 minutes starts a new session, per 
   const r = show("browser-sessions", [visit(min(0)), visit(min(10)), visit(min(40)), visit(min(71)), visit(min(5), "Firefox")], { subArtifact: "Browsing History" });
   assert.match(r.container.textContent, /5 events/);
   assert.match(r.container.textContent, /3 sessions/);
-  const headers = byClass(r.container, "bc-hd").map((n) => n.textContent).filter((t) => /visits/.test(t));
-  assert.deepEqual(headers.sort(), ["Chrome · 10:00:00–10:40:00 · 3 visits, 0 searches, 0 downloads", "Chrome · 11:11:00–11:11:00 · 1 visits, 0 searches, 0 downloads", "Firefox · 10:05:00–10:05:00 · 1 visits, 0 searches, 0 downloads"].sort());
+  const headers = byClass(r.container, "bs-ses").map((n) => n.textContent);
+  assert.deepEqual(headers.sort(), ["Chrome11:11:00 to 11:11:00  ·  1 item(s): 1 visits, 0 searches, 0 downloads", "Chrome10:00:00 to 10:40:00  ·  3 item(s): 3 visits, 0 searches, 0 downloads", "Firefox10:05:00 to 10:05:00  ·  1 item(s): 1 visits, 0 searches, 0 downloads"].sort());
 });
 
 test("browser sessions: executable downloads are counted, undated events get their own group", () => {
-  const rows = [fact("Downloads", { download_time_utc: min(1), file_name: "setup.exe", browser: "Chrome" }), fact("Downloads", { download_time_utc: min(2), file_name: "a.txt", browser: "Chrome" }), fact("Search Terms", { term: "q" })];
+  const rows = [fact("Downloads", { download_time_utc: min(1), file_name: "setup.exe", browser: "Chrome" }), fact("Downloads", { download_time_utc: min(2), file_name: "a.txt", browser: "Chrome" }), fact("Executable Download", { download_time_utc: min(3), file_name: "run.exe", browser: "Chrome" }), fact("Search Terms", { term: "q" })];
   const r = show("browser-sessions", rows, { subArtifact: "Downloads" });
-  assert.match(r.container.textContent, /1 executable downloads/);
+  assert.match(r.container.textContent, /1 executable downloads/); // only the Executable Download sub-artifact is tagged; setup.exe in Downloads is not
   assert.match(r.container.textContent, /No timestamp/);
   assert.equal(byClass(r.container, "bc-tag").filter((t) => t.textContent === "executable").length, 1);
 });
@@ -325,12 +325,12 @@ test("process tree: each process in a cycle is listed once", () => {
   assert.equal(nodes(r.container).length, 6);
 });
 
-test("process tree: shell under a browser is flagged, risk and known-bad count as flagged", () => {
+test("process tree: risk indicator and known-bad (no parent heuristic) count as flagged", () => {
   const rows = [proc("1", "0", "/usr/bin/firefox"), proc("2", "1", "/bin/bash"), proc("3", "0", "calm"), proc("4", "0", "x", { risk_indicator: "Temp path" }), fact("Known-Bad Process Image", { pid: "5", image: "evil" })];
   const r = show("process-tree", rows, { subArtifact: "Process Snapshot" });
   byClass(r.container, "bc-chip").find((b) => b.textContent === "Expand all").click();
-  assert.deepEqual(byClass(r.container, "bc-tag").map((t) => t.textContent).sort(), ["Known-Bad Process Image", "Temp path", "unusual parent"].sort());
-  assert.match(r.container.textContent, /3 flagged/);
+  assert.deepEqual(byClass(r.container, "bc-tag").map((t) => t.textContent).sort(), ["Known-Bad Process Image", "Temp path"].sort());
+  assert.match(r.container.textContent, /2 flagged/);
 });
 
 test("process tree: a very deep parent chain does not overflow the stack", () => {
@@ -355,48 +355,38 @@ test("connection map: C2 matches colour red and sort first, others blue, ambient
   assert.ok(titles.some((t) => t.startsWith("2001:db8::1: 1")));
 });
 
-test("connection map: Wi-Fi sub-artifacts render a de-duplicated SSID list instead of the map", () => {
-  const w = (F) => fact("Saved Wi-Fi Networks", F);
-  const r = show("connection-map", [w({ ssid: "Home", security_type: "WPA2", first_seen_utc: "2026-01-01T00:00:00Z" }), w({ ssid: "Home", last_connected_utc: "2026-02-01T00:00:00Z" }), w({})], { subArtifact: "Saved Wi-Fi Networks" });
-  assert.equal(tags(r.container, "SVG").length, 0);
-  assert.match(r.container.textContent, /2 networks/);
-  const items = byClass(r.container, "bc-item").map((n) => n.textContent);
-  assert.match(items[0], /^Home.*×2.*WPA2/);
-  assert.match(items.join(" "), /\(hidden\)/);
+test("connection map: only Network Connections and C2 Endpoint Match offer the map (Wi-Fi lists are not endpoints)", () => {
+  assert.equal(viewById("connection-map").subArtifacts.includes("Saved Wi-Fi Networks"), false);
+  assert.deepEqual([...viewById("connection-map").subArtifacts].sort(), ["C2 Endpoint Match", "Network Connections"]);
 });
 
 // ---------- day timeline ----------
 const when = (day, hhmmss) => `${day}T${hhmmss}Z`;
-const tl = (t, sub = "Process Execution") => fact(sub, { timestamp_utc: t });
+const tl = (t, sub = "Process Execution") => fact(sub, { time_created_utc: t });
+const evs = (c) => byClass(c, "vt-ev");
 
-test("day timeline: defaults to the busiest day, one lane per sub-artifact, undated rows ignored", () => {
-  const rows = [tl(when("2026-01-01", "10:00:00")), tl(when("2026-01-02", "10:00:00")), tl(when("2026-01-02", "11:00:00")), tl(when("2026-01-02", "11:30:00"), "Prefetch"), fact("Prefetch", { note: "no time" })];
-  const r = renderView(viewById("day-timeline"), { rows, subArtifact: "Process Execution" });
+test("day timeline: defaults to the busiest day, rows sorted by time under hour headings, undated rows ignored", () => {
+  const rows = [tl(when("2026-01-01", "10:00:00")), tl(when("2026-01-02", "10:00:00")), tl(when("2026-01-02", "11:00:00")), fact("Prefetch", { last_run_times_utc: when("2026-01-02", "11:30:00") }), fact("Prefetch", { note: "no time" })];
+  const r = renderView(viewById("day-timeline"), { rows, subArtifact: "Process Execution", renderAll: true });
   const sel = tags(r.container, "SELECT")[0];
   assert.equal(sel.value, "2026-01-02");
-  assert.deepEqual(sel.children.map((o) => o.textContent), ["2026-01-01 (1)", "2026-01-02 (3)"]);
-  assert.equal(tags(r.container, "CANVAS").length, 2);
+  assert.deepEqual(sel.children.map((o) => o.textContent), ["2026-01-02 (3)", "2026-01-01 (1)"]); // newest day first, count per day
+  assert.equal(evs(r.container).length, 3);
+  assert.deepEqual(byClass(r.container, "vt-hour").map((n) => n.children[0].textContent), ["10:00", "11:00"]);
   sel.value = "2026-01-01"; sel.dispatch("change");
-  assert.equal(tags(r.container, "CANVAS").length, 1);
+  assert.equal(evs(r.container).length, 1);
 });
 
-test("day timeline: events bin by minute; click opens the first fact of the nearest bin within 5 minutes", () => {
-  const a = tl(when("2026-01-02", "10:10:05")), b = tl(when("2026-01-02", "10:10:50")), c = tl(when("2026-01-02", "10:11:00"));
-  const r = renderView(viewById("day-timeline"), { rows: [a, b, c], subArtifact: "Process Execution" });
-  const cv = tags(r.container, "CANVAS")[0];
-  const x = (m) => ((m + 0.5) / 1440) * 1000;
-  cv.dispatch("mousemove", { clientX: x(610) });
-  assert.equal(cv.title, "10:10 · 2 event(s)");
-  cv.dispatch("mousemove", { clientX: x(611) });
-  assert.equal(cv.title, "10:11 · 1 event(s)");
-  cv.dispatch("mousemove", { clientX: x(900) });
-  assert.equal(cv.title, "");
-  cv.dispatch("click", { clientX: x(614) }); // 614 -> nearest populated bin 611
-  assert.deepEqual(r.opened, [c]);
-  cv.dispatch("click", { clientX: x(610) });
-  assert.equal(r.opened[1], a);
-  cv.dispatch("click", { clientX: x(1000) });
-  assert.equal(r.opened.length, 2);
+test("day timeline: a prefetch row with several run times yields one event per run; clicking an event opens its fact", () => {
+  const a = tl(when("2026-01-02", "10:10:05")), b = tl(when("2026-01-02", "10:11:00"));
+  const pf = fact("Prefetch", { last_run_times_utc: `${when("2026-01-02", "10:20:00")};${when("2026-01-02", "10:21:00")}` });
+  const r = renderView(viewById("day-timeline"), { rows: [b, a], allFacts: [a, b, pf], subArtifact: "Process Execution", renderAll: true });
+  const items = evs(r.container);
+  assert.equal(items.length, 4);
+  items[0].click();
+  assert.deepEqual(r.opened, [a]); // oldest first within the day
+  items[3].click();
+  assert.equal(r.opened[1], pf);
 });
 
 test("day timeline: nothing timestamped says so", () => {
@@ -436,28 +426,19 @@ test("file explorer: deleted marking from sub-artifact name or the deleted field
 
 // ---------- the smaller views ----------
 const { groupOf } = await import(new URL("app-shelf.js", D));
-const { card } = await import(new URL("device-shelf.js", D));
 const { toItem } = await import(new URL("reader.js", D));
 
-test("app shelf: sub-artifact pins a group, then name patterns, file-category names win over patterns", () => {
-  const byName = new Map([["tool x", "darkweb"]]);
-  assert.equal(groupOf(fact("VPN Apps", { name: "x" }), byName), "vpn");
-  assert.equal(groupOf(fact("Installed Applications", { name: "Mullvad VPN" }), byName), "vpn");
-  assert.equal(groupOf(fact("Installed Applications", { name: "Signal Desktop" }), byName), "messaging");
-  assert.equal(groupOf(fact("Installed Applications", { name: "Tool X" }), byName), "darkweb");
-  assert.equal(groupOf(fact("Installed Applications", { name: "Calculator" }), byName), "other");
-});
-
-test("device shelf: card fields fall through candidate keys per OS collector", () => {
-  const c = card(fact("USB Device History", { friendly_name: "Disk", serial_number: "S1", first_connected_utc: "a", last_connected_utc: "b", risk_indicator: "x" }));
-  assert.deepEqual([c.name, c.id, c.first, c.last, c.type, c.flag], ["Disk", "S1", "a", "b", "USB", true]);
-  assert.equal(card(fact("Bluetooth Devices", {})).name, "Bluetooth Devices");
+test("app shelf: only a category sub-artifact pins a group; names are never matched against patterns", () => {
+  assert.equal(groupOf(fact("VPN Apps", { name: "x" }), new Map()), "vpn");
+  assert.equal(groupOf(fact("Installed Applications", { name: "Mullvad VPN" }), new Map()), "other");
+  assert.equal(groupOf(fact("Installed Applications", { name: "Tool X" }), new Map([["tool x", "darkweb"]])), "darkweb");
+  assert.equal(groupOf(fact("Installed Applications", { name: "Calculator" }), new Map()), "other");
 });
 
 test("reader: item title, folder and deleted derivation, key/value fallback body", () => {
   const i = toItem(fact("Recovered Documents", { path: "C:\\docs\\a.txt", modified_utc: "t" }));
   assert.deepEqual([i.title, i.folder, i.deleted, i.when], ["a.txt", "C:\\docs", true, "t"]);
-  assert.match(i.body, /path: C:\\docs\\a.txt/);
+  assert.match(i.body, /File Path: C:\\docs\\a.txt/);
   assert.equal(toItem(fact("Notes", { title: "T", body: "B", locked: "true" })).locked, true);
   assert.equal(toItem(fact("Notes", {})).title, "(untitled)");
 });
@@ -466,5 +447,9 @@ test("person card: message and call counts join on the last 10 digits of the num
   const person = fact("Contacts", { name: "Amy", phone_numbers: ["+1 (555) 000-0001"] }, "mobile.ios");
   const allFacts = [person, fact("WhatsApp Messages", { counterpart: "+15550000001" }, "mobile.ios"), fact("WhatsApp Messages", { counterpart: "0015550000001" }, "mobile.ios"), fact("Call Log", { counterpart: "5550000001" }, "mobile.ios")];
   const r = renderView(viewById("person-card"), { rows: [person], allFacts, subArtifact: "Contacts", moduleId: "mobile.ios", renderAll: true });
-  assert.match(r.container.textContent, /2 WhatsApp Messages · 1 Call Log/);
+  assert.match(r.container.textContent, /2 WhatsApp message\(s\)/);
+  assert.match(r.container.textContent, /1 call\(s\)/);
+  const btn = byClass(r.container, "bc-act").find((b) => /WhatsApp/.test(b.textContent));
+  btn.click();
+  assert.deepEqual([r.navigated[0][0], r.navigated[0][1]], ["WhatsApp Messages", "chat"]);
 });

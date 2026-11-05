@@ -29,7 +29,7 @@ export class FNode {
   remove() { this.parent?.removeChild(this); }
   addEventListener(t, fn) { (this._l[t] ??= []).push(fn); }
   removeEventListener(t, fn) { this._l[t] = (this._l[t] ?? []).filter((f) => f !== fn); }
-  dispatch(t, ev = {}) { for (const fn of this._l[t] ?? []) fn({ type: t, target: this, key: "", preventDefault() {}, ...ev }); }
+  dispatch(t, ev = {}) { for (const fn of this._l[t] ?? []) fn({ type: t, target: this, key: "", preventDefault() {}, stopPropagation() {}, ...ev }); }
   click() { this.dispatch("click"); }
   closest() { return null; }
   getBoundingClientRect() { return { left: 0, width: 1000 }; }

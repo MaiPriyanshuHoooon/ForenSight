@@ -34,7 +34,7 @@ export const payloadFact = (SubArtifact, validTimes, ModuleId = "mobile.ios", i 
 
 /** Builds a ctx like registry.js does; renderAll swaps in a virtualList that draws every item (so tripwires see all rows). */
 export function makeCtx({ rows, allFacts = rows, moduleId = "mobile.ios", subArtifact = rows[0]?.SubArtifact ?? "x", truncation = null, renderAll = false }) {
-  const opened = [];
+  const opened = [], navigated = [];
   const all = renderAll
     ? (c, items, renderItem) => { c.replaceChildren(...items.map(renderItem)); return { scroller: c, setItems(n) { c.replaceChildren(...n.map(renderItem)); }, refresh() {}, scrollToIndex() {}, dispose() {} }; }
     : virtualList;
@@ -52,12 +52,12 @@ export function makeCtx({ rows, allFacts = rows, moduleId = "mobile.ios", subArt
     return { rows: out, from, trimmed: [], pending: false };
   };
   return {
-    opened,
+    opened, navigated,
     ctx: {
       rows, entries, subArtifact, moduleId, truncation, virtualList: all, family,
       get allFacts() { return allFacts; },
       siblings, trimOf: () => null,
-      openRecord: (f) => opened.push(f), onRecordClose() {},
+      openRecord: (f) => opened.push(f), navigate: (...a) => navigated.push(a), onRecordClose() {},
     },
   };
 }
@@ -66,10 +66,10 @@ export const viewById = (id) => VIEWS.find((v) => v.id === id);
 
 /** Renders a view and returns { container, dispose, opened }; awaits settle for async views. */
 export function renderView(view, opts) {
-  const { ctx, opened } = makeCtx(opts);
+  const { ctx, opened, navigated } = makeCtx(opts);
   const container = newContainer();
   const dispose = view.render(container, ctx);
-  return { container, dispose, opened, ctx };
+  return { container, dispose, opened, navigated, ctx };
 }
 export const text = (n) => n.textContent;
 export function all(node, pred) { const out = []; const w = (n) => n.children.forEach((c) => { if (c.nodeType === 1 && pred(c)) out.push(c); w(c); }); w(node); return out; }

@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { VIEWS, viewsFor, createAltSet, esc, newContainer, byClass, all } from "./alt-harness.mjs";
+import { VIEWS, viewsFor, createAltSet, newContainer, byClass, all } from "./alt-harness.mjs";
 
-test("sixteen views are registered, each with id, label, sub-artifacts and render", () => {
-  assert.equal(VIEWS.length, 16);
-  assert.equal(new Set(VIEWS.map((v) => v.id)).size, 16);
+test("fifteen views are registered, each with id, label, sub-artifacts and render", () => {
+  assert.equal(VIEWS.length, 15);
+  assert.equal(new Set(VIEWS.map((v) => v.id)).size, 15);
   for (const v of VIEWS) {
     assert.ok(v.id && v.label, v.id);
     assert.ok(Array.isArray(v.subArtifacts) && v.subArtifacts.length > 0, v.id);
@@ -45,11 +45,6 @@ test("chat applies only to mobile modules", () => {
   }
 });
 
-test("esc escapes the five HTML metacharacters and tolerates null", () => {
-  assert.equal(esc(`<a href="x">'&'</a>`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
-  assert.equal(esc(null), "");
-});
-
 test("createAltSet: null without a view; toggle switches views and show/hide render and clear", () => {
   assert.equal(createAltSet({ moduleId: "x", subArtifact: "Nope", siblings: () => [], allFacts: () => [], renderDetail: () => null }), null);
   const set = createAltSet({ moduleId: "windows.artifacts", subArtifact: "Run Keys", siblings: () => [], allFacts: () => [], renderDetail: () => newContainer() });
@@ -78,4 +73,14 @@ test("wiring: facts-table builds the alt set and main.js feeds it moduleId/sibli
   assert.match(main, /moduleId: mod\.Id/);
   assert.match(main, /siblings: \(name\)/);
   assert.match(main, /allFacts: \(\)/);
+});
+
+test("registry shows the trim banner only when the budget trimmed the sub-artifact", () => {
+  const mk = (truncation) => createAltSet({ moduleId: "windows.artifacts", subArtifact: "Run Keys", truncation, siblings: () => [], allFacts: () => [], renderDetail: () => newContainer() });
+  const render = (set) => { set.node.children.find((n) => n.tagName === "BUTTON" && n.dataset.v === "startup-board")?.click(); set.setRows([]); set.show(); return byClass(set.host, "alt-trim"); };
+  const trimmed = render(mk({ Carried: 10, Total: 25 }));
+  assert.equal(trimmed.length, 1);
+  assert.match(trimmed[0].textContent, /Showing 10 of 25 facts/);
+  assert.equal(render(mk({ Carried: 25, Total: 25 })).length, 0);
+  assert.equal(render(mk(null)).length, 0);
 });

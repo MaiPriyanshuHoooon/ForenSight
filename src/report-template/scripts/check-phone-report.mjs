@@ -30,7 +30,7 @@ await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceSc
 await send("Page.navigate", { url: "file://" + file }); await sleep(3000);
 if (theme === "light") await ev(`document.querySelector('[aria-label="Light theme"]').click()`);
 const Q = (s) => `document.querySelectorAll(${JSON.stringify(s)}).length`;
-const go = async (v) => { await ev(`location.hash='#${v}'`); await sleep(v === "phone-network" ? 4500 : 1500); };
+const go = async (v) => { await ev(`location.hash='#${v}'`); await sleep(v === "phone-network" ? 4500 : 1500); }; // views: correlation, phone-network, phone-calls, phone-money
 const shot = async (v) => { const s = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(`${out}/${v}-${theme}.png`, Buffer.from(s.result.data, "base64")); };
 const click = (sel) => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return false;e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return true})()`);
 const center = (sel) => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
@@ -72,26 +72,6 @@ await go("correlation");
 R.corr = await ev(`({verdictLine:document.querySelector('#view-correlation .cor-verdict h2')?.innerText.replace(/\\d+/g,'N'),keyVisualCards:${Q("#view-correlation .cgrid3 .cw")},k1_rects:${Q("#view-correlation .cgrid3 .cw:nth-child(1) svg rect")},k2_paths:${Q("#view-correlation .cgrid3 .cw:nth-child(2) svg path")},k3_bars:${Q("#view-correlation .cgrid3 .cw:nth-child(3) svg rect.fo")}})`);
 R.corr.verdictNumbers = await ev(`(document.querySelector('#view-correlation .cor-verdict h2')?.innerText.match(/\\d+/g)||[]).join(',')`);
 await shot("correlation"); await tools("correlation").catch(() => {});
-/* person timeline */
-await go("phone-timeline");
-R.tl = { bubbles_calls: await ev(`[${Q("#view-phone-timeline .bub")},${Q("#view-phone-timeline .cb")}]`) };
-for (const m of ["sms", "call", "both"]) { await click(`#view-phone-timeline [data-c=${m}]`); await sleep(250); R.tl["mode_" + m] = await ev(`[${Q("#view-phone-timeline .bub")},${Q("#view-phone-timeline .cb")}]`); }
-R.tl.calendar = { lit_days: await ev(Q("#view-phone-timeline .cal i[data-n]")), insideDetailPane: await ev(`!!document.querySelector('#view-phone-timeline .dtl .calband .cal')`) };
-const dayBefore = await ev(Q("#view-phone-timeline .dp"));
-await click("#view-phone-timeline .cal i[data-n]"); await sleep(300);
-R.tl.dayClick = { before: dayBefore, after: await ev(Q("#view-phone-timeline .dp")), chip: await ev(Q("#view-phone-timeline .cday")) };
-await shot("timeline-day"); await click("#view-phone-timeline .cday"); await sleep(250); R.tl.dayClick.restored = (await ev(Q("#view-phone-timeline .dp"))) === dayBefore;
-const rows0 = await ev(Q("#view-phone-timeline .row"));
-await ev(`(()=>{const i=document.querySelector('#view-phone-timeline [data-f=d0]');i.value='2026-01-01';i.dispatchEvent(new Event('change'))})()`); await sleep(300);
-R.tl.filters = { peopleBefore: rows0, afterDateFrom: await ev(Q("#view-phone-timeline .row")), resetShown: await ev(`!document.querySelector('#view-phone-timeline .fr').hidden`) };
-await click("#view-phone-timeline .fr"); await sleep(200);
-await click('#view-phone-timeline [data-ch="1"]'); await sleep(200); R.tl.filters.afterChannel1Off = await ev(Q("#view-phone-timeline .row")); await click("#view-phone-timeline .fr"); await sleep(200);
-await click("#view-phone-timeline [data-sv=u]"); await sleep(200); R.tl.filters.unsavedOnly = await ev(Q("#view-phone-timeline .row")); await click("#view-phone-timeline .fr"); await sleep(200);
-R.tl.hover_row_tip_chars = await hoverTip("#view-phone-timeline .row"); await move(5, 5);
-R.tl.hover_name_tip_chars = await hoverTip("#view-phone-timeline .strip .nm"); await move(5, 5);
-await click("#view-phone-timeline .strip .nm"); await sleep(300); R.tl.click_name_opens_drawer = await drawerOpen(); await shot("timeline-drawer");
-R.tl.drawer_has_timeline_link = await ev(`!!document.querySelector('.cor-drawer .cor-open')`); await closeDrawer();
-R.tl.hover_avatar_tip_chars = await hoverTip("#view-phone-timeline .mav"); await move(5, 5); await shot("timeline"); await tools("phone-timeline");
 /* network */
 await go("phone-network");
 const sm = async () => JSON.parse(await ev(`JSON.stringify(__phoneNet.summary())`));
@@ -179,12 +159,12 @@ const UNTIPPED = `(()=>{const names=new Set(__phoneDs.PP.map(p=>p.l)),skip='.flt
     if(!s||!(/\\d/.test(s)||names.has(s))||e.closest(skip)||tipped(e)||!e.getClientRects().length)continue;
     const k=[e.parentElement?.tagName.toLowerCase()+'.'+(e.parentElement?.getAttribute('class')||'').split(' ')[0],e.tagName.toLowerCase()+'.'+(e.getAttribute('class')||'').split(' ')[0]].join('>');out[k]=(out[k]||0)+1}});return out})()`;
 R.hover_audit = {};
-for (const v of ["correlation", "phone-timeline", "phone-network", "phone-calls", "phone-money"]) {
+for (const v of ["correlation", "phone-network", "phone-calls", "phone-money"]) {
   await go(v); await ev(`document.querySelectorAll('#view-${v} details').forEach(d=>d.open=true)`);
   R.hover_audit[v] = await ev(UNTIPPED.replace("VIEWS", JSON.stringify(v === "correlation" ? "#view-correlation .cgrid3 .cw" : `#view-${v} .cw`)));
 }
 R.hover_shows = {};
-for (const [v, sel] of [["phone-calls", ".cw .chead [data-tip]"], ["phone-money", ".cw tbody tr[data-tip]"], ["phone-timeline", ".cb[data-tt]"], ["phone-timeline", ".lcount"], ["correlation", ".cgrid3 svg[data-xh]"]]) {
+for (const [v, sel] of [["phone-calls", ".cw .chead [data-tip]"], ["phone-money", ".cw tbody tr[data-tip]"], ["correlation", ".cgrid3 svg[data-xh]"]]) {
   await go(v); R.hover_shows[v + " " + sel] = await hoverTip(`#view-${v} ${sel}`); await move(5, 5);
 }
 R.hover_audit_untipped_total =Object.values(R.hover_audit).reduce((s, o) => s + Object.values(o || {}).reduce((a, b) => a + b, 0), 0);
