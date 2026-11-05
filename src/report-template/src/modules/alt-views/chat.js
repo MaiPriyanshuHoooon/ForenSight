@@ -1,5 +1,5 @@
 // Chat alternate view (WhatsApp Messages, mobile Messages): thread list + virtualised conversation pane over the table's own filtered rows.
-import { el, fmtInstant, displayParts, highlight } from "../dom.js";
+import { el, fmtInstant, displayParts, highlight, fmtN } from "../dom.js";
 import { bdi, sevTone, dur as fmtDur, famChips, fieldValueFor } from "./util.js";
 import { buildThreads, indexSiblings, buildConversation, peerKey, CHIPS, isOutbound, isDeleted, isGroup, bubbleKind, senderOf, hasHit, textOf } from "./chat-model.js";
 
@@ -80,11 +80,11 @@ function render(host, ctx) {
 
   function threadNode(t, i) {
     const c = hashOf(t.title) % PALETTE;
-    const meta = [el("span", { class: "cv-tag" }, `${t.n.toLocaleString()} msg`)];
+    const meta = [el("span", { class: "cv-tag" }, `${fmtN(t.n)} msg`)];
     if (t.group) meta.push(el("span", { class: "cv-tag" }, "group"));
     if (t.warn) meta.push(el("span", { class: "cv-tag cv-tag-del" }, bdi(t.warn)));
-    if (t.del) meta.push(el("span", { class: "cv-tag cv-tag-del" }, `${t.del.toLocaleString()} deleted`));
-    if (t.hits) meta.push(el("span", { class: "cv-tag cv-tag-hit" }, `${t.hits.toLocaleString()} hit${t.hits > 1 ? "s" : ""}`));
+    if (t.del) meta.push(el("span", { class: "cv-tag cv-tag-del" }, `${fmtN(t.del)} deleted`));
+    if (t.hits) meta.push(el("span", { class: "cv-tag cv-tag-hit" }, `${fmtN(t.hits)} hit${t.hits > 1 ? "s" : ""}`));
     const node = el("div", { class: "cv-th" + (t.key === selKey ? " on" : ""), role: "button", tabindex: "0", style: `height:${ROW_H}px`, dataset: { i: String(i) } }, [
       el("div", { class: `cv-av cv-bg${c}` }, letter(t.title)),
       el("div", { class: "cv-mid" }, [
@@ -244,7 +244,7 @@ function render(host, ctx) {
     stick = true; lastS = lastE = -1;
     hav.className = `cv-av cv-bg${hashOf(t.title) % PALETTE}`; hav.textContent = letter(t.title);
     hname.replaceChildren(bdi(t.title), t.warn ? el("span", { class: "cv-tag cv-tag-del" }, bdi(t.warn)) : "");
-    hsub.replaceChildren(...[t.subtitle ? bdi(t.subtitle) : null, `${t.n.toLocaleString()} message(s)`, t.del ? `${t.del.toLocaleString()} deleted` : null, t.hits ? `${t.hits.toLocaleString()} with hits` : null].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x])));
+    hsub.replaceChildren(...[t.subtitle ? bdi(t.subtitle) : null, `${fmtN(t.n)} message(s)`, t.del ? `${fmtN(t.del)} deleted` : null, t.hits ? `${fmtN(t.hits)} with hits` : null].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x])));
     if (!keepFind) { fInput.value = ""; findQ = ""; }
     computeMatches();
     empty.textContent = "";

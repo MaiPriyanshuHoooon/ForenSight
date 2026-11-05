@@ -13,7 +13,7 @@ namespace ForenSight.Core;
 /// </summary>
 public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
     IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
-    string sidecarBaseDirectory, FootprintLog footprint, int maxDegree, IReadOnlyList<ModuleRun> modulesRun); // maxDegree: the run's --workers cap, -1 = TPL default; modulesRun: the credits so far (ran, failed, skipped), for coverage statements
+    string sidecarBaseDirectory, FootprintLog footprint, int maxDegree, IReadOnlyList<ModuleRun> modulesRun, RunIdentity? self = null); // maxDegree: the run's --workers cap, -1 = TPL default; modulesRun: the credits so far (ran, failed, skipped), for coverage statements
 
 /// <summary>
 /// Is the disk backing <c>target</c> rotational (an HDD)? True / false / null = could not tell, with a
@@ -117,14 +117,15 @@ public static class ScanRunner
         int? workerThreads = null,
         DeviceTarget? device = null,
         EvidenceSource? evidenceSource = null,
-        string? iosBackupPassword = null)
+        string? iosBackupPassword = null,
+        bool ocr = true)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -212,7 +213,8 @@ public static class ScanRunner
         // What the report header describes. Null = derived: this computer, or the phone enriched from its Device fact.
         EvidenceSource? evidenceSource = null,
         // An iPhone owner's existing backup password (memory only, never logged). Null = none known.
-        string? iosBackupPassword = null)
+        string? iosBackupPassword = null,
+        bool ocr = true)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -252,6 +254,10 @@ public static class ScanRunner
             throw new InvalidOperationException(
                 $"Licence gate rejected the run ({licenseGate.Decision.Status}: {licenseGate.Decision.FailureReason}). " +
                 "No module may execute under an invalid licence (strict).");
+
+        // An output root that is or contains a user area would blind the self-exclusion and write into the evidence.
+        if (RunIdentity.RefuseOutput(output) is { } outputRefusal)
+            throw new InvalidOperationException($"--output refused: {outputRefusal}. Choose a folder outside the users' home areas.");
 
         // The case number NAMES THE FOLDER, it is not only a header stamp. Before this, every scan
         // wrote report.html/facts.json/footprint.json straight into --output under those fixed
@@ -322,6 +328,9 @@ public static class ScanRunner
                     "earlier report.html/facts.json — no previously exported exhibit was modified or removed.");
             }
         }
+
+        var runIdentity = RunIdentity.Current(output);
+        if (runIdentity is not null) footprint.Record(FootprintKind.Other, "scan", runIdentity.Describe());
 
         // B3: a carve whose --output sits on its own surface would overwrite the free space being recovered, and
         // modules that run before it (RAM image, content extraction) would already have written onto the evidence
@@ -457,6 +466,7 @@ public static class ScanRunner
                 ScreenshotOptIn = screenshot,
                 CaptureRamOptIn = captureRam,
                 ContentExtractionEnabled = contentExtraction,
+                OcrEnabled = ocr,
                 // Whole-disk carving turns carving on by itself; --no-carve vetoes both upstream.
                 CarveUnallocatedOptIn = carveUnallocated || carveWholeDisk,
                 CarveWholeDisk = carveWholeDisk,
@@ -666,7 +676,7 @@ public static class ScanRunner
             stageClock.Restart();
             allFacts = noiseClassifier is null
                 ? allFacts
-                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint, context.WorkerCap ?? -1, failedAnalyzers.Count == 0 ? modulesRun : modulesRun.Concat(failedAnalyzers).ToList());
+                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint, context.WorkerCap ?? -1, failedAnalyzers.Count == 0 ? modulesRun : modulesRun.Concat(failedAnalyzers).ToList(), runIdentity);
             if (noiseClassifier is not null)
                 RecordStageTime(footprint, "Noise classification (Gateway #19 layer 2)", allFacts.Count, stageClock);
 

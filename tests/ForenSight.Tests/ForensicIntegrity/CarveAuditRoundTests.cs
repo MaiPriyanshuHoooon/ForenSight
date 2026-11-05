@@ -129,7 +129,7 @@ public sealed class CarveAuditRoundTests
             return new[] { Carve(Path.Combine("carved", "sys.png")), Carve(Path.Combine("carved", "user.png")) };
         });
         // Stand-in classifier: stamps the sys.png carve as system noise, exactly what rule 5 does.
-        NoiseClassifierDelegate stamp = (facts, _, _, _, _, _, _) => facts.Select(f => f.Fields.GetValueOrDefault("relative_path")!.EndsWith("sys.png")
+        NoiseClassifierDelegate stamp = (facts, _, _, _, _, _, _, _) => facts.Select(f => f.Fields.GetValueOrDefault("relative_path")!.EndsWith("sys.png")
             ? f with { Fields = new Dictionary<string, string?>(f.Fields) { ["noise_class"] = "carve-named-system-file", ["noise_reason"] = "test" } } : f).ToList();
 
         var result = await Run(scratch.Path, output, module, null, noise: stamp, exporter: exporter);
@@ -186,7 +186,7 @@ public sealed class CarveAuditRoundTests
             Directory.CreateDirectory(Path.Combine(ctx.OutputDirectory, "carved"));
             return new[] { Carve(Path.Combine("carved", "ghost.png")) };   // body never written
         });
-        NoiseClassifierDelegate stamp = (facts, _, _, _, _, _, _) => facts.Select(f =>
+        NoiseClassifierDelegate stamp = (facts, _, _, _, _, _, _, _) => facts.Select(f =>
             f with { Fields = new Dictionary<string, string?>(f.Fields) { ["noise_class"] = "carve-named-system-file", ["noise_reason"] = "test" } }).ToList();
         await Run(scratch.Path, output, module, null, noise: stamp, exporter: exporter);
         Assert.DoesNotContain(exporter.Seen, f => f.Fields.GetValueOrDefault("relative_path")!.EndsWith("ghost.png"));

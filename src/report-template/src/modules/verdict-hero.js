@@ -1,5 +1,6 @@
 // The Triage Verdict hero (gateway triage-verdict.md section 6): gauge + five lens bars, the reasons, what to do now, and what was not examined.
 // Mounted only at the top of the Dashboard on computer scans. The fact is read as transport: it is not a correlation finding.
+import { fmtN } from "./dom.js";
 import { h, sv, tip, Card } from "./phone-viz-kit.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 import { goToFinding, closeDrawer } from "./correlation-drawer.js";
@@ -123,7 +124,7 @@ export function mountVerdictHero(host, fact, truncations = []) {
   const V = parseVerdict(fact), col = tierColor(V), cards = [];
   const trimmed = new Map();
   for (const t of truncations) if (t.Total > t.Carried) { const x = trimmed.get(t.SubArtifact) ?? trimmed.set(t.SubArtifact, { c: 0, n: 0 }).get(t.SubArtifact); x.c += t.Carried; x.n += t.Total; }
-  const notExamined = [...V.notExamined, ...[...trimmed].map(([s, x]) => `${s} table trimmed in this report (${x.c.toLocaleString()} of ${x.n.toLocaleString()} rows; the rest are in facts.json)`)];
+  const notExamined = [...V.notExamined, ...[...trimmed].map(([s, x]) => `${s} table trimmed in this report (${fmtN(x.c)} of ${fmtN(x.n)} rows; the rest are in facts.json)`)];
   const grid = h("div", { class: "iv-flow" });
   host.append(grid);
 

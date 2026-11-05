@@ -1,5 +1,5 @@
 import { subArtifactBrief } from "./sub-artifact-brief.js";
-import { el } from "./dom.js";
+import { el, fmtN } from "./dom.js";
 import { fieldLabelFor } from "./field-labels.js";
 import { relativeHref } from "./ram-manifest.js";
 
@@ -105,7 +105,7 @@ function listRow(f) {
 export function renderCarvedFilesView(container, { moduleName, subArtifact, facts }) {
   const pictures = subArtifact === "Recovered Pictures";
   container.appendChild(el("h1", { class: "text-[30px] font-semibold text-text-primary mb-1" }, subArtifact));
-  container.appendChild(el("div", { class: "mb-4 flex items-center gap-2 text-[12px] text-text-muted" }, [el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }), `${moduleName} · ${facts.length.toLocaleString()} recovered`]));
+  container.appendChild(el("div", { class: "mb-4 flex items-center gap-2 text-[12px] text-text-muted" }, [el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }), `${moduleName} · ${fmtN(facts.length)} recovered`]));
   const brief = subArtifactBrief(subArtifact);
   if (brief) container.appendChild(brief);
 
@@ -121,7 +121,7 @@ export function renderCarvedFilesView(container, { moduleName, subArtifact, fact
   const draw = () => {
     for (const f of rows.slice(shown, shown + PAGE)) holder.appendChild(pictures ? pictureCard(f) : listRow(f));
     shown = Math.min(rows.length, shown + PAGE);
-    more.textContent = `Show more (${(rows.length - shown).toLocaleString()} remaining)`;
+    more.textContent = `Show more (${fmtN((rows.length - shown))} remaining)`;
     more.classList.toggle("hidden", shown >= rows.length);
   };
   more.addEventListener("click", draw);

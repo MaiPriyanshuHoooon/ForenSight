@@ -1,6 +1,6 @@
 // Calendar heatmap: month grids shaded by per-day count, hour-of-day strip for the selected day (display zone; Activity Day quarter counts are UTC).
 import { displayParts, displayZoneName, isZoneTimeDisplay } from "../dom.js";
-import { el, val, num, parseT, tsOf, fmtV, bdi, clickable, famChips } from "./util.js";
+import { hiddenChip, el, val, num, parseT, tsOf, fmtV, bdi, clickable, famChips } from "./util.js";
 
 const TIME_KEYS = ["timestamp_utc", "time_created_utc", "first_event_utc", "first_session_utc", "start_utc", "start", "date"];
 const MAX_DAY_ROWS = 60;
@@ -14,7 +14,8 @@ const dayOf = (f) => {
   const t = tsOf(f.Fields, TIME_KEYS);
   return Number.isNaN(t) ? "" : displayParts(t).day;
 };
-const dayOfInstant = (v) => { const t = parseT(v); return Number.isNaN(t) ? "" : displayParts(t).day; };
+// The ring must use the basis of the day buckets: UTC when they come from Activity Day's UTC day_utc, else the display zone.
+export const dayOfInstant = (v, utc = false) => { const t = parseT(v); return Number.isNaN(t) ? "" : utc ? new Date(t).toISOString().slice(0, 10) : displayParts(t).day; };
 // Hour counts: Activity Day carries 96 quarter-hour counts (UTC); everything else is bucketed by its timestamp hour in the display zone.
 export function hoursOf(f) {
   const out = new Array(24).fill(0);
@@ -32,9 +33,11 @@ export const view = {
   subArtifacts: ["Activity Day", "Unusual-Hours Activity", "Calendar", "Logon Events"],
   render(container, ctx) {
     const days = new Map();
+    let undated = 0;
+    const utcDays = ctx.rows.some((f) => ISO_DAY.test(val(f, "day_utc")));
     for (const f of ctx.rows) {
       const d = dayOf(f);
-      if (!d) continue;
+      if (!d) { undated++; continue; }
       if (!days.has(d)) days.set(d, { n: 0, facts: [] });
       const e = days.get(d);
       e.n += weight(f);
@@ -43,11 +46,12 @@ export const view = {
     // Unusual-hours days: any day an Unusual-Hours fact starts or ends on, plus all of its own days when it is the current sub-artifact.
     const odd = new Set();
     const uh = ctx.family(["Unusual-Hours Activity"]);
-    for (const f of uh.rows) for (const k of ["first_session_utc", "last_session_utc"]) { const d = dayOfInstant(val(f, k)); if (d) odd.add(d); }
+    for (const f of uh.rows) for (const k of ["first_session_utc", "last_session_utc"]) { const d = dayOfInstant(val(f, k), utcDays); if (d) odd.add(d); }
     if (ctx.subArtifact === "Unusual-Hours Activity") for (const d of days.keys()) odd.add(d);
 
     const root = el("div", { class: "abb" });
-    if (!days.size) { root.append(el("div", { class: "abb-empty" }, "No dated rows.")); container.replaceChildren(root); return () => container.replaceChildren(); }
+    const miss = hiddenChip(undated, "no date", "abb-pill");
+    if (!days.size) { root.append(el("div", { class: "abb-empty" }, "No dated rows."), ...(miss ? [miss] : [])); container.replaceChildren(root); return () => container.replaceChildren(); }
     const keys = [...days.keys()].sort();
     const max = Math.max(...[...days.values()].map((d) => d.n));
     const months = el("div", { class: "abb-cal-months" });
@@ -56,7 +60,7 @@ export const view = {
     const info = el("div", { class: "abb-bar" });
     const list = el("div", { class: "abb-day-list" });
     const zone = isZoneTimeDisplay() ? displayZoneName() : "UTC";
-    root.append(months, info, strip, lbl, list);
+    root.append(...(miss ? [el("div", { class: "abb-bar" }, miss)] : []), months, info, strip, lbl, list);
     container.replaceChildren(root);
 
     const btns = new Map();

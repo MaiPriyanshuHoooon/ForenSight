@@ -1,5 +1,5 @@
 import { displayParts, displayZoneName, isZoneTimeDisplay } from "../dom.js";
-import { el, ACT, actTimes, pick, clock, bdi, clickable, vlist, famChips, facets } from "./util.js";
+import { hiddenChip, el, ACT, actTimes, pick, clock, bdi, clickable, vlist, famChips, facets } from "./util.js";
 
 // Sub-artifacts with an explicit act-time key and real data; a Prefetch run list gives one entry per run time.
 const SUBS = ["Prefetch", "BAM/DAM", "UserAssist", "Amcache", "Process Execution", "Interactive Sessions", "RDP Sessions", "System Journal (journald)", "Unified Logs", "App Usage", "Process Activity"].filter((s) => ACT[s]);
@@ -18,15 +18,16 @@ export const view = {
     const events = [], dayCount = new Map();
     for (const f of fam.rows) for (const t of actTimes(f)) { const day = displayParts(t).day; events.push({ t, f, day }); dayCount.set(day, (dayCount.get(day) ?? 0) + 1); }
     const days = [...dayCount.keys()].sort();
+    const noTime = hiddenChip(fam.rows.filter((f) => !actTimes(f).length).length, "no time", "bc-chip");
     const bar = el("div", { class: "bc-bar" });
     r.appendChild(bar);
-    if (!days.length) { bar.append(el("span", { class: "bc-chip" }, "No timestamped events in these sub-artifacts"), ...famChips(fam, "bc-chip")); return () => r.remove(); }
+    if (!days.length) { bar.append(el("span", { class: "bc-chip" }, "No timestamped events in these sub-artifacts"), ...(noTime ? [noTime] : []), ...famChips(fam, "bc-chip")); return () => r.remove(); }
     const sel = el("select", { "aria-label": "Day" }, days.slice().reverse().map((d) => el("option", { value: d }, `${d} (${dayCount.get(d)})`)));
     sel.value = [...dayCount].sort((a, b) => b[1] - a[1])[0][0]; // busiest day first
     const fb = facets(events, [["Source", (e) => e.f.SubArtifact]], () => draw());
     const holder = el("div", { class: "vt-holder" });
     r.append(...(fb.node ? [fb.node] : []), holder);
-    bar.append(sel, el("span", { class: "bc-chip" }, `${days.length} days`), el("span", { class: "bc-chip" }, `times in ${isZoneTimeDisplay() ? displayZoneName() : "UTC"}`), ...famChips(fam, "bc-chip"));
+    bar.append(sel, el("span", { class: "bc-chip" }, `${days.length} days`), el("span", { class: "bc-chip" }, `times in ${isZoneTimeDisplay() ? displayZoneName() : "UTC"}`), ...(noTime ? [noTime] : []), ...famChips(fam, "bc-chip"));
     const draw = () => {
       holder.replaceChildren();
       const day = events.filter((e) => e.day === sel.value && fb.pass(e)).sort((a, b) => a.t - b.t);

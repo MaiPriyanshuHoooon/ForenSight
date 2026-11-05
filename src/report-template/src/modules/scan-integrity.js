@@ -1,5 +1,5 @@
 import { makeColumnsResizable } from "./resizable-table.js";
-import { el, fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName, hasDisplayZone, isUtcDisplayZone } from "./dom.js";
+import { el, fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName, hasDisplayZone, isUtcDisplayZone, fmtN } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { countFootprintByKind, footprintElapsedMinutes, footprintCumulative } from "./data.js";
 import { renderFootprintDoughnut, renderFootprintPolar, renderFootprintBar, renderTimelineScatter, renderTimelineStepped } from "./charts.js";
@@ -162,7 +162,7 @@ function outputFilesCard(meta) {
   return el("div", { class: "glass-card p-5 space-y-2" }, [
     el("h2", { class: "text-[18px] font-semibold text-text-primary mb-1" }, "Output files and verification"),
     para(meta.CaseDatabaseFile
-      ? `${meta.CaseDatabaseFile} (${Number(meta.CaseDatabaseBytes ?? 0).toLocaleString()} bytes) is a SQLite copy of this run's final fact list, ` +
+      ? `${meta.CaseDatabaseFile} (${fmtN(Number(meta.CaseDatabaseBytes ?? 0))} bytes) is a SQLite copy of this run's final fact list, ` +
         "the same facts as facts.json, written only into this report folder. The scan's working store stayed in memory and was discarded."
       : "No case database was exported for this run; facts.json is the complete record."),
     manifest
@@ -280,7 +280,7 @@ function footprintLogTable(entries) {
   });
   const tbody = el("tbody", {}, rows);
 
-  const summary = el("p", { class: "text-[12px] text-text-muted mb-2", "aria-live": "polite" }, `Showing ${entries.length.toLocaleString()} of ${entries.length.toLocaleString()} entries.`);
+  const summary = el("p", { class: "text-[12px] text-text-muted mb-2", "aria-live": "polite" }, `Showing ${fmtN(entries.length)} of ${fmtN(entries.length)} entries.`);
   const search = el("input", {
     type: "search",
     name: "footprint-search",
@@ -298,7 +298,7 @@ function footprintLogTable(entries) {
         if (!hit) row._detail.classList.add("hidden");
         if (hit) shown++;
       }
-      summary.textContent = `Showing ${shown.toLocaleString()} of ${entries.length.toLocaleString()} entries.`;
+      summary.textContent = `Showing ${fmtN(shown)} of ${fmtN(entries.length)} entries.`;
     },
   });
 
@@ -316,7 +316,7 @@ function footprintLogTable(entries) {
   return el("div", { class: "glass-card p-5" }, [
     el("div", { class: "flex items-center gap-2 mb-1" }, [
       el("h2", { class: "text-[18px] font-semibold text-text-primary" }, "Footprint log"),
-      el("span", { class: "mono text-[12px] px-2 py-0.5 rounded-full border border-border-rest text-text-muted" }, entries.length.toLocaleString()),
+      el("span", { class: "mono text-[12px] px-2 py-0.5 rounded-full border border-border-rest text-text-muted" }, fmtN(entries.length)),
     ]),
     el(
       "p",

@@ -84,10 +84,16 @@ public sealed partial class ModuleOptionItem : ObservableObject
 {
     private readonly Func<bool> _read;
     private readonly Action<bool> _write;
+    private readonly Func<bool>? _isAvailable;
+
+    /// <summary>Whether the checkbox can be changed right now; null predicate = always.</summary>
+    public bool IsAvailable => _isAvailable?.Invoke() ?? true;
 
     public ModuleOptionItem(string name, string flag, string cost, Func<bool> read, Action<bool> write,
-        OptionTone tone = OptionTone.Normal, HostOs? onlyOn = null, bool neverInSelectAll = false, string? warning = null)
+        OptionTone tone = OptionTone.Normal, HostOs? onlyOn = null, bool neverInSelectAll = false, string? warning = null,
+        Func<bool>? isAvailable = null)
     {
+        _isAvailable = isAvailable;
         Warning = warning;
         Name = name;
         Flag = flag;
@@ -151,7 +157,7 @@ public sealed partial class ModuleOptionItem : ObservableObject
 
     /// <summary>Re-reads the underlying flag — called when something other than this row changed it
     /// (a template applying, or Lab Mode flipping off and zeroing the Lab-only flags).</summary>
-    public void Refresh() { OnPropertyChanged(nameof(IsOn)); OnPropertyChanged(nameof(ShowWarning)); }
+    public void Refresh() { OnPropertyChanged(nameof(IsOn)); OnPropertyChanged(nameof(ShowWarning)); OnPropertyChanged(nameof(IsAvailable)); }
 }
 
 public sealed partial class ModuleSelectionViewModel : ViewModelBase
@@ -434,6 +440,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _contentExtraction;
 
+    /// <summary>GUI mirror of <c>--no-ocr</c> (inverted): ticked = OCR on, the default.</summary>
+    [ObservableProperty]
+    private bool _ocr = true;
+
     /// <summary>GUI mirror of <c>--hash-all</c>. Lab-only, matching the CLI contract: it widens the
     /// sweep from the high-value directories to every readable file on the chosen roots and hands
     /// that sweep to size-less known-bad sets — exactly the heavy work Live Triage exists to avoid.
@@ -565,6 +575,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowIndexOptions));
         OnPropertyChanged(nameof(ShowPassphraseBox));
         OnPropertyChanged(nameof(IsValid));
+        RefreshOptions(); // the OCR row is only available while this is on
     }
 
     // ---- scan limits ---------------------------------------------------------------------------
@@ -786,6 +797,12 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 "Read inside documents and images", "--content-extraction",
                 "Opens documents, PDFs and pictures to pull out the text inside them, so their contents become searchable. Considerably slower — intended for lab work, not the scene.",
                 () => ContentExtraction, v => ContentExtraction = v, OptionTone.Slow),
+            new ModuleOptionItem(
+                // Unticked = the CLI's --no-ocr.
+                "Read text in images and scanned PDFs (OCR)", "--no-ocr",
+                "Slowest part of a Lab scan. Unticked, documents are still read, but text inside pictures and scanned PDFs is not.",
+                () => Ocr, v => Ocr = v, OptionTone.Slow,
+                isAvailable: () => IsLabMode && ContentExtraction),
         },
         "crossplatform.ramacquisition" => new[]
         {
@@ -916,6 +933,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
         HashAll = WifiPasswords = false;
+        Ocr = true;
         RecoverFileVaultSnapshots = false;
         SaveSearchIndex = IndexLicenceBound = false;
         IndexPassphrase = "";

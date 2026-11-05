@@ -1,5 +1,5 @@
 // App shelf: this sub-artifact's apps as icon-letter tiles (App Install History: one tile per app with its events inside), grouped by the file-category sub-artifacts that name the same app; the rest is "Other". Shows only its own rows.
-import { el, val, fmtV, pill, sevTone, swatch, bdi, clickable, search, facets, fld, fieldLabelFor, parseT } from "./util.js";
+import { hiddenChip, el, val, fmtV, pill, sevTone, swatch, bdi, clickable, search, facets, fld, fieldLabelFor, parseT } from "./util.js";
 
 const SHOW = 120;
 const SUBS = ["Installed Applications", "App Install History"];
@@ -54,20 +54,23 @@ export const view = {
     let filter = "";
     const fb = facets(all, [fld("install_type"), fld("installer"), fld("browser"), fld("action")], () => draw());
     const count = el("span", { class: "abb-muted" });
+    const miss = el("span");
     const body = el("div");
-    container.replaceChildren(el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter apps"), count]), fb.node, body]));
+    container.replaceChildren(el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter apps"), count, miss]), fb.node, body]));
 
     const draw = () => {
       body.replaceChildren();
       const buckets = new Map(GROUPS.map(([k]) => [k, []]));
       const kept = [];
+      let noName = 0;
       for (const f of all) {
         if (!fb.pass(f)) continue;
         const n = nameOf(f);
-        if (!n) continue;
+        if (!n) { noName++; continue; }
         if (filter && !n.toLowerCase().includes(filter) && !(names.get(n) ?? "").toLowerCase().includes(filter)) continue;
         kept.push(f);
       }
+      miss.replaceChildren(...[hiddenChip(noName, "no name", "abb-pill")].filter(Boolean));
       const units = history ? groupEvents(kept, names) : kept.map((f) => ({ id: "", name: nameOf(f), facts: [f] }));
       count.textContent = history ? `${kept.length} events \u00b7 ${units.length} apps` : `${kept.length} entries`;
       for (const u of units) buckets.get(groupOf(u.facts[0], byName)).push(u);

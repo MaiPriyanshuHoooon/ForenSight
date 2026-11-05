@@ -273,6 +273,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.CaptureRam = ModuleStep.CaptureRam;
             _session.RecoverFileVaultSnapshots = ModuleStep.RecoverFileVaultSnapshots;
             _session.ContentExtraction = ModuleStep.ContentExtraction;
+            _session.Ocr = ModuleStep.Ocr;
             _session.CarveUnallocated = ModuleStep.CarveUnallocated;
             _session.EncryptionFileTriage = ModuleStep.EncryptionFileTriage;
             _session.BitlockerRecoveryKey = ModuleStep.BitlockerRecoveryKey;

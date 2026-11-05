@@ -1,4 +1,4 @@
-import { el, bdi, clickable, vlist, famChips, facets } from "./util.js";
+import { hiddenChip, el, bdi, clickable, vlist, famChips, facets } from "./util.js";
 
 const SUBS = ["NTFS $MFT (Deleted)", "Recycle Bin", "Trash", "ShellBags", "LNK Files", "JumpList (AutomaticDestinations)", "JumpList (CustomDestinations)", "Recent Items (MRU)", "Recent Files (XBEL)", "File Activity Timeline", "NTFS $UsnJrnl", "macOS FSEvents", "ext4 Journal (Deleted)", "XFS Log (Deleted)", "Btrfs Backup Roots / Orphaned Leaves (Deleted)"];
 const PATH = ["full_path", "path", "original_path", "target_path", "file_path", "resolved_path", "href", "file_name", "name", "deleted_name"];
@@ -51,10 +51,11 @@ export const view = {
     let top = null;
     const open = new Set();
     const rebuild = () => {
-      top = buildTree(fam.rows.filter(fb.pass));
+      const rows = fam.rows.filter(fb.pass);
+      top = buildTree(rows);
       open.clear(); open.add(top);
       let n = top; while (n.kids.size === 1 && !n.files.length) { n = n.kids.values().next().value; open.add(n); }
-      stat.replaceChildren(el("span", { class: "bc-chip" }, `${top.n} paths`), el("span", { class: "bc-chip" }, `${top.del} deleted`), ...famChips(fam, "bc-chip"));
+      stat.replaceChildren(el("span", { class: "bc-chip" }, `${top.n} paths`), el("span", { class: "bc-chip" }, `${top.del} deleted`), ...[hiddenChip(rows.length - top.n, "no path", "bc-chip")].filter(Boolean), ...famChips(fam, "bc-chip"));
       draw();
     };
     const draw = () => {

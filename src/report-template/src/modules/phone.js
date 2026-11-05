@@ -3,7 +3,7 @@
 // Machine Summary, and the Communications view — conversation threads as chat bubbles beside a call
 // log. Every value comes from facts in the shared vocabulary (docs/schema/common-fields.md), so the
 // same code reads an Android and an iPhone report.
-import { el, clear, fmtInstant, slug } from "./dom.js";
+import { el, clear, fmtInstant, slug, fmtN } from "./dom.js";
 import { statTile } from "./widgets.js";
 
 const PHONE_KINDS = new Set(["AndroidPhone", "iPhone"]);
@@ -62,12 +62,12 @@ export function indicatorCheck(footprintEntries, facts) {
 export function indicatorCard(check) {
   const tone = {
     clean: ["text-success-emerald", "border-success-emerald/40", "bg-success-emerald/10", "✓", "No known spyware or stalkerware indicators found"],
-    hit: ["text-critical-red", "border-critical-red/60", "bg-critical-red/10", "!", `${check.hits.length.toLocaleString()} known-indicator match(es)`],
+    hit: ["text-critical-red", "border-critical-red/60", "bg-critical-red/10", "!", `${fmtN(check.hits.length)} known-indicator match(es)`],
     "not-run": ["text-warning-amber", "border-warning-amber/40", "bg-warning-amber/10", "–", "Indicator check not run"],
   }[check.state];
   const [text, border, wash, glyph, headline] = tone;
   const stat = (k, v) => el("div", {}, [
-    el("p", { class: "text-[20px] font-semibold text-text-primary mono" }, v.toLocaleString()),
+    el("p", { class: "text-[20px] font-semibold text-text-primary mono" }, fmtN(v)),
     el("p", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted" }, k),
   ]);
   return el("div", { class: `glass-card p-5 mb-5 border ${border}`, dataset: { role: "indicator-check" } }, [
@@ -89,7 +89,7 @@ export function indicatorCard(check) {
     check.files.length > 0
       ? el("div", { class: "flex flex-wrap gap-2 mb-3" }, check.files.map((x) =>
           el("span", { class: "text-[11px] px-2 py-0.5 rounded-md border border-border-rest text-text-secondary mono" },
-            `${x.name.replace(/\.stix2$/, "")} · ${x.total.toLocaleString()}`)))
+            `${x.name.replace(/\.stix2$/, "")} · ${fmtN(x.total)}`)))
       : null,
     check.state === "clean"
       ? el("p", { class: "text-[12px] text-text-muted" },
@@ -143,6 +143,6 @@ export function renderDeviceSummary(container, { scanMetadata, facts, footprintE
   for (const f of phoneFacts) counts.set(f.SubArtifact, (counts.get(f.SubArtifact) ?? 0) + 1);
   container.appendChild(
     el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4" },
-      [...counts].sort((a, b) => b[1] - a[1]).map(([sub, n]) => statTile(sub, n.toLocaleString())))
+      [...counts].sort((a, b) => b[1] - a[1]).map(([sub, n]) => statTile(sub, fmtN(n))))
   );
 }

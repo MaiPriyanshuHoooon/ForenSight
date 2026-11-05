@@ -160,6 +160,9 @@ public sealed record CollectionContext
     /// <see cref="TargetPath"/> and, for OCR, shells out to a sidecar CLI (CLI <c>--content-extraction</c>).</summary>
     public bool ContentExtractionEnabled { get; init; }
 
+    /// <summary>OCR inside Content Extraction (CLI <c>--no-ocr</c> turns it off). Default true; off skips images and scanned PDF pages and never spawns the OCR sidecar.</summary>
+    public bool OcrEnabled { get; init; } = true;
+
     /// <summary>Opt-in for the §12 Unallocated-Space Carving module (docs/gateways/unallocated-carving.md
     /// Option D). OFF by default and Lab-Mode-ONLY: signature carving is slow, false-positive-heavy, and
     /// filename-free, so it never runs in the default fast pass — only under BOTH <see cref="LabMode"/> and

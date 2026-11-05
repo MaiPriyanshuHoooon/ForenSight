@@ -1,4 +1,4 @@
-import { el, slug } from "./dom.js";
+import { el, slug, fmtN } from "./dom.js";
 import { makeSidebarResizable } from "./sidebar-resize.js";
 
 /** UI.md §4 v2.3 — sidebar below the top app bar, in normal document flow
@@ -227,7 +227,7 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex, phone =
       {
         // Amber when the module is incomplete, failed or did not run — never styled as a clean run.
         class: `nav-label ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary ${mod.IncompleteReason ? "text-warning-amber" : "text-text-muted"}`,
-        title: mod.IncompleteReason ?? (collectedTotal !== exhibitTotal ? `${exhibitTotal.toLocaleString()} shown of ${collectedTotal.toLocaleString()} collected` : null),
+        title: mod.IncompleteReason ?? (collectedTotal !== exhibitTotal ? `${fmtN(exhibitTotal)} shown of ${fmtN(collectedTotal)} collected` : null),
       },
       String(exhibitTotal)
     );
@@ -284,7 +284,7 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex, phone =
             "span",
             {
               class: "nav-label text-[10px] text-text-muted shrink-0",
-              title: collected !== exhibitCount ? `${exhibitCount.toLocaleString()} shown of ${collected.toLocaleString()} collected` : null,
+              title: collected !== exhibitCount ? `${fmtN(exhibitCount)} shown of ${fmtN(collected)} collected` : null,
             },
             String(exhibitCount)
           ),

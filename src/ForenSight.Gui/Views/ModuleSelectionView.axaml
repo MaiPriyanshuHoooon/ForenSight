@@ -88,7 +88,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ModuleOptionItem">
                   <StackPanel Spacing="4">
-                    <CheckBox IsChecked="{Binding IsOn}" Tapped="OnCheckBoxTapped">
+                    <CheckBox IsChecked="{Binding IsOn}" IsEnabled="{Binding IsAvailable}" Tapped="OnCheckBoxTapped">
                       <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Flag}" Classes="mono caption" VerticalAlignment="Center" />

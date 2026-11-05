@@ -1,4 +1,4 @@
-import { el, fmtInstant, instantSearchSpellings, isUtcDisplayZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, onDisplayTimezoneChange, highlight, displayZoneName } from "./dom.js";
+import { el, fmtInstant, instantSearchSpellings, isUtcDisplayZone, isInstant, isZoneTimeDisplay, setZoneTimeDisplay, onDisplayTimezoneChange, highlight, displayZoneName, fmtN } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
@@ -271,7 +271,7 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0, allCou
         title: shown === label ? null : label,
         onClick: () => select(state.value === label ? null : label),
       },
-      [dot, el("span", {}, shown), el("span", { class: "mono text-text-muted" }, count.toLocaleString())]
+      [dot, el("span", {}, shown), el("span", { class: "mono text-text-muted" }, fmtN(count))]
     );
     buttons.push({ btn, value: label });
     return btn;
@@ -315,7 +315,7 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0, allCou
             searchBox.classList.toggle("hidden");
           }
         },
-      }, `Show all ${allCountsDesc.length.toLocaleString()} ›`);
+      }, `Show all ${fmtN(allCountsDesc.length)} ›`);
       chips.push(expandBtn);
       chips.push(el("div", { class: "w-full" }, [searchBox, extraContainer]));
     }
@@ -558,8 +558,8 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     container.appendChild(
       el("div", { class: "glass-card border border-warning-amber/40 p-3 mb-4 text-[13px] text-text-secondary" }, [
         el("strong", { class: "text-warning-amber" },
-          `Showing ${truncation.Carried.toLocaleString()} of ${truncation.Total.toLocaleString()} facts. `),
-        `The remaining ${(truncation.Total - truncation.Carried).toLocaleString()} are in facts.json beside this file, ` +
+          `Showing ${fmtN(truncation.Carried)} of ${fmtN(truncation.Total)} facts. `),
+        `The remaining ${fmtN((truncation.Total - truncation.Carried))} are in facts.json beside this file, ` +
           "complete and unmodified — this exhibit carries a fixed number of facts per sub-artifact so it stays openable. " +
           "The cap is ABSOLUTE: no table exceeds it, findings included. Facts scored Medium or above, and every " +
           "Critical finding, get FIRST CLAIM on this table's budget — most severe first, newest first within a tier " +
@@ -584,7 +584,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     const panel = el("section", { class: "mb-8" }, [
       el("div", { class: "flex flex-wrap items-baseline gap-2 mb-3" }, [
         el("h2", { class: "text-[19px] font-semibold text-text-primary" }, recordType),
-        el("span", { class: "text-[12px] text-text-muted" }, `${panelFacts.length.toLocaleString()} record(s)`),
+        el("span", { class: "text-[12px] text-text-muted" }, `${fmtN(panelFacts.length)} record(s)`),
       ]),
     ]);
     container.appendChild(panel);
@@ -743,7 +743,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       ? null
       : el("label", { class: "no-print flex items-center gap-2 text-[12px] text-text-muted cursor-pointer" }, [
           el("input", { type: "checkbox", name: "show-noise", class: "accent-accent-cyan" }),
-          `Show ${noiseCount.toLocaleString()} system-noise fact(s) hidden by default`,
+          `Show ${fmtN(noiseCount)} system-noise fact(s) hidden by default`,
         ]);
   const noiseCheckbox = noiseToggle?.querySelector("input") ?? null;
 
@@ -975,7 +975,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     const shown = Math.min(end, matchedEntries.length);
     pageLabel.textContent = matchedEntries.length === 0
       ? "No rows"
-      : `Rows ${(start + 1).toLocaleString()}–${shown.toLocaleString()} of ${matchedEntries.length.toLocaleString()} (page ${page + 1} of ${pageCount})`;
+      : `Rows ${fmtN((start + 1))}–${fmtN(shown)} of ${fmtN(matchedEntries.length)} (page ${page + 1} of ${pageCount})`;
     firstBtn.disabled = page === 0;
     prevBtn.disabled = page === 0;
     nextBtn.disabled = page >= pageCount - 1;

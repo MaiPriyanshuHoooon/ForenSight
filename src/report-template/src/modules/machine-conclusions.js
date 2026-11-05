@@ -1,4 +1,4 @@
-import { el, slug } from "./dom.js";
+import { el, slug, fmtN } from "./dom.js";
 import { severityBadge, severityTier } from "./theme.js";
 import { CORRELATION_MODULE, parseFinding, GROUP_NAME } from "./correlation.js";
 import { parseRules, NOT_EVALUABLE } from "./correlation-summary.js";
@@ -11,7 +11,7 @@ import { ABSENT, TIER_RANK } from "./correlation-ui.js";
 const ENC = "analyzers.encryption", POSTURE = "COR-POSTURE-01", UNLINKED = "COR-UNLINKED-01";
 const TOP_FINDINGS = 5, MAX_LINES = 12;
 const KIND_NAME = { vm: "virtual machine", container: "container", cloud: "cloud storage" };
-const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const plural = (n, one, many = `${one}s`) => `${fmtN(n)} ${n === 1 ? one : many}`;
 const val = (v) => (ABSENT(v) ? null : String(v));
 const worst = (tiers) => tiers.reduce((a, t) => (TIER_RANK[t] > TIER_RANK[a] ? t : a), "low");
 /** Hash link to the sub-artifact view a record lives in (main.js view ids). */
@@ -39,7 +39,7 @@ function encryption(facts, modules) {
   const containers = [...sub("Encrypted Container"), ...sub("Potential Encrypted Container")];
   if (containers.length) {
     const sure = containers.filter((f) => f.Severity === "High").length;
-    lines.push({ text: `${plural(containers.length, "encrypted container")} found${sure ? `, ${sure.toLocaleString()} confirmed by the container tool's own history` : ""}; the rest are guesses from file contents. Contents stay unreadable without the key.`, tier: worst(containers.map(severityTier)), tag: "Container", href: subHref(containers[0]) });
+    lines.push({ text: `${plural(containers.length, "encrypted container")} found${sure ? `, ${fmtN(sure)} confirmed by the container tool's own history` : ""}; the rest are guesses from file contents. Contents stay unreadable without the key.`, tier: worst(containers.map(severityTier)), tag: "Container", href: subHref(containers[0]) });
   }
   const files = [...sub("EFS Encrypted File"), ...sub("Encrypted Archive")];
   if (files.length) lines.push({ text: `${plural(files.length, "encrypted file or archive", "encrypted files and archives")} found.`, tier: worst(files.map(severityTier)), tag: "Encrypted file", href: subHref(files[0]) });
@@ -123,7 +123,7 @@ function notExamined(modules, truncations, posture) {
   const cut = truncations.filter((t) => t.Total > t.Carried);
   if (cut.length) {
     const rows = cut.reduce((n, t) => n + t.Total - t.Carried, 0);
-    lines.push({ text: `${plural(cut.length, "table")} trimmed by the report's volume budget, ${plural(rows, "row")} left out of this file (all are in facts.json): ${cut.slice(0, 4).map((t) => `${t.SubArtifact} ${t.Carried.toLocaleString()} of ${t.Total.toLocaleString()}`).join("; ")}${cut.length > 4 ? `; and ${cut.length - 4} more` : ""}.`, tier: null, tag: "Trimmed", href: "#scan-integrity" });
+    lines.push({ text: `${plural(cut.length, "table")} trimmed by the report's volume budget, ${plural(rows, "row")} left out of this file (all are in facts.json): ${cut.slice(0, 4).map((t) => `${t.SubArtifact} ${fmtN(t.Carried)} of ${fmtN(t.Total)}`).join("; ")}${cut.length > 4 ? `; and ${cut.length - 4} more` : ""}.`, tier: null, tag: "Trimmed", href: "#scan-integrity" });
   }
   if (posture.note) lines.push({ text: posture.note, tier: null, tag: "Posture", href: "#correlation" });
   return section("notexamined", "Not examined", lines, "none");
@@ -165,7 +165,7 @@ export function renderConclusions(host, conclusions) {
     return el("section", { class: `mc-sec ${isWide(s) || s === loneShort ? "mc-wide" : ""}`, "aria-labelledby": `mc-h-${s.id}` }, [
       el("h3", { id: `mc-h-${s.id}`, class: "mc-title" }, [el("span", { class: "mc-num" }, String(i + 1)), s.title]),
       s.note ? el("p", { class: "mc-note" }, s.note) : null,
-      el("ul", { class: "mc-list" }, [...shown.map(lineNode), more > 0 ? el("li", { class: "mc-more" }, `and ${more.toLocaleString()} more (see the records).`) : null]),
+      el("ul", { class: "mc-list" }, [...shown.map(lineNode), more > 0 ? el("li", { class: "mc-more" }, `and ${fmtN(more)} more (see the records).`) : null]),
     ]);
   });
   const names = (list) => list.map((s) => s.title).join(", ");

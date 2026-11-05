@@ -1,5 +1,5 @@
 import { reportModuleOf } from "./data.js";
-import { el, clear, onDisplayTimezoneChange, isZoneTimeDisplay, displayZoneName, fmtInstant } from "./dom.js";
+import { el, clear, onDisplayTimezoneChange, isZoneTimeDisplay, displayZoneName, fmtInstant, fmtN } from "./dom.js";
 import { severityBadge, severityTier } from "./theme.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 import { timezoneToggle } from "./facts-table.js";
@@ -29,7 +29,7 @@ export function checksLine(coverage) {
   const notEval = rules.filter((r) => !(r.found > 0) && NOT_EVALUABLE.test(r.status)).length;
   const noMatch = rules.length - found - notEval;
   const n = Number(coverage.Fields?.unlinked_signals) || 0;
-  return `Checks: ${rules.length} rules · ${found} found · ${noMatch} no match · ${notEval} not evaluable · ${n.toLocaleString()} unlinked signal${n === 1 ? "" : "s"}`;
+  return `Checks: ${rules.length} rules · ${found} found · ${noMatch} no match · ${notEval} not evaluable · ${fmtN(n)} unlinked signal${n === 1 ? "" : "s"}`;
 }
 
 export function parseFinding(fact) {
@@ -350,7 +350,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
       const h = n ? 3 + (n / bmax) * 30 : 0, x = L + (i * (R - L)) / NB;
       if (!h) return;
       const b = add(svg, "rect", { x, y: 40 - h, width: Math.max(1, (R - L) / NB - 2), height: h, rx: 2, fill: "var(--color-low-slate)", "fill-opacity": 0.6 });
-      hover(b, (e) => showTip(e, `${n.toLocaleString()} act(s)`, [["From", `${dayLabel(Math.floor((T0 + (i * (T1 - T0)) / NB) / DAY))} ${String(new Date(T0 + (i * (T1 - T0)) / NB).getUTCHours()).padStart(2, "0")}:00`], ["What", "every dated act the engine counted, not only the findings"]]));
+      hover(b, (e) => showTip(e, `${fmtN(n)} act(s)`, [["From", `${dayLabel(Math.floor((T0 + (i * (T1 - T0)) / NB) / DAY))} ${String(new Date(T0 + (i * (T1 - T0)) / NB).getUTCHours()).padStart(2, "0")}:00`], ["What", "every dated act the engine counted, not only the findings"]]));
     });
     const yB = top + Math.max(1, lanes.length) * LH - 8, nd = state.r1 - state.r0 + 1, every = Math.max(1, Math.ceil(nd / 8));
     for (let d = state.r0; d <= state.r1; d += every) {

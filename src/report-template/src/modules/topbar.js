@@ -1,5 +1,5 @@
 import { isPhoneReport } from "./phone.js";
-import { el, fmtDateTimeUtc, fmtInstantZone, hasDisplayZone } from "./dom.js";
+import { el, fmtDateTimeUtc, fmtInstantZone, hasDisplayZone, fmtN } from "./dom.js";
 // Inlined as a base64 data: URI by the singlefile build — the report must open from a USB stick
 // with no network and no sibling files, so an <img src="logo.png"> would be a broken image on the
 // evidence copy. main.js imports the SAME module specifier for the browser-tab icon, so the bundle
@@ -58,7 +58,7 @@ function exportDropdown({ loadPayload, factCount, scanMetadata, flushAllViews })
     el("div", { class: "kebab-section-label" }, "Print / PDF"),
     item("Summary exhibit", () => print("summary", printCtx), "Totals, charts and all High/Critical findings"),
     item("This view only", () => print("current", printCtx), "What is on screen, with its filter stated"),
-    item("Complete record", () => print("complete", printCtx), `Every row — roughly ${completePages.toLocaleString()} pages`),
+    item("Complete record", () => print("complete", printCtx), `Every row — roughly ${fmtN(completePages)} pages`),
     el("div", { class: "kebab-section-label" }, "Data"),
     // Async: facts now live in one gzip island per module, decoded on demand. An export is a
     // click, so it can afford to await them; the Dashboard could not, which is the whole point.

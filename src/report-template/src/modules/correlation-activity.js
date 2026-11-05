@@ -1,4 +1,4 @@
-import { el, clear, displayZoneName, isZoneTimeDisplay } from "./dom.js";
+import { el, clear, displayZoneName, isZoneTimeDisplay, fmtN } from "./dom.js";
 import { add, hover, showTip, heat, SEV_VAR, TIER_RANK, DAY, WD, toLocal, dayIndex, hourOf, dayLabel, dayLabelY, monthOf, weekdayOf, cardHead, maxOf, onAccount, dateRangeInputs } from "./correlation-ui.js";
 
 // Activity (gateway correlation-engine.md §3.9): the calendar and hour heatmap, built from the engine's Activity Day facts —
@@ -159,7 +159,7 @@ export function renderActivity(card, ctx) {
       stroke: ring ?? "none", "stroke-width": 1.6, "stroke-dasharray": st.length ? null : "3 2", opacity: inR ? 1 : 0.3 });
     sq.addEventListener("click", (e) => { if (e.shiftKey && state.anchor != null) setRange(state.anchor, d); else { state.anchor = d; setRange(d, d); } });
     hover(sq, (e) => showTip(e, `${WD[weekdayOf(d)]} ${dayLabelY(d)}`, [
-      ["Activity", n ? `${n.toLocaleString()} act(s)` : "no records"],
+      ["Activity", n ? `${fmtN(n)} act(s)` : "no records"],
       ...(sil ? [["Silent", `${sil[1] - sil[0] + 1} days with no records. ${SILENT_WORDING}.`]] : []),
       ...st.slice(0, 6).map(({ f, s }) => [f.shortName, s.step]),
     ], ring));

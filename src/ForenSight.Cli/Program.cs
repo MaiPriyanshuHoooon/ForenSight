@@ -255,6 +255,13 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
                   "for images/scanned PDFs, OCRs via a vendored sidecar tesseract/pdfium CLI. Off by " +
                   "default (no extra file-body reads without it).",
 };
+var noOcrOption = new Option<bool>("--no-ocr")
+{
+    Description = "OPT-OUT, only meaningful with --lab --content-extraction: skip OCR. Documents, e-mails and " +
+                  "PDFs with a text layer are still read in full; images and scanned/image-only PDF pages are not " +
+                  "read for text and the OCR sidecar is never started. OCR is the slowest part of a Lab scan. " +
+                  "The footprint log counts what was skipped.",
+};
 var allEventIdsOption = new Option<bool>("--all-event-ids")
 {
     Description = "OPT-OUT: collect EVERY event record from every channel in Lab Mode, not just the " +
@@ -536,6 +543,7 @@ scanCommand.Options.Add(reportCapOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
+scanCommand.Options.Add(noOcrOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(hashScopeOption);
 scanCommand.Options.Add(contentScopeOption);
@@ -585,6 +593,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
+        var noOcr = parseResult.GetValue(noOcrOption);
         var hashAll = parseResult.GetValue(hashAllOption);
         var hashScopeRoots = parseResult.GetValue(hashScopeOption) ?? Array.Empty<string>();
         var contentScopeRoots = parseResult.GetValue(contentScopeOption) ?? Array.Empty<string>();
@@ -854,6 +863,10 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
 
         // Lab-gated like --content-extraction/--carve-unallocated: lifting the hashing cap is a
         // deliberate lab-bench decision, never something an on-scene pass should do by accident.
+        // Accepted, but says so when there is no OCR to turn off; the report's scan settings mark it inert too.
+        if (noOcr && !(lab && contentExtraction))
+            Console.Error.WriteLine("Note: --no-ocr has no effect without --lab --content-extraction; it is recorded as inert.");
+
         if (hashAll && !lab)
         {
             Console.Error.WriteLine("--hash-all requires --lab (lifting the per-file hashing cap is Lab-Mode-only).");
@@ -990,7 +1003,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             workerThreads: workerThreads,
             device: device,
             evidenceSource: evidenceSource,
-            iosBackupPassword: iosBackupPassword);
+            iosBackupPassword: iosBackupPassword,
+            ocr: !noOcr);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

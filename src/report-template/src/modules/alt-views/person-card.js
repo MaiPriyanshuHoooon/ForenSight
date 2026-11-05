@@ -1,3 +1,4 @@
+import { fmtN } from "../dom.js";
 import { el, bdi, clickable, vlist, nameWarn } from "./util.js";
 
 const COUNT_SUBS = [["WhatsApp Messages", "WhatsApp message(s)", "chat"], ["Messages", "SMS message(s)", "chat"], ["Call Log", "call(s)", "recents"], ["WhatsApp Calls", "WhatsApp call(s)", "recents"]];
@@ -57,7 +58,7 @@ export const view = {
         let n = 0, peer = "";
         for (const k of keys) { const v = idx.get(sub).counts.get(k) ?? 0; if (v && !peer) peer = c.nums.find((x) => digits(x) === k); n += v; }
         if (!n) continue;
-        const b = el("button", { type: "button", class: "bc-act" }, `${n.toLocaleString()} ${label}`);
+        const b = el("button", { type: "button", class: "bc-act" }, `${fmtN(n)} ${label}`);
         b.addEventListener("click", (e) => { e.stopPropagation(); ctx.navigate(sub, viewId, { peer }, idx.get(sub).moduleId); });
         out.push(b);
       }

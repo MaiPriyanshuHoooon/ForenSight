@@ -1,4 +1,4 @@
-import { el, clear, displayParts, fmtInstant } from "./dom.js";
+import { el, clear, displayParts, fmtInstant, fmtN } from "./dom.js";
 import { makeColumnsResizable } from "./resizable-table.js";
 
 // Shared drawing helpers for the Correlation page. Every value from a fact reaches the DOM as text, never markup.
@@ -194,7 +194,7 @@ export function pager(rows, scroller, perPage = 25) {
   function go(p) {
     page = Math.max(0, Math.min(pages - 1, p));
     rows.forEach((r, i) => r.classList.toggle("page-hidden", Math.floor(i / perPage) !== page));
-    label.textContent = `Page ${page + 1} of ${pages} · ${rows.length.toLocaleString()} rows`;
+    label.textContent = `Page ${page + 1} of ${pages} · ${fmtN(rows.length)} rows`;
     prev.disabled = page === 0;
     next.disabled = page === pages - 1;
     if (scroller) scroller.scrollTop = 0;

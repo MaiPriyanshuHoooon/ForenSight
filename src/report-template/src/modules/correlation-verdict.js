@@ -1,4 +1,4 @@
-import { el, slug } from "./dom.js";
+import { el, slug, fmtN } from "./dom.js";
 import { NOT_EVALUABLE, parseRules } from "./correlation-summary.js";
 import { ABSENT } from "./correlation-ui.js";
 
@@ -54,7 +54,7 @@ export function renderVerdict(host, v, goActivity) {
   const clean = v.state === "clean";
   const tone = clean ? "text-success-emerald" : "text-warning-amber";
   const meta = clean
-    ? [`${plural(v.evaluated.length, "rule")} checked, none matched`, v.acts != null ? `${v.acts.toLocaleString()} dated acts` : null, v.span].filter(Boolean).join(" · ")
+    ? [`${plural(v.evaluated.length, "rule")} checked, none matched`, v.acts != null ? `${fmtN(v.acts)} dated acts` : null, v.span].filter(Boolean).join(" · ")
     : v.hasCoverage ? "No rule could be checked, so nothing was ruled out." : "This report has no Correlation Coverage record, so nothing was ruled out.";
   host.appendChild(el("div", { class: "flex items-start gap-3" }, [
     el("span", { class: `cor-verdict-icon ${tone}`, "aria-hidden": "true" }, clean ? "✓" : "!"),

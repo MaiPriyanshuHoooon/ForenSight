@@ -1,4 +1,4 @@
-import { el } from "./dom.js";
+import { el, fmtN } from "./dom.js";
 import { expandTablesForPrint, restoreTablesAfterPrint, expandTableInContainer } from "./facts-table.js";
 
 /**
@@ -61,7 +61,7 @@ function completenessStamp(scanMetadata, mode) {
       "p",
       {},
       total > 0
-        ? `The complete, untrimmed record is ${total.toLocaleString()} fact(s) in 'facts.json', written beside this report.`
+        ? `The complete, untrimmed record is ${fmtN(total)} fact(s) in 'facts.json', written beside this report.`
         : "The complete, untrimmed record is in 'facts.json', written beside this report."
     ),
   ];

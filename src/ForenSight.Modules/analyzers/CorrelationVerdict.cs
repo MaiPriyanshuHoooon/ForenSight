@@ -218,10 +218,11 @@ internal static class CorrelationVerdict
     /// <summary>Evaluates the verdict over the facts and the findings the engine has built; actsOn is false only on the defensive path where correlation rules are switched off.
     /// A phone-only scan gets no verdict. evidence is what the scan really did; null (no ScanRunner) falls back to "a module ran if it emitted a fact" and "a list exists if its folder has a file".</summary>
     public static VerdictResult? Evaluate(IReadOnlyList<Fact> facts, IReadOnlyList<Fact> findings, IReadOnlyDictionary<int, string> refs, PostureResult posture,
-        IReadOnlyDictionary<string, int> moduleRows, string sidecarBaseDirectory, bool actsOn, bool phoneOnly, VerdictEvidence? evidence = null)
+        IReadOnlyDictionary<string, int> moduleRows, string sidecarBaseDirectory, bool actsOn, bool phoneOnly, VerdictEvidence? evidence = null, SelfIdentity? selfId = null)
     {
         if (phoneOnly) return null;   // a phone verdict is out of scope
-        var self = SelfIdentity.From(facts);
+        var self = selfId ?? SelfIdentity.None;
+        var selfRows = 0;
         var docNoise = NoiseClassifier.DocumentPathIsNoise(sidecarBaseDirectory);
         var acc = new Dictionary<string, Acc>(StringComparer.Ordinal);
         Acc Get(string id) { if (!acc.TryGetValue(id, out var a)) acc[id] = a = new Acc(i => ContentKey(facts[i])); return a; }
@@ -253,7 +254,7 @@ internal static class CorrelationVerdict
         for (var i = 0; i < facts.Count; i++)
         {
             var f = facts[i];
-            if (f.ModuleId == CorrelationTable.ModuleId || IsMobile(f) || self.IsSelf(f)) continue;   // the tool never scores itself
+            if (f.ModuleId == CorrelationTable.ModuleId || IsMobile(f) || (self.IsSelf(f) && ++selfRows > 0)) continue;   // the tool never scores itself
             if (f.SubArtifact == "Document Content") docText = true;
             if (V(f, "noise_class") is { Length: > 0 } && !(f.Severity is { } nsv && nsv >= Severity.Medium)) continue;   // a stamped row DropSystemNoise will remove, unless an analyzer scored it Medium or above
             var rt = V(f, "record_type");
@@ -457,6 +458,7 @@ internal static class CorrelationVerdict
         // not examined
         var notExamined = new List<string>();
         void Not(bool cond, string text) { if (cond && !notExamined.Contains(text)) notExamined.Add(text); }
+        Not(selfRows > 0, $"{selfRows:N0} row(s) from ForenSight's own run (its process, binary and output folder) were not scored.");
         Not(!actsOn, "Correlation rules were switched off for this scan, so linked-act indicators were not evaluated.");
         Not(!fileCat, $"The file-category scan {(Failed("crossplatform.filecategory") ? "failed" : "did not run")}: installed tools, wallets, torrents and cloud-sync folders were not examined.");
         Not(!enc, $"The encryption scan {(Failed("crossplatform.encryption") ? "failed" : "did not run")}: encrypted containers and full-disk encryption were not examined.");

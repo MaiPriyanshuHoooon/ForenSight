@@ -110,6 +110,18 @@ public static class ScanSettings
                     "NOT looked for. No document, e-mail or image body was opened, parsed or OCR'd, so no file content was searched — only metadata."),
             },
 
+            (context.OcrEnabled, context.ContentExtractionEnabled && context.LabMode) switch
+            {
+                (true, true) => On("OCR of images and scanned PDFs",
+                    "Enabled: images and PDFs with no text layer were passed to the OCR sidecar where one was present. Whether it was provisioned, and what it cost, is in the footprint log."),
+                (false, true) => Off("OCR of images and scanned PDFs",
+                    "TURNED OFF by the operator (--no-ocr). Documents, e-mails and PDFs with a text layer were still read in full, but no image and no scanned/image-only PDF page was read for text and the OCR sidecar was never started. The footprint log counts what was skipped. Text that exists only inside a picture or a scan was NOT searched — its absence from this report is not a finding."),
+                (false, false) => Inert("OCR of images and scanned PDFs",
+                    "--no-ocr was accepted but is inert: document content extraction (Lab Mode plus --content-extraction) is not on for this run, so there was nothing to OCR either way."),
+                (true, false) => Off("OCR of images and scanned PDFs",
+                    "Not applicable: document content extraction is not on for this run, so no image or scanned PDF was read for text."),
+            },
+
             (context.CarveUnallocatedOptIn, context.LabMode) switch
             {
                 (true, true) => On("Signature carving of deleted files",

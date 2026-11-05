@@ -61,7 +61,7 @@ internal static class BehaviourRules
             R(@"base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b[^\r\n|;]*\||\|\s*base64[^\r\n|;]*\s-{1,2}(d|decode|D)\b"), true),
         new("hidden execution",
             "shell-evaluates a substituted command (eval) instead of naming the command directly",
-            R(@"\beval\s+[""']?[$`]\((?![^)\r\n]{0,80}\b(brew\s+shellenv|pyenv\s+init|rbenv\s+init|nodenv\s+init|jenv\s+init|direnv\s+hook|starship\s+init|zoxide\s+init|fnm\s+env|mise\s+activate|ssh-agent|dircolors|gdircolors|lesspipe|opam\s+env|luarocks\s+path)\b)"), false),   // stock shell-init generators are not hidden execution
+            R(@"\beval\s+[""']?[$`]\((?!\s*(?:\S*/)?(?:brew\s+shellenv|pyenv\s+init|rbenv\s+init|nodenv\s+init|jenv\s+init|direnv\s+hook|starship\s+init|zoxide\s+init|fnm\s+env|mise\s+activate|ssh-agent|dircolors|gdircolors|lesspipe|opam\s+env|luarocks\s+path)(?:\s+[-\w./=]+)*\s*\))"), false),   // a stock shell-init generator is exempt only when it is the whole substitution
         new("hidden execution",
             "PowerShell encoded command and/or a hidden window style",
             R(@"powershell(\.exe)?[^\r\n]*\s-{1,2}(e|ec|enc|encodedcommand)\b|-{1,2}w(indowstyle)?\s+hidden\b"), true),

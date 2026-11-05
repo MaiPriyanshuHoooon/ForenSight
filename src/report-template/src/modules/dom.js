@@ -259,3 +259,6 @@ export function highlight(value, literalTerms, expandedSubstring, expandedBounda
   if (text.length > 0) flush(text.length);
   return nodes;
 }
+
+// Numbers print identically on every examiner's machine (never the browser locale).
+export const fmtN = (n) => Number(n).toLocaleString("en-US");

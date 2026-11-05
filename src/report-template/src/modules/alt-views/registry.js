@@ -22,7 +22,7 @@
 //   ctx.virtualList(container, items, renderItem, opts)   see virtual-list.js
 //   Build DOM with el()/textContent from ../dom.js, never innerHTML with a field value. Print: .alt-host is hidden and the table prints instead.
 //   Style with --color-* tokens, solid fills on scrolling surfaces, no backdrop-filter. Severity colours are for analyzer severity only.
-import { el, onDisplayTimezoneChange, slug } from "../dom.js";
+import { el, onDisplayTimezoneChange, slug, fmtN } from "../dom.js";
 import { actTimes } from "./util.js";
 import { virtualList } from "./virtual-list.js";
 import { view as chat } from "./chat.js";
@@ -108,8 +108,8 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAl
 
   const tr = truncation && truncation.Total > truncation.Carried ? truncation : null;
   const banner = () => el("div", { class: "alt-trim", role: "note" }, [
-    el("strong", {}, `Showing ${tr.Carried.toLocaleString()} of ${tr.Total.toLocaleString()} facts. `),
-    `The remaining ${(tr.Total - tr.Carried).toLocaleString()} are in facts.json beside this file; the table view carries the same trimmed set.`,
+    el("strong", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} facts. `),
+    `The remaining ${fmtN((tr.Total - tr.Carried))} are in facts.json beside this file; the table view carries the same trimmed set.`,
   ]);
 
   let entries = [], facts = [], flt = { q: "", from: null, to: null, noise: false }, visible = false, dispose = null, timer = 0, loading = false;

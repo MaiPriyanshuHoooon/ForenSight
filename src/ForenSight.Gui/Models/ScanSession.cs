@@ -145,6 +145,8 @@ public sealed class ScanSession
     /// suppressing <c>hashAll</c> and <c>wifiPasswords</c>, which are local-only and are now carried
     /// (see below) — a GUI operator could not widen hashing at all, with nothing said about why.</summary>
     public bool ContentExtraction { get; set; }
+    /// <summary>OCR inside content extraction; false = CLI --no-ocr.</summary>
+    public bool Ocr { get; set; } = true;
     public bool CarveUnallocated { get; set; }
     public bool EncryptionFileTriage { get; set; }
     public bool BitlockerRecoveryKey { get; set; }
@@ -240,6 +242,7 @@ public sealed class ScanSession
         SidecarPath = null;
         CaptureRam = false;
         ContentExtraction = false;
+        Ocr = true;
         CarveUnallocated = false;
         EncryptionFileTriage = false;
         BitlockerRecoveryKey = false;

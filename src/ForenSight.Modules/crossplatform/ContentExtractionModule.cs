@@ -131,9 +131,11 @@ public sealed class ContentExtractionModule : ICollectorModule
             $"ephemeral scratch dir '{scratchDir}', inside this run's scratch root in --output (the operator's output " +
             "media unless --output is on the target; never the host's temp folder), deleted (recursive) when this " +
             "module ends regardless of outcome and again with the whole scratch root at run end. Deleted, not wiped: " +
-            "the bytes stay recoverable from the output media's free space until overwritten. tesseract is spawned " +
-            "with TMP/TEMP/TMPDIR set to the scratch root; whether this tesseract/Leptonica build writes any temp file " +
-            "of its own, and whether it honours those variables, is not verified.");
+            "the bytes stay recoverable from the output media's free space until overwritten. " +
+            (context.OcrEnabled
+                ? "tesseract is spawned with TMP/TEMP/TMPDIR set to the scratch root; whether this tesseract/Leptonica build " +
+                  "writes any temp file of its own, and whether it honours those variables, is not verified."
+                : "OCR was turned off by the operator (--no-ocr): the OCR sidecar is never started this run and no image body is opened."));
 
         try
         {
@@ -287,6 +289,15 @@ public sealed class ContentExtractionModule : ICollectorModule
         {
             // Emitted even when the operator skips mid-walk, so a partial run still reports what its spawns cost.
             OcrSidecarRunner.RecordTimingSummary(Id, context);
+            if (!context.OcrEnabled)
+            {
+                var skipped = ContentExtraction.OcrOffFor(context);
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"OCR turned off by the operator: {Interlocked.Read(ref skipped.Images):N0} image(s) and " +
+                    $"{Interlocked.Read(ref skipped.ScannedPdfs):N0} scanned PDF(s) were not read for text (--no-ocr; e-mail " +
+                    "attachments included). Each scanned PDF is listed as its own row; the images were not opened at all. Text " +
+                    "that exists only inside a picture or a scan was NOT searched, so its absence is not a finding.");
+            }
             // Ephemeral scratch purge regardless of outcome (§3/§6 — rasterization spill + attachment
             // materialization must never survive past this module's own run).
             PurgeScratchDir(scratchDir, context.Footprint, Id);
@@ -541,7 +552,8 @@ public sealed class ContentExtractionModule : ICollectorModule
         || error.Contains("Exception", StringComparison.Ordinal)
         || error.Contains("incompatible", StringComparison.OrdinalIgnoreCase)
         || error.Contains("encrypted", StringComparison.OrdinalIgnoreCase)
-        || error.Contains("password", StringComparison.OrdinalIgnoreCase);
+        || error.Contains("password", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("OCR turned off", StringComparison.Ordinal);
 
     /// <summary>D-OCRFAIL: the ONE sidecar-wide coverage gap (never a per-file one) — the exact
     /// message <see cref="OcrSidecarRunner"/> returns when the tesseract binary/tessdata is absent,

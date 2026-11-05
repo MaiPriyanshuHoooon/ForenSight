@@ -1,4 +1,4 @@
-import { el, fmtDateTimeUtc, fmtDuration } from "./dom.js";
+import { el, fmtDateTimeUtc, fmtDuration, fmtN } from "./dom.js";
 import { subArtifactBrief } from "./sub-artifact-brief.js";
 
 /** Gateway #7 (docs/gateways/ram-acquisition.md) §6 Q5 — the RAM Capture
@@ -27,7 +27,7 @@ function fmtBytes(byteCountStr) {
     v /= 1024;
     i += 1;
   }
-  return `${i === 0 ? v : v.toFixed(2)} ${units[i]} (${n.toLocaleString()} bytes)`;
+  return `${i === 0 ? v : v.toFixed(2)} ${units[i]} (${fmtN(n)} bytes)`;
 }
 
 function ramSizeIsFallback(fields) {

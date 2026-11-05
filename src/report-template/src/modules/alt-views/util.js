@@ -1,5 +1,5 @@
 // Shared helpers for alternate views, built on dom.js (el, highlight, display-zone time); data reaches the page via textContent only.
-import { el, highlight, fmtInstant, displayParts } from "../dom.js";
+import { el, highlight, fmtInstant, displayParts, fmtN } from "../dom.js";
 export { el };
 import { fieldLabelFor, fieldValueFor } from "../field-labels.js";
 export { fieldLabelFor, fieldValueFor };
@@ -91,7 +91,7 @@ export function facets(items, specs, onChange) {
     const row = el("div", { class: "abb-facet" }, el("span", { class: "abb-muted" }, label));
     const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12), chips = [];
     for (const [v, n] of top) {
-      const b = el("button", { type: "button", class: "abb-chip", "aria-pressed": "false" }, [bdi(v), ` ${n.toLocaleString()}`]);
+      const b = el("button", { type: "button", class: "abb-chip", "aria-pressed": "false" }, [bdi(v), ` ${fmtN(n)}`]);
       b.addEventListener("click", () => {
         if (sel.get(label) === v) sel.delete(label); else sel.set(label, v);
         chips.forEach((c, i) => c.setAttribute("aria-pressed", String(sel.get(label) === top[i][0])));
@@ -107,9 +107,11 @@ export function facets(items, specs, onChange) {
 }
 // A facet spec for a raw field.
 export const fld = (key) => [fieldLabelFor(key), (f) => fieldValueFor(key, f.Fields?.[key])];
+// An honest chip for rows a view cannot place (no name / no date / no path): the table still lists them.
+export const hiddenChip = (n, why, cls) => (n > 0 ? el("span", { class: cls }, `${fmtN(n)} row${n === 1 ? "" : "s"} not shown (${why}) \u2014 see Table`) : null);
 // Chips telling what a family() answer holds: rows pulled from other sub-artifacts, trimmed ones, and a pending cross-module join.
 export const famChips = (fam, cls) => [
-  ...fam.from.map(({ sub, n }) => el("span", { class: cls }, `+${n.toLocaleString()} from ${sub}`)),
-  ...fam.trimmed.map((t) => el("span", { class: cls }, `${t.sub}: showing ${t.carried.toLocaleString()} of ${t.total.toLocaleString()}`)),
+  ...fam.from.map(({ sub, n }) => el("span", { class: cls }, `+${fmtN(n)} from ${sub}`)),
+  ...fam.trimmed.map((t) => el("span", { class: cls }, `${t.sub}: showing ${fmtN(t.carried)} of ${fmtN(t.total)}`)),
   fam.pending ? el("span", { class: cls }, "analyzer findings still loading") : null,
 ].filter(Boolean);

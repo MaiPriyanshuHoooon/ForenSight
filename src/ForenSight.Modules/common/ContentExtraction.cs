@@ -71,6 +71,13 @@ internal static class ContentExtraction
     /// <c>AggregateOcrDeadlinePerFile</c> (180s), which is narrower-scoped — it only bounds one
     /// PDF's own rasterized-page loop. This one wraps that AND every standalone-image OCR call
     /// anywhere in the same top-level file's attachment tree; the two nest, they don't duplicate.</summary>
+    /// <summary>Per-scan tally of what --no-ocr skipped, keyed off the context like OcrSidecarRunner's stats.</summary>
+    internal sealed class OcrOffTally { public long Images, ScannedPdfs; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CollectionContext, OcrOffTally> OcrOffByScan = new();
+    internal static OcrOffTally OcrOffFor(CollectionContext context) => OcrOffByScan.GetValue(context, _ => new OcrOffTally());
+
+    internal const string OcrTurnedOffError = "no text layer (scanned/image-only PDF) and OCR turned off by the operator (--no-ocr) — page images not read";
+
     public static readonly TimeSpan AggregateOcrBudgetPerTopLevelFile = TimeSpan.FromSeconds(180);
 
     /// <summary>Threaded through one top-level file's whole (possibly recursive) extraction to
@@ -191,6 +198,13 @@ internal static class ContentExtraction
         }
 
         var budget = ocrBudget ?? new OcrBudget(AggregateOcrBudgetPerTopLevelFile);
+
+        // --no-ocr: an image is never opened, only counted for the footprint line.
+        if (format == "image" && !context.OcrEnabled)
+        {
+            Interlocked.Increment(ref OcrOffFor(context).Images);
+            return Array.Empty<Fact>();
+        }
 
         IReadOnlyList<Fact> facts;
         try
@@ -324,6 +338,14 @@ internal static class ContentExtraction
         // add) without being genuinely text-searchable.
         if (pageCount > 0 && capped.Trim().Length < 20)
         {
+            // --no-ocr: kept as a coverage-gap row so the examiner sees which scans were not read.
+            if (!context.OcrEnabled)
+            {
+                Interlocked.Increment(ref OcrOffFor(context).ScannedPdfs);
+                return BuildFact(moduleId, path, "pdf", "pdfpig", null, false, pageCount, null, containerPath, depth,
+                    OcrTurnedOffError, probabilistic: false);
+            }
+
             // MEDIUM-1 hardening: the aggregate OCR budget for this whole top-level file/attachment
             // tree may already be spent (e.g. earlier sibling attachments burned it) — skip this
             // PDF's rasterize+OCR entirely rather than starting a run doomed to be cut short anyway.

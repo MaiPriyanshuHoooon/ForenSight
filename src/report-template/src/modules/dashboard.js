@@ -1,4 +1,4 @@
-import { el, slug, fmtDuration } from "./dom.js";
+import { el, slug, fmtDuration, fmtN } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { statTile, statTileLink, widgetCard, rankedList } from "./widgets.js";
 import { severityMixCounts } from "./data.js";
@@ -71,9 +71,9 @@ export function renderDashboard(container, { scanMetadata, summary, footprintCou
     el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4" }, [
       statTile(
         "Facts collected",
-        totalCollected.toLocaleString(),
+        fmtN(totalCollected),
         "text-text-primary",
-        totalCollected !== totalFacts ? `${totalFacts.toLocaleString()} in this exhibit` : null
+        totalCollected !== totalFacts ? `${fmtN(totalFacts)} in this exhibit` : null
       ),
       statTile("Sub-artifacts covered", subArtifactCount),
       statTile("Footprint entries logged", footprintCount, footprintCount > 0 ? "text-warning-amber" : "text-text-primary"),

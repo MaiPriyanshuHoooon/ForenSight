@@ -1,4 +1,4 @@
-import { el, clear, highlight } from "./dom.js";
+import { el, clear, highlight, fmtN } from "./dom.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "./smart-match.js";
 import { severityBadge, severityTier } from "./theme.js";
@@ -86,7 +86,7 @@ function suggestionChip(label, count, highValue, onPick) {
     [
       highValue ? el("span", { class: "w-1.5 h-1.5 rounded-full bg-warning-amber shrink-0" }) : null,
       el("span", {}, label),
-      el("span", { class: "mono text-text-muted" }, count.toLocaleString()),
+      el("span", { class: "mono text-text-muted" }, fmtN(count)),
     ]
   );
 }
@@ -160,7 +160,7 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
       "aria-pressed": String(moduleFilter === id),
       title: id ?? "Every module in this report",
       onClick: () => selectModule(moduleFilter === id ? null : id),
-    }, [el("span", {}, label), count == null ? null : el("span", { class: "mono text-text-muted" }, count.toLocaleString())]);
+    }, [el("span", {}, label), count == null ? null : el("span", { class: "mono text-text-muted" }, fmtN(count))]);
     moduleButtons.push({ btn, value: id });
     return btn;
   }
@@ -255,7 +255,7 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
 
     if (tokens.length === 0) {
       summary.textContent = scopeName
-        ? `Searching ${scopeName} only (${pool.length.toLocaleString()} fact(s)). Type a term, or pick a suggestion below.`
+        ? `Searching ${scopeName} only (${fmtN(pool.length)} fact(s)). Type a term, or pick a suggestion below.`
         : "Type a term, or pick a suggestion below.";
       suggestions.classList.remove("hidden");
       scheduleSuggestions();
@@ -292,7 +292,7 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
     summary.textContent =
       hits.length > shown.length
         ? `${hits.length} fact(s)${within} match — showing the first ${shown.length}.`
-        : `${hits.length} of ${pool.length.toLocaleString()} fact(s)${within} match.`;
+        : `${hits.length} of ${fmtN(pool.length)} fact(s)${within} match.`;
     for (const e of shown) results.appendChild(matchCard(e.fact, hl));
   }
 

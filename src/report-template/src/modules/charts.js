@@ -1,3 +1,4 @@
+import { fmtN } from "./dom.js";
 import {
   Chart,
   BarController,
@@ -155,7 +156,7 @@ export function renderFactsBar(canvas, countsDesc, colorMap, { log = false } = {
           // a tolerance instead.
           callback: (value) => {
             const log10 = Math.log10(value);
-            return Math.abs(log10 - Math.round(log10)) < 1e-9 ? Number(value).toLocaleString() : "";
+            return Math.abs(log10 - Math.round(log10)) < 1e-9 ? fmtN(Number(value)) : "";
           },
         },
         border: { display: false },

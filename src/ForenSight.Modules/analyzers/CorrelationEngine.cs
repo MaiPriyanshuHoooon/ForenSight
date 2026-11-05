@@ -806,7 +806,7 @@ internal sealed class CorrelationEngine
     // ===== Finish ======================================================================================
 
     /// <summary>Runs the whole stage over a fact list: observe each fact, finish, stamp finding_refs on cited facts, append the new facts.</summary>
-    public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint, bool playbooksOff = false, IReadOnlyList<ModuleRun>? modulesRun = null)
+    public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint, bool playbooksOff = false, IReadOnlyList<ModuleRun>? modulesRun = null, RunIdentity? self = null)
     {
         if (facts.Count == 0) return facts;   // nothing was collected, so there is nothing to correlate or cover
         facts = StripRefs(facts);
@@ -822,9 +822,10 @@ internal sealed class CorrelationEngine
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
         var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
         var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint.Snapshot().Any(x => x.Detail.Contains("crypto address watchlist", StringComparison.Ordinal)) ? new FootprintLog() : footprint, null, CorrelationTable.ModuleId);   // the keyword analyzer already disclosed it; one line only
-        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, SidecarDir = sidecarBaseDirectory, ScanEvidence = modulesRun is null ? null : VerdictEvidence.From(modulesRun, footprint), MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)), Self = SelfIdentity.From(facts) };
+        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, SidecarDir = sidecarBaseDirectory, ScanEvidence = modulesRun is null ? null : VerdictEvidence.From(modulesRun, footprint), MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)), Self = SelfIdentity.From(self) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
+        if (self is not null) footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: {facts.Count(engine.Self.IsSelf):N0} row(s) belonging to ForenSight's own run (pid {self.Pid}, its binary, its output folder) were excluded from correlation and the verdict.");
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
         for (var i = 0; i < facts.Count; i++)
         {
@@ -974,7 +975,7 @@ internal sealed class CorrelationEngine
         res.Footprint.Add($"Correlation off-host evidence: {posture.OffHost.Count:N0} VM, container or cloud-only item(s) whose files this host does not hold, listed as unscored Off-host Evidence rows; they never feed a finding's severity.");
 
         // the triage verdict reads facts, findings and posture signals, so it runs after all of them; it never feeds a finding
-        var verdict = CorrelationVerdict.Evaluate(facts, res.Findings, res.Refs, posture, _moduleRows, SidecarDir, PostureOn, PhoneOnlyScan(), ScanEvidence);
+        var verdict = CorrelationVerdict.Evaluate(facts, res.Findings, res.Refs, posture, _moduleRows, SidecarDir, PostureOn, PhoneOnlyScan(), ScanEvidence, Self);
         if (verdict is not null)
         {
             res.Verdict = verdict.Fact;

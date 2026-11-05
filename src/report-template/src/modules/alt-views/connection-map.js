@@ -1,4 +1,4 @@
-import { el, pick, bdi, famChips, facets, fld } from "./util.js";
+import { hiddenChip, el, pick, bdi, famChips, facets, fld } from "./util.js";
 
 const SUBS = ["Network Connections", "C2 Endpoint Match"]; // a real graph only where there are endpoints to draw
 const FAM = [...SUBS, "Firewall", "External IP"];
@@ -31,21 +31,23 @@ export const view = {
     r.append(stat, ...(fb.node ? [fb.node] : []), stage);
     const draw = () => {
       const ep = new Map();
+      let local = 0;
       for (const f of conns.filter(fb.pass)) {
         const host = hostOf(f.Fields?.remote_address);
-        if (NOISE.has(host)) continue;
+        if (NOISE.has(host)) { local++; continue; }
         let e = ep.get(host); if (!e) ep.set(host, e = { host, n: 0, facts: [], bad: bad.has(host), procs: new Set() });
         e.n++; e.facts.push(f); if (f.Fields?.owner_command) e.procs.add(f.Fields.owner_command);
       }
       for (const b of bad) if (b && !ep.has(b)) ep.set(b, { host: b, n: 0, facts: c2.filter((f) => hostOf(pick(f.Fields, C2_KEYS)) === b), bad: true, procs: new Set() });
       const list = [...ep.values()].sort((a, b) => (b.bad - a.bad) || b.n - a.n);
       const shown = list.slice(0, RING);
-      stat.replaceChildren(
+      stat.replaceChildren(...[
         el("span", { class: "bc-chip" }, `${list.length} remote endpoints`),
         el("span", { class: "bc-chip" }, fam.pending ? "known-bad: pending" : `${list.filter((e) => e.bad).length} known-bad`),
         list.length > RING ? el("span", { class: "bc-chip" }, `showing ${RING} of ${list.length} endpoints, the table holds the rest`) : null,
+        hiddenChip(local, "no remote or local address", "bc-chip"),
         ...extra.slice(0, 3).map((f) => el("span", { class: "bc-chip" }, [f.SubArtifact + ": ", bdi(pick(f.Fields, ["state", "ip", "external_ip", "address"]) || "recorded")])),
-        ...famChips(fam, "bc-chip"));
+        ...famChips(fam, "bc-chip")].filter(Boolean));
       const W = 900, H = 520, cx = W / 2, cy = H / 2;
       const s = svg("svg", { class: "bc-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Connection map" });
       const max = Math.max(1, ...shown.map((e) => e.n));

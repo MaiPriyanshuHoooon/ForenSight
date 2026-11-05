@@ -1,4 +1,4 @@
-import { el, clear, fmtInstant } from "./dom.js";
+import { el, clear, fmtInstant, fmtN } from "./dom.js";
 import { SEV_VAR, TIER_RANK, ABSENT, leaf, cardHead, dayIndex, toLocal, shortWhen, pager, maxOf, resizableTable } from "./correlation-ui.js";
 
 // Machine summary (gateway correlation-engine.md §3.10): Programs and Network endpoints, computed here from the module
@@ -22,7 +22,7 @@ export function truncationsFor(truncations, pairs) {
 export function truncationNote(list) {
   if (list.length === 0) return null;
   return el("p", { class: "text-[12px] text-warning-amber mb-2" },
-    `Built from the rows in this report, which the volume budget trimmed: ${list.map((t) => `${t.SubArtifact} ${t.Carried.toLocaleString()} of ${t.Total.toLocaleString()}`).join("; ")}. ` +
+    `Built from the rows in this report, which the volume budget trimmed: ${list.map((t) => `${t.SubArtifact} ${fmtN(t.Carried)} of ${fmtN(t.Total)}`).join("; ")}. ` +
     "The rest are in facts.json beside this file, so a program or endpoint can be missing here and still be on the machine.");
 }
 
@@ -125,7 +125,7 @@ let pgMode = "most", pgUnsigned = false;
 
 export function renderPrograms(card, { programs, truncations, state, findingById, select, refresh }) {
   clear(card);
-  card.appendChild(cardHead("Programs", "Every program the scan saw run or registered to run, how many records name it, whether it is signed, and the folder it ran from. Built from Prefetch, UserAssist, Amcache and every other record that carries an execution-source count." + (programs.osShipped ? ` ${programs.osShipped.toLocaleString()} OS-shipped programs not listed.` : "")));
+  card.appendChild(cardHead("Programs", "Every program the scan saw run or registered to run, how many records name it, whether it is signed, and the folder it ran from. Built from Prefetch, UserAssist, Amcache and every other record that carries an execution-source count." + (programs.osShipped ? ` ${fmtN(programs.osShipped)} OS-shipped programs not listed.` : "")));
   card.appendChild(truncationNote(truncationsFor(truncations, programs.pairs)) ?? el("span"));
   const inRange = (p) => (p.times.length === 0 ? state.r0 <= state.minDay && state.r1 >= state.maxDay : p.times.some((t) => { const d = dayIndex(toLocal(t)); return d >= state.r0 && d <= state.r1; }));
   const onAcct = (p) => state.acct === "all" || p.accounts.has(state.acct);
@@ -150,8 +150,8 @@ export function renderPrograms(card, { programs, truncations, state, findingById
     const f = linked(p), dir = [...p.folders][0] ?? "", last = p.times.length ? maxOf(p.times) : null;
     return el("tr", { class: f ? "cor-link" : "", onClick: f ? () => select(f.index) : null, title: f ? `In finding: ${f.title}` : null }, [
       el("td", {}, [f ? el("span", { class: "cor-dot", style: `background:${SEV_VAR[f.tier]}` }) : null, el("code", {}, p.label ?? p.name)]),
-      el("td", { class: "tabular-nums" }, [el("span", { class: "cor-rbar" }, el("i", { style: `width:${Math.max(4, Math.log10(p.seen + 1) / max * 100)}%` })), p.seen.toLocaleString()]),
-      el("td", { class: "tabular-nums" }, p.runs == null ? "—" : p.runs.toLocaleString()),
+      el("td", { class: "tabular-nums" }, [el("span", { class: "cor-rbar" }, el("i", { style: `width:${Math.max(4, Math.log10(p.seen + 1) / max * 100)}%` })), fmtN(p.seen)]),
+      el("td", { class: "tabular-nums" }, p.runs == null ? "—" : fmtN(p.runs)),
       el("td", { class: isBad(p) ? "text-warning-amber font-medium" : p.sig ? "text-text-secondary" : "text-text-muted" }, p.sig ?? "not checked"),
       el("td", { class: "tabular-nums" }, last ? shortWhen(last) : "—"),
       el("td", { title: dir }, el("code", { class: RISKY_DIR.test(dir) ? "text-warning-amber" : "text-text-muted" }, dir.length > 38 ? `…${dir.slice(-37)}` : dir || "—")),
@@ -178,7 +178,7 @@ export function renderCoverage(card, coverage) {
   const F = coverage.Fields ?? {};
   const rules = parseRules(coverage);
   // raw values in, formatted here, so a missing field is left out rather than shown as "NaN"
-  const num = (v) => Number(v).toLocaleString();
+  const num = (v) => fmtN(Number(v));
   const stat = (k, v, fmt = String) => (ABSENT(v) ? null : el("div", { class: "cor-stat" }, [el("span", {}, k), el("b", {}, fmt(v))]));
   card.appendChild(el("div", { class: "flex flex-wrap gap-x-6 gap-y-2 mb-3" }, [
     stat("Facts observed", F.facts_observed, num),

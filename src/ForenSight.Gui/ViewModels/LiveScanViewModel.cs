@@ -617,6 +617,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     bitLockerRecoveryKey: bitlockerRecoveryKey,
                     captureRam: captureRam,
                     contentExtraction: contentExtraction,
+                    ocr: _session.Ocr,
                     licenseGate: gate,
                     indexExporter: indexExporter,
                     carveUnallocated: carveUnallocated,
