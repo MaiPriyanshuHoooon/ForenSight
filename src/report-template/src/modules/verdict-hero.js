@@ -28,11 +28,14 @@ const lensCol = (V, key) => SER[Math.max(0, V.lenses.findIndex((l) => l.key === 
 const pol = (cx, cy, r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
 const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = pol(cx, cy, r, a0), [x1, y1] = pol(cx, cy, r, a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
 
+// the analyzer already prefixes state_note with "Not/Partly assessed:"; show the body once
+const noteBody = (l) => (l.state_note || "").replace(/^(Not|Partly) assessed:\s*/, "");
+
 function lensRows(V, l) {
-  if (l.state === "unassessed") return [["Not assessed", l.state_note || "The modules or lists this area needs were not available."], ["", "It adds nothing to the score and is not a zero."]];
+  if (l.state === "unassessed") return [["Not assessed", noteBody(l) || "The modules or lists this area needs were not available."], ["", "It adds nothing to the score and is not a zero."]];
   const rows = l.indicators.length ? l.indicators.map((x) => x.superseded_by ? [x.label, `0, counted under ${x.superseded_by}`] : [x.label, `+${x.pts}`]) : [["No indicator found", "0"]];
   if (l.raw > l.score) rows.push(["Capped", `raw ${l.raw}, capped at 20`]);
-  if (l.state === "partial") rows.push(["Partly assessed", l.state_note || "Some inputs were missing."]);
+  if (l.state === "partial") rows.push(["Partly assessed", noteBody(l) || "Some inputs were missing."]);
   return rows;
 }
 const scoreTip = (V) => tip(`Score ${V.score} out of 100`, V.lenses.flatMap((l) => [[l.name, l.state === "unassessed" ? "not assessed" : String(l.score)], ...(l.state === "unassessed" ? [] : l.indicators.map((x) => [`  + ${x.label}`, x.superseded_by ? `0, counted under ${x.superseded_by}` : String(x.pts)]))]));
@@ -102,7 +105,7 @@ function lensBars(V) {
       h("span", { class: "iv-lname" }, [h("i", { class: "dot", style: `background:${col}` }), l.name]),
       h("span", { class: `iv-track ${un ? "un" : l.state === "partial" ? "part" : ""}` }, un ? null : h("i", { style: `width:${Math.min(100, l.score * 5)}%;background:${col}` })),
       h("span", { class: "mono iv-val" }, un ? "—" : String(l.score)),
-      un || l.state === "partial" ? h("span", { class: "iv-lnote" }, `${un ? "Not assessed" : "Partly assessed"}${l.state_note ? `: ${l.state_note}` : ""}`) : null,
+      un || l.state === "partial" ? h("span", { class: "iv-lnote" }, `${un ? "Not assessed" : "Partly assessed"}${noteBody(l) ? `: ${noteBody(l)}` : ""}`) : null,
     ]);
   }));
 }
