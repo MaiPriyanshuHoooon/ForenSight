@@ -1,20 +1,18 @@
-import "./alt-views-batch-c.css";
-import { pick, tsOf, fmtT, dayOf, h, family, clickable, vlist, root } from "./batch-c-util.js";
+import { el, pick, tsOf, clock, dayOf, bdi, clickable, vlist, famChips, sevTone } from "./util.js";
 
 const SUBS = ["Browsing History", "Search Terms", "Downloads", "Bookmarks", "Top Sites", "Open Tabs / Sessions", "Executable Download", "Download Provenance (Quarantine)"];
 const GAP = 30 * 60 * 1000;
 const KIND = { "Browsing History": "visit", "Search Terms": "search", Downloads: "download", "Executable Download": "download", "Download Provenance (Quarantine)": "download", Bookmarks: "bookmark", "Top Sites": "site", "Open Tabs / Sessions": "tab" };
 const GLYPH = { visit: "→", search: "?", download: "↓", bookmark: "★", site: "◆", tab: "▭" };
-const EXE = /\.(exe|msi|dmg|pkg|app|sh|bat|cmd|ps1|jar|apk|deb|rpm|crx|scr|dll|appimage)$/i;
+const TIME = ["visit_time_utc", "searched_at_utc", "quarantined_utc", "download_time_utc", "start_utc", "date_added_utc", "last_visit_utc", "last_accessed_utc"];
 
 function toEvent(f) {
   const F = f.Fields ?? {};
   const kind = KIND[f.SubArtifact] ?? "visit";
-  const t = tsOf(F, ["visit_time_utc", "searched_at_utc", "quarantined_utc", "download_time_utc", "date_added_utc", "last_visit_utc", "last_accessed_utc"]);
   const file = pick(F, ["file_name", "target_path", "filename"]);
-  const label = kind === "search" ? F.term : kind === "download" ? file || pick(F, ["downloaded_from_url", "url"]) : pick(F, ["title", "name", "url"]) || F.url;
-  const exe = f.SubArtifact === "Executable Download" || (kind === "download" && (EXE.test(String(file)) || /executable|installer|script/i.test(String(F.file_type ?? ""))));
-  return { f, kind, t, browser: String(pick(F, ["browser", "responsible_app", "downloaded_by"]) || "(unknown)"), label: String(label ?? ""), url: String(pick(F, ["url", "downloaded_from_url"])), exe };
+  const url = pick(F, ["url", "downloaded_from_url", "source_url"]);
+  const label = kind === "search" ? F.term : kind === "download" ? file || url : pick(F, ["title", "name", "url"]);
+  return { f, kind, t: tsOf(F, TIME), browser: pick(F, ["browser", "responsible_app", "downloaded_by"]) || "(unknown)", label: String(label ?? ""), url, exe: f.SubArtifact === "Executable Download" };
 }
 
 export const view = {
@@ -22,8 +20,10 @@ export const view = {
   label: "Browser sessions",
   subArtifacts: SUBS,
   render(container, ctx) {
-    const r = root(container);
-    const ev = family(ctx, SUBS).map(toEvent);
+    const r = el("div", { class: "bc-root" });
+    container.replaceChildren(r);
+    const fam = ctx.family(SUBS);
+    const ev = fam.rows.map(toEvent);
     const timed = ev.filter((e) => !Number.isNaN(e.t)).sort((a, b) => a.t - b.t);
     const undated = ev.filter((e) => Number.isNaN(e.t));
     const byBrowser = new Map();
@@ -44,18 +44,17 @@ export const view = {
       const d = dayOf(s.start);
       if (d !== day) { items.push({ day: d }); day = d; }
       const n = (k) => s.ev.filter((e) => e.kind === k).length;
-      items.push({ ses: `${s.b} · ${fmtT(s.start).slice(11)}–${fmtT(s.end).slice(11)} · ${n("visit")} visits, ${n("search")} searches, ${n("download")} downloads` });
+      items.push({ ses: s, text: ` · ${clock(s.start, true)}–${clock(s.end, true)} · ${n("visit")} visits, ${n("search")} searches, ${n("download")} downloads` });
       s.ev.forEach((e) => items.push(e));
     }
     if (undated.length) { items.push({ day: "No timestamp" }); undated.forEach((e) => items.push(e)); }
-    r.appendChild(h("div", "bc-bar")).append(h("span", "bc-chip", `${ev.length} events`), h("span", "bc-chip", `${sessions.length} sessions`), h("span", "bc-chip", `${ev.filter((e) => e.exe).length} executable downloads`));
+    r.appendChild(el("div", { class: "bc-bar" }, [el("span", { class: "bc-chip" }, `${ev.length} events`), el("span", { class: "bc-chip" }, `${sessions.length} sessions`), el("span", { class: "bc-chip" }, `${ev.filter((e) => e.exe).length} executable downloads`), ...famChips(fam, "bc-chip")]));
     vlist(ctx, r, items, (it) => {
-      if (it.day) return h("div", "bc-hd", it.day);
-      if (it.ses) return h("div", "bc-hd bc-muted", it.ses);
-      const n = h("div", "bc-item bc-mono");
-      n.append(h("span", "bc-muted", (Number.isNaN(it.t) ? "--:--:--" : fmtT(it.t).slice(11)) + " "), h("span", it.kind === "search" ? "bc-prompt" : "", GLYPH[it.kind] + " "), document.createTextNode(it.label || it.url || "(untitled)"));
-      if (it.exe) n.appendChild(h("span", "bc-tag rose", "executable"));
-      if (it.kind !== "visit") n.appendChild(h("span", "bc-tag", it.kind));
+      if (it.day) return el("div", { class: "bc-hd" }, it.day);
+      if (it.ses) return el("div", { class: "bc-hd bc-muted" }, [bdi(it.ses.b), it.text]);
+      const n = el("div", { class: "bc-item bc-mono" }, [el("span", { class: "bc-muted" }, (Number.isNaN(it.t) ? "--:--:--" : clock(it.t, true)) + " "), el("span", { class: it.kind === "search" ? "bc-prompt" : "" }, GLYPH[it.kind] + " "), bdi(it.label || it.url || "(untitled)")]);
+      if (it.exe) n.append(el("span", { class: "bc-tag " + sevTone(it.f.Severity) }, "executable"));
+      if (it.kind !== "visit") n.append(el("span", { class: "bc-tag" }, it.kind));
       return clickable(n, ctx, it.f);
     }, "", 24);
     return () => r.remove();

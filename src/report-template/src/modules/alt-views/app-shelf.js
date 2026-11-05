@@ -1,29 +1,18 @@
-// App shelf: installed software as icon-letter tiles grouped by case meaning, not alphabetically.
-import { el, val, tsShort, pill, clickable, gather, search, stableColor } from "./alt-views-batch-b-util.js";
+// App shelf: installed software as icon-letter tiles grouped by the file-category sub-artifacts the facts already carry; the rest is "Other".
+import { el, val, fmtV, pill, sevTone, swatch, bdi, clickable, search, famChips, fieldLabelFor } from "./util.js";
 
 const SHOW = 120;
 const SUBS = ["Installed Applications", "App Install History", "Known Stalkerware Package", "VPN Apps", "P2P Apps", "Dark-Web Apps", "Crypto Wallet Apps", "Messaging Apps", "Gaming Apps", "Virtual Machine Apps", "Extensions", "Browser Wallet Extensions"];
-// Group order = case priority; sub-artifact decides first, name patterns classify the rest of Installed Applications.
 const GROUPS = [
-  ["stalkerware", "Stalkerware"], ["darkweb", "Dark-web"], ["vpn", "VPN"], ["crypto", "Crypto wallets"], ["encrypt", "Encryption"],
-  ["messaging", "Messaging"], ["p2p", "P2P"], ["vm", "Virtual machines"], ["remote", "Remote access"], ["gaming", "Gaming"], ["ext", "Browser extensions"], ["other", "Other software"],
+  ["stalkerware", "Stalkerware"], ["darkweb", "Dark-web"], ["vpn", "VPN"], ["crypto", "Crypto wallets"], ["messaging", "Messaging"],
+  ["p2p", "P2P"], ["vm", "Virtual machines"], ["gaming", "Gaming"], ["ext", "Browser extensions"], ["other", "Other software"],
 ];
-const SUB_GROUP = { "Known Stalkerware Package": "stalkerware", "Dark-Web Apps": "darkweb", "VPN Apps": "vpn", "Crypto Wallet Apps": "crypto", "Browser Wallet Extensions": "crypto", "Messaging Apps": "messaging", "P2P Apps": "p2p", "Virtual Machine Apps": "vm", "Gaming Apps": "gaming", "Extensions": "ext" };
-const NAME_RULES = [
-  ["darkweb", /\btor browser|onionshare|i2p|tails\b/i], ["vpn", /vpn|wireguard|openvpn|proton|nord|mullvad|expressvpn|surfshark/i],
-  ["crypto", /wallet|exodus|electrum|metamask|ledger|trezor|bitcoin|monero|atomic/i], ["encrypt", /veracrypt|truecrypt|gpg|gnupg|cryptomator|bitlocker|axcrypt|kleopatra/i],
-  ["messaging", /whatsapp|telegram|signal|wire\b|threema|viber|wechat|discord|element|skype|session/i], ["p2p", /torrent|emule|vuze|deluge|transmission|ares|limewire/i],
-  ["vm", /virtualbox|vmware|qemu|parallels|hyper-v|utm\b/i], ["remote", /anydesk|teamviewer|vnc|rustdesk|remote desktop|ultraviewer/i], ["gaming", /steam|epic games|gog galaxy|battle\.net|origin\b/i],
-];
+const SUB_GROUP = { "Known Stalkerware Package": "stalkerware", "Dark-Web Apps": "darkweb", "VPN Apps": "vpn", "Crypto Wallet Apps": "crypto", "Browser Wallet Extensions": "crypto", "Messaging Apps": "messaging", "P2P Apps": "p2p", "Virtual Machine Apps": "vm", "Gaming Apps": "gaming", Extensions: "ext" };
 
 export const nameOf = (f) => val(f, "application", "name", "app", "matched_name", "package", "client", "torrent_name");
+// A category sub-artifact decides; an app another category sub-artifact named by the same name follows it; everything else is Other.
 export function groupOf(f, byName) {
-  if (SUB_GROUP[f.SubArtifact]) return SUB_GROUP[f.SubArtifact];
-  const n = nameOf(f);
-  const pinned = byName.get(n.toLowerCase());
-  if (pinned) return pinned;
-  const hit = NAME_RULES.find(([, re]) => re.test(n));
-  return hit ? hit[0] : "other";
+  return SUB_GROUP[f.SubArtifact] ?? byName.get(nameOf(f).toLowerCase()) ?? "other";
 }
 
 export const view = {
@@ -31,16 +20,13 @@ export const view = {
   label: "App shelf",
   subArtifacts: SUBS,
   render(container, ctx) {
-    const facts = gather(ctx, SUBS);
-    // Names the file-category collectors already pinned to a case group win over name patterns.
+    const fam = ctx.family(SUBS);
+    const facts = fam.rows;
     const byName = new Map();
     for (const f of facts) if (SUB_GROUP[f.SubArtifact] && f.SubArtifact !== "Extensions") byName.set(nameOf(f).toLowerCase(), SUB_GROUP[f.SubArtifact]);
-    const root = el("div", "abb");
-    const bar = el("div", "abb-bar");
     let filter = "";
     const body = el("div");
-    bar.append(search(ctx, (q) => { filter = q; draw(); }, "Filter apps"), el("span", "abb-muted", `${facts.length} entries`));
-    root.append(bar, body);
+    const root = el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter apps"), el("span", { class: "abb-muted" }, `${facts.length} entries`), ...famChips(fam, "abb-pill")]), body]);
     container.replaceChildren(root);
 
     const draw = () => {
@@ -54,34 +40,28 @@ export const view = {
       for (const [key, label] of GROUPS) {
         const list = buckets.get(key);
         if (!list.length) continue;
-        const sec = el("section", "abb-grp");
-        const h = el("h4", "", label);
-        h.append(pill(String(list.length), key === "stalkerware" ? "rose" : ""));
-        const grid = el("div", "abb-grid");
+        const grid = el("div", { class: "abb-grid" });
         const add = (upto) => {
           for (const f of list.slice(grid.childElementCount, upto)) {
-            const n = nameOf(f);
-            const tile = el("div", "abb-tile" + (key === "stalkerware" || val(f, "risk_indicator") ? " flag" : ""));
-            const ico = el("div", "abb-ico", (n.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase());
-            ico.style.background = stableColor(n);
-            const txt = el("div", "abb-trunc");
-            const meta = [val(f, "version"), val(f, "install_type", "action", "browser", "installer"), tsShort(val(f, "installed_on", "install_date", "timestamp_utc", "modified_utc"))].filter(Boolean).join(" | ");
-            txt.append(el("div", "abb-n abb-trunc", n), el("div", "abb-muted abb-trunc", meta || f.SubArtifact));
-            tile.append(ico, txt);
-            tile.title = f.SubArtifact;
-            grid.append(clickable(tile, f, ctx));
+            const n = nameOf(f), risk = val(f, "risk_indicator");
+            const ico = el("div", { class: "abb-ico", style: `background:${swatch(n)}` }, (n.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase());
+            const meta = [val(f, "version"), val(f, "install_type", "action", "browser", "installer"), fmtV(val(f, "installed_on", "install_date", "timestamp_utc", "modified_utc"))].filter(Boolean).join(" | ");
+            const txt = el("div", { class: "abb-trunc" }, [el("div", { class: "abb-n abb-trunc" }, bdi(n)), el("div", { class: "abb-muted abb-trunc" }, meta ? bdi(meta) : f.SubArtifact)]);
+            if (f.Severity) txt.append(pill(f.Severity, sevTone(f.Severity)));
+            if (risk) txt.append(el("div", { class: "abb-muted abb-trunc" }, [fieldLabelFor("risk_indicator") + ": ", bdi(risk)]));
+            grid.append(clickable(el("div", { class: "abb-tile" + (risk ? " flag" : ""), title: f.SubArtifact }, [ico, txt]), ctx, f));
           }
         };
         add(SHOW);
-        sec.append(h, grid);
+        const sec = el("section", { class: "abb-grp" }, [el("h4", {}, [label, pill(String(list.length))]), grid]);
         if (list.length > SHOW) {
-          const more = el("button", "abb-btn abb-more", `Show all ${list.length}`);
+          const more = el("button", { class: "abb-btn abb-more" }, `Show all ${list.length}`);
           more.addEventListener("click", () => { add(list.length); more.remove(); });
           sec.append(more);
         }
         body.append(sec);
       }
-      if (!body.childElementCount) body.append(el("div", "abb-empty", "No applications."));
+      if (!body.childElementCount) body.append(el("div", { class: "abb-empty" }, "No applications."));
     };
     draw();
     return () => container.replaceChildren();

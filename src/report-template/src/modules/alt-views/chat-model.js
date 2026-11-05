@@ -54,7 +54,7 @@ export function buildThreads(entries) {
     const key = filled(f.thread_id) ? `${entry.fact.ModuleId}:${f.thread_id}` : `${entry.fact.ModuleId}:c:${peerKey(f.counterpart) || f.chat_name || "?"}`;
     let t = map.get(key);
     if (!t) {
-      t = { key, group: false, name: "", chatName: "", peer: "", n: 0, del: 0, hits: 0, lastTs: -Infinity, preview: "", items: [] };
+      t = { key, group: false, name: "", chatName: "", peer: "", warn: "", n: 0, del: 0, hits: 0, lastTs: -Infinity, preview: "", items: [] };
       map.set(key, t);
     }
     t.items.push(entry);
@@ -63,6 +63,7 @@ export function buildThreads(entries) {
     if (hasHit(entry.fact)) t.hits++;
     if (isGroup(f)) t.group = true;
     if (!t.chatName && filled(f.chat_name)) t.chatName = f.chat_name;
+    if (!t.warn && filled(f.name_warning)) t.warn = f.name_warning;
     if (!t.name && filled(f.counterpart_name)) t.name = f.counterpart_name;
     if (!t.peer && filled(f.counterpart) && !isGroup(f)) t.peer = f.counterpart;
     const ts = entry.ts ?? 0;

@@ -1,9 +1,9 @@
 // Device shelf: one card per device with name, type, serial/id and first/last seen.
-import { el, val, tsShort, pill, clickable, gather, search } from "./alt-views-batch-b-util.js";
+import { el, val, fmtV, parseT, pill, bdi, clickable, search, famChips, fieldLabelFor } from "./util.js";
 
 const SHOW = 150;
 const SUBS = ["USB Device History", "Device Events", "Connected Devices (ARP)", "Mapped Network Drives", "Hardware Footprint", "Bluetooth Devices", "Device", "Trusted ADB Keys"];
-const TYPE = { "USB Device History": "USB", "Device Events": "Device event", "Connected Devices (ARP)": "Network host", "Mapped Network Drives": "Mapped drive", "Hardware Footprint": "This machine", "Bluetooth Devices": "Bluetooth", "Device": "Evidence device", "Trusted ADB Keys": "ADB trusted key" };
+const TYPE = { "USB Device History": "USB", "Device Events": "Device event", "Connected Devices (ARP)": "Network host", "Mapped Network Drives": "Mapped drive", "Hardware Footprint": "This machine", "Bluetooth Devices": "Bluetooth", Device: "Evidence device", "Trusted ADB Keys": "ADB trusted key" };
 
 // Candidate field names per card slot; first non-empty wins (names differ per OS collector).
 export function card(f) {
@@ -20,46 +20,40 @@ export const view = {
   label: "Device shelf",
   subArtifacts: SUBS,
   render(container, ctx) {
-    const cards = gather(ctx, SUBS).map((f) => ({ f, c: card(f) })).sort((a, b) => b.c.last.localeCompare(a.c.last));
-    const root = el("div", "abb");
-    const bar = el("div", "abb-bar");
-    let filter = "";
-    let type = "";
-    const body = el("div", "abb-grp");
-    const grid = el("div", "abb-grid");
-    const types = [...new Set(cards.map((x) => x.c.type))];
-    bar.append(search(ctx, (q) => { filter = q; draw(); }, "Filter devices"));
-    for (const t of types) {
-      const chip = el("button", "abb-chip", t);
-      chip.setAttribute("aria-pressed", "false");
+    const fam = ctx.family(SUBS);
+    const when = (c) => { const t = parseT(c.last); return Number.isNaN(t) ? -Infinity : t; };
+    const cards = fam.rows.map((f) => ({ f, c: card(f) })).sort((a, b) => when(b.c) - when(a.c));
+    let filter = "", type = "";
+    const bar = el("div", { class: "abb-bar" });
+    const grid = el("div", { class: "abb-grid" });
+    const body = el("div", { class: "abb-grp" }, grid);
+    bar.append(search((q) => { filter = q; draw(); }, "Filter devices"));
+    for (const t of [...new Set(cards.map((x) => x.c.type))]) {
+      const chip = el("button", { class: "abb-chip", "aria-pressed": "false" }, t);
       chip.addEventListener("click", () => { type = type === t ? "" : t; bar.querySelectorAll(".abb-chip").forEach((c) => c.setAttribute("aria-pressed", String(c.textContent === type))); draw(); });
       bar.append(chip);
     }
-    body.append(grid);
-    root.append(bar, body);
-    container.replaceChildren(root);
+    bar.append(...famChips(fam, "abb-pill"));
+    container.replaceChildren(el("div", { class: "abb" }, [bar, body]));
 
     const draw = () => {
       grid.replaceChildren();
       body.querySelectorAll(".abb-more, .abb-empty").forEach((n) => n.remove());
       const list = cards.filter((x) => (!type || x.c.type === type) && (!filter || JSON.stringify(x.c).toLowerCase().includes(filter)));
-      if (!list.length) { body.append(el("div", "abb-empty", "No devices.")); return; }
+      if (!list.length) { body.append(el("div", { class: "abb-empty" }, "No devices.")); return; }
       const add = (upto) => {
         for (const { f, c } of list.slice(grid.childElementCount, upto)) {
-          const n = el("div", "abb-card" + (c.flag ? " flag" : ""));
-          n.append(el("div", "abb-n abb-trunc", c.name));
-          const t = el("div", "abb-muted abb-trunc", [c.type, c.vendor].filter(Boolean).join(" | "));
-          n.append(t);
-          if (c.id) n.append(el("div", "abb-mono abb-trunc", c.id));
-          const when = [c.first && "first " + tsShort(c.first), c.last && "last " + tsShort(c.last)].filter(Boolean).join(" | ");
-          if (when) n.append(el("div", "", when));
-          if (c.flag) n.append(pill(val(f, "risk_indicator"), "rose"));
-          grid.append(clickable(n, f, ctx));
+          const n = el("div", { class: "abb-card" + (c.flag ? " flag" : "") }, [el("div", { class: "abb-n abb-trunc" }, bdi(c.name)), el("div", { class: "abb-muted abb-trunc" }, [c.type, c.vendor && " | ", c.vendor && bdi(c.vendor)])]);
+          if (c.id) n.append(el("div", { class: "abb-mono abb-trunc" }, bdi(c.id)));
+          const when = [c.first && "first " + fmtV(c.first), c.last && "last " + fmtV(c.last)].filter(Boolean).join(" | ");
+          if (when) n.append(el("div", {}, when));
+          if (c.flag) n.append(pill(`${fieldLabelFor("risk_indicator")}: ${val(f, "risk_indicator")}`));
+          grid.append(clickable(n, ctx, f));
         }
       };
       add(SHOW);
       if (list.length > SHOW) {
-        const more = el("button", "abb-btn abb-more", `Show all ${list.length}`);
+        const more = el("button", { class: "abb-btn abb-more" }, `Show all ${list.length}`);
         more.addEventListener("click", () => { add(list.length); more.remove(); });
         body.append(more);
       }

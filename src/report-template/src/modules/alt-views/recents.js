@@ -1,13 +1,12 @@
-// Recents: phone-style call list, missed in red, consecutive same-counterpart calls collapsed.
-import { el, val, tsShort, pill, clickable, num } from "./alt-views-batch-b-util.js";
-
-const dur = (s) => { const n = num(s); if (!n) return ""; const m = Math.floor(n / 60); return n >= 3600 ? `${Math.floor(n / 3600)}h ${m % 60}m` : m ? `${m}m ${String(n % 60).padStart(2, "0")}s` : `${n}s`; };
+// Recents: phone-style call list, missed marked with a cross, consecutive same-counterpart calls collapsed.
+import { el, val, fmtV, parseT, dur, pill, bdi, clickable, fieldValueFor } from "./util.js";
 
 // Missed = direction "missed", or an unanswered incoming call.
 const isMissed = (f) => val(f, "direction") === "missed" || (val(f, "direction") === "incoming" && val(f, "answered") === "false");
+const when = (f) => { const t = parseT(val(f, "timestamp_utc")); return Number.isNaN(t) ? -Infinity : t; };
 
 export function collapse(rows) {
-  const sorted = [...rows].sort((a, b) => val(b, "timestamp_utc").localeCompare(val(a, "timestamp_utc")));
+  const sorted = [...rows].sort((a, b) => when(b) - when(a));
   const out = [];
   for (const f of sorted) {
     const who = val(f, "counterpart", "counterpart_name") || "Unknown";
@@ -24,41 +23,26 @@ export const view = {
   label: "Recents",
   subArtifacts: ["Call Log", "WhatsApp Calls"],
   render(container, ctx) {
-    const root = el("div", "abb");
-    const bar = el("div", "abb-bar");
     let onlyMissed = false;
-    const chip = el("button", "abb-chip", "Missed only");
-    chip.setAttribute("aria-pressed", "false");
+    const chip = el("button", { class: "abb-chip", "aria-pressed": "false" }, "Missed only");
     chip.addEventListener("click", () => { onlyMissed = !onlyMissed; chip.setAttribute("aria-pressed", String(onlyMissed)); draw(); });
     const all = collapse(ctx.rows);
-    bar.append(chip, el("span", "abb-muted", `${ctx.rows.length} calls, ${all.length} entries after grouping consecutive calls`));
-    const list = el("div", "abb-rec-list");
-    root.append(bar, list);
-    container.replaceChildren(root);
+    const list = el("div", { class: "abb-rec-list" });
+    container.replaceChildren(el("div", { class: "abb" }, [el("div", { class: "abb-bar" }, [chip, el("span", { class: "abb-muted" }, `${ctx.rows.length} calls, ${all.length} entries after grouping consecutive calls`)]), list]));
 
     const renderItem = (it) => {
-      const f = it.fact;
-      const d = val(f, "direction");
-      const row = el("div", "abb-rec-row" + (it.missed ? " missed" : ""));
-      row.append(el("div", "abb-rec-arrow", it.missed ? "✕" : d === "outgoing" ? "↗" : "↙"));
-      const name = el("div", "abb-rec-name");
-      const label = val(f, "counterpart_name") || val(f, "counterpart") || "Unknown";
-      const n = el("span", "abb-trunc", label);
-      name.append(n);
-      if (it.count > 1) name.append(el("span", "", `(${it.count})`));
-      const app = val(f, "app");
-      if (app) name.append(pill(app));
-      const kind = val(f, "call_type");
-      if (kind) name.append(pill(kind));
-      const right = el("div", "abb-rec-right");
-      right.append(el("div", "", it.missed ? "missed" : dur(val(f, "duration_seconds")) || (d || "")), el("div", "abb-muted", tsShort(val(f, "timestamp_utc"))));
-      row.append(name, right);
-      return clickable(row, f, ctx);
+      const f = it.fact, d = val(f, "direction");
+      const name = el("div", { class: "abb-rec-name" }, el("span", { class: "abb-trunc" }, bdi(val(f, "counterpart_name") || val(f, "counterpart") || "Unknown")));
+      if (it.count > 1) name.append(el("span", {}, `(${it.count})`));
+      if (val(f, "app")) name.append(pill(val(f, "app")));
+      if (val(f, "call_type")) name.append(pill(val(f, "call_type")));
+      const right = el("div", { class: "abb-rec-right" }, [el("div", {}, it.missed ? "missed" : dur(val(f, "duration_seconds")) || fieldValueFor("direction", d) || ""), el("div", { class: "abb-muted" }, fmtV(val(f, "timestamp_utc")))]);
+      return clickable(el("div", { class: "abb-rec-row" + (it.missed ? " missed" : "") }, [el("div", { class: "abb-rec-arrow" }, it.missed ? "✕" : d === "outgoing" ? "↗" : "↙"), name, right]), ctx, f);
     };
     const draw = () => {
       const items = onlyMissed ? all.filter((i) => i.missed) : all;
       list.replaceChildren();
-      if (!items.length) { list.append(el("div", "abb-empty", "No calls.")); return; }
+      if (!items.length) { list.append(el("div", { class: "abb-empty" }, "No calls.")); return; }
       ctx.virtualList(list, items, renderItem, { rowHeight: 56 });
     };
     draw();

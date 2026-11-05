@@ -1,66 +1,70 @@
-import "./alt-views-batch-c.css";
-import { tsOf, dayOf, fmtT, h, root } from "./batch-c-util.js";
+import { displayParts, displayZoneName, isZoneTimeDisplay } from "../dom.js";
+import { onThemeChange } from "../theme.js";
+import { el, ACT, actTimes, famChips } from "./util.js";
 
-const SUBS = ["Process Execution", "Prefetch", "UserAssist", "BAM/DAM", "Amcache", "Logon Events", "Interactive Sessions", "RDP Sessions", "System Journal (journald)", "Unified Logs", "App Usage", "Unusual-Hours Activity", "Process Activity", "iPhone Unified Log Events", "Android Log Events", "Logged Process Starts"];
+const SUBS = Object.keys(ACT); // only sub-artifacts with an explicit act-time key; each Prefetch run time is its own mark
+let redraw = null; // the mounted view's canvas painter, for theme changes
+onThemeChange(() => redraw?.());
 
 export const view = {
   id: "day-timeline",
   label: "Day timeline",
   subArtifacts: SUBS,
   render(container, ctx) {
-    const r = root(container);
-    const set = new Set(SUBS);
-    // one pass: lane -> day -> 1440 minute bins {n, f}
+    const r = el("div", { class: "bc-root" });
+    container.replaceChildren(r);
+    const fam = ctx.family(SUBS);
+    // one pass: lane -> display-zone day -> 1440 minute bins {n, f}
     const lanes = new Map(), dayCount = new Map();
-    const src = ctx.allFacts ?? ctx.rows;
-    for (const f of src) {
-      if (!set.has(f.SubArtifact)) continue;
-      const t = tsOf(f.Fields);
-      if (Number.isNaN(t)) continue;
-      const d = dayOf(t);
-      let lane = lanes.get(f.SubArtifact); if (!lane) lanes.set(f.SubArtifact, lane = new Map());
-      let bins = lane.get(d); if (!bins) lane.set(d, bins = new Array(1440));
-      const m = Math.floor((t % 86400000) / 60000);
-      const b = bins[m]; if (b) b.n++; else bins[m] = { n: 1, f };
-      dayCount.set(d, (dayCount.get(d) ?? 0) + 1);
+    for (const f of fam.rows) {
+      for (const t of actTimes(f)) {
+        const p = displayParts(t);
+        let lane = lanes.get(f.SubArtifact); if (!lane) lanes.set(f.SubArtifact, lane = new Map());
+        let bins = lane.get(p.day); if (!bins) lane.set(p.day, bins = new Array(1440));
+        const m = p.hour * 60 + p.minute;
+        const b = bins[m]; if (b) b.n++; else bins[m] = { n: 1, f };
+        dayCount.set(p.day, (dayCount.get(p.day) ?? 0) + 1);
+      }
     }
     const days = [...dayCount.keys()].sort();
-    const bar = h("div", "bc-bar"); r.appendChild(bar);
-    if (!days.length) { bar.appendChild(h("span", "bc-chip", "No timestamped events in these sub-artifacts")); return () => r.remove(); }
-    const sel = h("select"); sel.setAttribute("aria-label", "Day");
-    days.forEach((d) => { const o = h("option", null, `${d} (${dayCount.get(d)})`); o.value = d; sel.appendChild(o); });
+    const bar = el("div", { class: "bc-bar" });
+    r.appendChild(bar);
+    if (!days.length) { bar.append(el("span", { class: "bc-chip" }, "No timestamped events in these sub-artifacts"), ...famChips(fam, "bc-chip")); return () => r.remove(); }
+    const sel = el("select", { "aria-label": "Day" }, days.map((d) => el("option", { value: d }, `${d} (${dayCount.get(d)})`)));
     sel.value = [...dayCount].sort((a, b) => b[1] - a[1])[0][0]; // busiest day first
-    bar.append(sel, h("span", "bc-chip", `${days.length} days`), h("span", "bc-chip", "one tick per minute, brighter = more events"));
-    const body = h("div"); r.appendChild(body);
+    bar.append(sel, el("span", { class: "bc-chip" }, `${days.length} days`), el("span", { class: "bc-chip" }, `times in ${isZoneTimeDisplay() ? displayZoneName() : "UTC"}, one tick per minute, brighter = more events`), ...famChips(fam, "bc-chip"));
+    const body = el("div");
+    r.appendChild(body);
     const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || "#06b6d4";
     const draw = () => {
-      body.textContent = "";
+      body.replaceChildren();
       const d = sel.value;
-      const axis = h("div", "bc-lane"); axis.append(h("span", "bc-lane-l"), h("span", "bc-mono bc-muted", "00:00      04:00      08:00      12:00      16:00      20:00      24:00"));
-      body.appendChild(axis);
+      body.appendChild(el("div", { class: "bc-lane" }, [el("span", { class: "bc-lane-l" }), el("span", { class: "bc-mono bc-muted" }, "00:00      04:00      08:00      12:00      16:00      20:00      24:00")]));
       const col = css("--color-accent-cyan"), ink = css("--color-text-muted");
       for (const [name, lane] of lanes) {
-        const bins = lane.get(d); if (!bins) continue;
-        const row = h("div", "bc-lane"), lab = h("span", "bc-lane-l", name); lab.title = name;
-        const cv = document.createElement("canvas"); cv.width = 1440; cv.height = 26; cv.setAttribute("role", "img"); cv.setAttribute("aria-label", name + " on " + d);
+        const bins = lane.get(d);
+        if (!bins) continue;
+        const cv = el("canvas", { width: 1440, height: 26, role: "img", "aria-label": name + " on " + d });
         const g = cv.getContext("2d");
-        g.strokeStyle = ink; g.globalAlpha = 0.25; for (let hr = 0; hr <= 24; hr += 4) { g.beginPath(); g.moveTo(hr * 60, 0); g.lineTo(hr * 60, 26); g.stroke(); }
+        g.strokeStyle = ink; g.globalAlpha = 0.25;
+        for (let hr = 0; hr <= 24; hr += 4) { g.beginPath(); g.moveTo(hr * 60, 0); g.lineTo(hr * 60, 26); g.stroke(); }
         g.fillStyle = col;
         let total = 0;
         for (let m = 0; m < 1440; m++) { const b = bins[m]; if (!b) continue; total += b.n; g.globalAlpha = Math.min(1, 0.45 + Math.log2(b.n) / 6); g.fillRect(m, 3, 2, 20); }
         cv.addEventListener("click", (e) => {
-          const rc = cv.getBoundingClientRect(); const m0 = Math.floor(((e.clientX - rc.left) / rc.width) * 1440);
+          const rc = cv.getBoundingClientRect(), m0 = Math.floor(((e.clientX - rc.left) / rc.width) * 1440);
           for (let k = 0; k < 6; k++) for (const m of [m0 - k, m0 + k]) if (bins[m]) { ctx.openRecord(bins[m].f); return; }
         });
         cv.addEventListener("mousemove", (e) => {
-          const rc = cv.getBoundingClientRect(); const m = Math.floor(((e.clientX - rc.left) / rc.width) * 1440); const b = bins[m];
-          cv.title = b ? `${fmtT(Date.parse(d + "T00:00:00Z") + m * 60000).slice(11, 16)} · ${b.n} event(s)` : "";
+          const rc = cv.getBoundingClientRect(), m = Math.floor(((e.clientX - rc.left) / rc.width) * 1440), b = bins[m];
+          cv.title = b ? `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")} · ${b.n} event(s)` : "";
         });
-        row.append(lab, cv, h("span", "bc-chip", total));
-        body.appendChild(row);
+        body.appendChild(el("div", { class: "bc-lane" }, [el("span", { class: "bc-lane-l", title: name }, name), cv, el("span", { class: "bc-chip" }, total)]));
       }
     };
-    sel.addEventListener("change", draw); draw();
-    return () => r.remove();
+    sel.addEventListener("change", draw);
+    draw();
+    redraw = draw;
+    return () => { if (redraw === draw) redraw = null; r.remove(); };
   },
 };

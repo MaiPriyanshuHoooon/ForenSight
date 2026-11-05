@@ -1,5 +1,6 @@
 // Chat alternate view (WhatsApp Messages, mobile Messages): thread list + virtualised conversation pane over the table's own filtered rows.
 import { el, fmtInstant, displayParts, highlight } from "../dom.js";
+import { bdi, sevTone, dur as fmtDur, famChips, fieldValueFor } from "./util.js";
 import { buildThreads, indexSiblings, buildConversation, CHIPS, isOutbound, isDeleted, isGroup, bubbleKind, senderOf, hasHit, textOf } from "./chat-model.js";
 
 const ROW_H = 66; // thread row height, fixed
@@ -16,37 +17,24 @@ function fmtSize(b) {
   if (!(n > 0)) return "";
   return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 }
-function fmtDur(s) {
-  const n = Math.round(Number(s));
-  if (!(n > 0)) return "";
-  return n >= 3600 ? `${Math.floor(n / 3600)}h ${Math.floor((n % 3600) / 60)}m` : n >= 60 ? `${Math.floor(n / 60)}m ${n % 60}s` : `${n}s`;
-}
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (ms) => { const p = displayParts(ms); return `${pad(p.hour)}:${pad(p.minute)}`; };
 
 const lastThread = new Map(); // moduleId -> thread key, so a filter change re-opens the same chat
-
-const entryOf = (fact) => {
-  const t = Date.parse(fact.Fields?.timestamp_utc ?? "");
-  let st;
-  return { fact, ts: Number.isNaN(t) ? null : t, get searchText() { return (st ??= Object.values(fact.Fields ?? {}).join(" ").toLowerCase()); } };
-};
 
 function render(host, ctx) {
   let visible = true, threads = [], shown = [], siblings = null;
   let chip = "all", tq = "", selKey = lastThread.get(ctx.moduleId) ?? null, conv = null, selFact = null, stick = true;
   let findQ = "", matches = [], cur = -1;
   const dayCache = new Map();
-  const timers = [];
-  const stats = (window.__chatStats = { indexMs: 0, openMs: 0, lastOpenItems: 0, threads: 0 });
 
   // ---- DOM ----
   const tqInput = el("input", { class: "cv-q", type: "search", name: "chat-thread-search", autocomplete: "off", placeholder: "Search chats, numbers, names, text…", "aria-label": "Search chats" });
   const chipBtns = CHIPS.map(([id, label]) => el("button", { type: "button", class: "cv-chip" + (id === chip ? " on" : ""), "aria-pressed": String(id === chip), dataset: { f: id } }, label));
   const tscroll = el("div", { class: "cv-threads", tabindex: "-1" });
-  const tr = ctx.truncation && ctx.truncation.Total > ctx.truncation.Carried ? ctx.truncation : null;
-  const trimNote = tr ? `Showing ${tr.Carried.toLocaleString()} of ${tr.Total.toLocaleString()} messages — older messages are in facts.json / case.sqlite.` : "";
-  const list = el("div", { class: "cv-list" }, [el("div", { class: "cv-search" }, [tqInput]), tr ? el("div", { class: "cv-trim", title: tr.PerSource ?? "" }, trimNote) : null, el("div", { class: "cv-chips" }, chipBtns), tscroll]);
+  const tr = ctx.truncation;
+  const famBox = el("div", { class: "cv-fam" });
+  const list = el("div", { class: "cv-list" }, [el("div", { class: "cv-search" }, [tqInput]), el("div", { class: "cv-chips" }, chipBtns), famBox, tscroll]);
 
   const hav = el("div", { class: "cv-av" });
   const hname = el("b", {});
@@ -60,7 +48,7 @@ function render(host, ctx) {
   const inner = el("div", { class: "cv-inner" });
   const stream = el("div", { class: "cv-stream", tabindex: "0", role: "log", "aria-label": "Conversation" }, [inner]);
   const empty = el("div", { class: "cv-empty" });
-  const conversation = el("div", { class: "cv-conv" }, [head, tr ? el("div", { class: "cv-trim cv-trim-conv" }, `Trimmed conversation: the report keeps each chat's newest messages${tr.PerSource ? ` (${tr.PerSource})` : ""}. Older messages in this chat are in facts.json / case.sqlite.`) : null, el("div", { class: "cv-swrap" }, [pill, stream, empty])]);
+  const conversation = el("div", { class: "cv-conv" }, [head, tr ? el("div", { class: "cv-trim-conv" }, `This chat may have been trimmed: the report keeps each chat's newest messages${tr.PerSource ? ` (${tr.PerSource})` : ""}. Any older messages are in facts.json / case.sqlite.`) : null, el("div", { class: "cv-swrap" }, [pill, stream, empty])]);
   const root = el("div", { class: "cv" }, [list, conversation]);
   host.appendChild(root);
 
@@ -82,11 +70,10 @@ function render(host, ctx) {
       bodyHit = new Set();
       for (const t of threads) {
         if (t.haystack.includes(q)) { bodyHit.add(t.key); continue; }
-        for (const e of t.items) if (e.searchText.includes(q)) { bodyHit.add(t.key); break; }
+        for (const e of t.items) if (e.searchText.includes(q) || e.longFields?.some((c) => String(e.fact.Fields?.[c] ?? "").toLowerCase().includes(q))) { bodyHit.add(t.key); break; }
       }
     }
     shown = threads.filter((t) => pred(t) && (!bodyHit || bodyHit.has(t.key)));
-    stats.shown = shown.length;
     drawThreads();
   }
 
@@ -94,13 +81,14 @@ function render(host, ctx) {
     const c = hashOf(t.title) % PALETTE;
     const meta = [el("span", { class: "cv-tag" }, `${t.n.toLocaleString()} msg`)];
     if (t.group) meta.push(el("span", { class: "cv-tag" }, "group"));
+    if (t.warn) meta.push(el("span", { class: "cv-tag cv-tag-del" }, bdi(t.warn)));
     if (t.del) meta.push(el("span", { class: "cv-tag cv-tag-del" }, `${t.del.toLocaleString()} deleted`));
     if (t.hits) meta.push(el("span", { class: "cv-tag cv-tag-hit" }, `${t.hits.toLocaleString()} hit${t.hits > 1 ? "s" : ""}`));
     const node = el("div", { class: "cv-th" + (t.key === selKey ? " on" : ""), role: "button", tabindex: "0", style: `height:${ROW_H}px`, dataset: { i: String(i) } }, [
       el("div", { class: `cv-av cv-bg${c}` }, letter(t.title)),
       el("div", { class: "cv-mid" }, [
-        el("div", { class: "cv-n" }, [el("span", { class: "cv-nm" }, t.title), el("time", {}, t.lastTs > 0 ? dayOf(t.lastTs) : "")]),
-        el("div", { class: "cv-last" }, t.preview),
+        el("div", { class: "cv-n" }, [el("span", { class: "cv-nm" }, bdi(t.title)), el("time", {}, t.lastTs > 0 ? dayOf(t.lastTs) : "")]),
+        el("div", { class: "cv-last" }, bdi(t.preview)),
         el("div", { class: "cv-meta" }, meta),
       ]),
     ]);
@@ -151,25 +139,27 @@ function render(host, ctx) {
     const out = isOutbound(f), kind = bubbleKind(f);
     const q = findQ;
     const parts = [];
-    if (isGroup(f) && !out) parts.push(el("div", { class: `cv-s ${SC(senderOf(f))}` }, senderOf(f) || "Unknown sender"));
-    if (kind === "deleted") parts.push(el("div", {}, "This message was deleted"));
-    else {
-      if (kind === "call") parts.push(el("div", { class: "cv-call" }, [el("span", { class: "cv-ci", "aria-hidden": "true" }, "☎"), el("span", {}, [f.message_type ?? "Call", fmtDur(f.duration_seconds) ? ` · ${fmtDur(f.duration_seconds)}` : ""].join(""))]));
+    if (isGroup(f) && !out) parts.push(el("div", { class: `cv-s ${SC(senderOf(f))}` }, [bdi(senderOf(f) || "Unknown sender"), filled(f.name_warning) ? el("span", { class: "cv-tag cv-tag-del" }, bdi(f.name_warning)) : null]));
+    if (kind === "deleted") {
+      parts.push(el("div", {}, "This message was deleted"));
+      if (filled(f.body)) parts.push(el("div", { class: "cv-body" }, bdi(f.body)));
+    } else {
+      if (kind === "call") parts.push(el("div", { class: "cv-call" }, [el("span", { class: "cv-ci", "aria-hidden": "true" }, "☎"), el("span", {}, [bdi(fieldValueFor("message_type", f.message_type ?? "Call")), fmtDur(f.duration_seconds) ? ` · ${fmtDur(f.duration_seconds)}` : ""])]));
       if (kind === "attach") {
         const name = f.attachment_names || f.media_title || f.message_type || "Attachment";
         const ext = (String(f.attachment_names ?? "").match(/\.([A-Za-z0-9]{1,5})$/)?.[1] ?? String(f.attachment_type ?? "").split("/").pop() ?? "").slice(0, 4).toUpperCase() || "FILE";
         const sub = [f.message_type, f.attachment_type, fmtSize(f.attachment_size_bytes), fmtDur(f.duration_seconds)].filter(filled).join(" · ");
-        parts.push(el("div", { class: "cv-att" }, [el("div", { class: "cv-ic" }, ext), el("div", { class: "cv-attt" }, [el("div", { class: "cv-attn" }, name), sub ? el("small", {}, sub) : null])]));
+        parts.push(el("div", { class: "cv-att" }, [el("div", { class: "cv-ic" }, bdi(ext)), el("div", { class: "cv-attt" }, [el("div", { class: "cv-attn" }, bdi(name)), sub ? el("small", {}, bdi(sub)) : null])]));
       }
-      if (kind === "location") parts.push(el("div", { class: "cv-loc" }, [el("div", { class: "cv-pin", "aria-hidden": "true" }), el("div", { class: "cv-coords" }, [el("b", {}, "Location"), el("div", { class: "mono" }, `${f.gps_latitude}, ${f.gps_longitude}`)])]));
-      if (filled(f.body)) parts.push(el("div", { class: "cv-body" }, q ? highlight(f.body, [q], [], []) : f.body));
+      if (kind === "location") parts.push(el("div", { class: "cv-loc" }, [el("div", { class: "cv-pin", "aria-hidden": "true" }), el("div", { class: "cv-coords" }, [el("b", {}, "Location"), el("div", { class: "mono" }, bdi(`${f.gps_latitude}, ${f.gps_longitude}`))])]));
+      if (filled(f.body)) parts.push(el("div", { class: "cv-body" }, q ? highlight(f.body, [q], [], []) : bdi(f.body)));
     }
     const foot = [];
     if (f.starred === "true") foot.push(el("span", { class: "cv-star", title: "Starred" }, "★"));
-    if (f.direction && !["incoming", "outgoing"].includes(f.direction)) foot.push(el("span", { class: "cv-st" }, f.direction));
+    if (f.direction && !["incoming", "outgoing"].includes(f.direction)) foot.push(el("span", { class: "cv-st" }, bdi(fieldValueFor("direction", f.direction))));
     foot.push(el("time", { title: fmtInstant(f.timestamp_utc) }, it.ts ? clock(it.ts) : "--:--"));
     parts.push(el("div", { class: "cv-ft" }, foot));
-    if (hasHit(it.fact)) parts.push(el("span", { class: "cv-hit", title: "An analyzer hit or finding cites this message" }, "Hit"));
+    if (hasHit(it.fact)) parts.push(el("span", { class: "cv-hit " + sevTone(it.fact.Severity), title: "An analyzer hit or finding cites this message" }, "Hit"));
     const dim = q && !(it._t ??= textOf(f).toLowerCase()).includes(q);
     const cls = `cv-b${kind === "deleted" ? " cv-deleted" : ""}${it.fact === selFact ? " sel" : ""}${dim ? " cv-dim" : ""}${cur >= 0 && matches[cur] === idx ? " cv-cur" : ""}`;
     return el("div", { class: `cv-it cv-row ${out ? "cv-out" : "cv-in"}`, dataset: { i: String(idx) } }, [el("div", { class: cls, role: "button", tabindex: "0" }, parts)]);
@@ -177,18 +167,19 @@ function render(host, ctx) {
 
   function eventText(f) {
     const who = f.counterpart_name || f.counterpart || (f.from_me === "true" ? "Device owner" : "");
-    return [who, f.action || f.message_type, f.affected_members && `→ ${f.affected_members}`, f.new_subject && `“${f.new_subject}”`, f.notice_text].filter(filled).join(" ");
+    return [who, f.action || fieldValueFor("message_type", f.message_type), f.affected_members && `→ ${f.affected_members}`, f.new_subject && `“${f.new_subject}”`, f.notice_text].filter(filled).join(" ");
   }
 
   function sysNode(it, idx) {
     const f = it.fact?.Fields ?? {};
     if (it.k === "d") return el("div", { class: "cv-it cv-day" }, [el("span", {}, dayLabel(it.day))]);
     const sel = it.fact === selFact ? " sel" : "";
-    if (it.k === "e") return el("div", { class: "cv-it cv-sys", dataset: { i: String(idx) } }, [el("span", { class: "cv-sysb" + sel, role: "button", tabindex: "0" }, `${eventText(f)} · ${it.ts ? clock(it.ts) : "--:--"}`)]);
+    const at = it.ts ? clock(it.ts) : "--:--";
+    if (it.k === "e") return el("div", { class: "cv-it cv-sys", dataset: { i: String(idx) } }, [el("span", { class: "cv-sysb" + sel, role: "button", tabindex: "0" }, [bdi(eventText(f)), ` · ${at}`])]);
     const missed = f.direction === "missed" || f.answered === "false";
-    const dur = fmtDur(f.duration_seconds);
-    const what = `${missed ? "Missed " : ""}${f.call_type === "video" ? "video" : "voice"} call${missed || f.direction === "unknown" ? "" : ` · ${f.direction}`}${dur ? ` · ${dur}` : ""}`;
-    return el("div", { class: "cv-it cv-sys", dataset: { i: String(idx) } }, [el("div", { class: `cv-call cv-sysb${missed ? " cv-missed" : ""}${sel}`, role: "button", tabindex: "0" }, [el("span", { class: "cv-ci", "aria-hidden": "true" }, "☎"), el("span", {}, `${what} · ${it.ts ? clock(it.ts) : "--:--"}`)])]);
+    const d = fmtDur(f.duration_seconds);
+    const what = `${missed ? "Missed " : ""}${f.call_type === "video" ? "video" : "voice"} call${missed || f.direction === "unknown" ? "" : ` · ${fieldValueFor("direction", f.direction)}`}${d ? ` · ${d}` : ""}`;
+    return el("div", { class: "cv-it cv-sys", dataset: { i: String(idx) } }, [el("div", { class: `cv-call cv-sysb${missed ? " cv-missed" : ""}${sel}`, role: "button", tabindex: "0" }, [el("span", { class: "cv-ci", "aria-hidden": "true" }, missed ? "✕" : "☎"), el("span", {}, `${what} · ${at}`)])]);
   }
 
   let lastS = -1, lastE = -1;
@@ -238,12 +229,11 @@ function render(host, ctx) {
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderStream(); }); };
   stream.addEventListener("scroll", schedule, { passive: true });
   for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"]) stream.addEventListener(ev, () => { stick = false; conv && (conv.goal = null); }, { passive: true });
-  new ResizeObserver(() => { if (conv && visible) { lastS = -1; schedule(); } }).observe(stream);
+  const ro = new ResizeObserver(() => { if (conv && visible) { lastS = -1; schedule(); } });
+  ro.observe(stream);
 
   function openThread(t, { keepFind = false } = {}) {
-    const t0 = performance.now();
     selKey = t.key;
-    if (!siblings) siblings = indexSiblings(ctx.siblings("WhatsApp Group Events"), ctx.siblings("WhatsApp Calls"));
     lastThread.set(ctx.moduleId, t.key);
     const items = buildConversation(t, siblings, dayOf);
     const w = stream.clientWidth || 700;
@@ -252,18 +242,14 @@ function render(host, ctx) {
     conv = { thread: t, items, heights, offs: new Float64Array(items.length + 1), dirty: true, nodes: new Map(), goal: null };
     stick = true; lastS = lastE = -1;
     hav.className = `cv-av cv-bg${hashOf(t.title) % PALETTE}`; hav.textContent = letter(t.title);
-    hname.textContent = t.title;
-    hsub.textContent = [t.subtitle, `${t.n.toLocaleString()} message(s)`, t.del ? `${t.del.toLocaleString()} deleted` : null, t.hits ? `${t.hits.toLocaleString()} with hits` : null].filter(Boolean).join(" · ");
+    hname.replaceChildren(bdi(t.title), t.warn ? el("span", { class: "cv-tag cv-tag-del" }, bdi(t.warn)) : "");
+    hsub.replaceChildren(...[t.subtitle ? bdi(t.subtitle) : null, `${t.n.toLocaleString()} message(s)`, t.del ? `${t.del.toLocaleString()} deleted` : null, t.hits ? `${t.hits.toLocaleString()} with hits` : null].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x])));
     if (!keepFind) { fInput.value = ""; findQ = ""; }
     computeMatches();
     empty.textContent = "";
     stream.scrollTop = 1e9;
     renderStream(true);
     redrawThreads();
-    stats.openMs = Math.round(performance.now() - t0);
-    stats.lastOpenItems = items.length;
-    stats.events = items.filter((i) => i.k === "e").length;
-    stats.calls = items.filter((i) => i.k === "c").length;
   }
 
   // ---- find in chat ----
@@ -321,7 +307,7 @@ function render(host, ctx) {
   tscroll.addEventListener("click", pickThread);
   tscroll.addEventListener("keydown", pickThread);
   let tqTimer = 0;
-  tqInput.addEventListener("input", () => { clearTimeout(tqTimer); tqTimer = setTimeout(() => { tq = tqInput.value; filterThreads(); }, 200); timers.push(tqTimer); });
+  tqInput.addEventListener("input", () => { clearTimeout(tqTimer); tqTimer = setTimeout(() => { tq = tqInput.value; filterThreads(); }, 200); });
   chipBtns.forEach((b) => b.addEventListener("click", () => {
     chip = b.dataset.f;
     chipBtns.forEach((x) => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", String(on)); });
@@ -333,21 +319,21 @@ function render(host, ctx) {
   empty.textContent = "Building chat index…";
   const buildTimer = setTimeout(() => requestAnimationFrame(() => setTimeout(() => {
     if (!visible) return;
-    const t0 = performance.now();
-    threads = buildThreads(ctx.rows.map(entryOf));
-    stats.indexMs = Math.round(performance.now() - t0);
-    stats.threads = threads.length;
+    threads = buildThreads(ctx.entries);
+    // WhatsApp threads add their group events and calls (same filter, disclosed below the chips); SMS threads take neither.
+    const fam = ctx.subArtifact === "WhatsApp Messages" ? ctx.family(["WhatsApp Group Events", "WhatsApp Calls"]) : { rows: [], from: [], trimmed: [], pending: false };
+    siblings = indexSiblings(fam.rows.filter((f) => f.SubArtifact === "WhatsApp Group Events"), fam.rows.filter((f) => f.SubArtifact === "WhatsApp Calls"));
+    famBox.replaceChildren(...famChips(fam, "cv-tag"));
     filterThreads();
     const keep = threads.find((t) => t.key === selKey) ?? threads[0];
     if (keep) { empty.textContent = ""; openThread(keep, { keepFind: true }); }
-    else { empty.textContent = "No messages match the current filters."; hname.textContent = ""; hsub.textContent = ""; hav.textContent = ""; }
+    else { empty.textContent = "No messages match the current filters."; hname.replaceChildren(); hsub.replaceChildren(); hav.textContent = ""; }
   }, 0)), 0);
-  timers.push(buildTimer);
 
   return () => {
     visible = false; conv = null;
-    for (const t of timers) clearTimeout(t);
-    clearTimeout(findTimer); cancelAnimationFrame(raf);
+    clearTimeout(buildTimer); clearTimeout(tqTimer); clearTimeout(findTimer); cancelAnimationFrame(raf);
+    ro.disconnect();
     tlist?.dispose();
     root.remove();
   };

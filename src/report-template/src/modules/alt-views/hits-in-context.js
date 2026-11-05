@@ -1,13 +1,17 @@
 // Hits in context: analyzer hits grouped by matched value, each occurrence a highlighted snippet with its source.
-import { el, val, pill, clickable, highlight, search, num } from "./alt-views-batch-b-util.js";
+import { el, val, pick, num, pill, sevTone, bdi, mark, clickable, search, fieldLabelFor, fieldValueFor } from "./util.js";
+
+const KIND = ["entityType", "matchKind", "chain", "listName"];
+const WHERE = ["path", "record_id", "fieldName", "counterpart"];
 
 export const valueOf = (f) => val(f, "matchedValue", "address", "ruleName", "sha256", "path", "indicator", "value") || "(no value)";
+const kindOf = (f) => { const k = KIND.find((x) => pick(f.Fields, [x])); return k ? String(fieldValueFor(k, f.Fields[k])) : f.SubArtifact; };
 
 export function groupHits(rows) {
   const g = new Map();
   for (const f of rows) {
     const k = f.SubArtifact + "|" + valueOf(f);
-    if (!g.has(k)) g.set(k, { key: k, value: valueOf(f), kind: val(f, "entityType", "matchKind", "chain", "listName") || f.SubArtifact, facts: [], places: 0 });
+    if (!g.has(k)) g.set(k, { key: k, value: valueOf(f), kind: kindOf(f), facts: [], places: 0 });
     const e = g.get(k);
     e.facts.push(f);
     e.places += num(val(f, "occurrenceCount")) || 1;
@@ -15,22 +19,22 @@ export function groupHits(rows) {
   return [...g.values()].sort((a, b) => b.places - a.places);
 }
 
-const sourceOf = (f) => [val(f, "sourceSubArtifact") || f.SubArtifact, val(f, "path", "record_id", "fieldName", "counterpart")].filter(Boolean).join(" | ");
+const sourceOf = (f) => {
+  const k = WHERE.find((x) => pick(f.Fields, [x]));
+  return [val(f, "sourceSubArtifact") || f.SubArtifact, k && `${fieldLabelFor(k)}: ${f.Fields[k]}`].filter(Boolean).join(" | ");
+};
 
 export const view = {
   id: "hits-in-context",
   label: "Hits in context",
-  subArtifacts: ["Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "Hash Match", "Crypto Address Watchlist Hit", "Phone Watchlist Hit", "Phone Indicator Match"],
+  subArtifacts: ["Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "Hash Match", "Crypto Address Watchlist Hit", "Phone Watchlist Hit", "Phone Indicator Match", "Wallet Contents"],
   render(container, ctx) {
     const groups = groupHits(ctx.rows);
     const open = new Set();
     let filter = "";
-    const root = el("div", "abb");
-    const bar = el("div", "abb-bar");
-    const list = el("div", "abb-hc-list");
-    bar.append(search(ctx, (q) => { filter = q; draw(); }, "Filter by matched value"), el("span", "abb-muted", `${ctx.rows.length} hits, ${groups.length} distinct values`));
-    root.append(bar, list);
-    container.replaceChildren(root);
+    const list = el("div", { class: "abb-hc-list" });
+    const bar = el("div", { class: "abb-bar" }, [search((q) => { filter = q; draw(); }, "Filter by matched value"), el("span", { class: "abb-muted" }, `${ctx.rows.length} hits, ${groups.length} distinct values`)]);
+    container.replaceChildren(el("div", { class: "abb" }, [bar, list]));
 
     const draw = () => {
       const flat = [];
@@ -41,24 +45,18 @@ export const view = {
       }
       const top = list.scrollTop;
       list.replaceChildren();
-      if (!flat.length) { list.append(el("div", "abb-empty", "No hits.")); return; }
+      if (!flat.length) { list.append(el("div", { class: "abb-empty" }, "No hits.")); return; }
       ctx.virtualList(list, flat, (it) => {
         if (it.f) {
-          const n = el("div", "abb-hc-occ");
-          const snip = el("div", "abb-hc-snip abb-mono");
-          const text = val(it.f, "contextSnippet", "summary", "note") || it.g.value;
-          highlight(snip, text, [it.g.value]);
-          n.append(snip, el("div", "abb-muted abb-trunc", sourceOf(it.f)));
-          return clickable(n, it.f, ctx);
+          const snip = mark(el("div", { class: "abb-hc-snip abb-mono", dir: "auto" }), val(it.f, "contextSnippet", "summary", "note") || it.g.value, [it.g.value]);
+          const n = el("div", { class: "abb-hc-occ" }, [snip, el("div", { class: "abb-muted abb-trunc" }, [bdi(sourceOf(it.f)), it.f.Severity ? pill(it.f.Severity, sevTone(it.f.Severity)) : null])]);
+          return clickable(n, ctx, it.f);
         }
-        const g = it.g;
-        const n = el("div", "abb-hc-head abb-item");
-        n.tabIndex = 0;
-        n.setAttribute("role", "button");
-        n.setAttribute("aria-expanded", String(open.has(g.key)));
-        const v = el("div", "abb-v");
-        v.append(el("span", "abb-trunc", g.value), pill(g.kind), pill(`${g.places} place${g.places === 1 ? "" : "s"}`, "amber"));
-        n.append(v, el("div", "abb-muted", g.facts[0].SubArtifact + (open.has(g.key) ? " (click to collapse)" : " (click to expand)")));
+        const g = it.g, expanded = open.has(g.key);
+        const n = el("div", { class: "abb-hc-head abb-item", tabindex: "0", role: "button", "aria-expanded": String(expanded) }, [
+          el("div", { class: "abb-v" }, [el("span", { class: "abb-trunc" }, bdi(g.value)), pill(g.kind), pill(`${g.places} place${g.places === 1 ? "" : "s"}`, "cyan")]),
+          el("div", { class: "abb-muted" }, g.facts[0].SubArtifact + (expanded ? " (click to collapse)" : " (click to expand)")),
+        ]);
         const toggle = () => { open.has(g.key) ? open.delete(g.key) : open.add(g.key); draw(); };
         n.addEventListener("click", toggle);
         n.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });

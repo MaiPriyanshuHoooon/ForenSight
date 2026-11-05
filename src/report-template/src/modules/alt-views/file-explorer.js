@@ -1,21 +1,22 @@
-import "./alt-views-batch-c.css";
-import { pick, h, clickable, vlist, root } from "./batch-c-util.js";
+import { el, bdi, clickable, vlist, famChips } from "./util.js";
 
-const SUBS = ["NTFS $MFT (Deleted)", "Recycle Bin", "Trash", "ShellBags", "LNK Files", "JumpList (AutomaticDestinations)", "JumpList (CustomDestinations)", "Recent Items (MRU)", "Recent Files (XBEL)", "File Activity Timeline", "NTFS $UsnJrnl", "macOS FSEvents", "ext4 Journal (Deleted)", "XFS Log (Deleted)", "Btrfs Backup Roots", "Orphaned Leaves (Deleted)", "Btrfs Backup Roots / Orphaned Leaves (Deleted)"];
-const PATH = ["full_path", "path", "original_path", "target_path", "file_path", "href", "file_name", "name", "deleted_name"];
+const SUBS = ["NTFS $MFT (Deleted)", "Recycle Bin", "Trash", "ShellBags", "LNK Files", "JumpList (AutomaticDestinations)", "JumpList (CustomDestinations)", "Recent Items (MRU)", "Recent Files (XBEL)", "File Activity Timeline", "NTFS $UsnJrnl", "macOS FSEvents", "ext4 Journal (Deleted)", "XFS Log (Deleted)", "Btrfs Backup Roots / Orphaned Leaves (Deleted)"];
+const PATH = ["full_path", "path", "original_path", "target_path", "file_path", "resolved_path", "href", "file_name", "name", "deleted_name"];
 const DEL = /Deleted|Recycle|Trash/;
 
 const mk = (name) => ({ name, kids: new Map(), files: [], n: 0, del: 0, sorted: null });
 
-// Builds the folder index once from every path-bearing fact.
-function buildTree(rows) {
+// Builds the folder index once from every path-bearing fact; only URI-shaped values (file:// or an href) are percent-decoded.
+export function buildTree(rows) {
   const top = mk("");
   for (const f of rows) {
     const F = f.Fields ?? {};
-    let p = String(pick(F, PATH));
-    if (!p) continue;
+    const key = PATH.find((k) => F[k] != null && F[k] !== "" && F[k] !== "None");
+    if (!key) continue;
+    let p = String(F[key]);
+    const uri = key === "href" || p.startsWith("file://");
     p = p.replace(/^file:\/\//, "").replace(/\\/g, "/");
-    try { if (/%[0-9a-f]{2}/i.test(p)) p = decodeURIComponent(p); } catch { /* keep raw */ }
+    if (uri) try { p = decodeURIComponent(p); } catch { /* keep raw */ }
     const del = DEL.test(f.SubArtifact) || F.deleted === true || F.deleted === "true";
     const seg = p.split("/").filter(Boolean);
     if (!seg.length) continue;
@@ -40,33 +41,37 @@ export const view = {
   label: "File explorer",
   subArtifacts: SUBS,
   render(container, ctx) {
-    const r = root(container);
-    const set = new Set(SUBS);
-    const rows = (ctx.allFacts ?? ctx.rows).filter((f) => set.has(f.SubArtifact));
-    const top = buildTree(rows);
-    r.appendChild(h("div", "bc-bar")).append(h("span", "bc-chip", `${top.n} paths`), h("span", "bc-chip", `${top.del} deleted`));
+    const r = el("div", { class: "bc-root" });
+    container.replaceChildren(r);
+    const fam = ctx.family(SUBS);
+    const top = buildTree(fam.rows);
+    r.appendChild(el("div", { class: "bc-bar" }, [el("span", { class: "bc-chip" }, `${top.n} paths`), el("span", { class: "bc-chip" }, `${top.del} deleted`), ...famChips(fam, "bc-chip")]));
     const open = new Set([top]);
     let n = top; while (n.kids.size === 1 && !n.files.length) { n = n.kids.values().next().value; open.add(n); }
-    const holder = h("div"); r.appendChild(holder);
+    const holder = el("div");
+    r.appendChild(holder);
     const draw = () => {
       const keep = holder.firstChild?.scrollTop;
-      holder.textContent = "";
-      const flat = [];
-      const emit = (node, depth) => { for (const it of kidsOf(node)) { flat.push({ ...it, depth }); if (it.dir && open.has(it.dir)) emit(it.dir, depth + 1); } };
-      emit(top, 0);
+      holder.replaceChildren();
+      const flat = [], stack = kidsOf(top).slice().reverse().map((it) => [it, 0]);
+      while (stack.length) {
+        const [it, depth] = stack.pop();
+        flat.push({ ...it, depth });
+        if (it.dir && open.has(it.dir)) { const ks = kidsOf(it.dir); for (let i = ks.length - 1; i >= 0; i--) stack.push([ks[i], depth + 1]); }
+      }
       const box = vlist(ctx, holder, flat, (it) => {
-        const row = h("div", "bc-node bc-mono");
+        const row = el("div", { class: "bc-node bc-mono" });
         row.style.paddingLeft = it.depth * 16 + 4 + "px";
         if (it.dir) {
-          const d = it.dir;
-          row.append(h("span", "bc-tw", open.has(d) ? "▾" : "▸"), h("span", d.del === d.n ? "bc-del" : "", d.name + "/"), h("span", "bc-muted", ` ${d.n}${d.del ? " · " + d.del + " deleted" : ""}`));
-          row.addEventListener("click", () => { open.has(d) ? open.delete(d) : open.add(d); draw(); });
+          const d = it.dir, toggle = () => { open.has(d) ? open.delete(d) : open.add(d); draw(); };
+          row.append(el("span", { class: "bc-tw" }, open.has(d) ? "▾" : "▸"), bdi(d.name + "/", d.del === d.n ? "bc-del" : ""), el("span", { class: "bc-muted" }, ` ${d.n}${d.del ? " · " + d.del + " deleted" : ""}`));
+          row.addEventListener("click", toggle);
           row.tabIndex = 0; row.setAttribute("role", "button");
-          row.addEventListener("keydown", (e) => { if (e.key === "Enter") row.click(); });
+          row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
           return row;
         }
-        row.append(h("span", "bc-tw", ""), h("span", it.file.del ? "bc-del" : "", it.file.name));
-        if (it.file.del) row.appendChild(h("span", "bc-tag rose", "deleted"));
+        row.append(el("span", { class: "bc-tw" }), bdi(it.file.name, it.file.del ? "bc-del" : ""));
+        if (it.file.del) row.append(el("span", { class: "bc-tag" }, "deleted"));
         return clickable(row, ctx, it.file.f);
       }, "bc-tree", 22);
       if (keep && box) box.scrollTop = keep;
