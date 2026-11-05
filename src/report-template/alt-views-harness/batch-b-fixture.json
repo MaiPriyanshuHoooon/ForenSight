@@ -1,0 +1,1352 @@
+[
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-01T00:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000000",
+   "counterpart_name": "<img src=x onerror=alert(1)>",
+   "duration_seconds": "0",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-02T01:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000000",
+   "counterpart_name": "Person 0",
+   "duration_seconds": "7",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-03T02:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000001",
+   "counterpart_name": "Person 1",
+   "duration_seconds": "14",
+   "answered": "false",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-04T03:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000001",
+   "counterpart_name": "Person 1",
+   "duration_seconds": "21",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-05T04:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000002",
+   "counterpart_name": "Person 2",
+   "duration_seconds": "28",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-06T05:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000002",
+   "counterpart_name": "Person 2",
+   "duration_seconds": "35",
+   "answered": "false",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-07T06:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000003",
+   "counterpart_name": "Person 3",
+   "duration_seconds": "42",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-08T07:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000003",
+   "counterpart_name": "Person 3",
+   "duration_seconds": "49",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-09T08:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000004",
+   "counterpart_name": "Person 4",
+   "duration_seconds": "56",
+   "answered": "false",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-10T00:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000004",
+   "counterpart_name": "Person 4",
+   "duration_seconds": "63",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-11T01:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000005",
+   "counterpart_name": "Person 5",
+   "duration_seconds": "70",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-12T02:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000005",
+   "counterpart_name": "Person 5",
+   "duration_seconds": "77",
+   "answered": "false",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-13T03:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000006",
+   "counterpart_name": "Person 6",
+   "duration_seconds": "84",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-14T04:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000006",
+   "counterpart_name": "Person 6",
+   "duration_seconds": "91",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-15T05:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000007",
+   "counterpart_name": "Person 7",
+   "duration_seconds": "98",
+   "answered": "false",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-16T06:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000007",
+   "counterpart_name": "Person 7",
+   "duration_seconds": "105",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-17T07:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000008",
+   "counterpart_name": "Person 8",
+   "duration_seconds": "112",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-18T08:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000008",
+   "counterpart_name": "Person 8",
+   "duration_seconds": "119",
+   "answered": "false",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-19T00:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000009",
+   "counterpart_name": "Person 9",
+   "duration_seconds": "126",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-20T01:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000009",
+   "counterpart_name": "Person 9",
+   "duration_seconds": "133",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-21T02:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000010",
+   "counterpart_name": "Person 10",
+   "duration_seconds": "140",
+   "answered": "false",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-22T03:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000010",
+   "counterpart_name": "Person 10",
+   "duration_seconds": "147",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-23T04:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000011",
+   "counterpart_name": "Person 11",
+   "duration_seconds": "154",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-24T05:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000011",
+   "counterpart_name": "Person 11",
+   "duration_seconds": "161",
+   "answered": "false",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-25T06:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000012",
+   "counterpart_name": "Person 12",
+   "duration_seconds": "168",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-26T07:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000012",
+   "counterpart_name": "Person 12",
+   "duration_seconds": "175",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-27T08:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000013",
+   "counterpart_name": "Person 13",
+   "duration_seconds": "182",
+   "answered": "false",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-28T00:15:00Z",
+   "direction": "outgoing",
+   "counterpart": "+15550000013",
+   "counterpart_name": "Person 13",
+   "duration_seconds": "189",
+   "answered": "true",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-01T01:15:00Z",
+   "direction": "incoming",
+   "counterpart": "+15550000014",
+   "counterpart_name": "Person 14",
+   "duration_seconds": "196",
+   "answered": "true",
+   "app": "Phone"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Call Log",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-02T02:15:00Z",
+   "direction": "missed",
+   "counterpart": "+15550000014",
+   "counterpart_name": "Person 14",
+   "duration_seconds": "203",
+   "answered": "false",
+   "app": "WhatsApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Calls",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-01T10:00:00Z",
+   "direction": "missed",
+   "duration_seconds": "90",
+   "answered": "true",
+   "call_type": "video",
+   "app": "WhatsApp",
+   "counterpart": "+15550001111",
+   "counterpart_name": "Alex"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Calls",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-02T10:00:00Z",
+   "direction": "outgoing",
+   "duration_seconds": "90",
+   "answered": "true",
+   "call_type": "video",
+   "app": "WhatsApp",
+   "counterpart": "+15550001111",
+   "counterpart_name": "Alex"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Calls",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-03T10:00:00Z",
+   "direction": "outgoing",
+   "duration_seconds": "90",
+   "answered": "true",
+   "call_type": "video",
+   "app": "WhatsApp",
+   "counterpart": "+15550001111",
+   "counterpart_name": "Alex"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Calls",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-04T10:00:00Z",
+   "direction": "outgoing",
+   "duration_seconds": "90",
+   "answered": "true",
+   "call_type": "video",
+   "app": "WhatsApp",
+   "counterpart": "+15550001111",
+   "counterpart_name": "Alex"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Calls",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "timestamp_utc": "2026-10-05T10:00:00Z",
+   "direction": "outgoing",
+   "duration_seconds": "90",
+   "answered": "true",
+   "call_type": "video",
+   "app": "WhatsApp",
+   "counterpart": "+15550001111",
+   "counterpart_name": "Alex"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Group Summary",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "chat_name": "Test Group",
+   "group_created_utc": "2026-10-01T00:00:00Z",
+   "group_created_by": "Alex (+15550001111)",
+   "last_utc": "2026-10-20T00:00:00Z",
+   "current_members": "Alex (+15550001111); +15550002222 [admin]",
+   "former_members": "+15550003333; +15550004444",
+   "members_removed": "+15550003333",
+   "members_left": "+15550004444",
+   "current_members_count": "2",
+   "former_members_count": "2",
+   "members_removed_count": "1",
+   "members_left_count": "1"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Group Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "chat_name": "Test Group",
+   "action": "member joined or was added",
+   "affected_members": "+15550002222",
+   "timestamp_utc": "2026-10-02T08:00:00Z"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Group Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "chat_name": "Test Group",
+   "action": "member joined or was added",
+   "affected_members": "+15550003333",
+   "timestamp_utc": "2026-10-02T08:00:00Z"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Group Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "chat_name": "Test Group",
+   "action": "member removed",
+   "affected_members": "+15550003333",
+   "timestamp_utc": "2026-10-09T08:00:00Z"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Group Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "chat_name": "Test Group",
+   "action": "member joined or was added",
+   "affected_members": "+15550004444",
+   "timestamp_utc": "2026-10-03T08:00:00Z"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "WhatsApp Group Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "chat_name": "Test Group",
+   "action": "member left",
+   "affected_members": "+15550004444",
+   "timestamp_utc": "2026-10-14T08:00:00Z"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Notes",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "title": "Oct plan",
+   "body": "Send 50100234567812 balance to the shop <img src=x onerror=alert(1)>",
+   "folder": "Accounts",
+   "locked": "false",
+   "deleted": "false",
+   "modified_utc": "2026-10-12T10:00:00Z",
+   "record_id": "n1"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Notes",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "title": "Old note",
+   "body": "gone",
+   "folder": "Accounts",
+   "locked": "false",
+   "deleted": "true",
+   "record_id": "n2"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Notes",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "title": "Locked",
+   "body": "",
+   "folder": "Private",
+   "locked": "true",
+   "deleted": "false",
+   "record_id": "n3"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.piianalyzer",
+  "SubArtifact": "PII Hit",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "entityType": "BANK_ACCOUNT",
+   "matchedValue": "50100234567812",
+   "sourceSubArtifact": "Notes",
+   "record_id": "n1",
+   "contextSnippet": "Send 50100234567812 balance",
+   "fieldName": "body"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.piianalyzer",
+  "SubArtifact": "PII Hit",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "entityType": "BANK_ACCOUNT",
+   "matchedValue": "50100234567812",
+   "sourceSubArtifact": "Document Content",
+   "path": "C:/Users/x/Documents/a.txt",
+   "contextSnippet": "acct 50100234567812 here",
+   "fieldName": "text_content",
+   "occurrenceCount": "3"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.keywords",
+  "SubArtifact": "Keyword Hit",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "matchedValue": "invoice",
+   "sourceSubArtifact": "Document Content",
+   "path": "C:/Users/x/Documents/a.txt",
+   "contextSnippet": "the invoice is due",
+   "fieldName": "text_content",
+   "listName": "k"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.keywords",
+  "SubArtifact": "YARA Hit",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "ruleName": "SuspiciousRule",
+   "path": "C:/x/evil.exe",
+   "matchKind": "yara"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.contentextraction",
+  "SubArtifact": "Document Content",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "path": "C:/Users/x/Documents/a.txt",
+   "directory": "C:/Users/x/Documents",
+   "text_content": "Pay the invoice using acct 50100234567812 today.",
+   "format": "txt"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.osmetrics",
+  "SubArtifact": "Installed Applications",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "application": "Mozilla Firefox",
+   "version": "1.0",
+   "install_type": "user"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.osmetrics",
+  "SubArtifact": "Installed Applications",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "application": "Proton VPN",
+   "version": "1.0",
+   "install_type": "user"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.osmetrics",
+  "SubArtifact": "Installed Applications",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "application": "Exodus",
+   "version": "1.0",
+   "install_type": "user"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "crossplatform.osmetrics",
+  "SubArtifact": "Installed Applications",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "application": "Notepad",
+   "version": "1.0",
+   "install_type": "user"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "VPN Apps",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "app": "Mullvad",
+   "matched_name": "Mullvad",
+   "path": "C:/p"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Known Stalkerware Package",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "package": "com.spy.app",
+   "application": "SpyApp"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "USB Device History",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "name": "SanDisk Ultra",
+   "device_kind": "usb",
+   "vendor": "SanDisk",
+   "serial": "4C53",
+   "first_seen_utc": "2026-10-02T01:00:00Z",
+   "last_seen_utc": "2026-10-13T01:16:00Z"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Bluetooth Devices",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "name": "AirPods",
+   "address": "AA:BB:CC:DD:EE:FF"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Connected Devices (ARP)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "ip": "10.0.0.5",
+   "mac": "11:22:33:44:55:66",
+   "manufacturer": "Acme"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Mapped Network Drives",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "drive_letter": "Z:",
+   "remote_path": "\\\\files\\share"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "windows.artifacts",
+  "SubArtifact": "Run Keys",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "name": "Updater",
+   "command": "C:/Users/x/AppData/up.exe",
+   "hive": "HKCU",
+   "risk_indicator": "Runs from AppData"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "windows.artifacts",
+  "SubArtifact": "Scheduled Tasks",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "task_name": "Nightly",
+   "trigger_summary": "Daily at 02:00",
+   "exec_command": "a.exe"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "windows.artifacts",
+  "SubArtifact": "Scheduled Tasks",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "task_name": "OnBoot",
+   "trigger_summary": "At system startup",
+   "exec_command": "b.exe"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "windows.eventlogs",
+  "SubArtifact": "Service Installs",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "data_ServiceName": "Svc",
+   "data_ImagePath": "C:/s.exe"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "linux.artifacts",
+  "SubArtifact": "Persistence (cron)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "entry": "@reboot /tmp/x.sh",
+   "source_file": "/etc/crontab"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "linux.artifacts",
+  "SubArtifact": "Persistence (cron)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "entry": "*/5 * * * * curl x",
+   "source_file": "/etc/crontab"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "linux.artifacts",
+  "SubArtifact": "Persistence (systemd units)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "unit_name": "foo.service",
+   "wanted_by": "multi-user.target",
+   "exec_start": "/usr/bin/foo",
+   "scope": "system"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "linux.artifacts",
+  "SubArtifact": "Persistence (XDG autostart)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "name": "Zoom",
+   "exec": "zoom"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "linux.artifacts",
+  "SubArtifact": "Persistence (rc.local)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "entry": "/opt/rc.sh"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "macos.artifacts",
+  "SubArtifact": "Persistence (On-Disk Catalog)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "type": "LaunchAgent",
+   "name": "com.a",
+   "program": "/Users/x/a",
+   "run_at_load": "true"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "linux.artifacts",
+  "SubArtifact": "Persistence (Live Snapshot)",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "type": "cron job",
+   "name": "j",
+   "target": "/t"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "linux.artifacts",
+  "SubArtifact": "Persistence Path Evasion",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "subject": "/tmp/.hidden",
+   "signals": "hidden",
+   "note": "n"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-01",
+   "total_acts": "38",
+   "quarter_hour_counts": "0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-02",
+   "total_acts": "75",
+   "quarter_hour_counts": "0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-03",
+   "total_acts": "22",
+   "quarter_hour_counts": "0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-04",
+   "total_acts": "59",
+   "quarter_hour_counts": "0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-05",
+   "total_acts": "6",
+   "quarter_hour_counts": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-06",
+   "total_acts": "43",
+   "quarter_hour_counts": "0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-07",
+   "total_acts": "80",
+   "quarter_hour_counts": "0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-08",
+   "total_acts": "27",
+   "quarter_hour_counts": "0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-09",
+   "total_acts": "64",
+   "quarter_hour_counts": "0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-10",
+   "total_acts": "11",
+   "quarter_hour_counts": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-11",
+   "total_acts": "48",
+   "quarter_hour_counts": "0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-12",
+   "total_acts": "85",
+   "quarter_hour_counts": "0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-13",
+   "total_acts": "32",
+   "quarter_hour_counts": "0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-14",
+   "total_acts": "69",
+   "quarter_hour_counts": "0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-15",
+   "total_acts": "16",
+   "quarter_hour_counts": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-16",
+   "total_acts": "53",
+   "quarter_hour_counts": "0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-17",
+   "total_acts": "90",
+   "quarter_hour_counts": "0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-18",
+   "total_acts": "37",
+   "quarter_hour_counts": "0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-19",
+   "total_acts": "74",
+   "quarter_hour_counts": "0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-20",
+   "total_acts": "21",
+   "quarter_hour_counts": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-21",
+   "total_acts": "58",
+   "quarter_hour_counts": "0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-22",
+   "total_acts": "5",
+   "quarter_hour_counts": "0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-23",
+   "total_acts": "42",
+   "quarter_hour_counts": "0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-24",
+   "total_acts": "79",
+   "quarter_hour_counts": "0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0,4,3,2,1,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-25",
+   "total_acts": "26",
+   "quarter_hour_counts": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-26",
+   "total_acts": "63",
+   "quarter_hour_counts": "0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0,1,2,3,4,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-27",
+   "total_acts": "10",
+   "quarter_hour_counts": "0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0,2,4,1,3,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Activity Day",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "account": "u",
+   "day_utc": "2026-10-28",
+   "total_acts": "47",
+   "quarter_hour_counts": "0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0,3,1,4,2,0"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "x",
+  "SubArtifact": "Unusual-Hours Activity",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "app": "Tool",
+   "local_hour": "03:00",
+   "first_session_utc": "2026-10-05T03:00:00Z",
+   "last_session_utc": "2026-10-05T03:30:00Z",
+   "risk": "Medium"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "windows.eventlogs",
+  "SubArtifact": "Logon Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "time_created_utc": "2026-10-03T22:10:00Z",
+   "data_TargetUserName": "bob",
+   "logon_type": "2"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "windows.eventlogs",
+  "SubArtifact": "Logon Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "time_created_utc": "2026-10-03T22:10:00Z",
+   "data_TargetUserName": "bob",
+   "logon_type": "2"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "windows.eventlogs",
+  "SubArtifact": "Logon Events",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "time_created_utc": "2026-10-09T22:10:00Z",
+   "data_TargetUserName": "bob",
+   "logon_type": "2"
+  },
+  "Severity": null
+ },
+ {
+  "ModuleId": "mobile.ios",
+  "SubArtifact": "Calendar",
+  "Classification": "SystemContextMetric",
+  "Fields": {
+   "start_utc": "2026-10-11T09:00:00Z",
+   "title": "Meet"
+  },
+  "Severity": null
+ }
+]
