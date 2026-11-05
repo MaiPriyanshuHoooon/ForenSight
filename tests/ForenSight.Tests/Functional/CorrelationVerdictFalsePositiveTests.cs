@@ -169,6 +169,8 @@ public sealed class CorrelationVerdictFalsePositiveRoundTwoTests
     [InlineData("eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\"", false)]
     [InlineData("eval \"$(brew shellenv)\"", false)]
     [InlineData("eval \"$(/tmp/.x/brew shellenv)\"", true)]
+    [InlineData("eval \"$(~/.pyenv/bin/pyenv init -)\"", false)]
+    [InlineData("eval \"$($HOME/.rbenv/bin/rbenv init -)\"", false)]
     [InlineData("eval \"$(/Users/a/.hidden/brew shellenv)\"", true)]
     [InlineData("eval \"$(/tmp/pyenv init -)\"", true)]
     public void Stock_shell_init_eval_is_not_hidden_execution(string line, bool flagged) =>
