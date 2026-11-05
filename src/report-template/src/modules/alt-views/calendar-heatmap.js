@@ -60,7 +60,7 @@ export const view = {
     const info = el("div", { class: "abb-bar" });
     const list = el("div", { class: "abb-day-list" });
     const zone = isZoneTimeDisplay() ? displayZoneName() : "UTC";
-    root.append(...(miss ? [el("div", { class: "abb-bar" }, miss)] : []), months, info, strip, lbl, list);
+    root.append(...(miss ? [el("div", { class: "abb-miss" }, miss)] : []), months, info, strip, lbl, list);
     container.replaceChildren(root);
 
     const btns = new Map();

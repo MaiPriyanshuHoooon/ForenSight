@@ -84,3 +84,27 @@ test("registry shows the trim banner only when the budget trimmed the sub-artifa
   assert.equal(render(mk({ Carried: 25, Total: 25 })).length, 0);
   assert.equal(render(mk(null)).length, 0);
 });
+
+// ---------- shared document listeners, silent-skip chips, one day basis ----------
+import { VIEWS as ALL, createAltSet as mkSet, FNode } from "./alt-harness.mjs";
+import { navigate, docHandlers } from "../src/modules/alt-views/registry.js";
+
+test("registry: Esc closes only the visible section's drawer; outside click closes all; a click that opens another record keeps the drawer", () => {
+  FNode.prototype.contains ??= function (n) { for (let x = n; x; x = x.parent) if (x === this) return true; return false; };
+  const openers = {}; globalThis.location ??= { hash: "" };
+  ALL.push({ id: "t-drawer", label: "T", subArtifacts: ["T1", "T2"], render: (_c, ctx) => { openers[ctx.subArtifact] = ctx.openRecord; } });
+  const sets = ["T1", "T2"].map((sub) => { const s = mkSet({ moduleId: "m", subArtifact: sub, siblings: () => [], allFacts: () => [], renderDetail: () => newContainer() }); navigate("m", sub, "t-drawer"); s.show(); openers[sub]({ SubArtifact: sub }); return s; });
+  const [a, b] = sets;
+  const open = (s) => s.host.classList.contains("alt-open");
+  assert.ok(open(a) && open(b));
+  b.host.closest = () => ({}); // section hidden by the router
+  docHandlers.keydown({ key: "Escape" });
+  assert.ok(!open(a) && open(b), "Esc closed only the visible section");
+  b.host.closest = () => null;
+  // a click that opens another record on the same host is not an outside click
+  docHandlers.pointerdown(); openers.T2({ SubArtifact: "T2" }); docHandlers.click({ target: newContainer() });
+  assert.ok(open(b));
+  docHandlers.pointerdown(); docHandlers.click({ target: newContainer() });
+  assert.ok(!open(b), "a plain outside click closes the drawer");
+  docHandlers.pointerdown(); docHandlers.click({ target: newContainer() }); // nothing open: no throw
+});

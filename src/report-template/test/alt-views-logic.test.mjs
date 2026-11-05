@@ -241,6 +241,17 @@ test("hits in context: heads expand to occurrences with the matched value highli
   byClass(r.container, "abb-hc-head")[0].click();
   assert.equal(byClass(r.container, "abb-hc-occ").length, 1);
   assert.deepEqual(tags(r.container, "MARK").map((m) => m.textContent), ["SECRET"]);
+  assert.ok(tags(r.container, "MARK").every((m) => m.className === "abb-mark plain")); // the "plain" tone is bold + underline only, no fill
+});
+
+test("hits in context: a record with several occurrences says so, and the head counts stay honest", () => {
+  const rows = [hit("PII Hit", { matchedValue: "a@b.c", contextSnippet: "x a@b.c y", occurrenceCount: "3" }), hit("PII Hit", { matchedValue: "a@b.c", contextSnippet: "z a@b.c", occurrenceCount: "2" })];
+  const r = show("hits-in-context", rows, { subArtifact: "PII Hit" });
+  assert.match(r.container.textContent, /5 places/);
+  assert.match(r.container.textContent, /2 records, 5 occurrences/);
+  byClass(r.container, "abb-hc-head")[0].click();
+  assert.equal(byClass(r.container, "abb-hc-occ").length, 2);
+  assert.match(r.container.textContent, /3 occurrences in this place/);
 });
 
 // ---------- browser sessions ----------
@@ -486,4 +497,20 @@ test("person card: message and call counts join on the last 10 digits of the num
   const btn = byClass(r.container, "bc-act").find((b) => /WhatsApp/.test(b.textContent));
   btn.click();
   assert.deepEqual([r.navigated[0][0], r.navigated[0][1]], ["WhatsApp Messages", "chat"]);
+});
+
+test("silent skips: rows a view cannot place say so (no name / no date / no path / no time)", () => {
+  const shelf = show("app-shelf", [fact("Installed Applications", { name: "A" }), fact("Installed Applications", {}), fact("Installed Applications", {})], { subArtifact: "Installed Applications" });
+  assert.match(shelf.container.textContent, /2 rows not shown \(no name\) — see Table/);
+  const cal = show("calendar-heatmap", [act({ day_utc: "2026-03-01" }), act({ summary: "x" })], { subArtifact: "Activity Day" });
+  assert.match(cal.container.textContent, /1 row not shown \(no date\)/);
+  const tl = show("day-timeline", [fact("Prefetch", { executable: "a.exe" })], { subArtifact: "Prefetch" });
+  assert.match(tl.container.textContent, /1 row not shown \(no time\)/);
+});
+
+test("calendar heatmap: the unusual-hours ring uses the same day basis as the buckets (UTC for Activity Day)", async () => {
+  const { dayOfInstant } = await import(new URL("calendar-heatmap.js", D));
+  assert.equal(dayOfInstant("2026-03-02T23:30:00Z", true), "2026-03-02");
+  const r = renderView(viewById("calendar-heatmap"), { rows: [act({ day_utc: "2026-03-02" })], allFacts: [act({ day_utc: "2026-03-02" }), act({ first_session_utc: "2026-03-02T23:30:00Z" }, "Unusual-Hours Activity")], subArtifact: "Activity Day" });
+  assert.deepEqual(byClass(r.container, "abb-cal-d").filter((b) => b.className.includes("odd")).map((b) => b.attributes["aria-label"].slice(0, 10)), ["2026-03-02"]);
 });

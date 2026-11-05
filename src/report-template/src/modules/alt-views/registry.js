@@ -45,6 +45,20 @@ export const VIEWS = [chat, terminalReplay, browserSessions, personCard, process
 
 const choice = new Map(); // session-only memory of the picked view per sub-artifact (view id, absent = table)
 const sets = new Map(); // key -> { refresh } of every built toggle, so navigate() can flip one that already exists
+const openHosts = new Set(); // states { host, drawer, close, opens } of every alt set whose record drawer is open
+let downSnap = []; // [state, opens] captured at pointerdown, so a click that opened another record is not read as "outside"
+const shown = (host) => !host.closest(".view-hidden, .alt-off"); // only the visible section answers Esc
+// ONE pair of document listeners for every alt set (clicking a row leaves focus on body, so a host listener never hears Esc).
+export const docHandlers = {
+  keydown: (ev) => { if (ev.key === "Escape") for (const st of [...openHosts]) if (shown(st.host)) st.close(); },
+  pointerdown: () => { downSnap = [...openHosts].map((st) => [st, st.opens]); },
+  click: (ev) => { for (const [st, n] of downSnap) if (openHosts.has(st) && st.opens === n && !st.drawer.contains(ev.target)) st.close(); downSnap = []; },
+};
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", docHandlers.keydown);
+  document.addEventListener("pointerdown", docHandlers.pointerdown, true);
+  document.addEventListener("click", docHandlers.click);
+}
 const pending = new Map(); // key -> one-shot state handed to the view the next time it renders
 
 /** Jumps to a sub-artifact, switches it to a view (undefined = table) and hands that view a one-shot state (the chat takes { peer }). */
@@ -95,16 +109,11 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAl
   const drawer = el("aside", { class: "alt-drawer", "aria-label": "Record detail" }, [el("div", { class: "alt-dhead" }, [dTitle, dClose]), dBody]);
   const host = el("div", { class: "alt-host alt-off" }, [body, drawer]);
   const closers = new Set();
-  const closeRecord = () => { host.classList.remove("alt-open"); dBody.replaceChildren(); for (const fn of closers) fn(); };
+  const st = { host, drawer, opens: 0, close: null };
+  const closeRecord = () => { openHosts.delete(st); host.classList.remove("alt-open"); dBody.replaceChildren(); for (const fn of closers) fn(); };
+  st.close = closeRecord;
   dClose.addEventListener("click", closeRecord);
-  // On document: clicking a row leaves focus on body, so a host listener never hears Esc.
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && host.classList.contains("alt-open")) closeRecord(); });
-  let opens = 0;
-  const openRecord = (fact) => { opens++; dTitle.textContent = `${fact.SubArtifact ?? "Record"} record`; dBody.replaceChildren(renderDetail(fact)); host.classList.add("alt-open"); };
-  // A click anywhere outside the floating drawer (sidebar and header too) closes it, unless that same click opened another record.
-  let openedBefore = 0, wasOpen = false;
-  document.addEventListener("pointerdown", () => { wasOpen = host.classList.contains("alt-open"); openedBefore = opens; }, true);
-  document.addEventListener("click", (ev) => { if (wasOpen && opens === openedBefore && !drawer.contains(ev.target)) closeRecord(); wasOpen = false; });
+  const openRecord = (fact) => { st.opens++; openHosts.add(st); dTitle.textContent = `${fact.SubArtifact ?? "Record"} record`; dBody.replaceChildren(renderDetail(fact)); host.classList.add("alt-open"); };
 
   const tr = truncation && truncation.Total > truncation.Carried ? truncation : null;
   const banner = () => el("div", { class: "alt-trim", role: "note" }, [
