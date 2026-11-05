@@ -142,7 +142,7 @@ export function buildConclusions({ facts, modules, truncations = [] }) {
 
 // ---- rendering (textContent only) -------------------------------------------------------------------
 
-const EMPTY = { none: "None found", unassessed: "Not assessed: the module that answers this did not run." };
+const EMPTY = { none: "None found" };
 
 function lineNode(l) {
   const open = l.finding ? () => goToFinding(l.finding) : l.term ? () => openFilterSearch(l.term) : null;
@@ -154,19 +154,26 @@ function lineNode(l) {
 }
 
 export function renderConclusions(host, conclusions) {
-  const secs = conclusions.map((s, i) => {
+  // empty sections collapse into one line each, so the grid holds only cards that have something to say
+  const full = conclusions.filter((s) => s.lines.length), quiet = conclusions.filter((s) => !s.lines.length && s.state !== "unassessed"), unassessed = conclusions.filter((s) => !s.lines.length && s.state === "unassessed");
+  // short cards pair up first; an odd one out and the long narratives take full rows, so no row is left half empty
+  const isWide = (s) => s.id === "notexamined" || s.lines.length > 5;
+  const short = full.filter((s) => !isWide(s)), wide = full.filter(isWide);
+  const loneShort = short.length > 1 && short.length % 2 === 1 ? short[short.length - 1] : null;
+  const secs = [...short, ...wide].map((s, i) => {
     const shown = s.lines.slice(0, MAX_LINES), more = s.lines.length - shown.length;
-    return el("section", { class: "mc-sec", "aria-labelledby": `mc-h-${s.id}` }, [
+    return el("section", { class: `mc-sec ${isWide(s) || s === loneShort ? "mc-wide" : ""}`, "aria-labelledby": `mc-h-${s.id}` }, [
       el("h3", { id: `mc-h-${s.id}`, class: "mc-title" }, [el("span", { class: "mc-num" }, String(i + 1)), s.title]),
       s.note ? el("p", { class: "mc-note" }, s.note) : null,
-      s.lines.length === 0
-        ? el("p", { class: `mc-empty ${s.state === "unassessed" ? "mc-unassessed" : ""}` }, EMPTY[s.state])
-        : el("ul", { class: "mc-list" }, [...shown.map(lineNode), more > 0 ? el("li", { class: "mc-more" }, `and ${more.toLocaleString()} more (see the records).`) : null]),
+      el("ul", { class: "mc-list" }, [...shown.map(lineNode), more > 0 ? el("li", { class: "mc-more" }, `and ${more.toLocaleString()} more (see the records).`) : null]),
     ]);
   });
+  const names = (list) => list.map((s) => s.title).join(", ");
   host.appendChild(el("div", { class: "glass-card p-5 mb-4 mc-panel" }, [
     el("h2", { class: "text-[18px] font-semibold text-text-primary" }, "What we concluded about this machine"),
     el("p", { class: "text-[12px] text-text-muted mb-3" }, "Built from the records in this report. \"Not assessed\" means the module that answers the question did not run; it is not a clean result."),
-    el("div", { class: "mc-grid" }, secs),
-  ]));
+    secs.length ? el("div", { class: "mc-grid" }, secs) : null,
+    quiet.length ? el("p", { class: "mc-empty mc-quiet" }, `✓ ${EMPTY.none}: ${names(quiet)}.`) : null,
+    unassessed.length ? el("p", { class: "mc-empty mc-unassessed" }, `Not assessed: ${names(unassessed)}. The module that answers ${unassessed.length === 1 ? "this" : "these"} did not run.`) : null,
+  ].filter(Boolean)));
 }

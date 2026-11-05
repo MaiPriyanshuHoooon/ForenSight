@@ -126,7 +126,7 @@ export function renderDashboard(container, { scanMetadata, summary, footprintCou
           render: (id, canvas) => (id === "doughnut" ? renderSeverityDoughnut(canvas, severityCounts) : renderSeverityStackedBar(canvas, severityByModule)),
         });
 
-  container.appendChild(el("div", { class: "grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5" }, [factsCard.el ?? factsCard, severityCard.el ?? severityCard]));
+  container.appendChild(el("div", { class: "iv-flow mt-5" }, [factsCard.el ?? factsCard, severityCard.el ?? severityCard]));
 
   // Full-width sub-artifact card, spanning the same width as the two cards
   // above it combined. Height tracks the actual sub-artifact count (this is
@@ -214,7 +214,7 @@ function renderModuleSummaryCharts(container, { module, subArtifacts }) {
 
   const topList = widgetCard("Most active sub-artifacts", rankedList(factsCounts.slice(0, 5), factsColorMap));
 
-  container.appendChild(el("div", { class: "grid grid-cols-1 lg:grid-cols-3 gap-4 mt-5" }, [factsCard.el, severityCard.el, topList]));
+  container.appendChild(el("div", { class: "iv-flow mt-5" }, [factsCard.el, severityCard.el, topList]));
 
   factsCard.mount();
   severityCard.mount();

@@ -20,7 +20,7 @@ export function mountStory(section, facts, verdictFact) {
     const V = parseVerdict(verdictFact);
     section.appendChild(h("a", { class: "iv-chip", href: "#dashboard", style: `--tc:${tierColor(V)}` }, [h("i", { class: "dot", style: "background:var(--tc)" }), h("b", {}, V.word), `score ${V.score}`, h("span", { class: "mut" }, "see it on the Dashboard →")]));
   }
-  const host = h("div", { class: "pv" });
+  const host = h("div", { class: "pv iv-flow" });
   section.appendChild(host);
   const cards = [renderStory(host, facts), renderDataMovement(host, facts)];
   layoutOnEnter(section, cards);

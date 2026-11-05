@@ -127,7 +127,7 @@ export function renderDataMovement(host, facts) {
     { key: "gap", label: "Unrecorded links", opts: [["show", "Show"], ["hide", "Hide"]] },
   ];
   const entity = { open: (id) => { const n = NODES.get(id); if (n) nodeDrawer(n); }, tip: (id) => nodeTip(NODES.get(id)) };
-  const c = Card(host, { title: "Data movement", sub: D.total ? "Files seen opened, by where they lived and where they went. Solid links are recorded; dashed ones mark where a copy would land but none was recorded." : null, mode: "dom", cls: "iv", tools: [sw.node], entity, flt: D.total ? { groups } : null,
+  const c = Card(host, { title: "Data movement", sub: D.total ? "Files seen opened, by where they lived and where they went. Solid links are recorded; dashed ones mark where a copy would land but none was recorded." : null, mode: "dom", cls: "iv iv-wide", tools: [sw.node], entity, flt: D.total ? { groups } : null,
     onReset: () => { Object.keys(pos).forEach((k) => delete pos[k]); c.draw(); },
     draw(zi, F) {
       if (!D.sources.length && !D.exits.length) return zi.replaceChildren(none("No opened-file records to follow"));
@@ -136,5 +136,7 @@ export function renderDataMovement(host, facts) {
       if (sw.get() === "graph") graph(zi, M, pos, c); else sankey(zi, M, c, D);
       zi.appendChild(h("div", { class: "iv-key" }, [h("span", {}, [h("i", { class: "ln solid" }), "Recorded"]), h("span", {}, [h("i", { class: "ln dash" }), "Not recorded"]), ...(D.rules.length ? [h("span", { class: "mut" }, D.rules.join(" · "))] : [])]));
     } });
+  // no opened-file records at all: the card hides rather than keep an empty frame
+  if (!D.sources.length && !D.exits.length) c.el.hidden = true;
   return c;
 }

@@ -136,7 +136,7 @@ export function renderStory(host, facts) {
   const days = all.filter((f) => f.t0 != null).map((f) => dayIndex(toLocal(f.t0)));
   const sw = structTool([["narr", "Narrative"], ["lane", "Swimlane"]], "narr", () => c.draw());
   const groups = [{ key: "sev", label: "Severity", opts: [["all", "All"], ["high", "High and above"], ["medium", "Medium"], ["low", "Low"]] }, ...(accts.length > 1 ? [{ key: "acct", label: "Account", opts: [["all", "All"], ...accts.map((a) => [a, a])] }] : [])];
-  const c = Card(host, { title: "Story", sub: "What happened on this machine, in order. Click a line for the details.", mode: "dom", cls: "iv", tools: [sw.node], flt: { date: days.length ? 1 : 0, d0: days.length ? Math.min(...days) : 0, d1: days.length ? Math.max(...days) : 0, groups },
+  const c = Card(host, { title: "Story", sub: "What happened on this machine, in order. Click a line for the details.", mode: "dom", cls: "iv iv-wide", tools: [sw.node], flt: { date: days.length ? 1 : 0, d0: days.length ? Math.min(...days) : 0, d1: days.length ? Math.max(...days) : 0, groups },
     onReset: () => { st.showLow = false; c.draw(); },
     draw(zi, F) {
       const rank = { low: 0, medium: 1, high: 2, critical: 3 };

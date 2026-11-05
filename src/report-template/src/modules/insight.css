@@ -1,9 +1,13 @@
 /* Computer insight views: verdict hero, Story, data movement, User Activity. Locked UI.md tokens only; solid fills on anything live, no blur here. */
 .iv,.iv-chip,.iv-bar-top{--ease:cubic-bezier(.2,.8,.2,1);--dur:160ms}
-.iv-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
-.iv-grid1{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
-@media (max-width:1000px){.iv-grid{grid-template-columns:minmax(0,1fr)}}
-.iv-grid>.pv.cw,.iv-grid1>.pv.cw{margin:0}
+/* card flow: auto-fit collapses empty tracks, start-aligned cards size to content, wide ones take the row */
+.iv-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));grid-auto-flow:dense;gap:16px;align-items:start}
+.iv-flow>.iv-wide,.iv-flow>.iv-bar-top{grid-column:1/-1}
+.iv-flow>.pv.cw{margin:0}
+.iv-flow>[hidden]{display:none}
+.iv-flow>.iv-side{grid-column:1/-1}
+@media (min-width:1400px){.iv-flow>.iv-hero{grid-row:span 2}.iv-flow>.iv-side{grid-column:auto}}
+.iv-fold-why{margin-top:12px}
 .iv .zi{font-size:calc(14px*var(--tz,1));line-height:1.5}
 .iv svg.ch{width:calc(100%*var(--tz,1))}
 .iv button,.iv-chip,.iv-link{transition:background-color var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur) var(--ease),transform 100ms var(--ease)}
@@ -108,19 +112,16 @@ summary.iv-line::-webkit-details-marker{display:none}
 .iv-key .ln{display:inline-block;width:26px;height:0;border-top:2px solid var(--color-secondary-violet);vertical-align:middle;margin-right:6px}
 .iv-key .ln.dash{border-top:2px dashed var(--color-text-muted)}
 /* user activity */
-.iv-bar-top{margin:0 0 12px;font-size:13px}
+.iv-bar-top{margin:0;font-size:13px}
 .iv-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .iv-day7{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--color-border-rest);border-radius:10px;color:var(--color-text-secondary);font-size:.86em}
 .iv-day7:hover{border-color:var(--color-border-hover-glow)}
 .iv-day7 b{font-size:1.7em;font-weight:600;color:var(--color-text-primary);letter-spacing:-.02em}
 .iv-mini{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--color-border-rest)}
 .iv-bars{display:flex;flex-direction:column;gap:1px}
-.iv-bar,.iv-doc{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(120px,42%) 1fr 40px;gap:12px;align-items:center;padding:6px 8px;border-radius:8px;color:var(--color-text-secondary);width:100%}
-.iv-doc{grid-template-columns:1fr auto}
-.iv-bar:hover,.iv-doc:hover{background:var(--nav-hover-bg)}
+.iv-doc{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:6px 8px;border-radius:8px;color:var(--color-text-secondary);width:100%}
+.iv-doc:hover{background:var(--nav-hover-bg)}
 .iv-bl{color:var(--color-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.93em}
-.iv-bt{height:7px;border-radius:4px;background:var(--color-border-rest);display:block}
-.iv-bt i{display:block;height:100%;border-radius:4px}
 @media (max-width:760px){.iv-week{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.iv *,.iv-chip,.iv-menu{animation:none!important;transition:none!important}.iv button:active{transform:none}}
 @media (prefers-reduced-transparency:reduce){.iv-menu{box-shadow:none}}
@@ -129,7 +130,7 @@ summary.iv-line::-webkit-details-marker{display:none}
   .iv *{box-shadow:none!important;animation:none!important}
   .iv-text{white-space:normal;overflow:visible}
   .iv-lens,.iv-reason,.iv-line,.iv-day7{break-inside:avoid}
-  .iv-grid{grid-template-columns:minmax(0,1fr)}
+  .iv-flow{grid-template-columns:minmax(0,1fr)}
   .iv .zi{font-size:13px}
 }
 .pv .fg>.mut{align-self:center;font-size:12px}

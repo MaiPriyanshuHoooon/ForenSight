@@ -109,14 +109,22 @@ function lensBars(V) {
   }));
 }
 
+const reasonList = (V, list) => h("div", { class: "iv-reasons" }, list.map((r) => h("button", { type: "button", class: "iv-reason", ...tip(r.text, [["Area", lensName(V, r.lens)], ["Kind", CLASS_NAME[r.class] ?? r.class], ["Points", `+${r.pts}`], ["Sources", plural((r.modules ?? []).length, "module")], ["", "Click for the evidence"]]), onClick: () => reasonDrawer(V, r) }, [
+  h("span", { class: "iv-kind", style: `color:${lensCol(V, r.lens)}` }, CLASS_NAME[r.class] ?? r.class),
+  h("span", { class: "iv-rtext" }, r.text),
+  h("span", { class: "iv-rmeta" }, `${lensName(V, r.lens)} · +${r.pts}`),
+])));
+
 /** Mounts the hero cards into `host`. `fact` is null when this scan produced no verdict. */
 export function mountVerdictHero(host, fact) {
   host.classList.add("pv");
   if (!fact) { host.appendChild(h("div", { class: "iv-quiet" }, "No triage verdict in this report: correlation rules were switched off, or did not complete.")); return { show() {} }; }
   const V = parseVerdict(fact), col = tierColor(V), cards = [];
-  const grid = h("div", { class: "iv-grid" }), row2 = h("div", { class: "iv-grid1" });
-  host.append(grid, row2);
+  const grid = h("div", { class: "iv-flow" });
+  host.append(grid);
 
+  // LOW PRIORITY folds the reasons into the hero; otherwise the card exists only when there is something to say
+  const foldReasons = V.tier === "LOW" && V.reasons.length > 0;
   const sw = structTool([["gauge", "Gauge"], ["bar", "Number and stacked bar"]], "gauge", () => cards[0].draw());
   cards.push(Card(grid, { title: "Triage verdict", mode: "dom", cls: "iv iv-hero", tools: [sw.node], draw(zi) {
     const conf = V.tier === "LOW" ? null : V.confidence;
@@ -131,23 +139,13 @@ export function mountVerdictHero(host, fact) {
       ]),
       sw.get() === "bar" ? stacked(V) : gauge(V),
       lensBars(V),
+      foldReasons ? h("div", { class: "iv-fold-why" }, [dlab("Why we say this"), reasonList(V, V.reasons)]) : null,
       V.tier === "LOW" ? h("p", { class: "iv-caveat" }, V.caveat) : null,
       h("p", { class: "iv-label" }, V.label),
     ].filter(Boolean));
   } }));
 
-  const reasons = Card(grid, { title: "Why we say this", mode: "dom", cls: "iv", flt: { groups: [{ key: "lens", label: "Area", opts: [["all", "All"], ...V.lenses.map((l) => [l.key, l.name])] }] }, draw(zi, F) {
-    const list = V.reasons.filter((r) => F.g.lens === "all" || r.lens === F.g.lens);
-    if (!list.length) return zi.replaceChildren(none(V.reasons.length ? "No reason in this area" : "No strong indicators in what was checked"));
-    zi.replaceChildren(h("div", { class: "iv-reasons" }, list.map((r) => h("button", { type: "button", class: "iv-reason", ...tip(r.text, [["Area", lensName(V, r.lens)], ["Kind", CLASS_NAME[r.class] ?? r.class], ["Points", `+${r.pts}`], ["Sources", plural((r.modules ?? []).length, "module")], ["", "Click for the evidence"]]), onClick: () => reasonDrawer(V, r) }, [
-      h("span", { class: "iv-kind", style: `color:${lensCol(V, r.lens)}` }, CLASS_NAME[r.class] ?? r.class),
-      h("span", { class: "iv-rtext" }, r.text),
-      h("span", { class: "iv-rmeta" }, `${lensName(V, r.lens)} · +${r.pts}`),
-    ]))));
-  } });
-  cards.push(reasons);
-
-  cards.push(Card(row2, { title: "What to do now", mode: "dom", cls: "iv", draw(zi) {
+  cards.push(Card(grid, { title: "What to do now", mode: "dom", cls: "iv", draw(zi) {
     const fde = V.handling?.fde_volumes ?? [], enc = V.handling?.running_encryptors ?? [];
     const kids = [];
     if ((fde.length || enc.length) && !V.actions.some((a) => /power off/i.test(a.text))) kids.push(h("div", { class: "iv-act act" }, [h("span", { class: "ic" }, "!"), h("span", {}, fde.length ? `Do not power off: full-disk encryption is active on ${fde.join(", ")}.` : `Do not power off: an encryption program is running (${enc.join(", ")}).`)]));
@@ -159,6 +157,12 @@ export function mountVerdictHero(host, fact) {
     if (V.notExamined.length) kids.push(h("div", { class: "iv-notex", ...tip("Not examined", V.notExamined.map((t) => ["", t])) }, [h("b", {}, "Not examined: "), V.notExamined.join("; ")]));
     zi.replaceChildren(h("div", { class: "iv-acts" }, kids));
   } }));
+
+  if (V.tier !== "LOW" && V.reasons.length) cards.push(Card(grid, { title: "Why we say this", mode: "dom", cls: "iv iv-side", flt: { groups: [{ key: "lens", label: "Area", opts: [["all", "All"], ...V.lenses.map((l) => [l.key, l.name])] }] }, draw(zi, F) {
+    const list = V.reasons.filter((r) => F.g.lens === "all" || r.lens === F.g.lens);
+    zi.replaceChildren(list.length ? reasonList(V, list) : none("No reason in this area"));
+  } }));
+
 
   const show = () => cards.forEach((c) => c.layout());
   onViewLifecycle(host, { enter: () => requestAnimationFrame(show) });
