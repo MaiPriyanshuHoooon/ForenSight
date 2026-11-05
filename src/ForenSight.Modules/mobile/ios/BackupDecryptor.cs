@@ -138,9 +138,9 @@ internal sealed class BackupDecryptor
 
     /// <summary>AES-256-CBC, zero IV, a chunk at a time, so a large database never sits whole in memory. Valid PKCS#7 padding
     /// on the last block fixes the plaintext length (the encrypted bytes ARE the file); the recorded <paramref name="size"/> is
-    /// used only when the padding is not valid, and a disagreement is reported through <paramref name="sizeMismatch"/> (recorded, actual).
+    /// used only when the padding is not valid; a size disagreement, or invalid padding, is reported through <paramref name="note"/>. A recorded size equal to the whole ciphertext is trusted (padding always adds bytes, so the data is not padded).
     /// Every plaintext byte written is also fed to <paramref name="hash"/>. Returns the plaintext length.</summary>
-    public static long DecryptCbcTo(byte[] key, Stream encrypted, Stream target, IncrementalHash? hash, long? size = null, Action<long, long>? sizeMismatch = null)
+    public static long DecryptCbcTo(byte[] key, Stream encrypted, Stream target, IncrementalHash? hash, long? size = null, Action<string>? note = null)
     {
         if (encrypted.Length % 16 != 0)
             throw new InvalidDataException("Encrypted backup data is not a whole number of AES blocks.");
@@ -149,6 +149,7 @@ internal sealed class BackupDecryptor
         aes.Key = key;
         aes.Mode = CipherMode.CBC;
         aes.Padding = PaddingMode.None;
+        if (!encrypted.CanSeek) throw new InvalidDataException("Encrypted backup data must be seekable.");
         var start = encrypted.Position;
         var total = encrypted.Length - start;
         long plainLength = total;
@@ -165,16 +166,20 @@ internal sealed class BackupDecryptor
             if (tailLen == 32)
                 for (var i = 0; i < 16; i++) last[i] ^= tail[i];
             var pad = last[15];
-            padded = pad is >= 1 and <= 16 && last.AsSpan(16 - pad).ToArray().All(b => b == pad);
+            padded = size != total && pad is >= 1 and <= 16 && !last.AsSpan(16 - pad).ContainsAnyExcept(pad);
             if (padded) plainLength = total - pad;
         }
-        if (padded)
+        if (size == total) { }   // recorded size is the whole ciphertext: unpadded, kept as stored
+        else if (padded)
         {
             if (size is { } rec && rec != plainLength)
-                sizeMismatch?.Invoke(rec, plainLength);
+                note?.Invoke($"recorded size {rec:N0}, actual {plainLength:N0} — file changed during backup; full file kept");
         }
-        else if (size is { } n && n >= 0 && n <= total)
-            plainLength = n;
+        else
+        {
+            if (total >= 16) note?.Invoke("padding invalid — the decrypted length is the recorded size where it fits, else the whole ciphertext");
+            if (size is { } n && n >= 0 && n <= total) plainLength = n;
+        }
         using var decryptor = aes.CreateDecryptor(key, new byte[16]);
         using var cs = new CryptoStream(encrypted, decryptor, CryptoStreamMode.Read, leaveOpen: true);
         var buf = new byte[StreamChunk];
@@ -195,11 +200,11 @@ internal sealed class BackupDecryptor
     }
 
     /// <summary>Streams one backup file decrypted given its Manifest.db record (a file with no key is copied as stored). Returns the plaintext length.</summary>
-    public long DecryptFileTo(Stream encrypted, byte[] fileRecordBlob, Stream target, IncrementalHash? hash, Action<long, long>? sizeMismatch = null)
+    public long DecryptFileTo(Stream encrypted, byte[] fileRecordBlob, Stream target, IncrementalHash? hash, Action<string>? note = null)
     {
         var (cls, wrapped, size) = ReadFileRecord(fileRecordBlob);
         if (wrapped is not null)
-            return DecryptCbcTo(UnwrapKey(wrapped, cls), encrypted, target, hash, size, sizeMismatch);
+            return DecryptCbcTo(UnwrapKey(wrapped, cls), encrypted, target, hash, size, note);
         return CopyHashed(encrypted, target, hash);
     }
 

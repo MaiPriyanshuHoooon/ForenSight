@@ -155,10 +155,10 @@ internal sealed class IosBackup
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _sizeNotes = new();
 
-    /// <summary>Set when the Manifest.db recorded size disagreed with the decrypted length (the file changed during the backup); null otherwise.</summary>
+    /// <summary>Set when the Manifest.db recorded size disagreed with the decrypted length (the file changed during the backup) or the padding was invalid; null otherwise.</summary>
     public string? SizeNote(string extractedPath) => _sizeNotes.GetValueOrDefault(extractedPath);
 
-    /// <summary>Files whose recorded size was stale, counted across every extraction so far.</summary>
+    /// <summary>Files with a stale recorded size or invalid padding, counted across every extraction so far.</summary>
     public int SizeMismatchCount => _sizeNotes.Count;
 
     private static void TryDelete(string path)
@@ -277,7 +277,7 @@ internal sealed class IosBackup
         {
             using var input = UnlockedFileReader.OpenRegular(source);
             using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-            length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash, (rec, act) => _sizeNotes[target] = $"recorded size {rec:N0}, actual {act:N0} — file changed during backup; full file kept") : BackupDecryptor.CopyHashed(input, output, hash);
+            length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash, msg => _sizeNotes[target] = msg) : BackupDecryptor.CopyHashed(input, output, hash);
             done = true;
         }
         finally

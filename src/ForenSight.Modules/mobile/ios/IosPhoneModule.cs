@@ -456,6 +456,7 @@ public sealed class IosPhoneModule : ICollectorModule
             }
         }
         Disclose(context, "iPhone backup contents parsed — " + string.Join("; ", counts) + $". Databases decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker(s).");
+        if (backup.SizeMismatchCount > 0) Disclose(context, $"iPhone: {backup.SizeMismatchCount:N0} backup file(s) had a stale recorded size or invalid padding when decrypted (the full decrypted bytes were kept); any that a parser read are noted beside its count.");
         return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
     }
 

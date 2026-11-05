@@ -453,12 +453,12 @@ public sealed class MobileRfuD3D5Tests
         var plain = new byte[length]; new Random(2).NextBytes(plain);
         var cipher = Encrypt(key, plain, System.Security.Cryptography.PaddingMode.PKCS7);
         using var output = new MemoryStream();
-        (long Rec, long Act)? seen = null;
-        var written = BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, null, size, (r, a) => seen = (r, a));
+        string? seen = null;
+        var written = BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, null, size, m => seen = m);
         Assert.Equal(plain, output.ToArray());
         Assert.Equal(length, written);
         Assert.Equal(mismatch, seen is not null);
-        if (mismatch) Assert.Equal((size, (long)length), seen!.Value);
+        if (mismatch) Assert.Contains($"recorded size {size:N0}, actual {length:N0}", seen);
     }
 
     [Fact]
@@ -468,10 +468,24 @@ public sealed class MobileRfuD3D5Tests
         var plain = new byte[4096]; new Random(4).NextBytes(plain); plain[^1] = 0; // last byte 0 is never valid padding
         var cipher = Encrypt(key, plain, System.Security.Cryptography.PaddingMode.None);
         using var output = new MemoryStream();
-        var called = false;
-        BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, null, 1000, (_, _) => called = true);
+        string? said = null;
+        BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, null, 1000, m => said = m);
         Assert.Equal(plain[..1000], output.ToArray());
-        Assert.False(called);
+        Assert.Contains("padding invalid", said);
+    }
+
+    [Fact]
+    public void A_recorded_size_equal_to_the_ciphertext_is_trusted_even_when_the_last_byte_looks_like_padding()
+    {
+        var key = new byte[32]; new Random(5).NextBytes(key);
+        var plain = new byte[4096]; new Random(6).NextBytes(plain); plain[^1] = 1;   // reads as valid one-byte padding
+        var cipher = Encrypt(key, plain, System.Security.Cryptography.PaddingMode.None);
+        using var output = new MemoryStream();
+        string? said = null;
+        var written = BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, null, cipher.Length, m => said = m);
+        Assert.Equal(plain, output.ToArray());
+        Assert.Equal(plain.Length, written);
+        Assert.Null(said);
     }
 
     private static (byte[] Db, byte[] Wal) WalPair()
