@@ -138,8 +138,8 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex, phone =
     class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
     dataset: { role: "view-link", view: "correlation" },
   }, [el("span", { class: "nav-label" }, "Correlation")]));
-  // A phone report swaps the Machine Summary for the Device summary and the Communications view.
-  const summaryLinks = [...insightViews, ...(phone ? [["device", "Device"], ["communications", "Communications"]] : [["machine-summary", "Machine Summary"]]), ...phoneViews.map(([id, label]) => [id, label])];
+  // A phone report swaps the Machine Summary for the Device summary.
+  const summaryLinks = [...insightViews, ...(phone ? [["device", "Device"]] : [["machine-summary", "Machine Summary"]]), ...phoneViews.map(([id, label]) => [id, label])];
   for (const [view, label] of summaryLinks)
     nav.appendChild(el("a", {
       href: `#${view}`,

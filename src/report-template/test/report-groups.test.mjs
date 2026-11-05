@@ -6,7 +6,6 @@ import { installDomStub, findAll } from "./dom-stub.mjs";
 installDomStub();
 globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
 const { reportModuleOf, regroupShell } = await import("../src/modules/data.js");
-const { renderCommunications } = await import("../src/modules/phone.js");
 const { buildPhoneDataset } = await import("../src/modules/phone-data.js");
 const { parseFinding } = await import("../src/modules/correlation.js");
 const { renderFilterSearch } = await import("../src/modules/filter-search.js");
@@ -37,17 +36,12 @@ test("regroupShell files stats, truncations and the module list under the parent
   assert.equal(meta.ModulesRunCollectors.length, 2);
 });
 
-test("a WhatsApp chat is still a Communications thread and its calls link to their own page", () => {
+test("a WhatsApp chat still builds a phone dataset with its call", () => {
   const base = { ModuleId: "mobile.ios/whatsapp", CollectorModuleId: "mobile.ios" };
   const facts = [
     { ...base, SubArtifact: "WhatsApp Messages", Fields: { thread_id: "wa:1", body: "hello there", direction: "incoming", app: "WhatsApp", counterpart: "+10000000001", timestamp_utc: "2026-10-28T15:08:18Z" } },
     { ...base, SubArtifact: "WhatsApp Calls", Fields: { app: "WhatsApp", counterpart: "+10000000001", direction: "incoming", timestamp_utc: "2026-10-28T15:10:18Z", duration_seconds: "30" } },
   ];
-  const c = document.createElement("div");
-  renderCommunications(c, { facts });
-  assert.match(c.textContent, /hello there/);
-  const link = findAll(c, "a").find((a) => /WhatsApp Calls/.test(a.textContent ?? ""));
-  assert.match(String(link.href ?? link.getAttribute("href")), /^#sub-mobile-ios-whatsapp-whatsapp-calls$/);
   const ds = buildPhoneDataset(facts);
   assert.ok(!ds.empty);
   assert.equal(ds.CALLS.length, 1);

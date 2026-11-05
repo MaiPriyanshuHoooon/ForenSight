@@ -1,14 +1,12 @@
-// The four phone visualisation views (sidebar order) and the one place that mounts them from the injected facts.
+// The phone visualisation views (sidebar order) and the one place that mounts them from the injected facts.
 import { phoneDataset } from "./phone-data.js";
 import { useDataset } from "./phone-viz-kit.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
-import { renderPhoneTimeline } from "./phone-timeline.js";
 import { renderPhoneNetwork } from "./phone-network.js";
 import { renderPhoneCalls } from "./phone-calls.js";
 import { renderPhoneMoney } from "./phone-money.js";
 
 export const PHONE_VIEWS = [
-  ["phone-timeline", "Person timeline", renderPhoneTimeline],
   ["phone-network", "Call network", renderPhoneNetwork],
   ["phone-calls", "Calls", renderPhoneCalls],
   ["phone-money", "Money in and out", renderPhoneMoney],
@@ -27,5 +25,4 @@ export function mountPhoneView(section, render, facts) {
   window.__phoneDs = ds; // test hook for the headless check
   const api = render(section, ds);
   onViewLifecycle(section, { enter: () => requestAnimationFrame(() => api.show?.()), exit: () => api.hide?.() });
-  if (render === renderPhoneTimeline) api.show();
 }

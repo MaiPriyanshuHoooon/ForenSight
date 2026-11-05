@@ -14,7 +14,7 @@ subs.forEach((sub, si) => {
   for (let i = 0; i < 14; i++) {
     const ts = new Date(t0 + (si * 14 + i) * 3600000 * 5).toISOString();
     facts.push({ ModuleId: M, SubArtifact: sub, Classification: "UserArtifact", Severity: i === 3 ? "Medium" : null, Fields: {
-      timestamp_utc: ts, last_run_utc: ts, start_time_utc: ts, visit_time_utc: ts, last_modified_utc: ts, created_utc: ts,
+      timestamp_utc: ts, last_run_times_utc: ts, last_execution_utc: ts, last_executed_utc: ts, key_last_write_utc: ts, first_event_utc: ts, time_created_utc: ts, realtime_utc: ts, event_time: ts, start_utc: ts, first_seen_utc: ts, last_run_utc: ts, start_time_utc: ts, visit_time_utc: ts, last_modified_utc: ts, created_utc: ts,
       path: `/home/u/dir${i % 3}/file${i}.txt`, name: `item ${i}`, user: i % 2 ? "alice" : "bob", pid: String(100 + i), ppid: String(i ? 100 + (i >> 1) : 1), process_name: `proc${i % 4}`, command: `cmd --flag ${i}`,
       command_line: `/usr/bin/tool --opt ${i}`, url: `https://example.test/p${i}`, title: `Title ${i}`, domain: `example${i % 3}.test`, remote_address: `10.0.0.${i}`, remote_port: String(443), local_port: String(50000 + i), protocol: "tcp", state: "ESTABLISHED",
       package: `com.example.app${i}`, application: `App ${i}`, app: "WhatsApp", direction: i % 2 ? "incoming" : "outgoing", counterpart: `+1555000${i}`, counterpart_name: `Person ${i % 4}`, duration_seconds: String(i * 7), call_type: "voice", answered: "true",

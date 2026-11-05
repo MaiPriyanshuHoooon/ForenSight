@@ -6,7 +6,7 @@ import { openDrawer, closeDrawer, expandInDialog, closeExpanded } from "./correl
 import { readThemeColors, onThemeChange } from "./theme.js";
 import { DAYS, relocalize } from "./phone-data.js";
 
-export const K = { ds: null, openTimeline: null };
+export const K = { ds: null };
 export const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const WDN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const pad = (n) => String(n).padStart(2, "0");
@@ -94,7 +94,6 @@ export function openPerson(id) {
     h("div", { class: "cor-dgrid mt-3" }, kv.flatMap(([k, v]) => [h("span", {}, k), h("code", {}, String(v))])),
     h("p", { class: "cor-dlab" }, "Per month"), h("div", { class: "pv" }, spark(months, "var(--color-accent-cyan)", "Contacts per month")),
     h("p", { class: "cor-dlab" }, "Hour of day (violet 00 to 05)"), h("div", { class: "pv" }, spark(s.h, (i) => (i < 6 ? "var(--color-secondary-violet)" : "var(--color-accent-cyan)"), "Contacts per hour of day")),
-    h("button", { type: "button", class: "cor-open cor-glow mt-3", onClick: () => { closeDrawer(); closeExpanded(); K.openTimeline?.(id); } }, "Open person timeline ›"),
   ]);
 }
 

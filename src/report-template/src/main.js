@@ -12,7 +12,7 @@ import { renderCriticalHits } from "./modules/critical-hits.js";
 import { renderMalwareDetection } from "./modules/malware-detection.js";
 import { renderCorrelation, CORRELATION_MODULE } from "./modules/correlation.js";
 import { renderMachineSummary } from "./modules/correlation-machine.js";
-import { isPhoneReport, renderDeviceSummary, renderCommunications } from "./modules/phone.js";
+import { isPhoneReport, renderDeviceSummary } from "./modules/phone.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { isCarvedRecoverySubArtifact, renderCarvedFilesView } from "./modules/carved-files.js";
 import { PHONE_VIEWS, hasPhoneViz, mountPhoneView } from "./modules/phone-views.js";
@@ -133,17 +133,13 @@ function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArti
   }
 
   if (isPhoneReport(scanMetadata)) {
-    // A phone has no machine summary; the Device summary and the Communications view take its place
+    // A phone has no machine summary; the Device summary takes its place
     // (Gateways #26/#27, docs/mobile/mockup-report-communications.png).
     viewIds.delete("machine-summary");
     viewIds.add("device");
-    viewIds.add("communications");
     const deviceView = el("section", { id: "view-device", class: "view" });
     contentPane.appendChild(deviceView);
     lazyViews.register("device", () => renderDeviceSummary(deviceView, { scanMetadata, facts: readAllFacts(), footprintEntries }), whenAll);
-    const commsView = el("section", { id: "view-communications", class: "view" });
-    contentPane.appendChild(commsView);
-    lazyViews.register("communications", () => renderCommunications(commsView, { facts: readAllFacts() }), whenAll);
   } else {
     // Machine Summary: Programs and Network endpoints for the whole machine, right after Correlation.
     const machineView = el("section", { id: "view-machine-summary", class: "view" });
