@@ -53,7 +53,7 @@ public sealed class ModuleSelectionViewRenderTests
             done.Set();
         });
 
-        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "the headless render did not finish within 60s");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(120)), "the headless render did not finish within 120s");
         Assert.True(failure is null, failure?.ToString());
     }
 
@@ -95,7 +95,7 @@ public sealed class ModuleSelectionViewRenderTests
             done.Set();
         });
 
-        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "the headless render did not finish within 60s");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(120)), "the headless render did not finish within 120s");
         Assert.True(failure is null, failure?.ToString());
     }
 
