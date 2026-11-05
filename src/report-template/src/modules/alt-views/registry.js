@@ -97,13 +97,14 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAl
   const closers = new Set();
   const closeRecord = () => { host.classList.remove("alt-open"); dBody.replaceChildren(); for (const fn of closers) fn(); };
   dClose.addEventListener("click", closeRecord);
-  host.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && host.classList.contains("alt-open")) closeRecord(); });
+  // On document: clicking a row leaves focus on body, so a host listener never hears Esc.
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && host.classList.contains("alt-open")) closeRecord(); });
   let opens = 0;
   const openRecord = (fact) => { opens++; dTitle.textContent = `${fact.SubArtifact ?? "Record"} record`; dBody.replaceChildren(renderDetail(fact)); host.classList.add("alt-open"); };
-  // A click outside the floating drawer closes it, unless that same click opened another record.
+  // A click anywhere outside the floating drawer (sidebar and header too) closes it, unless that same click opened another record.
   let openedBefore = 0, wasOpen = false;
-  host.addEventListener("pointerdown", () => { wasOpen = host.classList.contains("alt-open"); openedBefore = opens; }, true);
-  host.addEventListener("click", (ev) => { if (wasOpen && opens === openedBefore && !drawer.contains(ev.target)) closeRecord(); wasOpen = false; });
+  document.addEventListener("pointerdown", () => { wasOpen = host.classList.contains("alt-open"); openedBefore = opens; }, true);
+  document.addEventListener("click", (ev) => { if (wasOpen && opens === openedBefore && !drawer.contains(ev.target)) closeRecord(); wasOpen = false; });
 
   const tr = truncation && truncation.Total > truncation.Carried ? truncation : null;
   const banner = () => el("div", { class: "alt-trim", role: "note" }, [
