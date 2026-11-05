@@ -1034,7 +1034,9 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // that just died is not at a path this catch block can name. Newest wins — that is this run's.
         var outputRoot = parseResult.GetValue(outputOption)!;
         var partialFootprint = Directory.Exists(outputRoot)
-            ? Directory.EnumerateFiles(outputRoot, "footprint.json", SearchOption.AllDirectories)
+            // Depth 2 covers <case>/ and <case>/<run-stamp>/; never walk a whole tree (a refused --output may be a home folder).
+            ? Directory.EnumerateFiles(outputRoot, "footprint.json", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true })
+                .Where(f => File.GetLastWriteTimeUtc(f) >= System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime())   // this run's only, never an older case's
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault()
             : null;

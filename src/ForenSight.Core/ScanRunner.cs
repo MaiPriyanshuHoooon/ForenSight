@@ -257,7 +257,7 @@ public static class ScanRunner
 
         // An output root that is or contains a user area would blind the self-exclusion and write into the evidence.
         if (RunIdentity.RefuseOutput(output) is { } outputRefusal)
-            throw new InvalidOperationException($"--output refused: {outputRefusal}. Choose a folder outside the users' home areas.");
+            throw new InvalidOperationException($"--output refused: {outputRefusal}. Choose a dedicated folder for the report, e.g. a subfolder such as ~/Desktop/ForenSight-Reports or one on the evidence drive.");
 
         // The case number NAMES THE FOLDER, it is not only a header stamp. Before this, every scan
         // wrote report.html/facts.json/footprint.json straight into --output under those fixed
