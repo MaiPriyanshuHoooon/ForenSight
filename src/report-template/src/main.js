@@ -210,6 +210,8 @@ function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArti
                 moduleId: mod.Id,
                 siblings: (name) => subArtifactsOf(mod.Id).get(name) ?? [],
                 allFacts: () => (whenAll() === true ? readAllFacts() : [...subArtifactsOf(mod.Id).values()].flat()),
+                whenAll,
+                truncationOf: (moduleId, name) => resolveTruncation(moduleId, name, truncations),
                 // Gateway #19: present only when the report's volume budget trimmed THIS table --
                 // view-aware, see resolveTruncation, so a split view never inherits another view's banner.
                 truncation: resolveTruncation(mod.Id, sub, truncations),

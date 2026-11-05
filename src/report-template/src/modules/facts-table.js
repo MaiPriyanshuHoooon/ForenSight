@@ -507,7 +507,7 @@ function filterBar(container, { controls, timestampField }) {
  * gets the split, none of them needed changing for it. */
 const RECORD_TYPE_FIELD = "record_type";
 
-export function renderSubModuleView(container, { moduleName, subArtifact, facts, truncation = null, moduleId = null, siblings = () => [], allFacts = () => [] }) {
+export function renderSubModuleView(container, { moduleName, subArtifact, facts, truncation = null, moduleId = null, siblings = () => [], allFacts = () => [], whenAll = () => true, truncationOf = () => null }) {
   // v2.5: order inverted — the sub-artifact title leads (and is enlarged
   // past the standard 24px page-title size, since this is the thing the
   // user actually navigated to), the parent module name drops to a small
@@ -518,7 +518,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     return v != null && v !== "";
   });
   const detailRef = { fn: null }; // bound by renderFactsPanel once the detail columns are known
-  const altSet = splittable ? null : createAltSet({ moduleId, subArtifact, siblings, allFacts, truncation, renderDetail: (f) => detailRef.fn(f) });
+  const altSet = splittable ? null : createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAll, truncationOf, truncation, renderDetail: (f) => detailRef.fn(f) });
   const timezoneNote = el("span", {}, "");
   container.appendChild(
     el("div", { class: "flex flex-wrap items-center gap-2 mb-1" }, [
@@ -1019,12 +1019,13 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     }
     matchedEntries = colSort ? sortRows(matched, colSort.col, colSort.kind, colSort.dir) : matched;
     colClear.classList.toggle("hidden", activeCols.size === 0 && !colSort);
+    colClear.textContent = activeCols.size > 0 ? `${activeCols.size} column filter${activeCols.size > 1 ? "s" : ""} active · clear` : "Clear column sort";
     for (const { ui } of colFilters.values()) ui.sync();
     // The count of hidden noise is NOT repeated here: the checkbox sitting next to this line already
     // reads "Show N system-noise fact(s) hidden by default", so Gateway #19's "the filter announces
     // itself" rule is satisfied once, not twice.
     resultSummary.textContent = `Showing ${matched.length} of ${facts.length} fact(s).`;
-    altApi?.setRows(matchedEntries);
+    altApi?.setRows(matchedEntries, { q, from: dFrom?.getTime() ?? null, to: dTo?.getTime() ?? null, noise: showNoise });
     setPage(0);
   }
 

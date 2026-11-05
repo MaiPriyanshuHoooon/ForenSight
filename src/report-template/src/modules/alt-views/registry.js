@@ -5,16 +5,24 @@
 // CONTRACT
 //   export const view = { id, label, subArtifacts: [names], appliesTo?(moduleId) -> bool, render(container, ctx) -> dispose? }
 //   render() runs when the view is shown and again (after dispose) whenever the global filters change the rows; container is empty and laid out.
+//   The registry shows the "Showing X of Y" trim banner above every view and disposes every ctx.virtualList a view creates.
 //   ctx.rows            facts after the global filters/search/noise rule (newest first, the table's own row set)
+//   ctx.entries         the table's own row entries { fact, ts, searchText, longFields } behind ctx.rows (same order); reuse them, do not re-parse
 //   ctx.subArtifact     the sub-artifact name         ctx.moduleId   its module id
-//   ctx.allFacts        every fact in the report (lazy getter; only the module's own facts until all islands have decoded)
-//   ctx.truncation      { Carried, Total, PerSource } when the report budget trimmed this sub-artifact, else null (say so on your face, as the table does)
-//   ctx.siblings(sub)   facts of another sub-artifact in the same module (always available)
+//   ctx.family(subs, { cross? })  rows of the listed sub-artifacts as { rows, from, trimmed, pending }:
+//                       the current sub-artifact contributes ctx.rows; the others are the SAME module's rows with the table's search/date/noise filter applied;
+//                       names in `cross` come from every module (analyzer findings) once all islands are decoded (pending = true and a re-render until then).
+//                       from = [{ sub, n }] rows pulled from other sub-artifacts, trimmed = [{ sub, carried, total }]; show both (util.famChips), never present a pending join as zero.
+//   ctx.siblings(sub)   UNFILTERED facts of another sub-artifact in the same module, for lookups and counts only (never listed as rows)
+//   ctx.trimOf(sub)     { Carried, Total } when that sibling sub-artifact was itself trimmed by the report budget, else null
+//   ctx.allFacts        every fact in the report (lazy getter; only the module's own facts until all islands have decoded); lookups only
+//   ctx.truncation      { Carried, Total, PerSource } when the report budget trimmed this sub-artifact, else null (the banner already says so)
 //   ctx.openRecord(f)   opens the table's own full-record detail in the shared drawer beside the view; ctx.onRecordClose(fn) runs when it closes
-//   ctx.esc(s)          HTML-escapes a string; prefer el()/textContent from ../dom.js, never innerHTML with a field value
 //   ctx.virtualList(container, items, renderItem, opts)   see virtual-list.js
-//   Print: .alt-host is hidden and the table prints instead. Style with --color-* tokens, solid fills on scrolling surfaces, no backdrop-filter.
+//   Build DOM with el()/textContent from ../dom.js, never innerHTML with a field value. Print: .alt-host is hidden and the table prints instead.
+//   Style with --color-* tokens, solid fills on scrolling surfaces, no backdrop-filter. Severity colours are for analyzer severity only.
 import { el, onDisplayTimezoneChange } from "../dom.js";
+import { actTimes } from "./util.js";
 import { virtualList } from "./virtual-list.js";
 import { view as chat } from "./chat.js";
 import { view as terminalReplay } from "./terminal-replay.js";
@@ -35,8 +43,6 @@ import { view as hitsInContext } from "./hits-in-context.js";
 
 export const VIEWS = [chat, terminalReplay, browserSessions, personCard, processTree, connectionMap, dayTimeline, fileExplorer, recents, groupRoster, reader, appShelf, deviceShelf, startupBoard, calendarHeatmap, hitsInContext];
 
-export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
 const choice = new Map(); // session-only memory of the picked view per sub-artifact (view id, absent = table)
 
 /** The one view offered for this sub-artifact in this module: where several claim it, the most specific (fewest sub-artifacts) wins, then registry order. */
@@ -48,9 +54,9 @@ export function viewsFor(moduleId, sub) {
 
 /**
  * Builds the toggle and the host for a sub-artifact, or null when it has no alternate view.
- * @returns {{node: HTMLElement, host: HTMLElement, isAlt: () => boolean, onChange: (fn) => void, setRows: (entries) => void, show: () => void, hide: () => void} | null}
+ * @returns {{node: HTMLElement, host: HTMLElement, isAlt: () => boolean, onChange: (fn) => void, setRows: (entries, filter?) => void, show: () => void, hide: () => void} | null}
  */
-export function createAltSet({ moduleId, subArtifact, siblings, allFacts, renderDetail, truncation = null }) {
+export function createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAll = () => true, truncationOf = () => null, renderDetail, truncation = null }) {
   const views = viewsFor(moduleId, subArtifact);
   if (views.length === 0) return null;
   const key = `${moduleId}|${subArtifact}`;
@@ -83,19 +89,66 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, render
   host.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && host.classList.contains("alt-open")) closeRecord(); });
   const openRecord = (fact) => { dTitle.textContent = `${fact.SubArtifact ?? "Record"} record`; dBody.replaceChildren(renderDetail(fact)); host.classList.add("alt-open"); };
 
-  let rows = [], facts = [], visible = false, dispose = null, timer = 0;
+  const tr = truncation && truncation.Total > truncation.Carried ? truncation : null;
+  const banner = () => el("div", { class: "alt-trim", role: "note" }, [
+    el("strong", {}, `Showing ${tr.Carried.toLocaleString()} of ${tr.Total.toLocaleString()} facts. `),
+    `The remaining ${(tr.Total - tr.Carried).toLocaleString()} are in facts.json beside this file; the table view carries the same trimmed set.`,
+  ]);
+
+  let entries = [], facts = [], flt = { q: "", from: null, to: null, noise: false }, visible = false, dispose = null, timer = 0, loading = false;
+  let handles = [];
+  const texts = new WeakMap();
+  // The table's own search/date/noise filter, applied to a sibling fact (dated by its act time; undated facts fail an active date filter, as in the table).
+  const pass = (f) => {
+    if (!flt.noise && !flt.q && f.Fields?.noise_class) return false;
+    if (flt.q) {
+      let t = texts.get(f);
+      if (t == null) texts.set(f, (t = `${f.SubArtifact} ${Object.values(f.Fields ?? {}).join(" ")}`.toLowerCase()));
+      if (!t.includes(flt.q)) return false;
+    }
+    if (flt.from != null || flt.to != null) return actTimes(f).some((t) => (flt.from == null || t >= flt.from) && (flt.to == null || t <= flt.to));
+    return true;
+  };
+  const trimmedOf = (sub, modId) => { const t = truncationOf(modId, sub); return t && t.Total > t.Carried ? { sub, carried: t.Carried, total: t.Total } : null; };
+  function family(list, { cross = [] } = {}) {
+    const rows = [], from = [], trimmed = [];
+    let pending = false;
+    for (const sub of list) {
+      if (sub === subArtifact) { for (const f of facts) rows.push(f); continue; }
+      let src;
+      if (cross.includes(sub)) {
+        const w = whenAll();
+        if (w !== true) {
+          pending = true;
+          if (!loading) { loading = true; Promise.resolve(w).then(() => { loading = false; if (visible) renderActive(); }, () => { loading = false; }); }
+          continue;
+        }
+        src = allFacts().filter((f) => f.SubArtifact === sub);
+      } else src = siblings(sub);
+      const kept = src.filter(pass);
+      for (const f of kept) rows.push(f);
+      if (kept.length) from.push({ sub, n: kept.length });
+      const t = trimmedOf(sub, src[0]?.ModuleId ?? moduleId);
+      if (t) trimmed.push(t);
+    }
+    return { rows, from, trimmed, pending };
+  }
+
+  function stop() { dispose?.(); dispose = null; for (const h of handles) h.dispose(); handles = []; body.replaceChildren(); closers.clear(); }
   function renderActive() {
-    dispose?.(); dispose = null;
-    body.replaceChildren();
-    closers.clear();
+    stop();
     const v = active();
     if (!v || !visible) return;
+    const stage = el("div", { class: "alt-stage" });
+    body.append(...(tr ? [banner()] : []), stage);
     const ctx = {
-      rows: facts, subArtifact, moduleId, siblings, truncation, openRecord, esc, virtualList,
+      rows: facts, entries, subArtifact, moduleId, siblings, truncation: tr, openRecord, family,
+      trimOf: (sub) => { const t = truncationOf(moduleId, sub); return t && t.Total > t.Carried ? t : null; },
+      virtualList: (...a) => { const h = virtualList(...a); handles.push(h); return h; },
       get allFacts() { return allFacts(); },
       onRecordClose: (fn) => closers.add(fn),
     };
-    const out = v.render(body, ctx);
+    const out = v.render(stage, ctx);
     dispose = typeof out === "function" ? out : null;
   }
   onDisplayTimezoneChange(() => { if (visible) renderActive(); });
@@ -103,16 +156,17 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, render
   return {
     node, host, isAlt: () => active() !== null,
     onChange: (fn) => subs.add(fn),
-    setRows(entries) {
-      const same = rows.length === entries.length && rows[0] === entries[0] && rows[rows.length - 1] === entries[entries.length - 1];
-      rows = entries;
-      if (same) return;
-      facts = entries.map((e) => e.fact);
+    // A new array from the table means the filters changed (applyFilters builds one each pass); the view re-renders on identity, not on a length/first/last guess.
+    setRows(next, filter) {
+      if (filter) flt = filter;
+      if (next === entries) return;
+      entries = next;
+      facts = next.map((e) => e.fact);
       if (!visible) return;
       clearTimeout(timer);
       timer = setTimeout(() => visible && renderActive(), 150);
     },
-    show() { visible = true; facts = rows.map((e) => e.fact); renderActive(); },
-    hide() { visible = false; clearTimeout(timer); dispose?.(); dispose = null; body.replaceChildren(); },
+    show() { visible = true; facts = entries.map((e) => e.fact); renderActive(); },
+    hide() { visible = false; clearTimeout(timer); stop(); },
   };
 }
