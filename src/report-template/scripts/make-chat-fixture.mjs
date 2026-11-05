@@ -1,6 +1,8 @@
 // usage: node scripts/make-chat-fixture.mjs [out.html] [bigChatSize]  -- synthetic WhatsApp payload for the chat view check (no real data)
 import fs from "node:fs";
-const outFile = process.argv[2] ?? "/private/tmp/claude-501/chat-fixture.html";
+import os from "node:os";
+import path from "node:path";
+const outFile = process.argv[2] ?? path.join(os.tmpdir(), "chat-fixture.html");
 const BIG = Number(process.argv[3] ?? 40000), SMALL = 400;
 const M = "mobile.ios", facts = [];
 let t0 = Date.parse("2026-01-01T00:00:00Z");
@@ -39,4 +41,5 @@ const shell = {
 const tpl = fs.readFileSync(new URL("../dist/template.html", import.meta.url), "utf8");
 const html = tpl.replace("__FORENSIGHT_DATA_JSON__", () => `${enc(shell)}</script><script id="forensight-data-m0" type="application/json">${enc(facts)}`);
 fs.writeFileSync(outFile, html);
+fs.writeFileSync(outFile + ".synthetic", "forensight-synthetic-chat");
 console.log(facts.length, "facts ->", outFile);

@@ -1,8 +1,10 @@
 // usage: node --import ./test/register-assets.mjs scripts/make-smoke-fixture.mjs [out.html]  -- one small synthetic module covering every sub-artifact any alternate view claims
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import zlib from "node:zlib";
 const { VIEWS, viewsFor } = await import("../src/modules/alt-views/registry.js");
-const outFile = process.argv[2] ?? "/private/tmp/claude-501/smoke-fixture.html";
+const outFile = process.argv[2] ?? path.join(os.tmpdir(), "smoke-fixture.html");
 const M = "smoke.mod", facts = [], map = {};
 const subs = [...new Set(VIEWS.flatMap((v) => v.subArtifacts))];
 const t0 = Date.parse("2026-03-01T08:00:00Z");
@@ -30,5 +32,5 @@ const shell = { ScanMetadata: { ToolVersion: "test", ScanStartUtc: "2026-07-15T1
   FootprintEntries: [], Truncations: [], ModuleIslands: [{ ModuleId: M, ElementId: "forensight-data-m0" }] };
 const tpl = fs.readFileSync(new URL("../dist/template.html", import.meta.url), "utf8");
 fs.writeFileSync(outFile, tpl.replace("__FORENSIGHT_DATA_JSON__", () => `${enc(shell)}</script><script id="forensight-data-m0" type="application/json">${enc(facts)}`));
-fs.writeFileSync(outFile + ".map.json", JSON.stringify(map));
+fs.writeFileSync(outFile + ".map.json", JSON.stringify({ fixture: "forensight-synthetic-smoke", map }));
 console.log(subs.length, "sub-artifacts,", facts.length, "facts");

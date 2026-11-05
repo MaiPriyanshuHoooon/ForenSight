@@ -2,12 +2,14 @@
 // Headless Chrome for Testing with its OWN profile (never the operator's browser). Counts only: no names, numbers, bodies or URLs are printed.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-const [, , file, theme = "dark", out = "/private/tmp/claude-501/phone-shots"] = process.argv;
+import os from "node:os";
+import path from "node:path";
+const [, , file, theme = "dark", out = path.join(os.tmpdir(), "phone-shots")] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 const W = 1440, H = 900;
-const CH = process.env.CHROME || "/Users/priyanshu/Library/Caches/ms-playwright/chromium-1228/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+const CH = process.env.CHROME; if (!CH) { console.error("set CHROME to a Chrome for Testing binary"); process.exit(1); }
 const port = 9300 + Math.floor(Math.random() * 500);
-const prof = `/private/tmp/claude-501/pvdev/prof${port}`;
+const prof = fs.mkdtempSync(path.join(os.tmpdir(), "fs-chrome-"));
 const p = spawn(CH, ["--headless=new", "--disable-gpu", "--hide-scrollbars", `--remote-debugging-port=${port}`, `--window-size=${W},${H}`, `--user-data-dir=${prof}`, "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let tabs;

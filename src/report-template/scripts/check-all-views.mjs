@@ -1,10 +1,14 @@
 // usage: node scripts/check-all-views.mjs <smoke.html>  -- mounts every registered view in the built report (headless Chrome for Testing, own profile); counts only.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-const file = process.argv[2], map = JSON.parse(fs.readFileSync(file + ".map.json"));
-const CH = process.env.CHROME || "/Users/priyanshu/Library/Caches/ms-playwright/chromium-1228/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+import os from "node:os";
+import path from "node:path";
+const file = process.argv[2], meta = JSON.parse(fs.readFileSync(file + ".map.json"));
+if (meta.fixture !== "forensight-synthetic-smoke") { console.error("refusing: not a make-smoke-fixture report"); process.exit(1); }
+const map = meta.map;
+const CH = process.env.CHROME; if (!CH) { console.error("set CHROME to a Chrome for Testing binary"); process.exit(1); }
 const port = 9300 + Math.floor(Math.random() * 500);
-const p = spawn(CH, ["--headless=new", "--disable-gpu", `--remote-debugging-port=${port}`, "--window-size=1440,900", `--user-data-dir=/private/tmp/claude-501/pvdev/all${port}`, "about:blank"], { stdio: "ignore" });
+const p = spawn(CH, ["--headless=new", "--disable-gpu", `--remote-debugging-port=${port}`, "--window-size=1440,900", `--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), "fs-chrome-"))}`, "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let tabs; for (let i = 0; i < 50; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); break; } catch { await sleep(200); } }
 const ws = new WebSocket(tabs.find((t) => t.type === "page").webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
