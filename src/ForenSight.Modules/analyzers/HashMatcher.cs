@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Analyzers;
 
 internal enum HashMatchOutcome { NoMatch, Suppressed, KnownBad }
 
-internal readonly record struct HashMatchResult(HashMatchOutcome Outcome, string? SetName, Severity? Severity);
+internal readonly record struct HashMatchResult(HashMatchOutcome Outcome, string? SetName, Severity? Severity, bool Seize = false);
 
 /// <summary>
 /// The resolved cross-algorithm hash verdict for one fact (fix A2, docs/gateways/keyword-hash.md
@@ -22,7 +22,8 @@ internal readonly record struct HashVerdict(
     Severity? Severity,
     HashAlgoKind? Algo,
     bool Conflict,
-    string? Note);
+    string? Note,
+    bool Seize = false);
 
 /// <summary>
 /// Hash-first tiering (docs/gateways/keyword-hash.md §4A/§5 #8): known-good suppression checked
@@ -93,6 +94,8 @@ internal sealed class HashMatcher : IDisposable
                 var mapped = MappedFileHashSetStore.TryOpen(file, knownGood);
                 if (mapped is null)
                 {
+                    if (HashsetLoader.ParseListStem(Path.GetFileNameWithoutExtension(file), Severity.High).Seize && !knownGood)
+                        SidecarPaths.DiscloseSeizeIgnored(footprint, moduleId, file, "its index was rejected");
                     footprint.Record(FootprintKind.Other, moduleId,
                         $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} index '{Path.GetFileName(file)}' " +
                         "was REJECTED (bad magic/version, truncated, or size disagrees with its header) — NOT loaded. " +
@@ -101,10 +104,10 @@ internal sealed class HashMatcher : IDisposable
                 }
 
                 SidecarPaths.DisclosureLoad(footprint, digests, moduleId,
-                    knownGood ? "known-good mmap index" : "known-bad mmap index", file, checked((int)Math.Min(mapped.Count, int.MaxValue)));
+                    knownGood ? "known-good mmap index" : "known-bad mmap index", file, checked((int)Math.Min(mapped.Count, int.MaxValue)), mapped.Seize);
 
                 var set = new LoadedHashset(mapped.Name, knownGood,
-                    HashAlgoKind.Sha256, Array.Empty<HashsetEntry>(), Severity.High);
+                    HashAlgoKind.Sha256, Array.Empty<HashsetEntry>(), mapped.Severity, mapped.Seize);
                 (knownGood ? matcher._knownGood : matcher._knownBad).Add((set, mapped));
             }
         }
@@ -135,7 +138,7 @@ internal sealed class HashMatcher : IDisposable
         foreach (var (set, store) in _knownBad)
         {
             if (store.Contains(bytes))
-                return new HashMatchResult(HashMatchOutcome.KnownBad, set.Name, set.DefaultSeverity);
+                return new HashMatchResult(HashMatchOutcome.KnownBad, set.Name, set.DefaultSeverity, set.Seize);
         }
 
         return new HashMatchResult(HashMatchOutcome.NoMatch, null, null);
@@ -174,9 +177,9 @@ internal sealed class HashMatcher : IDisposable
         }
 
         if (sha256Hit)
-            return new HashVerdict(sha256Result!.Value.Outcome, sha256Result.Value.SetName, sha256Result.Value.Severity, HashAlgoKind.Sha256, false, null);
+            return new HashVerdict(sha256Result!.Value.Outcome, sha256Result.Value.SetName, sha256Result.Value.Severity, HashAlgoKind.Sha256, false, null, sha256Result.Value.Seize);
         if (md5Hit)
-            return new HashVerdict(md5Result!.Value.Outcome, md5Result.Value.SetName, md5Result.Value.Severity, HashAlgoKind.Md5, false, null);
+            return new HashVerdict(md5Result!.Value.Outcome, md5Result.Value.SetName, md5Result.Value.Severity, HashAlgoKind.Md5, false, null, md5Result.Value.Seize);
 
         return new HashVerdict(HashMatchOutcome.NoMatch, null, null, availableAlgo, false, null);
     }

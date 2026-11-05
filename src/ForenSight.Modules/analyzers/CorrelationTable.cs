@@ -1508,10 +1508,19 @@ internal static class CorrelationTable
         "/downloads/", "/desktop/", "/appdata/local/temp/", "/appdata/roaming/", "/users/public/", "/windows/temp/", "/programdata/", "/$recycle.bin/", "/tmp/", "/dev/shm/",
     };
 
-    /// <summary>The stock Windows and program-install trees: any file there is shared by far too many records to bridge two chains. A staging folder inside them (/windows/temp/) is not stock.</summary>
-    public static bool IsSystemTree(string? pathKey) =>
-        pathKey is not null && !IsStagingPath(pathKey)
-        && (pathKey.StartsWith("/windows/", StringComparison.Ordinal) || pathKey.StartsWith("/program files/", StringComparison.Ordinal) || pathKey.StartsWith("/program files (x86)/", StringComparison.Ordinal));
+    /// <summary>The stock launcher trees: /windows/ and the Unix binary folders and /System/. Any file there is shared by far too many records to bridge two chains. A staging folder inside them (/windows/temp/) is not stock; Program Files is not listed because a tool installed there is a program someone chose.</summary>
+    public static bool IsSystemTree(string? pathKey)
+    {
+        if (pathKey is null || IsStagingPath(pathKey)) return false;
+        foreach (var root in StockRoots) if (pathKey.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static readonly string[] StockRoots = { "/windows/", "/bin/", "/usr/bin/", "/usr/sbin/", "/sbin/", "/system/" };
+
+    /// <summary>True when an application name is one of the anti-forensic wipers (BleachBit, CCleaner, SDelete, Eraser), whatever the version or bitness suffix.</summary>
+    public static bool IsWiperName(string? app) =>
+        app is not null && AntiForensicTokens.Contains(new string(app.Split(' ', '(')[0].Where(char.IsLetterOrDigit).ToArray()));
 
     public static bool IsStagingPath(string? pathKey)
     {

@@ -15,7 +15,7 @@ internal readonly record struct HashsetEntry(byte[] Hash, long? SizeBytes);
 /// default severity (gateway §5 #3 "Per-list/set metadata: kind, algo, default severity").
 /// <see cref="DefaultSeverity"/> is meaningless for a known-good set (a hit there suppresses,
 /// never scores).</summary>
-internal sealed record LoadedHashset(string Name, bool KnownGood, HashAlgoKind Algo, IReadOnlyList<HashsetEntry> Entries, Severity DefaultSeverity);
+internal sealed record LoadedHashset(string Name, bool KnownGood, HashAlgoKind Algo, IReadOnlyList<HashsetEntry> Entries, Severity DefaultSeverity, bool Seize = false);   // Seize: this file was marked seize-on-match and is a known-bad set
 
 /// <summary>Result of the known-bad size-prefilter scan (gateway §5 #6/#7): the distinct sizes
 /// to prefilter on, plus whether any loaded known-bad set carried NO sizes at all (a plain
@@ -140,8 +140,12 @@ internal static class HashsetLoader
                     "for TEXT hashsets only; NSRL-scale sets ship as a .hashidx binary index, which this loader " +
                     "skips entirely and MappedFileHashSetStore mmaps without any entry cap.");
             }
+            var parsed = ParseListStem(Path.GetFileNameWithoutExtension(file), Severity.High);
             if (entries.Count == 0)
+            {
+                if (parsed.Seize) SidecarPaths.DiscloseSeizeIgnored(footprint, moduleId, file, "it loaded no entries");
                 continue;
+            }
 
             var algo = entries[0].Hash.Length switch { 16 => HashAlgoKind.Md5, 32 => HashAlgoKind.Sha256, _ => HashAlgoKind.Unknown };
 
@@ -149,11 +153,9 @@ internal static class HashsetLoader
             // same lightweight filename-convention approach as the keyword engine's ".substr"
             // suffix (one less manifest format to invent). Defaults to High for known-bad
             // (gateway §4/§5 #4); irrelevant for known-good (suppression only, never scores).
-            var stem = Path.GetFileNameWithoutExtension(file);
-            var (name, severity) = ParseSeveritySuffix(stem, Severity.High);
-
-            results.Add(new LoadedHashset(name, knownGood, algo, entries, severity));
-            SidecarPaths.DisclosureLoad(footprint, digests, moduleId, knownGood ? "known-good hashset" : "known-bad hashset", file, entries.Count);
+            var seize = parsed.Seize && !knownGood;   // a known-good set suppresses; a flag there is disclosed once by DiscloseUnsupportedSeize
+            results.Add(new LoadedHashset(parsed.Name, knownGood, algo, entries, parsed.Severity, seize));
+            SidecarPaths.DisclosureLoad(footprint, digests, moduleId, knownGood ? "known-good hashset" : "known-bad hashset", file, entries.Count, seize);
         }
         return results;
     }
@@ -216,19 +218,15 @@ internal static class HashsetLoader
     /// does for a hashset — one convention, one implementation.</summary>
     internal static (string Name, Severity Severity) ParseSeveritySuffix(string stem, Severity fallback)
     {
-        stem = SidecarPaths.StripSeize(stem, out _);
-        var lastDot = stem.LastIndexOf('.');
-        if (lastDot < 0)
-            return (stem, fallback);
+        var (name, severity, _) = ParseListStem(stem, fallback);
+        return (name, severity);
+    }
 
-        var suffix = stem[(lastDot + 1)..];
-        return suffix.ToLowerInvariant() switch
-        {
-            "low" => (stem[..lastDot], Severity.Low),
-            "medium" => (stem[..lastDot], Severity.Medium),
-            "high" => (stem[..lastDot], Severity.High),
-            _ => (stem, fallback),
-        };
+    /// <summary>Name, severity and the seize-on-match flag of a list file stem, in any token order.</summary>
+    internal static (string Name, Severity Severity, bool Seize) ParseListStem(string stem, Severity fallback)
+    {
+        var (name, sev, seize) = SidecarPaths.ParseStem(stem, "low", "medium", "high");
+        return (name, sev switch { "low" => Severity.Low, "medium" => Severity.Medium, "high" => Severity.High, _ => fallback }, seize);
     }
 
     private static bool LooksLikeNsrlHeader(string line) =>

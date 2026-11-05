@@ -53,7 +53,7 @@ public sealed class CarvingScanRunnerEndToEndTests
             new IAnalyzerModule[] { new CarvedNameAnalyzer() },
             target, output, labMode: true, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None,
             licenseGate: UnenforcedLicenseGate.Instance, caseNumber: "2026-CF-0001", carveUnallocated: true,
-            noiseClassifier: (f, _, _, _, fp, _) => CarvedNameAnalyzer.MergeIntoCarves(f, fp));
+            noiseClassifier: (f, _, _, _, fp, _, _) => CarvedNameAnalyzer.MergeIntoCarves(f, fp));
 
         var carves = result.Facts.Where(f => f.ModuleId == "crossplatform.carving" && f.Fields.ContainsKey("relative_path")).ToList();
         var one = Assert.Single(carves);                                   // system-file carve dropped

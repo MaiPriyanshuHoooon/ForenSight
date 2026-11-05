@@ -31,11 +31,36 @@ internal static class SidecarPaths
     public static string IocC2DomainsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "c2-domains");
     public static string IocFilenamePatternsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "filename-patterns");
 
-    /// <summary>Operator flag: a list file named "&lt;name&gt;[.high].seize.&lt;ext&gt;" is seize-on-match (a hit forces the SEIZE verdict). Strips the ".seize" stem token; the list name is unchanged.</summary>
-    public static string StripSeize(string stem, out bool seize)
+    /// <summary>The one parser for list file stems: strips trailing ".seize" and the given severity tokens in any order ("n.seize.high", "n.high.seize"); the first token seen from the end wins for severity.</summary>
+    public static (string Name, string? Severity, bool Seize) ParseStem(string stem, params string[] severityTokens)
     {
-        seize = stem.EndsWith(".seize", StringComparison.OrdinalIgnoreCase);
-        return seize ? stem[..^".seize".Length] : stem;
+        string? sev = null;
+        var seize = false;
+        while (true)
+        {
+            var dot = stem.LastIndexOf('.');
+            if (dot <= 0) break;
+            var tok = stem[(dot + 1)..];
+            if (tok.Equals("seize", StringComparison.OrdinalIgnoreCase)) seize = true;
+            else if (sev is null && severityTokens.Contains(tok, StringComparer.OrdinalIgnoreCase)) sev = tok.ToLowerInvariant();
+            else break;
+            stem = stem[..dot];
+        }
+        return (stem, sev, seize);
+    }
+
+    /// <summary>Footprint line for a seize-flagged file that cannot force anything (it loaded no entries, or sits where a flag has no meaning).</summary>
+    public static void DiscloseSeizeIgnored(FootprintLog footprint, string moduleId, string file, string why) =>
+        footprint.Record(FootprintKind.Other, moduleId, $"Keyword/Hash: '{Path.GetFileName(file)}' is marked seize-on-match but {why}; it forces nothing.");
+
+    /// <summary>Discloses ".seize" files in folders whose lists cannot carry the flag (known-good sets, C2 and filename indicators, YARA rules).</summary>
+    public static void DiscloseUnsupportedSeize(FootprintLog footprint, string moduleId, string sidecarBaseDirectory)
+    {
+        foreach (var dir in new[] { Path.Combine(HashsetsDir(sidecarBaseDirectory), "known-good"), Path.Combine(sidecarBaseDirectory, "ioc", "c2-ips"), Path.Combine(sidecarBaseDirectory, "ioc", "c2-domains"),
+                     Path.Combine(sidecarBaseDirectory, "ioc", "filename-patterns"), Path.Combine(sidecarBaseDirectory, "yara-rules") })
+            foreach (var file in ListFiles(dir))
+                if (ParseStem(Path.GetFileNameWithoutExtension(file), "low", "medium", "high").Seize)
+                    DiscloseSeizeIgnored(footprint, moduleId, file, "this folder's lists cannot be seize-flagged");
     }
 
     /// <summary>Every regular file directly under <paramref name="dir"/>, or empty if the folder
@@ -68,15 +93,15 @@ internal static class SidecarPaths
     /// entry count) to the footprint log, per gateway §5 #3: "Every loaded file's name + SHA-256
     /// + dataset currency stamp -> footprint log" — makes a match run reproducible.
     /// </summary>
-    public static void DisclosureLoad(AnalysisContext context, string moduleId, string kind, string path, int entryCount)
-        => DisclosureLoad(context.Footprint, context.SidecarDigests, moduleId, kind, path, entryCount);
+    public static void DisclosureLoad(AnalysisContext context, string moduleId, string kind, string path, int entryCount, bool seize = false)
+        => DisclosureLoad(context.Footprint, context.SidecarDigests, moduleId, kind, path, entryCount, seize);
 
-    public static void DisclosureLoad(FootprintLog footprint, SidecarDigests? digests, string moduleId, string kind, string path, int entryCount)
+    public static void DisclosureLoad(FootprintLog footprint, SidecarDigests? digests, string moduleId, string kind, string path, int entryCount, bool seize = false)
     {
         // Once per scan, shared across analyzers and usually finished before analysis begins.
         var hash = digests?.Get(path).GetAwaiter().GetResult() ?? SidecarDigests.Compute(path);
 
         footprint.Record(FootprintKind.Other, moduleId,
-            $"Keyword/Hash: loaded {kind} '{Path.GetFileName(path)}' — sha256={hash}, {entryCount} entr{(entryCount == 1 ? "y" : "ies")}.");
+            $"Keyword/Hash: loaded {kind} '{Path.GetFileName(path)}' — sha256={hash}, {entryCount} entr{(entryCount == 1 ? "y" : "ies")}{(seize ? ", marked seize-on-match" : "")}.");
     }
 }

@@ -169,7 +169,8 @@ internal sealed class CorrelationEngine
     internal int EventCount => _events.Count;
     internal IReadOnlyDictionary<string, string>? PackSources;   // rule id to its HQ pack file, set by Apply
     internal CryptoWatchlist Watchlist = CryptoWatchlist.None;   // set by Apply; read only by COR-POSTURE-01
-    internal string SidecarDir = "";   // set by Apply; read only by the triage verdict (list presence, seize-on-match names)
+    internal string SidecarDir = "";   // set by Apply; read only by the triage verdict (list presence when no scan evidence exists)
+    internal VerdictEvidence? ScanEvidence;   // set by Apply when a scan supplied its module credits; read only by the triage verdict
     internal bool PostureOn = true;   // a named built-in rule, so the playbooks-off switch turns it off with the other playbooks
     internal bool MacScan;   // set by Apply from the facts' source modules, never from the host running the analysis
 
@@ -803,7 +804,7 @@ internal sealed class CorrelationEngine
     // ===== Finish ======================================================================================
 
     /// <summary>Runs the whole stage over a fact list: observe each fact, finish, stamp finding_refs on cited facts, append the new facts.</summary>
-    public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint, bool playbooksOff = false)
+    public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint, bool playbooksOff = false, IReadOnlyList<ModuleRun>? modulesRun = null)
     {
         if (facts.Count == 0) return facts;   // nothing was collected, so there is nothing to correlate or cover
         facts = StripRefs(facts);
@@ -819,7 +820,7 @@ internal sealed class CorrelationEngine
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
         var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
         var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint.Snapshot().Any(x => x.Detail.Contains("crypto address watchlist", StringComparison.Ordinal)) ? new FootprintLog() : footprint, null, CorrelationTable.ModuleId);   // the keyword analyzer already disclosed it; one line only
-        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, SidecarDir = sidecarBaseDirectory, MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
+        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, SidecarDir = sidecarBaseDirectory, ScanEvidence = modulesRun is null ? null : VerdictEvidence.From(modulesRun, footprint), MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
@@ -971,7 +972,7 @@ internal sealed class CorrelationEngine
         res.Footprint.Add($"Correlation off-host evidence: {posture.OffHost.Count:N0} VM, container or cloud-only item(s) whose files this host does not hold, listed as unscored Off-host Evidence rows; they never feed a finding's severity.");
 
         // the triage verdict reads facts, findings and posture signals, so it runs after all of them; it never feeds a finding
-        var verdict = CorrelationVerdict.Evaluate(facts, res.Findings, res.Refs, posture, _moduleRows, SidecarDir, PostureOn);
+        var verdict = CorrelationVerdict.Evaluate(facts, res.Findings, res.Refs, posture, _moduleRows, SidecarDir, PostureOn, PhoneOnlyScan(), ScanEvidence);
         if (verdict is not null)
         {
             res.Verdict = verdict.Fact;

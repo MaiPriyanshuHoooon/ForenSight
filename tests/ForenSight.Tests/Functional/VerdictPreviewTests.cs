@@ -19,6 +19,7 @@ public sealed class VerdictPreviewTests
     [Fact]
     public async Task Write_verdict_previews()
     {
+        if (Environment.GetEnvironmentVariable("FORENSIGHT_VERDICT_PREVIEW") != "1") return;   // writes under reports/; opt in
         string? root = null;
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null && root is null; d = d.Parent)
             if (File.Exists(Path.Combine(d.FullName, "ForenSight.sln"))) root = d.FullName;

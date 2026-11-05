@@ -240,7 +240,7 @@ function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArti
   renderDashboard(dashboardView, {
     scanMetadata, summary, footprintCount, elevationCount,
     // Computer scans lead with the triage verdict; it fills in once the correlation island has decoded.
-    onHero: isPhoneReport(scanMetadata) ? null : (hero) => Promise.resolve(whenVerdict()).then(() => mountVerdictHero(hero, verdictFact())).catch(() => {}),
+    onHero: isPhoneReport(scanMetadata) ? null : (hero) => Promise.resolve(whenVerdict()).then(() => mountVerdictHero(hero, verdictFact(), truncations)).catch(() => {}),
   });
 
   // All views start hidden; the router (below) unhides exactly one. Class-

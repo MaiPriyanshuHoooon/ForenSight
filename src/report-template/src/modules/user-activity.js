@@ -2,14 +2,13 @@
 // Programs, sites, searches and active hours live in Correlation and Machine Summary, so they are not repeated here.
 import { h, sv, svg, tip, Card, N } from "./phone-viz-kit.js";
 import { buildActivity } from "./correlation-activity.js";
-import { SER, ms, hm, dkey, dlabel, when, base, none, kv, dlab, drawer, pre, plural } from "./insight-kit.js";
+import { SER, SYSTEM_ACCT, openedFiles, ms, hm, dkey, dlabel, when, base, none, kv, dlab, drawer, pre, plural } from "./insight-kit.js";
 
 const DAY = 864e5;
 const KIND = { Ran: SER[0], Opened: SER[1], Web: SER[2], USB: SER[3], Search: SER[4], Login: SER[5], Deleted: "var(--color-glow-blue)" };
 const RANGES = [["all", "All time", Infinity], ["d90", "Last 90 days", 90], ["d30", "Last 30 days", 30], ["d7", "Last 7 days", 7]];
 const acctOfPath = (p) => /[\\/](?:Users|home)[\\/]([^\\/]+)/i.exec(p ?? "")?.[1] ?? "";
 const DOC = /\.(docx?|xlsx?|pptx?|pdf|txt|rtf|zip|7z|rar|odt|csv|jpe?g|png|mp4|mpg|m4a|py|md)$/i;
-const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const list = (v) => String(v ?? "").split(";").map((s) => s.trim()).filter(Boolean);
 
 export function buildPerson(facts) {
@@ -43,10 +42,8 @@ export function buildPerson(facts) {
     if (!F.term) continue;
     if (t) events.push({ t, kind: "Search", text: `“${F.term}”`, acct: base(F.home_folder) });
   }
-  for (const f of facts) {
-    if (!/LNK|Jump ?List|^Recent Files \(XBEL\)$|^Recent Items \(MRU\)$/i.test(f.SubArtifact)) continue;
-    const F = f.Fields ?? {}, p = F.target_path ?? F.path ?? (F.href ? safeDecode(String(F.href).replace(/^file:\/\//, "")) : null);
-    if (!p || !DOC.test(p) || seenDoc.has(p.toLowerCase())) continue;
+  for (const { f, F, p } of openedFiles(facts)) {
+    if (!DOC.test(p) || seenDoc.has(p.toLowerCase())) continue;
     seenDoc.add(p.toLowerCase());
     const t = ms(F.accessed_utc) ?? ms(F.visited_utc) ?? ms(F.modified_utc) ?? ms(F.created_utc), a = acctOfPath(F.source_file);
     docs.push({ path: p, t, acct: a, src: f.SubArtifact, vol: F.volume_label });
@@ -59,7 +56,7 @@ export function buildPerson(facts) {
   docs.sort((a, b) => (b.t ?? 0) - (a.t ?? 0));
   const model = buildActivity(by("Activity Day"));
   const ref = ms(cov?.Fields?.reference_time_utc) ?? events[0]?.t ?? Date.now();
-  const accounts = [...new Set([...model.accounts, ...events.map((e) => e.acct), ...docs.map((d) => d.acct)].filter((a) => a && !/^(SYSTEM|NETWORK SERVICE|LOCAL SERVICE|localsystem|Unattributed)$/i.test(a)))].sort();
+  const accounts = [...new Set([...model.accounts, ...events.map((e) => e.acct), ...docs.map((d) => d.acct)].filter((a) => a && !SYSTEM_ACCT.test(a)))].sort();
   return { events, docs, usb, cloud, model, ref, accounts, empty: !events.length && !usb.length && !cloud.length && !model.buckets.length };
 }
 
@@ -119,7 +116,7 @@ export function renderUserActivity(host, facts) {
     timed.forEach((u, i) => { const y = 24 + i * rh, a = u.first, b = Math.max(u.removed ?? 0, u.last ?? 0, a);
       const id = reg(`usb:${u.serial ?? u.dev}:${i}`, u.dev, [["Connections", String(u.count)], ["First connected", when(u.first)], ["Last removed", when(u.removed)], ["Capacity", u.cap]], () => drawer("USB device", u.dev, [kv([["Device", u.dev], ["Vendor", u.vendor], ["Product", u.product], ["Serial", u.serial], ["Capacity", u.cap], ["Drive letter", u.mount], ["Volume name", u.vol], ["Connections", u.count], ["First connected", when(u.first)], ["Last connected", when(u.last)], ["Last removed", when(u.removed)]]), dlab("Connection times"), pre(u.times.map(when))]));
       kids.push(sv("text", { x: 0, y: y + 13, class: "lab" }, u.dev.slice(0, Math.floor(L / 7))), sv("g", { "data-ent": id, tabindex: "0", role: "button", class: "iv-node" }, [sv("rect", { x: Math.max(L, X(a)), y: y + 2, width: Math.max(4, X(b) - Math.max(L, X(a))), height: 16, rx: 4, fill: SER[3], "fill-opacity": 0.4, stroke: SER[3] }), ...u.times.map((t) => sv("circle", { cx: X(t), cy: y + 10, r: 3, fill: "var(--color-text-primary)" }))])); });
-    for (let i = 0; i <= 4; i++) { const t = lo + ((hi - lo) * i) / 4; kids.push(sv("text", { x: X(t), y: 10, "text-anchor": "middle", style: "font-size:10px" }, dkey(t))); }
+    if (timed.length) for (let i = 0; i <= 4; i++) { const t = lo + ((hi - lo) * i) / 4; kids.push(sv("text", { x: X(t), y: 10, "text-anchor": "middle", style: "font-size:10px" }, dkey(t))); }
     zi.replaceChildren(...[timed.length ? svg(w, 30 + timed.length * rh, kids) : null, untimed.length ? h("div", { class: "iv-chips" }, [h("span", { class: "mut" }, `${plural(untimed.length, "device")} with no connection times: `), ...untimed.map((u, i) => h("button", { type: "button", class: "chip sm", "data-ent": reg(`usbn:${i}`, u.dev, [["Serial", u.serial], ["", "No times in the record"]], () => drawer("USB device", u.dev, [kv([["Vendor", u.vendor], ["Product", u.product], ["Serial", u.serial]])])) }, u.dev))]) : null].filter(Boolean));
   } });
 

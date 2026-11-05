@@ -29,7 +29,7 @@ public sealed class TriageVerdictIntegrityTests
         var facts = new List<Fact>
         {
             Art("Amcache", ("path", @"C:\Tools\neutral.exe"), ("key_last_write_utc", "2026-10-01T00:00:00Z")),
-            Finding("analyzers.keywordhash", "Hash Match", Severity.High, ("sourceModuleId", "crossplatform.filecategory"), ("listOrSet", "vic"), ("path", "C:/Users/a/Documents/x.jpg")),
+            Finding("analyzers.keywordhash", "Hash Match", Severity.High, ("sourceModuleId", "crossplatform.filecategory"), ("listOrSet", "vic"), ("path", "C:/Users/a/Documents/x.jpg"), ("seize_on_match", "true")),
             Finding("analyzers.yara", "YARA Hit", Severity.High, ("sourceModuleId", "crossplatform.filecategory"), ("path", "C:/Users/a/Documents/y.bin")),
         };
         return (facts, facts.GroupBy(f => f.ModuleId).ToDictionary(g => g.Key, g => g.Count()));
@@ -43,7 +43,7 @@ public sealed class TriageVerdictIntegrityTests
     {
         var (facts, rows) = Facts();
         var posture = CorrelationPosture.Evaluate(facts, CryptoWatchlist.None, rows, true);
-        return CorrelationVerdict.Evaluate(facts, Array.Empty<Fact>(), new Dictionary<int, string>(), posture, rows, sidecar, true);
+        return CorrelationVerdict.Evaluate(facts, Array.Empty<Fact>(), new Dictionary<int, string>(), posture, rows, sidecar, true, false);
     }
 
     [Fact]
@@ -87,16 +87,28 @@ public sealed class TriageVerdictIntegrityTests
     }
 
     [Fact]
-    public void The_seize_flag_is_read_from_file_names_only_never_from_file_contents()
+    public void The_verdict_never_opens_a_sidecar_file_the_flag_comes_from_the_loader_stamp()
     {
         if (OperatingSystem.IsWindows()) return;   // no unix mode bits to remove
         using var t = new TempDirectory();
         var p = Path.Combine(t.Path, "hashsets", "known-bad", "vic.seize.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(p)!);
         File.WriteAllText(p, "d41d8cd98f00b204e9800998ecf8427e\n");
-        File.SetUnixFileMode(p, UnixFileMode.None);   // an unreadable file still names its list
+        File.SetUnixFileMode(p, UnixFileMode.None);   // unreadable: the verdict must not care either way
         try { Assert.Equal("seize_on_match", Evaluate(t.Path)!.Fact.Fields["override"]); }
         finally { File.SetUnixFileMode(p, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+    }
+
+    [Fact]
+    public void A_sidecar_list_file_name_alone_forces_nothing_without_a_stamped_hit()
+    {
+        using var t = new TempDirectory();
+        var p = Path.Combine(t.Path, "hashsets", "known-bad", "vic.seize.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, "d41d8cd98f00b204e9800998ecf8427e\n");
+        var facts = new List<Fact> { Finding("analyzers.keywordhash", "Hash Match", Severity.High, ("sourceModuleId", "crossplatform.filecategory"), ("listOrSet", "vic"), ("path", "C:/Users/a/Documents/x.jpg")) };
+        var run = Run(facts, new FootprintLog(), t.Path);
+        Assert.Equal("", Assert.Single(run, f => f.SubArtifact == CorrelationVerdict.Sub).Fields["override"]);
     }
 
     [Fact]
@@ -104,7 +116,7 @@ public sealed class TriageVerdictIntegrityTests
     {
         using var t = new TempDirectory();
         var missing = Path.Combine(t.Path, "no-such-sidecar");
-        Assert.Equal("", Evaluate(missing)!.Fact.Fields["override"]);
+        Assert.Equal("seize_on_match", Evaluate(missing)!.Fact.Fields["override"]);   // the stamp is on the fact; no sidecar is needed
         Assert.False(Directory.Exists(missing));
         Assert.Empty(Directory.EnumerateFileSystemEntries(t.Path));
     }

@@ -70,7 +70,8 @@ public sealed class TriageVerdictCalibrationTests
             Directory.CreateDirectory(Path.Combine(dir, "hashsets", "known-bad"));
             File.WriteAllText(Path.Combine(dir, "hashsets", "known-bad", "vic.seize.txt"), "d41d8cd98f00b204e9800998ecf8427e\n");
             Fact Hit(string set) => new("analyzers.keywordhash", "Hash Match", FactClassification.ThreatAnomaly,
-                Fields(("sourceModuleId", "crossplatform.filecategory"), ("listOrSet", set), ("path", "C:/Users/a/Documents/x.jpg")), Severity.High);
+                Fields(set == "vic" ? new[] { ("sourceModuleId", "crossplatform.filecategory"), ("listOrSet", set), ("path", "C:/Users/a/Documents/x.jpg"), ("seize_on_match", "true") }
+                    : new[] { ("sourceModuleId", "crossplatform.filecategory"), ("listOrSet", set), ("path", "C:/Users/a/Documents/x.jpg") }), Severity.High);   // the loader stamps a hit from a flagged list
             string Tier(string set) => Assert.Single(Run(new[] { Hit(set) }, new FootprintLog(), dir), f => f.SubArtifact == CorrelationVerdict.Sub).Fields["override"];
             Assert.Equal("seize_on_match", Tier("vic"));
             Assert.Equal("", Tier("other"));

@@ -6,24 +6,22 @@ import { goToFinding, closeDrawer } from "./correlation-drawer.js";
 import { SER, parseJ, num, none, kv, dlab, drawer, btn, structTool, plural } from "./insight-kit.js";
 
 const CLASS_NAME = { H: "Match on a loaded list", A: "Linked act", P: "Present, no act linked", X: "Single signal" };
-const FIXED_CAVEAT = "A low score is not evidence of innocence. It describes only what was examined.";
-const DEFAULT_LABEL = "Triage recommendation for handling this device · not an evaluative opinion of any person";
-const WORDS = { SEIZE: "SEIZE", REVIEW: "REVIEW ON SCENE", LOW: "LOW PRIORITY" };
+const WORDS = { SEIZE: "SEIZE", REVIEW: "REVIEW ON SCENE", LOW: "LOW PRIORITY", UNKNOWN: "Unrecognised verdict" };
 
 export function parseVerdict(fact) {
   const F = fact.Fields ?? {};
-  const tier = F.verdict === "SEIZE" || F.verdict === "LOW" ? F.verdict : "REVIEW";
+  const tier = ["SEIZE", "REVIEW", "LOW"].includes(F.verdict) ? F.verdict : "UNKNOWN";
   const lenses = parseJ(F.lenses, []).map((l) => ({ ...l, score: num(l.score), raw: num(l.raw), indicators: l.indicators ?? [], state: l.state ?? "assessed" }));
   return {
     id: F.finding_id ?? "TRIAGE-VERDICT-01#1", tier, word: WORDS[tier], text: F.verdict_text ?? "", override: F.override === "critical_ioc", seizeMatch: F.override === "seize_on_match", score: num(F.score), lenses,
     reasons: parseJ(F.reasons, []), explain: F.tier_explanation ?? "", actions: parseJ(F.actions, []), handling: parseJ(F.handling_flags, {}) ?? {},
     confidence: F.confidence ?? "", confMods: String(F.confidence_modules ?? "").split(",").map((s) => s.trim()).filter(Boolean),
-    notExamined: parseJ(F.not_examined, []), caveat: F.caveat || FIXED_CAVEAT, label: F.label || DEFAULT_LABEL,
+    notExamined: parseJ(F.not_examined, []), caveat: F.caveat ?? "", label: F.label ?? "",
   };
 }
 
 /** Rose for SEIZE (red only when a Critical forced it), amber for REVIEW ON SCENE, emerald for LOW PRIORITY (operator ruling 2026-11-05). */
-export const tierColor = (V) => (V.tier === "SEIZE" ? (V.override ? "var(--color-critical-red)" : "var(--color-high-rose)") : V.tier === "REVIEW" ? "var(--color-warning-amber)" : "var(--color-success-emerald)");
+export const tierColor = (V) => (V.tier === "SEIZE" ? (V.override ? "var(--color-critical-red)" : "var(--color-high-rose)") : V.tier === "REVIEW" ? "var(--color-warning-amber)" : V.tier === "LOW" ? "var(--color-success-emerald)" : "var(--color-low-slate)");
 const lensName = (V, key) => V.lenses.find((l) => l.key === key)?.name ?? key;
 const lensCol = (V, key) => SER[Math.max(0, V.lenses.findIndex((l) => l.key === key)) % SER.length];
 
@@ -116,10 +114,13 @@ const reasonList = (V, list) => h("div", { class: "iv-reasons" }, list.map((r) =
 ])));
 
 /** Mounts the hero cards into `host`. `fact` is null when this scan produced no verdict. */
-export function mountVerdictHero(host, fact) {
+export function mountVerdictHero(host, fact, truncations = []) {
   host.classList.add("pv");
-  if (!fact) { host.appendChild(h("div", { class: "iv-quiet" }, "No triage verdict in this report: correlation rules were switched off, or did not complete.")); return { show() {} }; }
+  if (!fact) { host.appendChild(h("div", { class: "iv-quiet" }, "The triage verdict did not complete.")); return { show() {} }; }
   const V = parseVerdict(fact), col = tierColor(V), cards = [];
+  const trimmed = new Map();
+  for (const t of truncations) if (t.Total > t.Carried) { const x = trimmed.get(t.SubArtifact) ?? trimmed.set(t.SubArtifact, { c: 0, n: 0 }).get(t.SubArtifact); x.c += t.Carried; x.n += t.Total; }
+  const notExamined = [...V.notExamined, ...[...trimmed].map(([s, x]) => `${s} table trimmed in this report (${x.c.toLocaleString()} of ${x.n.toLocaleString()} rows; the rest are in facts.json)`)];
   const grid = h("div", { class: "iv-flow" });
   host.append(grid);
 
@@ -140,8 +141,8 @@ export function mountVerdictHero(host, fact) {
       sw.get() === "bar" ? stacked(V) : gauge(V),
       lensBars(V),
       foldReasons ? h("div", { class: "iv-fold-why" }, [dlab("Why we say this"), reasonList(V, V.reasons)]) : null,
-      V.tier === "LOW" ? h("p", { class: "iv-caveat" }, V.caveat) : null,
-      h("p", { class: "iv-label" }, V.label),
+      V.tier === "LOW" && V.caveat ? h("p", { class: "iv-caveat" }, V.caveat) : null,
+      V.label ? h("p", { class: "iv-label" }, V.label) : null,
     ].filter(Boolean));
   } }));
 
@@ -154,7 +155,7 @@ export function mountVerdictHero(host, fact) {
       kids.push(h(r ? "button" : "div", { ...(r ? { type: "button", onClick: () => reasonDrawer(V, r), ...tip("Why this action", [["", "Click for the evidence behind it"]]) } : {}), class: `iv-act ${a.level === "act" ? "act" : "info"}` }, [h("span", { class: "ic" }, a.level === "act" ? "!" : "i"), h("span", {}, a.text)]));
     });
     if (!kids.length) kids.push(none("No on-scene action needed from what was checked"));
-    if (V.notExamined.length) kids.push(h("div", { class: "iv-notex", ...tip("Not examined", V.notExamined.map((t) => ["", t])) }, [h("b", {}, "Not examined: "), V.notExamined.join("; ")]));
+    if (notExamined.length) kids.push(h("div", { class: "iv-notex", ...tip("Not examined", notExamined.map((t) => ["", t])) }, [h("b", {}, "Not examined: "), notExamined.join("; ")]));
     zi.replaceChildren(h("div", { class: "iv-acts" }, kids));
   } }));
 

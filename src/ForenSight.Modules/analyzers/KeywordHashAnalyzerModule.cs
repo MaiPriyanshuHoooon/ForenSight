@@ -307,6 +307,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
             using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
             var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
+            SidecarPaths.DiscloseUnsupportedSeize(context.Footprint, Id, context.SidecarBaseDirectory);
             var isPhoneScan = context.Facts.Any(f => f.ModuleId.StartsWith("mobile.", StringComparison.Ordinal));
             var phoneWatch = isPhoneScan ? PhoneWatchlist.Load(context, Id) : new PhoneWatchlist();
             var stalkerware = isPhoneScan ? StalkerwareList.Load(context, Id) : new StalkerwareList();
@@ -438,14 +439,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     {
                         var list = keywordLists[l];
                         foreach (var hit in keywordHits[l])
-                            findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
+                            findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity, list.Seize));
                     }
 
                     for (var l = 0; l < regexLists.Count; l++)
                     {
                         var list = regexLists[l];
                         foreach (var hit in regexHits[l])
-                            findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
+                            findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity, list.Seize));
                     }
 
                     if (piiMatches is null)
@@ -642,6 +643,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         ["sourceSubArtifact"] = source.SubArtifact,
                         ["matchKind"] = "crypto-watchlist",
                         ["listName"] = match.Value.ListName,
+                        ["seize_on_match"] = match.Value.Seize ? "true" : null,
                         ["fieldName"] = fieldName,
                         ["address"] = Truncate(hit.MatchedValue),
                         ["chain"] = ChainLabel(source, fieldName, hit),
@@ -969,7 +971,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
               "its column boundaries and identity are reconstructed, so weigh it accordingly"
             : null;
 
-    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity) =>
+    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity, bool seize) =>
         new(Id, matchKind == "keyword" ? "Keyword Hit" : "Regex Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -983,6 +985,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["offset"] = offset >= 0 ? offset.ToString(CultureInfo.InvariantCulture) : null,
                 ["contextSnippet"] = ContextSnippet(sourceText, offset, matchedValue.Length),
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
+                ["seize_on_match"] = seize ? "true" : null,
             },
             severity);
 
@@ -1131,6 +1134,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["md5"] = source.Fields.GetValueOrDefault("md5"),
                 ["sha256"] = source.Fields.GetValueOrDefault("sha256"),
                 ["conflictNote"] = verdict.Note,
+                ["seize_on_match"] = verdict.Seize ? "true" : null,
             },
             verdict.Severity ?? Severity.High);
 
@@ -1142,6 +1146,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["sourceSubArtifact"] = source.SubArtifact,
                 ["matchKind"] = "hash",
                 ["listOrSet"] = r.SetName,
+                ["seize_on_match"] = r.Seize ? "true" : null,
                 ["sha256"] = sha256,
                 ["record_id"] = source.Fields.GetValueOrDefault("record_id"),
                 ["direction"] = source.Fields.GetValueOrDefault("direction"),

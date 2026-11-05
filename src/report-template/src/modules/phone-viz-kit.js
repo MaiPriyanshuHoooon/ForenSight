@@ -46,7 +46,7 @@ const NS = "http://www.w3.org/2000/svg";
 /** SVG element; string children become text nodes. */
 export function sv(tag, attrs = {}, kids = []) {
   const n = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) n.setAttribute(k, String(v));
+  for (const [k, v] of Object.entries(attrs)) { if (v == null || v === false) continue; if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2).toLowerCase(), v); else if (!k.startsWith("on")) n.setAttribute(k, String(v)); }
   for (const c of [].concat(kids)) if (c != null && c !== false) n.appendChild(typeof c === "object" ? c : document.createTextNode(String(c)));
   return n;
 }

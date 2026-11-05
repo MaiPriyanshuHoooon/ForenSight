@@ -4,7 +4,7 @@ import { h, sv, svg, tip, Card } from "./phone-viz-kit.js";
 import { parseFinding, GROUP_NAME } from "./correlation.js";
 import { goToFinding, closeDrawer } from "./correlation-drawer.js";
 import { toLocal, dayIndex } from "./correlation-ui.js";
-import { SER, SEV, SEV_NAME, ms, hm, dkey, dlabel, when, base, none, kv, dlab, drawer, btn, structTool, plural } from "./insight-kit.js";
+import { SER, SYSTEM_ACCT, SEV, SEV_NAME, ms, hm, dkey, dlabel, when, base, none, kv, dlab, drawer, btn, structTool, plural } from "./insight-kit.js";
 import { severityBadge } from "./theme.js";
 
 const STAGES = { Arrived: ["↓", 0, "files arrived"], Ran: ["▶", 1, "programs ran"], Persisted: ["↻", 2, "programs set to start by themselves"], Connected: ["⇄", 3, "network connections"], Account: ["◉", 4, "account events"], Hid: ["◌", 5, "things hidden or cleared"], Opened: ["▤", 0, "flagged files opened"], Moved: ["⇢", 1, "data moves"] };
@@ -132,7 +132,7 @@ window.addEventListener("beforeprint", () => document.querySelectorAll(".iv-fold
 /** The Story card: narrative by default, swimlane behind the three-dot menu. */
 export function renderStory(host, facts) {
   const all = buildStory(facts), st = { all, showLow: false, redraw: () => {} };
-  const accts = [...new Set(all.flatMap((f) => f.accounts))].filter((a) => !/^(SYSTEM|NETWORK SERVICE|LOCAL SERVICE|localsystem)$/i.test(a)).sort().slice(0, 5);
+  const accts = [...new Set(all.flatMap((f) => f.accounts))].filter((a) => !SYSTEM_ACCT.test(a)).sort().slice(0, 5);
   const days = all.filter((f) => f.t0 != null).map((f) => dayIndex(toLocal(f.t0)));
   const sw = structTool([["narr", "Narrative"], ["lane", "Swimlane"]], "narr", () => c.draw());
   const groups = [{ key: "sev", label: "Severity", opts: [["all", "All"], ["high", "High and above"], ["medium", "Medium"], ["low", "Low"]] }, ...(accts.length > 1 ? [{ key: "acct", label: "Account", opts: [["all", "All"], ...accts.map((a) => [a, a])] }] : [])];

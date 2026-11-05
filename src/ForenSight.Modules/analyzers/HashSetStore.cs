@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.MemoryMappedFiles;
+using ForenSight.Core;
 
 namespace ForenSight.Modules.Analyzers;
 
@@ -167,10 +168,12 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
 
     public string Name { get; }
     public bool KnownGood { get; }
+    public Severity Severity { get; }
+    public bool Seize { get; }
 
     private MappedFileHashSetStore(MemoryMappedFile mmf, MemoryMappedViewAccessor accessor,
                                    int width, long count, long recordsAt, uint[]? prefix,
-                                   string name, bool knownGood)
+                                   string name, bool knownGood, Severity severity, bool seize)
     {
         _mmf = mmf;
         _accessor = accessor;
@@ -181,6 +184,8 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
         _scratch = new byte[width];
         Name = name;
         KnownGood = knownGood;
+        Severity = severity;
+        Seize = seize && !knownGood;
     }
 
     /// <summary>Opens a `.hashidx` file, or returns null if it is missing/short/not ours/malformed —
@@ -259,8 +264,8 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
                 }
             }
 
-            return new MappedFileHashSetStore(mmf, accessor, (int)width, (long)count, recordsAt, prefix,
-                                              SidecarPaths.StripSeize(Path.GetFileNameWithoutExtension(path), out _), knownGood);
+            var (name, severity, seize) = HashsetLoader.ParseListStem(Path.GetFileNameWithoutExtension(path), ForenSight.Core.Severity.High);   // same stem rules as the text loader
+            return new MappedFileHashSetStore(mmf, accessor, (int)width, (long)count, recordsAt, prefix, name, knownGood, severity, seize);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {

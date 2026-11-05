@@ -10,6 +10,25 @@ namespace ForenSight.Modules.Analyzers;
 /// <summary>The verdict fact, the records it cites (fact index to the indicator ids that cite it), the coverage status and the footprint line.</summary>
 internal sealed record VerdictResult(Fact Fact, IReadOnlyDictionary<int, SortedSet<string>> Cited, string Status, string FootprintLine);
 
+/// <summary>What the scan really did: module ids that ran clean, that failed or were cut short, and the sidecar list kinds that loaded entries.</summary>
+internal sealed record VerdictEvidence(IReadOnlySet<string> Ran, IReadOnlySet<string> Failed, IReadOnlySet<string> Loaded)
+{
+    private const string LoadedPrefix = "Keyword/Hash: loaded ";
+
+    /// <summary>Built from ScanRunner's module credits and the footprint's own "loaded {kind} 'file'" lines, which loaders write only after a file yielded entries.</summary>
+    public static VerdictEvidence From(IReadOnlyList<ModuleRun> runs, FootprintLog footprint)
+    {
+        var loaded = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in footprint.Snapshot())
+            if (e.Detail.StartsWith(LoadedPrefix, StringComparison.Ordinal) && e.Detail.IndexOf(" '", LoadedPrefix.Length, StringComparison.Ordinal) is var q and > 0)
+                loaded.Add(e.Detail[LoadedPrefix.Length..q]);
+        return new VerdictEvidence(
+            runs.Where(r => r.IncompleteReason is null && !r.NotRun).Select(r => r.Id).ToHashSet(StringComparer.Ordinal),
+            runs.Where(r => r.IncompleteReason is not null && !r.NotRun).Select(r => r.Id).ToHashSet(StringComparer.Ordinal),
+            loaded);
+    }
+}
+
 internal static class CorrelationVerdict
 {
     public const string RuleId = "TRIAGE-VERDICT-01", RuleName = "Triage verdict", FindingId = RuleId + "#1", Sub = "Triage Verdict";
@@ -63,6 +82,21 @@ internal static class CorrelationVerdict
         new("flagged-act", Content, 'A', 6, "Flagged file arrived, opened or shared"),
         new("keyword", Content, 'X', 4, "Keyword or pattern hit in user-file text or typed searches"),
         new("enc-archive", Content, 'P', 2, "Encrypted archive"),
+        new("yara@concealment", Hide, 'H', 8, "File matches a YARA rule"),
+        new("yara@data", Data, 'H', 8, "File matches a YARA rule"),
+        new("yara@money", Money, 'H', 8, "File matches a YARA rule"),
+        new("yara@content", Content, 'H', 8, "File matches a YARA rule"),
+    };
+
+    // Sub-artifacts that map straight to an indicator; the ones that need record_type "installed item" are in InstalledSubMap.
+    private static readonly Dictionary<string, string> SubMap = new(StringComparer.Ordinal)
+    {
+        ["Binary Integrity Heuristic"] = "heuristic", ["Suspicious Command Behaviour"] = "heuristic", ["Persistence Path Evasion"] = "autostart-user", ["Encrypted Archive"] = "enc-archive",
+    };
+
+    private static readonly Dictionary<string, string> InstalledSubMap = new(StringComparer.Ordinal)
+    {
+        ["Dark-Web Apps"] = "tor-present", ["VPN Apps"] = "vpn", ["P2P Apps"] = "p2p-installed", ["Encryption & Anti-Forensics"] = "enc-tool",
     };
 
     private static readonly Dictionary<string, string> RuleMap = new(StringComparer.Ordinal)
@@ -87,9 +121,44 @@ internal static class CorrelationVerdict
     {
         public int Rows;
         public readonly SortedSet<string> FindingIds = new(StringComparer.Ordinal);
-        public readonly List<(string Text, int Index)> Cited = new();
+        public readonly Top Cited;
         public readonly SortedSet<string> Modules = new(StringComparer.Ordinal);
-        public string? SeizeList;
+        public string? SeizeList;   // the ordinal-smallest flagged list that matched, so the text never depends on fact order
+        public Acc(Func<int, string> key) => Cited = new Top(key);
+    }
+
+    private sealed class Cand { public string Text = ""; public int Index; public string? Key; }
+
+    /// <summary>The first SampleCap cited records by (text, content key, index); the content key is built only when two texts tie.</summary>
+    private sealed class Top
+    {
+        private readonly Func<int, string> _key;
+        private readonly List<Cand> _l = new(SampleCap + 1);
+        public Top(Func<int, string> key) => _key = key;
+        public IEnumerable<(string Text, int Index)> Items => _l.Select(c => (c.Text, c.Index));
+
+        public void Add(string text, int index)
+        {
+            Cand? mine = null;
+            var at = _l.Count;
+            for (var i = 0; i < _l.Count; i++)
+            {
+                var e = _l[i];
+                var c = string.CompareOrdinal(text, e.Text);
+                if (c == 0)
+                {
+                    mine ??= new Cand { Text = text, Index = index, Key = _key(index) };
+                    e.Key ??= _key(e.Index);
+                    c = string.CompareOrdinal(mine.Key, e.Key);
+                    if (c == 0) c = index.CompareTo(e.Index);
+                    if (c == 0) return;
+                }
+                if (c < 0) { at = i; break; }
+            }
+            if (at >= SampleCap) return;
+            _l.Insert(at, mine ?? new Cand { Text = text, Index = index });
+            if (_l.Count > SampleCap) _l.RemoveAt(SampleCap);
+        }
     }
 
     private static string? V(Fact f, string k) => f.Fields.GetValueOrDefault(k);
@@ -105,50 +174,41 @@ internal static class CorrelationVerdict
 
     private static bool IsMobile(Fact f) => f.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) || (V(f, "sourceModuleId")?.StartsWith("mobile.", StringComparison.Ordinal) ?? false);
 
-    private static bool UserText(Fact f) => V(f, "sourceSubArtifact") == "Document Content" || V(f, "fieldName") == "text_content";
+    // Hits score only from what a person wrote: user-file text, or a typed search term. A URL, path or profile name in the same fact never counts.
+    private static bool DocText(Fact f) => V(f, "sourceSubArtifact") == "Document Content" && V(f, "fieldName") == "text_content";
+    private static bool TypedTerm(Fact f) => V(f, "sourceSubArtifact") == "Search Terms" && V(f, "fieldName") == "term";
 
-    /// <summary>The operator lists marked seize-on-match ("name.seize.txt"), as "kind|name"; names are read from file names only.</summary>
-    internal static HashSet<string> SeizeLists(string sidecarBaseDirectory)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void Scan(string dir, string kind, Func<string, string> name, params string[] exts)
+    /// <summary>The list a hit came from when its loader flagged that list seize-on-match; only the two analyzers that own the lists may stamp it.</summary>
+    private static string? SeizeLabel(Fact f) =>
+        V(f, "seize_on_match") != "true" || f.ModuleId is not ("analyzers.keywordhash" or "analyzers.liveioc") ? null : f.SubArtifact switch
         {
-            foreach (var file in SidecarPaths.ListFiles(dir))
-            {
-                if (!exts.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
-                var stem = Path.GetFileNameWithoutExtension(file);
-                SidecarPaths.StripSeize(stem, out var seize);
-                if (seize) set.Add(kind + "|" + name(stem));
-            }
-        }
-        var hs = SidecarPaths.HashsetsDir(sidecarBaseDirectory);
-        Scan(Path.Combine(hs, "known-bad"), "hash", s => HashsetLoader.ParseSeveritySuffix(s, Severity.High).Name, ".txt", ".csv", ".json", ".sha256", ".md5", ".hashidx", "");
-        Scan(Path.Combine(sidecarBaseDirectory, "keywords"), "keyword", s => { var b = SidecarPaths.StripSeize(s, out _); return b.EndsWith(".substr", StringComparison.OrdinalIgnoreCase) ? b[..^".substr".Length] : b; }, ".txt");
-        Scan(Path.Combine(sidecarBaseDirectory, "keywords-regex"), "regex", s => HashsetLoader.ParseSeveritySuffix(s, Severity.Medium).Name, ".txt");
-        Scan(Path.Combine(sidecarBaseDirectory, "crypto-addresses"), "crypto", s => CryptoWatchlist.ParseSeveritySuffix(SidecarPaths.StripSeize(s, out _)).Name, ".txt");
-        return set;
-    }
+            "Hash Match" or "Known-Bad Process Image" => $"hash set '{V(f, "listOrSet")}'",
+            "Crypto Address Watchlist Hit" => $"crypto watchlist '{V(f, "listName")}'",
+            "Keyword Hit" => $"keyword list '{V(f, "listName")}'",
+            "Regex Hit" => $"regex list '{V(f, "listName")}'",
+            _ => null,
+        };
 
     private static bool Any(string dir) => SidecarPaths.ListFiles(dir).Count > 0;
 
-    /// <summary>Evaluates the verdict over the facts and the findings the engine has built; actsOn is false only on the defensive path where correlation rules are switched off.</summary>
+    /// <summary>Evaluates the verdict over the facts and the findings the engine has built; actsOn is false only on the defensive path where correlation rules are switched off.
+    /// A phone-only scan gets no verdict. evidence is what the scan really did; null (no ScanRunner) falls back to "a module ran if it emitted a fact" and "a list exists if its folder has a file".</summary>
     public static VerdictResult? Evaluate(IReadOnlyList<Fact> facts, IReadOnlyList<Fact> findings, IReadOnlyDictionary<int, string> refs, PostureResult posture,
-        IReadOnlyDictionary<string, int> moduleRows, string sidecarBaseDirectory, bool actsOn)
+        IReadOnlyDictionary<string, int> moduleRows, string sidecarBaseDirectory, bool actsOn, bool phoneOnly, VerdictEvidence? evidence = null)
     {
-        if (moduleRows.Count > 0 && moduleRows.Keys.All(m => m.StartsWith("mobile.", StringComparison.Ordinal))) return null;   // a phone verdict is out of scope
+        if (phoneOnly) return null;   // a phone verdict is out of scope
         var acc = new Dictionary<string, Acc>(StringComparer.Ordinal);
-        Acc Get(string id) { if (!acc.TryGetValue(id, out var a)) acc[id] = a = new Acc(); return a; }
+        Acc Get(string id) { if (!acc.TryGetValue(id, out var a)) acc[id] = a = new Acc(i => ContentKey(facts[i])); return a; }
         void Add(string id, int index, string? findingId, string text, string? module, string? seize = null)
         {
             var a = Get(id);
             a.Rows++;
             if (findingId is not null) a.FindingIds.Add(findingId);
-            if (index >= 0 && !a.Cited.Contains((text, index))) a.Cited.Add((text, index));
+            if (index >= 0) a.Cited.Add(text, index);
             if (module is not null && !module.StartsWith("analyzers.", StringComparison.Ordinal)) a.Modules.Add(module);
-            if (seize is not null) a.SeizeList ??= seize;
+            if (seize is not null && (a.SeizeList is null || string.CompareOrdinal(seize, a.SeizeList) < 0)) a.SeizeList = seize;
         }
 
-        var seizeLists = SeizeLists(sidecarBaseDirectory);
         string? criticalIoc = null;
         var fdeVolumes = new SortedSet<string>(StringComparer.Ordinal);
         var encryptors = new SortedSet<string>(StringComparer.Ordinal);
@@ -158,9 +218,11 @@ internal static class CorrelationVerdict
         var cloud = new SortedSet<string>(StringComparer.Ordinal);
         var usb = new SortedSet<string>(StringComparer.Ordinal);
         var usbSerials = new HashSet<string>(StringComparer.Ordinal);
-        var docText = moduleRows.ContainsKey("crossplatform.contentextraction");
+        bool Ran(params string[] m) => m.Any(x => evidence is null ? moduleRows.ContainsKey(x) : evidence.Ran.Contains(x));
+        bool Failed(params string[] m) => evidence is not null && m.Any(evidence.Failed.Contains);
+        var docText = Ran("crossplatform.contentextraction");
         var c2Established = false;
-        foreach (var f in facts) if (f.ModuleId == "analyzers.liveioc" && f.SubArtifact == "C2 Endpoint Match" && f.Severity == Severity.CriticalIoc) c2Established = true;
+        foreach (var f in facts) if (f.ModuleId == "analyzers.liveioc" && f.SubArtifact == "C2 Endpoint Match" && f.Severity == Severity.CriticalIoc && !IsMobile(f)) c2Established = true;
 
         for (var i = 0; i < facts.Count; i++)
         {
@@ -170,7 +232,13 @@ internal static class CorrelationVerdict
             if (V(f, "noise_class") is { Length: > 0 } && !(f.Severity is { } nsv && nsv >= Severity.Medium)) continue;   // a stamped row DropSystemNoise will remove, unless an analyzer scored it Medium or above
             var rt = V(f, "record_type");
             var src = V(f, "sourceModuleId") ?? f.ModuleId;
-            if (f.Severity == Severity.CriticalIoc) criticalIoc ??= f.SubArtifact + ": " + TextOf(f);
+            if (f.Severity == Severity.CriticalIoc && f.SubArtifact + ": " + TextOf(f) is var ci && (criticalIoc is null || string.CompareOrdinal(ci, criticalIoc) < 0)) criticalIoc = ci;   // the ordinal smallest, never the first seen
+            if (SubMap.TryGetValue(f.SubArtifact, out var mapped) || (rt == "installed item" && InstalledSubMap.TryGetValue(f.SubArtifact, out mapped)))
+            {
+                Add(mapped, i, null, TextOf(f), src);
+                if (mapped == "enc-tool" && V(f, "app") is { } app && !CorrelationTable.IsWiperName(app)) encTools.Add(app);   // a wiper is not a container tool
+                continue;
+            }
             switch (f.SubArtifact)
             {
                 case "C2 Endpoint Match":
@@ -183,7 +251,7 @@ internal static class CorrelationVerdict
                 }
                 case "Known-Bad Process Image":
                     if (V(f, "currently_running") == "true") c2Live.Add($"{V(f, "path")} (running known-bad image)");
-                    Add("known-bad-image", i, null, TextOf(f), src);
+                    Add("known-bad-image", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
                 case "YARA Hit":
                 {
@@ -192,29 +260,17 @@ internal static class CorrelationVerdict
                     break;
                 }
                 case "Hash Match":
-                    Add("hash-match", i, null, TextOf(f), src, seizeLists.Contains("hash|" + V(f, "listOrSet")) ? "hash set '" + V(f, "listOrSet") + "'" : null);
+                    Add("hash-match", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
                 case "Crypto Address Watchlist Hit":
-                    Add("watchlist", i, null, TextOf(f), src, seizeLists.Contains("crypto|" + V(f, "listName")) ? "crypto watchlist '" + V(f, "listName") + "'" : null);
+                    Add("watchlist", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "Keyword Hit" when UserText(f) || V(f, "sourceSubArtifact") == "Search Terms":
-                    Add("keyword", i, null, TextOf(f), src, seizeLists.Contains("keyword|" + V(f, "listName")) ? "keyword list '" + V(f, "listName") + "'" : null);
+                case "Keyword Hit" or "Regex Hit" when DocText(f) || TypedTerm(f):
+                    Add("keyword", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "Regex Hit" when UserText(f):
-                    Add("keyword", i, null, TextOf(f), src, seizeLists.Contains("regex|" + V(f, "listName")) ? "regex list '" + V(f, "listName") + "'" : null);
-                    break;
-                case "PII Hit" when UserText(f) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
+                case "PII Hit" when DocText(f) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
                                     && Enum.TryParse<PiiKind>(mk[4..], out var kind) && FinancialKinds.Contains(kind):
                     Add("fin-number", i, null, TextOf(f), src);
-                    break;
-                case "Binary Integrity Heuristic" or "Suspicious Command Behaviour":
-                    Add("heuristic", i, null, TextOf(f), src);
-                    break;
-                case "Persistence Path Evasion":
-                    Add("autostart-user", i, null, TextOf(f), src);
-                    break;
-                case "Encrypted Archive":
-                    Add("enc-archive", i, null, TextOf(f), src);
                     break;
                 case "Active Full-Disk Encryption" or "On-Disk FDE Signature":
                     fdeVolumes.Add(V(f, "volume") ?? V(f, "path") ?? "an unnamed volume");
@@ -225,14 +281,7 @@ internal static class CorrelationVerdict
                 case var s when s.StartsWith("Encrypted Container (corroborated", StringComparison.Ordinal):
                     Add("container", i, null, TextOf(f), src);
                     break;
-                case "Dark-Web Apps" when rt == "installed item": Add("tor-present", i, null, TextOf(f), src); break;
-                case "VPN Apps" when rt == "installed item": Add("vpn", i, null, TextOf(f), src); break;
-                case "P2P Apps" when rt == "installed item": Add("p2p-installed", i, null, TextOf(f), src); break;
                 case "Crypto Wallet Files" or "Crypto Wallet Apps" or "Wallet Contents" when rt is null or "installed item": Add("wallet-present", i, null, TextOf(f), src); break;
-                case "Encryption & Anti-Forensics" when rt == "installed item":
-                    Add("enc-tool", i, null, TextOf(f), src);
-                    if (V(f, "app") is { } app) encTools.Add(app);
-                    break;
                 case "Cloud-Sync" when rt is "installed item" or "cloud account":
                     cloud.Add(V(f, "provider") ?? V(f, "app") ?? "a cloud-sync provider");
                     break;
@@ -251,7 +300,7 @@ internal static class CorrelationVerdict
                 {
                     var a = Get(id);
                     a.Rows += s.Count;
-                    foreach (var ci in s.Cited) { a.Cited.Add((CorrelationEngine.Esc(s.Sample.Length > 160 ? s.Sample[..160] : s.Sample), ci)); a.Modules.Add(facts[ci].ModuleId); }
+                    foreach (var ci in s.Cited) { a.Cited.Add(CorrelationEngine.Esc(s.Sample.Length > 160 ? s.Sample[..160] : s.Sample), ci); a.Modules.Add(facts[ci].ModuleId); }
                 }
 
         // linked-act findings
@@ -269,34 +318,35 @@ internal static class CorrelationVerdict
                 a.FindingIds.Add(fid);
                 foreach (var m in StepModules(fnd)) if (!m.StartsWith("analyzers.", StringComparison.Ordinal)) a.Modules.Add(m);
                 if (byFinding.TryGetValue(fid, out var idxs))
-                    foreach (var ci in idxs) if (facts[ci].ModuleId != CorrelationTable.ModuleId) a.Cited.Add((CorrelationEngine.Esc(facts[ci].SubArtifact + ": " + TextOf(facts[ci])), ci));
+                    foreach (var ci in idxs) if (facts[ci].ModuleId != CorrelationTable.ModuleId) a.Cited.Add(CorrelationEngine.Esc(facts[ci].SubArtifact + ": " + TextOf(facts[ci])), ci);
             }
 
-        // indicators in table order, plus the YARA lens variants
-        var inds = new List<Ind>(Table);
-        foreach (var lens in new[] { Hide, Data, Money, Content })
-            if (acc.ContainsKey("yara@" + lens)) inds.Add(new Ind("yara@" + lens, lens, 'H', 8, "File matches a YARA rule"));
-        var present = inds.Where(x => acc.TryGetValue(x.Id, out var a) && a.Rows > 0).ToList();
+        // indicators in table order
+        var present = Table.Where(x => acc.TryGetValue(x.Id, out var a) && a.Rows > 0).ToList();
         var presentIds = present.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
         var counted = present.Where(x => !x.SupersededBy.Any(presentIds.Contains)).ToList();
         var seizeHit = counted.FirstOrDefault(x => acc[x.Id].SeizeList is not null);
         var strong = counted.Where(x => x.Cls == 'H' || (x.Cls == 'A' && x.Pts >= StrongActPoints)).ToList();
 
         // lens states: what was examined (prerequisites), never inferred from the score
-        bool Ran(params string[] m) => m.Any(moduleRows.ContainsKey);
-        var c2List = Any(Path.Combine(sidecarBaseDirectory, "ioc", "c2-ips")) || Any(Path.Combine(sidecarBaseDirectory, "ioc", "c2-domains"));
-        var hashList = Any(Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-bad"));
-        var yaraList = Any(Path.Combine(sidecarBaseDirectory, "yara-rules"));
-        var cryptoList = Any(Path.Combine(sidecarBaseDirectory, "crypto-addresses"));
-        var kwList = Any(Path.Combine(sidecarBaseDirectory, "keywords")) || Any(Path.Combine(sidecarBaseDirectory, "keywords-regex"));
+        string Gap(string what, params string[] m) => Failed(m) ? $"{what} failed" : $"{what} did not run";
+        bool Loaded(string dir, params string[] kinds) => evidence is null ? Any(dir) : kinds.Any(evidence.Loaded.Contains);
+        var c2List = Loaded(Path.Combine(sidecarBaseDirectory, "ioc", "c2-ips"), "c2 IP list", "C2 domain list") || (evidence is null && Any(Path.Combine(sidecarBaseDirectory, "ioc", "c2-domains")));
+        var hashList = Loaded(Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-bad"), "known-bad hashset", "known-bad mmap index");
+        var yaraList = evidence is null ? Any(Path.Combine(sidecarBaseDirectory, "yara-rules")) : evidence.Loaded.Contains("YARA binary") && evidence.Loaded.Contains("YARA rules file");
+        var cryptoList = Loaded(Path.Combine(sidecarBaseDirectory, "crypto-addresses"), "crypto address watchlist");
+        var kwList = Loaded(Path.Combine(sidecarBaseDirectory, "keywords"), "keyword list", "regex list") || (evidence is null && Any(Path.Combine(sidecarBaseDirectory, "keywords-regex")));
         var fileCat = Ran("crossplatform.filecategory");
+        var live = Ran("analyzers.liveioc", "crossplatform.liveioc");
+        var enc = Ran("crossplatform.encryption");
+        var kwHash = Ran("analyzers.keywordhash");
         var prereq = new Dictionary<string, (bool Met, string Gap)[]>
         {
-            [Comp] = new[] { (actsOn, "correlation rules were switched off"), (Ran("analyzers.liveioc", "crossplatform.liveioc"), "the live indicator check did not run"), (c2List, "no C2 indicator list was loaded"), (hashList, "no known-bad hash set was loaded"), (yaraList, "no YARA rules were loaded") },
-            [Hide] = new[] { (actsOn, "correlation rules were switched off"), (fileCat, "the file-category scan did not run"), (Ran("crossplatform.encryption"), "the encryption scan did not run") },
-            [Data] = new[] { (actsOn, "correlation rules were switched off"), (fileCat, "the file-category scan did not run") },
-            [Money] = new[] { (cryptoList, "no crypto address watchlist was loaded"), (fileCat, "the file-category scan did not run"), (docText, "document text was not read") },
-            [Content] = new[] { (Ran("analyzers.keywordhash"), "the keyword and hash analyzer did not run"), (hashList, "no known-bad hash set was loaded"), (kwList, "no keyword list was loaded"), (docText, "document text was not read, so keyword and PII hits cover file names and typed searches only") },
+            [Comp] = new[] { (actsOn, "correlation rules were switched off"), (live, Gap("the live indicator check", "analyzers.liveioc", "crossplatform.liveioc")), (c2List, "no C2 indicator list was loaded"), (hashList, "no known-bad hash set was loaded"), (yaraList, "no usable YARA rules were loaded") },
+            [Hide] = new[] { (actsOn, "correlation rules were switched off"), (fileCat, Gap("the file-category scan", "crossplatform.filecategory")), (enc, Gap("the encryption scan", "crossplatform.encryption")) },
+            [Data] = new[] { (actsOn, "correlation rules were switched off"), (fileCat, Gap("the file-category scan", "crossplatform.filecategory")) },
+            [Money] = new[] { (cryptoList, "no crypto address watchlist was loaded"), (fileCat, Gap("the file-category scan", "crossplatform.filecategory")), (docText, "document text was not read") },
+            [Content] = new[] { (kwHash, Gap("the keyword and hash analyzer", "analyzers.keywordhash")), (hashList, "no known-bad hash set was loaded"), (kwList, "no keyword list was loaded"), (docText, "document text was not read, so keyword and PII hits cover typed searches only") },
         };
 
         var lensRows = new List<(string Key, string Name, string State, string Note, int Raw, int Score, List<Ind> Inds)>();
@@ -346,12 +396,12 @@ internal static class CorrelationVerdict
         var citedMap = new Dictionary<int, SortedSet<string>>();
         foreach (var x in present)
         {
-            var take = acc[x.Id].Cited.Distinct().OrderBy(c => c.Text, StringComparer.Ordinal).ThenBy(c => ContentKey(facts[c.Index]), StringComparer.Ordinal).ThenBy(c => c.Index).Take(SampleCap).ToArray();
+            var take = acc[x.Id].Cited.Items.ToArray();
             cited[x.Id] = take;
             if (counted.Contains(x))
                 foreach (var c in take) { if (!citedMap.TryGetValue(c.Index, out var set)) citedMap[c.Index] = set = new(StringComparer.Ordinal); set.Add(RuleId + "#" + x.Id); }
         }
-        var confMods = (strong.Count > 0 ? strong : counted).SelectMany(x => acc[x.Id].Modules).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var confMods = (strong.Count > 0 ? strong : reasons).SelectMany(x => acc[x.Id].Modules).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
         var confidence = tier == "LOW" ? "" : confMods.Count >= 4 ? "Strong" : confMods.Count >= 2 ? "Moderate" : "Weak";
 
         // actions, fixed order
@@ -378,14 +428,14 @@ internal static class CorrelationVerdict
         var notExamined = new List<string>();
         void Not(bool cond, string text) { if (cond && !notExamined.Contains(text)) notExamined.Add(text); }
         Not(!actsOn, "Correlation rules were switched off for this scan, so linked-act indicators were not evaluated.");
-        Not(!fileCat, "The file-category scan did not run: installed tools, wallets, torrents and cloud-sync folders were not examined.");
-        Not(!Ran("crossplatform.encryption"), "The encryption scan did not run: encrypted containers and full-disk encryption were not examined.");
-        Not(!Ran("analyzers.liveioc", "crossplatform.liveioc"), "The live indicator check did not run: running programs and connections were not checked against any list.");
-        Not(!Ran("analyzers.keywordhash"), "The keyword, PII and hash analyzer did not run.");
-        Not(!docText, "Document text was not read (content extraction did not run), so keyword and PII hits cover file names and typed searches only.");
+        Not(!fileCat, $"The file-category scan {(Failed("crossplatform.filecategory") ? "failed" : "did not run")}: installed tools, wallets, torrents and cloud-sync folders were not examined.");
+        Not(!enc, $"The encryption scan {(Failed("crossplatform.encryption") ? "failed" : "did not run")}: encrypted containers and full-disk encryption were not examined.");
+        Not(!live, $"The live indicator check {(Failed("analyzers.liveioc", "crossplatform.liveioc") ? "failed" : "did not run")}: running programs and connections were not checked against any list.");
+        Not(!kwHash, $"The keyword, PII and hash analyzer {(Failed("analyzers.keywordhash") ? "failed" : "did not run")}.");
+        Not(!docText, "Document text was not read (content extraction did not run), so keyword and PII hits cover typed searches only.");
         Not(!hashList, "No known-bad hash set was loaded.");
         Not(!c2List, "No C2 indicator list was loaded.");
-        Not(!yaraList, "No YARA rules were loaded.");
+        Not(!yaraList, "No usable YARA rules were loaded (rules and the yara binary must both be present).");
         Not(!cryptoList, "No crypto address watchlist was loaded.");
         Not(!kwList, "No keyword list was loaded.");
         Not(!ram, "RAM was not captured.");
@@ -470,7 +520,9 @@ internal static class CorrelationVerdict
             ["label"] = Label,
             ["finding_id"] = FindingId,
         }, null);
-        var line = $"Triage verdict: {tier}, score {score}/100, lenses {string.Join(", ", lensRows.Select(l => $"{l.Key} {l.Score} {l.State}"))}, points table sha256 {tableSha}";
+        var seizeLists = present.Select(x => acc[x.Id].SeizeList).Where(l => l is not null).Distinct().OrderBy(l => l, StringComparer.Ordinal).ToList();
+        var line = $"Triage verdict: {tier}, score {score}/100, override={(overrideKind.Length > 0 ? overrideKind : "none")}, lenses {string.Join(", ", lensRows.Select(l => $"{l.Key} {l.Score} {l.State}"))}, points table sha256 {tableSha}"
+            + (seizeLists.Count > 0 ? $"; seize-flagged lists matched: {string.Join(", ", seizeLists)}" : "");
         return new VerdictResult(fact, citedMap, $"evaluated, {tier} {score}", line);
     }
 
@@ -496,13 +548,15 @@ internal static class CorrelationVerdict
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    /// <summary>The canonical points table (ids, lenses, classes, points, supersession, caps, tier thresholds), hashed so a report states which weights produced it.</summary>
+    /// <summary>The canonical points table (ids, lenses, classes, points, supersession, caps, tier thresholds, and every map that routes a record to an indicator), hashed so a report states which weights produced it.</summary>
     internal static string TableSha256()
     {
         var sb = new StringBuilder();
         sb.Append($"cap={LensCap};seize={SeizeScore}/{SeizeStrong};review={ReviewScore}/{BreadthIndicators};strongact={StrongActPoints}\n");
         foreach (var x in Table) sb.Append($"{x.Id}|{x.Lens}|{x.Cls}|{x.Pts}|{string.Join(",", x.SupersededBy)}\n");
-        foreach (var (rule, id) in RuleMap.OrderBy(x => x.Key, StringComparer.Ordinal)) sb.Append($"{rule}>{id}\n");
+        foreach (var (name, map) in new[] { ("rule", RuleMap), ("sub", SubMap), ("installed", InstalledSubMap), ("posture", PostureMap) })
+            foreach (var (k, id) in map.OrderBy(x => x.Key, StringComparer.Ordinal)) sb.Append($"{name}:{k}>{id}\n");
+        sb.Append("financial:").Append(string.Join(",", FinancialKinds.OrderBy(k => k.ToString(), StringComparer.Ordinal))).Append('\n');
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
     }
 }

@@ -61,3 +61,19 @@ export function segTool(structs, def, redraw) {
   window.addEventListener("afterprint", () => { if (saved) { pick(saved); saved = null; } });
   return { node, get: () => cur, set: pick };
 }
+
+export const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+/** Service accounts that are never a person. */
+export const SYSTEM_ACCT = /^(SYSTEM|NETWORK SERVICE|LOCAL SERVICE|localsystem|Unattributed)$/i;
+/** Files the person opened, from LNK / Jump List / XBEL / MRU facts, one per path (first seen): [{ f, F, p }]. */
+export function openedFiles(facts) {
+  const out = [], seen = new Set();
+  for (const f of facts) {
+    if (!/LNK|Jump ?List|^Recent Files \(XBEL\)$|^Recent Items \(MRU\)$/i.test(f.SubArtifact)) continue;
+    const F = f.Fields ?? {}, p = F.target_path ?? F.path ?? (F.href ? safeDecode(String(F.href).replace(/^file:\/\//, "")) : null);
+    if (!p || seen.has(p.toLowerCase())) continue;
+    seen.add(p.toLowerCase());
+    out.push({ f, F, p });
+  }
+  return out;
+}

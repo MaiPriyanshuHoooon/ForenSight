@@ -13,7 +13,7 @@ namespace ForenSight.Core;
 /// </summary>
 public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
     IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
-    string sidecarBaseDirectory, FootprintLog footprint, int maxDegree); // maxDegree: the run's --workers cap, -1 = TPL default
+    string sidecarBaseDirectory, FootprintLog footprint, int maxDegree, IReadOnlyList<ModuleRun> modulesRun); // maxDegree: the run's --workers cap, -1 = TPL default; modulesRun: the credits so far (ran, failed, skipped), for coverage statements
 
 /// <summary>
 /// Is the disk backing <c>target</c> rotational (an HDD)? True / false / null = could not tell, with a
@@ -515,6 +515,7 @@ public static class ScanRunner
                     $"covered by '{selectedModules.FirstOrDefault(s => s.Id == m.SupersededBy)?.DisplayName ?? m.SupersededBy}' which was also selected — its facts are in that module.",
                     NotRun: true)).ToList();
 
+            var failedAnalyzers = new List<ModuleRun>();
             // Facts land in the store in completion order; restore registry order so output never depends on timing.
             var moduleOrder = modules.Select(m => m.Id).Concat(analyzers.Select(a => a.Id)).ToList();
 
@@ -583,6 +584,7 @@ public static class ScanRunner
                             $"Analyzer '{analyzer.DisplayName}' failed and was skipped for the rest of this run — " +
                             $"{ex.GetType().Name}: {ex.Message}. Facts already collected/analyzed are unaffected; " +
                             "the report still generates.");
+                        failedAnalyzers.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName, $"Analyzer failed and was skipped ({ex.GetType().Name}).", IsAnalyzer: true));   // not credited in ModulesRun; the coverage statements read it
                     }
                 }
 
@@ -664,7 +666,7 @@ public static class ScanRunner
             stageClock.Restart();
             allFacts = noiseClassifier is null
                 ? allFacts
-                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint, context.WorkerCap ?? -1);
+                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint, context.WorkerCap ?? -1, failedAnalyzers.Count == 0 ? modulesRun : modulesRun.Concat(failedAnalyzers).ToList());
             if (noiseClassifier is not null)
                 RecordStageTime(footprint, "Noise classification (Gateway #19 layer 2)", allFacts.Count, stageClock);
 

@@ -712,6 +712,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 ["currently_running"] = isRunning ? "true" : "false",
                 ["findingClass"] = severity == Severity.CriticalIoc ? "Critical-IoC" : severity.ToString(),
                 ["conflictNote"] = verdict.Note,
+                ["seize_on_match"] = verdict.Seize ? "true" : null,
                 ["note"] = note,
             },
             severity);

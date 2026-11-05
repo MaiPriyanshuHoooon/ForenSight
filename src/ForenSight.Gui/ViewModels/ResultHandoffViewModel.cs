@@ -116,8 +116,11 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         if (string.IsNullOrWhiteSpace(json)) yield break;
         JsonDocument doc;
         try { doc = JsonDocument.Parse(json); } catch (JsonException) { yield break; }
-        if (doc.RootElement.ValueKind != JsonValueKind.Array) yield break;
-        foreach (var e in doc.RootElement.EnumerateArray()) yield return e;
+        using (doc)   // callers materialise each element before the iterator ends
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) yield break;
+            foreach (var e in doc.RootElement.EnumerateArray()) yield return e;
+        }
     }
 
     private static string? Str(JsonElement e, string name) =>

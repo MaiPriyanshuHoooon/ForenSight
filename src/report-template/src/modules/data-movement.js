@@ -2,22 +2,15 @@
 // Sankey by default, node graph behind the segmented toggle; same model, same colours. Recorded links are solid, unrecorded ones dashed and labelled.
 import { h, sv, tip, Card } from "./phone-viz-kit.js";
 import { parseRules } from "./correlation-summary.js";
-import { SER, ms, when, none, kv, dlab, drawer, pre, segTool, plural, base } from "./insight-kit.js";
+import { SER, openedFiles, ms, when, none, kv, dlab, drawer, pre, segTool, plural, base } from "./insight-kit.js";
 
 const COL = { src: SER[0], arch: SER[1], exit: SER[2], usb: SER[3], cloud: SER[4] };
 const ARCH = /\.(zip|7z|rar|tar|gz|tgz)$/i;
-const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const short = (s) => String(s ?? "").replace(/ \(serial.*/, "");
 
 export function buildFlow(facts) {
-  const links = [], seen = new Set();
-  for (const f of facts) {
-    if (!/LNK|Jump ?List|^Recent Files \(XBEL\)$|^Recent Items \(MRU\)$/i.test(f.SubArtifact)) continue;
-    const F = f.Fields ?? {}, t = F.target_path ?? F.path ?? (F.href ? safeDecode(String(F.href).replace(/^file:\/\//, "")) : null);
-    if (!t || seen.has(t.toLowerCase())) continue;
-    seen.add(t.toLowerCase());
-    links.push({ t, vol: F.volume_label, ser: F.volume_serial_number, at: ms(F.accessed_utc) });
-  }
+  const links = [];
+  for (const { F, p: t } of openedFiles(facts)) links.push({ t, vol: F.volume_label, ser: F.volume_serial_number, at: ms(F.accessed_utc) });
   const usb = facts.filter((f) => f.SubArtifact === "USB Device History").map((f) => ({ dev: f.Fields?.physical_device || f.Fields?.device_name || f.Fields?.volume_name, serial: f.Fields?.serial_number, vol: f.Fields?.volume_name })).filter((u) => u.dev);
   const src = new Map(), arch = [], exits = new Map();
   for (const l of links) {
@@ -124,7 +117,7 @@ export function renderDataMovement(host, facts) {
     { key: "folder", label: "Folder", opts: [["all", "All"], ...D.sources.map((x) => [x.name, x.name])] },
     { key: "exit", label: "Exit", opts: [["all", "All"], ["usb", "USB match"], ["fixed", "No USB match"], ["cloud", "Cloud"]] },
     { key: "min", label: "Files", opts: [["0", "Any"], ["5", "5 or more"], ["20", "20 or more"]] },
-    { key: "gap", label: "Unrecorded links", opts: [["show", "Show"], ["hide", "Hide"]] },
+    { key: "gap", label: "Unrecorded links", opts: [["hide", "Hide"], ["show", "Show"]] },
   ];
   const entity = { open: (id) => { const n = NODES.get(id); if (n) nodeDrawer(n); }, tip: (id) => nodeTip(NODES.get(id)) };
   const c = Card(host, { title: "Data movement", sub: D.total ? "Files seen opened, by where they lived and where they went. Solid links are recorded; dashed ones mark where a copy would land but none was recorded." : null, mode: "dom", cls: "iv iv-wide", tools: [sw.node], entity, flt: D.total ? { groups } : null,

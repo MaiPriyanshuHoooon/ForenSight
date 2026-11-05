@@ -22,23 +22,26 @@ public sealed class CorrelationVerdictTests
         return Finding("analyzers.yara", "YARA Hit", Severity.High, f.ToArray());
     }
 
-    private static Fact HashHit(string set, string path = "C:/Users/a/Documents/x.jpg", string src = "crossplatform.filecategory") =>
-        Finding(KH, "Hash Match", Severity.High, ("sourceModuleId", src), ("listOrSet", set), ("path", path));
+    // seize: the loader marked the hit's list seize-on-match, so the analyzer stamped the fact
+    private static (string, string)[] Stamp(bool seize, params (string, string)[] f) => seize ? f.Append(("seize_on_match", "true")).ToArray() : f;
 
-    private static Fact Watch(string list, string addr = "1ExampleSyntheticAddr0000000000000000", string src = "crossplatform.contentextraction") =>
-        Finding(KH, "Crypto Address Watchlist Hit", Severity.High, ("sourceModuleId", src), ("listName", list), ("address", addr), ("path", "C:/Users/a/Documents/w.txt"));
+    private static Fact HashHit(string set, string path = "C:/Users/a/Documents/x.jpg", string src = "crossplatform.filecategory", bool seize = false) =>
+        Finding(KH, "Hash Match", Severity.High, Stamp(seize, ("sourceModuleId", src), ("listOrSet", set), ("path", path)));
 
-    private static Fact Kw(string list, string sub = "Document Content", string field = "text_content", string sub2 = "Keyword Hit") =>
-        Finding(KH, sub2, Severity.Medium, ("sourceModuleId", "crossplatform.contentextraction"), ("sourceSubArtifact", sub), ("fieldName", field), ("listName", list), ("matchedValue", "synthetic-term"), ("path", "C:/Users/a/Documents/n.txt"));
+    private static Fact Watch(string list, string addr = "1ExampleSyntheticAddr0000000000000000", string src = "crossplatform.contentextraction", bool seize = false) =>
+        Finding(KH, "Crypto Address Watchlist Hit", Severity.High, Stamp(seize, ("sourceModuleId", src), ("listName", list), ("address", addr), ("path", "C:/Users/a/Documents/w.txt")));
+
+    private static Fact Kw(string list, string sub = "Document Content", string field = "text_content", string sub2 = "Keyword Hit", bool seize = false) =>
+        Finding(KH, sub2, Severity.Medium, Stamp(seize, ("sourceModuleId", "crossplatform.contentextraction"), ("sourceSubArtifact", sub), ("fieldName", field), ("listName", list), ("matchedValue", "synthetic-term"), ("path", "C:/Users/a/Documents/n.txt")));
 
     private static Fact Pii(string kind, string checksum, string sub = "Document Content", string field = "text_content") =>
         Finding(KH, "PII Hit", Severity.Medium, ("sourceModuleId", "crossplatform.contentextraction"), ("sourceSubArtifact", sub), ("fieldName", field), ("matchKind", "pii:" + kind), ("checksumValid", checksum), ("matchedValue", "XXXX"), ("path", "C:/Users/a/Documents/p.txt"));
 
-    private static Fact KnownBad(Severity? sev = Severity.High, bool running = false) =>
-        new("analyzers.liveioc", "Known-Bad Process Image", FactClassification.ThreatAnomaly, Fields(("path", "C:/Users/a/AppData/Roaming/syn.exe"), ("currently_running", running ? "true" : "false"), ("sourceModuleId", "crossplatform.liveioc")), sev);
+    private static Fact KnownBad(Severity? sev = Severity.High, bool running = false, bool seize = false, string set = "kb") =>
+        new("analyzers.liveioc", "Known-Bad Process Image", FactClassification.ThreatAnomaly, Fields(Stamp(seize, ("path", "C:/Users/a/AppData/Roaming/syn.exe"), ("currently_running", running ? "true" : "false"), ("sourceModuleId", "crossplatform.liveioc"), ("listOrSet", set))), sev);
 
-    private static Fact C2(Severity sev) =>
-        new("analyzers.liveioc", "C2 Endpoint Match", FactClassification.ThreatAnomaly, Fields(("remote_address", "203.0.113.9:443"), ("owner_command", "syn.exe")), sev);
+    private static Fact C2(Severity sev, string addr = "203.0.113.9:443") =>
+        new("analyzers.liveioc", "C2 Endpoint Match", FactClassification.ThreatAnomaly, Fields(("remote_address", addr), ("owner_command", "syn.exe")), sev);
 
     private static Fact Presence(string sub, string app) => Mod("crossplatform.filecategory", sub, ("record_type", "installed item"), ("app", app), ("path", "C:/Program Files/" + app));
 
@@ -185,108 +188,169 @@ public sealed class CorrelationVerdictTests
     [Fact]
     public void CriticalIoc_takes_precedence_over_a_seize_list_in_the_override_field()
     {
-        using var t = new TempDirectory();
-        Sidecar(t, "hashsets/known-bad/vic.seize.txt");
-        var v = Verdict(new[] { Benign(), HashHit("vic"), KnownBad(Severity.CriticalIoc, true) }, t.Path);
+        var v = Verdict(Benign(), HashHit("vic", seize: true), KnownBad(Severity.CriticalIoc, true));
         Assert.Equal("critical_ioc", v.Fields["override"]);
     }
 
-    // ---- seize-on-match ------------------------------------------------------------------------------------
+    // ---- seize-on-match: the loader stamps the hit, the verdict reads the stamp -----------------------------
 
-    private static Fact SeizeHit(string rel, string list) => rel.Split('/')[0] switch
+    public static IEnumerable<object[]> SeizeKinds() => new[] { "hash", "keyword", "regex", "crypto", "image" }.Select(k => new object[] { k });
+
+    private static Fact Hit(string kind, string list, bool seize) => kind switch
     {
-        "hashsets" => HashHit(list),
-        "keywords" => Kw(list),
-        "keywords-regex" => Kw(list, sub2: "Regex Hit"),
-        _ => Watch(list),
+        "hash" => HashHit(list, seize: seize),
+        "keyword" => Kw(list, seize: seize),
+        "regex" => Kw(list, sub2: "Regex Hit", seize: seize),
+        "crypto" => Watch(list, seize: seize),
+        _ => KnownBad(Severity.High, false, seize, list),
     };
 
     [Theory]
-    [InlineData("hashsets/known-bad/csam.seize.txt", "csam", true)]
-    [InlineData("hashsets/known-bad/vic.high.seize.csv", "vic", true)]
-    [InlineData("hashsets/known-bad/CSAM.SEIZE.TXT", "CSAM", true)]
-    [InlineData("hashsets/known-bad/Csam.Seize.txt", "Csam", true)]
-    [InlineData("hashsets/known-bad/a.b.c.seize.txt", "a.b.c", true)]
-    [InlineData("hashsets/known-bad/csam.seize.seize.txt", "csam.seize", true)]
-    [InlineData("hashsets/known-bad/x..escape.seize.txt", "x..escape", true)]
-    [InlineData("hashsets/known-bad/..escape.seize.txt", "..escape", false)]   // a dot-file is filesystem metadata, skipped by every loader
-    [InlineData("hashsets/known-bad/._csam.seize.txt", "csam", false)]
-    [InlineData("hashsets/known-bad/csam%2F..%2Fx.seize.txt", "csam%2F..%2Fx", true)]
-    [InlineData("hashsets/known-bad/csam.seized.txt", "csam.seized", false)]
-    [InlineData("hashsets/known-bad/csam.seize-old.txt", "csam.seize-old", false)]
-    [InlineData("hashsets/known-bad/unseize.txt", "unseize", false)]
-    [InlineData("hashsets/known-bad/seize.txt", "seize", false)]
-    [InlineData("hashsets/known-bad/csam_seize.txt", "csam_seize", false)]
-    [InlineData("hashsets/known-bad/csamseize.txt", "csamseize", false)]
-    [InlineData("hashsets/known-bad/csam.seize", "csam", false)]
-    [InlineData("hashsets/known-bad/csam.seize.txt.bak", "csam", false)]
-    [InlineData("hashsets/known-bad/csam.txt", "csam", false)]
-    [InlineData("hashsets/known-good/csam.seize.txt", "csam", false)]
-    [InlineData("hashsets/known-bad/nested/csam.seize.txt", "csam", false)]
-    [InlineData("hashsets/csam.seize.txt", "csam", false)]
-    [InlineData("keywords/terms.seize.txt", "terms", true)]
-    [InlineData("keywords/terms.substr.seize.txt", "terms", true)]
-    [InlineData("keywords/terms.seize.substr.txt", "terms.seize", false)]
-    [InlineData("keywords/terms.seize.csv", "terms", false)]
-    [InlineData("keywords-regex/cards.high.seize.txt", "cards", true)]
-    [InlineData("keywords-regex/cards.seize.high.txt", "cards.seize", false)]
-    [InlineData("crypto-addresses/wl.high.seize.txt", "wl", true)]
-    [InlineData("crypto-addresses/wl.seize.txt", "wl", true)]
-    [InlineData("crypto-addresses/wl.seize.high.txt", "wl.seize", false)]
-    public void A_seize_token_in_the_file_name_decides_the_override(string rel, string list, bool seize)
+    [MemberData(nameof(SeizeKinds))]
+    public void A_stamped_hit_forces_SEIZE_and_an_unstamped_hit_from_a_same_named_list_does_not(string kind)
     {
-        using var t = new TempDirectory();
-        Sidecar(t, rel);
-        var v = Verdict(new[] { Benign(), SeizeHit(rel, list) }, t.Path);
-        Assert.Equal(seize ? "seize_on_match" : "", v.Fields["override"]);
-        if (seize) Assert.Equal("SEIZE", v.Fields["verdict"]);
-        else Assert.NotEqual("SEIZE", v.Fields["verdict"]);
+        var forced = Verdict(Benign(), Hit(kind, "bad", true));
+        Assert.Equal("seize_on_match", forced.Fields["override"]);
+        Assert.Equal("SEIZE", forced.Fields["verdict"]);
+        var plain = Verdict(Benign(), Hit(kind, "bad", false));   // bad.txt beside bad.seize.txt: same name, no flag
+        Assert.Equal("", plain.Fields["override"]);
+        Assert.NotEqual("SEIZE", plain.Fields["verdict"]);
     }
 
     [Fact]
-    public void A_backslash_in_a_list_file_name_is_part_of_the_name_not_a_path_separator()
+    public void A_flagged_list_with_no_hit_forces_nothing_and_the_stamp_is_honoured_only_from_the_list_owning_analyzers()
     {
-        if (OperatingSystem.IsWindows()) return;   // a backslash is a separator on Windows, so the file name cannot exist there
-        using var t = new TempDirectory();
-        Sidecar(t, @"hashsets/known-bad/x\y.seize.txt");
-        Assert.Equal("seize_on_match", Verdict(new[] { Benign(), HashHit(@"x\y") }, t.Path).Fields["override"]);
-        Assert.Equal("", Verdict(new[] { Benign(), HashHit("y") }, t.Path).Fields["override"]);
+        Assert.Equal("", Verdict(Benign()).Fields["override"]);
+        var forged = Mod("crossplatform.filecategory", "Hash Match", ("listOrSet", "vic"), ("seize_on_match", "true"));
+        Assert.Equal("", Verdict(Benign(), forged).Fields["override"]);
     }
 
     [Fact]
-    public void A_directory_named_like_a_seize_list_and_a_list_with_no_hit_force_nothing()
+    public void A_seize_override_names_the_list_in_the_explanation_the_first_reason_and_the_footprint()
     {
-        using var t = new TempDirectory();
-        Directory.CreateDirectory(Path.Combine(t.Path, "hashsets", "known-bad", "csam.seize.txt"));
-        Assert.Equal("", Verdict(new[] { Benign(), HashHit("csam") }, t.Path).Fields["override"]);
-        Sidecar(t, "hashsets/known-bad/vic.seize.txt");
-        var quiet = Verdict(new[] { Benign() }, t.Path);
-        Assert.Equal("", quiet.Fields["override"]);
-        Assert.Equal("LOW", quiet.Fields["verdict"]);
-        Assert.Equal("", Verdict(new[] { Benign(), HashHit("other") }, t.Path).Fields["override"]);
-    }
-
-    [Fact]
-    public void A_seize_override_names_the_list_in_the_explanation_and_the_first_reason()
-    {
-        using var t = new TempDirectory();
-        Sidecar(t, "hashsets/known-bad/vic.seize.txt");
-        var v = Verdict(new[] { Benign(), Yara(), HashHit("vic") }, t.Path);
+        var fp = new FootprintLog();
+        var run = Run(new[] { Benign(), Yara(), HashHit("vic", seize: true) }, fp, "/nonexistent-sidecar");
+        var v = Assert.Single(run, f => f.SubArtifact == CorrelationVerdict.Sub);
         Assert.Contains("hash set 'vic'", v.Fields["tier_explanation"]);
         var first = Reasons(v)[0];
         Assert.Equal("hash-match", first.GetProperty("reason_id").GetString());
         Assert.Contains("seize-on-match", first.GetProperty("text").GetString());
+        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Triage verdict:", StringComparison.Ordinal) && e.Detail.Contains("override=seize_on_match") && e.Detail.Contains("hash set 'vic'"));
     }
 
     [Fact]
-    public void A_flagged_keyword_list_hit_outside_user_text_scores_nothing_and_forces_nothing()
+    public void A_flagged_keyword_hit_outside_user_text_scores_nothing_and_forces_nothing()
     {
-        using var t = new TempDirectory();
-        Sidecar(t, "keywords/terms.seize.txt", "synthetic-term\n");
-        var v = Verdict(new[] { Benign(), Kw("terms", sub: "Browser History", field: "url") }, t.Path);
+        var v = Verdict(Benign(), Kw("terms", sub: "Browser History", field: "url", seize: true));
         Assert.Equal("", v.Fields["override"]);
         Assert.False(Has(v, "keyword"));
         Assert.Equal("LOW", v.Fields["verdict"]);
+    }
+
+    // ---- loaders: the flag comes from the file name, in any token position ----------------------------------
+
+    private static AnalysisContext Ctx(string sidecar, FootprintLog? fp = null, IReadOnlyList<Fact>? facts = null) =>
+        new() { Facts = facts ?? new List<Fact>(), Progress = new ProgressBroadcaster(), Footprint = fp ?? new FootprintLog(), SidecarBaseDirectory = sidecar };
+
+    // the kind of loader decides what "flagged" means; each returns (loaded name, seize flag) or null when the file loads nothing
+    private static (string Name, bool Seize)? Load(string kind, string sidecar, FootprintLog fp) => kind switch
+    {
+        "hash" => HashsetLoader.LoadAll(sidecar, fp, null, "t").Where(h => !h.KnownGood).Select(h => ((string, bool)?)(h.Name, h.Seize)).FirstOrDefault(),
+        "keyword" => KeywordListLoader.LoadKeywordLists(Ctx(sidecar, fp), "t").Select(l => ((string, bool)?)(l.Name, l.Seize)).FirstOrDefault(),
+        "regex" => KeywordListLoader.LoadRegexLists(Ctx(sidecar, fp), "t").Select(l => ((string, bool)?)(l.Name, l.Seize)).FirstOrDefault(),
+        _ => CryptoWatchlist.Load(sidecar, fp, null, "t").Match("d41d8cd98f00b204e9800998ecf8427e") is { } m ? (m.ListName, m.Seize) : null,
+    };
+
+    [Theory]
+    [InlineData("hashsets/known-bad/csam.seize.txt", "hash", "csam", true)]
+    [InlineData("hashsets/known-bad/vic.high.seize.csv", "hash", "vic", true)]
+    [InlineData("hashsets/known-bad/vic.seize.high.csv", "hash", "vic", true)]
+    [InlineData("hashsets/known-bad/CSAM.SEIZE.TXT", "hash", "CSAM", true)]
+    [InlineData("hashsets/known-bad/a.b.c.seize.txt", "hash", "a.b.c", true)]
+    [InlineData("hashsets/known-bad/csam.seized.txt", "hash", "csam.seized", false)]
+    [InlineData("hashsets/known-bad/csam.seize-old.txt", "hash", "csam.seize-old", false)]
+    [InlineData("hashsets/known-bad/unseize.txt", "hash", "unseize", false)]
+    [InlineData("hashsets/known-bad/seize.txt", "hash", "seize", false)]
+    [InlineData("hashsets/known-bad/csam_seize.txt", "hash", "csam_seize", false)]
+    [InlineData("hashsets/known-bad/csam.seize.txt.bak", "hash", "csam.seize.txt", false)]
+    [InlineData("hashsets/known-bad/csam.txt", "hash", "csam", false)]
+    [InlineData("hashsets/known-bad/._csam.seize.txt", "hash", null, false)]   // filesystem metadata twin, skipped
+    [InlineData("hashsets/known-good/csam.seize.txt", "hash", null, false)]   // a known-good set suppresses; the flag is ignored and disclosed
+    [InlineData("hashsets/known-bad/nested/csam.seize.txt", "hash", null, false)]
+    [InlineData("keywords/terms.seize.txt", "keyword", "terms", true)]
+    [InlineData("keywords/terms.substr.seize.txt", "keyword", "terms", true)]
+    [InlineData("keywords/terms.seize.substr.txt", "keyword", "terms", true)]
+    [InlineData("keywords/terms.txt", "keyword", "terms", false)]
+    [InlineData("keywords-regex/cards.high.seize.txt", "regex", "cards", true)]
+    [InlineData("keywords-regex/cards.seize.high.txt", "regex", "cards", true)]
+    [InlineData("keywords-regex/cards.txt", "regex", "cards", false)]
+    [InlineData("crypto-addresses/wl.high.seize.txt", "crypto", "wl", true)]
+    [InlineData("crypto-addresses/wl.seize.high.txt", "crypto", "wl", true)]
+    [InlineData("crypto-addresses/wl.seize.txt", "crypto", "wl", true)]
+    [InlineData("crypto-addresses/wl.txt", "crypto", "wl", false)]
+    public void The_loader_flags_a_list_from_a_seize_token_in_any_position(string rel, string kind, string? name, bool seize)
+    {
+        using var t = new TempDirectory();
+        Sidecar(t, rel, kind == "regex" ? "synthetic[0-9]+\n" : "d41d8cd98f00b204e9800998ecf8427e\n");
+        var fp = new FootprintLog();
+        var got = Load(kind, t.Path, fp);
+        if (name is null) { Assert.Null(got); return; }
+        Assert.NotNull(got);
+        Assert.Equal(name, got!.Value.Name);
+        Assert.Equal(seize, got.Value.Seize);
+        Assert.Equal(seize, fp.Snapshot().Any(e => e.Detail.Contains("marked seize-on-match")));
+    }
+
+    [Fact]
+    public void A_seize_flagged_file_that_loads_nothing_is_disclosed_and_a_known_good_flag_is_ignored_in_the_footprint()
+    {
+        using var t = new TempDirectory();
+        Sidecar(t, "hashsets/known-bad/empty.seize.txt", "# nothing\n");
+        Sidecar(t, "hashsets/known-good/stock.seize.txt");
+        Sidecar(t, "ioc/c2-ips/c2.seize.txt", "203.0.113.9\n");
+        var fp = new FootprintLog();
+        Assert.Empty(HashsetLoader.LoadAll(t.Path, fp, null, "t").Where(h => h.Seize));
+        SidecarPaths.DiscloseUnsupportedSeize(fp, "t", t.Path);
+        var lines = fp.Snapshot().Select(e => e.Detail).ToList();
+        Assert.Contains(lines, l => l.Contains("empty.seize.txt") && l.Contains("forces nothing"));
+        Assert.Contains(lines, l => l.Contains("stock.seize.txt") && l.Contains("forces nothing"));
+        Assert.Contains(lines, l => l.Contains("c2.seize.txt") && l.Contains("forces nothing"));
+    }
+
+    [Fact]
+    public void A_hashidx_takes_its_name_severity_and_seize_flag_from_the_same_rules_as_a_text_list()
+    {
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Resources", "nsrl-fixture.hashidx");
+        using var t = new TempDirectory();
+        var copy = Path.Combine(t.Path, "pack.seize.low.hashidx");
+        File.Copy(fixture, copy);
+        using var store = MappedFileHashSetStore.TryOpen(copy, knownGood: false);
+        Assert.NotNull(store);
+        Assert.Equal("pack", store!.Name);
+        Assert.Equal(Severity.Low, store.Severity);
+        Assert.True(store.Seize);
+        var other = Path.Combine(t.Path, "pack2.high.seize.hashidx");
+        File.Copy(fixture, other);
+        using var s2 = MappedFileHashSetStore.TryOpen(other, knownGood: false);
+        Assert.Equal(("pack2", Severity.High, true), (s2!.Name, s2.Severity, s2.Seize));
+    }
+
+    [Fact]
+    public async Task The_analyzer_stamps_only_hits_from_the_flagged_list_even_when_two_lists_share_a_name()
+    {
+        using var t = new TempDirectory();
+        Sidecar(t, "keywords/bad.txt", "plainword\n");
+        Sidecar(t, "keywords/bad.seize.txt", "flagword\n");
+        Fact Doc(string word) => Mod("crossplatform.contentextraction", "Document Content", ("path", "C:/Users/a/Documents/n.txt"), ("text_content", "notes with " + word + " inside"));
+        async Task<List<Fact>> Hits(Fact doc) => (await new KeywordHashAnalyzerModule().AnalyzeAsync(Ctx(t.Path, null, new[] { doc }), default)).Where(f => f.SubArtifact == "Keyword Hit").ToList();
+        var plain = await Hits(Doc("plainword"));
+        var flagged = await Hits(Doc("flagword"));
+        Assert.Single(plain);
+        Assert.Null(plain[0].Fields.GetValueOrDefault("seize_on_match"));
+        Assert.Single(flagged);
+        Assert.Equal("true", flagged[0].Fields["seize_on_match"]);
+        Assert.Equal("", Verdict(new[] { Benign(), Doc("plainword") }.Concat(plain), t.Path).Fields["override"]);
+        Assert.Equal("seize_on_match", Verdict(new[] { Benign(), Doc("flagword") }.Concat(flagged), t.Path).Fields["override"]);
     }
 
     // ---- handling flags ------------------------------------------------------------------------------------
@@ -428,7 +492,9 @@ public sealed class CorrelationVerdictTests
     [InlineData("BitcoinAddress", "True", "Document Content", "text_content", 3)]
     [InlineData("EthereumAddress", "True", "Document Content", "text_content", 3)]
     [InlineData("TronAddress", "True", "Document Content", "text_content", 3)]
-    [InlineData("CreditCard", "True", "Other Sub", "text_content", 3)]
+    [InlineData("CreditCard", "True", "Other Sub", "text_content", 0)]
+    [InlineData("CreditCard", "True", "Document Content", "path", 0)]   // a Luhn-valid number in a file name is not user text
+    [InlineData("CreditCard", "True", "Document Content", "directory", 0)]
     [InlineData("CreditCard", "False", "Document Content", "text_content", 0)]
     [InlineData("CreditCard", "True", "Installed Applications", "name", 0)]
     [InlineData("CreditCard", "True", "Browser History", "url", 0)]
@@ -459,6 +525,11 @@ public sealed class CorrelationVerdictTests
     [Theory]
     [InlineData("Document Content", "text_content", true)]
     [InlineData("Search Terms", "term", true)]
+    [InlineData("Search Terms", "url", false)]
+    [InlineData("Search Terms", "other_urls", false)]
+    [InlineData("Search Terms", "profile", false)]
+    [InlineData("Document Content", "path", false)]
+    [InlineData("Document Content", "directory", false)]
     [InlineData("Browser History", "url", false)]
     [InlineData("Downloads", "source_url", false)]
     [InlineData("Bookmarks", "url", false)]
@@ -471,10 +542,12 @@ public sealed class CorrelationVerdictTests
     }
 
     [Fact]
-    public void A_regex_hit_in_a_URL_does_not_score()
+    public void A_regex_hit_in_a_URL_does_not_score_but_one_in_a_typed_search_term_does()
     {
-        var v = Verdict(Benign(), Kw("cards", "Browser History", "url", "Regex Hit"));
-        Assert.False(Has(v, "keyword"));
+        Assert.False(Has(Verdict(Benign(), Kw("cards", "Browser History", "url", "Regex Hit")), "keyword"));
+        Assert.False(Has(Verdict(Benign(), Kw("cards", "Search Terms", "url", "Regex Hit")), "keyword"));
+        Assert.True(Has(Verdict(Benign(), Kw("cards", "Search Terms", "term", "Regex Hit")), "keyword"));
+        Assert.True(Has(Verdict(Benign(), Kw("cards", "Document Content", "text_content", "Regex Hit")), "keyword"));
     }
 
     // ---- YARA lens meta ------------------------------------------------------------------------------------
@@ -544,6 +617,7 @@ public sealed class CorrelationVerdictTests
         Benign(), Yara(null, rule: "a"), Yara(null, "C:/Users/a/Documents/y.bin", rule: "dup"), Yara("money", rule: "m"), HashHit("unflagged"), HashHit("unflagged", "C:/Users/a/Documents/x2.jpg"),
         Watch("wl"), Kw("terms"), Pii("CreditCard", "True"), KnownBad(), C2(Severity.High), Fde(),
         Presence("Dark-Web Apps", "Tor Browser"), Presence("VPN Apps", "SynVpn"), Presence("P2P Apps", "SynTorrent"), Presence("Crypto Wallet Apps", "SynWallet"),
+        C2(Severity.CriticalIoc, "203.0.113.50:443"), C2(Severity.CriticalIoc, "203.0.113.7:443"), HashHit("zeta", seize: true), HashHit("alpha", "C:/Users/a/Documents/x3.jpg", seize: true),
         Finding("analyzers.binaryintegrity", "Binary Integrity Heuristic", Severity.Medium, ("path", "C:/Users/a/Downloads/h.exe")),
         Finding("analyzers.binaryintegrity", "Binary Integrity Heuristic", Severity.Medium, ("path", "C:/Users/a/Downloads/h.exe"), ("note", "same display text")),
     };
@@ -580,5 +654,61 @@ public sealed class CorrelationVerdictTests
     {
         var run = Run(new[] { Mod("mobile.android", "Installed Apps", ("name", "x")) });
         Assert.DoesNotContain(run, f => f.SubArtifact == CorrelationVerdict.Sub);
+    }
+
+    [Fact]
+    public void A_phone_scan_stays_verdict_free_when_the_keyword_analyzer_also_emits_hits()
+    {
+        var run = Run(new[] { Mod("mobile.android", "Installed Apps", ("name", "x")), Pii("CreditCard", "True"), Kw("terms"), HashHit("vic", seize: true) });
+        Assert.DoesNotContain(run, f => f.SubArtifact == CorrelationVerdict.Sub);
+    }
+
+    // ---- scan evidence: what ran, failed or loaded, not what emitted a fact ---------------------------------
+
+    private static IReadOnlyList<Fact> RunWith(IEnumerable<Fact> facts, FootprintLog fp, string sidecar, params ModuleRun[] runs) =>
+        CorrelationEngine.Apply(facts.ToList(), sidecar, fp, modulesRun: runs);
+
+    private static string NotExamined(IReadOnlyList<Fact> run) => Assert.Single(run, f => f.SubArtifact == CorrelationVerdict.Sub).Fields["not_examined"]!;
+
+    [Fact]
+    public void An_analyzer_that_ran_with_zero_hits_is_not_reported_as_not_run_and_a_failed_one_says_failed()
+    {
+        var ok = RunWith(new[] { Benign() }, new FootprintLog(), "/nonexistent-sidecar", new ModuleRun("analyzers.keywordhash", "Keyword Hits", IsAnalyzer: true));
+        Assert.DoesNotContain("keyword, PII and hash analyzer", NotExamined(ok));
+        var none = RunWith(new[] { Benign() }, new FootprintLog(), "/nonexistent-sidecar");
+        Assert.Contains("keyword, PII and hash analyzer did not run", NotExamined(none));   // no credits given: falls back to "emitted a fact"
+        var bad = RunWith(new[] { Benign() }, new FootprintLog(), "/nonexistent-sidecar",
+            new ModuleRun("analyzers.keywordhash", "Keyword Hits", "Analyzer failed and was skipped (IOException).", IsAnalyzer: true),
+            new ModuleRun("crossplatform.encryption", "Encryption", "boom"),
+            new ModuleRun("crossplatform.filecategory", "File categories", NotRun: true));
+        var text = NotExamined(bad);
+        Assert.Contains("keyword, PII and hash analyzer failed", text);
+        Assert.Contains("encryption scan failed", text);
+        Assert.Contains("file-category scan did not run", text);
+    }
+
+    [Fact]
+    public void A_list_counts_as_loaded_only_when_a_loader_said_so()
+    {
+        using var t = new TempDirectory();
+        Sidecar(t, "hashsets/known-bad/set.txt");
+        Sidecar(t, "yara-rules/rules.yar", "rule a { condition: true }");
+        var run = new ModuleRun("analyzers.keywordhash", "Keyword Hits", IsAnalyzer: true);
+        var files = NotExamined(RunWith(new[] { Benign() }, new FootprintLog(), t.Path, run));   // files exist, nothing loaded them
+        Assert.Contains("No known-bad hash set was loaded", files);
+        Assert.Contains("No usable YARA rules were loaded", files);
+        var fp = new FootprintLog();
+        fp.Record(FootprintKind.Other, KH, "Keyword/Hash: loaded known-bad hashset 'set.txt' — sha256=00, 1 entry.");
+        fp.Record(FootprintKind.Other, KH, "Keyword/Hash: loaded YARA rules file 'rules.yar' — sha256=00, 1 entry.");   // no yara binary line
+        var some = NotExamined(RunWith(new[] { Benign() }, fp, t.Path, run));
+        Assert.DoesNotContain("No known-bad hash set was loaded", some);
+        Assert.Contains("No usable YARA rules were loaded", some);
+    }
+
+    [Fact]
+    public void A_wiper_alone_does_not_prompt_a_search_for_containers_but_a_container_tool_does()
+    {
+        Assert.DoesNotContain("Look for containers", Verdict(Benign(), Presence("Encryption & Anti-Forensics", "CCleaner")).Fields["actions"]);
+        Assert.Contains("VeraCrypt present. Look for containers", Verdict(Benign(), Presence("Encryption & Anti-Forensics", "VeraCrypt")).Fields["actions"]);
     }
 }

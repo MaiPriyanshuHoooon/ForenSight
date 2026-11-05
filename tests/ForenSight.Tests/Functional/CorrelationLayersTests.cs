@@ -455,8 +455,12 @@ public sealed class CorrelationLayersTests
     public void The_system_tree_is_the_stock_folders_only_and_a_staging_folder_inside_it_is_not_stock()
     {
         Assert.True(CorrelationTable.IsSystemTree("/windows/system32/cmd.exe"));
-        Assert.True(CorrelationTable.IsSystemTree("/program files/vendor/a.exe"));
-        Assert.True(CorrelationTable.IsSystemTree("/program files (x86)/vendor/a.exe"));
+        Assert.False(CorrelationTable.IsSystemTree("/program files/vendor/a.exe"));   // a tool someone installed is not a stock launcher
+        Assert.False(CorrelationTable.IsSystemTree("/program files (x86)/vendor/a.exe"));
+        foreach (var unix in new[] { "/bin/sh", "/usr/bin/python3", "/usr/sbin/cron", "/sbin/launchd", "/System/Library/CoreServices/Finder.app/x", "/system/library/x" })
+            Assert.True(CorrelationTable.IsSystemTree(unix), unix);
+        foreach (var other in new[] { "/usr/local/bin/tool", "/opt/tool/bin/x", "/tmp/bin/x", "/home/raj/bin/x", "/binary/x", "/users/raj/downloads/a.exe" })
+            Assert.False(CorrelationTable.IsSystemTree(other), other);
         Assert.False(CorrelationTable.IsSystemTree("/windows/temp/dropped.exe"));
         Assert.False(CorrelationTable.IsSystemTree("/program files-evil/a.exe"));
         Assert.False(CorrelationTable.IsSystemTree("/users/raj/downloads/a.exe"));

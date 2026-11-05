@@ -30,10 +30,11 @@ internal sealed class CompiledKeywordList
     public required string Name { get; init; }
     public required bool WholeWord { get; init; }
     public required Severity Severity { get; init; }
+    public bool Seize { get; init; }   // the list file was marked seize-on-match
 
     private Regex _pattern = null!;
 
-    public static CompiledKeywordList Compile(string name, IReadOnlyList<string> keywords, bool wholeWord, Severity severity)
+    public static CompiledKeywordList Compile(string name, IReadOnlyList<string> keywords, bool wholeWord, Severity severity, bool seize = false)
     {
         var alternation = string.Join('|', keywords.Select(Regex.Escape));
         var patternText = wholeWord ? $@"\b(?:{alternation})\b" : $"(?:{alternation})";
@@ -42,6 +43,7 @@ internal sealed class CompiledKeywordList
             Name = name,
             WholeWord = wholeWord,
             Severity = severity,
+            Seize = seize,
             _pattern = new Regex(patternText, MatcherOptions(keywords.Count), MatchTimeout),
         };
     }
@@ -93,13 +95,14 @@ internal sealed class CompiledRegexList
 
     public required string Name { get; init; }
     public required Severity Severity { get; init; }
+    public bool Seize { get; init; }   // the list file was marked seize-on-match
     private readonly List<Regex> _patterns = new();
 
     public int PatternCount => _patterns.Count;
 
-    public static CompiledRegexList Compile(string name, IReadOnlyList<string> patterns, Severity severity)
+    public static CompiledRegexList Compile(string name, IReadOnlyList<string> patterns, Severity severity, bool seize = false)
     {
-        var list = new CompiledRegexList { Name = name, Severity = severity };
+        var list = new CompiledRegexList { Name = name, Severity = severity, Seize = seize };
         foreach (var p in patterns)
         {
             try
@@ -164,15 +167,15 @@ internal static class KeywordListLoader
                 continue;
 
             var lines = ReadLines(file);
+            var (name, wholeWord, seize) = ParseKeywordStem(Path.GetFileNameWithoutExtension(file));
             if (lines.Count == 0)
+            {
+                if (seize) SidecarPaths.DiscloseSeizeIgnored(context.Footprint, moduleId, file, "it loaded no entries");
                 continue;
+            }
 
-            var stem = SidecarPaths.StripSeize(Path.GetFileNameWithoutExtension(file), out _);
-            var wholeWord = !stem.EndsWith(SubstringSuffix, StringComparison.OrdinalIgnoreCase);
-            var name = wholeWord ? stem : stem[..^SubstringSuffix.Length];
-
-            lists.Add(CompiledKeywordList.Compile(name, lines, wholeWord, Severity.Medium));
-            SidecarPaths.DisclosureLoad(context, moduleId, "keyword list", file, lines.Count);
+            lists.Add(CompiledKeywordList.Compile(name, lines, wholeWord, Severity.Medium, seize));
+            SidecarPaths.DisclosureLoad(context, moduleId, "keyword list", file, lines.Count, seize);
         }
         return lists;
     }
@@ -186,8 +189,12 @@ internal static class KeywordListLoader
                 continue;
 
             var lines = ReadLines(file);
+            var (listName, listSeverity, seize) = HashsetLoader.ParseListStem(Path.GetFileNameWithoutExtension(file), Severity.Medium);
             if (lines.Count == 0)
+            {
+                if (seize) SidecarPaths.DiscloseSeizeIgnored(context.Footprint, moduleId, file, "it loaded no entries");
                 continue;
+            }
 
             // Per-list severity via the SAME "<name>.high.txt" filename convention the hashset
             // loader already uses (HashsetLoader.ParseSeveritySuffix). A credential list —
@@ -195,15 +202,26 @@ internal static class KeywordListLoader
             // generic identity-document pattern, and severity is how this codebase already
             // expresses "high-value hit"; it needs no new field. Regex lists only: keyword lists
             // carry their own ".substr" filename suffix and are deliberately left alone.
-            var (listName, listSeverity) = HashsetLoader.ParseSeveritySuffix(Path.GetFileNameWithoutExtension(file), Severity.Medium);
-            var compiled = CompiledRegexList.Compile(listName, lines, listSeverity);
+            var compiled = CompiledRegexList.Compile(listName, lines, listSeverity, seize);
             if (compiled.PatternCount == 0)
+            {
+                if (seize) SidecarPaths.DiscloseSeizeIgnored(context.Footprint, moduleId, file, "none of its patterns compiled");
                 continue;
+            }
 
             lists.Add(compiled);
-            SidecarPaths.DisclosureLoad(context, moduleId, "regex list", file, compiled.PatternCount);
+            SidecarPaths.DisclosureLoad(context, moduleId, "regex list", file, compiled.PatternCount, seize);
         }
         return lists;
+    }
+
+    /// <summary>List name, whole-word mode and seize flag of a keyword file stem; ".substr" and ".seize" may come in either order.</summary>
+    internal static (string Name, bool WholeWord, bool Seize) ParseKeywordStem(string stem)
+    {
+        var (name, _, seize) = SidecarPaths.ParseStem(stem);
+        if (!name.EndsWith(SubstringSuffix, StringComparison.OrdinalIgnoreCase)) return (name, true, seize);
+        var (inner, _, seize2) = SidecarPaths.ParseStem(name[..^SubstringSuffix.Length]);
+        return (inner, false, seize || seize2);
     }
 
     internal static List<string> ReadLines(string path)

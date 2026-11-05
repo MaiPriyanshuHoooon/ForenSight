@@ -18,11 +18,11 @@ namespace ForenSight.Modules.Analyzers;
 /// </summary>
 internal sealed class CryptoWatchlist
 {
-    private readonly Dictionary<string, (string ListName, Severity Severity)> _addresses;
+    private readonly Dictionary<string, (string ListName, Severity Severity, bool Seize)> _addresses;
 
-    private CryptoWatchlist(Dictionary<string, (string, Severity)> addresses) => _addresses = addresses;
+    private CryptoWatchlist(Dictionary<string, (string, Severity, bool)> addresses) => _addresses = addresses;
 
-    public static readonly CryptoWatchlist None = new(new Dictionary<string, (string, Severity)>());
+    public static readonly CryptoWatchlist None = new(new Dictionary<string, (string, Severity, bool)>());
 
     public bool HasAnyList => _addresses.Count > 0;
     public int Count => _addresses.Count;
@@ -34,13 +34,12 @@ internal sealed class CryptoWatchlist
     {
         // Case-insensitive because Ethereum addresses are routinely written in all-lowercase as
         // well as EIP-55 mixed case, and the same address in either form is the same address.
-        var addresses = new Dictionary<string, (string, Severity)>(StringComparer.OrdinalIgnoreCase);
+        var addresses = new Dictionary<string, (string, Severity, bool)>(StringComparer.OrdinalIgnoreCase);
         var directory = Path.Combine(sidecarBaseDirectory, "crypto-addresses");
 
         foreach (var path in SidecarPaths.ListFiles(directory))
         {
-            var stem = SidecarPaths.StripSeize(Path.GetFileNameWithoutExtension(path), out _);
-            var (name, severity) = ParseSeveritySuffix(stem);
+            var (name, severity, seize) = ParseListStem(Path.GetFileNameWithoutExtension(path));
 
             int loaded = 0;
             try
@@ -55,7 +54,7 @@ internal sealed class CryptoWatchlist
                     var address = line.Split(',', 2)[0].Trim();
                     if (address.Length == 0)
                         continue;
-                    addresses[address] = (name, severity);
+                    addresses[address] = (name, severity, seize || (addresses.TryGetValue(address, out var prior) && prior.Item3));   // an address on any flagged list stays flagged
                     loaded++;
                 }
             }
@@ -67,7 +66,8 @@ internal sealed class CryptoWatchlist
                 continue;
             }
 
-            SidecarPaths.DisclosureLoad(footprint, digests, moduleId, "crypto address watchlist", path, loaded);
+            if (loaded == 0 && seize) SidecarPaths.DiscloseSeizeIgnored(footprint, moduleId, path, "it loaded no addresses");
+            SidecarPaths.DisclosureLoad(footprint, digests, moduleId, "crypto address watchlist", path, loaded, seize);
         }
 
         return new CryptoWatchlist(addresses);
@@ -77,32 +77,18 @@ internal sealed class CryptoWatchlist
     public void AddWallets(IEnumerable<(string Address, string Label)> wallets)
     {
         foreach (var (address, label) in wallets)
-            _addresses.TryAdd(address, (label.Length > 0 ? label : PhoneWatchlist.FileName, Severity.High)); // never downgrade an existing (e.g. OFAC) entry
+            _addresses.TryAdd(address, (label.Length > 0 ? label : PhoneWatchlist.FileName, Severity.High, false)); // never downgrade an existing (e.g. OFAC) entry
     }
 
     /// <summary>The list and severity an address is on, or null when it is not on any.</summary>
-    public (string ListName, Severity Severity)? Match(string address) =>
+    public (string ListName, Severity Severity, bool Seize)? Match(string address) =>
         _addresses.TryGetValue(address.Trim(), out var entry) ? entry : null;
 
-    internal static (string Name, Severity Severity) ParseSeveritySuffix(string stem)
+    // No "critical" tier here on purpose: the Critical severities are reserved for full-disk-encryption and live-IoC findings, so "critical" maps to High and is not shown in the name.
+    internal static (string Name, Severity Severity, bool Seize) ParseListStem(string stem)
     {
-        var lastDot = stem.LastIndexOf('.');
-        if (lastDot <= 0)
-            return (stem, Severity.High);
-        return stem[(lastDot + 1)..].ToLowerInvariant() switch
-        {
-            "low" => (stem[..lastDot], Severity.Low),
-            "medium" => (stem[..lastDot], Severity.Medium),
-            "high" => (stem[..lastDot], Severity.High),
-            // No "critical" tier here on purpose. The Critical severities are reserved for
-            // full-disk-encryption and live-IoC findings, each of which drives specific report and
-            // licence behaviour; a sanctioned-address hit is serious but is not one of those, and
-            // quietly borrowing one of their tiers would misrepresent it. High is the ceiling.
-            // An unrecognised suffix is part of the name, not a severity — but "aggressive.critical"
-            // should not display its rejected suffix either.
-            "critical" => (stem[..lastDot], Severity.High),
-            _ => (stem, Severity.High),
-        };
+        var (name, sev, seize) = SidecarPaths.ParseStem(stem, "low", "medium", "high", "critical");
+        return (name, sev switch { "low" => Severity.Low, "medium" => Severity.Medium, _ => Severity.High }, seize);
     }
 
     /// <summary>The chain an address belongs to, from its own form. Reported alongside a hit so an
