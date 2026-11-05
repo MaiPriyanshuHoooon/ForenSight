@@ -21,6 +21,8 @@ export const view = {
     container.replaceChildren(r);
     const fam = ctx.family(SUBS);
     const lines = fam.rows.map(toLine).sort((a, b) => (a.t || 0) - (b.t || 0));
+    const blockKey = (l) => l.user + "\u0000" + l.sess;
+    const dated = new Set(lines.filter((l) => l.t).map(blockKey)); // a block with no time on any line shows no time gutter
     const users = [...new Set(lines.map((l) => l.user))].sort();
     const sel = el("select", { "aria-label": "User" }, [el("option", { value: "" }, `All users (${users.length})`), ...users.map((u) => el("option", { value: u }, u))]);
     const q = el("input", { placeholder: "Filter commands", "aria-label": "Filter commands" });
@@ -37,7 +39,7 @@ export const view = {
       for (const l of lines) {
         if (!fb.pass(l) || (sel.value && l.user !== sel.value)) continue;
         if (needle && !l.cmd.toLowerCase().includes(needle)) continue;
-        const key = l.user + "\u0000" + l.sess;
+        const key = blockKey(l);
         if (key !== last) { items.push({ k: "h", head: `${l.user}${l.sess ? " · " + l.sess : ""}` }); last = key; }
         items.push({ k: "l", l });
         if (l.warn) items.push({ k: "w", l });
@@ -47,7 +49,7 @@ export const view = {
         const l = it.l;
         if (it.k === "w") return clickable(el("div", { class: "bc-warn" }, ["⚠ ", fieldLabelFor(l.warnKey), ": ", bdi(l.warn)]), ctx, l.f);
         const prompt = l.sudo ? `# sudo${l.to ? "→" + l.to : ""} ` : l.sub.startsWith("Audit") ? "audit> " : "$ ";
-        return clickable(el("div", { class: "bc-item bc-mono" }, [el("span", { class: "bc-muted" }, fmtT(l.t) + " "), el("span", { class: "bc-prompt" }, prompt), bdi(l.cmd || "(no command recorded)")]), ctx, l.f);
+        return clickable(el("div", { class: "bc-item bc-mono" }, [dated.has(blockKey(l)) ? el("span", { class: "bc-muted" }, fmtT(l.t) + " ") : null, el("span", { class: "bc-prompt" }, prompt), bdi(l.cmd || "(no command recorded)")].filter(Boolean)), ctx, l.f);
       }, "bc-term", 22);
     };
     sel.addEventListener("change", draw);

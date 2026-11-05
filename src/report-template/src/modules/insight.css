@@ -5,8 +5,7 @@
 .iv-flow>.iv-wide,.iv-flow>.iv-bar-top{grid-column:1/-1}
 .iv-flow>.pv.cw{margin:0}
 .iv-flow>[hidden]{display:none}
-.iv-flow>.iv-side{grid-column:1/-1}
-@media (min-width:1400px){.iv-flow>.iv-hero{grid-row:span 2}.iv-flow>.iv-side{grid-column:auto}}
+.iv-flow>.iv-hero,.iv-flow>.iv-side{align-self:stretch}
 .iv-fold-why{margin-top:12px}
 .iv .zi{font-size:calc(14px*var(--tz,1));line-height:1.5}
 .iv svg.ch{width:calc(100%*var(--tz,1))}

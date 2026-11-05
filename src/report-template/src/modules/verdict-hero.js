@@ -146,7 +146,13 @@ export function mountVerdictHero(host, fact, truncations = []) {
     ].filter(Boolean));
   } }));
 
-  cards.push(Card(grid, { title: "What to do now", mode: "dom", cls: "iv", draw(zi) {
+  const hasWhy = V.tier !== "LOW" && V.reasons.length > 0;
+  if (hasWhy) cards.push(Card(grid, { title: "Why we say this", mode: "dom", cls: "iv iv-side", flt: { groups: [{ key: "lens", label: "Area", opts: [["all", "All"], ...V.lenses.map((l) => [l.key, l.name])] }] }, draw(zi, F) {
+    const list = V.reasons.filter((r) => F.g.lens === "all" || r.lens === F.g.lens);
+    zi.replaceChildren(list.length ? reasonList(V, list) : none("No reason in this area"));
+  } }));
+
+  cards.push(Card(grid, { title: "What to do now", mode: "dom", cls: hasWhy ? "iv iv-wide" : "iv", draw(zi) {
     const fde = V.handling?.fde_volumes ?? [], enc = V.handling?.running_encryptors ?? [];
     const kids = [];
     if ((fde.length || enc.length) && !V.actions.some((a) => /power off/i.test(a.text))) kids.push(h("div", { class: "iv-act act" }, [h("span", { class: "ic" }, "!"), h("span", {}, fde.length ? `Do not power off: full-disk encryption is active on ${fde.join(", ")}.` : `Do not power off: an encryption program is running (${enc.join(", ")}).`)]));
@@ -158,12 +164,6 @@ export function mountVerdictHero(host, fact, truncations = []) {
     if (notExamined.length) kids.push(h("div", { class: "iv-notex", ...tip("Not examined", notExamined.map((t) => ["", t])) }, [h("b", {}, "Not examined: "), notExamined.join("; ")]));
     zi.replaceChildren(h("div", { class: "iv-acts" }, kids));
   } }));
-
-  if (V.tier !== "LOW" && V.reasons.length) cards.push(Card(grid, { title: "Why we say this", mode: "dom", cls: "iv iv-side", flt: { groups: [{ key: "lens", label: "Area", opts: [["all", "All"], ...V.lenses.map((l) => [l.key, l.name])] }] }, draw(zi, F) {
-    const list = V.reasons.filter((r) => F.g.lens === "all" || r.lens === F.g.lens);
-    zi.replaceChildren(list.length ? reasonList(V, list) : none("No reason in this area"));
-  } }));
-
 
   const show = () => cards.forEach((c) => c.layout());
   onViewLifecycle(host, { enter: () => requestAnimationFrame(show) });

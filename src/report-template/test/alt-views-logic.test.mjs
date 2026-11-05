@@ -274,6 +274,15 @@ test("terminal replay: lines group under a header per user and session", () => {
   assert.match(r.container.textContent, /All users \(3\)/);
 });
 
+test("terminal replay: the time gutter is dropped for a block with no times and kept ('no time') on undated lines of a dated block", () => {
+  const rows = [cmd(undefined, "zed", "z1", "ls"), cmd(undefined, "zed", "z1", "pwd"), cmd(min(1), "amy", "a1", "id"), cmd(undefined, "amy", "a1", "whoami")];
+  const r = show("terminal-replay", rows, { subArtifact: "Shell Command History" });
+  const items = byClass(r.container, "bc-item").map((n) => n.textContent);
+  assert.equal(items.filter((t) => t.includes("no time")).length, 1);
+  assert.ok(items.some((t) => t.includes("ls") && !t.includes("no time")));
+  assert.ok(items.some((t) => t.includes("whoami") && t.includes("no time")));
+});
+
 test("terminal replay: user selector filters, sudo and audit lines get their own prompt, warnings follow their line", () => {
   const rows = [cmd(min(1), "alice", "s1", "ls"), cmd(min(2), "bob", "s1", "rm -rf /x", { risk_indicator: "Destructive" }), fact("Auth/Sudo Log", { timestamp_utc: min(3), user: "bob", session_id: "s1", event_type: "sudo", elevated_to: "root", command: "cat /etc/shadow" }), fact("Audit Log (auditd)", { timestamp_utc: min(4), user: "bob", session_id: "s1", command: "execve" })];
   const r = show("terminal-replay", rows, { subArtifact: "Shell Command History" });
@@ -425,7 +434,8 @@ test("file explorer: deleted marking from sub-artifact name or the deleted field
 });
 
 // ---------- the smaller views ----------
-const { groupOf } = await import(new URL("app-shelf.js", D));
+const { groupOf, nameIndex, groupEvents } = await import(new URL("app-shelf.js", D));
+const { facets } = await import(new URL("util.js", D));
 const { toItem } = await import(new URL("reader.js", D));
 
 test("app shelf: only a category sub-artifact pins a group; names are never matched against patterns", () => {
@@ -433,6 +443,30 @@ test("app shelf: only a category sub-artifact pins a group; names are never matc
   assert.equal(groupOf(fact("Installed Applications", { name: "Mullvad VPN" }), new Map()), "other");
   assert.equal(groupOf(fact("Installed Applications", { name: "Tool X" }), new Map([["tool x", "darkweb"]])), "darkweb");
   assert.equal(groupOf(fact("Installed Applications", { name: "Calculator" }), new Map()), "other");
+});
+
+const instEv = (package_, action, t, version = "1") => fact("App Install History", { package: package_, action, timestamp_utc: t, version }, "mobile.ios.sysdiagnose");
+test("app shelf: install history is one tile per app, events oldest first, name from Installed Applications", async () => {
+  const ia = fact("Installed Applications", { application: "Bumble", package: "com.moxco.bumble" }, "mobile.ios");
+  const rows = [instEv("com.moxco.bumble", "removed", "2026-10-20T10:00:00Z"), instEv("com.moxco.bumble", "installed", "2026-09-01T10:00:00Z"), instEv("com.x.y", "updated", "2026-10-25T10:00:00Z")];
+  const names = nameIndex([ia, ...rows]);
+  assert.equal(names.get("com.moxco.bumble"), "Bumble");
+  const units = groupEvents(rows, names);
+  assert.deepEqual(units.map((u) => [u.name, u.facts.length]), [["com.x.y", 1], ["Bumble", 2]]);
+  assert.deepEqual(units[1].facts.map((f) => f.Fields.action), ["installed", "removed"]);
+  const r = show("app-shelf", rows, { subArtifact: "App Install History", allFacts: [ia, ...rows] });
+  assert.equal(byClass(r.container, "abb-tile").length, 2);
+  assert.equal(byClass(r.container, "abb-ev-row").length, 3);
+  assert.match(byClass(r.container, "abb-n")[1].textContent, /Bumble/);
+  assert.match(r.container.textContent, /3 events . 2 apps/);
+  r.dispose();
+});
+
+test("facets: a literal (null) value reads 'not recorded'", () => {
+  const items = [{ v: "(null)" }, { v: "(null)" }, { v: "x" }];
+  const f = facets(items, [["Installer", (i) => i.v]], () => {});
+  assert.match(f.node.textContent, /not recorded/);
+  assert.doesNotMatch(f.node.textContent, /\(null\)/);
 });
 
 test("reader: item title, folder and deleted derivation, key/value fallback body", () => {

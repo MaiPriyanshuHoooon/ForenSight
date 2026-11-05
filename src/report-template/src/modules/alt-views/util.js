@@ -78,12 +78,15 @@ export function vlist(ctx, container, items, renderItem, cls = "", rowHeight = 2
   return box;
 }
 // Facet chips for the fields that actually vary: specs are [label, getter(item)]; a field with fewer than two values (or a hundred) gets no chips.
+// A literal null marker in the data is a value, shown as "not recorded"; a truly empty value gets no chip.
+const NOT_RECORDED = "not recorded";
+const key = (v) => (v == null || v === "" ? null : /^\(?(null|none)\)?$/i.test(String(v).trim()) ? NOT_RECORDED : String(v));
 export function facets(items, specs, onChange) {
   const sel = new Map();
   const bar = el("div", { class: "abb abb-facets no-print" });
   for (const [label, get] of specs) {
     const counts = new Map();
-    for (const it of items) { const v = get(it); if (v != null && v !== "") counts.set(String(v), (counts.get(String(v)) ?? 0) + 1); }
+    for (const it of items) { const v = key(get(it)); if (v != null) counts.set(v, (counts.get(v) ?? 0) + 1); }
     if (counts.size < 2 || counts.size > 100) continue;
     const row = el("div", { class: "abb-facet" }, el("span", { class: "abb-muted" }, label));
     const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12), chips = [];
@@ -99,7 +102,7 @@ export function facets(items, specs, onChange) {
     }
     bar.append(row);
   }
-  const pass = (it) => { for (const [label, get] of specs) { const v = sel.get(label); if (v != null && String(get(it)) !== v) return false; } return true; };
+  const pass = (it) => { for (const [label, get] of specs) { const v = sel.get(label); if (v != null && key(get(it)) !== v) return false; } return true; };
   return { node: bar.childElementCount ? bar : null, pass };
 }
 // A facet spec for a raw field.
