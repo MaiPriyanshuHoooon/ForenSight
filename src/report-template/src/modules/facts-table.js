@@ -11,6 +11,7 @@ import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
 import { subArtifactBrief } from "./sub-artifact-brief.js";
 import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "./column-filters.js";
 import { columnFilterButton } from "./column-filter-ui.js";
+import { createAltSet } from "./alt-views/registry.js";
 
 // Temporal clustering (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 6). A quiet hour is where one
 // sitting at the machine ends and the next begins, so that is where the table gets a visible break.
@@ -197,7 +198,7 @@ function fieldCell(key, value, terms = []) {
  * length, wrapped normally and selectable — the un-truncated counterpart to
  * `fieldCell`. Hidden by default; toggled by the data row's own click
  * handler in `renderSubModuleView`. */
-function detailRow(fact, columns, colspan, terms = []) {
+export function factDetailBody(fact, columns, terms = []) {
   // An extracted document body gets a schema-driven view instead of a raw text dump: the entity
   // summary first, then a hex viewer / JSON-XML tree / sanitized plaintext viewer depending on what
   // the file is (content-viewer.js). Every other module's facts fall straight through to the
@@ -221,11 +222,12 @@ function detailRow(fact, columns, colspan, terms = []) {
       el("div", { class: "text-[13px]" }, rawNode ? [valueNode, rawNode] : [valueNode]),
     ]);
   });
+  return el("div", {}, [structured, el("div", { class: "space-y-0.5" }, rows)]);
+}
+
+function detailRow(fact, columns, colspan, terms = []) {
   return el("tr", { class: "fact-detail-row hidden border-b border-border-rest/60" }, [
-    el("td", { class: "px-4 py-3", colspan: String(colspan) }, [
-      structured,
-      el("div", { class: "space-y-0.5" }, rows),
-    ]),
+    el("td", { class: "px-4 py-3", colspan: String(colspan) }, [factDetailBody(fact, columns, terms)]),
   ]);
 }
 
@@ -505,17 +507,25 @@ function filterBar(container, { controls, timestampField }) {
  * gets the split, none of them needed changing for it. */
 const RECORD_TYPE_FIELD = "record_type";
 
-export function renderSubModuleView(container, { moduleName, subArtifact, facts, truncation = null }) {
+export function renderSubModuleView(container, { moduleName, subArtifact, facts, truncation = null, moduleId = null, siblings = () => [], allFacts = () => [] }) {
   // v2.5: order inverted — the sub-artifact title leads (and is enlarged
   // past the standard 24px page-title size, since this is the thing the
   // user actually navigated to), the parent module name drops to a small
   // line underneath it instead of sitting above as the more prominent line.
+  const recordTypes = [...new Set(facts.map((f) => f.Fields?.[RECORD_TYPE_FIELD]).filter((v) => v != null && v !== ""))];
+  const splittable = recordTypes.length > 1 && facts.every((f) => {
+    const v = f.Fields?.[RECORD_TYPE_FIELD];
+    return v != null && v !== "";
+  });
+  const detailRef = { fn: null }; // bound by renderFactsPanel once the detail columns are known
+  const altSet = splittable ? null : createAltSet({ moduleId, subArtifact, siblings, allFacts, truncation, renderDetail: (f) => detailRef.fn(f) });
   const timezoneNote = el("span", {}, "");
   container.appendChild(
     el("div", { class: "flex flex-wrap items-center gap-2 mb-1" }, [
       el("h1", { class: "text-[30px] font-semibold text-text-primary" }, subArtifact),
       severityBadge(highestSeverityTier(facts)),
       el("span", { class: "text-[13px] text-text-muted ml-auto" }, `${facts.length} fact(s)`),
+      altSet?.node,
       timezoneToggle(),
     ])
   );
@@ -563,14 +573,9 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   // One panel, or one panel per record shape. The header, the fact count and the truncation notice
   // stay at the top and describe the sub-artifact as a whole — a reader must not have to add up
   // panels to learn how many facts the sub-artifact holds.
-  const recordTypes = [...new Set(facts.map((f) => f.Fields?.[RECORD_TYPE_FIELD]).filter((v) => v != null && v !== ""))];
-  const splittable = recordTypes.length > 1 && facts.every((f) => {
-    const v = f.Fields?.[RECORD_TYPE_FIELD];
-    return v != null && v !== "";
-  });
 
   if (!splittable) {
-    renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns: redundantProvenanceIn(facts) });
+    renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns: redundantProvenanceIn(facts), altSet, detailRef });
     return;
   }
 
@@ -611,7 +616,7 @@ function redundantProvenanceIn(facts) {
   });
 }
 
-function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns = [] }) {
+function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns = [], altSet = null, detailRef = null }) {
   // A column every fact leaves empty is a column of dashes — it costs horizontal room the columns
   // with evidence in them need. Dropped from the DISPLAY only: exports read `fact.Fields` directly
   // and facts.json is untouched, so nothing here can hide a value that exists.
@@ -902,7 +907,9 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // inside the `overflow-x-auto` wrapper.
   const minTableWidth = colWidths.reduce((a, b) => a + b, 0);
   const table = el("table", { class: "text-[14px]", style: `table-layout:fixed;width:max(100%, ${minTableWidth}px)` }, [colgroup, thead, tbody]);
-  container.appendChild(el("div", { class: "facts-table-block overflow-x-auto rounded-lg border border-border-rest" }, [table]));
+  const tableHost = el("div", { class: "alt-table-host" });
+  container.appendChild(tableHost);
+  tableHost.appendChild(el("div", { class: "facts-table-block overflow-x-auto rounded-lg border border-border-rest" }, [table]));
   makeColumnsResizable(table, theadRow, [...colgroup.children]);
 
   // v2.6 pagination. Even inside the report's volume budget a sub-artifact can carry thousands of
@@ -919,6 +926,11 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
    * only the DOM build is skipped. */
   let rowsLive = isViewVisible(container);
 
+  // Alternate view (alt-views.js): when its toggle is on, the table host is hidden and builds no rows.
+  const chatOn = () => !!altSet?.isAlt();
+  const altHost = altSet?.host ?? null;
+  const altApi = altSet;
+  let syncMode = null;
   const pageLabel = el("span", { class: "text-[12px] text-text-muted" }, "");
   const firstBtn = pageButton("« First", () => setPage(0));
   const prevBtn = pageButton("‹ Prev", () => setPage(page - 1));
@@ -955,7 +967,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     // meaningful to anchor from).
     const anchoring = rowsLive && tbody.children.length > 0;
     const before = anchoring ? pager.getBoundingClientRect().top : null;
-    if (rowsLive) renderRows(matchedEntries.slice(start, end));
+    if (rowsLive && !chatOn()) renderRows(matchedEntries.slice(start, end));
     if (anchoring) {
       const after = pager.getBoundingClientRect().top;
       if (after !== before) window.scrollBy(0, after - before);
@@ -1012,19 +1024,20 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     // reads "Show N system-noise fact(s) hidden by default", so Gateway #19's "the filter announces
     // itself" rule is satisfied once, not twice.
     resultSummary.textContent = `Showing ${matched.length} of ${facts.length} fact(s).`;
+    altApi?.setRows(matchedEntries);
     setPage(0);
   }
 
   if (constantColumns.length > 0) {
     const shown = constantColumns.map((c) => `${fieldLabelFor(c)} = ${fieldValueFor(c, facts[0].Fields?.[c])}`);
-    container.appendChild(el(
+    tableHost.appendChild(el(
       "p",
       { class: "text-[11px] text-text-muted mt-2" },
       `Same on every row, so not shown as columns: ${shown.join(" · ")}. Each is still in a row's expanded detail.`
     ));
   }
 
-  container.appendChild(pager);
+  tableHost.appendChild(pager);
   noiseCheckbox?.addEventListener("change", applyFilters);
   searchInput.addEventListener("input", applyFilters);
   dateFromInput?.addEventListener("change", applyFilters);
@@ -1044,7 +1057,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     // builds and expands every view; without this check `afterprint` would leave all 60-odd of them
     // holding a full page of rows, which is precisely the resident-DOM growth the exit hook exists
     // to prevent.
-    restore: () => (rowsLive ? setPage(page) : tbody.replaceChildren()),
+    restore: () => (rowsLive && !chatOn() ? setPage(page) : tbody.replaceChildren()),
   });
 
   // Timestamps are re-rendered, not re-fetched: flipping the header toggle just rebuilds the
@@ -1069,6 +1082,19 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // it computes the matched set and the counts WITHOUT building any DOM (see `rowsLive` in setPage).
   // It still has to run either way: the default noise filter is applied here, and a view the
   // operator never opens must print the same filtered set as one they did.
+  if (altSet) {
+    container.appendChild(altHost);
+    detailRef.fn = (fact) => factDetailBody(fact, fact.SubArtifact === subArtifact.split(" — ")[0] ? detailColumns : Object.keys(fact.Fields ?? {}).filter((k) => fact.Fields[k] != null && fact.Fields[k] !== ""));
+    syncMode = () => {
+      const on = chatOn();
+      tableHost.classList.toggle("alt-off", on);
+      altHost.classList.toggle("alt-off", !on);
+      if (on) tbody.replaceChildren();
+      if (on && rowsLive) { altApi.setRows(matchedEntries); altApi.show(); }
+      else { altApi.hide(); if (rowsLive) setPage(page); }
+    };
+    altSet.onChange(syncMode);
+  }
   applyFilters();
 
   // UI.md §4 v2.4 item 7 — filters reset on view change. Views are built once and toggled
@@ -1089,9 +1115,11 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       if (rowsLive) return; // built while already on screen — the initial pass above rendered it
       rowsLive = true;
       applyFilters();
+      syncMode?.();
     },
     exit: () => {
       rowsLive = false;
+      altApi?.hide();
       page = 0;
       tbody.replaceChildren();
       const wasFiltered =
@@ -1115,4 +1143,5 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       applyFilters();
     },
   });
+  syncMode?.();
 }

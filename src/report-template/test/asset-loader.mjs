@@ -8,6 +8,7 @@
 export async function load(url, context, next) {
   if (/\.(png|jpe?g|svg|gif|webp|woff2?)$/i.test(url))
     return { format: "module", shortCircuit: true, source: 'export default "asset:stub";' };
+  if (/\.css$/i.test(url)) return { format: "module", shortCircuit: true, source: "export default \"\";" };
   // Node 26 requires `with { type: "json" }`; Vite does not, so supply it here.
   if (/\.json$/i.test(url)) return next(url, { ...context, importAttributes: { type: "json" } });
   return next(url, context);

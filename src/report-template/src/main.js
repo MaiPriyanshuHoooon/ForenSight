@@ -19,6 +19,10 @@ import { PHONE_VIEWS, hasPhoneViz, mountPhoneView } from "./modules/phone-views.
 import { drawForPrint } from "./modules/phone-viz-kit.js";
 import "./modules/phone-viz.css";
 import "./modules/insight.css";
+import "./modules/alt-views/alt-views.css";
+import "./modules/alt-views/chat.css";
+import "./modules/alt-views/alt-views-batch-b.css";
+import "./modules/alt-views/alt-views-batch-c.css";
 import { INSIGHT_VIEWS, mountStory, mountUserActivity } from "./modules/insight-views.js";
 import { mountVerdictHero } from "./modules/verdict-hero.js";
 import { initRouter } from "./modules/router.js";
@@ -203,6 +207,9 @@ function buildViews(contentPane, lazyViews, { modules, shown, viewIndex, subArti
                 moduleName: mod.DisplayName,
                 subArtifact: sub,
                 facts: list,
+                moduleId: mod.Id,
+                siblings: (name) => subArtifactsOf(mod.Id).get(name) ?? [],
+                allFacts: () => (whenAll() === true ? readAllFacts() : [...subArtifactsOf(mod.Id).values()].flat()),
                 // Gateway #19: present only when the report's volume budget trimmed THIS table --
                 // view-aware, see resolveTruncation, so a split view never inherits another view's banner.
                 truncation: resolveTruncation(mod.Id, sub, truncations),
