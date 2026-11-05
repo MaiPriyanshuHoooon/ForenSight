@@ -29,7 +29,8 @@ public sealed record RunIdentity(int Pid, string ImagePath, string OutputFolder)
             try { if (Directory.Exists(users)) protectedPaths.AddRange(Directory.GetDirectories(users)); } catch (Exception) { }
         foreach (var raw in protectedPaths)
         {
-            var p = raw.TrimEnd('/', '\\');
+            string p;
+            try { p = Path.GetFullPath(raw).TrimEnd('/', '\\'); } catch (Exception) { continue; }   // normalised like the output path, so '/mnt' and 'D:\mnt' compare on Windows
             if (p.Length == 0) continue;
             foreach (var q in new[] { p, Resolve(p).TrimEnd('/', '\\') })
                 if (string.Equals(q, full, cmp) || q.StartsWith(full + Path.DirectorySeparatorChar, cmp) || q.StartsWith(full + "/", cmp)) return $"it is, or contains, the protected area '{p}'";

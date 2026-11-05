@@ -12,7 +12,7 @@ public sealed class OutputRefusalAndFootprintSearchTests : IDisposable
 
     private string Put(string relative, DateTime? at = null)
     {
-        var f = Path.Combine(_root, relative);
+        var f = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));   // native separators, so the returned path compares equal on Windows
         Directory.CreateDirectory(Path.GetDirectoryName(f)!);
         File.WriteAllText(f, "{}");
         if (at is { } t) File.SetLastWriteTimeUtc(f, t);
