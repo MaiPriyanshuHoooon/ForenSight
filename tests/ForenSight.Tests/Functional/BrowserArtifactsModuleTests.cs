@@ -174,7 +174,7 @@ public sealed class BrowserArtifactsModuleTests
         }
 
         using var conn = await ForenSight.Modules.Common.BrowserSqliteAcquisition.OpenAsync(
-            db, "", "test.browser", "Browsing History", new FootprintLog(), CancellationToken.None);
+            db, Directory.CreateDirectory(Path.Combine(dir.Path, "scratch")).FullName, "test.browser", "Browsing History", new FootprintLog(), CancellationToken.None); // a scratch area, so every OS takes the copy path (Linux refuses in-place by design)
 
         Assert.NotNull(conn);
         using var cmd = conn!.CreateCommand();

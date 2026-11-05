@@ -496,7 +496,7 @@ public sealed class ScanRunnerConcurrencyTests
     // ---- worker threads ---------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(8, 8)]
+    [InlineData(3, 3)] // within 2x cores on any host with 2+ cores; 8 failed on a 2-core VM
     [InlineData(0, 1)]
     [InlineData(100_000, -1)]
     public void Explicit_workers_are_clamped_to_1_through_twice_the_cores(int requested, int expected)

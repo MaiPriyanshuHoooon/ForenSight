@@ -72,12 +72,12 @@ public sealed class SettingsAndUpdatesTests
         using var dir = new TempDirectory();
         var vm = new SettingsViewModel(dir.Path);
 
-        vm.ModulesValue = 3;
+        vm.ModulesValue = 2; // within the core-scaled caps of a 2-core host
         Assert.Equal(SettingsViewModel.CustomLabel, vm.SelectedPreset);
-        Assert.Equal(3, vm.EffectiveParallelModules);
+        Assert.Equal(2, vm.EffectiveParallelModules);
 
         vm.NewPresetName = "HQ Workstation";
-        vm.WorkersValue = 12;
+        vm.WorkersValue = 4;
         vm.ConfirmSavePresetCommand.Execute(null);
         Assert.True(File.Exists(vm.PresetsFilePath));
         Assert.Equal("HQ Workstation", vm.SelectedPreset);
@@ -88,8 +88,8 @@ public sealed class SettingsAndUpdatesTests
         Assert.Null(vm.EffectiveWorkers);
 
         vm.SelectedPreset = "HQ Workstation";
-        Assert.Equal(3, vm.EffectiveParallelModules);
-        Assert.Equal(12, vm.EffectiveWorkers);
+        Assert.Equal(2, vm.EffectiveParallelModules);
+        Assert.Equal(4, vm.EffectiveWorkers);
 
         // A fresh launch keeps the preset in the list but never selects it.
         var relaunched = new SettingsViewModel(dir.Path);
