@@ -26,7 +26,7 @@ internal sealed class SelfIdentity
     public bool IsSelf(Fact f)
     {
         if (_image is null) return false;
-        if (f.SubArtifact == "Process Snapshot" && f.Fields.GetValueOrDefault("pid") == _pid && f.Fields.GetValueOrDefault("image") is { } im && string.Equals(Norm(im), _image, Cmp)) return true;
+        if (f.SubArtifact == "Process Snapshot") return f.Fields.GetValueOrDefault("pid") == _pid && f.Fields.GetValueOrDefault("image") is { } im && string.Equals(Norm(im), _image, Cmp);
         foreach (var k in PathKeys)
         {
             if (f.Fields.GetValueOrDefault(k) is not { Length: > 0 } v) continue;
