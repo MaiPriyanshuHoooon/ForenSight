@@ -28,6 +28,66 @@ Written 2026-11-05 for the next chat. Branch: `feature/mobile-triage`. Read with
    - Check that the scan finished: a `report.html` exists and the log has no error.
    - It ran with the template from *before* the fix round. Regenerate its report from its own facts after the fixes land; do not rescan.
 
+### 2a. Status at the end of the chat (supersedes §2)
+
+**Fix rounds.** Both are DONE: B1–B9, M1–M9, J1–J6, T1–T3 and R1–R12. They landed in 7 commits after `1d65e46`.
+
+*Registered views now:*
+- chat
+- recents
+- person-card (Contacts only, with jump links)
+- group-roster (labelled member table)
+- browser-sessions
+- app-shelf
+- reader
+- hits-in-context
+- calendar-heatmap
+- startup-board
+- process-tree (Process Snapshot only)
+- connection-map (Network Connections and C2 only)
+- file-explorer
+- timeline (vertical)
+- terminal-replay
+
+*Deleted:* device-shelf.js, phone-timeline.js and the Communications page.
+
+*J5 skips:* the fields do not support Process Memory Map, TCC, Package History or Wallet Contents.
+
+*Open call for the operator:* terminal-replay is borderline under the taste rule, so ask whether to keep it.
+
+**Left to do, in order:**
+1. **test-engineer: update the 9 failing tests.** The suite is 219 pass / 9 fail. All 9 are stale expectations, not regressions:
+   - **Registry test:** imports the removed `esc`, and expects 16 views where there are now 15.
+   - **Logic tests whose expected behaviour changed:**
+     - app-shelf: name grouping removed.
+     - browser-sessions: the executable tag now comes only from the sub-artifact.
+     - process-tree: the "unusual parent" tag is gone.
+     - connection-map: the Wi-Fi test is obsolete.
+     - day-timeline: the layout is vertical, and the act-time key map changed.
+     - calendar: colour now violet.
+   - **Logic tests whose UI moved:**
+     - chat: the banner is now the registry's `.alt-trim`, and the note reads "may have been trimmed".
+     - reader: labels are plain-language.
+   - **Imports to drop:** the device-shelf import, and the accounts person-card tests.
+   - **Also update `scripts/check-phone-report.mjs`.** It still drives the removed timeline.
+2. **Regenerate once and eyeball:**
+   - iPhone regen16
+   - the 0113 report (from its own facts)
+   - the Mac report from `2026-CF-1105/facts.json`, via the preview replay
+   
+   Then run the real-report check in both themes, R7's jump end to end, R11 in the light theme, and the facets on laptop data. Open the reports for the operator.
+3. **Verdict false positives (brief B), then the review and audit pass (brief C).**
+4. Optionally delete the CSS left over in `phone-viz.css` from the removed timeline.
+
+**iPhone scan 2026-CF-0113.** It finished in 44 min.
+- **Backup took 42 of the 44 minutes,** with the phone on a **USB 2.0 link (480 Mb/s)**. Parsing took under 1 min.
+- **It ran at the same time as the Mac sweep,** with both writing to the exFAT SSD, plus a report regen and agent builds. So neither timing is clean.
+- **Next phone run:** use a USB 3 (10 Gb/s) USB-C data cable, run nothing else on the SSD, and aim for under 25 min. Check the `Link Speed` line in `system_profiler SPUSBHostDataType` before starting.
+
+**Sysdiagnose: none was on the phone.** The two from 30 Oct have aged out, so the module disclosed zero facts. ForenSight cannot trigger one, so before the next scan the person at the phone presses vol+ / vol− / side for 1 s and waits about 10 min.
+
+**Mac sweep timing** is not comparable to earlier runs, because of the contention above. Re-time it alone if needed.
+
 ## 3. Operator round 2 (R1–R12), from review of the real iPhone report
 
 | # | Item |
