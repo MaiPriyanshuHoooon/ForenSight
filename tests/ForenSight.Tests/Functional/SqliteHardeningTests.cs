@@ -398,14 +398,14 @@ public sealed class SqliteHardeningTests
             Exec(c, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200) INSERT INTO t SELECT i FROM n");
         }
         const string heavy = "SELECT count(*) FROM t a, t b";
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var fastest = TimeSpan.MaxValue;
         using (var c = new SqliteConnection($"Data Source={db};Pooling=False;Mode=ReadOnly"))
         {
             c.Open();
-            Scalar(c, heavy);
+            for (var i = 0; i < 3; i++) { var sw = System.Diagnostics.Stopwatch.StartNew(); Scalar(c, heavy); if (sw.Elapsed < fastest) fastest = sw.Elapsed; }   // fastest of 3: a cold first run overstated the budget and the ceiling was never crossed (osx-arm64 CI, v0.9.11)
         }
         // Each statement fits its budget (3x its measured time); the store ceiling (4 budgets) is crossed after ~12 of the 24.
-        var budget = TimeSpan.FromTicks(Math.Max(sw.Elapsed.Ticks * 3, TimeSpan.FromMilliseconds(30).Ticks));
+        var budget = TimeSpan.FromTicks(Math.Max(fastest.Ticks * 3, TimeSpan.FromMilliseconds(30).Ticks));
 
         var context = Context(target.Path, out var output);
         using (output)
