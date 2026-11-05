@@ -116,6 +116,7 @@ public sealed class ContentExtractionNoOcrTests
 
 /// <summary>The real CLI binary: --no-ocr reaches the module, and without --lab --content-extraction it is noted as inert.</summary>
 [Collection("CliIntegrity")]
+[Trait("RequiresBoundMedia", "true")]
 public sealed class ContentExtractionNoOcrCliTests
 {
     [Fact]
