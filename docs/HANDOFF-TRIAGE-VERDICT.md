@@ -47,6 +47,22 @@ The laptop report no longer just shows data. It answers **"is this machine worth
 - **Phones: parked by the operator.** A phone scan emits no verdict, and the GUI card stays hidden.
 - **Commits:** commit and push after every finished feature, without asking. No Co-Authored-By.
 
+## Update 2026-11-05 (later session)
+
+**Done since the first handoff:**
+- **UI round 1:** `7934333`.
+- **Synthetic verdict tests:** `7b69e96`, 101 tests.
+- **One test → review → audit batch** over `9bd3c31^..HEAD`, with every finding fixed in `e286947`:
+  - The seize flag is now stamped on hits by the loaders. The verdict no longer works it out from list names.
+  - Hits score only from `text_content` and `term`. URLs and file names no longer score, and regex hits now score in typed searches.
+  - "Not examined" is now built from the ModuleRun credits through the 7th `NoiseClassifierDelegate` parameter. Trimmed tables are shown on the report side.
+  - Phone scans no longer get a verdict, because the analyzer uses `PhoneOnlyScan()`.
+  - The `sv()` click fix.
+
+**Still open for the operator:** gateway §10 (LOW wording "nothing notable") conflicts with §6.8 and the code ("no strong indicators"). The code keeps "no strong indicators" until the operator rules.
+
+**Next is the final session:** the one real-host sweep, then the cross-OS suite. The mac-lab preview and the Mac calibration rows need `/Volumes/exFAT` mounted. Preview regeneration now needs `FORENSIGHT_VERDICT_PREVIEW=1`.
+
 ## State at handoff
 
 - **UI fix round 1 is NOT done.** The operator stopped it before any edit landed; the tree was clean at `3add4d6`. **Start the next session with it.** Use the report-frontend brief below. The operator's own feedback on the preview reports (2026-11-05):
