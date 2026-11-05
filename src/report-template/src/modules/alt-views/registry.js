@@ -13,15 +13,16 @@
 //                       the current sub-artifact contributes ctx.rows; the others are the SAME module's rows with the table's search/date/noise filter applied;
 //                       names in `cross` come from every module (analyzer findings) once all islands are decoded (pending = true and a re-render until then).
 //                       from = [{ sub, n }] rows pulled from other sub-artifacts, trimmed = [{ sub, carried, total }]; show both (util.famChips), never present a pending join as zero.
+//   ctx.navigate(sub, viewId, state)   jumps to a sub-artifact of this module and switches it to a view (undefined = table); ctx.takeState() returns that one-shot state once
 //   ctx.siblings(sub)   UNFILTERED facts of another sub-artifact in the same module, for lookups and counts only (never listed as rows)
-//   ctx.trimOf(sub)     { Carried, Total } when that sibling sub-artifact was itself trimmed by the report budget, else null
+//   ctx.trimOf(sub, moduleId?)  { Carried, Total } when that sub-artifact (this module, or the given report module) was itself trimmed by the report budget, else null
 //   ctx.allFacts        every fact in the report (lazy getter; only the module's own facts until all islands have decoded); lookups only
 //   ctx.truncation      { Carried, Total, PerSource } when the report budget trimmed this sub-artifact, else null (the banner already says so)
 //   ctx.openRecord(f)   opens the table's own full-record detail in the shared drawer beside the view; ctx.onRecordClose(fn) runs when it closes
 //   ctx.virtualList(container, items, renderItem, opts)   see virtual-list.js
 //   Build DOM with el()/textContent from ../dom.js, never innerHTML with a field value. Print: .alt-host is hidden and the table prints instead.
 //   Style with --color-* tokens, solid fills on scrolling surfaces, no backdrop-filter. Severity colours are for analyzer severity only.
-import { el, onDisplayTimezoneChange } from "../dom.js";
+import { el, onDisplayTimezoneChange, slug } from "../dom.js";
 import { actTimes } from "./util.js";
 import { virtualList } from "./virtual-list.js";
 import { view as chat } from "./chat.js";
@@ -36,14 +37,24 @@ import { view as recents } from "./recents.js";
 import { view as groupRoster } from "./group-roster.js";
 import { view as reader } from "./reader.js";
 import { view as appShelf } from "./app-shelf.js";
-import { view as deviceShelf } from "./device-shelf.js";
 import { view as startupBoard } from "./startup-board.js";
 import { view as calendarHeatmap } from "./calendar-heatmap.js";
 import { view as hitsInContext } from "./hits-in-context.js";
 
-export const VIEWS = [chat, terminalReplay, browserSessions, personCard, processTree, connectionMap, dayTimeline, fileExplorer, recents, groupRoster, reader, appShelf, deviceShelf, startupBoard, calendarHeatmap, hitsInContext];
+export const VIEWS = [chat, terminalReplay, browserSessions, personCard, processTree, connectionMap, dayTimeline, fileExplorer, recents, groupRoster, reader, appShelf, startupBoard, calendarHeatmap, hitsInContext];
 
 const choice = new Map(); // session-only memory of the picked view per sub-artifact (view id, absent = table)
+const sets = new Map(); // key -> { refresh } of every built toggle, so navigate() can flip one that already exists
+const pending = new Map(); // key -> one-shot state handed to the view the next time it renders
+
+/** Jumps to a sub-artifact, switches it to a view (undefined = table) and hands that view a one-shot state (the chat takes { peer }). */
+export function navigate(moduleId, sub, viewId, state) {
+  const key = `${moduleId}|${sub}`;
+  if (viewId) choice.set(key, viewId); else choice.delete(key);
+  if (state !== undefined) pending.set(key, state); else pending.delete(key);
+  sets.get(key)?.refresh();
+  location.hash = `#sub-${slug(moduleId)}-${slug(sub)}`;
+}
 
 /** The one view offered for this sub-artifact in this module: where several claim it, the most specific (fewest sub-artifacts) wins, then registry order. */
 export function viewsFor(moduleId, sub) {
@@ -87,7 +98,12 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAl
   const closeRecord = () => { host.classList.remove("alt-open"); dBody.replaceChildren(); for (const fn of closers) fn(); };
   dClose.addEventListener("click", closeRecord);
   host.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && host.classList.contains("alt-open")) closeRecord(); });
-  const openRecord = (fact) => { dTitle.textContent = `${fact.SubArtifact ?? "Record"} record`; dBody.replaceChildren(renderDetail(fact)); host.classList.add("alt-open"); };
+  let opens = 0;
+  const openRecord = (fact) => { opens++; dTitle.textContent = `${fact.SubArtifact ?? "Record"} record`; dBody.replaceChildren(renderDetail(fact)); host.classList.add("alt-open"); };
+  // A click outside the floating drawer closes it, unless that same click opened another record.
+  let openedBefore = 0, wasOpen = false;
+  host.addEventListener("pointerdown", () => { wasOpen = host.classList.contains("alt-open"); openedBefore = opens; }, true);
+  host.addEventListener("click", (ev) => { if (wasOpen && opens === openedBefore && !drawer.contains(ev.target)) closeRecord(); wasOpen = false; });
 
   const tr = truncation && truncation.Total > truncation.Carried ? truncation : null;
   const banner = () => el("div", { class: "alt-trim", role: "note" }, [
@@ -143,7 +159,9 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAl
     body.append(...(tr ? [banner()] : []), stage);
     const ctx = {
       rows: facts, entries, subArtifact, moduleId, siblings, truncation: tr, openRecord, family,
-      trimOf: (sub) => { const t = truncationOf(moduleId, sub); return t && t.Total > t.Carried ? t : null; },
+      navigate: (sub, viewId, state, modId = moduleId) => navigate(modId, sub, viewId, state),
+      takeState: () => { const s = pending.get(key); pending.delete(key); return s; },
+      trimOf: (sub, modId = moduleId) => { const t = truncationOf(modId, sub); return t && t.Total > t.Carried ? t : null; },
       virtualList: (...a) => { const h = virtualList(...a); handles.push(h); return h; },
       get allFacts() { return allFacts(); },
       onRecordClose: (fn) => closers.add(fn),
@@ -152,6 +170,7 @@ export function createAltSet({ moduleId, subArtifact, siblings, allFacts, whenAl
     dispose = typeof out === "function" ? out : null;
   }
   onDisplayTimezoneChange(() => { if (visible) renderActive(); });
+  sets.set(key, { refresh: () => { paint(); for (const fn of subs) fn(); } });
 
   return {
     node, host, isAlt: () => active() !== null,

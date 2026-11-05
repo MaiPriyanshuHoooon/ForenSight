@@ -1,7 +1,8 @@
 // Shared helpers for alternate views, built on dom.js (el, highlight, display-zone time); data reaches the page via textContent only.
 import { el, highlight, fmtInstant, displayParts } from "../dom.js";
 export { el };
-export { fieldLabelFor, fieldValueFor } from "../field-labels.js";
+import { fieldLabelFor, fieldValueFor } from "../field-labels.js";
+export { fieldLabelFor, fieldValueFor };
 
 const blank = (v) => v == null || v === "" || v === "None" || v === "null";
 export const pick = (F, keys) => { for (const k of keys) if (!blank(F?.[k])) return String(F[k]); return ""; };
@@ -57,9 +58,11 @@ export const clickable = (node, ctx, fact) => {
   node.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.openRecord(fact); } });
   return node;
 };
-// Appends text to node with every occurrence of the terms marked (dom.js highlight, lower-case terms).
-export const mark = (node, text, terms) => {
-  node.append(...highlight(String(text ?? ""), [...new Set((terms ?? []).map((t) => String(t).toLowerCase()).filter((t) => t.length > 1))], [], []));
+// Appends text to node with every occurrence of the terms marked; tone ("" = accent, or a severity tone) picks the visible highlight colour.
+export const mark = (node, text, terms, tone = "") => {
+  const nodes = highlight(String(text ?? ""), [...new Set((terms ?? []).map((t) => String(t).toLowerCase()).filter((t) => t.length > 1))], [], []);
+  for (const n of nodes) if (n.tagName === "MARK") n.className = "abb-mark" + (tone ? " " + tone : "");
+  node.append(...nodes);
   return node;
 };
 export const search = (onInput, placeholder) => {
@@ -67,13 +70,40 @@ export const search = (onInput, placeholder) => {
   q.addEventListener("input", () => onInput(q.value.trim().toLowerCase()));
   return q;
 };
-// Virtual list in a bounded box; the registry disposes every list a view creates.
+// Virtual list in a bounded box; the registry disposes every list a view creates. rowHeight is a number, or a per-item estimate function for variable rows.
 export function vlist(ctx, container, items, renderItem, cls = "", rowHeight = 24) {
   const box = el("div", { class: "bc-list " + cls });
   container.appendChild(box);
-  ctx.virtualList(box, items, renderItem, { rowHeight });
+  ctx.virtualList(box, items, renderItem, typeof rowHeight === "function" ? { estimate: rowHeight } : { rowHeight });
   return box;
 }
+// Facet chips for the fields that actually vary: specs are [label, getter(item)]; a field with fewer than two values (or a hundred) gets no chips.
+export function facets(items, specs, onChange) {
+  const sel = new Map();
+  const bar = el("div", { class: "abb abb-facets no-print" });
+  for (const [label, get] of specs) {
+    const counts = new Map();
+    for (const it of items) { const v = get(it); if (v != null && v !== "") counts.set(String(v), (counts.get(String(v)) ?? 0) + 1); }
+    if (counts.size < 2 || counts.size > 100) continue;
+    const row = el("div", { class: "abb-facet" }, el("span", { class: "abb-muted" }, label));
+    const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12), chips = [];
+    for (const [v, n] of top) {
+      const b = el("button", { type: "button", class: "abb-chip", "aria-pressed": "false" }, [bdi(v), ` ${n.toLocaleString()}`]);
+      b.addEventListener("click", () => {
+        if (sel.get(label) === v) sel.delete(label); else sel.set(label, v);
+        chips.forEach((c, i) => c.setAttribute("aria-pressed", String(sel.get(label) === top[i][0])));
+        onChange();
+      });
+      chips.push(b);
+      row.append(b);
+    }
+    bar.append(row);
+  }
+  const pass = (it) => { for (const [label, get] of specs) { const v = sel.get(label); if (v != null && String(get(it)) !== v) return false; } return true; };
+  return { node: bar.childElementCount ? bar : null, pass };
+}
+// A facet spec for a raw field.
+export const fld = (key) => [fieldLabelFor(key), (f) => fieldValueFor(key, f.Fields?.[key])];
 // Chips telling what a family() answer holds: rows pulled from other sub-artifacts, trimmed ones, and a pending cross-module join.
 export const famChips = (fam, cls) => [
   ...fam.from.map(({ sub, n }) => el("span", { class: cls }, `+${n.toLocaleString()} from ${sub}`)),

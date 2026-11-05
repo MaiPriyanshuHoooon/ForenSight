@@ -1097,6 +1097,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     altSet.onChange(syncMode);
   }
   applyFilters();
+  if (altSet?.isAlt()) syncMode(); // a view chosen by navigate() before this table was built
 
   // UI.md §4 v2.4 item 7 — filters reset on view change. Views are built once and toggled
   // visible/hidden (never rebuilt per navigation), so "reset" is wired to the moment THIS view is
