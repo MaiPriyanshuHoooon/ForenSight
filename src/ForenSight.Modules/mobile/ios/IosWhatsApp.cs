@@ -154,6 +154,8 @@ internal static partial class IosParsers
     /// <summary>Hidden-character warning over the full values; only the rendered warning is capped.</summary>
     private static string? Warn(params string?[] values)
     {
+        // Only a bidi override (U+202D/U+202E) can make a name read as something else; WhatsApp's own LRE/PDF marks, newlines and emoji joiners are ordinary.
+        if (!values.Any(Override)) return null;
         var j = HiddenCharWarning(values);
         return j is { Length: > 2_000 } ? j[..2_000] + " (truncated)" : j;
     }
@@ -162,9 +164,10 @@ internal static partial class IosParsers
 
     private static string? Cap(string? s, int n) => s is null || s.Length <= n ? s : s[..n] + " (truncated)";
 
-    /// <summary>Bidi override, embedding and isolate controls only: the characters that can make a body read as something it is not (a ZWJ inside an emoji is ordinary and not flagged).</summary>
-    private static string? BodyWarning(string? body) =>
-        body is not null && body.Any(c => c is >= '‪' and <= '‮' or >= '⁦' and <= '⁩') ? HiddenCharWarning(body) : null;
+    /// <summary>Flags a body only when it carries a bidi override, the one control that makes text read as something it is not.</summary>
+    private static string? BodyWarning(string? body) => Override(body) ? HiddenCharWarning(body) : null;
+
+    private static bool Override(string? v) => v is not null && v.Any(c => c is '\u202D' or '\u202E');
 
     /// <summary>Drops empty fields: a WhatsApp history is hundreds of thousands of rows and most of the ~30 columns are empty on any one row (the report and analyzers read a missing key as empty).</summary>
     private static Fact WaMake(string moduleId, string sub, Dictionary<string, string?> fields)
