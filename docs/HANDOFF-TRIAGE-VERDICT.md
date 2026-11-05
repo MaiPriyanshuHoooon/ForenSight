@@ -26,6 +26,9 @@ The laptop report no longer just shows data. It answers **"is this machine worth
 | Seeded Windows VM | 77 | SEIZE (Strong) |
 | Real laptop (3 sweeps) | 0 | LOW PRIORITY |
 | Mac live / Mac lab | 26 / 43 | REVIEW ON SCENE |
+| Mac final sweep 1105, as saved (planted data present) | 48 | SEIZE (before the six false-positive fixes) |
+| Mac 1105, replayed after the fixes, as-is | 42 | REVIEW ON SCENE (watchlist 10 + flagged-act 6 are the two strong areas; SEIZE needs 50) |
+| Mac 1105, planted Tor/BleachBit/watchlist/Electrum/Trezor/qBittorrent/VeraCrypt/VPN facts filtered out (250 facts for 13 sub-artifacts plus 106 Document Content, 65 Spotlight) | 31 | REVIEW ON SCENE, not LOW. Residual: a second watchlist address in the operator's ForenSight-Test-Corpus (demo-sanctions list), Test-Corpus PII and keyword hits, ~420 regex/keyword hits in Desktop and Dropbox user files (including the `social-handles` list matching plain prose in the saved facts), and the Dropbox flagged-file chain built on them. With the Test-Corpus facts also removed: 21 REVIEW (one strong area). Replay: `VerdictSweepReplayTests` (env FS_REPLAY_FACTS, FS_REPLAY_OUT). |
 | Linux VM | — | the saved sweep predates correlation, so it needs the final sweep |
 
 ## Operator rules to carry (all of them apply to every viz card)
