@@ -415,7 +415,7 @@ public sealed class MobileRfuD3D5Tests
     [InlineData(2_621_445, null)]         // PKCS#7 removed without a recorded size
     [InlineData(1_048_576, null)]         // exactly one chunk; the padding block lands in the next read
     [InlineData(0, null)]
-    [InlineData(3_300_000, 100L)]         // recorded size smaller than the plaintext by more than a chunk: truncated
+    [InlineData(3_300_000, 100L)]         // stale-short recorded size with valid padding: the padding wins, full file kept
     [InlineData(1_000, 99_999_999L)]      // recorded size larger than the ciphertext: ignored, PKCS#7 fallback
     public void Streamed_decryption_returns_the_known_plaintext_with_matching_length_and_hash(int length, long? size)
     {
@@ -426,13 +426,52 @@ public sealed class MobileRfuD3D5Tests
         using var aes = System.Security.Cryptography.Aes.Create();
         aes.Key = key;
         var cipher = aes.EncryptCbc(plain, new byte[16], System.Security.Cryptography.PaddingMode.PKCS7);
-        var expected = size is { } n && n <= cipher.Length ? plain[..(int)n] : plain;
+        var expected = plain;
         using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         using var output = new MemoryStream();
         var written = BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, hash, size);
         Assert.Equal(expected, output.ToArray());
         Assert.Equal(expected.Length, written);
         Assert.Equal(System.Security.Cryptography.SHA256.HashData(expected), hash.GetHashAndReset());
+    }
+
+    private static byte[] Encrypt(byte[] key, byte[] plain, System.Security.Cryptography.PaddingMode mode)
+    {
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key;
+        return aes.EncryptCbc(plain, new byte[16], mode);
+    }
+
+    [Theory]
+    [InlineData(8192, 8192L, false)]   // size matches: no mismatch reported
+    [InlineData(8192, 4096L, true)]    // stale-short size: full file kept, mismatch reported
+    [InlineData(4096, 8192L, true)]    // stale-long size (still within the ciphertext): padding wins, mismatch reported
+    [InlineData(5, 3L, true)]
+    public void Valid_padding_decides_the_length_and_a_stale_size_is_reported(int length, long size, bool mismatch)
+    {
+        var key = new byte[32]; new Random(1).NextBytes(key);
+        var plain = new byte[length]; new Random(2).NextBytes(plain);
+        var cipher = Encrypt(key, plain, System.Security.Cryptography.PaddingMode.PKCS7);
+        using var output = new MemoryStream();
+        (long Rec, long Act)? seen = null;
+        var written = BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, null, size, (r, a) => seen = (r, a));
+        Assert.Equal(plain, output.ToArray());
+        Assert.Equal(length, written);
+        Assert.Equal(mismatch, seen is not null);
+        if (mismatch) Assert.Equal((size, (long)length), seen!.Value);
+    }
+
+    [Fact]
+    public void Invalid_padding_falls_back_to_the_recorded_size()
+    {
+        var key = new byte[32]; new Random(3).NextBytes(key);
+        var plain = new byte[4096]; new Random(4).NextBytes(plain); plain[^1] = 0; // last byte 0 is never valid padding
+        var cipher = Encrypt(key, plain, System.Security.Cryptography.PaddingMode.None);
+        using var output = new MemoryStream();
+        var called = false;
+        BackupDecryptor.DecryptCbcTo(key, new MemoryStream(cipher), output, null, 1000, (_, _) => called = true);
+        Assert.Equal(plain[..1000], output.ToArray());
+        Assert.False(called);
     }
 
     private static (byte[] Db, byte[] Wal) WalPair()

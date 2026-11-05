@@ -404,7 +404,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 }
                 var (rows, rm) = parser.Parse(Id, plain, waIdentity, ct);
                 rowsBySlot[i] = rows;
-                var note = (gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})") + (backup.WalNote(plain) is { } wal ? $" ({wal})" : "");
+                var note = (gap.None ? "" : $" ({gap.Describe(true, parser.VerifiedOn)})") + (backup.WalNote(plain) is { } wal ? $" ({wal})" : "") + (backup.SizeNote(plain) is { } sz ? $" ({sz})" : "");
                 var removed = rm is null ? "" : $" [{rm}]";
                 counts[i] = $"{name}: {rows.Count:N0}" + removed + note;
                 coverage[i] = $"parsed — {name} ({rows.Count:N0} rows{(gap.None ? "" : "; " + gap.Describe(true, parser.VerifiedOn))})";

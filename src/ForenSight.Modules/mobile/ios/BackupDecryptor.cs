@@ -136,9 +136,11 @@ internal sealed class BackupDecryptor
 
     private const int StreamChunk = 1 << 20; // a multiple of 16
 
-    /// <summary>AES-256-CBC, zero IV, a chunk at a time (truncated to <paramref name="size"/>, the recorded plaintext length, else PKCS#7 removed when present),
-    /// so a large database never sits whole in memory. Every plaintext byte written is also fed to <paramref name="hash"/>. Returns the plaintext length.</summary>
-    public static long DecryptCbcTo(byte[] key, Stream encrypted, Stream target, IncrementalHash? hash, long? size = null)
+    /// <summary>AES-256-CBC, zero IV, a chunk at a time, so a large database never sits whole in memory. Valid PKCS#7 padding
+    /// on the last block fixes the plaintext length (the encrypted bytes ARE the file); the recorded <paramref name="size"/> is
+    /// used only when the padding is not valid, and a disagreement is reported through <paramref name="sizeMismatch"/> (recorded, actual).
+    /// Every plaintext byte written is also fed to <paramref name="hash"/>. Returns the plaintext length.</summary>
+    public static long DecryptCbcTo(byte[] key, Stream encrypted, Stream target, IncrementalHash? hash, long? size = null, Action<long, long>? sizeMismatch = null)
     {
         if (encrypted.Length % 16 != 0)
             throw new InvalidDataException("Encrypted backup data is not a whole number of AES blocks.");
@@ -147,53 +149,57 @@ internal sealed class BackupDecryptor
         aes.Key = key;
         aes.Mode = CipherMode.CBC;
         aes.Padding = PaddingMode.None;
+        var start = encrypted.Position;
+        var total = encrypted.Length - start;
+        long plainLength = total;
+        var padded = false;
+        if (total >= 16)
+        {
+            // the last plaintext block = ECB(last cipher block) XOR previous cipher block (zero IV when it is the only block)
+            var tail = new byte[32];
+            var tailLen = (int)Math.Min(32, total);
+            encrypted.Seek(start + total - tailLen, SeekOrigin.Begin);
+            encrypted.ReadExactly(tail, 32 - tailLen, tailLen);
+            encrypted.Seek(start, SeekOrigin.Begin);
+            var last = aes.DecryptEcb(tail.AsSpan(16, 16), PaddingMode.None);
+            if (tailLen == 32)
+                for (var i = 0; i < 16; i++) last[i] ^= tail[i];
+            var pad = last[15];
+            padded = pad is >= 1 and <= 16 && last.AsSpan(16 - pad).ToArray().All(b => b == pad);
+            if (padded) plainLength = total - pad;
+        }
+        if (padded)
+        {
+            if (size is { } rec && rec != plainLength)
+                sizeMismatch?.Invoke(rec, plainLength);
+        }
+        else if (size is { } n && n >= 0 && n <= total)
+            plainLength = n;
         using var decryptor = aes.CreateDecryptor(key, new byte[16]);
         using var cs = new CryptoStream(encrypted, decryptor, CryptoStreamMode.Read, leaveOpen: true);
-        long limit = size is { } n && n >= 0 && n <= encrypted.Length ? n : -1;
+        var buf = new byte[StreamChunk];
         long written = 0;
-        void Emit(ReadOnlySpan<byte> span)
+        while (written < plainLength)
         {
-            target.Write(span);
-            hash?.AppendData(span);
-            written += span.Length;
-        }
-        var buf = new byte[StreamChunk + 16];
-        var held = 0; // the last 16 plaintext bytes, kept back when no size is recorded (they may be padding)
-        while (true)
-        {
-            var got = held;
+            var want = (int)Math.Min(buf.Length, plainLength - written);
+            var got = 0;
             int r;
-            while (got < buf.Length && (r = cs.Read(buf, got, buf.Length - got)) > 0)
+            while (got < want && (r = cs.Read(buf, got, want - got)) > 0)
                 got += r;
-            var eof = got < buf.Length;
-            if (limit >= 0)
-            {
-                Emit(buf.AsSpan(0, (int)Math.Min(got, limit - written)));
-                held = 0;
-            }
-            else if (!eof)
-            {
-                Emit(buf.AsSpan(0, got - 16));
-                buf.AsSpan(got - 16, 16).CopyTo(buf);
-                held = 16;
-            }
-            else
-            {
-                var pad = got > 0 ? buf[got - 1] : 0;
-                var padded = pad is >= 1 and <= 16 && got >= pad && buf.AsSpan(got - pad, pad).ToArray().All(b => b == pad);
-                Emit(buf.AsSpan(0, padded ? got - pad : got));
-            }
-            if (eof || (limit >= 0 && written >= limit))
-                return written;
+            if (got == 0) break;
+            target.Write(buf, 0, got);
+            hash?.AppendData(buf.AsSpan(0, got));
+            written += got;
         }
+        return written;
     }
 
     /// <summary>Streams one backup file decrypted given its Manifest.db record (a file with no key is copied as stored). Returns the plaintext length.</summary>
-    public long DecryptFileTo(Stream encrypted, byte[] fileRecordBlob, Stream target, IncrementalHash? hash)
+    public long DecryptFileTo(Stream encrypted, byte[] fileRecordBlob, Stream target, IncrementalHash? hash, Action<long, long>? sizeMismatch = null)
     {
         var (cls, wrapped, size) = ReadFileRecord(fileRecordBlob);
         if (wrapped is not null)
-            return DecryptCbcTo(UnwrapKey(wrapped, cls), encrypted, target, hash, size);
+            return DecryptCbcTo(UnwrapKey(wrapped, cls), encrypted, target, hash, size, sizeMismatch);
         return CopyHashed(encrypted, target, hash);
     }
 

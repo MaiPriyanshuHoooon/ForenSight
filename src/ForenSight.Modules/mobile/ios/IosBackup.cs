@@ -153,6 +153,14 @@ internal sealed class IosBackup
     /// <summary>What happened to a write-ahead log that came with this extracted database ("write-ahead log applied", "...0 frames applied", "...unreadable..."), or null when none came.</summary>
     public string? WalNote(string extractedPath) => _walNotes.GetValueOrDefault(extractedPath);
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _sizeNotes = new();
+
+    /// <summary>Set when the Manifest.db recorded size disagreed with the decrypted length (the file changed during the backup); null otherwise.</summary>
+    public string? SizeNote(string extractedPath) => _sizeNotes.GetValueOrDefault(extractedPath);
+
+    /// <summary>Files whose recorded size was stale, counted across every extraction so far.</summary>
+    public int SizeMismatchCount => _sizeNotes.Count;
+
     private static void TryDelete(string path)
     {
         try { File.Delete(path); }
@@ -269,7 +277,7 @@ internal sealed class IosBackup
         {
             using var input = UnlockedFileReader.OpenRegular(source);
             using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-            length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash) : BackupDecryptor.CopyHashed(input, output, hash);
+            length = _decryptor is not null && record is not null ? _decryptor.DecryptFileTo(input, record, output, hash, (rec, act) => _sizeNotes[target] = $"recorded size {rec:N0}, actual {act:N0} — file changed during backup; full file kept") : BackupDecryptor.CopyHashed(input, output, hash);
             done = true;
         }
         finally
