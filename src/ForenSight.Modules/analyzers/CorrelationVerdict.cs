@@ -177,27 +177,41 @@ internal static class CorrelationVerdict
 
     private static readonly string[] SystemRoots = { "tmp", "private", "etc", "var", "usr", "bin", "sbin", "opt", "lib", "lib64", "proc", "sys", "dev", "boot", "srv", "run", "snap", "cores", "System", "Library", "Applications" };
     private static readonly string[] WinSystemDirs = { "Windows", "Program Files", "Program Files (x86)", "ProgramData", "$WINDOWS.~BT", "System Volume Information", "Recovery" };
-    private static readonly string[] ToolDirs = { ".cache", ".npm", ".cargo", ".rustup", ".gradle", ".m2", ".nuget", ".dotnet", ".pyenv", ".rbenv", ".nvm", ".conda", ".tox", ".venv", ".git", ".claude", ".vscode", ".gem", ".bundle", ".node-gyp", ".cocoapods", ".oh-my-zsh", ".zsh_sessions" };
+    private static readonly string[] ToolDirs = { ".cache", ".npm", ".cargo", ".rustup", ".gradle", ".m2", ".nuget", ".dotnet", ".pyenv", ".rbenv", ".nvm", ".conda", ".claude", ".vscode", ".gem", ".bundle", ".node-gyp", ".cocoapods", ".oh-my-zsh", ".zsh_sessions" };
+    private static readonly string[] ProjectToolDirs = { ".git", ".tox", ".venv" };   // tool bookkeeping wherever a project sits
     private static readonly string[] AppDataVendors = { "Temp", "Packages", "Microsoft", "Google", "Mozilla", "Programs", "Adobe", "npm", "Code", "pip", "JetBrains", "Apple", "Apple Computer", "Discord", "Slack", "Zoom", "Dropbox", "Spotify", "Nuitka", "NuGet", "Docker", "Postman", "Opera Software", "BraveSoftware", "Comms", "ConnectedDevices", "CrashDumps", "D3DSCache", "VirtualStore" };
 
-    /// <summary>A person's document: not a system tree (/tmp, /Library, C:\Windows), not a path the noise rules call system churn, not a known tool cache or app-data folder. Cloud-sync folders, trash and user-named hidden folders (~/.private, C:\stash, UNC shares, %APPDATA%\stash) DO count: they are where files get hidden.
+    internal const string SystemFolder = "system folder", ToolCache = "tool cache", AppData = "app data", NoiseRule = "system-noise rule";
+
+    /// <summary>Why a hit path is not a person's document (a system tree, a tool cache or app-data folder directly under a home, a noise rule), or null when it is one. Cloud-sync folders, trash and user-named hidden folders (~/.private, C:\stash, UNC shares, %APPDATA%\stash) DO count: they are where files get hidden.
     /// Ceiling: anything under ~/Library other than iCloud Drive and CloudStorage is treated as app data.</summary>
-    private static bool UserFilePath(string? path, Func<string, bool> noise)
+    internal static string? NotUserFileReason(string? path, Func<string, bool> noise)
     {
-        if (string.IsNullOrEmpty(path)) return true;
+        if (string.IsNullOrEmpty(path)) return null;
         var parts = path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length > 3 && parts[0] == "System" && parts[1] == "Volumes" && parts[2] == "Data") parts = parts[3..];   // macOS Data volume
-        if (parts.Length > 0 && SystemRoots.Contains(parts[0], StringComparer.Ordinal)) return false;
-        if (parts.Length > 1 && parts[0].EndsWith(':') && WinSystemDirs.Contains(parts[1], StringComparer.OrdinalIgnoreCase)) return false;
-        for (var i = 0; i < parts.Length; i++)
+        if (parts.Length > 0 && SystemRoots.Contains(parts[0], StringComparer.Ordinal)) return SystemFolder;
+        if (parts.Length > 1 && parts[0].EndsWith(':') && WinSystemDirs.Contains(parts[1], StringComparer.OrdinalIgnoreCase)) return SystemFolder;
+        var home = HomeChildIndex(parts);
+        if (home >= 0 && home < parts.Length)
         {
-            var seg = parts[i];
-            if (ToolDirs.Contains(seg, StringComparer.OrdinalIgnoreCase)) return false;
-            if (seg.Equals("Library", StringComparison.OrdinalIgnoreCase) && i > 0 && !(i + 1 < parts.Length && (parts[i + 1] is "CloudStorage" || (parts[i + 1] == "Mobile Documents")))) return false;   // app data, except cloud-sync roots
-            if (seg.Equals("AppData", StringComparison.OrdinalIgnoreCase) && i + 2 < parts.Length && AppDataVendors.Contains(parts[i + 2], StringComparer.OrdinalIgnoreCase)) return false;
+            var seg = parts[home];
+            if (ToolDirs.Contains(seg, StringComparer.OrdinalIgnoreCase)) return ToolCache;
+            if (seg.Equals("Library", StringComparison.OrdinalIgnoreCase) && !(home + 1 < parts.Length && parts[home + 1] is "CloudStorage" or "Mobile Documents")) return AppData;   // app data, except cloud-sync roots
+            if (seg.Equals("AppData", StringComparison.OrdinalIgnoreCase) && home + 2 < parts.Length && AppDataVendors.Contains(parts[home + 2], StringComparer.OrdinalIgnoreCase)) return AppData;
         }
-        return !noise(path);
+        if (parts.Any(p => ProjectToolDirs.Contains(p, StringComparer.OrdinalIgnoreCase))) return ToolCache;
+        return noise(path) ? NoiseRule : null;
     }
+
+    /// <summary>Index of the first segment inside a home folder (/Users/x, /home/x, /root, C:\Users\x), or -1 when the path is not under one.</summary>
+    private static int HomeChildIndex(string[] parts) => parts switch
+    {
+        [var u, _, ..] when u.Equals("Users", StringComparison.OrdinalIgnoreCase) || u == "home" => 2,
+        ["root", ..] => 1,
+        [var d, var u, _, ..] when d.EndsWith(':') && u.Equals("Users", StringComparison.OrdinalIgnoreCase) => 3,
+        _ => -1,
+    };
 
     internal static string Cut(string v)
     {
@@ -239,9 +253,9 @@ internal static class CorrelationVerdict
         if (phoneOnly) return null;   // a phone verdict is out of scope
         var self = selfId ?? SelfIdentity.None;
         var selfRows = 0;
-        var outsideDocs = 0;
+        var outsideDocs = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var docNoise = NoiseClassifier.DocumentPathIsNoise(sidecarBaseDirectory);
-        bool UserDoc(string? p) { if (UserFilePath(p, docNoise)) return true; outsideDocs++; return false; }
+        bool UserDoc(string? p) { if (NotUserFileReason(p, docNoise) is not { } why) return true; outsideDocs[why] = outsideDocs.GetValueOrDefault(why) + 1; return false; }
         var acc = new Dictionary<string, Acc>(StringComparer.Ordinal);
         Acc Get(string id) { if (!acc.TryGetValue(id, out var a)) acc[id] = a = new Acc(i => ContentKey(facts[i])); return a; }
         void Add(string id, int index, string? findingId, string text, string? module, string? seize = null)
@@ -476,7 +490,7 @@ internal static class CorrelationVerdict
         // not examined
         var notExamined = new List<string>();
         void Not(bool cond, string text) { if (cond && !notExamined.Contains(text)) notExamined.Add(text); }
-        Not(outsideDocs > 0, $"{outsideDocs:N0} content hit(s) outside user document folders not scored.");
+        Not(outsideDocs.Count > 0, $"{outsideDocs.Values.Sum():N0} content hit(s) outside user document folders not scored ({string.Join(", ", outsideDocs.Select(kv => $"{kv.Key}: {kv.Value:N0}"))}).");
         Not(selfRows > 0, $"{selfRows:N0} row(s) from ForenSight's own run (its process, binary and output folder) were not scored.");
         Not(!actsOn, "Correlation rules were switched off for this scan, so linked-act indicators were not evaluated.");
         Not(!fileCat, $"The file-category scan {(Failed("crossplatform.filecategory") ? "failed" : "did not run")}: installed tools, wallets, torrents and cloud-sync folders were not examined.");

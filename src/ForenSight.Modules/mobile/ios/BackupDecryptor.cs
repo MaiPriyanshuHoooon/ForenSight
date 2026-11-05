@@ -142,14 +142,14 @@ internal sealed class BackupDecryptor
     /// Every plaintext byte written is also fed to <paramref name="hash"/>. Returns the plaintext length.</summary>
     public static long DecryptCbcTo(byte[] key, Stream encrypted, Stream target, IncrementalHash? hash, long? size = null, Action<string>? note = null)
     {
-        if (encrypted.Length % 16 != 0)
+        if (!encrypted.CanSeek) throw new InvalidDataException("Encrypted backup data must be seekable.");   // before Length, which a non-seekable stream throws on
+        if ((encrypted.Length - encrypted.Position) % 16 != 0)
             throw new InvalidDataException("Encrypted backup data is not a whole number of AES blocks.");
         RequireAesKey(key);
         using var aes = Aes.Create();
         aes.Key = key;
         aes.Mode = CipherMode.CBC;
         aes.Padding = PaddingMode.None;
-        if (!encrypted.CanSeek) throw new InvalidDataException("Encrypted backup data must be seekable.");
         var start = encrypted.Position;
         var total = encrypted.Length - start;
         long plainLength = total;

@@ -134,6 +134,18 @@ public static class ScanRunner
     /// <summary>File name of the sha256sum-compatible manifest of every other output file.</summary>
     public const string HashManifestFileName = "SHA256SUMS.txt";
 
+    /// <summary>The footprint.json a failed run left in its own case folder (&lt;output&gt;/&lt;case&gt;/ or one run-stamp level below), written at or after <paramref name="sinceUtc"/>; null when none. Never lists anything for a refused output root or a missing case number.</summary>
+    public static string? FindPartialFootprint(string outputRoot, string? caseNumber, DateTime sinceUtc)
+    {
+        if (!CaseNumber.IsValid(caseNumber) || RunIdentity.RefuseOutput(outputRoot) is not null) return null;
+        var caseDir = Path.Combine(outputRoot, CaseNumber.ToFolderName(caseNumber!));
+        if (!Directory.Exists(caseDir)) return null;
+        return Directory.EnumerateFiles(caseDir, "footprint.json", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, IgnoreInaccessible = true })
+            .Where(f => File.GetLastWriteTimeUtc(f) >= sinceUtc)   // this run's only, never an older run's
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
+    }
+
     public static async Task<ScanRunResult> RunAsync(
         IReadOnlyList<ICollectorModule> modules,
         IReadOnlyList<IAnalyzerModule> analyzers,
@@ -257,7 +269,7 @@ public static class ScanRunner
 
         // An output root that is or contains a user area would blind the self-exclusion and write into the evidence.
         if (RunIdentity.RefuseOutput(output) is { } outputRefusal)
-            throw new InvalidOperationException($"--output refused: {outputRefusal}. Choose a dedicated folder for the report, e.g. a subfolder such as ~/Desktop/ForenSight-Reports or one on the evidence drive.");
+            throw new InvalidOperationException($"--output refused: {outputRefusal}. Choose a dedicated folder on the collection/evidence drive.");
 
         // The case number NAMES THE FOLDER, it is not only a header stamp. Before this, every scan
         // wrote report.html/facts.json/footprint.json straight into --output under those fixed
