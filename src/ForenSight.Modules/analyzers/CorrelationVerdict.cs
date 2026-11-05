@@ -177,11 +177,14 @@ internal static class CorrelationVerdict
 
     private static readonly string[] HomeAppDirs = { "Library", "AppData", "$RECYCLE.BIN" };
 
-    /// <summary>A person's document: not a path the noise rules call system churn, and not app data, a tool cache or trash (a hidden or Library/AppData folder) anywhere in its path.</summary>
+    /// <summary>A person's document: under a user root (a home, another volume, a non-system drive), not a path the noise rules call system churn, and not app data, a tool cache or trash (a hidden or Library/AppData folder) anywhere in its path.</summary>
     private static bool UserFilePath(string? path, Func<string, bool> noise)
     {
         if (string.IsNullOrEmpty(path)) return true;
-        foreach (var seg in path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries))
+        var parts = path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 3 && parts[0] == "System" && parts[1] == "Volumes" && parts[2] == "Data") parts = parts[3..];   // macOS Data volume
+        if (parts.Length > 0 && !(parts[0] is "Users" or "home" or "root" or "Volumes" or "mnt" or "media") && !(parts[0].EndsWith(':') && (parts[0] != "C:" || (parts.Length > 1 && parts[1] == "Users")))) return false;   // a user root is required: /tmp, /private, /etc, /Library, C:\Windows are system trees
+        foreach (var seg in parts)
             if ((seg.Length > 1 && seg[0] == '.' && seg != "..") || HomeAppDirs.Contains(seg, StringComparer.OrdinalIgnoreCase)) return false;
         return !noise(path);
     }

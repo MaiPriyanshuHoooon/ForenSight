@@ -542,9 +542,10 @@ LEA_REGEX_LISTS = {
 # The engine's own SocialHandle detector covers the PLATFORM-URL form (instagram.com/<name>,
 # t.me/<name>); these cover the label-anchored prose form, which it deliberately does not, so the
 # two do not overlap.
-(?-i:\\b(?:instagram|insta|ig|telegram|snapchat|snap|twitter|x|tiktok|discord|signal|whatsapp)\\s*(?:id|handle|user(?:name)?)?\\s*[:@=]\\s*@?[A-Za-z0-9._]{3,30}\\b)
-\\b(?:liked|followed|shared|messaged|posted|commented)\\s+by\\s+@?[A-Za-z0-9._]{3,30}\\b
-\\buser(?:name)?\\s*[:=]\\s*@?[A-Za-z0-9._]{3,30}\\b
+# 'by <name>' needs an @ sigil (prose: 'followed by the'); separators stay on one line ([ \\t], never \\s).
+(?-i:\\b(?:instagram|insta|ig|telegram|snapchat|snap|twitter|tiktok|discord|signal|whatsapp)[ \\t]*(?:id|handle|user(?:name)?)?[ \\t]*[:@=][ \\t]*@?[A-Za-z0-9._]{3,30}\\b)
+\\b(?:liked|followed|shared|messaged|posted|commented)\\s+by\\s+@[A-Za-z0-9._]{3,30}\\b
+(?m)(?:^[ \\t]*user(?:name)?[ \\t]*[:=][ \\t]*@?|\\buser(?:name)?[ \\t]*[:=][ \\t]*@)[A-Za-z0-9._]{3,30}\\b
 """,
 
 }

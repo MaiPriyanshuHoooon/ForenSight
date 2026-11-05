@@ -32,7 +32,12 @@ public sealed class VerdictSweepReplayTests
         }
         var corpus = kept.Where(f => !f.Fields.Values.Any(v => v is not null && (v.Contains("ForenSight-Test-Corpus", StringComparison.Ordinal) || v.Contains("demo-sanctions", StringComparison.Ordinal)))).ToList();
         sb.AppendLine($"(c) additionally drops {kept.Count - corpus.Count} facts naming the operator's ForenSight-Test-Corpus folder or the demo-sanctions list");
-        foreach (var (label, set) in new[] { ("a-as-is", facts), ("b-planted-removed", kept), ("c-plus-test-corpus-removed", corpus) })
+        // the saved hits predate the current social-handles list; drop those it no longer matches, as a re-run of keyword matching would
+        var repo = AppContext.BaseDirectory; while (repo is not null && !File.Exists(Path.Combine(repo, "ForenSight.sln"))) repo = Path.GetDirectoryName(repo);
+        var rx = File.ReadAllLines(Path.Combine(repo!, "sidecar", "keywords-regex", "social-handles.txt")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => new System.Text.RegularExpressions.Regex(l, System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)).ToList();
+        var corpus2 = corpus.Where(f => !(f.SubArtifact == "Regex Hit" && f.Fields.GetValueOrDefault("listName") == "social-handles" && !rx.Any(r => r.IsMatch(f.Fields.GetValueOrDefault("matchedValue") ?? "")))).ToList();
+        sb.AppendLine($"(d) additionally drops {corpus.Count - corpus2.Count} social-handles regex hits the fixed list no longer matches");
+        foreach (var (label, set) in new[] { ("a-as-is", facts), ("b-planted-removed", kept), ("c-plus-test-corpus-removed", corpus), ("d-plus-social-handles-fixed", corpus2) })
         {
             var post = AnalysisPostPass.Apply(set, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
             var v = post.First(f => f.SubArtifact == "Triage Verdict");
@@ -41,6 +46,13 @@ public sealed class VerdictSweepReplayTests
             sb.AppendLine("reasons: " + v.Fields["reasons"]);
             sb.AppendLine("actions: " + v.Fields["actions"]);
             sb.AppendLine("lenses: " + v.Fields["lenses"]);
+            if (label.StartsWith("d-"))
+                foreach (var g in post.Where(f => f.Fields.GetValueOrDefault("finding_refs") is { } fr && fr.Contains("TRIAGE-VERDICT-01#", StringComparison.Ordinal))
+                    .GroupBy(f => (f.Fields["finding_refs"]!.Split(',').First(x => x.StartsWith("TRIAGE-VERDICT-01#")), f.SubArtifact)))
+                {
+                    var dirs = g.GroupBy(f => string.Join("/", (f.Fields.GetValueOrDefault("path") ?? f.Fields.GetValueOrDefault("target_path") ?? "-").Split('/').Take(6))).OrderByDescending(x => x.Count()).Take(8);
+                    sb.AppendLine($"BEHIND {g.Key.Item1} / {g.Key.SubArtifact}: {g.Count()} :: " + string.Join(" | ", dirs.Select(x => $"{x.Key} x{x.Count()}")));
+                }
         }
         sb.AppendLine("== removed by the planted filter (module | sub-artifact: count)");
         foreach (var (k, n) in removed) sb.AppendLine($"{k}: {n}");
