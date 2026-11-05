@@ -4,7 +4,7 @@ import { installAltDom, FNode } from "./alt-fake-dom.mjs";
 
 installAltDom();
 const dir = new URL("../src/modules/alt-views/", import.meta.url);
-export const { VIEWS, viewsFor, createAltSet, esc } = await import(new URL("registry.js", dir));
+export const { VIEWS, viewsFor, createAltSet } = await import(new URL("registry.js", dir));
 export const { virtualList } = await import(new URL("virtual-list.js", dir));
 export { FNode };
 
@@ -38,12 +38,25 @@ export function makeCtx({ rows, allFacts = rows, moduleId = "mobile.ios", subArt
   const all = renderAll
     ? (c, items, renderItem) => { c.replaceChildren(...items.map(renderItem)); return { scroller: c, setItems(n) { c.replaceChildren(...n.map(renderItem)); }, refresh() {}, scrollToIndex() {}, dispose() {} }; }
     : virtualList;
+  const siblings = (s) => allFacts.filter((f) => f.SubArtifact === s);
+  const entries = rows.map((fact) => { const t = Date.parse(fact.Fields?.timestamp_utc ?? ""); return { fact, ts: Number.isNaN(t) ? null : t, searchText: Object.values(fact.Fields ?? {}).join(" ").toLowerCase(), longFields: [] }; });
+  // family: this sub-artifact's rows, the module's siblings, and the cross-module names from every fact (no filter in the harness)
+  const family = (subs, { cross = [] } = {}) => {
+    const out = [], from = [];
+    for (const sub of subs) {
+      if (sub === subArtifact) { out.push(...rows); continue; }
+      const src = (cross.includes(sub) ? allFacts.filter((f) => f.SubArtifact === sub) : siblings(sub)).filter((f) => !rows.includes(f));
+      out.push(...src);
+      if (src.length) from.push({ sub, n: src.length });
+    }
+    return { rows: out, from, trimmed: [], pending: false };
+  };
   return {
     opened,
     ctx: {
-      rows, subArtifact, moduleId, truncation, esc, virtualList: all,
+      rows, entries, subArtifact, moduleId, truncation, virtualList: all, family,
       get allFacts() { return allFacts; },
-      siblings: (s) => allFacts.filter((f) => f.SubArtifact === s),
+      siblings, trimOf: () => null,
       openRecord: (f) => opened.push(f), onRecordClose() {},
     },
   };

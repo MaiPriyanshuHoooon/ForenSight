@@ -285,7 +285,7 @@ test("terminal replay: user selector filters, sudo and audit lines get their own
   assert.ok(!r.container.textContent.includes("$ ls"), "alice's line is filtered out");
 });
 
-test("terminal replay: a flagged command is still shown with its warning after it", { skip: "BUG: terminal-replay.js:43-46 the line object carries .warn, so renderItem takes the warning branch for the command itself; command text is never drawn and the warning renders twice" }, () => {
+test("terminal replay: a flagged command is still shown with its warning after it", () => {
   const r = show("terminal-replay", [cmd(min(2), "bob", "s1", "rm -rf /x", { risk_indicator: "Destructive" })], { subArtifact: "Shell Command History" });
   assert.match(byClass(r.container, "bc-item")[0].textContent, /\$ rm -rf \/x/);
   assert.equal(byClass(r.container, "bc-warn").length, 1);
@@ -318,7 +318,7 @@ test("process tree: cycles terminate and every process in them is still shown", 
   assert.ok(nodes(r.container).length >= 6);
 });
 
-test("process tree: each process in a cycle is listed once", { skip: "BUG: process-tree.js:35-38,46 cycle members keep each other as kids, so Expand all repeats them down to the depth-60 cap (6-process input renders 123 rows)" }, () => {
+test("process tree: each process in a cycle is listed once", () => {
   const rows = [proc("1", "2", "a"), proc("2", "1", "b"), proc("3", "4", "c"), proc("4", "5", "d"), proc("5", "3", "e"), proc("6", "6", "f")];
   const r = show("process-tree", rows, { subArtifact: "Process Snapshot" });
   byClass(r.container, "bc-chip").find((b) => b.textContent === "Expand all").click();
@@ -333,7 +333,7 @@ test("process tree: shell under a browser is flagged, risk and known-bad count a
   assert.match(r.container.textContent, /3 flagged/);
 });
 
-test("process tree: a very deep parent chain does not overflow the stack", { skip: "BUG: process-tree.js:36 walk() recurses once per level, RangeError between 4,000 and 5,000 levels deep (crafted ppid chain from seized data); see report" }, () => {
+test("process tree: a very deep parent chain does not overflow the stack", () => {
   const rows = Array.from({ length: 5000 }, (_, i) => proc(String(i), String(i - 1), "p"));
   show("process-tree", rows, { subArtifact: "Process Snapshot" });
 });
