@@ -1,0 +1,103 @@
+/* Batch B alternate views: scoped .abb-* classes, existing UI.md variables only, no backdrop-filter. */
+.abb { color: var(--color-text-secondary); font-size: 13px; min-width: 0; }
+.abb * { box-sizing: border-box; }
+.abb .abb-mono { font-family: var(--font-mono); }
+.abb .abb-muted { color: var(--color-text-muted); }
+.abb .abb-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--color-border-rest); }
+.abb input.abb-q { background: var(--color-bg-base); border: 1px solid var(--color-border-rest); border-radius: 9px; padding: 6px 10px; color: var(--color-text-primary); font: inherit; min-width: 180px; }
+.abb input.abb-q:focus-visible { outline: 2px solid var(--color-accent-cyan); }
+.abb .abb-chip { all: unset; cursor: pointer; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--color-border-rest); font-size: 12px; color: var(--color-text-secondary); }
+.abb .abb-chip[aria-pressed="true"] { background: var(--nav-active-bg); border-color: var(--color-accent-cyan); color: var(--color-text-primary); }
+.abb .abb-chip:focus-visible, .abb .abb-item:focus-visible, .abb .abb-btn:focus-visible { outline: 2px solid var(--color-accent-cyan); outline-offset: 1px; }
+.abb .abb-btn { all: unset; cursor: pointer; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--color-border-rest); color: var(--color-text-primary); font-size: 12px; }
+.abb .abb-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--color-bg-tertiary); color: var(--color-text-secondary); white-space: nowrap; }
+.abb .abb-pill.rose { background: var(--sev-high-bg); color: var(--color-high-rose); }
+.abb .abb-pill.amber { background: var(--sev-medium-bg); color: var(--color-warning-amber); }
+.abb .abb-pill.red { background: var(--sev-critical-bg); color: var(--color-critical-red); }
+.abb .abb-item { cursor: pointer; min-width: 0; }
+.abb .abb-item:hover { background: var(--nav-hover-bg); }
+.abb .abb-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.abb mark { background: var(--sev-medium-bg); color: var(--color-warning-amber); border-radius: 3px; padding: 0 2px; outline: 1px solid var(--color-warning-amber); }
+.abb .abb-more { margin: 10px 12px; }
+.abb .abb-empty { padding: 24px; text-align: center; color: var(--color-text-muted); }
+
+/* recents */
+.abb-rec-list { height: 620px; overflow: auto; }
+.abb-rec-row { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; height: 56px; padding: 0 14px; border-bottom: 1px solid var(--color-border-rest); }
+.abb-rec-row.missed .abb-rec-name, .abb-rec-row.missed .abb-rec-arrow { color: var(--color-high-rose); }
+.abb-rec-arrow { font-size: 18px; text-align: center; color: var(--color-text-muted); }
+.abb-rec-name { color: var(--color-text-primary); font-weight: 500; display: flex; gap: 6px; align-items: center; }
+.abb-rec-right { text-align: right; font-size: 12px; white-space: nowrap; }
+
+/* group roster */
+.abb-gr { display: grid; grid-template-columns: 300px 1fr; height: 640px; }
+.abb-gr-list { border-right: 1px solid var(--color-border-rest); display: flex; flex-direction: column; min-height: 0; }
+.abb-gr-scroll { flex: 1; overflow: auto; min-height: 0; }
+.abb-gr-item { height: 52px; padding: 6px 12px; border-bottom: 1px solid var(--color-border-rest); }
+.abb-gr-item[aria-selected="true"] { background: var(--nav-active-bg); }
+.abb-gr-detail { overflow: auto; padding: 14px 18px; min-width: 0; }
+.abb-gr-head { font-size: 20px; font-weight: 600; color: var(--color-text-primary); }
+.abb-mem { display: grid; grid-template-columns: 170px 1fr 120px; gap: 10px; align-items: center; padding: 3px 0; }
+.abb-mem-track { position: relative; height: 14px; background: var(--well-bg); border-radius: 4px; }
+.abb-mem-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; background: var(--color-accent-cyan); min-width: 3px; }
+.abb-mem-bar.removed { background: linear-gradient(90deg, var(--color-accent-cyan) 85%, var(--color-high-rose)); }
+.abb-mem-bar.left { background: linear-gradient(90deg, var(--color-accent-cyan) 85%, var(--color-warning-amber)); }
+
+/* reader */
+.abb-rd { display: grid; grid-template-columns: 320px 1fr; height: 640px; }
+.abb-rd-list { border-right: 1px solid var(--color-border-rest); overflow: auto; }
+.abb-rd-folder { height: 34px; padding: 8px 12px 0; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--color-text-muted); }
+.abb-rd-item { height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--color-border-rest); }
+.abb-rd-item[aria-selected="true"] { background: var(--nav-active-bg); }
+.abb-rd-item.deleted .abb-rd-t { color: var(--color-high-rose); }
+.abb-rd-pane { overflow: auto; padding: 16px 22px; min-width: 0; }
+.abb-rd-pane h3 { margin: 0 0 4px; font-size: 20px; color: var(--color-text-primary); }
+.abb-rd-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; color: var(--color-text-secondary); margin-top: 12px; }
+
+/* shelves */
+.abb-grp { padding: 12px 14px 4px; }
+.abb-grp > h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--color-text-primary); display: flex; gap: 8px; align-items: center; }
+.abb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.abb-tile { display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--color-border-rest); border-radius: 10px; background: var(--color-bg-surface); }
+.abb-tile.flag { border-color: var(--color-high-rose); }
+.abb-ico { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 15px; }
+.abb-tile .abb-n { color: var(--color-text-primary); font-weight: 500; }
+.abb-card { padding: 10px 12px; border: 1px solid var(--color-border-rest); border-radius: 12px; background: var(--color-bg-surface); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.abb-card.flag { border-color: var(--color-high-rose); }
+.abb-card .abb-n { color: var(--color-text-primary); font-weight: 600; font-size: 14px; }
+
+/* startup board */
+.abb-sb { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+.abb-sb-col { border: 1px solid var(--color-border-rest); border-radius: 12px; display: flex; flex-direction: column; min-width: 0; }
+.abb-sb-col > h4 { margin: 0; padding: 10px 12px; font-size: 13px; color: var(--color-text-primary); border-bottom: 1px solid var(--color-border-rest); display: flex; justify-content: space-between; }
+.abb-sb-list { height: 560px; overflow: auto; padding: 4px 8px; }
+.abb-sb-item { height: 58px; margin: 0 0 6px; padding: 6px 10px; border: 1px solid var(--color-border-rest); border-radius: 9px; background: var(--color-bg-surface); }
+.abb-sb-item.flag { outline: 2px solid var(--color-high-rose); outline-offset: -1px; }
+
+/* calendar */
+.abb-cal-months { max-height: 420px; overflow: auto; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 18px; }
+.abb-cal-m h5 { margin: 0 0 4px; font-size: 12px; color: var(--color-text-primary); }
+.abb-cal-g { display: grid; grid-template-columns: repeat(7, 22px); gap: 3px; }
+.abb-cal-d { all: unset; width: 22px; height: 22px; border-radius: 4px; background: var(--well-bg); font-size: 9px; color: var(--color-text-muted); text-align: center; line-height: 22px; cursor: default; }
+.abb-cal-d[data-n] { cursor: pointer; background: color-mix(in srgb, var(--color-accent-cyan) var(--p), var(--well-bg)); color: var(--color-text-primary); }
+.abb-cal-d.odd { outline: 2px solid var(--color-high-rose); outline-offset: -1px; }
+.abb-cal-d[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--color-text-primary); }
+.abb-cal-d:focus-visible { outline: 2px solid var(--color-accent-cyan); }
+.abb-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; align-items: end; height: 90px; padding: 0 14px; }
+.abb-hours > div { background: var(--color-accent-cyan); border-radius: 3px 3px 0 0; min-height: 2px; }
+.abb-hours > div.q { background: var(--color-high-rose); }
+.abb-hours-lbl { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; padding: 2px 14px 8px; font-size: 9px; color: var(--color-text-muted); text-align: center; }
+.abb-day-list { max-height: 220px; overflow: auto; padding: 4px 14px 12px; }
+.abb-day-row { padding: 4px 6px; border-bottom: 1px solid var(--color-border-rest); display: flex; gap: 10px; }
+
+/* hits in context */
+.abb-hc-list { height: 640px; overflow: auto; }
+.abb-hc-head { height: 64px; padding: 8px 14px; border-bottom: 1px solid var(--color-border-rest); background: var(--color-bg-tertiary); display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.abb-hc-head .abb-v { color: var(--color-text-primary); font-family: var(--font-mono); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.abb-hc-occ { height: 64px; padding: 6px 14px 6px 28px; border-bottom: 1px solid var(--color-border-rest); }
+.abb-hc-snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; max-height: 36px; overflow-wrap: anywhere; }
+
+@media print {
+  .abb .abb-rec-list, .abb .abb-gr, .abb .abb-rd, .abb .abb-sb-list, .abb .abb-hc-list, .abb .abb-cal-months, .abb .abb-gr-scroll { height: auto !important; max-height: none !important; overflow: visible !important; }
+  .abb mark { outline: none; background: #fde68a; color: #000; }
+}
