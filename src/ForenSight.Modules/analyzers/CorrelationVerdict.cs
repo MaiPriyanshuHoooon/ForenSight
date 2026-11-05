@@ -163,13 +163,34 @@ internal static class CorrelationVerdict
 
     private static string? V(Fact f, string k) => f.Fields.GetValueOrDefault(k);
 
-    private static readonly string[] TextFields = { "path", "image", "executable", "remote_address", "address", "matchedValue", "app", "tool", "name", "client", "torrent_name", "volume_path", "title" };
+    private static readonly string[] TextFields = { "path", "image", "executable", "remote_address", "address", "matchedValue", "app", "tool", "name", "client", "torrent_name", "volume_path", "title", "target_path", "local_path", "command", "url", "host", "provider" };
+
+    /// <summary>Cited text with control characters (NULs from recovered slack, line breaks) removed, then escaped for any left-over format characters.</summary>
+    private static string Cln(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (var c in s) { if (c is '\t' or '\r' or '\n') sb.Append(' '); else if (!char.IsControl(c)) sb.Append(c); }
+        return CorrelationEngine.Esc(sb.ToString().Trim());
+    }
+
+    private static string Cite(Fact f) => TextOf(f) is var t && t == Cln(f.SubArtifact) ? t : Cln(f.SubArtifact + ": " + TextOf(f));
+
+    private static readonly string[] HomeAppDirs = { "Library", "AppData", "$RECYCLE.BIN" };
+
+    /// <summary>A person's document: not a path the noise rules call system churn, and not app data, a tool cache or trash (a hidden or Library/AppData folder) anywhere in its path.</summary>
+    private static bool UserFilePath(string? path, Func<string, bool> noise)
+    {
+        if (string.IsNullOrEmpty(path)) return true;
+        foreach (var seg in path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries))
+            if ((seg.Length > 1 && seg[0] == '.' && seg != "..") || HomeAppDirs.Contains(seg, StringComparer.OrdinalIgnoreCase)) return false;
+        return !noise(path);
+    }
 
     private static string TextOf(Fact f)
     {
         foreach (var k in TextFields)
-            if (V(f, k) is { Length: > 0 } v) return CorrelationEngine.Esc(v.Length > 160 ? v[..160] : v);
-        return CorrelationEngine.Esc(f.SubArtifact);
+            if (V(f, k) is { Length: > 0 } v) return Cln(v.Length > 160 ? v[..160] : v);
+        return Cln(f.SubArtifact);
     }
 
     private static bool IsMobile(Fact f) => f.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) || (V(f, "sourceModuleId")?.StartsWith("mobile.", StringComparison.Ordinal) ?? false);
@@ -197,6 +218,8 @@ internal static class CorrelationVerdict
         IReadOnlyDictionary<string, int> moduleRows, string sidecarBaseDirectory, bool actsOn, bool phoneOnly, VerdictEvidence? evidence = null)
     {
         if (phoneOnly) return null;   // a phone verdict is out of scope
+        var self = SelfIdentity.From(facts);
+        var docNoise = NoiseClassifier.DocumentPathIsNoise(sidecarBaseDirectory);
         var acc = new Dictionary<string, Acc>(StringComparer.Ordinal);
         Acc Get(string id) { if (!acc.TryGetValue(id, out var a)) acc[id] = a = new Acc(i => ContentKey(facts[i])); return a; }
         void Add(string id, int index, string? findingId, string text, string? module, string? seize = null)
@@ -227,12 +250,12 @@ internal static class CorrelationVerdict
         for (var i = 0; i < facts.Count; i++)
         {
             var f = facts[i];
-            if (f.ModuleId == CorrelationTable.ModuleId || IsMobile(f)) continue;
+            if (f.ModuleId == CorrelationTable.ModuleId || IsMobile(f) || self.IsSelf(f)) continue;   // the tool never scores itself
             if (f.SubArtifact == "Document Content") docText = true;
             if (V(f, "noise_class") is { Length: > 0 } && !(f.Severity is { } nsv && nsv >= Severity.Medium)) continue;   // a stamped row DropSystemNoise will remove, unless an analyzer scored it Medium or above
             var rt = V(f, "record_type");
             var src = V(f, "sourceModuleId") ?? f.ModuleId;
-            if (f.Severity == Severity.CriticalIoc && f.SubArtifact + ": " + TextOf(f) is var ci && (criticalIoc is null || string.CompareOrdinal(ci, criticalIoc) < 0)) criticalIoc = ci;   // the ordinal smallest, never the first seen
+            if (f.Severity == Severity.CriticalIoc && Cite(f) is var ci && (criticalIoc is null || string.CompareOrdinal(ci, criticalIoc) < 0)) criticalIoc = ci;   // the ordinal smallest, never the first seen
             if (SubMap.TryGetValue(f.SubArtifact, out var mapped) || (rt == "installed item" && InstalledSubMap.TryGetValue(f.SubArtifact, out mapped)))
             {
                 Add(mapped, i, null, TextOf(f), src);
@@ -265,10 +288,10 @@ internal static class CorrelationVerdict
                 case "Crypto Address Watchlist Hit":
                     Add("watchlist", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "Keyword Hit" or "Regex Hit" when DocText(f) || TypedTerm(f):
+                case "Keyword Hit" or "Regex Hit" when TypedTerm(f) || (DocText(f) && UserFilePath(V(f, "path"), docNoise)):
                     Add("keyword", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "PII Hit" when DocText(f) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
+                case "PII Hit" when DocText(f) && UserFilePath(V(f, "path"), docNoise) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
                                     && Enum.TryParse<PiiKind>(mk[4..], out var kind) && FinancialKinds.Contains(kind):
                     Add("fin-number", i, null, TextOf(f), src);
                     break;
@@ -286,8 +309,12 @@ internal static class CorrelationVerdict
                     cloud.Add(V(f, "provider") ?? V(f, "app") ?? "a cloud-sync provider");
                     break;
                 case "USB Device History":
-                    usb.Add(V(f, "product") ?? V(f, "device_name") ?? V(f, "physical_device") ?? "unnamed device");
-                    if (V(f, "serial_number") is { Length: > 0 } sn) usbSerials.Add(sn);
+                    if (V(f, "serial_number") is { Length: > 0 } sn)
+                    {
+                        usbSerials.Add(sn);
+                        var vp = string.Join(" ", new[] { V(f, "vendor"), V(f, "product") }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                        if (new[] { vp, V(f, "device_name"), V(f, "physical_device"), V(f, "volume_name") }.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) is { } nm) usb.Add(nm);
+                    }
                     break;
             }
             if (f.ModuleId == "crossplatform.filecategory" && f.SubArtifact == "Encryption & Anti-Forensics" && rt == "container history" && V(f, "tool") is { } tool) encTools.Add(tool);
@@ -300,7 +327,7 @@ internal static class CorrelationVerdict
                 {
                     var a = Get(id);
                     a.Rows += s.Count;
-                    foreach (var ci in s.Cited) { a.Cited.Add(CorrelationEngine.Esc(s.Sample.Length > 160 ? s.Sample[..160] : s.Sample), ci); a.Modules.Add(facts[ci].ModuleId); }
+                    foreach (var ci in s.Cited) { a.Cited.Add(Cln(s.Sample.Length > 160 ? s.Sample[..160] : s.Sample), ci); a.Modules.Add(facts[ci].ModuleId); }
                 }
 
         // linked-act findings
@@ -318,7 +345,7 @@ internal static class CorrelationVerdict
                 a.FindingIds.Add(fid);
                 foreach (var m in StepModules(fnd)) if (!m.StartsWith("analyzers.", StringComparison.Ordinal)) a.Modules.Add(m);
                 if (byFinding.TryGetValue(fid, out var idxs))
-                    foreach (var ci in idxs) if (facts[ci].ModuleId != CorrelationTable.ModuleId) a.Cited.Add(CorrelationEngine.Esc(facts[ci].SubArtifact + ": " + TextOf(facts[ci])), ci);
+                    foreach (var ci in idxs) if (facts[ci].ModuleId != CorrelationTable.ModuleId) a.Cited.Add(Cite(facts[ci]), ci);
             }
 
         // indicators in table order
@@ -408,16 +435,16 @@ internal static class CorrelationVerdict
         var actions = new List<(string Level, string Text, string? Reason, string? Ref)>();
         string? FirstFinding(string id) => acc.TryGetValue(id, out var a) ? a.FindingIds.FirstOrDefault() : null;
         string Join(IEnumerable<string> s) => string.Join(", ", s.Take(3));
-        if (c2Live.Count > 0) actions.Add(("act", CorrelationEngine.Esc($"A live connection to a listed address is open ({Join(c2Live)}). Isolate the network before anything else. Do not browse from this machine."), c2Established ? "c2-established" : "known-bad-image", FirstFinding("c2-established")));
-        if (c2Attempt.Count > 0 && c2Live.Count == 0) actions.Add(("act", CorrelationEngine.Esc($"A connection attempt to a listed address was recorded ({Join(c2Attempt)}). Keep the machine off the network."), "c2-attempt", FirstFinding("c2-attempt")));
+        if (c2Live.Count > 0) actions.Add(("act", Cln($"A live connection to a listed address is open ({Join(c2Live)}). Isolate the network before anything else. Do not browse from this machine."), c2Established ? "c2-established" : "known-bad-image", FirstFinding("c2-established")));
+        if (c2Attempt.Count > 0 && c2Live.Count == 0) actions.Add(("act", Cln($"A connection attempt to a listed address was recorded ({Join(c2Attempt)}). Keep the machine off the network."), "c2-attempt", FirstFinding("c2-attempt")));
         if (fdeVolumes.Count > 0 || encryptors.Count > 0)
-            actions.Add(("act", CorrelationEngine.Esc(fdeVolumes.Count > 0 ? $"Full-disk encryption is active on {Join(fdeVolumes)}. Do not power off. Capture RAM and the recovery key first." : $"An encryption program is running ({Join(encryptors)}). Do not power off. Capture RAM first."), null, null));
+            actions.Add(("act", Cln(fdeVolumes.Count > 0 ? $"Full-disk encryption is active on {Join(fdeVolumes)}. Do not power off. Capture RAM and the recovery key first." : $"An encryption program is running ({Join(encryptors)}). Do not power off. Capture RAM first."), null, null));
         if (encTools.Count > 0 || presentIds.Contains("enc-used") || presentIds.Contains("container"))
-            actions.Add(("info", CorrelationEngine.Esc($"{(encTools.Count > 0 ? Join(encTools) : "An encryption tool")} present. Look for containers on external media and image them too."), presentIds.Contains("enc-used") ? "enc-used" : presentIds.Contains("container") ? "container" : "enc-tool", FirstFinding("enc-used")));
+            actions.Add(("info", Cln($"{(encTools.Count > 0 ? Join(encTools) : "An encryption tool")} present. Look for containers on external media and image them too."), presentIds.Contains("enc-used") ? "enc-used" : presentIds.Contains("container") ? "container" : "enc-tool", FirstFinding("enc-used")));
         foreach (var o in posture.OffHost.Take(3))
-            actions.Add(("act", CorrelationEngine.Esc($"{V(o, "item")} is not on this disk ({V(o, "location")}). Seize or request it before leaving."), null, null));
-        foreach (var p in cloud.Take(3)) actions.Add(("info", CorrelationEngine.Esc($"{p} sync present. Note the account for a legal request."), null, null));
-        if (usbSerials.Count > 0) actions.Add(("act", CorrelationEngine.Esc($"{usbSerials.Count} USB device serial(s) recorded. Find and seize the device(s), starting with {usb.First()}."), null, null));
+            actions.Add(("act", Cln($"{V(o, "item")} is not on this disk ({V(o, "location")}). Seize or request it before leaving."), null, null));
+        foreach (var p in cloud.Take(3)) actions.Add(("info", Cln($"{p} sync present. Note the account for a legal request."), null, null));
+        if (usbSerials.Count > 0) actions.Add(("act", Cln($"{usbSerials.Count} USB device serial(s) recorded. Find and seize the device(s){(usb.Count > 0 ? ", starting with " + usb.First() : "")}."), null, null));
         if (presentIds.Contains("watchlist") || presentIds.Contains("wallet-used") || presentIds.Contains("wallet-present"))
             actions.Add(("act", "Record the wallet addresses and capture the wallet files. Do not transact.", presentIds.Contains("watchlist") ? "watchlist" : presentIds.Contains("wallet-used") ? "wallet-used" : "wallet-present", FirstFinding("wallet-used")));
         if (presentIds.Contains("autostart-user")) actions.Add(("act", "Programs auto-start from user folders. Preserve them before power-down.", "autostart-user", FirstFinding("autostart-user")));
@@ -508,8 +535,8 @@ internal static class CorrelationVerdict
             ["handling_flags"] = Json(w =>
             {
                 w.WriteStartObject();
-                w.WriteStartArray("fde_volumes"); foreach (var v in fdeVolumes) w.WriteStringValue(CorrelationEngine.Esc(v)); w.WriteEndArray();
-                w.WriteStartArray("running_encryptors"); foreach (var v in encryptors) w.WriteStringValue(CorrelationEngine.Esc(v)); w.WriteEndArray();
+                w.WriteStartArray("fde_volumes"); foreach (var v in fdeVolumes) w.WriteStringValue(Cln(v)); w.WriteEndArray();
+                w.WriteStartArray("running_encryptors"); foreach (var v in encryptors) w.WriteStringValue(Cln(v)); w.WriteEndArray();
                 w.WriteEndObject();
             }),
             ["confidence"] = confidence,

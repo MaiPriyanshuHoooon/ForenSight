@@ -1,0 +1,80 @@
+using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
+using Xunit;
+using static ForenSight.Tests.Functional.CorrelationKit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>The six Mac-sweep verdict false positives, over synthetic facts only.</summary>
+public sealed class CorrelationVerdictFalsePositiveTests
+{
+    private const string KH = "analyzers.keywordhash";
+
+    private static Fact Verdict(params Fact[] facts) =>
+        Assert.Single(Run(facts, new FootprintLog(), "/nonexistent-sidecar", false), f => f.ModuleId == Corr && f.SubArtifact == CorrelationVerdict.Sub);
+
+    private static bool Has(Fact v, string id) => v.Fields["lenses"]!.Contains($"\"id\":\"{id}\"", StringComparison.Ordinal);
+
+    private static Fact Hit(string sub, string path, params (string, string)[] extra) =>
+        Finding(KH, sub, Severity.Medium, new[] { ("sourceModuleId", "crossplatform.contentextraction"), ("sourceSubArtifact", "Document Content"), ("fieldName", "text_content"), ("listName", "syn"), ("matchedValue", "x"), ("path", path) }.Concat(extra).ToArray());
+
+    private static Fact SelfProc(string image = "/work/bin/Release/net8.0/forensight") =>
+        Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "10"), ("image", image), ("cmdline", image + " scan --output /out/run --case-number SYN-1 --license l"));
+
+    [Fact]
+    public void Tool_never_scores_itself_by_binary_or_output_folder()
+    {
+        var self = SelfProc();
+        var s = SelfIdentity.From(new[] { self });
+        Assert.True(s.IsSelf(self));
+        Assert.True(s.IsSelf(Mod("crossplatform.filecategory", "File Hash", ("path", "/out/run/report.html"))));
+        Assert.False(s.IsSelf(Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "11"), ("image", "/usr/local/bin/forensight-other-tool"))));
+        var bad = new Fact("analyzers.liveioc", "Known-Bad Process Image", FactClassification.ThreatAnomaly, Fields(("path", "/work/bin/Release/net8.0/forensight"), ("currently_running", "true"), ("listOrSet", "kb")), Severity.High);
+        Assert.False(Has(Verdict(self, bad), "known-bad-image"));
+    }
+
+    [Theory]
+    [InlineData("/Library/Developer/CommandLineTools/Library/Developer/Acknowledgments.pdf")]
+    [InlineData("/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/idlelib/extend.txt")]
+    [InlineData("/Users/a/.claude/plugins/.trash/123/figma/README.md")]
+    [InlineData("/Users/a/Library/Application Support/App/notes.txt")]
+    public void Hits_in_system_or_app_files_do_not_score(string path)
+    {
+        Assert.False(Has(Verdict(Hit("Regex Hit", path)), "keyword"));
+        Assert.False(Has(Verdict(Hit("PII Hit", path, ("matchKind", "pii:CreditCard"), ("checksumValid", "True"))), "fin-number"));
+    }
+
+    [Fact]
+    public void Hits_in_user_documents_still_score()
+    {
+        Assert.True(Has(Verdict(Hit("Regex Hit", "/Users/a/Documents/n.txt")), "keyword"));
+        Assert.True(Has(Verdict(Hit("PII Hit", "/Users/a/Documents/n.txt", ("matchKind", "pii:CreditCard"), ("checksumValid", "True"))), "fin-number"));
+    }
+
+    [Fact]
+    public void Cited_text_has_no_control_characters()
+    {
+        var y = Finding("analyzers.yara", "YARA Hit", Severity.High, ("sourceModuleId", "crossplatform.filecategory"), ("path", "/Users/a/Documents/y\0\0\0.bin"), ("ruleName", "r"));
+        var v = Verdict(y);
+        Assert.DoesNotContain("^@", v.Fields["reasons"]);
+        Assert.DoesNotContain("\\u0000", v.Fields["lenses"]);
+    }
+
+    [Fact]
+    public void Usb_action_never_ends_with_an_empty_name()
+    {
+        var empty = Mod("crossplatform.osmetrics", "USB Device History", ("serial_number", "S1"), ("device_name", ""), ("vendor", ""), ("product", ""), ("physical_device", ""), ("volume_name", ""));
+        Assert.DoesNotContain("starting with", Verdict(empty).Fields["actions"]);
+        var named = Mod("crossplatform.osmetrics", "USB Device History", ("serial_number", "S1"), ("vendor", "Acme"), ("product", "Stick 9"));
+        Assert.Contains("starting with Acme Stick 9.", Verdict(named).Fields["actions"]);
+    }
+
+    [Fact]
+    public void Citation_names_the_file_not_the_sub_artifact_twice()
+    {
+        var d = new Fact("crossplatform.browser", "Downloads", FactClassification.ThreatAnomaly, Fields(("target_path", "/Users/a/Downloads/tool.bin")), Severity.CriticalIoc);
+        var e = Verdict(d).Fields["tier_explanation"]!;
+        Assert.Contains("Downloads: /Users/a/Downloads/tool.bin", e);
+        Assert.DoesNotContain("Downloads: Downloads", e);
+    }
+}

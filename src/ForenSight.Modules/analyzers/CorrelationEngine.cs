@@ -170,6 +170,7 @@ internal sealed class CorrelationEngine
     internal IReadOnlyDictionary<string, string>? PackSources;   // rule id to its HQ pack file, set by Apply
     internal CryptoWatchlist Watchlist = CryptoWatchlist.None;   // set by Apply; read only by COR-POSTURE-01
     internal string SidecarDir = "";   // set by Apply; read only by the triage verdict (list presence when no scan evidence exists)
+    internal SelfIdentity Self = SelfIdentity.None;   // ForenSight's own binary and output folder, set by Apply
     internal VerdictEvidence? ScanEvidence;   // set by Apply when a scan supplied its module credits; read only by the triage verdict
     internal bool PostureOn = true;   // a named built-in rule, so the playbooks-off switch turns it off with the other playbooks
     internal bool MacScan;   // set by Apply from the facts' source modules, never from the host running the analysis
@@ -207,6 +208,7 @@ internal sealed class CorrelationEngine
         _moduleRows[fact.ModuleId] = _moduleRows.GetValueOrDefault(fact.ModuleId) + 1;
         var rk = (fact.ModuleId, fact.SubArtifact);
         _subRows[rk] = _subRows.GetValueOrDefault(rk) + 1;
+        if (Self.IsSelf(fact)) return;   // the tool never correlates itself
         if (!_resolved.TryGetValue(rk, out var projections))
         {
             CorrelationTable.Projections.TryGetValue(rk, out var p);
@@ -820,7 +822,7 @@ internal sealed class CorrelationEngine
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
         var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
         var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint.Snapshot().Any(x => x.Detail.Contains("crypto address watchlist", StringComparison.Ordinal)) ? new FootprintLog() : footprint, null, CorrelationTable.ModuleId);   // the keyword analyzer already disclosed it; one line only
-        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, SidecarDir = sidecarBaseDirectory, ScanEvidence = modulesRun is null ? null : VerdictEvidence.From(modulesRun, footprint), MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)) };
+        var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, SidecarDir = sidecarBaseDirectory, ScanEvidence = modulesRun is null ? null : VerdictEvidence.From(modulesRun, footprint), MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)), Self = SelfIdentity.From(facts) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);

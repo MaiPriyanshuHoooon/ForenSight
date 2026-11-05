@@ -682,6 +682,13 @@ public static class NoiseClassifier
                   || normalizedPath.Contains(Contains, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>True for a path the path rules would stamp as system churn were it an extracted document (dev toolchains, frameworks, caches); every rule applies, since a path only matches its own OS's globs.</summary>
+    internal static Func<string, bool> DocumentPathIsNoise(string sidecarBaseDirectory)
+    {
+        var rules = LoadRules(sidecarBaseDirectory).Set.Rules.Select(CompiledRule.Compile).ToList();
+        return p => MatchPathRule(new Fact(ContentExtractionModuleId, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["path"] = p }, null), rules) is not null;
+    }
+
     private static CompiledRule? MatchPathRule(Fact fact, IReadOnlyList<CompiledRule> rules)
     {
         // Unscoped rules stay off Spotlight rows until a real-path replay counts their hits under user folders (plan section 12 build status).
