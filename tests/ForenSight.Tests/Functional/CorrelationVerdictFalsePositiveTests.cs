@@ -21,16 +21,79 @@ public sealed class CorrelationVerdictFalsePositiveTests
     private static Fact SelfProc(string image = "/work/bin/Release/net8.0/forensight") =>
         Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "10"), ("image", image), ("cmdline", image + " scan --output /out/run --case-number SYN-1 --license l"));
 
+    private static readonly RunIdentity Me = new(10, "/work/bin/Release/net8.0/forensight", "/out/run");
+
+    private static IReadOnlyList<Fact> RunAs(RunIdentity? id, FootprintLog fp, params Fact[] facts) =>
+        CorrelationEngine.Apply(facts.ToList(), "/nonexistent-sidecar", fp, false, null, id);
+
+    private static Fact VerdictAs(RunIdentity? id, params Fact[] facts) =>
+        Assert.Single(RunAs(id, new FootprintLog(), facts), f => f.ModuleId == Corr && f.SubArtifact == CorrelationVerdict.Sub);
+
     [Fact]
-    public void Tool_never_scores_itself_by_binary_or_output_folder()
+    public void Tool_never_scores_itself_by_pid_binary_or_output_folder()
     {
         var self = SelfProc();
-        var s = SelfIdentity.From(new[] { self });
+        var s = SelfIdentity.From(Me);
         Assert.True(s.IsSelf(self));
         Assert.True(s.IsSelf(Mod("crossplatform.filecategory", "File Hash", ("path", "/out/run/report.html"))));
         Assert.False(s.IsSelf(Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "11"), ("image", "/usr/local/bin/forensight-other-tool"))));
+        Assert.False(s.IsSelf(Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "99"), ("image", "/work/bin/Release/net8.0/forensight"))));   // right image, wrong pid
         var bad = new Fact("analyzers.liveioc", "Known-Bad Process Image", FactClassification.ThreatAnomaly, Fields(("path", "/work/bin/Release/net8.0/forensight"), ("currently_running", "true"), ("listOrSet", "kb")), Severity.High);
-        Assert.False(Has(Verdict(self, bad), "known-bad-image"));
+        Assert.False(Has(VerdictAs(Me, self, bad), "known-bad-image"));
+        Assert.True(Has(VerdictAs(null, self, bad), "known-bad-image"));   // an old sweep carries no identity: nothing is excluded
+    }
+
+    [Fact]
+    public void A_decoy_forensight_process_row_excludes_no_user_fact_and_the_exclusion_is_disclosed()
+    {
+        var decoy = Mod("crossplatform.liveioc", "Process Snapshot", ("pid", "77"), ("image", "/Users/a/bin/forensight-x"), ("cmdline", "/Users/a/bin/forensight-x --case-number x --output /Users"));
+        var userHit = Hit("Regex Hit", "/Users/a/Documents/n.txt");
+        Assert.False(SelfIdentity.From(Me).IsSelf(decoy));
+        Assert.False(SelfIdentity.From(Me).IsSelf(userHit));
+        Assert.True(Has(VerdictAs(Me, decoy, userHit), "keyword"));
+        var fp = new FootprintLog();
+        var v = Assert.Single(RunAs(Me, fp, SelfProc(), decoy, userHit), f => f.ModuleId == Corr && f.SubArtifact == CorrelationVerdict.Sub);
+        Assert.Contains("1 row(s) from ForenSight", v.Fields["not_examined"]);
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 row(s) belonging to ForenSight's own run"));
+    }
+
+    [Fact]
+    public void Run_identity_round_trips_and_output_roots_over_user_areas_are_refused()
+    {
+        Assert.Equal(Me, RunIdentity.TryParse(Me.Describe()));
+        foreach (var bad in new[] { "/", "/Users", "/home", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) })
+            Assert.NotNull(RunIdentity.RefuseOutput(bad));
+        Assert.Null(RunIdentity.RefuseOutput(Path.Combine(Path.GetTempPath(), "fs-case-out")));
+    }
+
+    [Fact]
+    public void Truncation_never_splits_a_surrogate_pair()
+    {
+        var s = new string('a', 159) + "\U0001F600tail";
+        var cut = CorrelationVerdict.Cut(s);
+        Assert.Equal(159, cut.Length);
+        Assert.DoesNotContain(cut, char.IsSurrogate);
+    }
+
+    [Theory]
+    [InlineData("/Users/a/Library/Mobile Documents/com~apple~CloudDocs/plan.txt")]
+    [InlineData("/Users/a/Library/CloudStorage/OneDrive-Personal/plan.txt")]
+    [InlineData("/Users/a/.Trash/plan.txt")]
+    [InlineData("/home/a/.local/share/Trash/files/plan.txt")]
+    [InlineData("/home/a/.private/plan.txt")]
+    [InlineData("C:\\stash\\plan.txt")]
+    [InlineData("C:\\Users\\a\\AppData\\Roaming\\stash\\plan.txt")]
+    [InlineData("C:\\$RECYCLE.BIN\\S-1-5-21\\$R1.txt")]
+    [InlineData("\\\\fileserver\\share\\plan.txt")]
+    public void Hits_in_cloud_sync_trash_and_hiding_places_score(string path) =>
+        Assert.True(Has(Verdict(Hit("Regex Hit", path)), "keyword"));
+
+    [Fact]
+    public void Hits_outside_user_document_folders_are_counted_in_a_verdict_note()
+    {
+        var v = Verdict(Hit("Regex Hit", "/tmp/x/n.txt"), Hit("Regex Hit", "/Users/a/.claude/plugins/.trash/1/README.md"));
+        Assert.False(Has(v, "keyword"));
+        Assert.Contains("2 content hit(s) outside user document folders not scored", v.Fields["not_examined"]);
     }
 
     [Theory]

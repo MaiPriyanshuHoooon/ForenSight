@@ -175,24 +175,40 @@ internal static class CorrelationVerdict
 
     private static string Cite(Fact f) => TextOf(f) is var t && t == Cln(f.SubArtifact) ? t : Cln(f.SubArtifact + ": " + TextOf(f));
 
-    private static readonly string[] HomeAppDirs = { "Library", "AppData", "$RECYCLE.BIN" };
+    private static readonly string[] SystemRoots = { "tmp", "private", "etc", "var", "usr", "bin", "sbin", "opt", "lib", "lib64", "proc", "sys", "dev", "boot", "srv", "run", "snap", "cores", "System", "Library", "Applications" };
+    private static readonly string[] WinSystemDirs = { "Windows", "Program Files", "Program Files (x86)", "ProgramData", "$WINDOWS.~BT", "System Volume Information", "Recovery" };
+    private static readonly string[] ToolDirs = { ".cache", ".npm", ".cargo", ".rustup", ".gradle", ".m2", ".nuget", ".dotnet", ".pyenv", ".rbenv", ".nvm", ".conda", ".tox", ".venv", ".git", ".claude", ".vscode", ".gem", ".bundle", ".node-gyp", ".cocoapods", ".oh-my-zsh", ".zsh_sessions" };
+    private static readonly string[] AppDataVendors = { "Temp", "Packages", "Microsoft", "Google", "Mozilla", "Programs", "Adobe", "npm", "Code", "pip", "JetBrains", "Apple", "Apple Computer", "Discord", "Slack", "Zoom", "Dropbox", "Spotify", "Nuitka", "NuGet", "Docker", "Postman", "Opera Software", "BraveSoftware", "Comms", "ConnectedDevices", "CrashDumps", "D3DSCache", "VirtualStore" };
 
-    /// <summary>A person's document: under a user root (a home, another volume, a non-system drive), not a path the noise rules call system churn, and not app data, a tool cache or trash (a hidden or Library/AppData folder) anywhere in its path.</summary>
+    /// <summary>A person's document: not a system tree (/tmp, /Library, C:\Windows), not a path the noise rules call system churn, not a known tool cache or app-data folder. Cloud-sync folders, trash and user-named hidden folders (~/.private, C:\stash, UNC shares, %APPDATA%\stash) DO count: they are where files get hidden.
+    /// Ceiling: anything under ~/Library other than iCloud Drive and CloudStorage is treated as app data.</summary>
     private static bool UserFilePath(string? path, Func<string, bool> noise)
     {
         if (string.IsNullOrEmpty(path)) return true;
         var parts = path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length > 3 && parts[0] == "System" && parts[1] == "Volumes" && parts[2] == "Data") parts = parts[3..];   // macOS Data volume
-        if (parts.Length > 0 && !(parts[0] is "Users" or "home" or "root" or "Volumes" or "mnt" or "media") && !(parts[0].EndsWith(':') && (parts[0] != "C:" || (parts.Length > 1 && parts[1] == "Users")))) return false;   // a user root is required: /tmp, /private, /etc, /Library, C:\Windows are system trees
-        foreach (var seg in parts)
-            if ((seg.Length > 1 && seg[0] == '.' && seg != "..") || HomeAppDirs.Contains(seg, StringComparer.OrdinalIgnoreCase)) return false;
+        if (parts.Length > 0 && SystemRoots.Contains(parts[0], StringComparer.Ordinal)) return false;
+        if (parts.Length > 1 && parts[0].EndsWith(':') && WinSystemDirs.Contains(parts[1], StringComparer.OrdinalIgnoreCase)) return false;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var seg = parts[i];
+            if (ToolDirs.Contains(seg, StringComparer.OrdinalIgnoreCase)) return false;
+            if (seg.Equals("Library", StringComparison.OrdinalIgnoreCase) && i > 0 && !(i + 1 < parts.Length && (parts[i + 1] is "CloudStorage" || (parts[i + 1] == "Mobile Documents")))) return false;   // app data, except cloud-sync roots
+            if (seg.Equals("AppData", StringComparison.OrdinalIgnoreCase) && i + 2 < parts.Length && AppDataVendors.Contains(parts[i + 2], StringComparer.OrdinalIgnoreCase)) return false;
+        }
         return !noise(path);
+    }
+
+    internal static string Cut(string v)
+    {
+        if (v.Length <= 160) return v;
+        return v[..(char.IsHighSurrogate(v[159]) ? 159 : 160)];   // never split a surrogate pair
     }
 
     private static string TextOf(Fact f)
     {
         foreach (var k in TextFields)
-            if (V(f, k) is { Length: > 0 } v) return Cln(v.Length > 160 ? v[..160] : v);
+            if (V(f, k) is { Length: > 0 } v) return Cln(Cut(v));
         return Cln(f.SubArtifact);
     }
 
@@ -223,7 +239,9 @@ internal static class CorrelationVerdict
         if (phoneOnly) return null;   // a phone verdict is out of scope
         var self = selfId ?? SelfIdentity.None;
         var selfRows = 0;
+        var outsideDocs = 0;
         var docNoise = NoiseClassifier.DocumentPathIsNoise(sidecarBaseDirectory);
+        bool UserDoc(string? p) { if (UserFilePath(p, docNoise)) return true; outsideDocs++; return false; }
         var acc = new Dictionary<string, Acc>(StringComparer.Ordinal);
         Acc Get(string id) { if (!acc.TryGetValue(id, out var a)) acc[id] = a = new Acc(i => ContentKey(facts[i])); return a; }
         void Add(string id, int index, string? findingId, string text, string? module, string? seize = null)
@@ -292,10 +310,10 @@ internal static class CorrelationVerdict
                 case "Crypto Address Watchlist Hit":
                     Add("watchlist", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "Keyword Hit" or "Regex Hit" when TypedTerm(f) || (DocText(f) && UserFilePath(V(f, "path"), docNoise)):
+                case "Keyword Hit" or "Regex Hit" when TypedTerm(f) || (DocText(f) && UserDoc(V(f, "path"))):
                     Add("keyword", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "PII Hit" when DocText(f) && UserFilePath(V(f, "path"), docNoise) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
+                case "PII Hit" when DocText(f) && UserDoc(V(f, "path")) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
                                     && Enum.TryParse<PiiKind>(mk[4..], out var kind) && FinancialKinds.Contains(kind):
                     Add("fin-number", i, null, TextOf(f), src);
                     break;
@@ -331,7 +349,7 @@ internal static class CorrelationVerdict
                 {
                     var a = Get(id);
                     a.Rows += s.Count;
-                    foreach (var ci in s.Cited) { a.Cited.Add(Cln(s.Sample.Length > 160 ? s.Sample[..160] : s.Sample), ci); a.Modules.Add(facts[ci].ModuleId); }
+                    foreach (var ci in s.Cited) { a.Cited.Add(Cln(Cut(s.Sample)), ci); a.Modules.Add(facts[ci].ModuleId); }
                 }
 
         // linked-act findings
@@ -458,6 +476,7 @@ internal static class CorrelationVerdict
         // not examined
         var notExamined = new List<string>();
         void Not(bool cond, string text) { if (cond && !notExamined.Contains(text)) notExamined.Add(text); }
+        Not(outsideDocs > 0, $"{outsideDocs:N0} content hit(s) outside user document folders not scored.");
         Not(selfRows > 0, $"{selfRows:N0} row(s) from ForenSight's own run (its process, binary and output folder) were not scored.");
         Not(!actsOn, "Correlation rules were switched off for this scan, so linked-act indicators were not evaluated.");
         Not(!fileCat, $"The file-category scan {(Failed("crossplatform.filecategory") ? "failed" : "did not run")}: installed tools, wallets, torrents and cloud-sync folders were not examined.");

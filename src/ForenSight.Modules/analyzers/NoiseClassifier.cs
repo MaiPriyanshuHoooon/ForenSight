@@ -682,12 +682,21 @@ public static class NoiseClassifier
                   || normalizedPath.Contains(Contains, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>True for a path the path rules would stamp as system churn were it an extracted document (dev toolchains, frameworks, caches); every rule applies, since a path only matches its own OS's globs.</summary>
+    /// <summary>True for a path the path rules would stamp as system churn were it an extracted document; only the rules of the path's own OS (by its shape) and the OS-agnostic ones apply.</summary>
     internal static Func<string, bool> DocumentPathIsNoise(string sidecarBaseDirectory)
     {
-        var rules = LoadRules(sidecarBaseDirectory).Set.Rules.Select(CompiledRule.Compile).ToList();
-        return p => MatchPathRule(new Fact(ContentExtractionModuleId, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["path"] = p }, null), rules) is not null;
+        var all = LoadRules(sidecarBaseDirectory).Set.Rules;
+        var byOs = new Dictionary<HostOs, List<CompiledRule>>();
+        foreach (var os in new[] { HostOs.Windows, HostOs.MacOS, HostOs.Linux })
+            byOs[os] = all.Where(r => string.IsNullOrWhiteSpace(r.Os) || string.Equals(r.Os, os.ToString(), StringComparison.OrdinalIgnoreCase)).Select(CompiledRule.Compile).ToList();
+        return p => MatchPathRule(new Fact(ContentExtractionModuleId, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["path"] = p }, null), byOs[PathOs(p)]) is not null;
     }
+
+    /// <summary>The OS a path's shape belongs to: a drive letter, UNC or backslash is Windows; the macOS roots (/Users, /System, /Library, /Applications, /private, /Volumes) are macOS; anything else Linux.</summary>
+    private static HostOs PathOs(string p) =>
+        p.Contains('\\') || (p.Length > 1 && p[1] == ':') ? HostOs.Windows
+        : p.StartsWith("/Users/", StringComparison.Ordinal) || p.StartsWith("/System/", StringComparison.Ordinal) || p.StartsWith("/Library/", StringComparison.Ordinal) || p.StartsWith("/Applications/", StringComparison.Ordinal) || p.StartsWith("/private/", StringComparison.Ordinal) || p.StartsWith("/Volumes/", StringComparison.Ordinal) ? HostOs.MacOS
+        : HostOs.Linux;
 
     private static CompiledRule? MatchPathRule(Fact fact, IReadOnlyList<CompiledRule> rules)
     {
