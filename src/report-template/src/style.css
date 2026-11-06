@@ -1070,7 +1070,8 @@ dialog.cor-overlay::backdrop { background: rgba(0, 0, 0, 0.45); -webkit-backdrop
 
 /* Machine Summary conclusions panel: solid fill, no blur, six sections in a responsive grid. */
 .mc-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
-.mc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); grid-auto-flow: dense; align-items: start; gap: 14px; }
+/* At most two columns: short cards are paired in twos, so a third track would sit empty on a wide screen. */
+.mc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(420px, calc(50% - 7px))), 1fr)); grid-auto-flow: dense; align-items: stretch; gap: 14px; }
 .mc-wide { grid-column: 1 / -1; }
 .mc-empty.mc-quiet { color: var(--color-success-emerald); margin-top: 12px; }
 .mc-grid + .mc-empty, .mc-empty + .mc-empty { margin-top: 10px; }
