@@ -86,6 +86,8 @@ public sealed class TimeZoneDropdownTests
                 tl.MouseUp(p, MouseButton.Left);
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal("UTC", vm.TimeZoneId);
+                if (Environment.GetEnvironmentVariable("FORENSIGHT_SHOT_DIR") is { Length: > 0 } dir)
+                    window.CaptureRenderedFrame()?.Save(Path.Combine(dir, "tz-after-click.png"));
             }
             catch (Exception ex) { failure = ex; }
             done.Set();
@@ -110,6 +112,8 @@ public sealed class TimeZoneDropdownTests
             Pump();
             var top = open.TranslatePoint(new Point(0, 0), scroller)!.Value.Y;
             Assert.InRange(top, 0, scroller.Viewport.Height - open.Bounds.Height);
+            if (Environment.GetEnvironmentVariable("FORENSIGHT_SHOT_DIR") is { Length: > 0 } dir)
+                window.CaptureRenderedFrame()?.Save(Path.Combine(dir, "result-scrolled.png"));
         });
     }
 
