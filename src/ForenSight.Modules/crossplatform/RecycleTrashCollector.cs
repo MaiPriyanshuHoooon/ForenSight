@@ -224,36 +224,71 @@ internal static class RecycleTrashCollector
     private static void CollectMacTrash(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct)
     {
         foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+            ReadMacTrashDir(moduleId, Path.Combine(home, ".Trash"), "/", home, facts, ct);
+        CollectVolumeTrashes(moduleId, context, facts, ct, "/Volumes");
+    }
+
+    /// <summary>Finder's Trash also merges every mounted volume's <c>.Trashes/&lt;uid&gt;</c>; the volume holding
+    /// --output is skipped, because on a real case that is the examiner's drive, not the suspect's.</summary>
+    internal static void CollectVolumeTrashes(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct, string volumesRoot)
+    {
+        var output = Path.GetFullPath(context.OutputDirectory).TrimEnd('/') + "/";
+        foreach (var volume in SafeEnumerateEntries(volumesRoot))
         {
-            var trash = Path.Combine(home, ".Trash");
-            if (!SafeDirExists(trash))
-                continue;
-            var putBack = ReadPutBack(Path.Combine(trash, ".DS_Store"));
-
-            foreach (var entry in SafeEnumerateEntries(trash))
+            ct.ThrowIfCancellationRequested();
+            // "Macintosh HD" is a symlink to "/", already covered by the home Trash.
+            try { if (new DirectoryInfo(volume).LinkTarget is not null) continue; } catch (IOException) { continue; }
+            var trashes = Path.Combine(volume, ".Trashes");
+            if (!SafeDirExists(trashes)) continue;
+            if (output.StartsWith(volume.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase))
             {
-                ct.ThrowIfCancellationRequested();
-                if (facts.Count >= ItemCap)
-                    return;
-                var name = Path.GetFileName(entry);
-                if (name == ".DS_Store")
-                    continue;
-                putBack.TryGetValue(name, out var origin);
-
-                facts.Add(new Fact(moduleId, SubTrash, FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?>
-                    {
-                        ["user_home"] = home,
-                        ["original_path"] = origin.Folder is null ? null : "/" + origin.Folder.Trim('/') + "/" + (origin.Name ?? name),
-                        ["deleted_name"] = origin.Name ?? name,
-                        ["trash_name"] = origin.Name is not null && origin.Name != name ? name : null,
-                        ["size_bytes"] = SafeSize(entry),
-                        // Best-effort: mtime of the trashed item ≈ when it landed in the Trash. Not authoritative.
-                        ["deletion_time_utc"] = SafeMtimeIso(entry),
-                        ["recoverable"] = "true",
-                        ["content_pointer"] = entry,
-                    }));
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Trash on volume '{volume}': skipped — it holds this scan's output folder, so its trash is the examiner's, not the target's.");
+                continue;
             }
+            var before = facts.Count;
+            var owners = SafeEnumerateEntries(trashes).ToList();
+            if (owners.Count == 0 && ListingDenied(trashes) is { } denied)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Trash on volume '{volume}': '.Trashes' could not be listed ({denied}) — run elevated to read it.");
+            foreach (var owner in owners)
+                ReadMacTrashDir(moduleId, owner, volume, $"uid {Path.GetFileName(owner)} on {volume}", facts, ct);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Trash on volume '{volume}': {facts.Count - before:N0} item(s) from {owners.Count} account folder(s).");
+        }
+    }
+
+    // One trash folder: Put Back paths in its .DS_Store are relative to the root of the volume it lives on.
+    private static void ReadMacTrashDir(string moduleId, string trash, string volumeRoot, string owner, List<Fact> facts, CancellationToken ct)
+    {
+        if (!SafeDirExists(trash))
+            return;
+        var putBack = ReadPutBack(Path.Combine(trash, ".DS_Store"));
+
+        foreach (var entry in SafeEnumerateEntries(trash))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (facts.Count >= ItemCap)
+                return;
+            var name = Path.GetFileName(entry);
+            // .DS_Store is Finder's own; "._x" is the AppleDouble sidecar non-Apple filesystems keep beside x.
+            if (name == ".DS_Store" || (name.StartsWith("._") && SafeExists(Path.Combine(trash, name[2..]))))
+                continue;
+            putBack.TryGetValue(name, out var origin);
+
+            facts.Add(new Fact(moduleId, SubTrash, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["user_home"] = owner,
+                    ["original_path"] = origin.Folder is null ? null : Path.Combine(volumeRoot, origin.Folder.Trim('/'), origin.Name ?? name),
+                    ["deleted_name"] = origin.Name ?? name,
+                    ["trash_name"] = origin.Name is not null && origin.Name != name ? name : null,
+                    ["size_bytes"] = SafeSize(entry),
+                    // Best-effort: mtime of the trashed item ≈ when it landed in the Trash. Not authoritative.
+                    ["deletion_time_utc"] = SafeMtimeIso(entry),
+                    ["recoverable"] = "true",
+                    ["content_pointer"] = entry,
+                }));
         }
     }
 
@@ -322,6 +357,13 @@ internal static class RecycleTrashCollector
 
     private static IEnumerable<string> SafeEnumerateDirs(string dir) => SafeEnumerate(() => Directory.EnumerateDirectories(dir));
     private static IEnumerable<string> SafeEnumerateFiles(string dir) => SafeEnumerate(() => Directory.EnumerateFiles(dir));
+    // .Trashes is d-wx--x--t: attributes read fine while listing is refused, so test the listing itself.
+    private static string? ListingDenied(string dir)
+    {
+        try { using var e = Directory.EnumerateFileSystemEntries(dir).GetEnumerator(); e.MoveNext(); return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
+    }
+
     private static IEnumerable<string> SafeEnumerateEntries(string dir) => SafeEnumerate(() => Directory.EnumerateFileSystemEntries(dir));
 
     private static IEnumerable<string> SafeEnumerate(Func<IEnumerable<string>> source)
