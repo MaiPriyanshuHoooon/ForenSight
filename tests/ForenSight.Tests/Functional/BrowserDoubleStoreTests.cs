@@ -65,6 +65,8 @@ public sealed class BrowserDoubleStoreTests
         foreach (var f in returned)
             if (seen.Add(f)) stored.Add(f);
 
+        // Published live, so the scan screen's per-sub-artifact count moves while the module runs.
+        Assert.Contains(published, f => f.SubArtifact == "Browsing History");
         var history = stored.Where(f => f.SubArtifact == "Browsing History").ToList();
         Assert.Single(history);
         // The row that survives must be the STAMPED copy, not a pre-stamp leftover.

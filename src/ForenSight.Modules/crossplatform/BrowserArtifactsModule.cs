@@ -91,13 +91,26 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             context.Footprint.Record(FootprintKind.Other, Id, $"Home directory discovery failed ({ex.GetType().Name}: {ex.Message}) — no browser profiles examined.");
             homes = Array.Empty<string>();
         }
+        // Detected BEFORE collection so each batch is stamped as it is published and the live count moves.
+        string? defaultBrowser = null;
+        try { defaultBrowser = DetectDefaultBrowser(context, homes); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Stamping only orders the report; losing it must never lose the facts.
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Default-browser detection failed ({ex.GetType().Name}: {ex.Message}) — every browser's facts are marked 'unknown'.");
+        }
+
+        // Stamped on the way to the store and on return with the same instance, so the live count moves without double rows.
+        var stamper = new StampOnPublish(f => Stamp(f, defaultBrowser));
+        var familyContext = stamper.Wrap(context);
         try
         {
             // Each family is contained: a failure in one is disclosed and the others' facts are kept.
-            await RunFamilyAsync("Chromium-family", () => ChromiumBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken, homes), facts, context);
-            await RunFamilyAsync("Firefox", () => FirefoxBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken, homes), facts, context);
+            await RunFamilyAsync("Chromium-family", () => ChromiumBrowserCollector.CollectAsync(Id, scratchDir, familyContext, cancellationToken, homes), facts, context);
+            await RunFamilyAsync("Firefox", () => FirefoxBrowserCollector.CollectAsync(Id, scratchDir, familyContext, cancellationToken, homes), facts, context);
             // Safari is internally OS-gated (empty on Windows/Linux) and iterates every resolved home.
-            await RunFamilyAsync("Safari", () => SafariBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken, homes), facts, context);
+            await RunFamilyAsync("Safari", () => SafariBrowserCollector.CollectAsync(Id, scratchDir, familyContext, cancellationToken, homes), facts, context);
         }
         finally
         {
@@ -106,14 +119,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             catch (UnauthorizedAccessException) { /* same */ }
         }
 
-        try { return StampDefaultBrowser(facts, context, homes); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // Stamping only orders the report; losing it must never lose the facts.
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Default-browser stamping failed ({ex.GetType().Name}: {ex.Message}) — facts returned unstamped.");
-            return facts;
-        }
+        return facts.Select(stamper.Apply).ToList();
     }
 
     private async Task RunFamilyAsync(string family, Func<Task<IReadOnlyList<Fact>>> collect, List<Fact> facts, CollectionContext context)
@@ -146,7 +152,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
     /// field is filterable. Added LAST so it never displaces an existing column's place in the
     /// report's own field-order-driven filter picks.
     /// </summary>
-    private IReadOnlyList<Fact> StampDefaultBrowser(List<Fact> facts, CollectionContext context, IReadOnlyList<string> homes)
+    private string? DetectDefaultBrowser(CollectionContext context, IReadOnlyList<string> homes)
     {
         var (defaultBrowser, source) = DefaultBrowserDetector.Detect(
             context.HostOs, homes);
@@ -164,25 +170,19 @@ public sealed class BrowserArtifactsModule : ICollectorModule
                   "(HKCU UserChoice) and Linux (mimeapps.list) paths are written from the documented registration " +
                   "locations and have NOT been run on a real host of those platforms.");
 
-        if (facts.Count == 0)
-            return facts;
+        return defaultBrowser;
+    }
 
-        var stamped = new List<Fact>(facts.Count);
-        foreach (var fact in facts)
+    private static Fact Stamp(Fact fact, string? defaultBrowser)
+    {
+        if (!fact.Fields.TryGetValue("browser", out var browser) || string.IsNullOrWhiteSpace(browser))
+            return fact;
+        var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
         {
-            if (!fact.Fields.TryGetValue("browser", out var browser) || string.IsNullOrWhiteSpace(browser))
-            {
-                stamped.Add(fact);
-                continue;
-            }
-            var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
-            {
-                ["is_default_browser"] = defaultBrowser is null
-                    ? "unknown"
-                    : IsSameBrowser(browser, defaultBrowser) ? "yes" : "no",
-            };
-            stamped.Add(fact with { Fields = fields });
-        }
-        return stamped;
+            ["is_default_browser"] = defaultBrowser is null
+                ? "unknown"
+                : IsSameBrowser(browser, defaultBrowser) ? "yes" : "no",
+        };
+        return fact with { Fields = fields };
     }
 }

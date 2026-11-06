@@ -38,8 +38,7 @@ internal static class SafariBrowserCollector
         "Safari data is protected by macOS Full Disk Access (TCC). Grant this application Full " +
         "Disk Access in System Settings > Privacy & Security > Full Disk Access, then re-run the scan.";
 
-    // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
-    // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
+    // Sub-artifacts publish live; BrowserArtifactsModule stamps each batch on the way to the store (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, string scratchDir, CollectionContext context, CancellationToken ct,
         IReadOnlyList<string>? resolvedHomes = null)
     {
@@ -55,13 +54,14 @@ internal static class SafariBrowserCollector
         foreach (var home in resolvedHomes ?? BrowserHomes.ResolveHomeDirectories(moduleId, context))
         {
             var before = facts.Count;
-            try { anyData |= await CollectHomeAsync(moduleId, scratchDir, home, facts, context, denials, ct); }
+            var user = BrowserHomes.UserStamper(BrowserHomes.NameOf(home));
+            try { anyData |= await CollectHomeAsync(moduleId, scratchDir, home, facts, user.Wrap(context), denials, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Safari ('{home}'): skipped — {ex.GetType().Name}: {ex.Message}");
             }
-            BrowserHomes.StampUser(facts, before, BrowserHomes.NameOf(home));
+            BrowserHomes.StampUser(facts, before, user);
         }
 
         var blocked = denials.ToFacts(moduleId, context).ToList();
@@ -119,14 +119,14 @@ internal static class SafariBrowserCollector
             {
                 anyData = true;
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
-                    () => Task.FromResult(ReadHistory(historyConn, moduleId)), ct, publishLive: false);
+                    () => Task.FromResult(ReadHistory(historyConn, moduleId)), ct);
 
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSearchTerms,
-                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId)), ct, publishLive: false);
+                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId)), ct);
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
-                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, historyDbPath, context.Footprint, ct)), ct, publishLive: false);
+                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, historyDbPath, context.Footprint, ct)), ct);
             }
             else if (context.LabMode)
             {
@@ -138,22 +138,22 @@ internal static class SafariBrowserCollector
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
-            () => Task.FromResult(ReadDownloads(moduleId, safariDir, context)), ct, publishLive: false);
+            () => Task.FromResult(ReadDownloads(moduleId, safariDir, context)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
-            () => Task.FromResult(ReadBookmarks(moduleId, safariDir, context)), ct, publishLive: false);
+            () => Task.FromResult(ReadBookmarks(moduleId, safariDir, context)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubTopSites,
-            () => Task.FromResult(ReadTopSites(moduleId, safariDir, context)), ct, publishLive: false);
+            () => Task.FromResult(ReadTopSites(moduleId, safariDir, context)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubAutofill,
-            () => Task.FromResult(ReadAutofill(moduleId, safariDir)), ct, publishLive: false);
+            () => Task.FromResult(ReadAutofill(moduleId, safariDir)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubLogins,
-            () => Task.FromResult(ReadLogins(moduleId, home)), ct, publishLive: false);
+            () => Task.FromResult(ReadLogins(moduleId, home)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
-            () => Task.FromResult(ReadExtensions(moduleId, home, context)), ct, publishLive: false);
+            () => Task.FromResult(ReadExtensions(moduleId, home, context)), ct);
 
         var containerSafari = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Safari");
         using (var tabsConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -161,7 +161,7 @@ internal static class SafariBrowserCollector
         {
             if (tabsConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
-                    () => Task.FromResult(ReadOpenTabs(tabsConn, moduleId)), ct, publishLive: false);
+                    () => Task.FromResult(ReadOpenTabs(tabsConn, moduleId)), ct);
         }
 
         var cachePath = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data",
@@ -171,11 +171,11 @@ internal static class SafariBrowserCollector
         {
             if (cacheConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCache,
-                    () => Task.FromResult(ReadCache(cacheConn, moduleId, home, ct)), ct, publishLive: false);
+                    () => Task.FromResult(ReadCache(cacheConn, moduleId, home, ct)), ct);
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
-            () => Task.FromResult(ReadCookies(moduleId, home, context)), ct, publishLive: false);
+            () => Task.FromResult(ReadCookies(moduleId, home, context)), ct);
 
         return anyData;
     }

@@ -132,16 +132,15 @@ internal static class BrowserHomes
     public static string NameOf(string home) => Path.GetFileName(home.TrimEnd('/', '\\'));
 
     /// <summary>Adds a <c>home_folder</c> field (the owning home folder name) to facts[from..] so rows from different accounts are distinguishable.</summary>
-    public static void StampUser(List<Fact> facts, int from, string user)
+    public static void StampUser(List<Fact> facts, int from, StampOnPublish stamper)
     {
-        if (user.Length == 0) return;
         for (var i = from; i < facts.Count; i++)
-        {
-            var f = facts[i];
-            var fields = new Dictionary<string, string?>(f.Fields, StringComparer.Ordinal) { ["home_folder"] = user };
-            facts[i] = f with { Fields = fields };
-        }
+            facts[i] = stamper.Apply(facts[i]);
     }
+
+    /// <summary>The home_folder stamp; pass <see cref="StampOnPublish.Wrap"/> to the collection so live-published facts carry it too.</summary>
+    public static StampOnPublish UserStamper(string user) => new(f => user.Length == 0 ? f
+        : f with { Fields = new Dictionary<string, string?>(f.Fields, StringComparer.Ordinal) { ["home_folder"] = user } });
 
     /// <summary>The permission-denied exception for <paramref name="path"/> if it exists-but-is-unreadable, else null. Distinguishes TCC/EPERM from genuinely absent: Directory.Exists/File.Exists report both as false.</summary>
     public static UnauthorizedAccessException? ProbeDenied(string path)

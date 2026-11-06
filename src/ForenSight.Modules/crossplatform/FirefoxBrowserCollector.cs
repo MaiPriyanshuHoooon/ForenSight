@@ -47,8 +47,7 @@ internal static class FirefoxBrowserCollector
     /// is prove a site is ABSENT, and the summary row says so in those words.</summary>
     private const int CacheEntryCapLiveTriage = 2_000;
 
-    // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
-    // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
+    // Sub-artifacts publish live; BrowserArtifactsModule stamps each batch on the way to the store (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct,
         IReadOnlyList<string>? resolvedHomes = null)
@@ -68,13 +67,14 @@ internal static class FirefoxBrowserCollector
                 anyProfile = true;
                 var profileTimer = System.Diagnostics.Stopwatch.StartNew();
                 var factsBefore = facts.Count;
-                try { await CollectProfileAsync(moduleId, profileDir, scratchDir, facts, context, ct); }
+                var user = BrowserHomes.UserStamper(homeUser);
+                try { await CollectProfileAsync(moduleId, profileDir, scratchDir, facts, user.Wrap(context), ct); }
                 catch (Exception ex) when (ex is not OperationCanceledException) // one profile must not cost every other profile's facts
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"Firefox profile '{Path.GetFileName(profileDir)}': skipped the remainder — {ex.GetType().Name}: {ex.Message}");
                 }
-                BrowserHomes.StampUser(facts, factsBefore, BrowserHomes.NameOf(home));
+                BrowserHomes.StampUser(facts, factsBefore, user);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Browser timing: Firefox profile '{Path.GetFileName(profileDir)}' (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} fact(s).");
             }
@@ -228,15 +228,15 @@ internal static class FirefoxBrowserCollector
             if (placesConn is not null)
             {
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
-                    () => Task.FromResult(ReadHistory(placesConn, moduleId, profileDir)), ct, publishLive: false);
+                    () => Task.FromResult(ReadHistory(placesConn, moduleId, profileDir)), ct);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
-                    () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir, ct)), ct, publishLive: false);
+                    () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir, ct)), ct);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
-                    () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir, ct)), ct, publishLive: false);
+                    () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir, ct)), ct);
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
-                        () => Task.FromResult(ReadDeletedHistory(placesConn, moduleId, profileDir, placesPath, context.Footprint, ct)), ct, publishLive: false);
+                        () => Task.FromResult(ReadDeletedHistory(placesConn, moduleId, profileDir, placesPath, context.Footprint, ct)), ct);
             }
             else if (context.LabMode)
             {
@@ -251,7 +251,7 @@ internal static class FirefoxBrowserCollector
         {
             if (cookiesConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
-                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, profileDir, context.Footprint)), ct, publishLive: false);
+                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, profileDir, context.Footprint)), ct);
         }
 
         using (var formConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -259,17 +259,17 @@ internal static class FirefoxBrowserCollector
         {
             if (formConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubFormHistory,
-                    () => Task.FromResult(ReadFormHistory(formConn, moduleId, profileDir, ct)), ct, publishLive: false);
+                    () => Task.FromResult(ReadFormHistory(formConn, moduleId, profileDir, ct)), ct);
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
-            () => Task.FromResult(ReadExtensions(moduleId, profileDir)), ct, publishLive: false);
+            () => Task.FromResult(ReadExtensions(moduleId, profileDir)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
-            () => Task.FromResult(ReadSessionTabs(moduleId, profileDir, context)), ct, publishLive: false);
+            () => Task.FromResult(ReadSessionTabs(moduleId, profileDir, context)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCache,
-            () => Task.FromResult(ReadCache2Metadata(moduleId, profileDir, context)), ct, publishLive: false);
+            () => Task.FromResult(ReadCache2Metadata(moduleId, profileDir, context)), ct);
     }
 
     // ---- HTTP cache v2 (cache2/entries) -------------------------------------------------------
