@@ -17,7 +17,8 @@ public partial class TemplateSelectorView : UserControl
         InitializeComponent();
         // One-line: while _tzShowAll the filter passes every option, so a pre-filled label cannot narrow the list.
         TimeZoneBox.ItemFilter = (search, item) => _tzShowAll || (item?.ToString() ?? "").Contains(search ?? "", StringComparison.OrdinalIgnoreCase);
-        TimeZoneBox.GotFocus += (_, _) => ShowAllZones();
+        // Tab only: AutoCompleteBox refocuses itself while closing after a pick, and reopening then crashed the app.
+        TimeZoneBox.GotFocus += (_, e) => { if (e.NavigationMethod == NavigationMethod.Tab && !TimeZoneBox.IsDropDownOpen) ShowAllZones(); };
         TimeZoneBox.AddHandler(PointerPressedEvent, (_, _) => { if (!TimeZoneBox.IsDropDownOpen) ShowAllZones(); }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Any edit hands filtering back to the typed text.
         TimeZoneBox.AddHandler(TextInputEvent, (_, _) => _tzShowAll = false, Avalonia.Interactivity.RoutingStrategies.Tunnel);

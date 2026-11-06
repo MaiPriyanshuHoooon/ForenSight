@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ForenSight.Gui.ViewModels;
@@ -39,7 +41,7 @@ public sealed class TimeZoneDropdownTests
             Pump();
             var box = view.GetVisualDescendants().OfType<AutoCompleteBox>().Single();
 
-            box.Focus();
+            box.Focus(NavigationMethod.Tab);
             Pump();
             Assert.True(box.IsDropDownOpen);
             var list = box.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Popup>().Single().Child!.GetVisualDescendants().OfType<ListBox>().Single();
@@ -54,6 +56,42 @@ public sealed class TimeZoneDropdownTests
             Assert.False(box.IsDropDownOpen);
             Assert.Equal("UTC", vm.TimeZoneId);
         });
+    }
+
+    [Fact]
+    public void Mouse_click_on_an_option_selects_it_without_crashing()
+    {
+        Exception? failure = null;
+        var done = new ManualResetEventSlim();
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                var vm = new TemplateSelectorViewModel();
+                var view = new TemplateSelectorView { DataContext = vm };
+                var window = new Window { Content = view, Width = 1100, Height = 900 };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var box = view.GetVisualDescendants().OfType<AutoCompleteBox>().Single();
+                var at = box.TranslatePoint(new Point(20, box.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(at, MouseButton.Left);
+                window.MouseUp(at, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                var popup = box.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Popup>().Single();
+                var item = popup.Child!.GetVisualDescendants().OfType<ListBoxItem>().Skip(1).First();
+                var root = (Avalonia.Input.IInputRoot)item.GetVisualRoot()!;
+                var tl = (TopLevel)root;
+                var p = item.TranslatePoint(new Point(10, item.Bounds.Height / 2), tl)!.Value;
+                tl.MouseDown(p, MouseButton.Left);
+                tl.MouseUp(p, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("UTC", vm.TimeZoneId);
+            }
+            catch (Exception ex) { failure = ex; }
+            done.Set();
+        });
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)));
+        Assert.True(failure is null, failure?.ToString());
     }
 
     [Fact]
