@@ -12,8 +12,8 @@ namespace ForenSight.Modules.Crossplatform;
 ///
 /// - Windows: <c>&lt;vol&gt;\$Recycle.Bin\{SID}\$I*</c> metadata + <c>$R*</c> content sibling.
 /// - Linux:   XDG <c>&lt;home&gt;/.local/share/Trash/{files,info}</c> (<c>.trashinfo</c> metadata).
-/// - macOS:   <c>&lt;home&gt;/.Trash</c> (filename/size/mtime only — macOS keeps no original-path
-///            metadata alongside the trashed file, disclosed rather than faked).
+/// - macOS:   <c>&lt;home&gt;/.Trash</c> — original folder and name from Finder's "Put Back" records
+///            (<c>ptbL</c>/<c>ptbN</c>) in <c>.Trash/.DS_Store</c>; items trashed outside Finder have none.
 /// </summary>
 internal static class RecycleTrashCollector
 {
@@ -219,7 +219,7 @@ internal static class RecycleTrashCollector
         return null; // unparseable — the raw string still ships in deletion_time_recorded
     }
 
-    // ---- macOS ~/.Trash (no original-path metadata kept by the OS) ------------------------------
+    // ---- macOS ~/.Trash (original location from Finder's Put Back records in .DS_Store) ----------
 
     private static void CollectMacTrash(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct)
     {
@@ -228,6 +228,7 @@ internal static class RecycleTrashCollector
             var trash = Path.Combine(home, ".Trash");
             if (!SafeDirExists(trash))
                 continue;
+            var putBack = ReadPutBack(Path.Combine(trash, ".DS_Store"));
 
             foreach (var entry in SafeEnumerateEntries(trash))
             {
@@ -237,13 +238,15 @@ internal static class RecycleTrashCollector
                 var name = Path.GetFileName(entry);
                 if (name == ".DS_Store")
                     continue;
+                putBack.TryGetValue(name, out var origin);
 
                 facts.Add(new Fact(moduleId, SubTrash, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
                         ["user_home"] = home,
-                        ["original_path"] = null, // macOS keeps no original-path record beside the file
-                        ["deleted_name"] = name,
+                        ["original_path"] = origin.Folder is null ? null : "/" + origin.Folder.Trim('/') + "/" + (origin.Name ?? name),
+                        ["deleted_name"] = origin.Name ?? name,
+                        ["trash_name"] = origin.Name is not null && origin.Name != name ? name : null,
                         ["size_bytes"] = SafeSize(entry),
                         // Best-effort: mtime of the trashed item ≈ when it landed in the Trash. Not authoritative.
                         ["deletion_time_utc"] = SafeMtimeIso(entry),
@@ -252,6 +255,28 @@ internal static class RecycleTrashCollector
                     }));
             }
         }
+    }
+
+    // Trash item name → Finder's Put Back folder (ptbL) and original name (ptbN); empty when unreadable.
+    private static Dictionary<string, (string? Folder, string? Name)> ReadPutBack(string dsStore)
+    {
+        var map = new Dictionary<string, (string? Folder, string? Name)>(StringComparer.Ordinal);
+        byte[] data;
+        try
+        {
+            if (!File.Exists(dsStore)) return map;
+            using var stream = ReadOnlyOpen.Open(dsStore);
+            data = BoundedFileReader.ReadAllBytesCapped(stream);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return map; }
+
+        foreach (var (name, code, value) in DsStore.ReadStrings(data))
+        {
+            map.TryGetValue(name, out var e);
+            if (code == "ptbL") map[name] = (value, e.Name);
+            else if (code == "ptbN") map[name] = (e.Folder, value);
+        }
+        return map;
     }
 
     // ---- disclosure + small filesystem/encoding helpers -----------------------------------------
@@ -264,7 +289,7 @@ internal static class RecycleTrashCollector
                             "True post-empty recovery on NTFS is the $MFT deleted-entry tier; deep unallocated " +
                             "carving is a separate Lab-Mode pass.",
                 ["macos_original_path"] = os == HostOs.MacOS
-                    ? "unavailable — macOS stores no original-path metadata beside a trashed file"
+                    ? "from Finder's Put Back records in ~/.Trash/.DS_Store; items moved to the Trash outside Finder (e.g. mv, rm-to-trash tools) have none"
                     : null,
             });
 
