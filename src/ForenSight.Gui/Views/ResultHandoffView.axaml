@@ -4,6 +4,8 @@
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.ResultHandoffView"
              x:DataType="vm:ResultHandoffViewModel">
+  <!-- ScrollViewer: the verdict card pushes the report buttons below a laptop-height window. -->
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
   <StackPanel Spacing="20">
     <StackPanel Spacing="4">
       <SelectableTextBlock Text="Scan complete" Classes="sectionHeading" />
@@ -121,4 +123,5 @@
 
     <Button Classes="ghost" Content="Start a new scan" Command="{Binding StartNewScanCommand}" HorizontalAlignment="Left" />
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

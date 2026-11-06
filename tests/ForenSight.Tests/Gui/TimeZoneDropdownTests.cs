@@ -95,6 +95,25 @@ public sealed class TimeZoneDropdownTests
     }
 
     [Fact]
+    public void Result_screen_scrolls_so_the_report_buttons_are_reachable_on_a_short_window()
+    {
+        Run(() =>
+        {
+            var view = new ResultHandoffView { DataContext = new ResultHandoffViewModel(new ForenSight.Gui.Models.ScanSession()) };
+            var window = new Window { Content = view, Width = 900, Height = 200 };
+            window.Show();
+            Pump();
+            var scroller = view.GetVisualDescendants().OfType<ScrollViewer>().First();
+            var open = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Open report");
+            Assert.True(scroller.Extent.Height > scroller.Viewport.Height);
+            open.BringIntoView();
+            Pump();
+            var top = open.TranslatePoint(new Point(0, 0), scroller)!.Value.Y;
+            Assert.InRange(top, 0, scroller.Viewport.Height - open.Bounds.Height);
+        });
+    }
+
+    [Fact]
     public void Typed_bare_id_resolves_and_invalid_text_blocks()
     {
         var vm = new TemplateSelectorViewModel { SelectedTimeZone = null, TimeZoneText = "Asia/Kolkata" };
