@@ -34,14 +34,14 @@ public sealed class AndroidPhoneModule : ICollectorModule
     private static readonly TimeSpan ContentQueryTimeout = TimeSpan.FromMinutes(30);
 
     /// <summary>Artifacts the ADB fallback can read when the app could not.</summary>
-    private static readonly string[] FallbackArtifacts = { "sms", "calls", "contacts", "calendar", "apps", "accounts", "bluetooth" };
+    internal static readonly string[] FallbackArtifacts = { "sms", "calls", "contacts", "calendar", "apps", "accounts", "bluetooth" };
 
     /// <summary>The app sees what Android shows an ordinary app: only the accounts visible to it (Android 8+), and no bonded
     /// devices while Bluetooth is off. dumpsys reads the system's own list, so it is read too and wins when it holds more.</summary>
     private static readonly string[] SystemViewArtifacts = { "accounts", "bluetooth" };
 
     /// <summary>Artifacts only the app can read.</summary>
-    private static readonly (string Artifact, string Name)[] AppOnly = { ("mms", "MMS messages"), ("usage", "App Usage"), ("media", "Media listing") };
+    internal static readonly (string Artifact, string Name)[] AppOnly = { ("mms", "MMS messages"), ("usage", "App Usage"), ("media", "Media listing") };
 
     public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
@@ -121,15 +121,14 @@ public sealed class AndroidPhoneModule : ICollectorModule
         bool Wanted(string artifact) => PhoneDataCategories.Selected(selection, CategoryOf(artifact));
         var os = PhoneDataCategories.Selected(selection, PhoneDataCategories.Os);
         if (selection is not null)
-            Disclose(context, $"Android Phone: the operator selected these data categories: {(selection.Count == 0 ? "none" : string.Join(", ", PhoneDataCategories.For(TargetKind.AndroidDevice).Where(c => selection.Contains(c.Id)).Select(c => c.Label)))}. " +
-                "Everything in an unselected category was not selected by the operator — not absent from the phone. The Device row is always collected.");
+            Disclose(context, "Android Phone: " + PhoneDataCategories.Describe(TargetKind.AndroidDevice, selection));
 
         // 1. The Collector app — not installed at all when no selected category needs it (one less change to the phone).
         var phoneFolder = Path.Combine(context.OutputDirectory, "phone");
         var session = new CollectorSession(adb, context, Id);
         var evidence = new PhoneEvidenceManifest(context.OutputDirectory);
         AgentStreamParser? agent = null;
-        var appNeeded = FallbackArtifacts.Concat(AppOnly.Select(a => a.Artifact)).Any(Wanted);
+        var appNeeded = selection is not { Count: 0 }; // every Android category has an artifact the app streams
         if (!appNeeded)
             Disclose(context, "Android Phone: the Collector app was NOT installed — no selected category needs it, so the install/uninstall changes listed above did not happen.");
         else
@@ -291,15 +290,19 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var dump = await Run("dumpsys", "wifi");
         var r = AndroidWifi.Parse(list, dump);
         facts.AddRange(r.Networks.Select(n => AndroidWifi.ToFact(Id, n)));
-        Disclose(context, $"Android Wi-Fi Networks: {r.Networks.Count:N0} saved network(s), one row each — 'cmd wifi list-networks' listed {r.ListRows:N0} (Android 11+ only), the Configured networks block of 'dumpsys wifi' held {r.DumpRows:N0}; " +
+        Disclose(context, $"Android Wi-Fi Networks: {r.Networks.Count:N0} saved network(s), one row each — 'cmd wifi list-networks' listed {r.ListRows:N0} (Android 11+ only), the Configured networks section of 'dumpsys wifi' held {r.DumpRows:N0}; " +
             $"a network both saw is one row naming both sources. {r.NotUsers:N0} Passpoint, carrier-provisioned, app-suggested or temporary network(s) were removed at collection — they are not networks the person joined. " +
             $"Wi-Fi passwords are never recorded; {r.PasswordLinesRedacted:N0} line(s) in the phone's output exposed a password-like value and were left out." +
             (list is null ? " 'cmd wifi list-networks' was refused or is not supported on this Android version." : "") + (dump is null ? " 'dumpsys wifi' was refused." : ""));
+        if (dump is not null && !r.DumpSection)
+            Disclose(context, "Android Wi-Fi Networks: the 'WifiConfigManager - Configured networks Begin/End' markers were missing or appeared more than once in 'dumpsys wifi', so no dumpsys row was read (a nearby access point's name can imitate a marker).");
+        if (r.DumpOnly > 0)
+            Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network(s) were not in the 'cmd wifi list-networks' answer and were NOT recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
         if (r.Unrecognised is { } sample)
-            Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen — {sample}.");
-        Disclose(context, "Android Wi-Fi Networks: UNVERIFIED ON HARDWARE — the parsers were built from documented Android 10 to 14 output and synthetic fixtures, not read from a real phone. " +
-            "A dumpsys block that dates a network without a year (MM-dd) is shown as the phone's local text, not as a UTC time; 'last connected' is recorded only where the phone prints it as a full timestamp. " +
-            "Output is untrusted text: a network name crafted to imitate dumpsys's own lines could add or alter a row, which is why each row names the sources that saw it.");
+            Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen (passwords masked) — {sample}.");
+        Disclose(context, "Android Wi-Fi Networks: UNVERIFIED ON HARDWARE — the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
+            "Only the Configured networks section of 'dumpsys wifi' is read, never its scan results. dumpsys prints 'last connected' as the phone's local clock without a zone (and, up to Android 14, without a year), so it is shown as that text and not converted to UTC; AOSP prints no creation time. " +
+            "Output is untrusted text: a SAVED network whose name contains line breaks could still imitate a dumpsys header line inside the configured section when list-networks is unavailable (Android 10).");
     }
 
     private async Task<string?> RunFallbackAsync(AdbClient adb, string artifact, AgentStreamParser fallback,
@@ -369,11 +372,12 @@ public sealed class AndroidPhoneModule : ICollectorModule
     }
 
     /// <summary>The data category (<see cref="PhoneDataCategories"/>) a PROTOCOL.md artifact belongs to.</summary>
-    private static string CategoryOf(string artifact) => artifact switch
+    internal static string CategoryOf(string artifact) => artifact switch
     {
         "sms" or "mms" or "calls" or "contacts" or "calendar" => PhoneDataCategories.Comms,
         "media" => PhoneDataCategories.Photos,
-        _ => PhoneDataCategories.Os, // apps, accounts, bluetooth, usage
+        "apps" or "accounts" or "bluetooth" or "usage" => PhoneDataCategories.Os,
+        _ => throw new ArgumentOutOfRangeException(nameof(artifact), artifact, "no data category"), // a new artifact must pick one
     };
 
     /// <summary>The PROTOCOL.md artifact a fact came from (sms vs mms share the Messages sub-artifact).</summary>

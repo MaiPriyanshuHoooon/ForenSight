@@ -1,4 +1,4 @@
-import { el, pick, tsOf, clock, dayOf, bdi, clickable, vlist, famChips, sevTone, facets } from "./util.js";
+import { el, pick, tsOf, clock, dayOf, bdi, clickable, vlist, sevTone, facets } from "./util.js";
 
 const SUBS = ["Browsing History", "Search Terms", "Downloads", "Bookmarks", "Top Sites", "Open Tabs / Sessions", "Executable Download", "Download Provenance (Quarantine)"];
 const GAP = 30 * 60 * 1000;
@@ -26,8 +26,7 @@ export const view = {
   render(container, ctx) {
     const r = el("div", { class: "bc-root bs" });
     container.replaceChildren(r);
-    const fam = ctx.family([ctx.subArtifact]); // only the open sub-artifact's rows, never its siblings
-    const ev = fam.rows.map(toEvent);
+    const ev = ctx.rows.map(toEvent); // only the open sub-artifact's rows, never its siblings
     const stat = el("div", { class: "bc-bar" });
     const fb = facets(ev, [["Browser", (e) => e.browser], ["Type", (e) => KIND_LABEL[e.kind]]], () => draw());
     const holder = el("div", { class: "bs-holder" });
@@ -60,7 +59,7 @@ export const view = {
         s.ev.forEach((e) => items.push(e));
       }
       if (undated.length) { items.push({ day: "No timestamp" }); undated.forEach((e) => items.push(e)); }
-      stat.replaceChildren(el("span", { class: "bc-chip" }, `${shown.length} events`), el("span", { class: "bc-chip" }, `${sessions.length} sessions (a 30 minute gap starts a new one)`), el("span", { class: "bc-chip" }, `${shown.filter((e) => e.exe).length} executable downloads`), ...famChips(fam, "bc-chip"));
+      stat.replaceChildren(el("span", { class: "bc-chip" }, `${shown.length} events`), el("span", { class: "bc-chip" }, `${sessions.length} sessions (a 30 minute gap starts a new one)`), el("span", { class: "bc-chip" }, `${shown.filter((e) => e.exe).length} executable downloads`));
       vlist(ctx, holder, items, (it) => {
         if (it.day) return el("div", { class: "bs-day" }, it.day);
         if (it.ses) return el("div", { class: "bs-ses" }, [el("b", {}, bdi(it.ses.b)), el("span", { class: "bc-muted" }, it.text)]);

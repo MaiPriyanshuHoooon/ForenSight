@@ -265,6 +265,9 @@ public sealed class MobileReviewFixTests
     [Theory]
     [InlineData("Full backup mode. | ErrorCode 105: Insufficient free disk space on drive to back up (MBErrorDomain/105) | Received 0 files from device. | Backup Failed (Error Code 105).", true)]
     [InlineData("Full backup mode. | ErrorCode 208: Device locked (MBErrorDomain/208)", false)]
+    [InlineData("Backup Failed (Error Code 1050).", false)]
+    [InlineData("ErrorCode 1050: something else (MBErrorDomain/1050)", false)]
+    [InlineData("ErrorCode 105: Insufficient free disk space", true)]
     public void Backup_error_105_is_read_as_disk_full(string said, bool expected) =>
         Assert.Equal(expected, IosPhoneModule.IsDiskFull(said));
 

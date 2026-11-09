@@ -79,8 +79,7 @@ public sealed class IosPhoneModule : ICollectorModule
         var posture = new Dictionary<string, string?>();
         var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
         if (context.PhoneCategories is { } chosen)
-            Disclose(context, $"iPhone: the operator selected these data categories: {(chosen.Count == 0 ? "none" : string.Join(", ", PhoneDataCategories.For(TargetKind.IosDevice).Where(c => chosen.Contains(c.Id)).Select(c => c.Label)))}. " +
-                "Everything in an unselected category was not selected by the operator — not absent from the phone. The Device row is always collected.");
+            Disclose(context, "iPhone: " + PhoneDataCategories.Describe(TargetKind.IosDevice, chosen));
 
         // 4 starts now: crash reports come over their own service (crashreportcopymobile), so they copy while the apps list and the backup run.
         var crash = new CrashCopy();
@@ -112,7 +111,7 @@ public sealed class IosPhoneModule : ICollectorModule
         // already collected survive, and the crash reports are still copied.
         BackupInventory? backupInventory = null;
         // Every category reads the backup (os: accounts, Wi-Fi, posture), so only an empty selection skips it.
-        var needBackup = BackupCategories.Any(c => PhoneDataCategories.Selected(context.PhoneCategories, c));
+        var needBackup = context.PhoneCategories is not { Count: 0 };
         if (!needBackup)
         {
             posture[BackupStatus] = BackupNotNeeded;
@@ -121,6 +120,8 @@ public sealed class IosPhoneModule : ICollectorModule
         }
         else
         {
+            if (context.PhoneCategories is { } picked && picked.Count < PhoneDataCategories.For(TargetKind.IosDevice).Count)
+                Disclose(context, "iPhone: the encrypted backup kept in the case folder still holds EVERY category, not only the selected ones — selection limits what is parsed into the report, not what the backup file contains (check the warrant's scope before sharing the folder).");
             try
             {
                 var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, crash, cancellationToken);
@@ -174,9 +175,6 @@ public sealed class IosPhoneModule : ICollectorModule
 
     /// <summary><see cref="BackupStatus"/> when the operator's selection needs nothing from the backup.</summary>
     internal const string BackupNotNeeded = "not taken — no selected category needs it";
-
-    /// <summary>Categories that read the backup; at least one must be selected for a backup to be taken.</summary>
-    private static readonly string[] BackupCategories = { PhoneDataCategories.Os, PhoneDataCategories.Browser, PhoneDataCategories.Comms, PhoneDataCategories.WhatsApp, PhoneDataCategories.Photos, PhoneDataCategories.Notes };
 
     /// <summary>Footprint/coverage text for a backup database whose category the operator did not select.</summary>
     internal const string NotSelected = "not selected by the operator";
@@ -613,7 +611,7 @@ public sealed class IosPhoneModule : ICollectorModule
     };
 
     /// <summary>idevicebackup2's MBErrorDomain 105: the PHONE checks the computer's free space before sending a byte and refuses.</summary>
-    internal static bool IsDiskFull(string said) => said.Contains("MBErrorDomain/105", StringComparison.Ordinal) || said.Contains("Error Code 105", StringComparison.Ordinal);
+    internal static bool IsDiskFull(string said) => System.Text.RegularExpressions.Regex.IsMatch(said, @"MBErrorDomain/105\b|Error ?Code 105\b");
 
     /// <summary>"The drive has X free; the phone holds Y of data" — both best effort, so a failed query only drops its half.</summary>
     private static async Task<string> DiskFullTextAsync(IdeviceClient idevice, string backupRoot, CancellationToken ct)
@@ -628,7 +626,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 used = Gb(cap - avail);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { /* phone gone: left out */ }
-        return $"the drive holding the case folder has {free ?? "too little"} free" + (used is null ? "" : $"; the phone holds about {used} of data, and a full backup needs room for most of it") +
+        return $"the drive holding the case folder has {(free is null ? "an unknown amount of" : free)} free" + (used is null ? "" : $"; the phone holds about {used} of data, and a full backup needs room for most of it") +
                ". Free up space or choose an output folder on a bigger drive, then scan again. Messages, calls, WhatsApp, Safari, photos and notes all come from this backup.";
     }
 

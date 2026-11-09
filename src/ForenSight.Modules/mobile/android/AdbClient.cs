@@ -157,8 +157,9 @@ internal sealed partial class AdbClient
         var (exit, stdout, stderr) = await RunAsync(subArtifact, new[] { "shell" }.Concat(tokens).ToArray(), ct);
         if (exit == 0)
             return stdout;
+        var said = MobileTools.Trim(stderr.Length > 0 ? stderr : stdout);
         _footprint.Record(FootprintKind.Other, _moduleId,
-            $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {MobileTools.Trim(stderr.Length > 0 ? stderr : stdout)}");
+            $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {(subArtifact == AndroidWifi.SubArtifact ? AndroidWifi.Redact(said) : said)}");
         return null;
     }
 
