@@ -225,7 +225,10 @@ public sealed class AndroidPhoneModule : ICollectorModule
         if (!os)
             deviceFields["root_indicators"] = deviceFields["device_owner"] = deviceFields["profile_owner"] = "not selected by the operator (OS Artifacts)";
         else
+        {
             await ReadPostureAsync(context, adb, props, facts, deviceFields, cancellationToken);
+            await ReadWifiAsync(context, adb, facts, cancellationToken);
+        }
         deviceFields["connected_via"] = agent is null ? "USB (ADB)" : $"ADB + Collector app v{agent.AgentVersion ?? "?"}";
         deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
         facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));
@@ -270,6 +273,33 @@ public sealed class AndroidPhoneModule : ICollectorModule
         if (deviceOwner is null)
             Disclose(context, "Android Phone: 'dumpsys device_policy' was refused or unreadable, so device-owner / work-profile (MDM) status is unknown. " +
                 "That parser has read a real dump (Galaxy M21, no owner), but has not yet met a phone that HAS an owner.");
+    }
+
+    /// <summary>Saved Wi-Fi networks (OS Artifacts): one 'cmd wifi list-networks' and one 'dumpsys wifi', merged to one row per network.</summary>
+    private async Task ReadWifiAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    {
+        async Task<string?> Run(params string[] tokens)
+        {
+            try { return await adb.ShellAsync(AndroidWifi.SubArtifact, ct, tokens); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Disclose(context, $"Android Wi-Fi Networks: 'adb shell {string.Join(' ', tokens)}' failed — {ex.GetType().Name}: {ex.Message}.");
+                return null;
+            }
+        }
+        var list = await Run("cmd", "wifi", "list-networks");
+        var dump = await Run("dumpsys", "wifi");
+        var r = AndroidWifi.Parse(list, dump);
+        facts.AddRange(r.Networks.Select(n => AndroidWifi.ToFact(Id, n)));
+        Disclose(context, $"Android Wi-Fi Networks: {r.Networks.Count:N0} saved network(s), one row each — 'cmd wifi list-networks' listed {r.ListRows:N0} (Android 11+ only), the Configured networks block of 'dumpsys wifi' held {r.DumpRows:N0}; " +
+            $"a network both saw is one row naming both sources. {r.NotUsers:N0} Passpoint, carrier-provisioned, app-suggested or temporary network(s) were removed at collection — they are not networks the person joined. " +
+            $"Wi-Fi passwords are never recorded; {r.PasswordLinesRedacted:N0} line(s) in the phone's output exposed a password-like value and were left out." +
+            (list is null ? " 'cmd wifi list-networks' was refused or is not supported on this Android version." : "") + (dump is null ? " 'dumpsys wifi' was refused." : ""));
+        if (r.Unrecognised is { } sample)
+            Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen — {sample}.");
+        Disclose(context, "Android Wi-Fi Networks: UNVERIFIED ON HARDWARE — the parsers were built from documented Android 10 to 14 output and synthetic fixtures, not read from a real phone. " +
+            "A dumpsys block that dates a network without a year (MM-dd) is shown as the phone's local text, not as a UTC time; 'last connected' is recorded only where the phone prints it as a full timestamp. " +
+            "Output is untrusted text: a network name crafted to imitate dumpsys's own lines could add or alter a row, which is why each row names the sources that saw it.");
     }
 
     private async Task<string?> RunFallbackAsync(AdbClient adb, string artifact, AgentStreamParser fallback,

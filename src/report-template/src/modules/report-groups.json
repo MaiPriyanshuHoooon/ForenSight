@@ -36,6 +36,7 @@
    "Accounts": "mobile.android/os",
    "App Usage": "mobile.android/os",
    "Bluetooth Devices": "mobile.android/os",
+   "Android Wi-Fi Networks": "mobile.android/os",
    "Messages": "mobile.android/comms",
    "Call Log": "mobile.android/comms",
    "Contacts": "mobile.android/comms",

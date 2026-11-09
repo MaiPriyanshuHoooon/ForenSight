@@ -1566,6 +1566,15 @@
     ],
     "matters": "Notes are where people keep passwords, addresses, plans and drafts. A note marked deleted may still be on the phone."
   },
+  "Android Wi-Fi Networks": {
+    "summary": "The Wi-Fi networks saved on the Android phone.",
+    "shows": [
+      "The network name, its security type and whether it is hidden",
+      "Which app saved it, when it was created and when the phone last connected",
+      "Whether the phone has ever connected, its private MAC address setting, and whether the network is metered"
+    ],
+    "matters": "Places the phone at homes, offices, cafes and other locations, and shows networks the person set up by hand. The Wi-Fi password is never recorded. Networks that a mobile carrier or an app added on its own are left out, because the person did not join them. This list could not yet be checked against a real phone."
+  },
   "Bluetooth Devices": {
     "summary": "Bluetooth devices the phone has been paired with.",
     "shows": [
