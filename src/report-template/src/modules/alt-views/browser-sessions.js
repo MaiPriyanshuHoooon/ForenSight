@@ -16,6 +16,7 @@ function toEvent(f) {
 }
 
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
+const PLURAL = { visit: "visits", search: "searches", download: "downloads", bookmark: "bookmarks", site: "top sites", tab: "open tabs" };
 const KIND_LABEL = { visit: "Visit", search: "Search", download: "Download", bookmark: "Bookmark", site: "Top site", tab: "Open tab" };
 
 export const view = {
@@ -25,7 +26,7 @@ export const view = {
   render(container, ctx) {
     const r = el("div", { class: "bc-root bs" });
     container.replaceChildren(r);
-    const fam = ctx.family(SUBS);
+    const fam = ctx.family([ctx.subArtifact]); // only the open sub-artifact's rows, never its siblings
     const ev = fam.rows.map(toEvent);
     const stat = el("div", { class: "bc-bar" });
     const fb = facets(ev, [["Browser", (e) => e.browser], ["Type", (e) => KIND_LABEL[e.kind]]], () => draw());
@@ -54,7 +55,8 @@ export const view = {
         const d = dayOf(s.start);
         if (d !== day) { items.push({ day: d }); day = d; }
         const n = (k) => s.ev.filter((e) => e.kind === k).length;
-        items.push({ ses: s, text: `${clock(s.start, true)} to ${clock(s.end, true)}  ·  ${s.ev.length} item(s): ${n("visit")} visits, ${n("search")} searches, ${n("download")} downloads` });
+        const mix = Object.keys(PLURAL).filter((k) => n(k)).map((k) => `${n(k)} ${PLURAL[k]}`).join(", ");
+        items.push({ ses: s, text: `${clock(s.start, true)} to ${clock(s.end, true)}  ·  ${s.ev.length} item(s): ${mix}` });
         s.ev.forEach((e) => items.push(e));
       }
       if (undated.length) { items.push({ day: "No timestamp" }); undated.forEach((e) => items.push(e)); }

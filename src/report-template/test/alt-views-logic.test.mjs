@@ -257,6 +257,8 @@ test("hits in context: places count records, occurrences get their own pill", ()
 
 // ---------- browser sessions ----------
 const visit = (t, browser = "Chrome", F = {}) => fact("Browsing History", { visit_time_utc: t, browser, url: "https://a.example", ...F });
+// as the report does it: the open sub-artifact's rows, with every other row only reachable as a sibling
+const showSub = (id, all, sub) => show(id, all.filter((f) => f.SubArtifact === sub), { subArtifact: sub, allFacts: all });
 const min = (n) => new Date(Date.UTC(2026, 0, 1, 10, 0) + n * 60000).toISOString();
 
 test("browser sessions: a gap of more than 30 minutes starts a new session, per browser", () => {
@@ -264,15 +266,24 @@ test("browser sessions: a gap of more than 30 minutes starts a new session, per 
   assert.match(r.container.textContent, /5 events/);
   assert.match(r.container.textContent, /3 sessions/);
   const headers = byClass(r.container, "bs-ses").map((n) => n.textContent);
-  assert.deepEqual(headers.sort(), ["Chrome11:11:00 to 11:11:00  ·  1 item(s): 1 visits, 0 searches, 0 downloads", "Chrome10:00:00 to 10:40:00  ·  3 item(s): 3 visits, 0 searches, 0 downloads", "Firefox10:05:00 to 10:05:00  ·  1 item(s): 1 visits, 0 searches, 0 downloads"].sort());
+  assert.deepEqual(headers.sort(), ["Chrome11:11:00 to 11:11:00  ·  1 item(s): 1 visits", "Chrome10:00:00 to 10:40:00  ·  3 item(s): 3 visits", "Firefox10:05:00 to 10:05:00  ·  1 item(s): 1 visits"].sort());
 });
 
 test("browser sessions: executable downloads are counted, undated events get their own group", () => {
   const rows = [fact("Downloads", { download_time_utc: min(1), file_name: "setup.exe", browser: "Chrome" }), fact("Downloads", { download_time_utc: min(2), file_name: "a.txt", browser: "Chrome" }), fact("Executable Download", { download_time_utc: min(3), file_name: "run.exe", browser: "Chrome" }), fact("Search Terms", { term: "q" })];
-  const r = show("browser-sessions", rows, { subArtifact: "Downloads" });
+  const r = showSub("browser-sessions", rows, "Executable Download");
   assert.match(r.container.textContent, /1 executable downloads/); // only the Executable Download sub-artifact is tagged; setup.exe in Downloads is not
-  assert.match(r.container.textContent, /No timestamp/);
   assert.equal(byClass(r.container, "bc-tag").filter((t) => t.textContent === "executable").length, 1);
+  const u = show("browser-sessions", [fact("Search Terms", { term: "q" }), fact("Search Terms", { term: "r", searched_at_utc: min(1) })], { subArtifact: "Search Terms" });
+  assert.match(u.container.textContent, /No timestamp/);
+});
+
+test("browser sessions: on Downloads it shows only downloads, never searches, visits or tabs", () => {
+  const rows = [fact("Downloads", { download_time_utc: min(1), file_name: "a.txt", browser: "Chrome" }), fact("Search Terms", { searched_at_utc: min(2), term: "q", browser: "Chrome" }), visit(min(3)), fact("Open Tabs / Sessions", { last_accessed_utc: min(4), url: "https://t.example", browser: "Chrome" })];
+  const r = showSub("browser-sessions", rows, "Downloads");
+  assert.match(r.container.textContent, /1 events/);
+  assert.deepEqual(byClass(r.container, "bs-ses").map((n) => n.textContent), ["Chrome10:01:00 to 10:01:00  ·  1 item(s): 1 downloads"]);
+  assert.doesNotMatch(r.container.textContent, /t\.example|Search|Open tab/);
 });
 
 // ---------- terminal replay ----------
