@@ -113,10 +113,7 @@
               <ItemsControl ItemsSource="{Binding Categories}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PhoneCategoryItem">
-                    <StackPanel Spacing="2" Margin="0,2">
-                      <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" Tapped="OnCheckBoxTapped" />
-                      <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" Classes="caption" TextWrapping="Wrap" Margin="28,0,0,0" />
-                    </StackPanel>
+                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" Margin="0,2" Tapped="OnCheckBoxTapped" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

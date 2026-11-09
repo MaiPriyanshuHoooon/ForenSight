@@ -46,7 +46,7 @@ internal static class PhoneCoverage
     public static string Ios(string bundleId, BackupInventory? backup, bool backupNotSelected = false)
     {
         if (backup is null)
-            return backupNotSelected ? "not selected — no category the operator selected needs the backup, so it was not taken" : "backup not read — this app's data was not collected";
+            return backupNotSelected ? "not selected — the operator selected no data category, so the backup was not taken" : "backup not read — this app's data was not collected";
         if (backup.ParserResults.TryGetValue(bundleId, out var result))
             return result;
         if (backup.DomainFiles is null)

@@ -111,14 +111,13 @@ public sealed class IosPhoneModule : ICollectorModule
         // A timeout, an over-long output or a tool that would not start costs only that step: identity and apps
         // already collected survive, and the crash reports are still copied.
         BackupInventory? backupInventory = null;
-        // Only os-from-backup items (accounts, Wi-Fi, posture) are not worth a phone change: without a backup-only category the backup is never taken.
+        // Every category reads the backup (os: accounts, Wi-Fi, posture), so only an empty selection skips it.
         var needBackup = BackupCategories.Any(c => PhoneDataCategories.Selected(context.PhoneCategories, c));
         if (!needBackup)
         {
             posture[BackupStatus] = BackupNotNeeded;
-            Disclose(context, "iPhone: NO BACKUP TAKEN — none of the selected categories (Browser Data, Messages & Calls, WhatsApp, Photos, Notes) needs it, so " +
-                "backup encryption was never turned on and nothing on the phone was changed by a backup. Accounts, Wi-Fi networks and configuration profiles " +
-                "live only in the backup and were therefore not read.");
+            Disclose(context, "iPhone: NO BACKUP TAKEN — the operator selected no data category, so only the Device row was collected; " +
+                "backup encryption was never turned on and nothing on the phone was changed by a backup.");
         }
         else
         {
@@ -176,8 +175,8 @@ public sealed class IosPhoneModule : ICollectorModule
     /// <summary><see cref="BackupStatus"/> when the operator's selection needs nothing from the backup.</summary>
     internal const string BackupNotNeeded = "not taken — no selected category needs it";
 
-    /// <summary>Categories whose data exists only in the backup; at least one must be selected for a backup to be taken.</summary>
-    private static readonly string[] BackupCategories = { PhoneDataCategories.Browser, PhoneDataCategories.Comms, PhoneDataCategories.WhatsApp, PhoneDataCategories.Photos, PhoneDataCategories.Notes };
+    /// <summary>Categories that read the backup; at least one must be selected for a backup to be taken.</summary>
+    private static readonly string[] BackupCategories = { PhoneDataCategories.Os, PhoneDataCategories.Browser, PhoneDataCategories.Comms, PhoneDataCategories.WhatsApp, PhoneDataCategories.Photos, PhoneDataCategories.Notes };
 
     /// <summary>Footprint/coverage text for a backup database whose category the operator did not select.</summary>
     internal const string NotSelected = "not selected by the operator";

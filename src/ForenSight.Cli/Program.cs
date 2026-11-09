@@ -143,8 +143,8 @@ var iosBackupPasswordFileOption = new Option<string?>("--ios-backup-password-fil
 var phoneDataOption = new Option<string?>("--phone-data")
 {
     Description = "Phone only: the data categories to collect, as a comma list — iPhone: os, browser, comms, whatsapp, photos, notes; " +
-                  "Android: os, comms, whatsapp, photos (the report's phone groups). Omitted = all. The Device row is always collected. " +
-                  "iPhone: with none of browser/comms/whatsapp/photos/notes no backup is taken, so backup encryption is never turned on.",
+                  "Android: os, comms, photos (the report's phone groups). Omitted = all. The Device row is always collected. " +
+                  "iPhone: any category takes the encrypted backup.",
 };
 var deviceOption = new Option<string?>("--device")
 {

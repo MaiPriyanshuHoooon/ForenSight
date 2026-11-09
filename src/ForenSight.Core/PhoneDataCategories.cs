@@ -17,10 +17,10 @@ public static class PhoneDataCategories
 
     private static readonly Category[] AndroidCategories =
     {
-        new(Os, "OS Artifacts"), new(Comms, "Messages & Calls"), new(WhatsApp, "WhatsApp"), new(Photos, "Photos"),
+        new(Os, "OS Artifacts"), new(Comms, "Messages & Calls"), new(Photos, "Photos"), // no WhatsApp: Android's sandbox keeps its databases from a non-root reader
     };
 
-    // Sub-artifact → category, the report-groups.json "map" for each phone module.
+    // Sub-artifact → category: the report-groups.json "map" for what each phone module actually emits.
     private static readonly Dictionary<string, string> IosMap = new(StringComparer.Ordinal)
     {
         ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["iPhone Wi-Fi Networks"] = Os, ["Crash Logs"] = Os,
@@ -32,9 +32,8 @@ public static class PhoneDataCategories
 
     private static readonly Dictionary<string, string> AndroidMap = new(StringComparer.Ordinal)
     {
-        ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["App Usage"] = Os, ["Bluetooth Devices"] = Os,
+        ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["App Usage"] = Os, ["Bluetooth Devices"] = Os, ["Android Wi-Fi Networks"] = Os,
         ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Calendar"] = Comms,
-        ["WhatsApp Messages"] = WhatsApp, ["WhatsApp Calls"] = WhatsApp, ["WhatsApp Group Events"] = WhatsApp, ["WhatsApp Group Summary"] = WhatsApp,
         ["Media"] = Photos,
     };
 

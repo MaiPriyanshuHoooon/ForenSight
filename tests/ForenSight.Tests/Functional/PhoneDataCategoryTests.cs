@@ -15,14 +15,23 @@ public sealed class PhoneDataCategoryTests
     [Theory]
     [InlineData(TargetKind.IosDevice, "mobile.ios")]
     [InlineData(TargetKind.AndroidDevice, "mobile.android")]
-    public void Catalog_matches_the_report_groups_json(TargetKind kind, string module)
+    public void Catalog_is_a_subset_of_the_report_groups_and_exactly_what_the_module_emits(TargetKind kind, string module)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(CorrelationKit.RepoRoot(), "src", "report-template", "src", "modules", "report-groups.json")));
         var parents = doc.RootElement.GetProperty("parents").EnumerateObject().Where(p => p.Name.StartsWith(module + "/", StringComparison.Ordinal))
             .Select(p => (p.Name[(module.Length + 1)..], p.Value.GetString()!)).ToList();
-        Assert.Equal(parents, PhoneDataCategories.For(kind).Select(c => (c.Id, c.Label)).ToList());
-        var map = doc.RootElement.GetProperty("map").GetProperty(module).EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()![(module.Length + 1)..]);
-        Assert.Equal(map.OrderBy(k => k.Key), PhoneDataCategories.Map(kind).OrderBy(k => k.Key));
+        var catalog = PhoneDataCategories.For(kind).Select(c => (c.Id, c.Label)).ToList();
+        Assert.Equal(catalog, parents.Where(catalog.Contains).ToList()); // a subset, in the report's order and with its labels
+        var ours = PhoneDataCategories.Map(kind);
+        Assert.Equal(catalog.Select(c => c.Id).Order(), ours.Values.Distinct().Order()); // every category offered has something the module emits
+        var report = doc.RootElement.GetProperty("map").GetProperty(module).EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()![(module.Length + 1)..]);
+        foreach (var (sub, cat) in report)
+            if (catalog.Any(c => c.Id == cat))
+                Assert.True(ours.TryGetValue(sub, out var mine) && mine == cat, $"{sub} → {cat}"); // the report's grouping is ours for every offered category
+            else
+                Assert.False(ours.ContainsKey(sub), sub); // nothing mapped to a category the catalog does not offer
+        foreach (var (sub, cat) in ours.Where(k => report.ContainsKey(k.Key)))
+            Assert.Equal(report[sub], cat);
     }
 
     [Fact]
@@ -36,6 +45,8 @@ public sealed class PhoneDataCategoryTests
     {
         Assert.Null(PhoneDataCategories.Parse(TargetKind.AndroidDevice, "os,notes", out var err));
         Assert.Contains("'notes'", err);
+        Assert.Null(PhoneDataCategories.Parse(TargetKind.AndroidDevice, "whatsapp", out err)); // Android collects no WhatsApp today
+        Assert.Contains("'whatsapp'", err);
         Assert.Null(PhoneDataCategories.Parse(TargetKind.IosDevice, " , ", out _));
         Assert.Equal(new[] { "comms", "os" }, PhoneDataCategories.Parse(TargetKind.IosDevice, "OS, comms", out err)!.Order());
         Assert.Null(err);
@@ -83,19 +94,36 @@ public sealed class PhoneDataCategoryTests
     };
 
     [Fact]
-    public async Task Os_only_never_takes_a_backup_so_encryption_is_never_turned_on()
+    public async Task Os_only_takes_the_backup_and_reads_its_os_artifacts()
     {
         if (OperatingSystem.IsWindows()) return;
         using var dir = new TempDirectory();
         using var fake = new FakeIdevice(dir.Path, willEncrypt: false);
         var footprint = new FootprintLog();
         var facts = await new IosPhoneModule().CollectAsync(IosContext(fake, Path.Combine(dir.Path, "out"), footprint, "os"), CancellationToken.None);
-        Assert.DoesNotContain(fake.Calls, c => c.Contains("encryption on") || c.Contains("backup --full") || c.Contains("WillEncrypt"));
-        var device = Assert.Single(facts, f => f.SubArtifact == "Device").Fields;
-        Assert.Equal(IosPhoneModule.BackupNotNeeded, device["backup_status"]);
-        var app = Assert.Single(facts, f => f.SubArtifact == "Installed Applications").Fields;
-        Assert.StartsWith("not selected", app["data_coverage"]);
+        Assert.Contains(fake.Calls, c => c.Contains("backup --full"));
+        Assert.Equal("collected (encrypted backup)", Assert.Single(facts, f => f.SubArtifact == "Device").Fields["backup_status"]);
+        Assert.Contains(facts, f => f.SubArtifact == "Installed Applications");
         Assert.Contains(facts, f => f.SubArtifact == "Crash Logs");
+        Assert.DoesNotContain(facts, f => f.SubArtifact is "Messages" or "Browsing History" or "Notes" or "Photos");
+        var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
+        // The fixture backup has no Accounts3.sqlite or Wi-Fi plist: proof here is that both were LOOKED FOR, not skipped as unselected.
+        Assert.Contains("Accounts (Accounts3.sqlite): not in the backup", log);
+        Assert.Contains("iPhone Wi-Fi networks: 0 network(s)", log); // read from the backup, not skipped
+        Assert.Contains("Messages (sms.db): not selected by the operator", log);
+    }
+
+    [Fact]
+    public async Task An_empty_selection_takes_no_backup_and_keeps_only_the_device_row()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        using var fake = new FakeIdevice(dir.Path, willEncrypt: false);
+        var footprint = new FootprintLog();
+        var facts = await new IosPhoneModule().CollectAsync(IosContext(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
+        Assert.DoesNotContain(fake.Calls, c => c.Contains("encryption on") || c.Contains("backup --full") || c.Contains("WillEncrypt"));
+        var device = Assert.Single(facts).Fields; // Device only
+        Assert.Equal(IosPhoneModule.BackupNotNeeded, device["backup_status"]);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("NO BACKUP TAKEN"));
     }
 
@@ -115,7 +143,7 @@ public sealed class PhoneDataCategoryTests
     }
 
     [Fact]
-    public async Task Android_without_an_app_category_never_installs_the_collector_app()
+    public async Task Android_with_an_empty_selection_never_installs_the_collector_app()
     {
         if (OperatingSystem.IsWindows()) return;
         using var dir = new TempDirectory();
@@ -131,7 +159,7 @@ public sealed class PhoneDataCategoryTests
             var facts = await new AndroidPhoneModule().CollectAsync(new CollectionContext
             {
                 TargetPath = "android:R58N91XYZAB", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = footprint,
-                SidecarBaseDirectory = fake.Sidecar, Device = new DeviceTarget(TargetKind.AndroidDevice, "R58N91XYZAB"), PhoneCategories = new HashSet<string> { "whatsapp" },
+                SidecarBaseDirectory = fake.Sidecar, Device = new DeviceTarget(TargetKind.AndroidDevice, "R58N91XYZAB"), PhoneCategories = new HashSet<string>(),
             }, CancellationToken.None);
             Assert.DoesNotContain(fake.Calls, c => c.Contains("install") || c.Contains("content query") || c.Contains("dumpsys"));
             Assert.Equal("Device", Assert.Single(facts).SubArtifact);

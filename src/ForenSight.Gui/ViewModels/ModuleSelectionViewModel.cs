@@ -74,11 +74,9 @@ public sealed partial class ModuleToggleItem : ObservableObject
 /// <summary>One phone data category checkbox (catalog id + report label); ticked by default.</summary>
 public sealed partial class PhoneCategoryItem : ObservableObject
 {
-    public PhoneCategoryItem(string id, string label, string? note) { Id = id; Label = label; Note = note; }
+    public PhoneCategoryItem(string id, string label) { Id = id; Label = label; }
     public string Id { get; }
     public string Label { get; }
-    public string? Note { get; }
-    public bool HasNote => Note is not null;
 
     [ObservableProperty]
     private bool _isOn = true;
@@ -699,8 +697,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             Module = module,
             CategoryHint = module.Id switch
             {
-                "mobile.ios" => "Browser Data, Messages & Calls, WhatsApp, Photos and Notes need a backup, which briefly turns on backup encryption on the phone. OS Artifacts alone takes no backup and changes nothing on the phone, but then Accounts, Wi-Fi and configuration profiles are not collected.",
-                "mobile.android" => "OS Artifacts, Messages & Calls and Photos install the ForenSight Collector app on the phone; the other categories do not.",
+                "mobile.ios" => "Every category is read from one encrypted backup of the phone, which briefly turns on backup encryption; untick everything to read only the phone's identity.",
+                "mobile.android" => "OS Artifacts, Messages & Calls and Photos install the ForenSight Collector app on the phone; nothing else is installed.",
                 _ => null,
             },
             Folders = module.Id switch
@@ -715,9 +713,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         if (module.Id is "mobile.ios" or "mobile.android")
             foreach (var c in PhoneDataCategories.For(module.TargetKind))
             {
-                var note = module.Id == "mobile.android" && c.Id == PhoneDataCategories.WhatsApp
-                    ? "No Android WhatsApp source yet, so this currently adds no rows." : null;
-                var cat = new PhoneCategoryItem(c.Id, c.Label, note);
+                var cat = new PhoneCategoryItem(c.Id, c.Label);
                 cat.PropertyChanged += (_, _) => OnPropertyChanged(nameof(PhoneCategories));
                 item.Categories.Add(cat);
             }
