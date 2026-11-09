@@ -49,6 +49,12 @@ no caller has to.
 
 Supply exactly one of `-m` or `--template`.
 
+### Phone scans
+
+| Option | Description |
+|---|---|
+| `--phone-data <list>` | With `--device` only. A comma list of the data categories to collect — the report's own phone groups. iPhone: `os` (OS Artifacts), `browser` (Browser Data), `comms` (Messages & Calls), `whatsapp`, `photos`, `notes`. Android: `os`, `comms`, `whatsapp`, `photos`. Omitted = all. An unknown id is refused before anything is written (exit 1). The Device row is always collected. Unselected data is disclosed in the footprint as "not selected by the operator", never as absent from the phone. **iPhone:** when none of `browser`, `comms`, `whatsapp`, `photos`, `notes` is selected, no backup is taken, so backup encryption is never turned on and the phone is not changed. Accounts, Wi-Fi networks and configuration profiles exist only in the backup, so `--phone-data os` alone does not collect them. The Device row's `backup_status` then reads "not taken — no selected category needs it". **Android:** when none of `os`, `comms`, `photos` is selected, the Collector app is not installed. The app always streams every artifact, so rows from unselected categories are dropped on the host and kept only in the saved raw stream. The Sysdiagnose and Android Syslogs modules are separate modules, chosen with `-m`, and are not gated by this flag. Example: `--phone-data os,whatsapp,comms` |
+
 ### Mode
 
 | Option | Description |
