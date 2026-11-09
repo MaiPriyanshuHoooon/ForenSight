@@ -2,11 +2,12 @@
 (function () {
   /* theme: ?theme=blue|black beats localStorage; theme-blue.css is loaded from here so no page needs an edit */
   const SRC = document.currentScript && document.currentScript.src, qp = new URLSearchParams(location.search).get("theme");
-  let theme = qp === "blue" || qp === "black" ? qp : (() => { try { return localStorage.getItem("fs-theme"); } catch (e) { return null; } })() || "black";
-  if (theme !== "blue") theme = "black";
+  const THEMES = { black: "Black", midnight: "Midnight", blue: "ForenSight Blue", paper: "Case File" };
+  let theme = qp in THEMES ? qp : (() => { try { return localStorage.getItem("fs-theme"); } catch (e) { return null; } })() || "black";
+  if (!(theme in THEMES)) theme = "black";
   const root = document.documentElement;
-  if (SRC) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = SRC.replace(/shell\.js.*$/, "theme-blue.css"); document.head.appendChild(l); }
-  const setTheme = (t) => { theme = t; if (t === "blue") root.setAttribute("data-theme", "blue"); else root.removeAttribute("data-theme"); try { localStorage.setItem("fs-theme", t); } catch (e) {} document.querySelectorAll("#fs-theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === t))); };
+  if (SRC) ["blue", "midnight", "paper"].forEach((t) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = SRC.replace(/shell\.js.*$/, `theme-${t}.css`); document.head.appendChild(l); });
+  const setTheme = (t) => { theme = t; if (t !== "black") root.setAttribute("data-theme", t); else root.removeAttribute("data-theme"); try { localStorage.setItem("fs-theme", t); } catch (e) {} document.querySelectorAll("#fs-theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === t))); };
   setTheme(theme);
   const P = {
     dashboard: '<rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/>',
@@ -86,7 +87,7 @@
   function toolbar() {
     return `<header class="toolbar"><div class="tb-ctx"><span>${icon("laptop")}${CASE.host}</span><span title="All times UTC, local (UTC+5:30) shown where it helps">${icon("clock")}Scanned ${CASE.scan}</span><span>${icon("user")}${CASE.examiner}</span></div><div class="tb-spacer"></div>
       <span class="tb-note">All times UTC, local (UTC+5:30) shown where it helps</span>
-      <label class="search">${icon("search")}<input type="search" placeholder="Search every artifact" aria-label="Search every artifact"><span class="kbd">${/Mac|iP/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</span></label><div class="seg" id="fs-theme" role="group" aria-label="Colour theme"><button data-t="black" aria-pressed="${theme === "black"}">Black</button><button data-t="blue" aria-pressed="${theme === "blue"}">ForenSight Blue</button></div><button class="btn" id="fs-export" aria-haspopup="menu">${icon("download")}Export</button></header>`;
+      <label class="search">${icon("search")}<input type="search" placeholder="Search every artifact" aria-label="Search every artifact"><span class="kbd">${/Mac|iP/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</span></label><div class="seg" id="fs-theme" role="group" aria-label="Colour theme">${Object.entries(THEMES).map(([k, v]) => `<button data-t="${k}" aria-pressed="${theme === k}">${v.replace("ForenSight ", "")}</button>`).join("")}</div><button class="btn" id="fs-export" aria-haspopup="menu">${icon("download")}Export</button></header>`;
   }
   function mount(o) {
     const app = document.querySelector(".app"), main = document.querySelector(".main");

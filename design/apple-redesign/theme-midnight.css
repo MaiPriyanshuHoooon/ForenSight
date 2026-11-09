@@ -1,0 +1,58 @@
+/* Midnight: black + ForenSight Blue mixed. Content sits on true neutral black (evidence stays colour-neutral);
+   the blue lives only in chrome, the interactive tint and the ambient light — material weight encodes the split (skill §12). */
+[data-theme="midnight"] {
+  --canvas: #050608;
+  --canvas-raised: #0b0d12;
+  --label-1: rgba(246, 248, 252, .95);
+  --label-2: rgba(222, 228, 240, .70);
+  --label-3: rgba(210, 218, 234, .66);
+  --label-4: rgba(210, 218, 234, .32);
+  --fill-1: rgba(255, 255, 255, .075);
+  --fill-2: rgba(255, 255, 255, .045);
+  --fill-3: rgba(255, 255, 255, .025);
+  --hairline: rgba(255, 255, 255, .085);
+  --hairline-strong: rgba(255, 255, 255, .16);
+  --edge-light: rgba(200, 220, 255, .24);
+
+  --tint: #3d9bff;
+  --tint-strong: #78b9ff;
+  --tint-fill: rgba(61, 155, 255, .18);
+  --tint-ring: rgba(80, 165, 255, .6);
+  --tint-fill-weak: rgba(61, 155, 255, .08);
+  --tint-edge: rgba(80, 165, 255, .36);
+  --data: #8fa6c8;
+  --data-soft: rgba(143, 166, 200, .34);
+  --hero-glow: rgba(10, 132, 255, .22);
+  --hero-base: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .025));
+  --card-bg: linear-gradient(180deg, rgba(255, 255, 255, .048), rgba(255, 255, 255, .024));
+  --hatch-ioc: repeating-linear-gradient(135deg, var(--sev-critical) 0 3px, rgba(255, 69, 58, .35) 3px 6px);
+
+  --sev-low: #30d158;
+  --sev-medium: #ffd60a;
+  --sev-high: #ff9f0a;
+  --sev-critical: #ff453a;
+  --sev-low-fill: rgba(48, 209, 88, .15);
+  --sev-medium-fill: rgba(255, 214, 10, .14);
+  --sev-high-fill: rgba(255, 159, 10, .16);
+  --sev-critical-fill: rgba(255, 69, 58, .19);
+
+  --mat-chrome: rgba(8, 17, 36, .84);      /* navy glass sidebar: the heaviest material carries the brand */
+  --mat-toolbar: rgba(5, 6, 8, .6);
+  --mat-sheet: rgba(14, 20, 34, .97);      /* drawers lean navy so they read as chrome, not content */
+  --mat-pop: rgba(22, 32, 54, .94);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 12px 32px -16px rgba(0, 0, 0, .7);
+  --shadow-sheet: 0 1px 0 var(--edge-light) inset, 0 40px 90px -24px rgba(0, 0, 0, .8), 0 12px 28px -12px rgba(0, 0, 0, .55);
+  --shadow-pop: 0 1px 0 rgba(160, 205, 255, .14) inset, 0 18px 40px -12px rgba(0, 0, 0, .75);
+}
+/* one blue light source top-left behind the sidebar, fading to black — the page itself stays black */
+[data-theme="midnight"] body::before {
+  background:
+    radial-gradient(760px 560px at 6% -10%, rgba(10, 132, 255, .26), transparent 70%),
+    radial-gradient(520px 380px at 22% 8%, rgba(64, 200, 224, .07), transparent 70%);
+}
+[data-theme="midnight"] .sidebar { box-shadow: 0 1px 0 rgba(140, 190, 255, .22) inset, 0 0 0 1px rgba(110, 165, 255, .14), 0 30px 60px -30px rgba(0, 0, 0, .8); }
+[data-theme="midnight"] .sb-mark { background: linear-gradient(145deg, #64d2ff, #0a84ff 60%, #5e5ce6); box-shadow: 0 1px 0 rgba(255,255,255,.4) inset, 0 6px 14px -6px rgba(10,132,255,.85); }
+[data-theme="midnight"] .btn.primary { color: #03101f; box-shadow: 0 1px 0 rgba(255,255,255,.45) inset, 0 8px 18px -8px rgba(10,132,255,.85); }
+[data-theme="midnight"] .sev.critical.fde { color: #200403; }
+[data-theme="midnight"] .scrim { background: rgba(0, 0, 0, .5); }
+@media (prefers-reduced-transparency: reduce) { [data-theme="midnight"] .sidebar { background: #0a1428; } [data-theme="midnight"] .sheet { background: #111a2c; } }

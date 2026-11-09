@@ -82,3 +82,8 @@ Contrast (WCAG), composited on the real surface: canvas / card / worst point of 
 - Four severities stay separable: green, yellow, orange, red; FDE solid vs IOC outlined/hatched keeps the same red.
 
 Hooks added for theming (additive): `--card-bg` (foundation .card), `--hero-glow` and `--hero-base` (top.css .hero).
+
+## Midnight and Case File themes
+- **Midnight** (`theme-midnight.css`): black and blue mixed. Content stays on true neutral black so evidence reads colour-neutral; the blue lives only in the heaviest material (navy sidebar and drawers), the tint, and one ambient light source top-left. Skill §12: material weight encodes hierarchy.
+- **Case File** (`theme-paper.css`): warm-paper light theme with a fountain-pen ink tint (#2450c8). The report as an evidence document: readable in daylight on-scene, prints as itself. Severity uses Apple's accessible light variants (#248a3d, #a86a00, #c93400, #d70015) so they stay legible as text on paper.
+- The toolbar switch now offers Black, Midnight, Blue and Case File; `?theme=` accepts black, midnight, blue and paper.
