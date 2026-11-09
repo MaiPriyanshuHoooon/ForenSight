@@ -39,6 +39,14 @@ public sealed partial class ModuleToggleItem : ObservableObject
 
     public bool HasOptions => Options.Count > 0;
 
+    /// <summary>One checkbox per report category on a phone's main module; empty on every other row.</summary>
+    public ObservableCollection<PhoneCategoryItem> Categories { get; } = new();
+
+    /// <summary>Plain-language note on what ticking decides (backup, Collector app, phone untouched).</summary>
+    public string? CategoryHint { get; init; }
+
+    public bool HasCategories => Categories.Count > 0;
+
     /// <summary>One control, one affordance: the count and the disclosure are the same button.</summary>
     public string OptionToggleLabel => IsExpanded
         ? "Hide options"
@@ -61,6 +69,19 @@ public sealed partial class ModuleToggleItem : ObservableObject
     private string? _requiredByNote;
 
     public bool HasRequiredByNote => !string.IsNullOrEmpty(RequiredByNote);
+}
+
+/// <summary>One phone data category checkbox (catalog id + report label); ticked by default.</summary>
+public sealed partial class PhoneCategoryItem : ObservableObject
+{
+    public PhoneCategoryItem(string id, string label, string? note) { Id = id; Label = label; Note = note; }
+    public string Id { get; }
+    public string Label { get; }
+    public string? Note { get; }
+    public bool HasNote => Note is not null;
+
+    [ObservableProperty]
+    private bool _isOn = true;
 }
 
 /// <summary>How loud an option's cost line should read.</summary>
@@ -620,6 +641,19 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public IReadOnlyList<ICollectorModule> SelectedModules =>
         Modules.Where(m => m.IsEnabled).Select(m => m.Module).ToList();
 
+    /// <summary>The phone category ids to collect, or null for all (the default path). Nothing ticked is an empty set: the Device row only,
+    /// kept valid on purpose so the scan still records which phone was examined.</summary>
+    public IReadOnlySet<string>? PhoneCategories
+    {
+        get
+        {
+            var phone = Modules.FirstOrDefault(m => m.IsEnabled && m.HasCategories);
+            if (phone is null || phone.Categories.All(c => c.IsOn))
+                return null;
+            return phone.Categories.Where(c => c.IsOn).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        }
+    }
+
     /// <summary>Guards <see cref="ApplyTemplate"/> against re-stomping manual toggle tweaks on repeat
     /// navigation to this step with the same template still selected. Cleared by
     /// <see cref="ResetForNewScan"/>.</summary>
@@ -663,6 +697,12 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         var item = new ModuleToggleItem
         {
             Module = module,
+            CategoryHint = module.Id switch
+            {
+                "mobile.ios" => "Browser Data, Messages & Calls, WhatsApp, Photos and Notes need a backup, which briefly turns on backup encryption on the phone. OS Artifacts alone takes no backup and changes nothing on the phone, but then Accounts, Wi-Fi and configuration profiles are not collected.",
+                "mobile.android" => "OS Artifacts, Messages & Calls and Photos install the ForenSight Collector app on the phone; the other categories do not.",
+                _ => null,
+            },
             Folders = module.Id switch
             {
                 "crossplatform.contentextraction" => DocumentScope,
@@ -672,12 +712,22 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         };
         foreach (var option in OptionsFor(module.Id))
             item.Options.Add(option);
+        if (module.Id is "mobile.ios" or "mobile.android")
+            foreach (var c in PhoneDataCategories.For(module.TargetKind))
+            {
+                var note = module.Id == "mobile.android" && c.Id == PhoneDataCategories.WhatsApp
+                    ? "No Android WhatsApp source yet, so this currently adds no rows." : null;
+                var cat = new PhoneCategoryItem(c.Id, c.Label, note);
+                cat.PropertyChanged += (_, _) => OnPropertyChanged(nameof(PhoneCategories));
+                item.Categories.Add(cat);
+            }
         item.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(ModuleToggleItem.IsEnabled))
                 return;
             OnPropertyChanged(nameof(IsValid));
             OnPropertyChanged(nameof(SelectedModules));
+            OnPropertyChanged(nameof(PhoneCategories));
             OnPropertyChanged(nameof(AllVisibleSelected));
             OnPropertyChanged(nameof(SelectAllLabel));
         };
@@ -944,6 +994,9 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         ReportFactCap = "";
         Screenshot = ActiveNetworkSweep = ReverseDns = ExternalIp = false;
         MalwareDetection = false;
+        foreach (var m in _itemsByKind.Values.SelectMany(l => l))
+            foreach (var c in m.Categories)
+                c.IsOn = true;
         foreach (var m in Modules)
             m.IsExpanded = false;
         RefreshOptions();

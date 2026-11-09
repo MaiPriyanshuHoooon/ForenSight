@@ -660,7 +660,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     saveCaseDatabase: _session.SaveCaseDatabase,
                     device: _session.Device,
                     evidenceSource: _session.EvidenceSource,
-                    iosBackupPassword: _session.IosBackupPassword),
+                    iosBackupPassword: _session.IosBackupPassword,
+                    phoneCategories: _session.PhoneCategories),
                 token);
             _session.Result = result;
             if (result.HashManifestError is { } manifestError)

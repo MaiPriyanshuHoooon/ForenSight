@@ -260,6 +260,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             };
             _session.IosBackupPassword = phoneTarget?.Target.Kind == TargetKind.IosDevice && ScopeStep.IosBackupPassword.Length > 0
                 ? ScopeStep.IosBackupPassword : null;
+            _session.PhoneCategories = phoneTarget is null ? null : ModuleStep.PhoneCategories;
             // The owner's password lives in exactly one place for exactly one scan: the Scope field is wiped as soon
             // as it is handed over, so it is not kept for the rest of the process or applied to the next iPhone.
             ScopeStep.IosBackupPassword = "";

@@ -106,6 +106,24 @@
             </ItemsControl>
           </Border>
 
+          <!-- Phone data categories; ticking none leaves a Device-row-only scan, so the scan stays valid. -->
+          <Border Classes="optionDrawer" IsVisible="{Binding HasCategories}" IsEnabled="{Binding IsEnabled}" Tapped="OnCheckBoxTapped">
+            <StackPanel Spacing="8">
+              <TextBlock Text="WHAT TO COLLECT" Classes="microLabel" />
+              <ItemsControl ItemsSource="{Binding Categories}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PhoneCategoryItem">
+                    <StackPanel Spacing="2" Margin="0,2">
+                      <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" Tapped="OnCheckBoxTapped" />
+                      <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" Classes="caption" TextWrapping="Wrap" Margin="28,0,0,0" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding CategoryHint}" Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
           <ContentControl Content="{Binding Folders}" IsVisible="{Binding ShowFolders}" Margin="0,12,0,0"
                           Tapped="OnCheckBoxTapped" />
         </StackPanel>

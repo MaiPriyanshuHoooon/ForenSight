@@ -107,6 +107,8 @@ public sealed class ScanSession
 
     /// <summary>An iPhone owner's existing backup password. Memory only; cleared on Reset.</summary>
     public string? IosBackupPassword { get; set; }
+    /// <summary>Phone data categories to collect; null = all.</summary>
+    public IReadOnlySet<string>? PhoneCategories { get; set; }
     public string OutputDirectory { get; set; } = "";
     public IReadOnlyList<ICollectorModule> SelectedModules { get; set; } = Array.Empty<ICollectorModule>();
 
@@ -231,6 +233,7 @@ public sealed class ScanSession
         DiscoveryFootprint = Array.Empty<FootprintEntry>();
         EvidenceSource = null;
         IosBackupPassword = null;
+        PhoneCategories = null;
         OutputDirectory = "";
         SelectedModules = Array.Empty<ICollectorModule>();
         CaseNumber = "";
