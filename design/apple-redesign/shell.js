@@ -40,7 +40,7 @@
     pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
     scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/>'
   };
-  const icon = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6">${P[n] || ""}</svg>`;
+  const icon = (n, cls = "") => `<svg aria-hidden="true" focusable="false" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6">${P[n] || ""}</svg>`;
 
   const CASE = { no: "2026-CF-0905", host: "DESKTOP-69AG4NE", os: "Windows 11 Pro, build 22631", scan: "21 Oct 2026, 12:46 UTC", examiner: "P. Malik" };
   const TOP = [
@@ -51,7 +51,7 @@
   ];
   /* artifact pages grouped by investigator intent; sev = worst flag inside */
   const GROUPS = [
-    { id: "exec", name: "User execution and activity", items: [["Programs run", "play", 214, "high"], ["Recent files", "doc", 143, ""], ["Folders browsed", "folder", 61, ""], ["Sign-ins and accounts", "user", 96, "medium"], ["Command history", "terminal", 38, "medium"]] },
+    { id: "exec", name: "User execution and activity", items: [["Programs run", "play", 214, "high"], ["Running processes", "cpu", 63, "critical"], ["Recent files", "doc", 143, ""], ["Folders browsed", "folder", 61, ""], ["Sign-ins and accounts", "user", 96, "medium"], ["Command history", "terminal", 38, "medium"]] },
     { id: "files", name: "User files and storage", items: [["Documents and downloads", "download", 387, "high"], ["Deleted files", "trash", 52, "medium"], ["USB and external drives", "usb", 9, ""], ["Encrypted containers", "lock", 3, "critical"], ["Cloud-sync folders", "cloud", 4, ""]] },
     { id: "net", name: "Network and communications", items: [["Live connections", "pulse", 27, "critical"], ["Browser history", "globe", 4972, "medium"], ["Saved passwords and cookies", "key", 318, ""], ["Wi-Fi networks", "wifi", 14, ""]] },
     { id: "persist", name: "Persistence and non-standard programs", items: [["Startup items and services", "repeat", 41, "high"], ["Scheduled tasks", "clock", 12, "medium"], ["Programs outside system folders", "box", 66, "high"]] },
@@ -64,9 +64,10 @@
   function sidebar(o) {
     const top = TOP.map((t) => `<a class="nav-item nav-top" href="${t.href}" ${o.page === t.id ? 'aria-current="page"' : ""}>${icon(t.icon)}<span>${t.name}</span>${t.pip ? `<span class="pip"><i class="sevdot ${t.pip[1]}"></i>${t.pip[0]}</span>` : ""}</a>`).join("");
     const groups = GROUPS.map((g) => {
-      const open = o.group === g.id, total = g.items.reduce((a, i) => a + i[2], 0);
-      return `<button class="nav-group-h" aria-expanded="${open}">${icon("chevron")}<span>${g.name}</span>${worst(g)?`<i class="sevdot ${worst(g)}" style="margin:5px 0 0 auto"></i>`:""}</button>
-      <div class="nav-sub">${g.items.map((i) => `<a class="nav-item" href="#" ${o.item === i[0] ? 'aria-current="page"' : ""}>${icon(i[1])}<span>${i[0]}</span>${i[3] ? `<i class="sevdot ${i[3]}" style="margin-left:auto"></i>` : `<span class="count">${fmt(i[2])}</span>`}</a>`).join("")}</div>`;
+      const open = o.group === g.id, total = g.items.reduce((a, i) => a + i[2], 0), NS = (window.D && window.D.NAVSEV) || {};
+      const sv = (i) => (i[0] in NS ? NS[i[0]] : i[3]);
+      return `<button class="nav-group-h" aria-expanded="${open}">${icon("chevron")}<span>${g.name}</span><span class="pip-n">${fmt(total)}</span></button>
+      <div class="nav-sub">${g.items.map((i) => `<a class="nav-item" href="${(window.FS_ART && window.FS_ART[i[0]]) || "#"}" ${o.item === i[0] ? 'aria-current="page"' : ""}>${icon(i[1])}<span>${i[0]}</span>${sv(i) ? `<i class="sevdot ${sv(i)}" style="margin-left:auto" role="img" aria-label="Worst finding here: ${sv(i)}"></i>` : `<span class="count">${fmt(i[2])}</span>`}</a>`).join("")}</div>`;
     }).join("");
     return `<aside class="sidebar" aria-label="Report navigation">
       <div class="sb-brand"><div class="sb-mark">${icon("scan")}</div><div><div class="t-headline" style="font-size:15px">ForenSight</div><div class="t-caption c-3">Triage report</div></div></div>
@@ -76,13 +77,71 @@
   }
   function toolbar() {
     return `<header class="toolbar"><div class="tb-ctx"><span>${icon("laptop")}${CASE.host}</span><span>${icon("clock")}Scanned ${CASE.scan}</span><span>${icon("user")}${CASE.examiner}</span></div><div class="tb-spacer"></div>
-      <div class="search">${icon("search")}<span>Search every artifact</span><span class="kbd">⌘K</span></div><button class="btn">${icon("download")}Export</button></header>`;
+      <span class="tb-note">All times UTC, local (UTC+5:30) shown where it helps</span>
+      <label class="search">${icon("search")}<input type="search" placeholder="Search every artifact" aria-label="Search every artifact"><span class="kbd">${/Mac|iP/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</span></label><button class="btn" id="fs-export" aria-haspopup="menu">${icon("download")}Export</button></header>`;
   }
   function mount(o) {
     const app = document.querySelector(".app"), main = document.querySelector(".main");
     app.insertAdjacentHTML("afterbegin", sidebar(o));
     main.insertAdjacentHTML("afterbegin", toolbar());
+    document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); document.querySelector(".search input").focus(); } });
+    const ex = document.getElementById("fs-export");
+    ex.addEventListener("click", () => menu(ex, [["Print this page as PDF", () => window.print()], ["Findings as CSV", () => {}], ["Evidence package (ZIP)", () => {}]]));
     document.querySelectorAll(".nav-group-h").forEach((b) => b.addEventListener("click", () => b.setAttribute("aria-expanded", b.getAttribute("aria-expanded") !== "true")));
   }
-  window.FS = { icon, mount, fmt, CASE, GROUPS };
+  const h2el = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstElementChild; };
+  /* shared sheet: role=dialog, scrim, Esc / scrim / [data-close] close, focus trap, focus returns to opener */
+  let cur = null;
+  const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
+  function sheetClose(instant) {
+    if (!cur) return; const { s, scrim, opener, onClose } = cur; cur = null; tipHide();
+    const done = () => { s.remove(); scrim.remove(); if (opener && opener.focus) opener.focus(); if (onClose) onClose(); };
+    if (instant) return done();
+    s.classList.add("pre"); scrim.classList.remove("in"); setTimeout(done, 300);
+  }
+  function sheetOpen({ label, html, onClose, instant }) {
+    sheetClose(true);
+    const opener = document.activeElement, scrim = h2el('<div class="scrim"></div>');
+    const s = h2el(`<aside class="sheet ${instant ? "" : "pre anim"}" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1">${html}</aside>`);
+    document.body.append(scrim, s); cur = { s, scrim, opener, onClose };
+    s.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => sheetClose()));
+    scrim.addEventListener("click", () => sheetClose());
+    const enter = () => { s.classList.remove("pre"); scrim.classList.add("in"); (s.querySelector("[data-close]") || s).focus({ preventScroll: true }); };
+    if (instant) { scrim.classList.add("in"); (s.querySelector("[data-close]") || s).focus({ preventScroll: true }); } else requestAnimationFrame(() => requestAnimationFrame(enter));
+    return s;
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!cur) return;
+    if (e.key === "Escape") { e.preventDefault(); sheetClose(); }
+    if (e.key === "Tab") { const f = [...cur.s.querySelectorAll(FOCUSABLE)].filter((x) => !x.disabled); if (!f.length) return; const a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
+  });
+  /* tooltip: one fixed node; bind(root, selector, htmlFn) wires hover and keyboard focus */
+  let tipEl = null;
+  const tipNode = () => tipEl || (tipEl = document.body.appendChild(h2el('<div class="tip tip-fixed" role="tooltip" hidden></div>')));
+  function tipShowAt(html, x, y) { const t = tipNode(); t.innerHTML = html; t.hidden = false; const r = t.getBoundingClientRect(); t.style.left = Math.min(x + 16, innerWidth - r.width - 12) + "px"; t.style.top = (y + 18 + r.height > innerHeight ? y - r.height - 12 : y + 18) + "px"; }
+  function tipShowFor(el, html, side) {
+    const b = el.getBoundingClientRect(), t = tipNode(); t.innerHTML = html; t.hidden = false; const r = t.getBoundingClientRect();
+    if (side === "side") { const right = b.right + 14 + r.width < innerWidth - 8; t.style.left = Math.max(8, right ? b.right + 14 : b.left - r.width - 14) + "px"; t.style.top = Math.max(8, Math.min(b.top + b.height / 2 - r.height / 2, innerHeight - r.height - 8)) + "px"; }
+    else { t.style.left = Math.max(8, Math.min(b.left + b.width / 2 - r.width / 2, innerWidth - r.width - 8)) + "px"; t.style.top = b.bottom + 12 + "px"; }
+  }
+  function tipHide() { if (tipEl) tipEl.hidden = true; }
+  function tipBind(root, sel, fn) {
+    root.addEventListener("pointermove", (e) => { const t = e.target.closest(sel); const html = t && fn(t); if (!html) return tipHide(); tipShowAt(html, e.clientX, e.clientY); });
+    root.addEventListener("pointerleave", tipHide);
+    root.addEventListener("focusin", (e) => { const t = e.target.closest(sel); const html = t && fn(t); if (html) tipShowFor(t, html); });
+    root.addEventListener("focusout", tipHide);
+  }
+  /* menu: items [[label, fn, checked?]] anchored under a button; closes on outside click or Esc */
+  function menu(anchor, items) {
+    document.querySelectorAll(".menu").forEach((m) => m.remove());
+    const m = h2el(`<div class="menu" role="menu">${items.map((it, i) => `<button role="menuitem" data-i="${i}"><span class="ck">${it[2] ? icon("check") : ""}</span>${it[0]}</button>`).join("")}</div>`);
+    document.body.append(m); const r = anchor.getBoundingClientRect(); m.style.top = r.bottom + 8 + "px"; m.style.left = Math.max(12, Math.min(r.left, innerWidth - 240)) + "px";
+    const off = () => { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc, true); anchor.focus(); };
+    const out = (e) => { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc, true); } };
+    const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); off(); } };
+    m.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const f = items[+b.dataset.i][1]; off(); f(); });
+    setTimeout(() => { document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", esc, true); }, 0);
+    m.querySelector("button").focus();
+  }
+  window.FS = { icon, mount, fmt, CASE, GROUPS, sheet: { open: sheetOpen, close: sheetClose }, tip: { bind: tipBind, show: tipShowAt, showFor: tipShowFor, hide: tipHide }, menu };
 })();

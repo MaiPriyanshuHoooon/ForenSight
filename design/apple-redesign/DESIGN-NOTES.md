@@ -48,3 +48,11 @@ Plex woff2 files from src/report-template/src/fonts as a fallback after the syst
 Build on `foundation.css` + `shell.js` (`FS.mount({page, group, item})`, `FS.icon(name)`) + `top/data.js` (`D.sev(...)`).
 Page skeleton: `<div class="app"><div class="main"><div class="page"></div></div></div>`. Sheets are appended to `body`
 with `body.has-sheet`. Viz cards use `.card` + `.card-head` + `.viz-tools`. Copy any `top/*.js` as a pattern.
+
+## Round 2: four screens, four jobs (supersedes the per-screen text above where they differ)
+- Dashboard: verdict, order of work, the three criticals, one chart (a day click opens Story at that day). Scan stats are a footer line.
+- Correlation: why artifacts are linked. Each row shows the join chain (for example Run key, Prefetch, Amcache, same path 2 s apart); filters really filter.
+- Story: time only. Active days strip with quiet gaps compressed, zoomable lanes (clusters expand on zoom, empty lanes collapse), chapters that frame the timeline, UTC with local beside it.
+- Machine summary: device facts only, grouped lists with hairlines, coverage split into checked-nothing-found and not examined.
+- Shared runtime lives in shell.js: FS.sheet (dialog, scrim, Esc, focus trap and return), FS.tip, FS.menu. All counts derive from top/data.js.
+- Regenerate PNGs: bash render-all.sh. Regenerate the launcher: python3 make-index.py.

@@ -1,41 +1,43 @@
-/* Correlation: findings grouped by what the person was doing; the drawer shows the chain of steps. */
+/* Correlation: why artifacts are linked, grouped by what the person was doing. Filters really filter. */
 (function () {
-  const I = FS.icon, { F, GROUPS, sev, esc } = D, RANK = { high: 0, medium: 1 };
-  const open = window.VARIANT === "drawer";
+  const I = FS.icon, { F, GROUPS, esc } = D, V = window.VARIANT || "";
+  const RANK = { critical: 0, high: 1, medium: 2 };
+  const st = { sev: "all", groups: new Set(), acct: null, open: new Set() };
+  if (V === "drawer") st.groups.add("Accounts");
+  if (V === "filtered") { st.sev = "high"; st.acct = "Priyanshu"; }
   const order = Object.keys(GROUPS);
-  const byGroup = (g) => F.filter((f) => f.group === g).sort((a, b) => RANK[a.sev] - RANK[b.sev] || a.t.localeCompare(b.t));
-  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const short = (t) => `${+t.slice(8, 10)} ${MON[+t.slice(5, 7) - 1]}, ${t.slice(11, 16)}`;
-  const pips = (f) => `<span style="display:inline-flex;gap:3px">${Array.from({ length: Math.min(f.total, 6) }, (_, i) => `<i style="width:5px;height:5px;border-radius:50%;background:${i < Math.min(f.done, 6) ? "var(--label-2)" : "var(--label-4)"}"></i>`).join("")}</span>`;
-  const row = (f, sel) => `<a class="row ${sel ? "selected" : ""}" href="#" style="padding:14px 16px"><span style="width:84px;flex:none">${sev(f.sev)}</span>
-      <div class="grow"><div class="title">${esc(f.title)}</div><div class="meta"><span class="mono">${esc(f.subject)}</span></div></div>
-      <div style="width:130px;text-align:right" class="t-subhead c-2 num">${short(f.t)} UTC</div>
-      <div style="width:156px;white-space:nowrap;display:flex;align-items:center;gap:8px;justify-content:flex-end" class="t-footnote c-3">${pips(f)}<span class="num">${f.done} of ${f.total} steps</span></div>${I("chevron", "chev")}</a>`;
-  const SELECTED = 6;
-  const groupCard = (g) => { const list = byGroup(g), shown = open ? list : list.slice(0, 2);
-    const hi = list.filter((x) => x.sev === "high").length;
-    return `<section class="card" style="padding:8px 8px 10px"><div style="padding:14px 16px 8px;display:flex;align-items:baseline;gap:12px"><h3 class="t-title3" style="margin:0">${GROUPS[g]}</h3><span class="c-3 t-subhead num">${list.length} finding${list.length > 1 ? "s" : ""}${hi ? `, ${hi} high` : ""}</span></div>
-      <div class="rows">${shown.map((f) => row(f, open && f.i === SELECTED)).join("")}</div>${!open && list.length > 2 ? `<div style="padding:4px 12px"><button class="btn ghost">Show ${list.length - 2} more${I("chevron")}</button></div>` : ""}</section>`; };
-  const sum = order.map((g) => { const l = byGroup(g), h = l.filter((x) => x.sev === "high").length, m = l.length - h;
-    return `<button class="card" aria-pressed="${open && g === 'Accounts'}" style="text-align:left;padding:18px 20px;display:block"><div class="t-subhead c-2 w5" style="height:36px">${GROUPS[g]}</div><div class="stat"><div class="v">${l.length}</div></div>
-      <div style="display:flex;height:6px;border-radius:3px;overflow:hidden;gap:2px;margin:12px 0 8px"><i class="fill-high" style="flex:${h || 0.0001}"></i><i class="fill-medium" style="flex:${m || 0.0001}"></i></div>
-      <div class="t-footnote c-3 num">${h} high, ${m} medium</div></button>`; }).join("");
+  const match = (f, skip) => (skip === "sev" || st.sev === "all" || f.sev === st.sev) && (skip === "groups" || !st.groups.size || st.groups.has(f.group)) && (skip === "acct" || !st.acct || f.acct === st.acct);
+  const sorted = (l) => l.slice().sort((a, b) => RANK[a.sev] - RANK[b.sev] || a.ms - b.ms);
+  const active = () => st.sev !== "all" || st.groups.size || st.acct;
 
-  const steps = [["21:08:17", "Account created", "p2-admin, created by Priyanshu", "Account changes, event 4720", null], ["21:08:19", "Added to Administrators", "Group: Administrators, by Priyanshu", "Account changes, event 4732", "Added to a privileged group"], ["21:08:23", "Six failed sign-ins", "p2-admin, from ::1", "Sign-in events, event 4625", null], ["21:09:03", "Signed in", "Network logon (type 3), from ::1", "Sign-in events, event 4672", null]];
-  const sheet = `<aside class="sheet" aria-label="Finding detail"><div class="sheet-head"><div style="flex:1"><div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">${sev("high")}<span class="t-footnote c-3">4 of 4 steps, 2 sources</span></div><div class="t-title3">A new account, p2-admin, was created and made an administrator</div><div class="t-subhead c-3" style="margin-top:6px">19 Oct 2026, 21:08:17 to 21:09:03 UTC. Account: Priyanshu</div></div><button class="btn round" aria-label="Close">${I("x")}</button></div>
-    <div class="sheet-body"><h4>Why this matters</h4><div class="t-body c-2">Someone created a local account and gave it full control within two seconds, then failed to sign in to it six times before it worked. Newly added administrators are how access is kept after the first visit.</div>
-    <h4>What happened, in order</h4><ol class="steps">${steps.map((s) => `<li style="color:${s[4] ? "var(--sev-high)" : "var(--label-3)"}"><span class="node"></span><div style="color:var(--label-1)"><div style="display:flex;justify-content:space-between;gap:12px"><b class="t-body w6">${s[1]}</b><span class="t-subhead c-3 num">${s[0]}</span></div><div class="t-subhead c-2" style="margin-top:2px">${s[2]}</div><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><a class="link t-footnote" href="#">${s[3]}</a>${s[4] ? `<span class="chip" style="height:22px;font-size:11.5px;color:var(--sev-high)">${s[4]}</span>` : ""}</div></div></li>`).join("")}</ol>
-    <h4>Other explanations to rule out</h4><div class="inset t-subhead c-2" style="line-height:20px"><div style="padding:6px 0">IT staff or a script creating a service account and testing it.</div><div style="padding:6px 0;border-top:1px solid var(--hairline)">The creating account may be a management tool acting for someone else.</div><div style="padding:6px 0;border-top:1px solid var(--hairline)">Failed sign-ins before the first success can be a mistyped password.</div></div></div>
-    <div class="sheet-foot"><button class="btn primary" style="flex:1">Show in Story${I("chevron")}</button><button class="btn" style="flex:1">Open Sign-ins and accounts</button></div></aside>`;
-
-  document.querySelector(".page").innerHTML = `
-  <div class="page-head"><div><h1>Correlation</h1><p>Single artifacts rarely prove an act. These 23 findings link two or more artifacts into one thing a person did.</p></div><button class="btn">${I("download")}Export findings</button></div>
-  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:16px">${sum}</div>
-  <div style="display:flex;align-items:center;gap:12px;margin:36px 0 16px">
-    <div class="seg" role="group" aria-label="Severity"><button aria-pressed="true">All <span class="n">23</span></button><button aria-pressed="false"><i class="sevdot high"></i>High <span class="n">7</span></button><button aria-pressed="false"><i class="sevdot medium"></i>Medium <span class="n">16</span></button></div>
-    <span class="chip">${I("user")}Any account${I("chevron")}</span><span class="chip">${I("clock")}Whole scan${I("chevron")}</span><div class="tb-spacer"></div><span class="t-subhead c-3">Sorted by severity, then time</span></div>
-  <div style="display:flex;flex-direction:column;gap:16px">${(open ? ["Accounts"] : order).map(groupCard).join("")}</div>`;
+  function render() {
+    const shown = F.filter((f) => match(f));
+    const sevSeg = [["all", "All", F.filter((f) => match(f, "sev")).length], ...["critical", "high", "medium"].map((k) => [k, D.sevName[k], F.filter((f) => match(f, "sev") && f.sev === k).length])];
+    const seg = `<div class="seg" role="group" aria-label="Severity">${sevSeg.map(([k, n, c]) => `<button data-sev="${k}" aria-pressed="${st.sev === k}">${k !== "all" ? `<i class="sevdot ${k}" aria-hidden="true"></i>` : ""}${n} <span class="n">${c}</span></button>`).join("")}</div>`;
+    const gchips = order.map((g) => `<button class="chip" data-g="${g}" aria-pressed="${st.groups.has(g)}">${GROUPS[g]} <span class="n c-3">${F.filter((f) => match(f, "groups") && f.group === g).length}</span></button>`).join("");
+    const acct = `<button class="chip" id="acct" aria-haspopup="menu" aria-pressed="${!!st.acct}">${I("user")}Account: ${st.acct ? esc(st.acct) : "any"}${st.acct ? `<span class="x" data-clear-acct role="button" aria-label="Clear account filter">${I("x")}</span>` : I("chevron")}</button>`;
+    const groups = order.filter((g) => shown.some((f) => f.group === g)).map((g) => {
+      const list = sorted(shown.filter((f) => f.group === g)), more = !st.open.has(g) && list.length > 3 && !active();
+      const vis = more ? list.slice(0, 3) : list, hi = list.filter((x) => x.sev !== "medium").length;
+      return `<section class="card gcard" aria-label="${GROUPS[g]}"><div class="ghead"><h3 class="t-title3" style="margin:0">${GROUPS[g]}</h3><span class="c-3 t-subhead num">${list.length} finding${list.length > 1 ? "s" : ""}${hi ? `, ${hi} High or Critical` : ""}</span></div><div>${vis.map((f) => Find.row(f, { sel: V === "drawer" && f.rule === "ACCTABUSE" })).join("")}</div>${more ? `<div style="padding:4px 12px"><button class="btn ghost" data-more="${g}">Show ${list.length - 3} more${I("chevron")}</button></div>` : ""}</section>`;
+    }).join("");
+    main.innerHTML = `<div class="filters" style="margin-bottom:var(--s3)">${seg}${acct}${active() ? `<button class="btn ghost" id="clear">Clear filters</button>` : ""}<span class="tb-spacer"></span><span class="t-subhead c-3 num" aria-live="polite">Showing ${shown.length} of ${D.total}, most severe first</span></div><div class="filters">${gchips}</div>
+    <div class="stack gap5">${groups || `<div class="card empty">No findings match these filters. <button class="link" id="clear2">Clear filters</button></div>`}</div>`;
+    wire();
+  }
+  function wire() {
+    main.querySelectorAll("[data-sev]").forEach((b) => b.onclick = () => { st.sev = b.dataset.sev; render(); main.querySelector(`[data-sev="${st.sev}"]`).focus(); });
+    main.querySelectorAll("[data-g]").forEach((b) => b.onclick = () => { st.groups.has(b.dataset.g) ? st.groups.delete(b.dataset.g) : st.groups.add(b.dataset.g); render(); main.querySelector(`[data-g="${b.dataset.g}"]`).focus(); });
+    main.querySelectorAll("[data-more]").forEach((b) => b.onclick = () => { st.open.add(b.dataset.more); render(); });
+    const clear = () => { st.sev = "all"; st.groups.clear(); st.acct = null; render(); };
+    ["clear", "clear2"].forEach((id) => { const e = document.getElementById(id); if (e) e.onclick = clear; });
+    const ac = document.getElementById("acct");
+    ac.onclick = (e) => { if (e.target.closest("[data-clear-acct]")) { st.acct = null; render(); return; } FS.menu(ac, [["Any account", () => { st.acct = null; render(); }, !st.acct], ...D.ACTORS.map((a) => [a, () => { st.acct = a; render(); }, st.acct === a])]); };
+  }
+  document.querySelector(".page").innerHTML = `<div class="page-head"><div><h1>Correlation</h1><p>Single artifacts rarely prove an act. These ${D.total} findings link two or more into one thing a person did, and each row shows what the artifacts share.</p></div></div><div id="body"></div>`;
   FS.mount({ page: "correlation" });
-  if (open) { document.body.classList.add("has-sheet"); document.body.insertAdjacentHTML("beforeend", sheet); }
+  const main = document.getElementById("body");
+  render(); Find.wire(main);
+  if (V === "drawer") Find.open(F.find((f) => f.rule === "ACCTABUSE"), true);
   window.__ready = true;
 })();

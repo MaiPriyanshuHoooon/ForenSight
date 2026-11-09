@@ -15,7 +15,7 @@ final class R: NSObject, WKNavigationDelegate {
     web = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: fixedH > 0 ? fixedH : 1000), configuration: cfg)
     win = NSWindow(contentRect: web.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     win.contentView = web
-    win.setFrameOrigin(NSPoint(x: 0, y: 0))   // off-screen but still composited
+    win.setFrameOrigin(NSPoint(x: -30000, y: -30000)); win.ignoresMouseEvents = true   // far off-screen: never visible, still composited
     win.orderFrontRegardless()
     super.init()
     web.navigationDelegate = self
@@ -28,6 +28,7 @@ final class R: NSObject, WKNavigationDelegate {
       if case .success(let v) = res, let n = v as? NSNumber { h = CGFloat(truncating: n) }
       if fixedH > 0 { h = fixedH }
       self.win.setContentSize(NSSize(width: width, height: h)); self.web.frame = NSRect(x: 0, y: 0, width: width, height: h)
+      self.web.evaluateJavaScript("window.__demo && window.__demo()", completionHandler: nil)   // pages place tooltips after the final size is known
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
         let c = WKSnapshotConfiguration(); c.rect = NSRect(x: 0, y: 0, width: width, height: h); c.snapshotWidth = NSNumber(value: Double(width))
         self.web.takeSnapshot(with: c) { img, err in

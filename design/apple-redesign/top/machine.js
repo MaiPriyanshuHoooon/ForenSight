@@ -1,51 +1,30 @@
-/* Machine summary: the examiner's briefing. Conclusions first, machine facts and next steps in the rail. */
+/* Machine summary: device facts only. Identity, volumes, accounts, posture, risk software, coverage. */
 (function () {
-  const I = FS.icon, { sev, esc } = D;
-  const sheetOpen = window.VARIANT === "fde";
-  const neutral = (t) => `<span class="chip" style="height:22px;font-size:11.5px">${t}</span>`;
-  const tone = { critical: ["var(--sev-critical)", "var(--sev-critical-fill)"], high: ["var(--sev-high)", "var(--sev-high-fill)"], medium: ["var(--sev-medium)", "var(--sev-medium-fill)"] };
-  const line = (tag, text, link) => `<div style="padding:16px 0;border-top:1px solid var(--hairline)"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">${tag}${link ? `<a class="link t-footnote" href="#">${link}</a>` : ""}</div><div class="t-body" style="max-width:68ch">${text}</div></div>`;
-  const sec = (tier, icon, title, verdict, lines) => `<section class="card" style="padding:28px 28px 12px"><div style="display:flex;align-items:center;gap:14px;margin-bottom:16px"><div style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:${tone[tier][0]};background:${tone[tier][1]}">${I(icon).replace("<svg", '<svg style="width:22px;height:22px"')}</div><div><h3 class="t-title3" style="margin:0">${title}</h3><div class="t-subhead c-3">${verdict}</div></div></div>${lines}</section>`;
-
-  const left = [
-    sec("critical", "lock", "Encryption", "Disk encryption is on and unlocked", [
-      line(sev("critical", "fde"), "Full-disk encryption is active on <b class='w6'>C:</b> (BitLocker, XTS-AES 128) and the volume is unlocked right now. Acquire memory before powering off; afterwards the disk is unreadable without the recovery key.", "View evidence"),
-      line(sev("high"), "2 encrypted containers were found. 1 is confirmed by VeraCrypt's own history; the other is a guess from file contents. Neither can be read without its key.", "Encrypted containers"),
-      line(neutral("State"), "BitLocker is off for <b class='w6'>D:</b>, an external 931 GB drive.", "Hardware and volumes")].join("")),
-    sec("critical", "target", "Live threats", "Two indicators are active at this moment", [
-      line(sev("critical", "ioc"), "A known-bad program is running: <span class='mono'>C:\\Users\\Priyanshu\\AppData\\Local\\Temp\\syshelper.exe</span>, started 21 Oct 12:31 UTC.", "Live connections"),
-      line(sev("critical", "ioc"), "A live connection to a known-bad address: <span class='mono'>203.0.113.50:443</span>, opened by svchost-update.exe.", "Live connections"),
-      line(sev("high"), "2 files match the known-bad hash list. No YARA rules matched.", "Scanner matches")].join("")),
-    sec("high", "link", "What the person did", "23 findings link artifacts into acts", [
-      line(sev("high"), "Programs named like Windows components were set to start automatically on 31 Aug and 8 Sep, then used. 2 of 9 findings in this group are High.", "Open in Correlation"),
-      line(sev("high"), "On 19 Oct, between 21:08 and 21:10 UTC, two event logs were cleared and an administrator account, p2-admin, was created. A file on the flagged list arrived and was opened.", "Open in Story")].join("")),
-    sec("medium", "shield", "Security posture", "Protection was weakened on 19 Oct", [
-      line(sev("medium"), "Microsoft Defender real-time protection was turned off at 21:07 UTC on 19 Oct, one minute before the logs were cleared. The firewall is on for private networks and off for public ones.", "Event logs"),
-      line(neutral("Accounts"), "4 local accounts. 1 was created within the scan period: <b class='w6'>p2-admin</b>.", "Sign-ins and accounts")].join("")),
-    sec("medium", "cloud", "Data movement and money", "Ways data and value can leave", [
-      line(sev("medium"), "qBittorrent, a peer-to-peer client, is installed and was run 14 times. A OneDrive folder holds 1,204 files.", "Installed software"),
-      line(sev("medium"), "The Exodus crypto wallet is installed, and 1 address in user files is on the watchlist.", "Documents and downloads")].join(""))
+  const I = FS.icon, { sev, F } = D, V = window.VARIANT || "";
+  const kv = (k, v, sub) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}${sub ? `<small>${sub}</small>` : ""}</span></div>`;
+  const kvb = (attrs, k, v, sub) => `<button class="kv" ${attrs}><span class="k">${k}</span><span class="v rowpill">${v}${I("chevron", "chev").replace("<svg", '<svg style="width:14px;height:14px;color:var(--label-4)"')}${sub ? "" : ""}</span></button>`;
+  const defoff = F.find((f) => f.rule === "DEFOFF");
+  const sect = (id, title, lead, body) => `<section class="sect" id="${id}" aria-labelledby="h-${id}"><div><h2 id="h-${id}">${title}</h2><p class="lead">${lead}</p></div><div>${body}</div></section>`;
+  const sw = [["Tor Browser", "Anonymity browser", "Installed 19 Oct 21:09 UTC", "C:\\Users\\Priyanshu\\Desktop\\Tor Browser", "Run 3 times"], ["VeraCrypt", "Encrypted containers", "Installed 14 Jul 2026", "C:\\Program Files\\VeraCrypt", "Run 19 Oct 21:10 UTC"], ["qBittorrent", "Peer-to-peer client", "Installed 2 Sep 2026", "C:\\Program Files\\qBittorrent", "Run 14 times"], ["Exodus", "Crypto wallet", "Installed 11 Sep 2026", "C:\\Users\\Priyanshu\\AppData\\Local\\exodus", "1 watchlist address in user files"]];
+  const body = [
+    sect("identity", "Identity", "Who this machine says it is.", [kv("Name", "DESKTOP-69AG4NE"), kv("System", "Windows 11 Pro, build 22631"), kv("Installed", "3 Mar 2025"), kv("Last started", "21 Oct 2026, 08:12 UTC", "13:42 local"), kv("Time zone", "India Standard Time (UTC+5:30)"), kv("Host clock", "4 min 12 s ahead of the reference clock", "Times read from this machine's logs are shown as recorded, not corrected.")].join("")),
+    sect("volumes", "Volumes and encryption", "What is encrypted, and whether it is open.", [kvb('data-fde="1"', `<span class="c-1"><b class="w6">C:</b> 476 GB, system disk</span>`, `${sev("critical", "fde")}<span class="c-2">BitLocker on, unlocked</span>`), kv("<b class='w6'>D:</b> 931 GB, external drive", "Not encrypted"), kv("Encrypted containers", "2 files found", "1 confirmed by VeraCrypt's own history, 1 guessed from file contents")].join("")),
+    sect("accounts", "Accounts", "Who can sign in.", [kv("<b class='w6'>Priyanshu</b>", "Administrator", "Last signed in 21 Oct 08:14 UTC"), kv("<b class='w6'>p2-admin</b>", "Administrator", "Created 19 Oct 21:08 UTC, inside the scan period. Signed in remotely 21 Oct 12:27."), kv("Guest", "Disabled"), kv("DefaultAccount", "Disabled")].join("")),
+    sect("posture", "Security posture", "What protects the machine, and what was switched off.", [kvb(`data-f="${defoff.i}"`, "Microsoft Defender real-time protection", `${sev("medium")}<span class="c-2">Off since 19 Oct 21:07 UTC</span>`), kv("Firewall", "On for private networks, off for public"), kv("Secure Boot", "On"), kv("TPM", "2.0, present"), kv("Windows Update", "Last update 41 days before the scan")].join("")),
+    sect("software", "Installed risk software", "Legal programs that can hide or move data. They matter for what they can do, not because they are wrong to own.", sw.map((s) => `<div class="kv" data-tip="${s[3]}"><span class="k"><b class="w6" style="color:var(--label-1)">${s[0]}</b><small class="c-3" style="display:block">${s[1]}</small></span><span class="v">${s[4]}<small>${s[2]}</small></span></div>`).join("")),
+    sect("coverage", "Coverage", "What was looked at, and what was not.", `<h3 class="sub-h" style="margin-top:0">Checked, nothing found</h3>${kv("Volume shadow copies", "None on C:")}${kv("YARA rules", "No matches in user folders")}${kv("Known-bad hash list", "2 matches, see Correlation")}<h3 class="sub-h">Not examined</h3>${kv("Memory (RAM)", "Not captured on this scan")}${kv("Deleted-file recovery", "Lab mode only")}${kv("Phones and tablets", "None connected")}<p class="t-footnote c-3" style="margin:12px 0 0">Not examined is not the same as clean. These are gaps in what this scan could see.</p>`)
   ].join("");
-
-  const step = (n, t, d) => `<li style="display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--hairline)"><span class="num t-subhead c-3" style="width:16px;flex:none;padding-top:1px">${n}</span><div><div class="t-subhead w6">${t}</div><div class="t-footnote c-3" style="margin-top:2px;line-height:17px">${d}</div></div></li>`;
-  const right = `
-    <div class="card" style="padding:24px"><div class="card-head" style="margin-bottom:14px"><h3>This machine</h3></div>
-      <dl class="dl" style="row-gap:11px"><dt>Name</dt><dd>DESKTOP-69AG4NE</dd><dt>System</dt><dd>Windows 11 Pro, 22631</dd><dt>Installed</dt><dd>3 Mar 2025</dd><dt>Last started</dt><dd>21 Oct, 08:12 UTC</dd><dt>Time zone</dt><dd>UTC+5:30</dd><dt>Accounts</dt><dd>4 local</dd><dt>Volumes</dt><dd>C: 476 GB, D: 931 GB</dd><dt>Scan</dt><dd>Elevated, 6 min 42 s</dd></dl></div>
-    <div class="card" style="padding:24px 24px 12px"><div class="card-head" style="margin-bottom:6px"><div><h3>Suggested order of work</h3><p class="sub">Because the disk is unlocked and a connection is live</p></div></div>
-      <ol style="list-style:none;margin:0;padding:0">${step(1, "Capture memory", "Before shutdown. It may hold the BitLocker key.")}${step(2, "Cut the network link", "Stops the live connection without powering off.")}${step(3, "Image C: while unlocked", "Or collect the recovery key from the account.")}${step(4, "Seize D: and the container", "VeraCrypt volume needs its key or passphrase.")}</ol></div>
-    <div class="card" style="padding:24px 24px 14px"><div class="card-head" style="margin-bottom:6px"><div><h3>Not examined</h3><p class="sub">Absence here is not evidence of absence</p></div></div>
-      ${[["Memory (RAM)", "Not captured on this scan"], ["Volume shadow copies", "None found on C:"], ["Deleted-file recovery", "Lab mode only"], ["Phones and tablets", "None connected"]].map((x) => `<div style="padding:11px 0;border-top:1px solid var(--hairline);display:flex;justify-content:space-between;gap:12px" class="t-subhead"><span>${x[0]}</span><span class="c-3">${x[1]}</span></div>`).join("")}</div>`;
-
-  const sheet = `<aside class="sheet" aria-label="Encryption evidence"><div class="sheet-head"><div style="flex:1"><div style="margin-bottom:12px">${sev("critical", "fde")}</div><div class="t-title3">Full-disk encryption is active on C:</div><div class="t-subhead c-3" style="margin-top:6px">Read from the BitLocker volume status at 21 Oct 2026, 12:46 UTC</div></div><button class="btn round" aria-label="Close">${I("x")}</button></div>
-    <div class="sheet-body"><h4>What we read</h4><div class="inset" style="padding:6px 16px">${[["Provider", "BitLocker Drive Encryption"], ["Method", "XTS-AES 128"], ["Volume", "C: (476 GB), fully encrypted"], ["Lock state", "Unlocked"], ["Protection", "On"], ["Key protectors", "TPM, recovery password"]].map((r, i, all) => `<div class="t-subhead" style="display:flex;justify-content:space-between;padding:11px 0;${i < all.length - 1 ? "border-bottom:1px solid var(--hairline)" : ""}"><span class="c-3">${r[0]}</span><span>${r[1]}</span></div>`).join("")}</div>
-    <h4>What this means for the seizure</h4><div class="t-body c-2">While the volume is unlocked the data can be read. After shutdown it can only be opened with the recovery password or the TPM on this exact machine. The recovery key is often stored in the user's Microsoft account.</div>
-    <h4>Related</h4><div class="rows" style="margin:0 -8px"><a class="row" href="#"><div class="grow"><div class="title">BitLocker recovery key found in a file</div><div class="meta">None found in user folders</div></div>${I("chevron", "chev")}</a><a class="row" href="#"><div class="grow"><div class="title">2 encrypted containers</div><div class="meta">VeraCrypt, 1 confirmed</div></div>${I("chevron", "chev")}</a></div></div>
-    <div class="sheet-foot"><button class="btn primary" style="flex:1">Open Encrypted containers</button><button class="btn" style="flex:1">Copy for notes</button></div></aside>`;
-
-  document.querySelector(".page").innerHTML = `
-  <div class="page-head"><div><h1>Machine summary</h1><p>What we concluded about DESKTOP-69AG4NE, in plain language, most urgent first.</p></div><div style="display:flex;gap:8px"><span class="chip">${I("check")}All 11 modules ran</span><button class="btn">${I("download")}Print briefing</button></div></div>
-  <div style="display:grid;grid-template-columns:minmax(0,1fr) 376px;gap:24px;align-items:start"><div style="display:flex;flex-direction:column;gap:20px">${left}</div><div style="display:flex;flex-direction:column;gap:20px;position:sticky;top:84px">${right}</div></div>`;
+  const toc = [["identity", "Identity"], ["volumes", "Volumes and encryption"], ["accounts", "Accounts"], ["posture", "Security posture"], ["software", "Installed risk software"], ["coverage", "Coverage"]];
+  document.querySelector(".page").innerHTML = `<div class="page-head"><div><h1>Machine summary</h1><p>The device itself: what it is, what is encrypted, who can sign in, and what was not looked at. What the person did is in Correlation and Story.</p></div></div>
+  <div class="layout2"><div>${body}</div><nav class="toc" aria-label="On this page"><h2>On this page</h2>${toc.map((t, i) => `<a href="#${t[0]}" ${i === 0 ? 'aria-current="true"' : ""}>${t[1]}</a>`).join("")}</nav></div>`;
   FS.mount({ page: "machine" });
-  if (sheetOpen) { document.body.classList.add("has-sheet"); document.body.insertAdjacentHTML("beforeend", sheet); }
+  Find.wire(document.querySelector(".page"));
+  document.querySelector(".page").addEventListener("click", (e) => { if (e.target.closest("[data-fde]")) Find.fde(); });
+  FS.tip.bind(document.querySelector(".page"), "[data-tip]", (t) => `<div class="t-footnote c-3">Path</div><div class="mono t-subhead">${t.dataset.tip}</div>`);
+  const links = [...document.querySelectorAll(".toc a")];
+  const io = new IntersectionObserver((es) => es.forEach((en) => { if (en.isIntersecting) links.forEach((a) => a.setAttribute("aria-current", String(a.getAttribute("href") === "#" + en.target.id))); }), { rootMargin: "-20% 0px -70% 0px" });
+  document.querySelectorAll(".sect").forEach((s) => io.observe(s));
+  links.forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); document.querySelector(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" }); }));
+  if (V === "fde") Find.fde(true);
   window.__ready = true;
 })();
