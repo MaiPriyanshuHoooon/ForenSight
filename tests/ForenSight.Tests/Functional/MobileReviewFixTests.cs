@@ -261,6 +261,13 @@ public sealed class MobileReviewFixTests
         Assert.Equal(expected, IosPhoneModule.ParseWillEncrypt(exit, stdout));
     }
 
+    // The exact idevicebackup2 output from a real refused backup (case ios_test_3, 2026-11-06).
+    [Theory]
+    [InlineData("Full backup mode. | ErrorCode 105: Insufficient free disk space on drive to back up (MBErrorDomain/105) | Received 0 files from device. | Backup Failed (Error Code 105).", true)]
+    [InlineData("Full backup mode. | ErrorCode 208: Device locked (MBErrorDomain/208)", false)]
+    public void Backup_error_105_is_read_as_disk_full(string said, bool expected) =>
+        Assert.Equal(expected, IosPhoneModule.IsDiskFull(said));
+
     [Fact]
     public async Task An_unclear_WillEncrypt_answer_skips_the_backup_instead_of_setting_a_temporary_password()
     {
