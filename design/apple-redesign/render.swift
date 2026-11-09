@@ -4,7 +4,8 @@ import WebKit
 
 let a = CommandLine.arguments
 guard a.count >= 3 else { print("usage: render.swift in.html out.png [width] [height]"); exit(1) }
-let input = URL(fileURLWithPath: a[1]), output = URL(fileURLWithPath: a[2])
+let inParts = a[1].split(separator: "?", maxSplits: 1).map(String.init)  // "page.html?theme=blue": query kept for the page
+let input = URL(fileURLWithPath: inParts[0]), output = URL(fileURLWithPath: a[2])
 let width = a.count > 3 ? CGFloat(Double(a[3]) ?? 1600) : 1600
 let fixedH = a.count > 4 ? CGFloat(Double(a[4]) ?? 0) : 0
 
@@ -43,6 +44,8 @@ final class R: NSObject, WKNavigationDelegate {
 
 let app = NSApplication.shared; app.setActivationPolicy(.accessory)
 let r = R()
-r.web.loadFileURL(input, allowingReadAccessTo: URL(fileURLWithPath: "/"))
+var loadURL = input
+if inParts.count > 1, var c = URLComponents(url: input.absoluteURL, resolvingAgainstBaseURL: false) { c.query = inParts[1]; loadURL = c.url ?? input }
+r.web.loadFileURL(loadURL, allowingReadAccessTo: URL(fileURLWithPath: "/"))
 DispatchQueue.main.asyncAfter(deadline: .now() + 60) { print("timeout"); exit(4) }
 app.run()

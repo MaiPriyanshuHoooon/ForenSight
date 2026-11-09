@@ -56,3 +56,29 @@ with `body.has-sheet`. Viz cards use `.card` + `.card-head` + `.viz-tools`. Copy
 - Machine summary: device facts only, grouped lists with hairlines, coverage split into checked-nothing-found and not examined.
 - Shared runtime lives in shell.js: FS.sheet (dialog, scrim, Esc, focus trap and return), FS.tip, FS.menu. All counts derive from top/data.js.
 - Regenerate PNGs: bash render-all.sh. Regenerate the launcher: python3 make-index.py.
+
+## ForenSight Blue theme (second theme, alongside Quiet Glass black)
+
+Switch: toolbar "Black | ForenSight Blue" (persisted in localStorage `fs-theme`, overridden by `?theme=blue|black`). `theme-blue.css` is loaded by `shell.js`, scoped to `[data-theme="blue"]`; layout, type, radii and motion are untouched. Renders: `png/blue-top-*.png`, `png/blue-art-*.png`.
+
+Apple reasoning: Apple's dark mode never uses pure black chrome with neon accents. It layers desaturated, slightly tinted surfaces, keeps one interactive tint (systemBlue family, lifted in lightness for dark), and keeps system red/orange/yellow/green fully semantic. So the blue is carried by the canvas, the glass and the ambient gradients (ForenSight cyan to blue, low alpha), the one interactive tint is a single blue, and severity moves to Apple's dark system colours (a cleaner red than the old pink-leaning one). No saturated cyan on controls.
+
+| Token | Black | ForenSight Blue |
+|---|---|---|
+| --canvas / --canvas-raised | #07090d / #0d1118 | #050a15 / #0a1325 |
+| --label-1 / 2 / 3 | 246,248,252 .94 / 226,232,244 .68 / 214,222,238 .62 | 240,246,255 .95 / 204,220,247 .72 / 190,210,242 .72 |
+| fills, hairlines | white alpha | blue-white alpha (150,195,255) |
+| --tint / --tint-strong | #6ea8ff / #8dbbff | #3d9bff / #78b9ff |
+| --sev-low / medium / high / critical | #5fd3a6 / #f3c24f / #ff8c4a / #ff4d5e | #30d158 / #ffd60a / #ff9f0a / #ff453a (Apple dark system) |
+| materials (chrome, sheet, pop) | neutral greys | navy 9,18,36 / 13,24,46 / 20,34,62 |
+| ambient pools | royal blue, violet, faint teal | systemBlue 10,132,255, indigo, cyan 64,200,224 |
+| hero glow (--hero-glow) | red (Seize) | blue; Critical identity stays on the pills and bars |
+| logo mark | #8dbbff, #4a7bff, #5b5bf0 | #64d2ff, #0a84ff, #5e5ce6 |
+
+Contrast (WCAG), composited on the real surface: canvas / card / worst point of the brightest ambient pool (card over glow).
+- Blue label-1: 16.4 / 15.2 / 10.5. label-2: 7.6 / 7.3 / 5.5. label-3: 6.9 / 6.6 / 5.0. On the drawer sheet: 14.7 / 7.1 / 6.5.
+- Black label-1: 16.5 / 15.2 / 11.9. label-2: 7.7 / 7.3 / 6.2. label-3: 6.0 / 5.8 / 5.0.
+- Blue on canvas: tint-strong 9.6, low 9.8, medium 14.0, high 9.6, critical 5.8 (5.35 on card).
+- Four severities stay separable: green, yellow, orange, red; FDE solid vs IOC outlined/hatched keeps the same red.
+
+Hooks added for theming (additive): `--card-bg` (foundation .card), `--hero-glow` and `--hero-base` (top.css .hero).

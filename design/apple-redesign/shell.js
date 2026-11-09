@@ -1,5 +1,13 @@
 /* App shell: sidebar + toolbar injected around <div class="main"><div class="page">. Usage: FS.mount({ page:'dashboard', group:'exec' }) */
 (function () {
+  /* theme: ?theme=blue|black beats localStorage; theme-blue.css is loaded from here so no page needs an edit */
+  const SRC = document.currentScript && document.currentScript.src, qp = new URLSearchParams(location.search).get("theme");
+  let theme = qp === "blue" || qp === "black" ? qp : (() => { try { return localStorage.getItem("fs-theme"); } catch (e) { return null; } })() || "black";
+  if (theme !== "blue") theme = "black";
+  const root = document.documentElement;
+  if (SRC) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = SRC.replace(/shell\.js.*$/, "theme-blue.css"); document.head.appendChild(l); }
+  const setTheme = (t) => { theme = t; if (t === "blue") root.setAttribute("data-theme", "blue"); else root.removeAttribute("data-theme"); try { localStorage.setItem("fs-theme", t); } catch (e) {} document.querySelectorAll("#fs-theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === t))); };
+  setTheme(theme);
   const P = {
     dashboard: '<rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -76,15 +84,16 @@
       <div class="sb-foot"><a class="nav-item" href="#">${icon("shield")}<span>Scan integrity</span><span class="count">Verified</span></a></div></aside>`;
   }
   function toolbar() {
-    return `<header class="toolbar"><div class="tb-ctx"><span>${icon("laptop")}${CASE.host}</span><span>${icon("clock")}Scanned ${CASE.scan}</span><span>${icon("user")}${CASE.examiner}</span></div><div class="tb-spacer"></div>
+    return `<header class="toolbar"><div class="tb-ctx"><span>${icon("laptop")}${CASE.host}</span><span title="All times UTC, local (UTC+5:30) shown where it helps">${icon("clock")}Scanned ${CASE.scan}</span><span>${icon("user")}${CASE.examiner}</span></div><div class="tb-spacer"></div>
       <span class="tb-note">All times UTC, local (UTC+5:30) shown where it helps</span>
-      <label class="search">${icon("search")}<input type="search" placeholder="Search every artifact" aria-label="Search every artifact"><span class="kbd">${/Mac|iP/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</span></label><button class="btn" id="fs-export" aria-haspopup="menu">${icon("download")}Export</button></header>`;
+      <label class="search">${icon("search")}<input type="search" placeholder="Search every artifact" aria-label="Search every artifact"><span class="kbd">${/Mac|iP/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</span></label><div class="seg" id="fs-theme" role="group" aria-label="Colour theme"><button data-t="black" aria-pressed="${theme === "black"}">Black</button><button data-t="blue" aria-pressed="${theme === "blue"}">ForenSight Blue</button></div><button class="btn" id="fs-export" aria-haspopup="menu">${icon("download")}Export</button></header>`;
   }
   function mount(o) {
     const app = document.querySelector(".app"), main = document.querySelector(".main");
     app.insertAdjacentHTML("afterbegin", sidebar(o));
     main.insertAdjacentHTML("afterbegin", toolbar());
     document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); document.querySelector(".search input").focus(); } });
+    document.querySelectorAll("#fs-theme button").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.t)));
     const ex = document.getElementById("fs-export");
     ex.addEventListener("click", () => menu(ex, [["Print this page as PDF", () => window.print()], ["Findings as CSV", () => {}], ["Evidence package (ZIP)", () => {}]]));
     document.querySelectorAll(".nav-group-h").forEach((b) => b.addEventListener("click", () => b.setAttribute("aria-expanded", b.getAttribute("aria-expanded") !== "true")));

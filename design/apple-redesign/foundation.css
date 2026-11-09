@@ -183,7 +183,7 @@ svg { display: block; }
 .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: var(--s5); }
 .span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; } .span-5 { grid-column: span 5; } .span-6 { grid-column: span 6; }
 .span-7 { grid-column: span 7; } .span-8 { grid-column: span 8; } .span-12 { grid-column: span 12; }
-.card { position: relative; border-radius: var(--r-card); background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.028)); box-shadow: var(--shadow-card), 0 0 0 1px var(--hairline) inset; padding: var(--s6); min-width: 0; }
+.card { position: relative; border-radius: var(--r-card); background: var(--card-bg, linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.028))); box-shadow: var(--shadow-card), 0 0 0 1px var(--hairline) inset; padding: var(--s6); min-width: 0; }
 .card[aria-pressed="true"] { box-shadow: var(--shadow-card), 0 0 0 1.5px var(--tint-ring) inset; background: linear-gradient(180deg, var(--tint-fill), var(--tint-fill-weak)); }
 .card.flat { background: var(--fill-3); }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s5); }
