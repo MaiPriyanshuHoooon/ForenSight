@@ -4,124 +4,120 @@
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.ResultHandoffView"
              x:DataType="vm:ResultHandoffViewModel">
-  <!-- ScrollViewer: the verdict card pushes the report buttons below a laptop-height window. -->
-  <ScrollViewer VerticalScrollBarVisibility="Auto">
-  <StackPanel Spacing="20">
-    <StackPanel Spacing="4">
-      <SelectableTextBlock Text="Scan complete" Classes="sectionHeading" />
-      <SelectableTextBlock Text="The report was written to the folder below — this is the only thing this scan wrote to disk." Classes="body" />
+  <Grid RowDefinitions="*,Auto">
+  <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+  <StackPanel Spacing="20" Margin="0,8,0,20">
+    <StackPanel Spacing="10">
+      <SelectableTextBlock Text="Report ready" Classes="pageHeading" />
+      <SelectableTextBlock Text="The verdict, what to do next, and where the report was saved." Classes="lead" />
     </StackPanel>
 
-    <!-- KPI stat cards carry the v2.1 ambient rest glow (§5) — static (post-scan), so the
-         blur+glow combo costs nothing at runtime. -->
-    <Grid ColumnDefinitions="*,*,*">
-      <Border Grid.Column="0" Classes="glassCard ambientGlow" Padding="18" Margin="0,0,8,0">
+    <!-- Static post-scan numbers; the scan ENGINE's time only (collection plus analysis), the same figure the report states. -->
+    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="14">
+      <Border Grid.Column="0" Classes="glassCard" Padding="22,18">
         <StackPanel Spacing="4">
-          <SelectableTextBlock Text="FACTS COLLECTED" Classes="microLabel" />
+          <SelectableTextBlock Text="Facts collected" Classes="caption" />
           <SelectableTextBlock Text="{Binding DisplayedFactCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" />
         </StackPanel>
       </Border>
-      <Border Grid.Column="1" Classes="glassCard ambientGlow" Padding="18" Margin="8,0,8,0">
+      <Border Grid.Column="1" Classes="glassCard" Padding="22,18">
         <StackPanel Spacing="4">
-          <SelectableTextBlock Text="HITS" Classes="microLabel" />
-          <!-- Hits read as a finding, not a warning — high-rose, the same red the High severity
-               tier uses everywhere else. Critical red stays reserved for the Critical tier alone. -->
-          <SelectableTextBlock Text="{Binding DisplayedHitCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{DynamicResource HighRoseBrush}" />
+          <SelectableTextBlock Text="Findings" Classes="caption" />
+          <SelectableTextBlock Text="{Binding DisplayedHitCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{DynamicResource DangerBrush}" />
         </StackPanel>
       </Border>
-      <!-- The scan ENGINE's time: collection and analysis only, stopped the millisecond the last
-           analyzer finished. Writing facts.json, hashing it and applying the exhibit budget are
-           post-processing and are deliberately not counted. Taken from the same metadata the report
-           states, so the two numbers cannot drift apart. -->
-      <Border Grid.Column="2" Classes="glassCard ambientGlow" Padding="18" Margin="8,0,0,0">
+      <Border Grid.Column="2" Classes="glassCard" Padding="22,18">
         <StackPanel Spacing="4">
-          <SelectableTextBlock Text="SCAN TIME" Classes="microLabel" />
+          <SelectableTextBlock Text="Scan time" Classes="caption" />
           <SelectableTextBlock Text="{Binding ElapsedText}" Classes="heroMetric" />
         </StackPanel>
       </Border>
     </Grid>
 
-    <!-- Triage Verdict (triage-verdict.md §6.10) — static post-scan card, glass blur is fine; hidden when no verdict fact exists. -->
-    <Border Classes="glassCard" Padding="24" IsVisible="{Binding HasVerdict}">
-      <StackPanel Spacing="18">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Spacing="4">
-            <SelectableTextBlock Text="{Binding VerdictWord}" Foreground="{Binding VerdictBrush}" FontSize="24" FontWeight="SemiBold" />
-            <SelectableTextBlock Text="{Binding VerdictText}" Classes="body" TextWrapping="Wrap" />
-            <SelectableTextBlock Text="{Binding VerdictConfidence}" Classes="caption"
-                                 IsVisible="{Binding VerdictConfidence, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-          </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
-            <SelectableTextBlock Text="{Binding VerdictScore}" Classes="heroMetric" Foreground="{Binding VerdictBrush}" />
-            <SelectableTextBlock Text="/100" Classes="caption" VerticalAlignment="Bottom" Margin="0,0,0,6" />
-          </StackPanel>
-        </Grid>
+    <Grid ColumnDefinitions="3*,2*" ColumnSpacing="14" IsVisible="{Binding HasVerdict}">
+      <!-- Triage verdict: read from the fact, never recomputed here. -->
+      <Border Grid.Column="0" Classes="glassCard" Padding="30,26" VerticalAlignment="Top">
+        <StackPanel Spacing="20">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="8">
+              <SelectableTextBlock Text="Triage verdict" Classes="caption" />
+              <SelectableTextBlock Text="{Binding VerdictWord}" Foreground="{Binding VerdictBrush}" FontSize="40" FontWeight="SemiBold" LetterSpacing="-1.2" />
+              <SelectableTextBlock Text="{Binding VerdictText}" Classes="body" TextWrapping="Wrap" />
+              <SelectableTextBlock Text="{Binding VerdictConfidence}" Classes="caption"
+                                   IsVisible="{Binding VerdictConfidence, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top" Margin="16,0,0,0">
+              <SelectableTextBlock Text="{Binding VerdictScore}" Classes="heroMetric" Foreground="{Binding VerdictBrush}" />
+              <SelectableTextBlock Text="of 100" Classes="caption" VerticalAlignment="Bottom" Margin="0,0,0,6" />
+            </StackPanel>
+          </Grid>
 
-        <ItemsControl ItemsSource="{Binding VerdictLenses}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:VerdictLens">
-              <Grid ColumnDefinitions="150,*,32" Margin="0,5" ToolTip.Tip="{Binding Note}">
-                <SelectableTextBlock Text="{Binding Name}" Classes="body" VerticalAlignment="Center" />
-                <ProgressBar Grid.Column="1" Minimum="0" Maximum="20" Value="{Binding Value}" Height="4" MinHeight="4"
-                             CornerRadius="2" Margin="12,0" Opacity="{Binding BarOpacity}"
-                             Foreground="{DynamicResource AccentCyanBrush}" Background="{DynamicResource BgTertiaryBrush}" />
-                <SelectableTextBlock Grid.Column="2" Text="{Binding ScoreText}" Classes="mono caption" HorizontalAlignment="Right" VerticalAlignment="Center" />
-              </Grid>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-
-        <StackPanel Spacing="6">
-          <SelectableTextBlock Text="WHY" Classes="microLabel" />
-          <ItemsControl ItemsSource="{Binding VerdictReasons}">
+          <ItemsControl ItemsSource="{Binding VerdictLenses}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="x:String">
-                <SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Margin="0,0,0,4" />
+              <DataTemplate x:DataType="vm:VerdictLens">
+                <Grid ColumnDefinitions="150,*,32" Margin="0,5" ToolTip.Tip="{Binding Note}">
+                  <SelectableTextBlock Text="{Binding Name}" Classes="body" VerticalAlignment="Center" />
+                  <ProgressBar Grid.Column="1" Minimum="0" Maximum="20" Value="{Binding Value}" Height="4" MinHeight="4"
+                               CornerRadius="2" Margin="12,0" Opacity="{Binding BarOpacity}"
+                               Foreground="{DynamicResource AccentCyanBrush}" Background="{DynamicResource FillHoverBrush}" />
+                  <SelectableTextBlock Grid.Column="2" Text="{Binding ScoreText}" Classes="mono caption" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-        </StackPanel>
 
-        <StackPanel Spacing="6" IsVisible="{Binding VerdictActions.Count}">
-          <SelectableTextBlock Text="WHAT TO DO NOW" Classes="microLabel" />
+          <StackPanel Spacing="6">
+            <SelectableTextBlock Text="WHY" Classes="microLabel" />
+            <ItemsControl ItemsSource="{Binding VerdictReasons}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Margin="0,0,0,4" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="4">
+            <SelectableTextBlock Text="{Binding VerdictNotExamined}" Classes="caption" TextWrapping="Wrap"
+                                 IsVisible="{Binding VerdictNotExamined, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+            <SelectableTextBlock Text="{Binding VerdictCaveat}" Classes="caption" TextWrapping="Wrap"
+                                 IsVisible="{Binding VerdictCaveat, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+            <SelectableTextBlock Text="{Binding VerdictLabel}" Classes="caption" TextWrapping="Wrap"
+                                 IsVisible="{Binding VerdictLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="1" Classes="glassCard" Padding="26,22" VerticalAlignment="Top" IsVisible="{Binding VerdictActions.Count}">
+        <StackPanel Spacing="12">
+          <SelectableTextBlock Text="ORDER OF WORK" Classes="microLabel" />
           <ItemsControl ItemsSource="{Binding VerdictActions}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="x:String">
-                <SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <Border Classes="row"><SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" /></Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
+      </Border>
+    </Grid>
 
-        <StackPanel Spacing="4">
-          <SelectableTextBlock Text="{Binding VerdictNotExamined}" Classes="caption" TextWrapping="Wrap"
-                               IsVisible="{Binding VerdictNotExamined, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-          <SelectableTextBlock Text="{Binding VerdictCaveat}" Classes="caption" TextWrapping="Wrap"
-                               IsVisible="{Binding VerdictCaveat, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-          <SelectableTextBlock Text="{Binding VerdictLabel}" Classes="caption" TextWrapping="Wrap"
-                               IsVisible="{Binding VerdictLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-        </StackPanel>
-      </StackPanel>
-    </Border>
-
-    <Border Classes="glassCard" Padding="18">
+    <Border Classes="glassCard" Padding="26,22">
       <StackPanel Spacing="10">
-        <SelectableTextBlock Text="REPORT" Classes="microLabel" />
+        <SelectableTextBlock Text="SAVED TO" Classes="microLabel" />
         <SelectableTextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
-        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,6,0,0">
-          <!-- Ambient-glow wrapper — same reasoning as MainWindow's "Next" button (Theme.axaml
-               cyanAction note): BoxShadow is Border-only in Avalonia. -->
-          <Border Classes="ambientGlow" CornerRadius="8">
-            <Button Classes="cyanAction" Content="Open report" Command="{Binding OpenReportCommand}" />
-          </Border>
-          <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
-        </StackPanel>
-        <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{DynamicResource HighRoseBrush}"
+        <SelectableTextBlock Text="This is the only thing the scan wrote to disk." Classes="caption" />
+        <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{DynamicResource DangerBrush}"
                    IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>
     </Border>
-
-    <Button Classes="ghost" Content="Start a new scan" Command="{Binding StartNewScanCommand}" HorizontalAlignment="Left" />
   </StackPanel>
   </ScrollViewer>
+
+  <!-- The primary action (Open report) sits in the shell footer; these two are secondary. -->
+  <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+    <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
+    <Button Classes="ghost" Content="Start a new scan" Command="{Binding StartNewScanCommand}" />
+  </StackPanel>
+  </Grid>
 </UserControl>

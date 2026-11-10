@@ -1,0 +1,104 @@
+// Sub-artifact page: header, About brief, notices, View/Table toggle, filters. Falls back to the modern table.
+import "./views.css";
+import { el, icon, seg, sevPill } from "./ui.js";
+import { fmtN } from "../../modules/dom.js";
+import { highestSeverityTier } from "../../modules/theme.js";
+import briefs from "../../modules/sub-artifact-briefs.json";
+import { mountTable } from "./table.js";
+import { archetypeFor } from "./registry.js";
+
+const chosen = new Map(); // remembered View/Table choice per sub-artifact for this session
+
+function brief(sub) {
+  const b = Object.hasOwn(briefs, sub) ? briefs[sub] : null;
+  if (!b) return null;
+  return el("div", {}, [el("p", { class: "vw-sub", style: "margin:-8px 0 16px" }, b.summary), el("details", { class: "vw-brief" }, [
+    el("summary", {}, [icon("chevR", 14), "About this artifact"]),
+    el("div", { class: "vw-brief-body" }, [
+      el("div", {}, [el("h4", {}, "What you will see"), el("ul", {}, (b.shows ?? []).map((s) => el("li", {}, s)))]),
+      el("div", {}, [el("h4", {}, "Why it matters"), el("p", {}, b.matters)]),
+    ]),
+  ])]);
+}
+const note = (kind, ico, ...kids) => el("div", { class: `vw-note ${kind}`, role: "status" }, [icon(ico, 16), el("div", {}, kids)]);
+
+export function mountSubArtifact(host, app, moduleId, subArtifact) {
+  host.replaceChildren();
+  const mod = app.modules?.find((m) => m.Id === moduleId);
+  const stat = app.index?.get(moduleId)?.get(subArtifact);
+  const page = el("div", { class: "vw-page" });
+  host.appendChild(page);
+  const parts = { destroy: [] };
+  let dead = false;
+
+  const head = el("div", { class: "vw-head" }, [
+    el("div", {}, [el("div", { class: "vw-crumb" }, mod?.DisplayName ?? moduleId), el("h1", {}, subArtifact)]),
+    el("div", { class: "vw-head-r" }, [el("span", { class: "vw-count" }, stat ? `${fmtN(stat.count)} records` : "")]),
+  ]);
+  page.append(head, el("p", { class: "vw-status" }, "Loading records…"));
+
+  (async () => {
+    let facts;
+    try { facts = await app.subFacts(moduleId, subArtifact); }
+    catch (err) {
+      if (dead) return;
+      page.replaceChildren(head, note("bad", "warn", el("b", {}, "This artifact's data could not be read. "), `The report data for ${mod?.DisplayName ?? moduleId} failed to decode (${err?.message ?? err}). An empty page here would be misleading, so nothing is shown. The records are intact in facts.json beside this file.`));
+      return;
+    }
+    if (dead) return;
+    page.replaceChildren(head);
+    const right = head.querySelector(".vw-head-r");
+    const count = right.querySelector(".vw-count");
+    count.textContent = `${fmtN(facts.length)} records${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
+    if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
+    const b = brief(subArtifact);
+    if (b) page.appendChild(b);
+    if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "This module did not run. "), mod.IncompleteReason ?? "Nothing here was collected, so an empty page does not mean the machine is clean."));
+    else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "This module ran incomplete. "), mod.IncompleteReason));
+    const tr = app.truncationOf?.(moduleId, subArtifact);
+    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} rows. `), `The remaining ${fmtN(tr.Total - tr.Carried)} are in facts.json beside this file, complete and unmodified. This report keeps a fixed number of rows per sub-artifact so it stays openable; findings and the most recent rows come first.`));
+
+    if (facts.length === 0) {
+      page.appendChild(el("div", { class: "vw-empty" }, [el("h3", {}, mod?.NotRun ? "Not run" : "Ran, and collected nothing"),
+        el("p", {}, mod?.NotRun ? "The module was not part of this scan." : "The module ran and found no records for this artifact. That is a real result, not an error."),
+        briefs[subArtifact]?.matters ? el("p", { style: "margin-top:8px" }, briefs[subArtifact].matters) : null]));
+      return;
+    }
+
+    const stage = el("div", {});
+    const arche = await archetypeFor(moduleId, subArtifact, facts).catch(() => null);
+    const ctxOf = () => ({ facts, subArtifact, moduleId, mod, stat });
+    let current = null;
+    const show = async (which) => {
+      current?.destroy?.(); stage.replaceChildren(); current = null;
+      if (which === "view" && arche) {
+        try { current = arche.mod.mount(stage, app, ctxOf()); }
+        catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "This view could not be drawn. "), String(e?.message ?? e))); current = null; }
+      } else current = mountTables(stage, app, subArtifact, facts);
+    };
+    if (arche) {
+      const start = chosen.get(subArtifact) ?? "view";
+      const s = seg([{ key: "view", label: arche.label }, { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show as");
+      right.appendChild(s.node);
+      await show(start);
+    } else await show("table");
+    page.appendChild(stage);
+    parts.destroy.push(() => current?.destroy?.());
+  })();
+
+  return { unmount() { dead = true; parts.destroy.forEach((f) => f()); host.replaceChildren(); } };
+}
+
+/** One table, or one per record shape when the sub-artifact mixes shapes (record_type). */
+function mountTables(stage, app, subArtifact, facts) {
+  const types = [...new Set(facts.map((f) => f.Fields?.record_type).filter((v) => v != null && v !== ""))];
+  const split = types.length > 1 && facts.every((f) => f.Fields?.record_type);
+  const live = [];
+  if (!split) live.push(mountTable(stage, app, { facts, subArtifact }));
+  else for (const t of types) {
+    const sec = el("section", { style: "margin-bottom:32px" }, [el("h2", { style: "font-size:var(--fs-title3);margin:0 0 12px" }, t)]);
+    stage.appendChild(sec);
+    live.push(mountTable(sec, app, { facts: facts.filter((f) => f.Fields.record_type === t), subArtifact: `${subArtifact} ${t}` }));
+  }
+  return { destroy: () => live.forEach((t) => t.destroy()) };
+}

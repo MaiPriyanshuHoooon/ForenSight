@@ -18,7 +18,7 @@ const VENDOR_HTML_SINKS = {
   "preact/dist/preact.mjs": 3,
 };
 const OUTPUT_HTML_SINK = /innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|srcdoc|document\.write/;
-const neutraliseVendorHtmlSinks = {
+export const neutraliseVendorHtmlSinks = {
   name: "neutralise-vendor-html-sinks",
   transform(code, id) {
     if (!id.includes("node_modules")) return null;

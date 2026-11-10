@@ -1,0 +1,24 @@
+/* Shell additions on top of the mockup foundation: things the static mockups did not need. */
+.skip-link:focus { position: fixed; z-index: 100; left: 12px; top: 12px; width: auto; height: auto; clip: auto; padding: 8px 14px; background: var(--tint); color: #fff; border-radius: var(--r-pill); }
+.theme-pick { height: 34px; padding: 0 var(--s3); border-radius: var(--r-pill); background: var(--fill-2); box-shadow: 0 0 0 1px var(--hairline) inset; color: var(--label-1); border: 0; font: inherit; font-size: var(--fs-subhead); max-width: 190px; }
+.theme-pick option { color: #111; }
+.search-wrap { position: relative; }
+.nav-search-pop { position: absolute; top: 40px; right: 0; left: auto; width: 380px; z-index: 56; }
+.nav-search-pop[hidden] { display: none; }
+.nav-search-pop button { gap: var(--s3); }
+.nav-search-pop svg { width: 15px; height: 15px; flex: none; color: var(--label-3); }
+.nav-search-pop .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar .seg { flex: none; }
+.empty-state { padding: var(--s10) var(--s5); text-align: center; color: var(--label-3); }
+.card .note { color: var(--label-3); font-size: var(--fs-subhead); }
+@media print { .no-print { display: none !important; } .toolbar::before { display: none; } }
+button.lens { width: 100%; text-align: left; }
+.rows-scroll { max-height: 520px; overflow-y: auto; }
+.viz-expanded .rows-scroll { max-height: none; }
+button.card { display: block; width: 100%; }
+button.card:hover { background: var(--fill-1); }
+.row.grow { flex: 1; }
+.tb-ctx { flex: 0 1 auto; overflow: hidden; }
+.tb-ctx > span { overflow: hidden; text-overflow: ellipsis; }
+.toolbar { gap: var(--s3); }
+@media (max-width: 1500px) { .toolbar .search { width: 200px; } .tb-ctx > span:first-child { display: none; } }

@@ -105,13 +105,10 @@ public sealed class TimeZoneDropdownTests
             var window = new Window { Content = view, Width = 900, Height = 200 };
             window.Show();
             Pump();
-            var scroller = view.GetVisualDescendants().OfType<ScrollViewer>().First();
-            var open = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Open report");
-            Assert.True(scroller.Extent.Height > scroller.Viewport.Height);
-            open.BringIntoView();
-            Pump();
-            var top = open.TranslatePoint(new Point(0, 0), scroller)!.Value.Y;
-            Assert.InRange(top, 0, scroller.Viewport.Height - open.Bounds.Height);
+            var open = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Open output folder");
+            // The secondary buttons now sit in a fixed row under the scroller, so they must stay on screen however short the window.
+            var top = open.TranslatePoint(new Point(0, 0), view)!.Value.Y;
+            Assert.InRange(top, 0, view.Bounds.Height - open.Bounds.Height + 0.5);
             if (Environment.GetEnvironmentVariable("FORENSIGHT_SHOT_DIR") is { Length: > 0 } dir)
                 window.CaptureRenderedFrame()?.Save(Path.Combine(dir, "result-scrolled.png"));
         });
@@ -128,26 +125,19 @@ public sealed class TimeZoneDropdownTests
     }
 
     [Fact]
-    public void Theme_toggle_is_two_icon_buttons_and_marks_the_active_one()
+    public void Settings_offers_five_themes_and_picking_one_switches_the_variant()
     {
         Run(() =>
         {
-            var window = new ForenSight.Gui.Views.MainWindow { DataContext = new MainWindowViewModel(), Width = 1200, Height = 800 };
-            window.Show();
+            var vm = new SettingsViewModel();
+            Assert.Equal(new[] { "Blue", "Horizon", "Spruce", "Ember", "CaseFile" }, vm.Themes.Select(t => t.Key));
+            Assert.Single(vm.Themes, t => t.IsSelected);
+            var caseFile = vm.Themes.Single(t => t.Key == "CaseFile");
+            vm.SelectThemeCommand.Execute(caseFile);
             Pump();
-            var buttons = window.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("themeBtn")).ToList();
-            Assert.Equal(new[] { "Light theme", "Dark theme" }, buttons.Select(b => Avalonia.Automation.AutomationProperties.GetName(b)));
-            Assert.All(buttons, b => Assert.Equal(32, b.Bounds.Width));
-            foreach (var (variant, name) in new[] { (Avalonia.Styling.ThemeVariant.Light, "light"), (Avalonia.Styling.ThemeVariant.Dark, "dark") })
-            {
-                Avalonia.Application.Current!.RequestedThemeVariant = variant;
-                buttons.First(b => (string?)b.Tag == variant.Key.ToString()).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                Pump();
-                Assert.Single(buttons, b => b.Classes.Contains("active"));
-                Assert.Equal(variant.Key.ToString(), (string?)buttons.Single(b => b.Classes.Contains("active")).Tag);
-                if (Environment.GetEnvironmentVariable("FORENSIGHT_SHOT_DIR") is { Length: > 0 } dir)
-                    window.CaptureRenderedFrame()?.Save(Path.Combine(dir, $"theme-{name}.png"));
-            }
+            Assert.Equal(Avalonia.Styling.ThemeVariant.Light, Avalonia.Application.Current!.RequestedThemeVariant);
+            Assert.True(caseFile.IsSelected);
+            Avalonia.Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         });
     }
 }

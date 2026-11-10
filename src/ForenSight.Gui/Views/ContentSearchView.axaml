@@ -6,8 +6,9 @@
              x:DataType="vm:ContentSearchViewModel">
   <Grid RowDefinitions="Auto,*">
 
-    <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
-      <SelectableTextBlock Classes="body" TextWrapping="Wrap"
+    <StackPanel Grid.Row="0" Spacing="10" Margin="0,8,0,20">
+      <SelectableTextBlock Text="Search index" Classes="pageHeading" />
+      <SelectableTextBlock Classes="lead"
                  Text="Search the text a previous scan pulled out of documents and images, without running that scan again. Open the search file saved next to that scan's report — nothing is scanned or changed here." />
     </StackPanel>
 
@@ -15,7 +16,7 @@
 
       <!-- ==================== CLOSED — file picker + key + refusal (STATIC glass chrome) ===== -->
       <ScrollViewer IsVisible="{Binding !IsOpen}">
-        <Border Classes="glassCard" Padding="24" MaxWidth="640" HorizontalAlignment="Left">
+        <Border Classes="glassCard" Padding="24" MaxWidth="640" HorizontalAlignment="Left" VerticalAlignment="Top">
           <StackPanel Spacing="16">
 
             <StackPanel Spacing="6">
@@ -48,11 +49,11 @@
             </Border>
 
             <!-- Refusal — never silent (Q8): a tampered/unverifiable/wrong-key index lands here. -->
-            <Border Padding="14" CornerRadius="10" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource HighRoseBrush}" BorderThickness="1"
+            <Border Padding="14" CornerRadius="10" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1"
                     IsVisible="{Binding RefusalReason, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
               <StackPanel Spacing="6">
-                <SelectableTextBlock Text="INDEX REFUSED" Classes="microLabel" Foreground="{DynamicResource HighRoseBrush}" />
-                <SelectableTextBlock Text="{Binding RefusalReason}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource HighRoseBrush}" />
+                <SelectableTextBlock Text="INDEX REFUSED" Classes="microLabel" Foreground="{DynamicResource DangerBrush}" />
+                <SelectableTextBlock Text="{Binding RefusalReason}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
                 <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
                            Text="A tampered, unverifiable, or wrong-key index is always refused — never silently trusted." />
               </StackPanel>
@@ -167,7 +168,7 @@
               <Grid ColumnDefinitions="*,Auto">
                 <SelectableTextBlock Grid.Column="0" Text="RESULTS (BM25-ranked)" Classes="microLabel" />
                 <SelectableTextBlock Grid.Column="1" Text="{Binding InvalidQueryMessage}" Classes="caption" TextWrapping="Wrap"
-                           Foreground="{DynamicResource HighRoseBrush}"
+                           Foreground="{DynamicResource DangerBrush}"
                            IsVisible="{Binding InvalidQueryMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
               </Grid>
             </Border>

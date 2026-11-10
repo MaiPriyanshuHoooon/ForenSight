@@ -1,0 +1,88 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using ForenSight.Gui;
+using ForenSight.Gui.Models;
+using ForenSight.Gui.Models;
+using ForenSight.Gui.ViewModels;
+using ForenSight.Gui.Views;
+
+// Usage: GuiShots <outDir> [themeKey ...]   (no theme key = current build's default; keys: Dark Light Horizon Spruce Ember)
+var outDir = args[0];
+var themes = args.Length > 1 ? args[1..] : new[] { "" };
+Directory.CreateDirectory(outDir);
+
+AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+
+foreach (var theme in themes)
+{
+    var vm = new MainWindowViewModel();
+    var win = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
+    if (theme.Length > 0) Application.Current!.RequestedThemeVariant = theme switch
+    {
+        "Dark" => ThemeVariant.Dark, "Light" => ThemeVariant.Light, "Horizon" => AppThemeVariants.Horizon, "Spruce" => AppThemeVariants.Spruce, "Ember" => AppThemeVariants.Ember, _ => ThemeVariant.Dark,
+    };
+    foreach (var o in vm.Settings.Themes) o.IsSelected = o.Variant == Application.Current!.RequestedThemeVariant;
+    win.Show();
+    string suffix = theme.Length > 0 ? "-" + theme.ToLowerInvariant() : "";
+
+    void Shot(string name)
+    {
+        for (var i = 0; i < 6; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Thread.Sleep(30); }
+        win.CaptureRenderedFrame()?.Save(Path.Combine(outDir, name + suffix + ".png"));
+        Console.WriteLine("wrote " + name + suffix);
+    }
+
+    // 1 Case (filled) and the empty/validation state
+    Shot("01-case-empty");
+    vm.TemplateStep.CaseNumber = "2026-CF-0042";
+    Shot("02-case");
+    vm.NextCommand.Execute(null); Shot("03-scope");
+    vm.NextCommand.Execute(null); Shot("04-modules");
+
+    // 5 Scan (state injected into the real VM; the scan itself is never started)
+    var ls = vm.LiveScanStep;
+    foreach (var (id, name, state, n) in new[]
+    {
+        ("crossplatform.osmetrics", "Machine summary", ModuleChecklistState.Complete, 1204L),
+        ("crossplatform.encryption", "Disk encryption detection", ModuleChecklistState.Complete, 212L),
+        ("windows.artifacts", "Windows artifacts", ModuleChecklistState.Running, 5971L),
+        ("crossplatform.browser", "Browser artifacts", ModuleChecklistState.Running, 4211L),
+        ("crossplatform.liveioc", "Live indicators", ModuleChecklistState.Complete, 386L),
+        ("windows.eventlogs", "Windows event logs", ModuleChecklistState.Pending, 0L),
+    })
+    {
+        var item = new ModuleChecklistItem { Id = id, DisplayName = name, State = state, Count = n, DisplayedCount = n };
+        if (state == ModuleChecklistState.Running) { item.Activity = "Reading Prefetch entries"; ls.RunningNow.Add(item); }
+        ls.ModuleChecklist.Add(item);
+    }
+    ls.Activity.Add(new ScanActivityItem { ModuleName = "Windows artifacts", SubArtifact = "Prefetch", Count = 187, DisplayedCount = 187 });
+    ls.Activity.Add(new ScanActivityItem { ModuleName = "Browser artifacts", SubArtifact = "Chrome history", Count = 4211, DisplayedCount = 4211 });
+    foreach (var l in new[] { "12:44:10 Started osmetrics", "12:44:14 Finished osmetrics, 1,204 facts", "12:44:15 Critical BitLocker active on C:", "12:44:20 Amcache: 412 programs" }) ls.LogLines.Add(l);
+    ls.Phase = "Collecting: Windows artifacts"; ls.ItemsProcessed = ls.DisplayedItemsProcessed = 15236; ls.Hits = ls.DisplayedHits = 3;
+    ls.IsRunning = true;
+    vm.CurrentStep = WizardStep.LiveScan; Shot("05-scan");
+    ls.IsRunning = false; ls.IsComplete = true;
+
+    // 6 Result
+    var r = vm.ResultStep;
+    r.ReportPath = "/Volumes/Tool/ForenSight/cases/2026-CF-0042/report.html"; r.OutputDirectory = "/Volumes/Tool/ForenSight/cases/2026-CF-0042";
+    r.FactCount = 48312; r.DisplayedFactCount = 48312; r.HitCount = 3; r.DisplayedHitCount = 3; r.ElapsedText = "6m 42s";
+    r.HasVerdict = true; r.VerdictWord = "SEIZE"; r.VerdictScore = "85"; r.VerdictConfidence = "High confidence";
+    r.VerdictText = "Active disk encryption and two live indicators mean evidence can vanish at power-off. Capture memory before anything else.";
+    r.VerdictLenses = new[] { new VerdictLens("Encryption", "18", 18, 1, null), new VerdictLens("Live indicators", "16", 16, 1, null), new VerdictLens("User activity", "9", 9, 0.55, null) };
+    r.VerdictReasons = new[] { "BitLocker is active on C: and unlocked now.", "A known-bad program is running." };
+    r.VerdictActions = new[] { "Capture memory now.", "Cut the network link.", "Image C: while unlocked." };
+    r.VerdictBrush = Brushes.IndianRed;
+    vm.CurrentStep = WizardStep.Result; Shot("06-result");
+
+    vm.GoToLicensingCommand.Execute(null); Shot("07-licence");
+    vm.GoToSettingsCommand.Execute(null); Shot("08-settings");
+    vm.GoToUpdatesCommand.Execute(null); Shot("09-updates");
+    vm.GoToSearchCommand.Execute(null); Shot("10-search");
+    win.Close();
+}
+Environment.Exit(0);

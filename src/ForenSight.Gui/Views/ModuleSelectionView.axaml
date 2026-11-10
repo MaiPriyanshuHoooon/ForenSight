@@ -58,12 +58,12 @@
          operator carry "which module does this even change?" across a navigation step. -->
     <DataTemplate x:Key="ModuleCard" x:DataType="vm:ModuleToggleItem">
       <Border Classes="glassCard navHover" Classes.selected="{Binding IsEnabled}"
-              Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
+              Padding="20,16" Cursor="Hand" Tapped="OnModuleCardTapped">
         <StackPanel Spacing="0">
           <Grid ColumnDefinitions="*,Auto,Auto">
             <StackPanel Grid.Column="0" Spacing="4">
               <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
-              <TextBlock Text="{Binding Id}" Classes="mono caption" />
+              <TextBlock Text="{Binding Id}" Classes="mono caption" FontSize="12" />
               <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" IsVisible="{Binding ShowSupportedOs}" />
               <TextBlock Text="{Binding RequiredByNote}" Classes="caption" TextWrapping="Wrap"
                          Foreground="{DynamicResource AccentCyanBrush}"
@@ -74,8 +74,8 @@
             <Button Grid.Column="1" Classes="ghost" Content="{Binding OptionToggleLabel}"
                     IsVisible="{Binding HasOptions}" VerticalAlignment="Center" Margin="0,0,12,0"
                     Click="OnOptionsToggleClick" Tapped="OnCheckBoxTapped" />
-            <CheckBox Grid.Column="2" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
-                      HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+            <ToggleSwitch Grid.Column="2" IsChecked="{Binding IsEnabled}" OnContent="" OffContent="" VerticalAlignment="Center"
+                          HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
           </Grid>
 
           <Border Classes="optionDrawer" IsVisible="{Binding IsExpanded}" Tapped="OnCheckBoxTapped">
@@ -130,15 +130,15 @@
 
   <!-- Padding leaves room for the 2px hover lift + card border; without it the first card's top
        edge is clipped by the ScrollViewer's own bounds the moment it lifts or is selected. -->
-  <ScrollViewer Padding="2,6,8,6">
+  <ScrollViewer Padding="0,0,8,0">
     <!-- Bottom margin on the CONTENT, not padding on the ScrollViewer: the viewer's own padding
          deflates the viewport rather than extending the scrollable extent, so scrolled fully down
          the last card ended flush against the wizard footer and read as cut off. -->
-    <StackPanel Spacing="16" Margin="0,0,0,24">
+    <StackPanel Spacing="16" Margin="0,8,0,24" MaxWidth="980" HorizontalAlignment="Left">
       <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Grid.Column="0" Spacing="4">
-          <SelectableTextBlock Text="Modules" Classes="sectionHeading" />
-          <SelectableTextBlock Text="{Binding ModulesSubtitle}" Classes="body" TextWrapping="Wrap" />
+        <StackPanel Grid.Column="0" Spacing="10">
+          <SelectableTextBlock Text="What to collect" Classes="pageHeading" />
+          <SelectableTextBlock Text="{Binding ModulesSubtitle}" Classes="lead" />
         </StackPanel>
         <!-- One control for both directions; its label tracks the current state. -->
         <Button Grid.Column="1" Classes="ghost" Content="{Binding SelectAllLabel}"
@@ -147,8 +147,12 @@
 
       <!-- Reference-data readout. A stick missing its keyword lists or hash sets scans perfectly
            happily and says so only in footprint.json, which nobody reads before starting. -->
-      <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
-      <SelectableTextBlock Text="{Binding PerformanceSummary}" Classes="caption" TextWrapping="Wrap" />
+      <Border Classes="wash" Padding="18,14">
+        <StackPanel Spacing="4">
+          <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
+          <SelectableTextBlock Text="{Binding PerformanceSummary}" Classes="caption" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
 
       <!-- Elevation readout, shown in BOTH directions. Same reasoning as the reference-data line
            above: an unelevated scan finishes clean and reports root-gated artifacts as empty, which
@@ -183,8 +187,8 @@
               <TextBlock Classes="caption" TextWrapping="Wrap"
                          Text="Fingerprints files, clears the ones a known-good list recognises as ordinary system files, then checks the rest against known-bad lists and YARA rules. Also flags files whose contents do not match their name — a picture that is really a program. Results appear together under Malware Detection in the report." />
             </StackPanel>
-            <CheckBox Grid.Column="1" IsChecked="{Binding MalwareDetection}" VerticalAlignment="Top"
-                      HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding MalwareDetection}" OnContent="" OffContent="" VerticalAlignment="Top"
+                          HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
           </Grid>
 
           <TextBlock Text="{Binding MalwareDetectionNote}" Classes="caption" TextWrapping="Wrap" />
@@ -233,7 +237,7 @@
            modules lead. Hidden entirely in Live Triage, where they collect nothing. -->
       <StackPanel Spacing="8" IsVisible="{Binding ShowLabSection}">
         <StackPanel Spacing="2">
-          <SelectableTextBlock Text="LAB MODULES" Classes="microLabel" Foreground="{DynamicResource AccentCyanBrush}" />
+          <SelectableTextBlock Text="Lab modules" Classes="sectionHeading" />
           <SelectableTextBlock Text="Deep analysis — slower, and only available in Lab Mode." Classes="caption" TextWrapping="Wrap" />
         </StackPanel>
         <ItemsControl ItemsSource="{Binding LabModules}" ItemTemplate="{StaticResource ModuleCard}">
@@ -246,7 +250,7 @@
       </StackPanel>
 
       <StackPanel Spacing="8">
-        <SelectableTextBlock Text="{Binding LiveSectionHeading}" Classes="microLabel" />
+        <SelectableTextBlock Text="{Binding LiveSectionHeading}" Classes="sectionHeading" />
         <ItemsControl ItemsSource="{Binding LiveModules}" ItemTemplate="{StaticResource ModuleCard}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
@@ -265,9 +269,9 @@
       <!-- The only two settings that belong to no single module, so the only two outside a module
            row. Blank means "leave it alone" — a limit nobody set should never look like one that was
            applied and honoured. -->
-      <Border Classes="glassCard" Padding="18,14">
+      <Border Classes="glassCard" Padding="20,16">
         <StackPanel Spacing="10">
-          <SelectableTextBlock Text="SCAN LIMITS" Classes="microLabel" />
+          <SelectableTextBlock Text="Scan limits" Classes="sectionHeading" />
           <WrapPanel Orientation="Horizontal">
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,28,6" VerticalAlignment="Center">
               <SelectableTextBlock Text="Only activity from the last" Classes="body" VerticalAlignment="Center" />
@@ -283,7 +287,7 @@
           <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
                      Text="Older activity is never deleted — it moves behind the report's &quot;show hidden&quot; toggle and stays in the data file in full." />
           <SelectableTextBlock Text="{Binding LimitsError}" Classes="caption"
-                     Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"
                      IsVisible="{Binding HasLimitsError}" />
         </StackPanel>
       </Border>
@@ -308,7 +312,7 @@
               <TextBox Text="{Binding IndexPassphrase}" PasswordChar="•" Watermark="Passphrase"
                        Width="320" HorizontalAlignment="Left" />
               <TextBlock Text="{Binding IndexPassphraseError}" Classes="caption"
-                         Foreground="{DynamicResource HighRoseBrush}"
+                         Foreground="{DynamicResource DangerBrush}"
                          IsVisible="{Binding HasIndexPassphraseError}" />
             </StackPanel>
           </StackPanel>

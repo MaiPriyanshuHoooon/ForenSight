@@ -361,7 +361,35 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanJumpToModules));
         OnPropertyChanged(nameof(CanJumpToLiveScan));
         OnPropertyChanged(nameof(CanJumpToResult));
+        OnPropertyChanged(nameof(IsTemplateStepDone));
+        OnPropertyChanged(nameof(IsScopeStepDone));
+        OnPropertyChanged(nameof(IsModulesStepDone));
+        OnPropertyChanged(nameof(IsLiveScanStepDone));
+        OnPropertyChanged(nameof(NextLabel));
+        OnPropertyChanged(nameof(FooterHint));
     }
+
+    // Presentation state for the stepper and the one primary action; no rules live here.
+    public bool IsTemplateStepDone => CurrentStep > WizardStep.Template;
+    public bool IsScopeStepDone => CurrentStep > WizardStep.Scope;
+    public bool IsModulesStepDone => CurrentStep > WizardStep.Modules;
+    public bool IsLiveScanStepDone => CurrentStep > WizardStep.LiveScan;
+
+    public string NextLabel => CurrentStep switch
+    {
+        WizardStep.Template => "Continue to scope",
+        WizardStep.Scope => "Review modules",
+        WizardStep.Modules => "Start scan",
+        _ => "Next",
+    };
+
+    public string FooterHint => CurrentStep switch
+    {
+        WizardStep.Template => "Nothing is written to this computer except the report folder.",
+        WizardStep.Modules => "Analysis runs after collection, whatever you choose here.",
+        WizardStep.Result => "The report opens offline in your default browser.",
+        _ => "",
+    };
 
     partial void OnCurrentSectionChanged(AppSection value)
     {

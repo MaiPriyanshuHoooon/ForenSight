@@ -6,64 +6,73 @@
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.LiveScanView"
              x:DataType="vm:LiveScanViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-  <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="0,0,0,24">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+  <StackPanel Spacing="16" Margin="0,8,0,24">
 
-    <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,16">
-      <SelectableTextBlock Text="Live scan" Classes="sectionHeading" />
-      <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
-    </StackPanel>
-
-    <!-- Header + Cancel. StatusHeadline (not the raw Phase) is what's shown: this screen is
-         revisitable after the scan ends (Back / sidebar step 4), and a bare phase string like
-         "Collecting: Browser Data" reads as still-running days later — StatusHeadline collapses
-         to an explicit "Scan complete"/"Scan failed"/"Scan cancelled" the moment IsRunning goes
-         false, so a finished scan can never be mistaken for a live one. -->
-    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
-      <SelectableTextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{DynamicResource AccentCyanBrush}" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsRunning}">
-        <!-- Per-module Skip now lives on each RunningNow row below (docs/PLAN-PARALLEL-SCAN.md §4) —
-             several modules can be collecting at once, so there is no longer one running module for a
-             single header button to name. Cancel is scan-wide and stays here. -->
-        <Ellipse Classes="spinnerRing" Width="14" Height="14" StrokeThickness="2"
-                 VerticalAlignment="Center" IsVisible="{Binding IsCancelling}" />
-        <Button Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" />
+    <!-- Title + Cancel. StatusHeadline (not the raw Phase) is shown: this screen is revisitable after the scan, and the headline collapses to an explicit "Scan complete/failed/cancelled" once IsRunning is false. -->
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Grid.Column="0" Spacing="8">
+        <SelectableTextBlock Text="Scan" Classes="pageHeading" />
+        <SelectableTextBlock Text="{Binding StatusHeadline}" Classes="lead" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Top" IsVisible="{Binding IsRunning}">
+        <Ellipse Classes="spinnerRing" Width="16" Height="16" StrokeThickness="2" VerticalAlignment="Center" IsVisible="{Binding IsCancelling}" />
+        <Button Classes="ghost" Content="Stop scan" Command="{Binding CancelCommand}" Foreground="{DynamicResource DangerBrush}" />
       </StackPanel>
     </Grid>
 
-    <!-- "Running now" strip — one row per module currently collecting (docs/PLAN-PARALLEL-SCAN.md §4).
-         LIVE-updating surface: solid fill, explicitly NO blur (UI.md §3/§10 perf rule) — same liveSurface
-         class the log stream and facts panel already use. No per-row spinner/progress bar and no "3 of
-         8"/percentage — the ring above stays the one indeterminate indicator. -->
-    <Border Grid.Row="2" Classes="liveSurface" Padding="14,10" Margin="0,0,0,16"
-            IsVisible="{Binding RunningNow.Count}">
+    <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
+
+    <Border CornerRadius="14" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource DangerBrush}"
+            BorderThickness="1" Padding="18" IsVisible="{Binding LicenceRefused}">
+      <StackPanel Spacing="8">
+        <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{DynamicResource DangerBrush}" />
+        <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
+        <Button Classes="ghost" Content="Choose a different licence file…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
+    <!-- Genuinely indeterminate: a marquee, never a percentage or a guessed total (Planning.md 13.2). -->
+    <ProgressBar Classes="marquee" IsIndeterminate="True" IsVisible="{Binding IsRunning}" />
+
+    <!-- Live counters on a solid fill, explicitly NO blur. The centre value switches to GiB / percent on a RAM capture or a phone run, exactly as the old ring did. -->
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+      <Border Grid.Column="0" Classes="liveSurface" Padding="22,18">
+        <StackPanel Spacing="4">
+          <SelectableTextBlock Text="{Binding RingLabel}" Classes="caption" />
+          <SelectableTextBlock Text="{Binding RingValue}" Classes="heroMetric" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="liveSurface" Padding="22,18">
+        <StackPanel Spacing="4">
+          <SelectableTextBlock Text="Findings so far" Classes="caption" />
+          <SelectableTextBlock Text="{Binding DisplayedHits, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{DynamicResource DangerBrush}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- "Running now": one row per module collecting, each with its own Skip (docs/PLAN-PARALLEL-SCAN.md 4). Solid fill, no per-row bar. -->
+    <Border Classes="liveSurface" Padding="20,14" IsVisible="{Binding RunningNow.Count}">
       <ItemsControl ItemsSource="{Binding RunningNow}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
-            <StackPanel Spacing="8" />
+            <StackPanel Spacing="10" />
           </ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:ModuleChecklistItem">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Grid.Column="0" Spacing="2">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <SelectableTextBlock Text="{Binding DisplayName}" Classes="body" Foreground="{DynamicResource AccentCyanBrush}" />
-                  <SelectableTextBlock Text="{Binding DisplayedCount, StringFormat='{}{0:N0} collected'}" Classes="mono caption" Foreground="{DynamicResource TextMutedBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <SelectableTextBlock Text="{Binding DisplayName}" Classes="fieldLabel" Foreground="{DynamicResource AccentCyanBrush}" />
+                  <SelectableTextBlock Text="{Binding DisplayedCount, StringFormat='{}{0:N0} collected'}" Classes="mono caption" VerticalAlignment="Center" />
                 </StackPanel>
-                <SelectableTextBlock Text="{Binding Activity}" Classes="caption" Foreground="{DynamicResource TextSecondaryBrush}"
-                                     TextTrimming="CharacterEllipsis" IsVisible="{Binding Activity, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+                <SelectableTextBlock Text="{Binding Activity}" Classes="caption" TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding Activity, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
-              <!-- Text swap, not a disabled button: "Skipping" is a state the row is IN, not a
-                   temporarily-unavailable action — same reasoning as IsCancelling's ring elsewhere,
-                   just without a second animation crowding a per-row control. Click, not Command: the
-                   item is a ModuleChecklistItem, not the view model, so this routes through the
-                   code-behind the same way ModuleSelectionView's per-row option toggles already do. -->
-              <Button Grid.Column="1" Classes="ghost" VerticalAlignment="Center"
+              <Button Grid.Column="1" Classes="ghost" VerticalAlignment="Center" Padding="14,6"
                       Content="Skip" Click="OnSkipRowClicked" IsVisible="{Binding !IsSkipping}" />
-              <SelectableTextBlock Grid.Column="1" Text="Skipping — waiting for it to stop" Classes="caption"
-                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+              <SelectableTextBlock Grid.Column="1" Text="Skipping, waiting for it to stop" Classes="caption" VerticalAlignment="Center"
                                    IsVisible="{Binding IsSkipping}" />
             </Grid>
           </DataTemplate>
@@ -71,113 +80,42 @@
       </ItemsControl>
     </Border>
 
-    <Border Grid.Row="3" CornerRadius="10" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource HighRoseBrush}"
-            BorderThickness="1" Padding="16" Margin="0,0,0,16" IsVisible="{Binding LicenceRefused}">
-      <StackPanel Spacing="8">
-        <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{DynamicResource HighRoseBrush}" />
-        <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource HighRoseBrush}" />
-        <Button Classes="ghost" Content="Choose a different licence file…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
-      </StackPanel>
-    </Border>
-
-    <!-- Ring — the single dominant surface on this screen. LIVE-updating: solid fill, explicitly no
-         blur (UI.md §3/§10 perf rule). Center text (artifact count) is a SIBLING of the rotating
-         Ellipse inside the shared Panel, never a descendant — only the two Ellipses ever get
-         RenderTransform/Style.Animations, so the label itself can never be moved by the animation.
-
-         The ring's animation is a plain CSS-style Style.Animations block (Theme.axaml) — it has
-         no concept of IsRunning/IsComplete and, left alone, spins forever for as long as its class
-         matches the element, REGARDLESS of whether the scan is still going. Classes.spinnerRing
-         vs Classes.spinnerRingDone swaps which style (and therefore whether an Animation is even
-         attached) applies, so a completed/cancelled/failed scan shows a plain static ring instead
-         of one still spinning as if live. The glow is hidden outright rather than given its own
-         static variant — a frozen pulsing-glow-shaped decoration reads as more "off" than "done". -->
-    <Border Grid.Row="4" Classes="liveSurface" Padding="18" Margin="0,0,0,16">
-      <StackPanel Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Panel Width="220" Height="220" HorizontalAlignment="Center">
-          <Ellipse Classes="spinnerGlow" Width="220" Height="220" IsVisible="{Binding IsRunning}" />
-          <Ellipse Width="220" Height="220" StrokeThickness="8" StrokeLineCap="Round"
-                   Classes.spinnerRing="{Binding IsRunning}" Classes.spinnerRingDone="{Binding !IsRunning}" />
-          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="0">
-            <SelectableTextBlock Text="{Binding RingValue}" Classes="heroMetric" HorizontalAlignment="Center" FontSize="30" />
-            <SelectableTextBlock Text="{Binding RingLabel}" Classes="microLabel" HorizontalAlignment="Center" />
-          </StackPanel>
-        </Panel>
-        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-          <SelectableTextBlock Text="HITS" Classes="microLabel" VerticalAlignment="Center" />
-          <SelectableTextBlock Text="{Binding DisplayedHits, StringFormat='{}{0:N0}'}" Classes="cardHeading" Foreground="{DynamicResource HighRoseBrush}" />
-        </StackPanel>
-      </StackPanel>
-    </Border>
-
-    <!-- Show/Hide details toggle — facts grid + log stream (Row 4) collapse behind this, default
-         SHOWN (the ring is the at-a-glance surface, but the detail is what's actually read).
-         Reuses the existing "ghost" button style (same as Cancel above), no new class. -->
-    <Button Grid.Row="5" Classes="ghost" HorizontalAlignment="Left" Margin="0,0,0,12" Command="{Binding ToggleDetailsCommand}">
+    <Button Classes="ghost" HorizontalAlignment="Left" Command="{Binding ToggleDetailsCommand}" Padding="14,7">
       <StackPanel Orientation="Horizontal" Spacing="6">
-        <TextBlock Text="▾ Show details" IsVisible="{Binding !ShowDetails}" />
-        <TextBlock Text="▴ Hide details" IsVisible="{Binding ShowDetails}" />
+        <TextBlock Text="Show details" IsVisible="{Binding !ShowDetails}" />
+        <TextBlock Text="Hide details" IsVisible="{Binding ShowDetails}" />
       </StackPanel>
     </Button>
 
-    <!-- Details container's outer row is Auto (the whole outer Grid is Auto-only now, see Row1
-         comment) — so the facts/log panels here get explicit heights (roughly the old 2:1 ratio)
-         rather than Star sizing, which has no meaning inside an Auto-sized parent row. Collapses to
-         zero height for free when IsVisible flips false (Auto rows measure collapsed children as
-         zero), no converter needed. -->
-    <Grid Grid.Row="6" RowDefinitions="Auto,Auto" IsVisible="{Binding ShowDetails}">
-      <!-- Live facts grid (Gateway #17, docs/gateways/gui-live-scan-facts-grid.md §5.2) — the
-           structured, sortable-by-severity equivalent of the log stream below: bulk-replaced from the
-           ephemeral fact store on a ~400ms poll while IsRunning, never per-item. LIVE-updating surface:
-           liveSurface = solid fill, explicitly no blur (UI.md §3/§10 perf rule) — same class the log
-           stream and the search-results panel already use. Row count is a real materialized count, never
-           framed as "X of Y" (Planning.md §13.2). Untouched by this round's layout/toggle change —
-           still gate-cleared Gateway #17 work, only its visibility is now conditional. -->
-      <!-- Plain-language activity readout: "<Module> — <sub-artifact> · N collected", one row per
-           module/sub-artifact pair, merged in place off an aggregate COUNT query. This REPLACES the
-           former per-fact DataGrid, which bound every collected fact (~40k rows, rebuilt every poll)
-           into the UI and was the largest single cause of the scan-time freeze. -->
-      <Border Grid.Row="0" Classes="liveSurface" Padding="0" Margin="0,0,0,12" Height="380">
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="14" IsVisible="{Binding ShowDetails}">
+      <!-- Modules in this run, in the order ScanRunner takes them. Facts per module, from the real checklist. -->
+      <Border Grid.Column="0" Classes="liveSurface" Padding="0" Height="420">
         <Grid RowDefinitions="Auto,*">
-          <Border Grid.Row="0" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+          <Border Padding="20,16" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="*,Auto">
-              <SelectableTextBlock Grid.Column="0" Text="COLLECTING" Classes="microLabel" VerticalAlignment="Center" />
-              <!-- Same "copy the panel as a case-note-ready table" pattern as the LOG button below:
-                   reuses the clipboard mechanism in the view code-behind, reverts to its default
-                   label a few seconds after a copy. -->
-              <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyActivityLabel}"
-                      Click="OnCopyActivityClicked" Padding="10,3" />
+              <SelectableTextBlock Text="Modules" Classes="sectionHeading" />
+              <SelectableTextBlock Grid.Column="1" Text="Facts per module" Classes="caption" VerticalAlignment="Center" />
             </Grid>
           </Border>
-
-          <!-- ALL of the vertical padding lives on the content's Margin, never on the ScrollViewer.
-               Avalonia's ScrollViewer padding shifts the content down inside the viewport but is not
-               added to the scrollable extent, so a TOP padding leaves the content that many pixels
-               lower than the scroll range can reach and the last row is sliced by exactly that much.
-               Measured here: viewport 330, top padding 8, last row bottom landing 8px past the
-               viewport with the panel scrolled fully down — half of a 19px row, which is what the
-               operator saw. Moving the bottom padding alone (the earlier attempt) changed nothing,
-               because the top was the culprit. A Margin IS part of the extent, so it scrolls. -->
-          <!-- Drag-autoscroll is wired in the view's code-behind, not here — a SelectableTextBlock
-               row marks its own PointerMoved handled while dragging a text selection, so an ordinary
-               XAML event attribute (bubble-only) would never see it. -->
-          <ScrollViewer Grid.Row="1" x:Name="CollectingScroll" Padding="14,0,14,0">
-            <ItemsControl ItemsSource="{Binding Activity}" Margin="0,8,0,8">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Spacing="6" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
+          <ScrollViewer Grid.Row="1" Padding="20,0">
+            <ItemsControl ItemsSource="{Binding ModuleChecklist}" Margin="0,4">
               <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <SelectableTextBlock Grid.Column="0" Text="{Binding ModuleName}" Classes="body"
-                               Foreground="{DynamicResource AccentCyanBrush}" />
-                    <SelectableTextBlock Grid.Column="1" Text="{Binding SubArtifact}" Classes="body" Margin="10,0,0,0"
-                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <SelectableTextBlock Grid.Column="2" Text="{Binding DisplayedCount, StringFormat='{}{0:N0} collected'}"
-                               Classes="mono caption" Foreground="{DynamicResource TextMutedBrush}" />
-                  </Grid>
+                <DataTemplate x:DataType="vm:ModuleChecklistItem">
+                  <Border Classes="row" Padding="0,11">
+                    <Grid ColumnDefinitions="22,*,Auto">
+                      <Panel Grid.Column="0" Width="14" Height="14" HorizontalAlignment="Left">
+                        <Viewbox IsVisible="{Binding IsComplete}"><Canvas Width="24" Height="24"><Path Stroke="{DynamicResource SuccessEmeraldBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas></Viewbox>
+                        <Ellipse Width="9" Height="9" Fill="{DynamicResource AccentCyanBrush}" IsVisible="{Binding IsRunning}" />
+                        <Ellipse Width="9" Height="9" Fill="{DynamicResource FillHoverBrush}" IsVisible="{Binding IsPending}" />
+                        <Ellipse Width="9" Height="9" Fill="{DynamicResource WarningAmberBrush}" IsVisible="{Binding IsSkipped}" />
+                        <Ellipse Width="9" Height="9" Fill="{DynamicResource WarningAmberBrush}" IsVisible="{Binding IsIncomplete}" />
+                      </Panel>
+                      <SelectableTextBlock Grid.Column="1" Text="{Binding DisplayName}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                      <SelectableTextBlock Grid.Column="2" Text="{Binding DisplayedCount, StringFormat='{}{0:N0}'}" Classes="mono caption" VerticalAlignment="Center"
+                                           IsVisible="{Binding !IsPending}" />
+                      <SelectableTextBlock Grid.Column="2" Text="Waiting" Classes="caption" VerticalAlignment="Center" IsVisible="{Binding IsPending}" />
+                    </Grid>
+                  </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -185,32 +123,53 @@
         </Grid>
       </Border>
 
-      <!-- Log stream — live-updating, solid fill, no blur. -->
-      <Border Grid.Row="1" Classes="liveSurface" Padding="0" Height="190">
+      <!-- Footprint log on a solid fill. One SelectableTextBlock for the whole log so a drag selects across every line. -->
+      <Border Grid.Column="1" Classes="liveSurface" Padding="0" Height="420">
         <Grid RowDefinitions="Auto,*">
-          <!-- The log is evidence of what the run did, and an operator asked to report a problem
-               could not get a single line out of it: the rows were plain TextBlocks, so nothing was
-               selectable and there was nothing to copy. Both are fixed here — select a line by hand,
-               or take the whole log in one click. -->
-          <Border Grid.Row="0" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+          <Border Padding="20,12" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="*,Auto">
-              <SelectableTextBlock Grid.Column="0" Text="LOG" Classes="microLabel" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyLogLabel}"
-                      Click="OnCopyLogClicked" Padding="10,3" />
+              <StackPanel VerticalAlignment="Center">
+                <SelectableTextBlock Text="Footprint log" Classes="sectionHeading" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyLogLabel}" Click="OnCopyLogClicked" Padding="12,5" />
             </Grid>
           </Border>
-          <!-- One SelectableTextBlock for the whole log, not one per line: Avalonia has no selection
-               that spans sibling text controls, so a single control is what lets a drag select clean
-               across every line instead of stopping dead at the line it started on. Bound to LogText
-               (already existed for the copy button) rather than LogLines directly. Padding's bottom
-               edge moved onto the content Margin below — see the CollectingScroll comment above. -->
-          <ScrollViewer Grid.Row="1" x:Name="LogScroll" Padding="14,0,14,0">
-            <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" Margin="0,14,0,14"
-                                 Foreground="{DynamicResource TextSecondaryBrush}" />
+          <ScrollViewer Grid.Row="1" x:Name="LogScroll" Padding="20,0">
+            <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" Margin="0,14,0,14" Foreground="{DynamicResource TextSecondaryBrush}" />
           </ScrollViewer>
         </Grid>
       </Border>
     </Grid>
-  </Grid>
+
+    <!-- Collecting readout: one row per module and sub-artifact with a running count (merged in place off an aggregate query). -->
+    <Border Classes="liveSurface" Padding="0" Height="300" IsVisible="{Binding ShowDetails}">
+      <Grid RowDefinitions="Auto,*">
+        <Border Padding="20,12" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="*,Auto">
+            <SelectableTextBlock Text="What is being collected" Classes="sectionHeading" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyActivityLabel}" Click="OnCopyActivityClicked" Padding="12,5" />
+          </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1" x:Name="CollectingScroll" Padding="20,0">
+          <ItemsControl ItemsSource="{Binding Activity}" Margin="0,8,0,8">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <SelectableTextBlock Grid.Column="0" Text="{Binding ModuleName}" Classes="body" Foreground="{DynamicResource AccentCyanBrush}" />
+                  <SelectableTextBlock Grid.Column="1" Text="{Binding SubArtifact}" Classes="body" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
+                  <SelectableTextBlock Grid.Column="2" Text="{Binding DisplayedCount, StringFormat='{}{0:N0} collected'}" Classes="mono caption" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </StackPanel>
   </ScrollViewer>
 </UserControl>
