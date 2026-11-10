@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ForenSight - Modules</title><link rel="stylesheet" href="../foundation.css"><link rel="stylesheet" href="../theme-blue.css"><link rel="stylesheet" href="gui.css"><script src="gui.js"></script>
+<style>.grp{padding:var(--s5) var(--s6) var(--s2)}.grp .gh{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:var(--s1)}.mid{font-family:var(--font-mono);font-size:11px;color:var(--label-4)}.sub-opt{margin:0 0 var(--s2) 54px;padding:var(--s3) var(--s4);border-radius:var(--r-row);background:var(--fill-3);box-shadow:0 0 0 1px var(--hairline) inset;display:flex;gap:var(--s3);align-items:center}.sub-opt[hidden]{display:none}.adv{display:none;padding-bottom:var(--s4)}.adv.open{display:block}</style></head>
+<body data-page="modules" data-back="scope.html" data-next="scan.html" data-nextlabel="Start scan" data-note="">
+<div class="win"><main class="main"><div class="scroll">
+<div class="head" style="display:flex;justify-content:space-between;align-items:flex-end;gap:var(--s6)"><div><h1>What to collect</h1><p>Grouped by what it tells you. Standard triage is already chosen. Switch off what you do not need, and anything with a cost says so before you turn it on.</p></div><button class="btn" id="reset"><i data-ic="refresh"></i>Reset to Standard</button></div>
+<div class="banner" style="margin-bottom:var(--s5)"><i data-ic="info"></i><div class="t-subhead c-2">Only modules that run on Windows 11 and are in your Field Pro licence are listed. <b>Analysis always runs</b> afterwards: five analyzers score the findings. Nothing here changes what the scan is allowed to write.</div></div>
+<div class="cols c2" style="align-items:start">
+ <div style="display:grid;gap:var(--s5)">
+  <div class="card grp"><div class="gh"><h3 class="h3">User activity and execution</h3></div><div class="sub">What the person ran, opened and visited.</div>
+   <div data-mod="windows.artifacts" class="row"><div class="ico"><i data-ic="user"></i></div><div class="grow"><div class="t">Windows artifacts</div><div class="d">Prefetch, Amcache, UserAssist, Jump Lists, LNK, Shellbags, USB history.</div></div><button class="sw" aria-checked="true"></button></div>
+   <div data-mod="windows.eventlogs" class="row"><div class="ico"><i data-ic="event"></i></div><div class="grow"><div class="t">Windows event logs</div><div class="d">Logons, service installs, PowerShell, remote sessions.</div></div><button class="sw" aria-checked="true"></button></div>
+   <div data-mod="crossplatform.browser" class="row"><div class="ico"><i data-ic="globe"></i></div><div class="grow"><div class="t">Browser artifacts</div><div class="d">History, downloads, cookies and saved logins for every profile.</div></div><button class="sw" aria-checked="true"></button></div>
+  </div>
+  <div class="card grp"><div class="gh"><h3 class="h3">Files and storage</h3></div><div class="sub">What is on the disks, and what was removed.</div>
+   <div data-mod="crossplatform.filecategory" class="row"><div class="ico"><i data-ic="image"></i></div><div class="grow"><div class="t">File categories</div><div class="d">Hashes and sorts user files, flags content that does not match its name.</div></div><button class="sw" aria-checked="true"></button></div>
+   <div data-mod="crossplatform.deletedfiles" class="row"><div class="ico"><i data-ic="trash"></i></div><div class="grow"><div class="t">Deleted-file recovery</div><div class="d">Names and traces of removed files from the file-system records.</div></div><button class="sw" aria-checked="true"></button></div>
+   <div data-mod="crossplatform.contentextraction" class="row"><div class="ico"><i data-ic="doc"></i></div><div class="grow"><div class="t">Document text and OCR <span class="tag" style="margin-left:6px">Lab</span></div><div class="d">Reads text from documents and images. Slow, so it belongs at HQ.</div></div><button class="sw" aria-checked="false"></button></div>
+   <div data-mod="crossplatform.carving" class="row"><div class="ico"><i data-ic="search"></i></div><div class="grow"><div class="t">File carving <span class="tag" style="margin-left:6px">Lab</span></div><div class="d">Finds files in unallocated space by their signatures.</div></div><button class="sw" aria-checked="false"></button></div>
+  </div>
+ </div>
+ <div style="display:grid;gap:var(--s5)">
+  <div class="card grp"><div class="gh"><h3 class="h3">Network and live state</h3></div><div class="sub">What the machine is doing right now.</div>
+   <div data-mod="crossplatform.liveioc" class="row"><div class="ico"><i data-ic="net"></i></div><div class="grow"><div class="t">Live indicators</div><div class="d">Running programs and open connections, matched against known-bad lists.</div></div><button class="sw" aria-checked="true"></button></div>
+   <div class="sub-opt" id="ipopt"><div class="grow" style="flex:1"><div class="t-subhead w6">Look up the external IP address <span class="tag cost" style="margin-left:6px">Uses the network</span></div><div class="t-footnote c-3">Sends one HTTPS request to a public IP service. Off by default; the scan is otherwise offline.</div></div><button class="sw" aria-checked="false"></button></div>
+   <div data-mod="crossplatform.osmetrics" class="row"><div class="ico"><i data-ic="cpu"></i></div><div class="grow"><div class="t">Machine summary</div><div class="d">Hardware, accounts, installed software, network setup, time zone.</div></div><button class="sw" aria-checked="true"></button></div>
+  </div>
+  <div class="card grp"><div class="gh"><h3 class="h3">Encryption and memory</h3></div><div class="sub">Evidence that can vanish at power-off.</div>
+   <div data-mod="crossplatform.encryption" class="row"><div class="ico"><i data-ic="lock"></i></div><div class="grow"><div class="t">Disk encryption detection</div><div class="d">BitLocker, VeraCrypt and other containers, and whether they are unlocked now.</div></div><button class="sw" aria-checked="true"></button></div>
+   <div class="sub-opt"><div class="grow" style="flex:1"><div class="t-subhead w6">Read the BitLocker recovery key <span class="tag cost" style="margin-left:6px">Reads account secrets</span></div><div class="t-footnote c-3">Taken from the signed-in account. Recorded in the footprint log.</div></div><button class="sw" aria-checked="true"></button></div>
+   <div data-mod="crossplatform.ramacquisition" class="row"><div class="ico"><i data-ic="memory"></i></div><div class="grow"><div class="t">Memory capture</div><div class="d">Saves a copy of RAM, which may hold keys and live sessions.</div></div><button class="sw" aria-checked="false"></button></div>
+   <div class="sub-opt" id="ramcost" hidden><i data-ic="alert" style="color:var(--sev-medium)"></i><div class="t-footnote c-2">Needs about 32 GB free on the report drive (412 GB available). The tool itself leaves a small trace in memory, and the footprint log says so.</div></div>
+  </div>
+  <div class="card grp"><button class="row" id="advbtn" style="width:100%;text-align:left"><div class="grow"><div class="t">Scan limits</div><div class="d">Recent activity window and table size cap</div></div><i data-ic="chev" id="advchev" style="transition:transform var(--t-base) var(--ease)"></i></button>
+   <div class="adv" id="adv"><div class="row"><div class="grow t-subhead">Only activity from the last</div><span class="input" style="width:84px;height:34px"><input value="90" style="text-align:right"></span><span class="t-subhead c-2">days</span></div><div class="row"><div class="grow t-subhead">Cap each table at</div><span class="input" style="width:84px;height:34px"><input value="5000" style="text-align:right"></span><span class="t-subhead c-2">rows</span></div><div class="t-footnote c-3" style="padding:var(--s2) 0">Older activity is never deleted. It sits behind "show hidden" in the report and stays whole in the data file.</div></div></div>
+ </div>
+</div>
+</div></main></div>
+<script>
+const STD={'windows.artifacts':1,'windows.eventlogs':1,'crossplatform.browser':1,'crossplatform.filecategory':1,'crossplatform.deletedfiles':1,'crossplatform.liveioc':1,'crossplatform.osmetrics':1,'crossplatform.encryption':1};
+function init(){
+ const mods=$$('[data-mod]'),note=$('#footnote');
+ const sync=()=>{const on=mods.filter(m=>$('.sw',m).getAttribute('aria-checked')==='true');$('#ramcost').hidden=$('[data-mod="crossplatform.ramacquisition"] .sw').getAttribute('aria-checked')!=='true';
+  note.textContent=on.length+' of '+mods.length+' modules on, plus analysis';store.set('mods',on.map(m=>m.dataset.mod));};
+ const saved=store.get('mods',null);if(saved)mods.forEach(m=>$('.sw',m).setAttribute('aria-checked',saved.includes(m.dataset.mod)));
+ document.addEventListener('change',sync);sync();
+ $('#reset').onclick=()=>{mods.forEach(m=>$('.sw',m).setAttribute('aria-checked',!!STD[m.dataset.mod]));sync();};
+ $('#advbtn').onclick=()=>{const o=$('#adv').classList.toggle('open');$('#advchev').style.transform=o?'rotate(90deg)':'';};
+}
+</script></body></html>

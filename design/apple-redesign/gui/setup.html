@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ForenSight - New case</title><link rel="stylesheet" href="../foundation.css"><link rel="stylesheet" href="../theme-blue.css"><link rel="stylesheet" href="gui.css"><script src="gui.js"></script></head>
+<body data-page="setup" data-next="scope.html" data-nextlabel="Continue to scope" data-skip="scan.html" data-skiplabel="Scan now with defaults" data-note="Nothing is written to this computer except the report folder.">
+<div class="win"><main class="main"><div class="scroll">
+<div class="head"><h1>New case</h1><p>Name the case and choose where the report goes. Everything else has a sensible default, so you can start a scan from the next screen.</p></div>
+<div class="cols c21">
+ <div class="card p5">
+  <label class="field"><span class="lbl">Case number</span><span class="input" id="caseWrap"><i data-ic="doc"></i><input id="case" value="2026-CF-0905" spellcheck="false" autocomplete="off" class="num"></span><div class="hint ok" id="caseHint"></div></label>
+  <div class="cols c2" style="margin-top:var(--s5)">
+   <label class="field"><span class="lbl">Examiner</span><span class="input"><i data-ic="user"></i><input value="P. Malik"></span></label>
+   <label class="field"><span class="lbl">Report time zone</span><span class="input"><i data-ic="clock"></i><input value="Asia/Kolkata, UTC+05:30"></span><div class="hint">Display only. Timestamps stay in UTC on disk.</div></label>
+  </div>
+  <label class="field" style="margin-top:var(--s5)"><span class="lbl">Report folder</span><span class="input"><i data-ic="folder"></i><input class="mono" value="E:\ForenSight-Reports\2026-CF-0905"><button class="btn" style="height:28px;padding:0 var(--s3)">Choose…</button></span><div class="hint">Your external drive, 412 GB free. The case folder is created inside it.</div></label>
+  <div class="row" style="margin-top:var(--s4)"><div class="grow"><div class="t">Save a case database with the report</div><div class="d">Writes case.sqlite next to the report, the same facts as facts.json.</div></div><button class="sw" aria-checked="true" aria-label="Save case database"></button></div>
+ </div>
+ <div style="display:grid;gap:var(--s5);align-content:start">
+  <div class="card p5"><div class="eyebrow">Licence</div><div style="display:flex;align-items:center;gap:var(--s3)"><span class="pill ok"><i data-ic="shieldok"></i>Valid</span><span class="t-subhead c-2">Field Pro, 142 days left</span></div>
+   <div class="sub" style="margin-top:var(--s4)">Bound to this USB drive</div><div class="mono-box" style="margin-top:6px">9F2A 41C7 B803 6DE1</div><a class="btn ghost" href="licence.html" style="margin-top:var(--s2);padding:0">View licence</a></div>
+  <div class="card p5"><div class="eyebrow">This computer</div><dl class="kv" style="grid-template-columns:96px 1fr;margin:0"><dt>Host</dt><dd>DESKTOP-69AG4NE</dd><dt>System</dt><dd>Windows 11 Pro 23H2</dd><dt>Privileges</dt><dd>Administrator</dd><dt>Resources</dt><dd>12 cores, 32 GB</dd></dl></div>
+ </div>
+</div>
+</div></main></div>
+<script>
+function init(){
+ const i=$('#case'),h=$('#caseHint'),w=$('#caseWrap'),btns=$$('.foot a.btn:not(:first-child)');
+ const chk=()=>{const ok=/^\d{4}-[A-Z]{2,4}-\d{3,5}$/.test(i.value.trim());w.classList.toggle('err',!ok);h.className='hint '+(ok?'ok':'bad');
+  h.innerHTML=ok?ic('check')+'Valid case number.':ic('alert')+'Use the form 2026-CF-0042: year, unit, number.';
+  btns.forEach(b=>{b.style.pointerEvents=ok?'':'none';b.style.opacity=ok?'':.4;});if(ok)store.set('case',i.value.trim());};
+ i.addEventListener('input',chk);chk();
+}
+</script></body></html>
