@@ -71,6 +71,15 @@
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#FF3D9BFF" />
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#FF78B9FF" />
         <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FF03101F" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#0D96C3FF" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#1796C3FF" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#1F96C3FF" />
+        <SolidColorBrush x:Key="ExpanderContentBackground" Color="#0096C3FF" />
+        <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#1A96C3FF" />
+        <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#1A96C3FF" />
+        <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#F2F0F6FF" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#F2F0F6FF" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#F2F0F6FF" />
         <SolidColorBrush x:Key="TextControlBackground" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBorderBrush" Color="#388CB9FF" />
@@ -118,6 +127,15 @@
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#FF3D9BFF" />
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#FF78B9FF" />
         <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FF03101F" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#0DFFFFFF" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#17FFFFFF" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#1FFFFFFF" />
+        <SolidColorBrush x:Key="ExpanderContentBackground" Color="#00FFFFFF" />
+        <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#1AFFFFFF" />
+        <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#1AFFFFFF" />
+        <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#F2F4F6FA" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#F2F4F6FA" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#F2F4F6FA" />
         <SolidColorBrush x:Key="TextControlBackground" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBorderBrush" Color="#38FFFFFF" />
@@ -165,6 +183,15 @@
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#FF5AD8CC" />
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#FF8DE8DF" />
         <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FF02140F" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#0D96FFD7" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#1796FFD7" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#1F96FFD7" />
+        <SolidColorBrush x:Key="ExpanderContentBackground" Color="#0096FFD7" />
+        <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#1A96FFD7" />
+        <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#1A96FFD7" />
+        <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#F2EEFCF7" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#F2EEFCF7" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#F2EEFCF7" />
         <SolidColorBrush x:Key="TextControlBackground" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBorderBrush" Color="#388CF0CD" />
@@ -212,6 +239,15 @@
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#FFF3DCC4" />
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#FFFFF0E0" />
         <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FF2A1508" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#0DFFDCBE" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#17FFDCBE" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#1FFFDCBE" />
+        <SolidColorBrush x:Key="ExpanderContentBackground" Color="#00FFDCBE" />
+        <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#1AFFDCBE" />
+        <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#1AFFDCBE" />
+        <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#F2FFF5EB" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#F2FFF5EB" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#F2FFF5EB" />
         <SolidColorBrush x:Key="TextControlBackground" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#5900040E" />
         <SolidColorBrush x:Key="TextControlBorderBrush" Color="#38FFD2AF" />
@@ -259,6 +295,15 @@
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#FF2450C8" />
         <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#FF1D43AD" />
         <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFFFF" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#0D28241C" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#1728241C" />
+        <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#1F28241C" />
+        <SolidColorBrush x:Key="ExpanderContentBackground" Color="#0028241C" />
+        <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#1A28241C" />
+        <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#1A28241C" />
+        <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#F214161C" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#F214161C" />
+        <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#F214161C" />
         <SolidColorBrush x:Key="TextControlBackground" Color="#B2FFFFFF" />
         <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#B2FFFFFF" />
         <SolidColorBrush x:Key="TextControlBorderBrush" Color="#3328241C" />

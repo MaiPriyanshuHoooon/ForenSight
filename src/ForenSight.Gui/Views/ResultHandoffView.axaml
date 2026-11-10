@@ -106,6 +106,21 @@
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="SAVED TO" Classes="microLabel" />
         <SelectableTextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding SavedFiles}" IsVisible="{Binding HasSavedFiles}" Margin="0,6,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SavedFile">
+              <Border Classes="row" ToolTip.Tip="{Binding Hash}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="2">
+                    <SelectableTextBlock Text="{Binding Name}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <SelectableTextBlock Text="{Binding ShortHash}" Classes="mono caption" />
+                  </StackPanel>
+                  <SelectableTextBlock Grid.Column="1" Text="{Binding Size}" Classes="caption" VerticalAlignment="Top" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <SelectableTextBlock Text="This is the only thing the scan wrote to disk." Classes="caption" />
         <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{DynamicResource DangerBrush}"
                    IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />

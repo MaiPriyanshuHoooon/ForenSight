@@ -36,6 +36,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// Volume *presentation* below is a different concern and does gate on the runtime OS, which
     /// is exactly the "runtime OS gating, never build-time assumptions" rule.</summary>
     public HostOs DetectedOs { get; } = HostOsDetector.Current;
+    public string DetectedOsName => ForenSight.Gui.Models.OsNames.Display(DetectedOs);
 
     /// <summary>Set by the shell from the Template step, same as the Modules step's own SetLabMode.</summary>
     [ObservableProperty]

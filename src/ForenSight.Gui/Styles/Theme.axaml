@@ -702,6 +702,34 @@
   <Style Selector="TextBlock.onDot">
     <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
   </Style>
+  <!-- Compact info callouts: soft tint, no border. -->
+  <Style Selector="Border.callout">
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="16,8" />
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
+  </Style>
+  <Style Selector="Border.callout.warn"><Setter Property="Background" Value="{DynamicResource AmberWash18Brush}" /></Style>
+  <Style Selector="Border.callout.ok"><Setter Property="Background" Value="{DynamicResource EmeraldWash18Brush}" /></Style>
+  <Style Selector="ToggleButton.calloutLink">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.calloutLink /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.calloutLink:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentWash15Brush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.calloutLink:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentWash10Brush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
   <Style Selector="Border.tag">
     <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
     <Setter Property="CornerRadius" Value="8" />

@@ -323,7 +323,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private readonly Odometer _ramOdometer = new();
     private long _ramShown;
 
-    partial void OnIsRunningChanged(bool value) => FullDiskAccessViewModel.SetScanRunning(value);
 
     partial void OnDisplayedItemsProcessedChanged(long value) => OnPropertyChanged(nameof(RingValue));
 
@@ -468,6 +467,33 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// licence re-verification, module setup and the self-execution footprint all run first, and
     /// charging none of that to the scan reported it as quicker than the operator experienced.</summary>
     private DateTimeOffset _screenOpenedAt;
+
+    // Real elapsed time since the screen opened, ticked once a second while the scan runs (never an estimate of what is left).
+    [ObservableProperty] private string _elapsedText = "00:00";
+    private DispatcherTimer? _elapsedTimer;
+
+    private string FormatElapsed()
+    {
+        var t = DateTimeOffset.UtcNow - _screenOpenedAt;
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
+    }
+
+    partial void OnIsRunningChanged(bool value)
+    {
+        FullDiskAccessViewModel.SetScanRunning(value);
+        _elapsedTimer?.Stop();
+        _elapsedTimer = null;
+        if (_screenOpenedAt == default) return;
+        ElapsedText = FormatElapsed();
+        if (!value) return;
+        try
+        {
+            _elapsedTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _elapsedTimer.Tick += (_, _) => ElapsedText = FormatElapsed();
+            _elapsedTimer.Start();
+        }
+        catch (Exception) { _elapsedTimer = null; } // no dispatcher (unit tests): the text just stays at its last value
+    }
 
     public void Start()
     {

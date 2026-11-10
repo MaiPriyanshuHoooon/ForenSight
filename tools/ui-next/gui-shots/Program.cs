@@ -41,7 +41,12 @@ foreach (var theme in themes)
     vm.TemplateStep.CaseNumber = "2026-CF-0042";
     Shot("02-case");
     vm.NextCommand.Execute(null); Shot("03-scope");
-    vm.NextCommand.Execute(null); Shot("04-modules");
+    vm.NextCommand.Execute(null);
+    foreach (var m in vm.ModuleStep.Modules.Where(m => !m.LabOnly)) m.IsEnabled = true; // the shot shows a selected set, as after picking a template
+    Shot("04-modules");
+    win.Height = 1700; Shot("04b-modules-tall");
+    win.Height = 2700; vm.ModuleStep.SetLabMode(true); foreach (var m in vm.ModuleStep.Modules.Where(m => m.LabOnly)) m.IsEnabled = true; Shot("04c-modules-lab-tall");
+    vm.ModuleStep.SetLabMode(false); win.Height = 900;
 
     // 5 Scan (state injected into the real VM; the scan itself is never started)
     var ls = vm.LiveScanStep;
@@ -77,7 +82,17 @@ foreach (var theme in themes)
     r.VerdictReasons = new[] { "BitLocker is active on C: and unlocked now.", "A known-bad program is running." };
     r.VerdictActions = new[] { "Capture memory now.", "Cut the network link.", "Image C: while unlocked." };
     r.VerdictBrush = Brushes.IndianRed;
+    var outDir2 = Path.Combine(Path.GetTempPath(), "gui-shots-case"); Directory.CreateDirectory(outDir2);
+    var sums = new List<string>();
+    foreach (var (n, kb) in new[] { ("report.html", 8400), ("facts.json", 61000), ("case.sqlite", 74000), ("footprint.log", 212) })
+    {
+        var bytes = new byte[kb * 1024L > 3_000_000 ? 3_000_000 : kb * 1024]; new Random(n.Length).NextBytes(bytes); File.WriteAllBytes(Path.Combine(outDir2, n), bytes);
+        sums.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant() + "  " + n);
+    }
+    File.WriteAllLines(Path.Combine(outDir2, "SHA256SUMS.txt"), sums);
+    r.OutputDirectory = outDir2; r.LoadSavedFiles();
     vm.CurrentStep = WizardStep.Result; Shot("06-result");
+    win.Height = 1300; Shot("06b-result-tall"); win.Height = 900;
 
     vm.GoToLicensingCommand.Execute(null); Shot("07-licence");
     vm.GoToSettingsCommand.Execute(null); Shot("08-settings");

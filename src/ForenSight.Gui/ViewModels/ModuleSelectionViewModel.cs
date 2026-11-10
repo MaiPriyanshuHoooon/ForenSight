@@ -9,12 +9,21 @@ namespace ForenSight.Gui.ViewModels;
 /// <summary>One module toggle (UI.md §9.3 — cyan = on). The list itself comes straight from
 /// <see cref="ModuleRegistry.ForHost"/>; this VM never hardcodes an OS or license check —
 /// that filtering already happened in the registry before this VM ever sees the list.</summary>
+/// <summary>One titled card of related modules on the Modules screen.</summary>
+public sealed record ModuleGroup(string Title, string Subtitle, IReadOnlyList<ModuleToggleItem> Items);
+
 public sealed partial class ModuleToggleItem : ObservableObject
 {
+    public ModuleInfo Info => ModulePresentation.For(Id, LabOnly);
+    public string IconName => Info.Icon;
+    public string Description => Info.Description;
+    public bool HasDescription => Info.Description.Length > 0;
+    public string RowTooltip => Id;
+
     public required ICollectorModule Module { get; init; }
     public string Id => Module.Id;
     public string DisplayName => Module.DisplayName;
-    public string SupportedOsLabel => string.Join(" · ", Module.SupportedOs);
+    public string SupportedOsLabel => string.Join(" · ", Module.SupportedOs.Select(OsNames.Display));
 
     /// <summary>Host-OS line is meaningless for a phone module.</summary>
     public bool ShowSupportedOs => Module.TargetKind == TargetKind.Computer;
@@ -137,6 +146,9 @@ public sealed partial class ModuleOptionItem : ObservableObject
     /// <summary>Extra amber line shown only while the option is ticked.</summary>
     public string? Warning { get; }
     public bool ShowWarning => Warning is not null && IsOn;
+    /// <summary>The cost chip shown beside the name ("Uses the network", "Reads account secrets", "Slow").</summary>
+    public string? Tag => ModulePresentation.OptionTag(Flag, Tone == OptionTone.Slow);
+    public bool HasTag => Tag is not null;
     public bool IsSlow => Tone == OptionTone.Slow;
     public bool IsOffHost => Tone == OptionTone.OffHost;
 
@@ -203,8 +215,30 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// the second of two sections in Lab Mode.</summary>
     public string LiveSectionHeading => ShowLabSection ? "Live triage modules" : "Modules to run";
 
+    // Presentation grouping: the visible modules split into the design's titled cards, balanced over two columns.
+    private (List<ModuleGroup> Left, List<ModuleGroup> Right) BuildColumns()
+    {
+        var left = new List<ModuleGroup>();
+        var right = new List<ModuleGroup>();
+        int l = 0, r = 0;
+        var visible = VisibleModules.ToList();
+        foreach (var (title, subtitle) in ModulePresentation.Groups)
+        {
+            var items = visible.Where(m => m.Info.Group == title).ToList();
+            if (items.Count == 0) continue;
+            var group = new ModuleGroup(title, subtitle, items);
+            if (l <= r) { left.Add(group); l += items.Count + 1; } else { right.Add(group); r += items.Count + 1; }
+        }
+        return (left, right);
+    }
+
+    public IReadOnlyList<ModuleGroup> ModuleColumnLeft => BuildColumns().Left;
+    public IReadOnlyList<ModuleGroup> ModuleColumnRight => BuildColumns().Right;
+
     private void RefreshGrouping()
     {
+        OnPropertyChanged(nameof(ModuleColumnLeft));
+        OnPropertyChanged(nameof(ModuleColumnRight));
         OnPropertyChanged(nameof(LabModules));
         OnPropertyChanged(nameof(LiveModules));
         OnPropertyChanged(nameof(ShowLabSection));

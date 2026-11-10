@@ -1,4 +1,6 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
+using ForenSight.Core;
 using System.IO;
 using System.Text.Json;
 using Avalonia;
@@ -10,6 +12,12 @@ using CommunityToolkit.Mvvm.Input;
 using ForenSight.Gui.Models;
 
 namespace ForenSight.Gui.ViewModels;
+
+/// <summary>One line of SHA256SUMS.txt: the file, its size, and its SHA-256 (ShortHash is for display, Hash for the tooltip and copying).</summary>
+public sealed record SavedFile(string Name, string Size, string Hash)
+{
+    public string ShortHash => Hash.Length >= 12 ? $"SHA-256 {Hash[..4]} {Hash[4..8]} … {Hash[^4..]}" : Hash;
+}
 
 public sealed record VerdictLens(string Name, string ScoreText, double Value, double BarOpacity, string? Note);
 
@@ -69,6 +77,33 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
     [ObservableProperty] private IReadOnlyList<string> _verdictReasons = [];
     [ObservableProperty] private IReadOnlyList<string> _verdictActions = [];
 
+    /// <summary>Files the scan wrote into the report folder, with their SHA-256, read back from the SHA256SUMS.txt the scan itself produced.</summary>
+    public ObservableCollection<SavedFile> SavedFiles { get; } = new();
+    public bool HasSavedFiles => SavedFiles.Count > 0;
+
+    public void LoadSavedFiles()
+    {
+        SavedFiles.Clear();
+        try
+        {
+            var manifest = Path.Combine(OutputDirectory, ScanRunner.HashManifestFileName);
+            if (File.Exists(manifest))
+                foreach (var line in File.ReadLines(manifest))
+                {
+                    var parts = line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length != 2 || parts[0].Length < 16) continue;
+                    var name = parts[1].TrimStart('*', ' ').Trim();
+                    if (name.Contains('/') || name.Contains('\\')) continue;
+                    var path = Path.Combine(OutputDirectory, name);
+                    SavedFiles.Add(new SavedFile(name, File.Exists(path) ? SizeText(new FileInfo(path).Length) : "", parts[0]));
+                }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* manifest unreadable: the list stays empty */ }
+        OnPropertyChanged(nameof(HasSavedFiles));
+    }
+
+    private static string SizeText(long b) => b >= 1 << 30 ? $"{b / 1073741824.0:0.#} GB" : b >= 1 << 20 ? $"{b / 1048576.0:0.#} MB" : $"{Math.Max(1, b / 1024)} KB";
+
     public event Action? StartNewScanRequested;
 
     public ResultHandoffViewModel(ScanSession session)
@@ -105,6 +140,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         _odometerTimer.Start();
         ElapsedText = FormatElapsed(result.Metadata.ScanEndUtc - result.Metadata.ScanStartUtc);
         StatusMessage = null;
+        LoadSavedFiles();
         LoadVerdict(result.Facts);
     }
 

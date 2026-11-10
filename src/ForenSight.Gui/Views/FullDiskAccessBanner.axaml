@@ -1,32 +1,38 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:local="using:ForenSight.Gui.Views"
              x:Class="ForenSight.Gui.Views.FullDiskAccessBanner"
              x:DataType="vm:FullDiskAccessViewModel"
              IsVisible="{Binding IsKnown}">
-  <StackPanel>
-  <!-- Granted: a confirmation, so the operator sees the check passed rather than a box that vanished. -->
-  <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsGranted}" BorderBrush="{DynamicResource SuccessEmeraldBrush}">
-    <StackPanel Spacing="4">
-      <TextBlock Text="FULL DISK ACCESS" Classes="caption" FontWeight="SemiBold"
-                 Foreground="{DynamicResource SuccessEmeraldBrush}" />
-      <SelectableTextBlock Text="Granted — Safari, Mail, Messages and other protected data are in scope. If you turn it off, quit and reopen ForenSight for that to take effect." Classes="caption" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SuccessEmeraldBrush}" />
-    </StackPanel>
-  </Border>
-  <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsDenied}" BorderBrush="{DynamicResource WarningAmberBrush}">
-    <StackPanel Spacing="8">
-      <TextBlock Text="FULL DISK ACCESS" Classes="caption" FontWeight="SemiBold"
-                 Foreground="{DynamicResource WarningAmberBrush}" />
-      <SelectableTextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap"
-                           Foreground="{DynamicResource WarningAmberBrush}" />
-      <SelectableTextBlock Text="{Binding OpenError}" IsVisible="{Binding HasOpenError}" Classes="caption" TextWrapping="Wrap"
-                           Foreground="{DynamicResource WarningAmberBrush}" />
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Classes="ghost" Content="Open Full Disk Access settings" Command="{Binding OpenSettingsCommand}" />
-        <Button Classes="ghost" Content="Re-check" Command="{Binding RecheckCommand}" />
+  <StackPanel Spacing="8">
+    <!-- Granted: a confirmation, so the operator sees the check passed rather than a box that vanished. -->
+    <Border Classes="callout ok" IsVisible="{Binding IsGranted}">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <local:LineIcon Icon="check" Width="18" Height="18" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="Full Disk Access granted" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+          <ToggleButton x:Name="G" Grid.Column="2" Classes="calloutLink" Content="Details" />
+        </Grid>
+        <SelectableTextBlock IsVisible="{Binding #G.IsChecked}" Text="Granted — Safari, Mail, Messages and other protected data are in scope. If you turn it off, quit and reopen ForenSight for that to take effect." Classes="caption" TextWrapping="Wrap" />
       </StackPanel>
-    </StackPanel>
-  </Border>
+    </Border>
+    <Border Classes="callout warn" IsVisible="{Binding IsDenied}">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <local:LineIcon Icon="alert" Width="18" Height="18" Foreground="{DynamicResource WarningAmberBrush}" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="Full Disk Access is not granted" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+          <ToggleButton x:Name="N" Grid.Column="2" Classes="calloutLink" Content="Details" />
+        </Grid>
+        <StackPanel Spacing="8" IsVisible="{Binding #N.IsChecked}">
+          <SelectableTextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap" />
+          <SelectableTextBlock Text="{Binding OpenError}" IsVisible="{Binding HasOpenError}" Classes="caption" TextWrapping="Wrap" Foreground="{DynamicResource WarningAmberBrush}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="ghost" Content="Open Full Disk Access settings" Command="{Binding OpenSettingsCommand}" />
+            <Button Classes="ghost" Content="Re-check" Command="{Binding RecheckCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </Border>
   </StackPanel>
 </UserControl>

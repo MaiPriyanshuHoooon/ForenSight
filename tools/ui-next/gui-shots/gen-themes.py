@@ -110,6 +110,9 @@ def fluent(t):
     sc("ToggleSwitchStrokeOn", tr, 0); sc("ToggleSwitchStrokeOnPointerOver", tr, 0)
     sc("CheckBoxCheckBackgroundFillChecked", tr); sc("CheckBoxCheckBackgroundFillCheckedPointerOver", rgb(t["strong"])); sc("CheckBoxCheckBackgroundStrokeChecked", tr)
     sc("CheckBoxCheckBackgroundStrokeCheckedPointerOver", rgb(t["strong"])); sc("CheckBoxCheckGlyphForegroundChecked", rgb(t["onTint"]))
+    for k in ("ExpanderHeaderBackground", "ExpanderHeaderBackgroundPointerOver", "ExpanderHeaderBackgroundPressed", "ExpanderContentBackground", "ExpanderHeaderBorderBrush", "ExpanderContentBorderBrush"):
+        sc(k, f, {"ExpanderHeaderBackground": .05, "ExpanderHeaderBackgroundPointerOver": .09, "ExpanderHeaderBackgroundPressed": .12}.get(k, 0 if "Content" in k and "Border" not in k else .1))
+    sc("ExpanderHeaderForeground", l, .95); sc("ExpanderHeaderForegroundPointerOver", l, .95); sc("ExpanderHeaderForegroundPressed", l, .95)
     ib = ((0, 4, 14), .35) if d else ((255, 255, 255), .7)
     sc("TextControlBackground", ib[0], ib[1]); sc("TextControlBackgroundFocused", ib[0], ib[1]); sc("TextControlBorderBrush", t["hair"], .22 if d else .2)
     sc("TextControlBorderBrushFocused", tr, .9); sc("TextControlForeground", l, .95)

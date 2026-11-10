@@ -31,7 +31,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     // ---- This machine (read once, no process spawn, no write) ---------------------------------
     public int Cores { get; } = Environment.ProcessorCount;
     public string RamText { get; } = $"{GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.#} GB";
-    public string OsText { get; } = $"{HostOsDetector.Current} · {RuntimeInformation.OSArchitecture}";
+    public string OsText { get; } = $"{OsNames.Display(HostOsDetector.Current)} · {RuntimeInformation.OSArchitecture}";
     public string DiskNote => "Disk type is checked against the target when the scan starts — an HDD drops to 1 module and 2 workers automatically.";
 
     // ---- Performance ---------------------------------------------------------------------------

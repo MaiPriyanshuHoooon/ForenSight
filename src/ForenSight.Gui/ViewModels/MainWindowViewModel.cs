@@ -370,6 +370,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     // Presentation state for the stepper and the one primary action; no rules live here.
+    // Real host facts for the case card and context bar.
+    public string MachineName => Environment.MachineName;
+    public string HostLine => $"{ScopeStep.DetectedOsName}, this computer";
+    public string OsDescription { get; } = ShortOs(System.Runtime.InteropServices.RuntimeInformation.OSDescription);
+
+    // macOS reports "Darwin 27.0.0 Darwin Kernel Version …"; keep the readable head.
+    private static string ShortOs(string d) =>
+        OsNames.MacProductVersion() ?? (d.IndexOf(" Darwin Kernel", StringComparison.Ordinal) is var i and > 0 ? d[..i] : d);
+    public FullDiskAccessViewModel FullDiskAccess => FullDiskAccessViewModel.Instance;
+
     public bool IsTemplateStepDone => CurrentStep > WizardStep.Template;
     public bool IsScopeStepDone => CurrentStep > WizardStep.Scope;
     public bool IsModulesStepDone => CurrentStep > WizardStep.Modules;

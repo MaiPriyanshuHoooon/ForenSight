@@ -158,7 +158,7 @@
             <SelectableTextBlock Text="Detected automatically, so only the modules that work here are offered." Classes="caption" />
           </StackPanel>
           <Border Grid.Column="1" Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource BorderHoverGlowBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">
-            <SelectableTextBlock Text="{Binding DetectedOs}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="Medium" />
+            <SelectableTextBlock Text="{Binding DetectedOsName}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="Medium" />
           </Border>
         </Grid>
       </Border>

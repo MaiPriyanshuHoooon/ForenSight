@@ -52,77 +52,79 @@
     </DataTemplate>
   </UserControl.DataTemplates>
   <UserControl.Resources>
-    <!-- ONE template for both lists. A module's own options live in a drawer under its row, not on
-         a separate screen and not in a global list at the bottom: every option in the product
-         already belongs to a specific module in the code, and showing it anywhere else makes the
-         operator carry "which module does this even change?" across a navigation step. -->
-    <DataTemplate x:Key="ModuleCard" x:DataType="vm:ModuleToggleItem">
-      <Border Classes="glassCard navHover" Classes.selected="{Binding IsEnabled}"
-              Padding="20,16" Cursor="Hand" Tapped="OnModuleCardTapped">
-        <StackPanel Spacing="0">
-          <Grid ColumnDefinitions="*,Auto,Auto">
-            <StackPanel Grid.Column="0" Spacing="4">
-              <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
-              <TextBlock Text="{Binding Id}" Classes="mono caption" FontSize="12" />
-              <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" IsVisible="{Binding ShowSupportedOs}" />
-              <TextBlock Text="{Binding RequiredByNote}" Classes="caption" TextWrapping="Wrap"
-                         Foreground="{DynamicResource AccentCyanBrush}"
-                         IsVisible="{Binding HasRequiredByNote}" />
+    <!-- One row per module: icon, plain-language line, toggle. Its options sit inline underneath once it is on, with their cost chips; the raw module id is only in the tooltip. -->
+    <DataTemplate x:Key="ModuleRow" x:DataType="vm:ModuleToggleItem">
+      <StackPanel>
+        <Border Classes="row" Background="Transparent" Cursor="Hand" Tapped="OnModuleCardTapped" ToolTip.Tip="{Binding RowTooltip}">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+            <Border Grid.Column="0" Classes="wash" Width="42" Height="42" CornerRadius="12" VerticalAlignment="Top">
+              <local:LineIcon Icon="{Binding IconName}" Width="20" Height="20" Foreground="{DynamicResource AccentCyanBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
+                <Border Classes="tag" IsVisible="{Binding LabOnly}" VerticalAlignment="Center"><TextBlock Text="Lab" Classes="caption" Foreground="{DynamicResource AccentCyanBrush}" /></Border>
+              </StackPanel>
+              <TextBlock Text="{Binding Description}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasDescription}" />
+              <TextBlock Text="{Binding RequiredByNote}" Classes="caption" TextWrapping="Wrap" Foreground="{DynamicResource AccentCyanBrush}" IsVisible="{Binding HasRequiredByNote}" />
             </StackPanel>
-            <!-- Count and disclosure are the same control, so there is one affordance to find.
-                 A module with no options renders nothing here and stays a plain row. -->
-            <Button Grid.Column="1" Classes="ghost" Content="{Binding OptionToggleLabel}"
-                    IsVisible="{Binding HasOptions}" VerticalAlignment="Center" Margin="0,0,12,0"
-                    Click="OnOptionsToggleClick" Tapped="OnCheckBoxTapped" />
-            <ToggleSwitch Grid.Column="2" IsChecked="{Binding IsEnabled}" OnContent="" OffContent="" VerticalAlignment="Center"
-                          HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+            <ToggleSwitch Grid.Column="2" IsChecked="{Binding IsEnabled}" OnContent="" OffContent="" VerticalAlignment="Center" Tapped="OnCheckBoxTapped" />
           </Grid>
+        </Border>
 
-          <Border Classes="optionDrawer" IsVisible="{Binding IsExpanded}" Tapped="OnCheckBoxTapped">
-            <ItemsControl ItemsSource="{Binding Options}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Spacing="12" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:ModuleOptionItem">
-                  <StackPanel Spacing="4">
-                    <CheckBox IsChecked="{Binding IsOn}" IsEnabled="{Binding IsAvailable}" Tapped="OnCheckBoxTapped">
-                      <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Flag}" Classes="mono caption" VerticalAlignment="Center" />
-                      </StackPanel>
-                    </CheckBox>
-                    <!-- Tone carries meaning: amber costs serious scan time, rose leaves the machine. -->
-                    <TextBlock Text="{Binding Cost}" Classes="caption" TextWrapping="Wrap" Margin="28,0,0,0"
-                               Classes.slowCost="{Binding IsSlow}" Classes.offHostCost="{Binding IsOffHost}" />
-                    <!-- Shown only while ticked; amber like the slow cost line. -->
-                    <TextBlock Text="{Binding Warning}" IsVisible="{Binding ShowWarning}" Classes="caption slowCost"
-                               TextWrapping="Wrap" Margin="28,0,0,0" />
+        <ItemsControl ItemsSource="{Binding Options}" IsVisible="{Binding IsEnabled}" Margin="56,2,0,8">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="8" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ModuleOptionItem">
+              <Border Classes="wash" Padding="16,12" Tapped="OnCheckBoxTapped">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                  <StackPanel Spacing="3">
+                    <WrapPanel Orientation="Horizontal">
+                      <TextBlock Text="{Binding Name}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+                      <Border Classes="tag" IsVisible="{Binding HasTag}" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Tag}" Classes="caption" Classes.slowCost="{Binding IsSlow}" Classes.offHostCost="{Binding IsOffHost}" FontWeight="Medium" />
+                      </Border>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding Cost}" Classes="caption" TextWrapping="Wrap" />
+                    <!-- Shown only while on; amber like the slow cost line. -->
+                    <TextBlock Text="{Binding Warning}" IsVisible="{Binding ShowWarning}" Classes="caption slowCost" TextWrapping="Wrap" />
                   </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsOn}" IsEnabled="{Binding IsAvailable}" OnContent="" OffContent="" VerticalAlignment="Center" Tapped="OnCheckBoxTapped" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Phone data categories; ticking none leaves a Device-row-only scan, so the scan stays valid. -->
+        <Border Classes="optionDrawer" IsVisible="{Binding HasCategories}" IsEnabled="{Binding IsEnabled}" Tapped="OnCheckBoxTapped">
+          <StackPanel Spacing="8">
+            <TextBlock Text="WHAT TO COLLECT" Classes="microLabel" />
+            <ItemsControl ItemsSource="{Binding Categories}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PhoneCategoryItem">
+                  <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" Margin="0,2" Tapped="OnCheckBoxTapped" />
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-          </Border>
+            <TextBlock Text="{Binding CategoryHint}" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
 
-          <!-- Phone data categories; ticking none leaves a Device-row-only scan, so the scan stays valid. -->
-          <Border Classes="optionDrawer" IsVisible="{Binding HasCategories}" IsEnabled="{Binding IsEnabled}" Tapped="OnCheckBoxTapped">
-            <StackPanel Spacing="8">
-              <TextBlock Text="WHAT TO COLLECT" Classes="microLabel" />
-              <ItemsControl ItemsSource="{Binding Categories}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:PhoneCategoryItem">
-                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}" Margin="0,2" Tapped="OnCheckBoxTapped" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBlock Text="{Binding CategoryHint}" Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
+        <ContentControl Content="{Binding Folders}" IsVisible="{Binding ShowFolders}" Margin="0,8,0,8" Tapped="OnCheckBoxTapped" />
+      </StackPanel>
+    </DataTemplate>
 
-          <ContentControl Content="{Binding Folders}" IsVisible="{Binding ShowFolders}" Margin="0,12,0,0"
-                          Tapped="OnCheckBoxTapped" />
+    <DataTemplate x:Key="GroupCard" x:DataType="vm:ModuleGroup">
+      <Border Classes="glassCard" Padding="26,22,26,10">
+        <StackPanel Spacing="2">
+          <TextBlock Text="{Binding Title}" Classes="sectionHeading" />
+          <TextBlock Text="{Binding Subtitle}" Classes="caption" Margin="0,0,0,8" />
+          <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource ModuleRow}" />
         </StackPanel>
       </Border>
     </DataTemplate>
@@ -134,7 +136,7 @@
     <!-- Bottom margin on the CONTENT, not padding on the ScrollViewer: the viewer's own padding
          deflates the viewport rather than extending the scrollable extent, so scrolled fully down
          the last card ended flush against the wizard footer and read as cut off. -->
-    <StackPanel Spacing="16" Margin="0,8,0,24" MaxWidth="980" HorizontalAlignment="Left">
+    <StackPanel Spacing="16" Margin="0,8,0,24" HorizontalAlignment="Stretch">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Spacing="10">
           <SelectableTextBlock Text="What to collect" Classes="pageHeading" />
@@ -145,32 +147,47 @@
                 Command="{Binding ToggleSelectAllCommand}" VerticalAlignment="Top" />
       </Grid>
 
-      <!-- Reference-data readout. A stick missing its keyword lists or hash sets scans perfectly
-           happily and says so only in footprint.json, which nobody reads before starting. -->
-      <Border Classes="wash" Padding="18,14">
-        <StackPanel Spacing="4">
-          <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
-          <SelectableTextBlock Text="{Binding PerformanceSummary}" Classes="caption" TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
-
-      <!-- Elevation readout, shown in BOTH directions. Same reasoning as the reference-data line
-           above: an unelevated scan finishes clean and reports root-gated artifacts as empty, which
-           reads as "the machine has no history" rather than "this run could not see it". And an
-           absent warning is not a confirmation — sudo caches credentials per terminal, so an elevated
-           launch often never prompts and this line is the only thing that says it took. -->
-      <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding ShowUnprivilegedWarning}"
-              BorderBrush="{DynamicResource WarningAmberBrush}">
-        <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
-                   Foreground="{DynamicResource WarningAmberBrush}" />
-      </Border>
-      <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsElevated}"
-              BorderBrush="{DynamicResource AccentCyanBrush}">
-        <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
-                   Foreground="{DynamicResource AccentCyanBrush}" />
-      </Border>
-      <!-- Full Disk Access is a separate grant, so it sits below the admin status, never in its place. -->
-      <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
+      <!-- Compact one-line callouts; the full wording sits behind Details. Reference data (a stick missing its keyword lists scans happily and says so only in footprint.json), elevation (shown in BOTH directions: an absent warning is not a confirmation) and Full Disk Access, which is a separate grant from admin. -->
+      <StackPanel Spacing="8">
+        <Border Classes="callout info">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <local:LineIcon Icon="info" Width="18" Height="18" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="Reference data and performance" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <ToggleButton x:Name="D1" Grid.Column="2" Classes="calloutLink" Content="Details" />
+            </Grid>
+            <StackPanel Spacing="4" IsVisible="{Binding #D1.IsChecked}">
+              <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
+              <SelectableTextBlock Text="{Binding PerformanceSummary}" Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="callout warn" IsVisible="{Binding ShowUnprivilegedWarning}">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <local:LineIcon Icon="alert" Width="18" Height="18" Foreground="{DynamicResource WarningAmberBrush}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="Not running as administrator, so some artifacts will be partial" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <ToggleButton x:Name="D2" Grid.Column="2" Classes="calloutLink" Content="Details" />
+            </Grid>
+            <StackPanel Spacing="4" IsVisible="{Binding #D2.IsChecked}">
+              <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="callout ok" IsVisible="{Binding IsElevated}">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <local:LineIcon Icon="shield" Width="18" Height="18" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="Running as administrator" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <ToggleButton x:Name="D3" Grid.Column="2" Classes="calloutLink" Content="Details" />
+            </Grid>
+            <StackPanel Spacing="4" IsVisible="{Binding #D3.IsChecked}">
+              <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
+      </StackPanel>
 
       <!-- Malware detection leads the screen. It is what an investigator arrives looking for, and
            it used to be reachable only as a checkbox called "fingerprint every file" inside a module
@@ -233,32 +250,15 @@
         </StackPanel>
       </Border>
 
-      <!-- LAB MODULES FIRST in Lab Mode — the operator picked Lab Mode, so the deep-analysis
-           modules lead. Hidden entirely in Live Triage, where they collect nothing. -->
-      <StackPanel Spacing="8" IsVisible="{Binding ShowLabSection}">
-        <StackPanel Spacing="2">
-          <SelectableTextBlock Text="Lab modules" Classes="sectionHeading" />
-          <SelectableTextBlock Text="Deep analysis — slower, and only available in Lab Mode." Classes="caption" TextWrapping="Wrap" />
-        </StackPanel>
-        <ItemsControl ItemsSource="{Binding LabModules}" ItemTemplate="{StaticResource ModuleCard}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <StackPanel Spacing="10" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
+      <!-- Modules grouped by what they tell you, balanced over two columns. -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+        <ItemsControl Grid.Column="0" ItemsSource="{Binding ModuleColumnLeft}" ItemTemplate="{StaticResource GroupCard}" VerticalAlignment="Top">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         </ItemsControl>
-      </StackPanel>
-
-      <StackPanel Spacing="8">
-        <SelectableTextBlock Text="{Binding LiveSectionHeading}" Classes="sectionHeading" />
-        <ItemsControl ItemsSource="{Binding LiveModules}" ItemTemplate="{StaticResource ModuleCard}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <StackPanel Spacing="10" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding ModuleColumnRight}" ItemTemplate="{StaticResource GroupCard}" VerticalAlignment="Top">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         </ItemsControl>
-      </StackPanel>
+      </Grid>
 
       <!-- The nine option cards that used to sit here are gone: each now renders inside the module
            it belongs to (ModuleSelectionViewModel.OptionsFor). They were a global list an operator
