@@ -25,7 +25,7 @@ export function startRouter(host, app) {
     const my = ++seq, { head } = parse(), s = segs();
     current?.unmount?.(); current = null;
     clear(host.page);
-    host.setActive(`#/${s[0] || "dashboard"}${s[0] === "m" && s[2] ? `/${encodeURIComponent(s[1])}/${encodeURIComponent(s[2])}` : ""}`);
+    host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {
         const mod = pageMods["./views/page.js"] && (await pageMods["./views/page.js"]());

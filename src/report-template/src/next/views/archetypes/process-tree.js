@@ -13,7 +13,7 @@ export function mount(host, app, ctx) {
   const nodes = new Map(), kids = new Map();
   for (const f of ctx.facts) {
     const x = f.Fields; if (x.pid == null) continue;
-    nodes.set(String(x.pid), { f, pid: String(x.pid), ppid: String(x.ppid ?? ""), name: basename((x.image ?? x.cmdline ?? "").split(" ")[0]) || `pid ${x.pid}`, user: x.user ?? "", image: x.image ?? "", cmd: x.cmdline ?? "" });
+    nodes.set(String(x.pid), { f, pid: String(x.pid), ppid: String(x.ppid ?? ""), name: basename(x.image || (x.cmdline ?? "").split(" ")[0]) || `pid ${x.pid}`, user: x.user ?? "", image: x.image ?? "", cmd: x.cmdline ?? "" });
   }
   const roots = [];
   for (const n of nodes.values()) { if (n.ppid !== n.pid && nodes.has(n.ppid)) { if (!kids.has(n.ppid)) kids.set(n.ppid, []); kids.get(n.ppid).push(n); } else roots.push(n); }

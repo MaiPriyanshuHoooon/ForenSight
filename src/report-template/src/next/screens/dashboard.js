@@ -50,15 +50,18 @@ export function mount(host, app) {
       el("button", { class: "card span-3", style: "text-align:left", onClick: () => app.go("#/integrity") }, [el("div", { class: "t-headline" }, "Scan integrity"), el("div", { class: "t-subhead c-3", style: "margin-top:4px" }, "Footprint log, coverage and the honest disclosure"), el("span", { class: "link t-subhead", style: "display:inline-block;margin-top:10px" }, "Open")]),
     ]));
 
-  const modRows = [...S.moduleTotals].sort((a, b) => b[1] - a[1]).map(([label, value]) => { const m = app.shown.find((x) => x.DisplayName === label); const first = [...(app.index.get(m?.Id)?.keys() ?? [])][0]; return { label, value, route: m ? (first ? `#/m/${encodeURIComponent(m.Id)}` : null) : null }; });
-  const subRows = S.subArtifactRows.slice().sort((a, b) => b.count - a.count).map((r) => { const m = app.shown.find((x) => x.DisplayName === r.module); const sub = [...(app.index.get(m?.Id)?.keys() ?? [])].find((s) => r.subArtifact === s || r.subArtifact === `${s} (${r.module})`); return { label: r.subArtifact, value: r.count, route: m && sub ? subRoute(m.Id, sub) : null, note: r.module }; });
+  const done = (b) => b.completeCount ?? b.count;
+  const modRows = app.shown.map((m) => { const subs = [...(app.index.get(m.Id) ?? [])]; return { label: m.DisplayName, value: subs.reduce((n, [, b]) => n + done(b), 0), shown: subs.reduce((n, [, b]) => n + b.count, 0), route: subs.length ? `#/m/${encodeURIComponent(m.Id)}` : null }; }).filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
+  const subRows = app.shown.flatMap((m) => [...(app.index.get(m.Id) ?? [])].map(([sub, b]) => ({ label: S.subArtifactRows.find((r) => r.module === m.DisplayName && (r.subArtifact === sub || r.subArtifact === `${sub} (${m.DisplayName})`))?.subArtifact ?? sub, value: done(b), shown: b.count, module: m.DisplayName, route: subRoute(m.Id, sub) }))).filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
   const sev = app.shown.map((m) => { const t = { low: 0, medium: 0, high: 0, critical: 0 }; for (const b of app.index.get(m.Id)?.values() ?? []) for (const k of Object.keys(t)) t[k] += b[k]; return { label: m.DisplayName, id: m.Id, ...t }; }).filter((r) => r.low + r.medium + r.high + r.critical > 0).sort((a, b) => (b.critical - a.critical) || (b.high - a.high) || (b.medium - a.medium));
+  // Critical splits into encryption and live indicator only once facts are decoded
+  const refine = async () => { const f = await app.allFacts(); const by = new Map(sev.map((r) => [r.id, r])); for (const x of f) { if (x.Severity !== "CriticalFde" && x.Severity !== "CriticalIoc") continue; const r = by.get(x.ModuleId); if (r) r[x.Severity === "CriticalFde" ? "fde" : "ioc"] = (r[x.Severity === "CriticalFde" ? "fde" : "ioc"] ?? 0) + 1; } };
 
   host.append(section("What was collected", "Select a bar to open it"),
     el("div", { class: "grid" }, [
-      el("div", { class: "span-6" }, rankedBarsCard(app, { title: "Facts per module", sub: "Log scale, so small modules stay visible.", rows: modRows, empty: "No facts were collected this scan." })),
-      el("div", { class: "span-6" }, severityCard(app, { byModule: sev, overall: S.severityCounts })),
-      el("div", { class: "span-12" }, rankedBarsCard(app, { title: "Facts per sub-artifact", sub: "The busiest artifacts first.", rows: subRows, empty: "No facts were collected this scan." })),
+      el("div", { class: "span-6" }, rankedBarsCard(app, { title: "Facts per module", sub: "Everything collected.", rows: modRows, empty: "No facts were collected this scan." })),
+      el("div", { class: "span-6" }, severityCard(app, { byModule: sev, overall: S.severityCounts, refine })),
+      el("div", { class: "span-12" }, rankedBarsCard(app, { title: "Facts per sub-artifact", sub: "The busiest artifacts first.", rows: subRows, hier: true, empty: "No facts were collected this scan." })),
     ]),
     section("What the tool did", "The footprint it leaves on the machine"),
     footprintCard(app),

@@ -2,8 +2,9 @@
 import { el, fmtN } from "../../modules/dom.js";
 import { buildPerson } from "../../modules/user-activity.js";
 import { SYSTEM_ACCT, hm, dkey, dlabel, when, base } from "../../modules/insight-kit.js";
-import { sheet } from "../shell/kit.js";
-import { tip } from "../shell/kit.js";
+import { sheet, vizTools, tip as tipKit } from "../shell/kit.js";
+import { sv } from "../shell/icons.js";
+import { cleanText } from "../shell/text.js";
 import { pageHead, sectionH, empty, card, chipRow, miniTable, plural, h4, kvRows, preBox } from "../shell/ui.js";
 
 const DAY = 864e5;
@@ -19,6 +20,8 @@ export async function mount(host, app) {
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.replaceChildren(el("p", { class: "t-subhead c-2" }, `The records could not be read: ${e?.message ?? e}`)); return {}; }
   host.lastChild.remove();
   const P = buildPerson(facts);
+  P.events.forEach((e) => { e.text = cleanText(e.text); });
+  P.docs.forEach((d) => { d.path = cleanText(d.path); });
   if (P.empty) { host.appendChild(card("User activity", null, empty("No user-activity records are in this scan. That can mean the execution, browser and shortcut collectors did not run or found nothing; see Scan integrity for what ran."))); return {}; }
   const S = { acct: "all", kind: "all", range: "all", limit: 100 };
   const okA = (a) => S.acct === "all" || !a || a === S.acct;
@@ -34,7 +37,7 @@ export async function mount(host, app) {
     weekHost.replaceChildren(el("div", { class: "strip", style: "height:120px;gap:10px" }, days.map((d) => { const ev = by.get(d);
       return el("button", { type: "button", class: "day", style: "width:auto;flex:1", "data-d": d, onClick: () => sheet.open({ title: dlabel(d), sub: plural(ev.length, "event"), body: ev.length ? el("div", { class: "rows" }, ev.slice(0, 120).map((e) => el("button", { class: "row", type: "button", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title", style: "font-weight:450" }, e.text)]))) : el("p", { class: "t-subhead c-3" }, "Nothing recorded on this day.") }) }, [el("b", {}, String(ev.length)), el("i", { style: `width:100%;max-width:56px;height:${Math.max(4, (ev.length / mx) * 56)}px` }), el("span", {}, dlabel(d).slice(0, 10))]); })));
   }
-  tip.bind(weekHost, "[data-d]", (t) => { const d = t.dataset.d, ev = P.events.filter((e) => okA(e.acct) && dkey(e.t) === d); return { title: dlabel(d), rows: [["Events", String(ev.length)], ...KINDS.map((k) => [k, ev.filter((e) => e.kind === k).length || null])], note: "Click for the list" }; });
+  tipKit.bind(weekHost, "[data-d]", (t) => { const d = t.dataset.d, ev = P.events.filter((e) => okA(e.acct) && dkey(e.t) === d); return { title: dlabel(d), rows: [["Events", String(ev.length)], ...KINDS.map((k) => [k, ev.filter((e) => e.kind === k).length || null])], note: "Click for the list" }; });
 
   function timeline() {
     const ev = P.events.filter((e) => (S.kind === "all" || e.kind === S.kind) && okA(e.acct) && inR(e.t) && e.t <= P.ref);
@@ -55,10 +58,34 @@ export async function mount(host, app) {
       { label: "Source", get: (d) => d.src },
     ], ds, { page: 12, searchText: (d) => `${d.path} ${d.acct} ${d.src}`, empty: "No documents opened in this range.", onRow: (d) => sheet.open({ title: base(d.path), sub: "Document opened", body: [kvRows([["Path", d.path], ["Last opened", d.t ? when(d.t) : "no time recorded"], ["Account", d.acct], ["Source record", d.src], ["Volume", d.vol]])] }) }));
   }
+  // USB time bars: one bar per device from first connection to last removal; zoom, reset and expand like every chart card
+  let uz = null;
+  function usbBars(list) {
+    const timed = list.filter((u) => u.first);
+    if (!timed.length) return null;
+    const end = (u) => Math.max(u.removed ?? 0, u.last ?? 0, u.first), lo0 = Math.min(...timed.map((u) => u.first)) - 2 * DAY, hi0 = Math.max(...timed.map(end), lo0 + DAY) + 2 * DAY;
+    const a = uz?.a ?? lo0, b = uz?.b ?? hi0, W = Math.max(600, (document.querySelector(".page")?.clientWidth ?? 1000) - 100), Lm = Math.min(220, W * 0.26), R = W - 14, rh = 30, X = (t) => Lm + ((t - a) / (b - a)) * (R - Lm);
+    const kids = [];
+    for (let i = 0; i <= 4; i++) { const t = a + ((b - a) * i) / 4; kids.push(sv("line", { class: "grid-line", x1: X(t), x2: X(t), y1: 18, y2: 24 + timed.length * rh }), sv("text", { x: X(t), y: 10, "text-anchor": "middle" }, dkey(t))); }
+    timed.forEach((u, i) => { const y = 24 + i * rh, x0 = Math.max(Lm, X(u.first)), x1 = Math.min(R, Math.max(X(end(u)), x0 + 5));
+      kids.push(sv("text", { x: 0, y: y + 15, style: "fill:var(--label-2);font-size:12px" }, u.dev.slice(0, Math.floor(Lm / 7))), sv("g", { "data-u": i, tabindex: "0", role: "button", style: "cursor:pointer" }, [sv("rect", { x: Lm, y: y + 2, width: R - Lm, height: 20, fill: "transparent" }), X(end(u)) >= Lm && X(u.first) <= R ? sv("rect", { x: x0, y: y + 5, width: Math.max(4, x1 - x0), height: 14, rx: 4, fill: "var(--cat-3)", "fill-opacity": ".85" }) : null,
+        ...u.times.filter((t) => t >= a && t <= b).slice(0, 60).map((t) => sv("circle", { cx: X(t), cy: y + 12, r: 3, fill: "var(--label-1)" }))])); });
+    const svg = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${30 + timed.length * rh}`, role: "group", "aria-label": "USB connection sessions over time" }, kids);
+    svg.addEventListener("click", (e) => { const u = timed[+e.target.closest("[data-u]")?.dataset.u]; if (u) usbSheet(u); });
+    tipKit.bind(svg, "[data-u]", (g) => { const u = timed[+g.dataset.u]; return { title: u.dev, rows: [["Connections", u.count], ["First connected", when(u.first)], ["Last removed", u.removed ? when(u.removed) : "not recorded"], ["Capacity", u.cap]], note: "Click for the details. Dots are single connection times." }; });
+    const lim = { lo: lo0, hi: hi0 };
+    return { svg, lim };
+  }
+  const usbSheet = (u) => sheet.open({ title: u.dev, sub: "USB device", body: [kvRows([["Vendor", u.vendor], ["Product", u.product], ["Serial", u.serial], ["Capacity", u.cap], ["Mounted at", u.mount], ["Volume name", u.vol], ["Connections", u.count], ["First connected", u.first ? when(u.first) : "no time recorded"], ["Last removed", u.removed ? when(u.removed) : null]]), u.times.length ? h4("Every connection time") : null, u.times.length ? preBox(u.times.slice(0, 200).map((t) => when(t))) : null] });
   function usb() {
     if (!P.usb.length) return usbHost.replaceChildren(empty("No USB device history is in this scan."));
     const list = P.usb.filter((u) => !u.first || inR(u.last ?? u.first));
-    usbHost.replaceChildren(miniTable([
+    const chart = usbBars(list);
+    const tools = vizTools({
+      zin: () => { if (!chart) return; const a = uz?.a ?? chart.lim.lo, b = uz?.b ?? chart.lim.hi, c = (a + b) / 2, hw = (b - a) / 4; uz = { a: c - hw, b: c + hw }; usb(); },
+      zout: () => { if (!chart) return; const a = uz?.a ?? chart.lim.lo, b = uz?.b ?? chart.lim.hi, c = (a + b) / 2, hw = b - a; uz = { a: Math.max(chart.lim.lo, c - hw), b: Math.min(chart.lim.hi, c + hw) }; usb(); },
+      reset: () => { uz = null; usb(); }, expand: () => tools.node.closest(".card-like").classList.toggle("viz-expanded") });
+    usbHost.replaceChildren(chart ? el("div", { class: "card-like card flat", style: "margin-bottom:16px" }, [el("div", { class: "flex between", style: "margin-bottom:8px" }, [el("span", { class: "t-subhead c-2" }, "When each device was connected"), tools.node]), chart.svg]) : el("p", { class: "note", style: "margin-bottom:12px" }, "None of these devices has a connection time."), miniTable([
       { label: "Device", get: (u) => u.dev.toLowerCase(), cell: (u) => el("b", { class: "w5" }, u.dev) },
       { label: "First connected", get: (u) => u.first, cell: (u) => (u.first ? when(u.first) : "no time recorded") },
       { label: "Last removed", get: (u) => u.removed, cell: (u) => (u.removed ? when(u.removed) : "—") },

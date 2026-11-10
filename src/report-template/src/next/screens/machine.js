@@ -6,8 +6,10 @@ import { buildEndpoints, mapNodes, isListen, progOf, hostOf, placeOf } from "../
 import { CORRELATION_MODULE, parseFinding } from "../../modules/correlation.js";
 import { ABSENT, toLocal, dayIndex, dayLabelY, shortWhen } from "../../modules/correlation-ui.js";
 import { slug } from "../../modules/dom.js";
+import { cleanText } from "../shell/text.js";
 import { sheet, sevPill, tip, vizTools } from "../shell/kit.js";
 import { icon, sv } from "../shell/icons.js";
+import { viewport, dragNode } from "../dash/viewport.js";
 import { pageHead, sectionH, empty, card, chipRow, miniTable, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { subRoute } from "../shell/sidebar.js";
 
@@ -38,7 +40,7 @@ function conclusions(app, list) {
         const route = l.finding ? `#/correlation/${encodeURIComponent(l.finding)}` : l.term ? `#/search/${encodeURIComponent(l.term)}` : routeFor(app, l.href);
         const kind = /Full-disk|encryptor/i.test(l.tag) ? "fde" : /Live indicator/i.test(l.tag) ? "ioc" : null;
         return el(route ? "button" : "div", { class: "row", style: `text-align:left;width:100%;align-items:flex-start;${l.sub ? "padding-left:36px" : ""}`, ...(route ? { type: "button", onClick: () => app.go(route) } : {}) }, [
-          el("span", { style: "min-width:92px;flex:none" }, l.tier ? sevPill(l.tier, kind) : el("span", { class: "tag" }, "No score")), el("span", { class: "grow" }, [el("span", { class: "tag", style: "display:block" }, l.tag), el("span", { class: "title", style: "white-space:normal;display:block;font-weight:500" }, l.text)]), route ? icon("chevron", "chev") : null]);
+          el("span", { style: "min-width:92px;flex:none" }, l.tier ? sevPill(l.tier, kind) : el("span", { class: "tag" }, "No score")), el("span", { class: "grow" }, [el("span", { class: "tag", style: "display:block" }, l.tag), el("span", { class: "title", style: "white-space:normal;display:block;font-weight:500" }, cleanText(l.text))]), route ? icon("chevron", "chev") : null]);
       }), more > 0 ? el("p", { class: "t-subhead c-3", style: "padding:8px 16px" }, `and ${fmtN(more)} more (see the records).`) : null])]);
   });
   return [el("div", { class: "grid" }, secs),
@@ -98,34 +100,45 @@ function endpointsCard(app, facts, findingById) {
   const open = (f) => { const F = f.Fields, m = flagOf(f); sheet.open({ title: `${progOf(F)} → ${isListen(F) ? `listening ${F.local_address ?? ""}` : F.remote_address}`, sub: "Connection record", body: [
     kvRows([["Program", progOf(F)], ["Remote", F.remote_address], ["Local", F.local_address], ["State", F.state], ["Protocol", F.protocol], ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ["Flag", m?.text]]), h4("Record"), preBox(Object.entries(F).filter(([, v]) => !ABSENT(v)).map(([k, v]) => `${k}: ${v}`))],
     foot: m?.fd ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(m.fd.id)}`); } }, "Open the finding") : null }); };
-  // programs on the left, their remote hosts on the right; one group per program, hover for what it reaches
-  let top = Math.min(10, left.length);
-  const mapHost = el("div", { class: "rows-scroll", style: "max-height:560px" });
-  const drawMap = (all) => {
-    const progs = left.slice(0, all ? left.length : top), RH = 26, W = Math.max(560, (document.querySelector(".page")?.clientWidth ?? 1000) - 100), LW = 230, RW = Math.min(360, W - LW - 80);
-    let y = 8; const kids = [];
+  // programs on the left, their remote hosts on the right; pan, zoom and drag nodes, positions stay where dropped
+  let top = Math.min(10, left.length), all = false, vp = null;
+  const pos = new Map(), mapHost = el("div", { style: "overflow:hidden;border-radius:var(--r-row)" });
+  const drawMap = () => {
+    const progs = left.slice(0, all ? left.length : top), RH = 26, W = 1180, LW = 230, RW = 360, nodes = [], edges = [];
+    let y = 8;
     for (const p of progs) {
-      const remotes = [...p.remotes.keys()], n = Math.max(1, remotes.length + (p.listen.length ? 1 : 0)), py = y + (n * RH) / 2;
-      kids.push(sv("rect", { x: 0, y: py - 12, width: LW, height: 24, rx: 12, fill: "var(--tint-fill)", stroke: "var(--tint-edge)", "data-p": p.name, tabindex: "0" }), sv("text", { x: 12, y: py + 4, style: "fill:var(--label-1);font-size:12px" }, p.name.length > 30 ? `${p.name.slice(0, 29)}…` : p.name));
-      remotes.forEach((addr, i) => {
-        const ry = y + i * RH + RH / 2, worst = p.remotes.get(addr).map(flagOf).filter(Boolean).sort((a, b) => RANK[b.tier] - RANK[a.tier])[0];
-        kids.push(sv("path", { d: `M${LW} ${py}C${LW + 60} ${py} ${W - RW - 60} ${ry} ${W - RW} ${ry}`, fill: "none", stroke: worst ? `var(--sev-${worst.tier})` : "var(--hairline-strong)", "stroke-width": worst ? 2 : 1 }),
-          sv("rect", { x: W - RW, y: ry - 10, width: RW, height: 20, rx: 10, fill: worst ? `var(--sev-${worst.tier}-fill)` : "var(--fill-2)", stroke: worst ? `var(--sev-${worst.tier})` : null, "data-c": E.conns.indexOf(p.remotes.get(addr)[0]), tabindex: "0", style: "cursor:pointer" }),
-          sv("text", { x: W - RW + 10, y: ry + 4, style: `fill:var(--label-2);font-size:11px;pointer-events:none` }, `${addr.length > 36 ? addr.slice(0, 35) + "…" : addr} · ${placeOf(hostOf(addr))}`));
-      });
-      if (p.listen.length) { const ry = y + remotes.length * RH + RH / 2; kids.push(sv("path", { d: `M${LW} ${py}C${LW + 60} ${py} ${W - RW - 60} ${ry} ${W - RW} ${ry}`, fill: "none", stroke: "var(--hairline-strong)", "stroke-dasharray": "4 4" }), sv("rect", { x: W - RW, y: ry - 10, width: RW, height: 20, rx: 10, fill: "none", stroke: "var(--hairline-strong)", "data-c": E.conns.indexOf(p.listen[0]), tabindex: "0", style: "cursor:pointer" }), sv("text", { x: W - RW + 10, y: ry + 4, style: "fill:var(--label-3);font-size:11px;pointer-events:none" }, `listening on ${plural(p.listen.length, "port")}`)); }
+      const remotes = [...p.remotes.keys()], n = Math.max(1, remotes.length + (p.listen.length ? 1 : 0)), py = y + (n * RH) / 2 - 12;
+      const pid = `p:${p.name}`; if (!pos.has(pid)) pos.set(pid, { x: 0, y: py }); nodes.push({ id: pid, kind: "prog", w: LW, label: p.name, p });
+      remotes.forEach((addr, i) => { const rid = `r:${p.name}|${addr}`; if (!pos.has(rid)) pos.set(rid, { x: W - RW, y: y + i * RH + RH / 2 - 10 }); const worst = p.remotes.get(addr).map(flagOf).filter(Boolean).sort((a, b) => RANK[b.tier] - RANK[a.tier])[0]; nodes.push({ id: rid, kind: "remote", w: RW, label: `${addr} · ${placeOf(hostOf(addr))}`, fact: p.remotes.get(addr)[0], worst }); edges.push({ a: pid, b: rid, tier: worst?.tier }); });
+      if (p.listen.length) { const rid = `l:${p.name}`; if (!pos.has(rid)) pos.set(rid, { x: W - RW, y: y + remotes.length * RH + RH / 2 - 10 }); nodes.push({ id: rid, kind: "listen", w: RW, label: `listening on ${plural(p.listen.length, "port")}`, fact: p.listen[0] }); edges.push({ a: pid, b: rid, dashed: true }); }
       y += n * RH + 14;
     }
-    const svg = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${y}`, role: "group", "aria-label": "Programs and the remote hosts they connect to" }, kids);
-    svg.addEventListener("click", (e) => { const c = e.target.closest("[data-c]"); if (c) open(E.conns[+c.dataset.c]); });
-    mapHost.replaceChildren(svg);
+    vp = viewport(W, Math.max(120, y + 8));
+    const anchor = (n, side) => { const q = pos.get(n.id); return side === "out" ? [q.x + n.w, q.y + 12] : [q.x, q.y + 10]; };
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const paths = edges.map((e) => { const el2 = sv("path", { fill: "none", stroke: e.tier ? `var(--sev-${e.tier})` : "var(--hairline-strong)", "stroke-width": e.tier ? 2 : 1, "stroke-dasharray": e.dashed ? "4 4" : null }); return { e, el: el2 }; });
+    const upd = () => paths.forEach(({ e, el: pe }) => { const [x0, y0] = anchor(byId.get(e.a), "out"), [x1, y1] = anchor(byId.get(e.b), "in"), m = (x0 + x1) / 2; pe.setAttribute("d", `M${x0} ${y0}C${m} ${y0} ${m} ${y1} ${x1} ${y1}`); });
+    vp.root.append(...paths.map((p2) => p2.el));
+    for (const n of nodes) {
+      const q = pos.get(n.id), isP = n.kind === "prog", tier = n.worst?.tier;
+      const rect = sv("rect", { width: n.w, height: isP ? 24 : 20, rx: 12, fill: isP ? "var(--tint-fill)" : tier ? `var(--sev-${tier}-fill)` : "var(--fill-2)", stroke: isP ? "var(--tint-edge)" : tier ? `var(--sev-${tier})` : "var(--hairline-strong)", "stroke-dasharray": n.kind === "listen" ? "4 4" : null });
+      const txt = sv("text", { x: 12, y: isP ? 16 : 14, style: `fill:${isP ? "var(--label-1)" : "var(--label-2)"};font-size:${isP ? 12 : 11}px;pointer-events:none` }, cleanText(n.label).length > (isP ? 30 : 52) ? `${cleanText(n.label).slice(0, isP ? 29 : 51)}…` : cleanText(n.label));
+      const g = sv("g", { tabindex: "0", role: "button", style: "cursor:grab", "data-k": n.id, transform: `translate(${q.x} ${q.y})` }, [rect, txt]);
+      dragNode(g, vp, () => pos.get(n.id), (x, yy) => { pos.set(n.id, { x, y: yy }); g.setAttribute("transform", `translate(${x} ${yy})`); upd(); }, () => (n.fact ? open(n.fact) : null));
+      vp.root.append(g);
+    }
+    upd();
+    vp.svg.setAttribute("aria-label", "Programs and the remote hosts they connect to; drag a node to move it");
+    mapHost.replaceChildren(vp.svg);
+    byIdRef = byId;
   };
-  tip.bind(mapHost, "[data-c],[data-p]", (t) => { if (t.dataset.p) { const p = left.find((x) => x.name === t.dataset.p); return { title: p.name, rows: [["Remote hosts", p.remotes.size], ["Listening ports", p.listen.length || null]] }; } const f = E.conns[+t.dataset.c], m = flagOf(f); return { title: isListen(f.Fields) ? "Listening" : f.Fields.remote_address, rows: [["Program", progOf(f.Fields)], ["State", f.Fields.state], ["Place", isListen(f.Fields) ? "This PC" : placeOf(hostOf(f.Fields.remote_address))], ...(m ? [["Flag", m.text, m.tier]] : [])], note: "Click for the record" }; });
-  const tools = vizTools({ zin: () => { top = Math.max(3, Math.ceil(top / 2)); drawMap(); }, zout: () => { top = Math.min(left.length, top * 2); drawMap(); }, reset: () => { top = Math.min(10, left.length); drawMap(); }, expand: () => { const c = tools.node.closest(".card"); const on = c.classList.toggle("viz-expanded"); mapHost.style.maxHeight = on ? "none" : "560px"; drawMap(on); } });
+  let byIdRef = new Map();
+  tip.bind(mapHost, "[data-k]", (t) => { const n = byIdRef.get(t.dataset.k); if (!n) return null; if (n.kind === "prog") return { title: n.p.name, rows: [["Remote hosts", n.p.remotes.size], ["Listening ports", n.p.listen.length || null]], note: "Drag to move" }; const f = n.fact, m = flagOf(f); return { title: isListen(f.Fields) ? "Listening" : f.Fields.remote_address, rows: [["Program", progOf(f.Fields)], ["State", f.Fields.state], ["Place", isListen(f.Fields) ? "This PC" : placeOf(hostOf(f.Fields.remote_address))], ...(m ? [["Flag", m.text, m.tier]] : [])], note: "Click for the record" }; });
+  const tools = vizTools({ zin: () => vp.zoom(1.3), zout: () => vp.zoom(1 / 1.3), reset: () => { pos.clear(); top = Math.min(10, left.length); all = false; drawMap(); }, expand: () => { const c = tools.node.closest(".card"); c.classList.toggle("viz-expanded"); } });
   drawMap();
   const rows = E.conns;
   return el("div", { class: "stack gap5" }, [
-    card("Network map", `${plural(left.length, "program")} and what they connect to. Select a remote host for its record.`, el("div", {}, [trimNote(truncationsFor(app.truncations, E.pairs)), mapHost]), tools.node),
+    card("Network map", `${plural(left.length, "program")} and what they connect to. Drag nodes, drag the background to pan, Ctrl or Cmd with the wheel to zoom. Select a remote host for its record.`, el("div", {}, [trimNote(truncationsFor(app.truncations, E.pairs)), mapHost, left.length > 10 ? el("button", { class: "chip", style: "margin-top:10px", onClick: () => { all = !all; drawMap(); } }, all ? "Show the top 10 programs" : `Show all ${left.length} programs`) : null]), tools.node),
     card("Connections", "Every connection record, listening ports included. Nothing is ever contacted from this report.", miniTable([
       { label: "Program", get: (f) => progOf(f.Fields) },
       { label: "Remote", get: (f) => (isListen(f.Fields) ? "listening" : f.Fields.remote_address), cell: (f) => (isListen(f.Fields) ? el("span", { class: "c-3" }, `listening ${f.Fields.local_address ?? ""}`) : el("span", { class: "mono" }, f.Fields.remote_address)) },

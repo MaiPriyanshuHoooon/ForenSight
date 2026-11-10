@@ -23,7 +23,7 @@ export function buildSidebar(app) {
     ["#/correlation", "Correlation", "link", corr ? [corr.count, worstTier(corr)] : null],
     ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "User activity", "user"]]),
   ];
-  const findings = [["#/critical", "Critical hits", "alert"], ["#/malware", "Malware detection", "shield"], ["#/search", "Filter search", "search"]];
+  const findings = [["#/modules", "All modules", "layers"], ["#/critical", "Critical hits", "alert"], ["#/malware", "Malware detection", "shield"], ["#/search", "Filter search", "search"]];
   const link = (href, name, ic, pip) => el("a", { class: "nav-item nav-top", href, "data-route": href }, [icon(ic), el("span", {}, name), pip ? el("span", { class: "pip" }, [pip[1] ? el("i", { class: `sevdot ${pip[1]}` }) : null, fmtN(pip[0])]) : null]);
   const items = navItems(app);
   const groups = GROUPS.map((g) => {
@@ -34,7 +34,9 @@ export function buildSidebar(app) {
       el("span", {}, i.label), i.worst ? el("i", { class: `sevdot ${i.worst}`, role: "img", "aria-label": `Worst finding here: ${i.worst}` }) : el("span", { class: "count" }, fmtN(i.count))])));
     return [head, sub];
   }).filter(Boolean).flat();
-  const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...top.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...groups]);
+  const phoneSub = app.isPhone ? [["#/device/calls", "Calls", "terminal"], ["#/device/network", "Network", "wifi"], ["#/device/money", "Money", "key"]].map(([h, n, ic]) => el("a", { class: "nav-item", style: "margin-left:28px;height:32px;font-size:13px;font-weight:450", href: h, "data-route": h }, [icon(ic), el("span", {}, n)])) : [];
+  const topNodes = top.flatMap((t) => [link(...t), ...(t[0] === "#/device" ? phoneSub : [])]);
+  const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...topNodes, el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...groups]);
   const host = meta.EvidenceSource?.Model ?? meta.EvidenceSource?.Identifier ?? meta.HostOs ?? "";
   const aside = el("aside", { class: "sidebar", "aria-label": "Report navigation" }, [
     el("div", { class: "sb-brand" }, [el("div", { class: "sb-mark" }, icon("scan")), el("div", {}, [el("div", { class: "t-headline", style: "font-size:15px" }, "ForenSight"), el("div", { class: "t-caption c-3" }, "Triage report")])]),
@@ -44,7 +46,10 @@ export function buildSidebar(app) {
   ]);
   /** Marks the active route and opens the group holding it. */
   const setActive = (route) => {
-    aside.querySelectorAll("[data-route]").forEach((a) => { if (a.dataset.route === route) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    // exactly one link is current: the exact route, else the nearest parent route
+    const links = [...aside.querySelectorAll("[data-route]")];
+    const hit = links.find((a) => a.dataset.route === route) ?? links.filter((a) => route.startsWith(`${a.dataset.route}/`)).sort((a, b) => b.dataset.route.length - a.dataset.route.length)[0];
+    links.forEach((a) => { if (a === hit) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     const cur = aside.querySelector('.nav-sub [aria-current="page"]');
     if (cur) { cur.parentElement.previousElementSibling.setAttribute("aria-expanded", "true"); cur.scrollIntoView({ block: "nearest" }); }
   };

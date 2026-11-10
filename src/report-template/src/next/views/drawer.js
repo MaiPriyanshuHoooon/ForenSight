@@ -35,7 +35,8 @@ export function openRecord(app, fact, opts = {}) {
   const opener = reuse ? cur.opener : document.activeElement;
   if (cur) closeRecord(true);
   const scrim = el("div", { class: "vw-scrim" });
-  const sheet = el("aside", { class: `vw-sheet ${reuse ? "" : "pre"}`, role: "dialog", "aria-modal": "true", "aria-label": "Record details", tabindex: "-1" });
+  const instant = reuse || document.documentElement.hasAttribute("data-instant"); // data-instant: set by screenshot tooling, where off-screen transitions never tick
+  const sheet = el("aside", { class: `vw-sheet ${instant ? "" : "pre"}`, role: "dialog", "aria-modal": "true", "aria-label": "Record details", tabindex: "-1" });
   document.body.append(scrim, sheet);
   cur = { sheet, scrim, opener, onClose: opts.onClose };
   scrim.addEventListener("click", () => closeRecord());
@@ -86,7 +87,7 @@ export function openRecord(app, fact, opts = {}) {
   });
   show(fact);
   const enter = () => { sheet.classList.remove("pre"); scrim.classList.add("in"); close.focus({ preventScroll: true }); };
-  if (reuse) { scrim.classList.add("in"); close.focus({ preventScroll: true }); } else requestAnimationFrame(() => requestAnimationFrame(enter));
+  if (instant) { scrim.classList.add("in"); close.focus({ preventScroll: true }); } else requestAnimationFrame(() => requestAnimationFrame(enter));
 }
 // Esc works even when focus has moved out of the sheet.
 document.addEventListener("keydown", (e) => { if (cur && e.key === "Escape" && !cur.sheet.contains(e.target)) { e.preventDefault(); closeRecord(); } });

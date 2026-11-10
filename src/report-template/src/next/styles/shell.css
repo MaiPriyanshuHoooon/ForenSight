@@ -22,3 +22,20 @@ button.card:hover { background: var(--fill-1); }
 .tb-ctx > span { overflow: hidden; text-overflow: ellipsis; }
 .toolbar { gap: var(--s3); }
 @media (max-width: 1500px) { .toolbar .search { width: 200px; } .tb-ctx > span:first-child { display: none; } }
+/* categorical marks for non-severity series (footprint kinds, graph nodes); never the four severity hues */
+:root { --cat-1: #6ea8ff; --cat-2: #b69cff; --cat-3: #5ad0e6; --cat-4: #f08bd2; --cat-5: #c4cbd8; }
+[data-theme="paper"] { --cat-1: #2450c8; --cat-2: #6b46c1; --cat-3: #0b7f95; --cat-4: #b4308f; --cat-5: #5b6b86; }
+.legend .chip svg, .legend span svg { width: 12px; height: 12px; }
+/* print exhibits: the build-up root exists only for printing */
+.print-only-root, .print-only { display: none; }
+@media print {
+  html[data-print-mode="summary"] .app, html[data-print-mode="complete"] .app { display: none !important; }
+  html[data-print-mode="summary"] .print-only-root, html[data-print-mode="complete"] .print-only-root { display: block; }
+  .print-only { display: block; }
+  .print-section { break-before: page; }
+  .viz-tools, .seg, .filters, .btn, .theme-pick, .search-wrap { display: none !important; }
+  .rows-scroll { max-height: none !important; overflow: visible !important; }
+  .grid { display: block; } .grid > * { margin-bottom: 12px; }
+  .card { break-inside: avoid; }
+}
+.chev { width: 14px; height: 14px; color: var(--label-4); flex: none; }

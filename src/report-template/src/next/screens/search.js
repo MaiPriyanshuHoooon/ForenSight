@@ -1,5 +1,5 @@
 // Filter search: one term across every collected fact (metadata only), smart match with disclosed expansions, module scope, suggestions.
-import { el, clear, ico, sevPill, chip, emptyState, fmt } from "./evkit.js";
+import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, val } from "./evkit.js";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "../../modules/smart-match.js";
 import { fmtInstant, isInstant, instantSearchSpellings } from "../../modules/dom.js";
 
@@ -61,7 +61,7 @@ export function mount(host, app, opts = {}) {
       const fields = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "" && !String(k0(v)).startsWith("data:")).slice(0, 14);
       return el("button", { type: "button", class: "card sr-card", style: "text-align:left;width:100%", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [
         el("div", { class: "flex gap3", style: "flex-wrap:wrap" }, [el("b", {}, m(f.SubArtifact ?? "—")), el("span", { class: "c-3 t-footnote" }, m(names.get(f.ModuleId) ?? f.ModuleId ?? "")), f.Severity ? sevPill(f) : null]),
-        el("div", { class: "sr-fields" }, fields.flatMap(([k, v]) => [el("span", {}, k.replace(/_/g, " ")), el("span", {}, m(isInstant(v) ? fmtInstant(v) : String(v).slice(0, 400)))])),
+        el("div", { class: "sr-fields" }, fields.flatMap(([k, v]) => [el("span", {}, lbl(k)), el("span", {}, m(isInstant(v) ? fmtInstant(v) : ct(String(val(k, v))).slice(0, 400)))])),
       ]);
     }
     const k0 = (v) => v;

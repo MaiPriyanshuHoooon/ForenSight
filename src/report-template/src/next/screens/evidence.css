@@ -23,7 +23,7 @@
 :root { --ev-s1: var(--tint); --ev-s2: color-mix(in srgb, var(--tint) 45%, var(--sev-low)); --ev-s3: color-mix(in srgb, var(--tint) 30%, var(--sev-medium)); --ev-s4: color-mix(in srgb, var(--tint) 35%, var(--sev-high)); --ev-s5: var(--data); --ev-s6: color-mix(in srgb, var(--tint) 55%, var(--label-1)); }
 /* correlation */
 .cor-stage { padding: var(--s4); margin: var(--s2) 0 var(--s4); background: var(--fill-3); border-radius: var(--r-row); box-shadow: 0 0 0 1px var(--hairline) inset; }
-.cor-stage .ev-body { height: 400px; }
+.cor-stage .ev-body { max-height: 460px; }
 .cor-flowsvg { display: block; }
 .cor-flowsvg text { font-family: var(--font); }
 .cor-flowsvg .mono { font-family: var(--font-mono); }

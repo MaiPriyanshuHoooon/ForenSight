@@ -3,6 +3,8 @@ import { el, fmtDateTimeUtc, fmtInstantZone, hasDisplayZone, displayZoneName, is
 import { exportCsv, exportJson } from "../../modules/export.js";
 import { icon } from "./icons.js";
 import { menu } from "./kit.js";
+import { printExhibit, completePages } from "./print.js";
+import { fmtN } from "../../modules/dom.js";
 import { THEMES, getTheme, setTheme } from "./theme.js";
 
 const MAC = /Mac|iP/.test(navigator.platform);
@@ -44,7 +46,9 @@ export function buildToolbar(app) {
   const pick = el("select", { class: "theme-pick no-print", id: "fs-theme", "aria-label": "Colour theme", onChange: (e) => setTheme(e.target.value) }, Object.entries(THEMES).map(([k, v]) => el("option", { value: k, selected: getTheme() === k ? "" : null }, v)));
   const exp = el("button", { class: "btn no-print", "aria-haspopup": "menu", onClick: () => menu(exp, [
     ["-", "Print or save as PDF"],
-    ["This page", () => window.print()],
+    ["Summary exhibit: totals, charts, every screen's headline", () => printExhibit(app, "summary")],
+    ["This page only, with its filters as shown", () => printExhibit(app, "page")],
+    [`Complete record: every row, about ${fmtN(completePages(app))} pages`, () => printExhibit(app, "complete")],
     ["-", "Data"],
     ["Facts as CSV (credentials masked)", async () => exportCsv(await app.allFacts(), meta)],
     ["Full payload as JSON", async () => exportJson(await app.loadPayload(), meta)],

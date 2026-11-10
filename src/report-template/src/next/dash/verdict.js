@@ -4,6 +4,7 @@ import { el, fmtN } from "../../modules/dom.js";
 import { parseVerdict } from "../../modules/verdict-hero.js";
 import { icon, sv } from "../shell/icons.js";
 import { tip, sheet, sevPill } from "../shell/kit.js";
+import { cleanText } from "../shell/text.js";
 
 const CLASS_NAME = { H: "Match on a loaded list", A: "Linked act", P: "Present, no act linked", X: "Single signal" };
 const plural = (n, one, many = `${one}s`) => `${fmtN(n)} ${n === 1 ? one : many}`;
@@ -40,10 +41,10 @@ function lensSheet(app, V, l) {
 function reasonSheet(app, V, r) {
   const ind = V.lenses.flatMap((l) => l.indicators).find((x) => x.id === r.reason_id);
   const cited = (ind?.cited ?? []).map((c) => (typeof c === "string" ? c : [c.sub_artifact, c.text].filter(Boolean).join(" · ")));
-  sheet.open({ title: r.text, sub: `${CLASS_NAME[r.class] ?? "Reason"} in ${lensName(V, r.lens)}`, body: [
+  sheet.open({ title: cleanText(r.text), sub: `${CLASS_NAME[r.class] ?? "Reason"} in ${lensName(V, r.lens)}`, body: [
     kvRows([["Area", lensName(V, r.lens)], ["Points", `+${r.pts}`], ["Kind", CLASS_NAME[r.class] ?? r.class], ["Records behind it", ind?.rows]]),
     h4("Independent sources"), el("div", { class: "flex gap2", style: "flex-wrap:wrap" }, (r.modules ?? []).map((m) => el("span", { class: "chip" }, m))),
-    ...(cited.length ? [h4("Example records"), el("pre", { class: "inset mono t-footnote", style: "white-space:pre-wrap;margin:0" }, cited.join("\n"))] : []),
+    ...(cited.length ? [h4("Example records"), el("pre", { class: "inset mono t-footnote", style: "white-space:pre-wrap;margin:0" }, cleanText(cited.join("\n")))] : []),
     ...((r.finding_ids ?? []).length ? [h4("Evidence"), ...r.finding_ids.map((id) => findingBtn(app, id))] : []) ] });
 }
 
@@ -99,7 +100,7 @@ function lensBars(app, V) {
 
 function reasonRows(app, V, list) {
   return el("div", { class: "rows" }, list.map((r) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => reasonSheet(app, V, r) }, [
-    el("span", { class: "grow" }, [el("span", { class: "tag", style: "display:block" }, CLASS_NAME[r.class] ?? r.class), el("span", { class: "title", style: "white-space:normal;display:block" }, r.text), el("span", { class: "meta", style: "white-space:normal;display:block" }, `${lensName(V, r.lens)} · +${r.pts} · ${plural((r.modules ?? []).length, "source")}`)]),
+    el("span", { class: "grow" }, [el("span", { class: "tag", style: "display:block" }, CLASS_NAME[r.class] ?? r.class), el("span", { class: "title", style: "white-space:normal;display:block" }, cleanText(r.text)), el("span", { class: "meta", style: "white-space:normal;display:block" }, `${lensName(V, r.lens)} · +${r.pts} · ${plural((r.modules ?? []).length, "source")}`)]),
     icon("chevron", "chev")])));
 }
 
@@ -130,7 +131,7 @@ export function mountVerdict(host, app, fact, truncations = []) {
         el("button", { class: "btn ghost", onClick: () => decidedSheet(app, V) }, "How this was decided")]),
       conf ? el("p", { class: "t-subhead c-3 hero-note", tabindex: "0", id: "conf-note" }, [`Confidence `, el("b", { class: "c-2" }, conf.toUpperCase()), ` · ${plural(V.confMods.length, "independent module")}`]) : el("p", { class: "t-subhead c-3 hero-note" }, `Areas assessed: ${V.lenses.filter((l) => l.state !== "unassessed").map((l) => l.name).join(", ") || "none"}`),
       V.override ? el("p", { class: "t-subhead c-2 hero-note", style: "margin-top:6px" }, "A live Critical indicator sets this recommendation.") : null,
-      V.seizeMatch ? el("p", { class: "t-subhead c-2 hero-note", style: "margin-top:6px" }, `Matched a seize-on-match list${V.reasons[0]?.text ? `: ${V.reasons[0].text}` : ""}`) : null,
+      V.seizeMatch ? el("p", { class: "t-subhead c-2 hero-note", style: "margin-top:6px" }, `Matched a seize-on-match list${V.reasons[0]?.text ? `: ${cleanText(V.reasons[0].text)}` : ""}`) : null,
       V.explain ? el("p", { class: "t-subhead c-3 hero-note", style: "margin-top:6px" }, V.explain) : null,
       V.tier === "LOW" && V.caveat ? el("p", { class: "t-subhead c-3 hero-note" }, V.caveat) : null,
       V.label ? el("p", { class: "t-footnote c-3 hero-note" }, V.label) : null,
@@ -149,9 +150,9 @@ export function mountVerdict(host, app, fact, truncations = []) {
   V.actions.forEach((a) => { const r = a.reason_id && V.reasons.find((x) => x.reason_id === a.reason_id); acts.push({ lead: el("span", { class: a.level === "act" ? "tag" : "tag", style: `color:${a.level === "act" ? "var(--tint-strong)" : "var(--label-3)"}` }, a.level === "act" ? "Do now" : "Note"), text: a.text, reason: r }); });
   const doNow = el("section", { class: "card", "aria-label": "What to do now" }, [
     el("div", { class: "card-head" }, el("div", {}, [el("h3", {}, "What to do now"), el("p", { class: "sub" }, "Select an action to see the evidence behind it")])),
-    acts.length ? el("div", { class: "rows" }, acts.map((a) => el(a.reason ? "button" : "div", { class: "row", style: "text-align:left;width:100%", ...(a.reason ? { type: "button", onClick: () => reasonSheet(app, V, a.reason) } : {}) }, [el("span", { style: "min-width:64px;flex:none" }, a.lead), el("span", { class: "grow title", style: "white-space:normal" }, a.text), a.reason ? icon("chevron", "chev") : null])))
+    acts.length ? el("div", { class: "rows" }, acts.map((a) => el(a.reason ? "button" : "div", { class: "row", style: "text-align:left;width:100%", ...(a.reason ? { type: "button", onClick: () => reasonSheet(app, V, a.reason) } : {}) }, [el("span", { style: "min-width:64px;flex:none" }, a.lead), el("span", { class: "grow title", style: "white-space:normal" }, cleanText(a.text)), a.reason ? icon("chevron", "chev") : null])))
       : el("p", { class: "t-subhead c-3" }, "No on-scene action needed from what was checked."),
-    notExamined.length ? el("div", { class: "inset", style: "margin-top:16px;background:var(--fill-2);border-radius:var(--r-row);padding:12px 16px" }, [el("b", { class: "t-subhead" }, "Not examined: "), el("span", { class: "t-subhead c-2" }, notExamined.join("; "))]) : null,
+    notExamined.length ? el("div", { class: "inset", style: "margin-top:16px;background:var(--fill-2);border-radius:var(--r-row);padding:12px 16px" }, [el("b", { class: "t-subhead" }, "Not examined: "), el("span", { class: "t-subhead c-2" }, cleanText(notExamined.join("; ")))]) : null,
   ]);
   if (!whyOn) { out.push(doNow); host.append(...out); return; }
 

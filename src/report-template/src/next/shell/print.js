@@ -1,0 +1,65 @@
+// Print and PDF exhibits (evidentiary): "page" prints what is on screen; "summary" builds every headline screen; "complete" adds every sub-artifact page.
+// The mode is published as data-print-mode on <html> so views can expand their own rows for print. Every exhibit that omits rows cites facts.json and its SHA-256.
+import { el, fmtN } from "../../modules/dom.js";
+import { estimateCompletePageCount } from "../../modules/print-modes.js";
+import { subRoute } from "./sidebar.js";
+
+const screens = import.meta.glob("../screens/*.js");
+const pageMods = import.meta.glob("../views/page.js");
+
+export const completePages = (app) => estimateCompletePageCount(app.summary.totalFacts);
+
+function stamp(app, mode) {
+  const md = app.meta, total = md.FactsFileFactCount ?? 0, sha = md.FactsFileSha256;
+  const lines = [
+    el("p", { class: "print-stamp-title", style: "font-weight:700" }, mode === "page" ? "PARTIAL EXHIBIT: one screen" : "SUMMARY EXHIBIT: per-artifact totals, individual records omitted"),
+    el("p", {}, mode === "page" ? "This document reproduces one screen of the report with its filters as shown. It is deliberately a subset." : "This document reproduces each screen's summary: counts, breakdowns and the highest severity present. Individual records are not reproduced here."),
+    el("p", {}, total > 0 ? `The complete, untrimmed record is ${fmtN(total)} fact(s) in 'facts.json', written beside this report.` : "The complete, untrimmed record is in 'facts.json', written beside this report."),
+    sha ? el("p", {}, ["facts.json SHA-256: ", el("span", { class: "mono" }, sha)]) : el("p", {}, "NOTE: facts.json could not be hashed when this report was generated, so this exhibit cites the complete record without a verifying digest. See the footprint log."),
+  ];
+  return el("div", { class: "print-stamp card", style: "margin-bottom:16px" }, lines);
+}
+
+function progress() {
+  const t = el("div", { class: "no-print", style: "position:fixed;z-index:90;left:50%;bottom:28px;transform:translateX(-50%);padding:12px 20px;border-radius:var(--r-pill);background:var(--mat-pop);box-shadow:var(--shadow-pop);font-size:var(--fs-subhead)", role: "status" }, "Preparing the exhibit");
+  document.body.appendChild(t);
+  return { set: (s) => { t.textContent = s; }, done: () => t.remove() };
+}
+
+export async function printExhibit(app, mode) {
+  const root = document.documentElement;
+  if (mode === "page") {
+    const st = stamp(app, "page"); st.classList.add("print-only");
+    document.getElementById("page")?.prepend(st);
+    root.dataset.printMode = "page";
+    const done = () => { st.remove(); delete root.dataset.printMode; window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done); window.print(); setTimeout(done, 1000);
+    return;
+  }
+  const prog = progress(), unmounts = [];
+  const pr = el("div", { id: "print-root", class: "print-only-root" });
+  document.body.appendChild(pr);
+  const section = async (title, mounter) => {
+    const host = el("div", { class: "page print-section", style: "break-before:page" });
+    pr.appendChild(host);
+    try { const out = await mounter(host); if (out?.unmount) unmounts.push(out.unmount); } catch (e) { host.appendChild(el("p", { class: "mono" }, `${title} could not be built: ${e?.message ?? e}`)); }
+  };
+  pr.appendChild(el("div", { class: "page" }, [el("h1", {}, `ForenSight triage report${app.meta.CaseNumber ? `, case ${app.meta.CaseNumber}` : ""}`), stamp(app, mode)]));
+  root.dataset.printMode = mode;
+  const names = app.isPhone ? ["dashboard", "correlation", "device", "modules", "critical", "malware", "integrity"] : ["dashboard", "correlation", "story", "machine", "activity", "modules", "critical", "malware", "integrity"];
+  let i = 0;
+  for (const n of names) { prog.set(`Preparing the exhibit: ${n} (${++i} of ${names.length})`); const l = screens[`../screens/${n}.js`]; if (l) await section(n, async (h) => (await l()).mount(h, app, { args: [] })); }
+  if (mode === "complete" && pageMods["../views/page.js"]) {
+    const page = await pageMods["../views/page.js"]();
+    const items = app.shown.flatMap((m) => [...(app.index.get(m.Id)?.keys() ?? [])].map((sub) => [m.Id, sub]));
+    let k = 0;
+    for (const [id, sub] of items) { prog.set(`Preparing the exhibit: every record, ${++k} of ${items.length} artifacts`); await section(sub, (h) => page.mountSubArtifact(h, app, id, sub)); }
+  }
+  await new Promise((r) => setTimeout(r, 800));
+  prog.done();
+  const cleanup = () => { pr.remove(); unmounts.forEach((u) => u()); delete root.dataset.printMode; window.removeEventListener("afterprint", cleanup); };
+  window.addEventListener("afterprint", cleanup);
+  window.print();
+  setTimeout(() => { if (!document.hidden) cleanup(); }, 2000);
+}
+void subRoute;

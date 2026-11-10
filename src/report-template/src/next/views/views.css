@@ -157,3 +157,6 @@
 .vw-bar:has(> .vw-facets:only-child) { margin-bottom: var(--s2); }
 .vw-bar > .vw-facets:only-child { flex-wrap: nowrap; overflow-x: auto; width: 100%; padding-bottom: 4px; scrollbar-width: thin; -webkit-mask-image: linear-gradient(90deg, #000 94%, transparent); mask-image: linear-gradient(90deg, #000 94%, transparent); }
 .vw-facets .vw-chip, .vw-facet-l { flex: none; }
+
+[data-instant] .vw-sheet, [data-instant] .vw-scrim { transition: none; }
+.vw-field dd.mono, .vw-field dd { max-height: 190px; overflow: auto; }

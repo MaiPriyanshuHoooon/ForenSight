@@ -61,7 +61,10 @@ export function mountTable(host, app, opts) {
   const widths = columns.map((c) => Math.min(380, Math.max(110, Math.round(estimateColumnWidth(c, facts) * 0.88))));
   if (scored) widths.unshift(104);
   const sevOffset = scored ? 1 : 0;
-  const total = () => widths.reduce((a, b) => a + b, 0);
+  let extra = 0; // slack added to the last column so a narrow table still fills its card
+  const total = () => widths.reduce((a, b) => a + b, 0) + extra;
+  const wOf = (i) => widths[i] + (i === widths.length - 1 ? extra : 0);
+  const fitWidth = () => { const base = widths.reduce((a, b) => a + b, 0); extra = Math.max(0, (scroll.clientWidth || 0) - base - 2); };
   const labels = columns.map((c) => fieldLabelFor(c, facts.some((f) => isInstant(f.Fields?.[c]))));
   const infer = columns.map((c) => inferColumn(facts.map((f) => f.Fields?.[c]), (v) => fieldValueFor(c, v)));
   columns.forEach((c, i) => { if (infer[i]) colState.set(c, { kind: infer[i].kind, state: newColumnState(), disp: (v) => fieldValueFor(c, v), choices: infer[i].choices }); });
@@ -175,9 +178,9 @@ export function mountTable(host, app, opts) {
 
   function buildHead() {
     const kids = [];
-    if (scored) kids.push(el("div", { class: "vw-th", style: `width:${widths[0]}px` }, [el("span", { class: "t" }, "Severity")]));
+    if (scored) kids.push(el("div", { class: "vw-th", style: `width:${wOf(0)}px` }, [el("span", { class: "t" }, "Severity")]));
     columns.forEach((c, i) => {
-      const w = widths[i + sevOffset];
+      const w = wOf(i + sevOffset);
       const active = sort?.col === c, cs = colState.get(c);
       const t = el("button", { type: "button", class: "sortbtn", "aria-label": `Sort by ${labels[i]}`, style: "width:auto;flex:0 1 auto;min-width:0" }, [el("span", { class: "t" }, labels[i]), active ? icon(sort.dir === "asc" ? "up" : "down", 12) : null]);
       t.addEventListener("click", () => setSort(c, active ? (sort.dir === "asc" ? "desc" : null) : (infer[i]?.kind === "time" ? "desc" : "asc")));
@@ -188,7 +191,7 @@ export function mountTable(host, app, opts) {
       rz.addEventListener("pointerdown", (e) => {
         e.preventDefault(); rz.setPointerCapture(e.pointerId);
         const x0 = e.clientX, w0 = widths[i + sevOffset];
-        const mv = (m) => { widths[i + sevOffset] = Math.max(70, w0 + m.clientX - x0); buildHead(); renderRows(true); };
+        const mv = (m) => { widths[i + sevOffset] = Math.max(70, w0 + m.clientX - x0); fitWidth(); buildHead(); renderRows(true); };
         const up = () => { rz.removeEventListener("pointermove", mv); rz.removeEventListener("pointerup", up); };
         rz.addEventListener("pointermove", mv); rz.addEventListener("pointerup", up);
       });
@@ -201,9 +204,9 @@ export function mountTable(host, app, opts) {
   function buildRow(e, i) {
     const f = e.fact, tier = scored ? severityTier(f) : null;
     const cells = [];
-    if (scored) cells.push(el("div", { class: "vw-td", style: `width:${widths[0]}px` }, isScored(f) ? sevPill(f) : el("span", { class: "vw-td dim" }, "")));
+    if (scored) cells.push(el("div", { class: "vw-td", style: `width:${wOf(0)}px` }, isScored(f) ? sevPill(f) : el("span", { class: "vw-td dim" }, "")));
     columns.forEach((c, ci) => {
-      const v = f.Fields?.[c], w = widths[ci + sevOffset];
+      const v = f.Fields?.[c], w = wOf(ci + sevOffset);
       if (blank(v)) { cells.push(el("div", { class: "vw-td dim", style: `width:${w}px` }, "—")); return; }
       const t = cellText(c, v);
       const num = infer[ci]?.kind === "number";
@@ -255,20 +258,21 @@ export function mountTable(host, app, opts) {
     status.textContent = `${fmtN(matched.length)} of ${fmtN(facts.length)} rows`;
     foot.firstChild.textContent = matched.length === 0 ? "No rows match these filters." : `${fmtN(matched.length)} rows, scroll to browse. Click a row for every field.`;
     scroll.scrollTop = 0;
-    buildHead(); renderRows(true);
+    fitWidth(); buildHead(); renderRows(true);
     opts.onChange?.(matched.length);
   }
 
   host.append(bar, ...facetRows.map((r) => el("div", { class: "vw-bar no-print" }, [r])), root);
   if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Same on every row, so not shown as columns: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Each stays in the record drawer.`));
   refilter();
+  const ro = new ResizeObserver(() => { const b = extra; fitWidth(); if (b !== extra) { buildHead(); renderRows(true); } }); ro.observe(scroll);
   const onBefore = () => { printing = true; renderRows(true); }, onAfter = () => { printing = false; renderRows(true); };
   window.addEventListener("beforeprint", onBefore); window.addEventListener("afterprint", onAfter);
 
   return {
     node: root,
     matched: () => matched.map((e) => e.fact),
-    destroy() { closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
+    destroy() { ro.disconnect(); closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
     relayout: () => renderRows(true),
   };
 }

@@ -1,7 +1,7 @@
 // Device: the phone card, spyware indicator check, device record and accounts, plus Calls, Call network and Money views.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
 import ForceGraph from "force-graph";
-import { el, clear, S, ico, seg, chip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState } from "./evkit.js";
+import { ct, lbl, el, clear, S, ico, seg, chip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState } from "./evkit.js";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { indicatorCheck } from "../../modules/phone.js";
 import { toLocal } from "../../modules/correlation-ui.js";
@@ -107,13 +107,13 @@ function callsTab(host, app, ds) {
       const tot = new Map(); ev.forEach((e) => tot.set(e.p, (tot.get(e.p) || 0) + 1));
       const top = [...tot].sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x[0]), ti = new Map(top.map((p, i) => [p, i])), mis = ev.map((e) => e.mi), m0 = Math.min(...mis), nm = Math.max(...mis) - m0 + 1;
       const B = Array.from({ length: nm }, () => new Array(7).fill(0)); ev.forEach((e) => { B[e.mi - m0][ti.has(e.p) ? ti.get(e.p) : 6]++; });
-      const hh = 280, L = 34, Bm = 52, T = 10, mx = Math.max(...B.map(sum)), x = lin(0, nm, L, W - 4), y = lin(0, mx * 1.05, hh - Bm, T), bw = Math.max(3, (W - L - 4) / nm - 3), svg = sv(W, hh), col = (i) => (i < 6 ? `var(${SERIES[i]})` : "var(--label-4)");
+      const hh = 310, L = 34, Bm = 78, T = 10, mx = Math.max(...B.map(sum)), x = lin(0, nm, L, W - 4), y = lin(0, mx * 1.05, hh - Bm, T), bw = Math.max(3, (W - L - 4) / nm - 3), svg = sv(W, hh), col = (i) => (i < 6 ? `var(${SERIES[i]})` : "var(--label-4)");
       for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.05 * k) / 4); svg.append(S("line", { class: "grd", x1: L, x2: W, y1: y(v), y2: y(v), stroke: "var(--hairline)" }), S("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v)); }
       B.forEach((r, k) => { let acc = 0; const rows = r.map((v, i) => (v ? [i < 6 ? ds.PP[top[i]].l : "Everyone else", v] : null)).filter(Boolean); const g = S("g", { "data-hit": "" }); g.append(S("rect", { x: x(k), y: T, width: bw, height: hh - Bm - T, fill: "transparent" }));
         r.forEach((v, i) => { if (!v) return; const y0 = y(acc), y1 = y(acc + v); acc += v; g.appendChild(S("rect", { x: x(k), y: y1, width: bw, height: Math.max(1, y0 - y1 - 1), rx: 1.5, fill: col(i) })); });
         g.addEventListener("pointermove", (e) => tipShow(e, mLab(m0 + k), [...rows, ["Night calls", sum(r)]])); g.addEventListener("pointerleave", tipHide); svg.appendChild(g); });
       for (let k = 0; k < nm; k += Math.ceil(nm / (W / 58))) svg.appendChild(S("text", { x: x(k) + bw / 2, y: hh - Bm + 16, "text-anchor": "middle" }, mLab(m0 + k)));
-      [...top, null].forEach((p, i) => { const lx = L + i * Math.min(150, (W - L) / 7); svg.append(S("rect", { x: lx, y: hh - 22, width: 10, height: 10, rx: 3, fill: col(i) }), S("text", { x: lx + 15, y: hh - 13 }, clip(p == null ? "Everyone else" : ds.PP[p].l, 16))); });
+      [...top, null].forEach((p, i) => { const cw = (W - L) / 4, lx = L + (i % 4) * cw, ly = hh - 34 + Math.floor(i / 4) * 18; svg.append(S("rect", { x: lx, y: ly, width: 10, height: 10, rx: 3, fill: col(i) }), S("text", { x: lx + 15, y: ly + 9 }, clip(p == null ? "Everyone else" : ds.PP[p].l, Math.max(8, Math.floor(cw / 7.5) - 3)))); });
       return svg;
     } });
   const dist = svgCard({ title: "How long calls last", sub: "Connected calls by length. Blue: saved contacts. Amber: numbers not in the address book.", empty: "No connected calls match these filters.",
@@ -292,7 +292,7 @@ function overview(host, app, facts) {
       chk.state === "clean" ? el("p", { class: "t-footnote c-3", style: "margin-top:var(--s3)" }, "Offline Amnesty MVT indicator bundles (STIX 2.1) compared with this phone's apps, processes, URLs, domains, e-mail addresses and attachment hashes. A clean result means none of these known indicators appeared in what was collected; it is not proof the phone is uncompromised. Coverage per indicator type is in Scan Integrity.") : null]));
   }
   const dev = phone.find((f) => f.SubArtifact === "Device");
-  if (dev) host.appendChild(el("section", { class: "card", style: "margin-top:var(--s5)" }, [el("div", { class: "card-head" }, el("h3", {}, "Device record")), el("dl", { class: "dl", style: "grid-template-columns:minmax(120px,220px) 1fr" }, Object.entries(dev.Fields ?? {}).filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", {}, k.replace(/_/g, " ")), el("dd", { class: "mono", style: "text-align:left;word-break:break-all" }, String(v))]))]));
+  if (dev) host.appendChild(el("section", { class: "card", style: "margin-top:var(--s5)" }, [el("div", { class: "card-head" }, el("h3", {}, "Device record")), el("dl", { class: "dl", style: "grid-template-columns:minmax(120px,220px) 1fr" }, Object.entries(dev.Fields ?? {}).filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", {}, lbl(k)), el("dd", { class: "mono", style: "text-align:left;word-break:break-all" }, ct(String(v)))]))]));
   const accts = phone.filter((f) => f.SubArtifact === "Accounts");
   if (accts.length) host.appendChild(el("section", { class: "card", style: "margin-top:var(--s5)" }, [el("div", { class: "card-head" }, el("h3", {}, `Accounts on the phone · ${accts.length}`)), el("div", {}, accts.map((a) => el("button", { type: "button", class: "row", style: "width:100%;text-align:left", onClick: () => app.openRecord(a, { title: a.Fields?.account_name ?? "Account", siblings: accts }) }, [el("span", { class: "grow" }, [el("div", { class: "title mono" }, a.Fields?.account_name ?? "—"), el("div", { class: "meta" }, a.Fields?.application ?? a.Fields?.account_type ?? "")])])))]));
   const counts = new Map(); for (const f of phone) { const k = `${f.ModuleId}|${f.SubArtifact}`; counts.set(k, (counts.get(k) ?? 0) + 1); }
@@ -308,7 +308,7 @@ export function mount(host, app, opts = {}) {
     if (!alive) return;
     clear(host);
     const ds = phoneDataset(facts);
-    if (!ds.empty) relocalize(ds);
+    if (!ds.empty) { relocalize(ds); ds.PP.forEach((p) => { p.l = ct(p.l); }); }
     let tab = ["calls", "network", "money"].includes(opts.args?.[0]) ? opts.args[0] : "overview";
     const body = el("div", {});
     const tabs = [{ key: "overview", label: "Overview" }, ...(ds.empty ? [] : [{ key: "calls", label: "Calls" }, { key: "network", label: "Call network" }, { key: "money", label: "Money in and out" }])];

@@ -1,14 +1,15 @@
 // Shared floating surfaces from the mockups' shell.js: tooltip, popover menu, detail sheet. Content is DOM nodes or specs, never HTML strings.
 import { el } from "../../modules/dom.js";
 import { icon } from "./icons.js";
+import { cleanText as ct } from "./text.js";
 
 /** Tooltip spec -> node: { title, rows: [[label, value]], note }. */
 export function tipNode(spec) {
   if (spec instanceof Node) return spec;
   return el("div", {}, [
-    spec.title ? el("div", { class: "tt" }, spec.title) : null,
-    ...(spec.rows ?? []).map(([l, v, sevCls]) => el("div", { class: "tl" }, [el("span", {}, [sevCls ? el("i", { class: `sevdot ${sevCls}` }) : null, sevCls ? " " : "", l]), v == null || v === "" ? null : el("b", {}, String(v))])),
-    spec.note ? el("div", { class: "t-footnote c-3", style: "margin-top:6px" }, spec.note) : null,
+    spec.title ? el("div", { class: "tt" }, ct(spec.title)) : null,
+    ...(spec.rows ?? []).map(([l, v, sevCls]) => el("div", { class: "tl" }, [el("span", {}, [sevCls ? el("i", { class: `sevdot ${sevCls}` }) : null, sevCls ? " " : "", ct(l)]), v == null || v === "" ? null : el("b", {}, ct(String(v)))])),
+    spec.note ? el("div", { class: "t-footnote c-3", style: "margin-top:6px" }, ct(spec.note)) : null,
   ]);
 }
 
@@ -66,7 +67,7 @@ function open({ label, title, sub, body, foot, onClose }) {
   close(true);
   const opener = document.activeElement, scrim = el("div", { class: "scrim" });
   const s = el("aside", { class: "sheet pre anim", role: "dialog", "aria-modal": "true", "aria-label": label ?? title, tabindex: "-1" }, [
-    el("div", { class: "sheet-head" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", { class: "t-title3 sheet-title" }, title), sub ? el("div", { class: "t-subhead c-3 sheet-sub" }, sub) : null]),
+    el("div", { class: "sheet-head" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", { class: "t-title3 sheet-title" }, ct(title)), sub ? el("div", { class: "t-subhead c-3 sheet-sub" }, ct(sub)) : null]),
       el("button", { class: "btn round", "data-close": "", "aria-label": "Close details", onClick: () => close() }, icon("x"))]),
     el("div", { class: "sheet-body" }, body),
     foot ? el("div", { class: "sheet-foot" }, foot) : null,

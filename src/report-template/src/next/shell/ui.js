@@ -1,14 +1,15 @@
 // Small page-building helpers shared by the shell-owned screens.
 import { el, fmtN } from "../../modules/dom.js";
 import { icon } from "./icons.js";
+import { cleanText } from "./text.js";
 
 export const pageHead = (title, lead, right) => el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, title), lead ? el("p", {}, lead) : null]), right ?? null]);
 export const sectionH = (h, aside) => el("div", { class: "section-h" }, [el("h2", {}, h), aside ? el("span", { class: "aside" }, aside) : null]);
 export const empty = (text) => el("p", { class: "empty-state" }, text);
 export const plural = (n, one, many = `${one}s`) => `${fmtN(n)} ${n === 1 ? one : many}`;
 export const h4 = (t) => el("h4", {}, t);
-export const kvRows = (rows) => el("dl", { class: "dl" }, rows.filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v))]));
-export const preBox = (lines) => el("pre", { class: "inset mono t-footnote", style: "white-space:pre-wrap;margin:0;word-break:break-all" }, lines.join("\n"));
+export const kvRows = (rows) => el("dl", { class: "dl" }, rows.filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, cleanText(String(v)))]));
+export const preBox = (lines) => el("pre", { class: "inset mono t-footnote", style: "white-space:pre-wrap;margin:0;word-break:break-all" }, cleanText(lines.join("\n")));
 
 /** A row of toggle chips; one active value. opts: [[value, label, count?]]. */
 export function chipRow(opts, get, set) {

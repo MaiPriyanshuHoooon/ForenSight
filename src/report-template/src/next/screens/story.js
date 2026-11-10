@@ -1,11 +1,12 @@
 // Story: what happened on the machine in order, folded by day and stage, from the correlation findings; then where files went (data movement).
 import { el, fmtN } from "../../modules/dom.js";
 import { buildStory, STAGES } from "../../modules/insight-story.js";
-import { buildFlow } from "../../modules/data-movement.js";
+import { flowCard } from "../dash/flow.js";
 import { parseVerdict } from "../../modules/verdict-hero.js";
 import { GROUP_NAME } from "../../modules/correlation.js";
 import { toLocal, dayIndex } from "../../modules/correlation-ui.js";
 import { SYSTEM_ACCT, SEV_NAME, hm, dkey, dlabel, when } from "../../modules/insight-kit.js";
+import { cleanText } from "../shell/text.js";
 import { sheet, sevPill, tip, vizTools } from "../shell/kit.js";
 import { icon, sv } from "../shell/icons.js";
 import { pageHead, sectionH, empty, card, seg, chipRow, plural, h4, kvRows, preBox } from "../shell/ui.js";
@@ -14,18 +15,18 @@ const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const lineTip = (f) => ({ title: f.line, rows: [["Severity", SEV_NAME[f.tier], f.tier], ["When", f.t0 == null ? "no time recorded" : when(f.t0)], ["Accounts", f.accounts.join(", ") || "not recorded"], ["Steps", plural(f.steps.length, "step")]], note: "Click for the details" });
 
 function findingSheet(app, f) {
-  sheet.open({ title: f.title, sub: `${SEV_NAME[f.tier]} · ${f.rule}`, body: [
+  sheet.open({ title: cleanText(f.title), sub: `${SEV_NAME[f.tier]} · ${f.rule}`, body: [
     kvRows([["When", f.t0 == null ? "no time recorded" : `${when(f.t0)}${f.t1 && f.t1 !== f.t0 ? ` to ${when(f.t1)}` : ""}`], ["Accounts", f.accounts.join(", ") || "not recorded"], ["How complete", f.completeness], ["Kind", GROUP_NAME[f.group] ?? f.group]]),
     h4("Steps"),
     el("ol", { class: "steps" }, f.steps.map((s) => el("li", { class: "sig" }, [el("span", { class: "node" }), el("div", {}, [el("div", { class: "step-top" }, [el("b", { class: "t-body w6" }, `${s.step}${s.record_count > 1 ? ` ×${s.record_count}` : ""}`), el("span", { class: "t-footnote c-3 num" }, s.ms == null ? "no time" : hm(s.ms))]),
-      s.item ? el("div", { class: "t-subhead c-2 mono", style: "word-break:break-all" }, s.item) : null, s.sub_artifact ? el("div", { class: "t-footnote c-3" }, s.sub_artifact) : null])]))),
-    ...(f.evidence.length ? [h4("Evidence"), preBox(f.evidence)] : []), ...(f.others.length ? [h4("Other explanations"), preBox(f.others)] : []),
+      s.item ? el("div", { class: "t-subhead c-2 mono", style: "word-break:break-all" }, cleanText(s.item)) : null, s.sub_artifact ? el("div", { class: "t-footnote c-3" }, s.sub_artifact) : null])]))),
+    ...(f.evidence.length ? [h4("Evidence"), preBox(f.evidence.map(cleanText))] : []), ...(f.others.length ? [h4("Other explanations"), preBox(f.others.map(cleanText))] : []),
   ], foot: el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(f.id)}`); } }, "Open on the Correlation page") });
 }
 
 const stageChip = (s) => el("span", { class: "tag", style: "color:var(--tint-strong);min-width:92px;display:inline-flex;gap:6px" }, [el("span", { "aria-hidden": "true" }, STAGES[s][0]), s]);
 const line = (app, f) => el("button", { type: "button", class: `frow story${f.low ? " dim" : ""}`, "data-i": "", onClick: () => findingSheet(app, f), style: f.low ? "opacity:.7" : "" }, [
-  el("span", { class: "ftime" }, f.t0 == null ? "--:--" : hm(f.t0)), el("span", { class: "gly" }, stageGlyph(f)), el("span", {}, [el("span", { class: "ftitle" }, f.line), el("span", { class: "fchain" }, [stageChip(f.stage), f.accounts.length ? el("b", {}, f.accounts.slice(0, 2).join(", ")) : null])]), el("span", { class: "fact" }, sevPill(f.tier)), icon("chevron", "chev")]);
+  el("span", { class: "ftime" }, f.t0 == null ? "--:--" : hm(f.t0)), el("span", { class: "gly" }, stageGlyph(f)), el("span", {}, [el("span", { class: "ftitle" }, cleanText(f.line)), el("span", { class: "fchain" }, [stageChip(f.stage), f.accounts.length ? el("b", {}, f.accounts.slice(0, 2).join(", ")) : null])]), el("span", { class: "fact" }, sevPill(f.tier)), icon("chevron", "chev")]);
 const stageGlyph = (f) => el("span", { class: `sevdot ${f.tier}`, role: "img", "aria-label": f.tier });
 
 function narrative(app, list, st, lowAll) {
@@ -70,36 +71,6 @@ function swimlane(app, list, zoomRef) {
   return el("div", {}, [svg, el("p", { class: "note" }, "Diamond colour is the severity; the row is the stage. Zoom narrows the time span.")]);
 }
 
-// ---- data movement ---------------------------------------------------------------------------------
-function movement(app, facts) {
-  const D = buildFlow(facts);
-  if (!D.sources.length && !D.exits.length) return null;
-  let folder = "all", exitK = "all", gap = false;
-  const body = el("div", {});
-  const sh = (title, sub, rows, note) => sheet.open({ title, sub, body: [rows ? kvRows(rows) : null, note ? preBox(note) : null] });
-  function draw() {
-    const srcs = D.sources.filter((x) => folder === "all" || x.name === folder);
-    const archs = Object.entries(D.archBy).filter(([k]) => folder === "all" || k === folder);
-    const exits = D.exits.filter((e) => exitK === "all" || (exitK === "usb" ? e.usb.length > 0 : exitK === "fixed" ? e.usb.length === 0 : false));
-    const showCloud = (exitK === "all" || exitK === "cloud") && D.onedrive > 0;
-    const col = (title, items) => el("div", { class: "stack gap3", style: "min-width:0" }, [el("div", { class: "t-caption c-3", style: "letter-spacing:.4px;text-transform:uppercase" }, title), ...(items.length ? items : [el("div", { class: "t-footnote c-3" }, "None")])]);
-    const node = (label, v, subl, onClick, max) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%;padding:10px 14px;background:var(--fill-2)", onClick }, [el("span", { class: "grow" }, [el("span", { class: "title", style: "display:block" }, label), subl ? el("span", { class: "meta", style: "display:block" }, subl) : null, el("span", { class: "meter", style: "display:block;margin-top:6px" }, el("i", { style: `width:${Math.max(6, (v / max) * 100)}%` }))]), el("b", { class: "num" }, fmtN(v))]);
-    const mx = Math.max(1, ...srcs.map((s) => s.files), ...archs.map(([, n]) => n), ...exits.map((e) => e.files), D.onedrive);
-    body.replaceChildren(
-      el("div", { class: "grid", style: "gap:var(--s5)" }, [
-        el("div", { class: "span-4" }, col("Your folders", srcs.map((s) => node(s.name, s.files, "files seen opened", () => sh(s.name, "Your folder", [["Files seen opened", s.files]], s.ex), mx)))),
-        el("div", { class: "span-4" }, col("Archives opened", archs.map(([k, n]) => node(`Archives in ${k}`, n, "their contents were not read", () => sh(`Archives in ${k}`, "Archives", [["Archives seen", n]], D.arch.filter((x) => x.folder === k).map((x) => x.t)), mx)))),
-        el("div", { class: "span-4" }, col("Exits: volumes and cloud", [...exits.map((e) => node(`${e.drive} ${e.vol || "unnamed volume"}`, e.files, e.usb.length ? e.usb[0].dev.replace(/ \(serial.*/, "") : "no matching USB history", () => sh(`${e.drive} ${e.vol || "unnamed volume"}`, "Volume", [["Drive", e.drive], ["Volume name", e.vol], ["Files seen opened from it", e.files], ["Last access", e.last ? when(e.last) : "no time recorded"], ["USB device", e.usb.map((u) => u.dev).join(", ")]], e.ex), mx)), ...(showCloud ? [node("Cloud-sync folder", D.onedrive, "account not shown here", () => sh("Cloud-sync folder", "Cloud", [["Files seen opened inside it", D.onedrive]], D.cloud.map((c) => `${c.app ?? c.provider ?? "Cloud"}: ${c.path ?? c.cloud_root ?? ""}`)), mx)] : [])]))]),
-      el("p", { class: "note", style: "margin-top:12px" }, gap ? "No copy from these archives to those places was recorded; none is implied." : "A bar is how many opened files lived there. Recorded links are the files themselves; nothing here claims a copy happened."),
-      D.rules.length ? el("p", { class: "note" }, D.rules.join(" · ")) : null);
-  }
-  const ctrls = el("div", { class: "filters", style: "margin:0 0 16px" }, [
-    chipRow([["all", "All folders"], ...D.sources.map((x) => [x.name, x.name])], () => folder, (v) => { folder = v; draw(); }),
-    chipRow([["all", "All exits"], ["usb", "USB match"], ["fixed", "No USB match"], ["cloud", "Cloud"]], () => exitK, (v) => { exitK = v; draw(); })]);
-  draw();
-  return card("Data movement", "Files seen opened, by where they lived and where they went.", el("div", {}, [ctrls, body]));
-}
-
 export async function mount(host, app) {
   const state = { showLow: false, redraw: () => {} };
   host.append(pageHead("Story", "What happened on this machine, in order, then where files went."), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the findings.")));
@@ -137,7 +108,7 @@ export async function mount(host, app) {
       accts.length > 1 ? el("select", { class: "theme-pick", "aria-label": "Account", onChange: (e) => { f.acct = e.target.value; draw(); } }, [["all", "All accounts"], ...accts.map((a) => [a, a])].map(([v, t]) => el("option", { value: v }, t))) : null]), seg([["narr", "Narrative"], ["lane", "Swimlane"]], () => f.mode, (v) => { f.mode = v; draw(); })]),
     dayKeys.length > 1 ? strip : null, sub, el("div", { style: "margin-top:12px" }, out)]), tools.node));
   drawStrip(); draw();
-  const dm = movement(app, facts);
+  const dm = flowCard(app, facts);
   host.append(sectionH("Where files went"), dm ?? card("Data movement", null, empty("No opened-file records to follow in this scan.")));
   return {};
 }

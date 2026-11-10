@@ -4,6 +4,8 @@ import { severityTier } from "../../modules/theme.js";
 import "./evidence.css";
 
 export { el, clear };
+export { cleanText as ct } from "../shell/text.js";
+export { fieldLabelFor as lbl, fieldValueFor as val } from "../../modules/field-labels.js";
 const NS = "http://www.w3.org/2000/svg";
 
 const ICONS = {

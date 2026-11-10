@@ -15,7 +15,7 @@ export function mount(host, app, { args }) {
   const t = { low: 0, medium: 0, high: 0, critical: 0 };
   for (const [, b] of subs) for (const k of Object.keys(t)) t[k] += b[k];
   host.append(sectionH("Breakdown"), el("div", { class: "grid" }, [
-    el("div", { class: "span-6" }, rankedBarsCard(app, { title: "Facts per sub-artifact", rows: subs.map(([s, b]) => ({ label: s, value: b.count, route: subRoute(id, s) })).sort((a, b) => b.value - a.value) })),
+    el("div", { class: "span-6" }, rankedBarsCard(app, { title: "Facts per sub-artifact", rows: subs.map(([s, b]) => ({ label: s, value: b.completeCount ?? b.count, shown: b.count, route: subRoute(id, s) })).sort((a, b) => b.value - a.value) })),
     el("div", { class: "span-6" }, severityCard(app, { byModule: [{ label: mod.DisplayName, id, ...t }], overall: [["Low", t.low], ["Medium", t.medium], ["High", t.high], ["Critical", t.critical]] }))]));
   return {};
 }

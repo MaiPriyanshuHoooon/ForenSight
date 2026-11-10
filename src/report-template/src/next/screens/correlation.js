@@ -1,5 +1,5 @@
 // Correlation: findings grouped by what the person was doing, each with its flow strip; network, storyline, activity and checks below.
-import { el, clear, S, ico, sevPill, seg, chip, btn, vizCard, svgZoom, tipShow, tipHide, emptyState, fmt, plural, SEV, TIER_RANK, TIER_LABEL } from "./evkit.js";
+import { ct, el, clear, S, ico, sevPill, seg, chip, btn, vizCard, svgZoom, tipShow, tipHide, emptyState, fmt, plural, SEV, TIER_RANK, TIER_LABEL } from "./evkit.js";
 import { parseFinding, GROUP_NAME, checksLine, CORRELATION_MODULE } from "../../modules/correlation.js";
 import { buildChain, stepRows, itemRows, ICON_PATHS } from "../../modules/correlation-flow.js";
 import { buildActivity } from "../../modules/correlation-activity.js";
@@ -31,6 +31,8 @@ function build(host, app, facts, isAlive) {
     return;
   }
   const all = mine.filter((f) => f.SubArtifact === "Correlated Finding").map(parseFinding);
+  // free text out of seized data: control characters are dropped for display only
+  all.forEach((f) => { f.title = ct(f.title); f.shortName = ct(f.shortName); f.evidence = f.evidence.map(ct); f.others = f.others.map(ct); f.steps.forEach((s) => { for (const k of ["step", "item", "process", "parent", "account", "join_value", "signal"]) if (s[k] != null) s[k] = ct(s[k]); }); });
   const unlinked = all.find((f) => f.rule === UNLINKED_RULE) ?? null;
   const findings = all.filter((f) => f !== unlinked).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || String(a.first ?? "~").localeCompare(String(b.first ?? "~")) || a.id.localeCompare(b.id));
   findings.forEach((f, i) => { f.index = i; buildChain(f); });
@@ -103,17 +105,17 @@ function build(host, app, facts, isAlive) {
   function drawFlow(f, W, minH) {
     const k = f.chain.length, n = f.steps.length, sp = 56;
     W = Math.max(W, 400 + (k - 1) * 120 + 70);
-    const H = Math.max(minH, n * sp + 110), col = SEV[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60;
-    const svg = S("svg", { class: "cor-flowsvg", width: W, height: H, role: "img", "aria-label": `Flow of ${f.title}` });
+    const H = Math.max(minH, n * sp + 90), col = SEV[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60;
+    const svg = S("svg", { class: "cor-flowsvg", style: "margin:0 auto", width: W, height: H, role: "img", "aria-label": `Flow of ${f.title}` });
     [["MODULE", 16], ["RECORD", recX], ["HOW IT CONNECTS", x0 - 20]].forEach(([t, x]) => svg.appendChild(S("text", { x, y: 28, fill: "var(--label-3)", "font-size": 10, "letter-spacing": 1 }, t)));
-    const Y = H / 2 + 6, recY = f.steps.map((_, i) => Y - ((n - 1) * sp) / 2 + i * sp);
+    const Y = 28 + (H - 28) / 2 + 2, recY = f.steps.map((_, i) => Y - ((n - 1) * sp) / 2 + i * sp);
     for (let i = 0; i < n;) {
       let j = i; while (j + 1 < n && f.steps[j + 1].module === f.steps[i].module) j++;
       svg.append(S("rect", { x: 16, y: recY[i] - 16, width: 116, height: recY[j] - recY[i] + 32, rx: 9, fill: "var(--fill-2)", stroke: "var(--hairline)" }), S("text", { x: 26, y: (recY[i] + recY[j]) / 2 + 4, fill: "var(--label-1)", "font-size": 12 }, clip(moduleName(f.steps[i].module), 15)));
       i = j + 1;
     }
     const x1 = W - 70, X = f.chain.map((_, i) => (k === 1 ? (x0 + x1) / 2 : x0 + (i * (x1 - x0)) / (k - 1)));
-    const labelMax = k === 1 ? 40 : Math.max(8, Math.floor((((x1 - x0) / (k - 1)) * 2) / 7));
+    const labelMax = k === 1 ? 40 : Math.max(8, Math.floor((((x1 - x0) / (k - 1)) * 2) / 9.5));
     const hotK = (kk) => { svg.querySelectorAll("[data-k]").forEach((e) => { e.style.opacity = kk == null || +e.dataset.k === kk ? "" : "0.3"; }); svg.querySelectorAll("[data-n]").forEach((e) => { e.style.opacity = kk == null || +e.dataset.n === f.steps[kk].node ? "" : "0.3"; }); };
     f.steps.forEach((s, i) => {
       const y = recY[i], dash = s.dashed ? "4 3" : null, on = stepOn(s), g = S("g", { opacity: on ? 1 : 0.25, "data-k": i });
@@ -163,7 +165,7 @@ function build(host, app, facts, isAlive) {
       if (!card.node.isConnected) return;
       clear(card.body);
       const ex = card.isOpen(), w = card.body.clientWidth - 4, h = card.body.clientHeight - 4;
-      const svg = drawFlow(f, w, Math.max(340, h));
+      const nat = 400 + (f.chain.length - 1) * 120 + 70, svg = drawFlow(f, ex ? w : Math.min(w, Math.round(nat * 1.5)), ex ? h : 0);
       card.body.appendChild(svg);
       z = svgZoom(card.body, svg, { min: 0.3, max: 3 });
       z.refit(ex ? 1.25 : 1);
@@ -280,9 +282,9 @@ function build(host, app, facts, isAlive) {
     const on = f.id === state.sel;
     const chain = [...new Set(f.steps.map((s) => s.sub_artifact))].join(" → ");
     const b = el("button", { type: "button", class: `frow${on ? " selected" : ""}`, "data-fid": f.id, "aria-expanded": String(on), onClick: () => select(f.id) }, [
-      el("span", { class: "ftime" }, [f.first ? shortWhen(Date.parse(f.first)) : "undated", el("small", {}, f.last && f.last !== f.first ? `→ ${shortWhen(Date.parse(f.last))}` : f.completeness)]),
+      el("span", { class: "ftime" }, [f.first ? shortWhen(Date.parse(f.first)) : "undated", f.last && f.last !== f.first ? el("small", {}, `→ ${shortWhen(Date.parse(f.last))}`) : null]),
       el("span", { class: "gly" }, el("i", { class: `sevdot ${f.tier}`, title: TIER_LABEL[f.tier] })),
-      el("span", {}, [el("span", { class: "ftitle" }, f.title), el("span", { class: "fchain" }, [el("b", {}, chain), `  ·  ${plural(f.steps.length, "step")}, ${f.completeness}`])]),
+      el("span", {}, [el("span", { class: "ftitle" }, f.title), el("span", { class: "fchain" }, [el("b", {}, chain), `  ·  ${f.completeness}`])]),
       el("span", { class: "fact" }, f.accounts.join(", ") || "not recorded"),
       el("span", { class: "chev", style: `transform:rotate(${on ? 90 : 0}deg)` }, ico("chev", 14)),
     ]);
