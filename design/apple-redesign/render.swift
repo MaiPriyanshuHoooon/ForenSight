@@ -13,6 +13,7 @@ final class R: NSObject, WKNavigationDelegate {
   let web: WKWebView, win: NSWindow
   override init() {
     let cfg = WKWebViewConfiguration(); cfg.websiteDataStore = .nonPersistent()  // no disk cache, so edits always show
+    cfg.userContentController.addUserScript(WKUserScript(source: "window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);", injectionTime: .atDocumentStart, forMainFrameOnly: false))  // off-screen windows never fire rAF
     web = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: fixedH > 0 ? fixedH : 1000), configuration: cfg)
     win = NSWindow(contentRect: web.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     win.contentView = web

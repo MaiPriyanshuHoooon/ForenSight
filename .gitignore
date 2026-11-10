@@ -25,6 +25,7 @@ coverage/
 # shipped READMEs out of every clone, failing the release workflow's Stage package step.
 node_modules/
 src/report-template/dist/
+src/report-template/dist-next/
 .vite/
 *.tsbuildinfo
 
