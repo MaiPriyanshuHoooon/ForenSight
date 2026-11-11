@@ -95,7 +95,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _presetsFile = PresetStore.PathFor(root ?? ScanSession.LicenseHome);
         _themeFile = ThemeStore.PathFor(root ?? ScanSession.LicenseHome);
         var saved = ThemeStore.Load(_themeFile);
-        var current = Themes.FirstOrDefault(t => t.Key == saved) ?? Themes[0];
+        var current = Themes.FirstOrDefault(t => t.Key == saved) ?? Themes.First(t => t.Key == AppTheme.DefaultKey);
         current.IsSelected = true;
         AppTheme.Apply(current);
         var (presets, error) = PresetStore.Load(_presetsFile);

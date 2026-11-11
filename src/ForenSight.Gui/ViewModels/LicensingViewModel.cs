@@ -29,8 +29,22 @@ public sealed partial class LicensingViewModel : ViewModelBase
 
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private string _statusLabel = "Checking licence…";
-    [ObservableProperty] private string _tier = "—";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(TierShort))] private string _tier = "—";
+    /// <summary>"LAB (Live Triage and Lab modes both available)" shown as "LAB" on compact cards.</summary>
+    public string TierShort => Tier.Split(" (")[0];
     [ObservableProperty] private string _daysRemaining = "—";
+    // Mockup-layout fields, all straight off the verified decision.
+    [ObservableProperty] private string _licensee = "";
+    [ObservableProperty] private string _issuedShort = "—";
+    [ObservableProperty] private string _expiryShort = "—";
+    [ObservableProperty] private double _lifeUsed;
+    [ObservableProperty] private bool _clockOk = true;
+    [ObservableProperty] private string _failureReason = "";
+    public bool HasLicensee => Licensee.Length > 0;
+    public bool HasFailure => FailureReason.Length > 0;
+    partial void OnLicenseeChanged(string value) => OnPropertyChanged(nameof(HasLicensee));
+    partial void OnFailureReasonChanged(string value) => OnPropertyChanged(nameof(HasFailure));
+
     [ObservableProperty] private string _expiryLabel = "—";
     [ObservableProperty] private string _deviceFingerprint = "reading device serial…";
     [ObservableProperty] private string _boundFingerprint = "—";
@@ -169,6 +183,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
         var licensePath = _session.EffectiveLicensePath;
         var footprint = new FootprintLog();
         string statusLabel, tier = "—", expiry = "—", daysLeft = "—", deviceFp, boundFp = "—";
+        LicenseDecision? decision = null;
         bool isActive = false;
         LicenseService.MediumIdentity? medium = null;
 
@@ -192,6 +207,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
             {
                 var gate = await LicenseService.CreateGateAsync(licensePath, footprint, CancellationToken.None);
                 var d = gate.Decision;
+                decision = d;
                 isActive = d.IsValid;
                 statusLabel = d.IsValid
                     ? "Licensed" + (d.ClockRollbackSuspected ? " (clock rollback suspected)" : "")
@@ -218,6 +234,12 @@ public sealed partial class LicensingViewModel : ViewModelBase
             ExpiryLabel = expiry;
             DaysRemaining = daysLeft;
             BoundFingerprint = boundFp;
+            Licensee = decision?.Licensee ?? "";
+            IssuedShort = decision?.IssueUtc is { } iu ? iu.ToLocalTime().ToString("d MMM yyyy") : "—";
+            ExpiryShort = decision?.ExpiryUtc is { } eu ? eu.ToLocalTime().ToString("d MMM yyyy") : "—";
+            LifeUsed = decision is { IssueUtc: { } a, ExpiryUtc: { } b } && b > a ? Math.Clamp((DateTimeOffset.UtcNow - a) / (b - a), 0, 1) : 0;
+            ClockOk = decision?.ClockRollbackSuspected != true;
+            FailureReason = decision is { IsValid: false } ? decision.FailureReason : "";
 
             RequestMedium = medium?.Medium ?? "not reported by this device";
             RequestMediumSource = medium?.Source ?? "unavailable";

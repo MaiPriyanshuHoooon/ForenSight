@@ -26,12 +26,6 @@ public partial class MainWindow : Window
             vm.GoToLicensingCommand.Execute(null);
     }
 
-    private void OnSearchTapped(object? sender, TappedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel vm)
-            vm.GoToSearchCommand.Execute(null);
-    }
-
     private void OnUpdatesTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)
@@ -57,8 +51,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // The search screen decrypts its index to off-target ephemeral scratch on open — wipe it on
-    // window close even if the operator never clicked "Close index".
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)

@@ -26,6 +26,18 @@ public sealed partial class ScanTemplateCardViewModel : ObservableObject
         }
     }
 
+    /// <summary>Plain-language line for the preset card; an unknown (USB override) template falls back to its counts.</summary>
+    public string Blurb => Template.Id switch
+    {
+        "quick-triage" => "Browsers, recent activity, encryption and running processes. The first look on scene.",
+        "usb-device-focus" => "USB and external-device history, with keyword rules for device names.",
+        "full-forensic-sweep" => "Every module, including the heavy lab analysis. Meant for HQ.",
+        "custom" => "Start empty and choose every module yourself.",
+        _ => Description,
+    };
+
+    public string Chip => Template.Id == "custom" ? "Your choice" : $"{Template.ModuleIdsOrEmpty.Count} modules";
+
     [ObservableProperty]
     private bool _isSelected;
 }
@@ -184,13 +196,15 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
         var list = new List<TimeZoneOption>
         {
             // Id null = "system default", so ScanRunner discloses it exactly as the CLI's no --timezone run does.
-            new(null, system.Resolved ? "System: " + DisplayTimeZone.Describe(system.Id) : "System: could not be resolved — UTC"),
+            new(null, system.Resolved ? Label(system.Id) + "  ·  this computer" : "UTC  ·  this computer's zone could not be resolved"),
             new(DisplayTimeZone.Utc, "UTC"),
-            new(DisplayTimeZone.India, "India — " + DisplayTimeZone.Describe(DisplayTimeZone.India)),
         };
-        list.AddRange(DisplayTimeZone.AllIds.Select(id => new TimeZoneOption(id, DisplayTimeZone.Describe(id))));
+        list.AddRange(DisplayTimeZone.AllIds.Select(id => new TimeZoneOption(id, Label(id))));
         return list;
     });
+
+    // "Asia/Kolkata (UTC+05:30)" becomes "Asia/Kolkata, UTC+05:30", the form the design shows.
+    private static string Label(string id) => System.Text.RegularExpressions.Regex.Replace(DisplayTimeZone.Describe(id), @"^(.+?) \((UTC.*)\)$", "$1, $2");
 
     /// <summary>The zone picked from the list. Defaults to the machine's own zone (the examined machine in live triage).</summary>
     [ObservableProperty]
@@ -215,7 +229,7 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
     // Accepts a bare id ("Europe/London") or a label's id part ("Europe/London (UTC+00:00 …)").
     private static string? ResolveTyped(string? text) =>
         string.IsNullOrWhiteSpace(text) ? null
-            : DisplayTimeZone.Normalize(text) ?? DisplayTimeZone.Normalize(text.Split(" (", 2)[0]);
+            : DisplayTimeZone.Normalize(text) ?? DisplayTimeZone.Normalize(text.Split(new[] { " (", ", UTC" }, 2, StringSplitOptions.None)[0]);
 
     /// <summary>Write case.sqlite beside the report. Ticked by default, matching the CLI (--no-db opts out).</summary>
     [ObservableProperty]

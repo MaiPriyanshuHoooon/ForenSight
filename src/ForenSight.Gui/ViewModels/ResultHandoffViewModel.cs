@@ -72,7 +72,11 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
     [ObservableProperty] private string _verdictCaveat = "";
     [ObservableProperty] private string _verdictNotExamined = "";
     [ObservableProperty] private string _verdictTierNote = "";
-    [ObservableProperty] private IBrush _verdictBrush = Brushes.Gray;
+    // SEIZE / REVIEW / LOW drive theme-reactive classes in the view, so the colour tracks the active theme and is the same critical red in all five.
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsSeize), nameof(IsReview), nameof(IsLow))] private string _verdictKind = "";
+    public bool IsSeize => VerdictKind == "SEIZE";
+    public bool IsReview => VerdictKind == "REVIEW";
+    public bool IsLow => VerdictKind != "SEIZE" && VerdictKind != "REVIEW";
     [ObservableProperty] private IReadOnlyList<VerdictLens> _verdictLenses = [];
     [ObservableProperty] private IReadOnlyList<string> _verdictReasons = [];
     [ObservableProperty] private IReadOnlyList<string> _verdictActions = [];
@@ -144,9 +148,6 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         LoadVerdict(result.Facts);
     }
 
-    private static IBrush Token(string key, IBrush fallback) =>
-        Application.Current?.TryFindResource(key, Application.Current.ActualThemeVariant, out var v) == true && v is IBrush b ? b : fallback;
-
     private static IEnumerable<JsonElement> Items(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) yield break;
@@ -181,13 +182,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         VerdictCaveat = verdict == "LOW" ? F("caveat") : "";
         var conf = F("confidence");
         VerdictConfidence = conf.Length > 0 ? $"{conf} confidence" : "";
-        VerdictBrush = verdict switch
-        {
-            "SEIZE" when F("override") == "critical_ioc" => Token("CriticalRedBrush", Brushes.Red),
-            "SEIZE" => Token("HighRoseBrush", Brushes.IndianRed),
-            "REVIEW" => Token("WarningAmberBrush", Brushes.Orange),
-            _ => Token("SuccessEmeraldBrush", Brushes.SeaGreen),
-        };
+        VerdictKind = verdict;
 
         VerdictLenses = Items(F("lenses")).Select(l =>
         {

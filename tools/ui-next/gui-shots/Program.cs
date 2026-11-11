@@ -6,17 +6,28 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ForenSight.Gui;
 using ForenSight.Gui.Models;
-using ForenSight.Gui.Models;
 using ForenSight.Gui.ViewModels;
 using ForenSight.Gui.Views;
 
-// Usage: GuiShots <outDir> [themeKey ...]   (no theme key = current build's default; keys: Dark Light Horizon Spruce Ember)
+// Usage: GuiShots <outDir> [themeKey ...]   (no theme key = Horizon, the default; keys: Dark Light Horizon Spruce Ember)
 var outDir = args[0];
 var themes = args.Length > 1 ? args[1..] : new[] { "" };
 Directory.CreateDirectory(outDir);
 
 AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 
+if (outDir == "--fonts")
+{
+    var fm = Avalonia.Media.FontManager.Current;
+    foreach (var n in new[] { ".AppleSystemUIFont", "SF Pro Text", "SF Pro", "SF Mono", "Menlo", "Segoe UI" })
+        Console.WriteLine($"{n}: " + (fm.TryGetGlyphTypeface(new Typeface(n), out var g) ? g.FamilyName : "MISSING"));
+    var chain = new Typeface(Application.Current!.FindResource("UiFontFamily") as FontFamily ?? FontFamily.Default);
+    Console.WriteLine("chain -> " + (fm.TryGetGlyphTypeface(chain, out var c) ? c.FamilyName : "MISSING") + " | default=" + fm.DefaultFontFamily.Name);
+    Console.WriteLine("mono chain -> " + (fm.TryGetGlyphTypeface(new Typeface((FontFamily)Application.Current!.FindResource("MonoFontFamily")!), out var m) ? m.FamilyName : "MISSING"));
+    foreach (var spec in new[] { ".AppleSystemUIFont, Segoe UI", "System Font, Segoe UI", "System Font" })
+    { var ff = FontFamily.Parse(spec); Console.WriteLine(spec + " => names " + string.Join("|", ff.FamilyNames) + " -> " + (fm.TryGetGlyphTypeface(new Typeface(ff), out var q) ? q.FamilyName : "MISSING")); }
+    return;
+}
 foreach (var theme in themes)
 {
     var vm = new MainWindowViewModel();
@@ -81,7 +92,7 @@ foreach (var theme in themes)
     r.VerdictLenses = new[] { new VerdictLens("Encryption", "18", 18, 1, null), new VerdictLens("Live indicators", "16", 16, 1, null), new VerdictLens("User activity", "9", 9, 0.55, null) };
     r.VerdictReasons = new[] { "BitLocker is active on C: and unlocked now.", "A known-bad program is running." };
     r.VerdictActions = new[] { "Capture memory now.", "Cut the network link.", "Image C: while unlocked." };
-    r.VerdictBrush = Brushes.IndianRed;
+    r.VerdictKind = "SEIZE";
     var outDir2 = Path.Combine(Path.GetTempPath(), "gui-shots-case"); Directory.CreateDirectory(outDir2);
     var sums = new List<string>();
     foreach (var (n, kb) in new[] { ("report.html", 8400), ("facts.json", 61000), ("case.sqlite", 74000), ("footprint.log", 212) })
@@ -97,7 +108,7 @@ foreach (var theme in themes)
     vm.GoToLicensingCommand.Execute(null); Shot("07-licence");
     vm.GoToSettingsCommand.Execute(null); Shot("08-settings");
     vm.GoToUpdatesCommand.Execute(null); Shot("09-updates");
-    vm.GoToSearchCommand.Execute(null); Shot("10-search");
+
     win.Close();
 }
 Environment.Exit(0);

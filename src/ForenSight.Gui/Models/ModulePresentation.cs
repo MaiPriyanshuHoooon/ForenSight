@@ -1,56 +1,33 @@
 namespace ForenSight.Gui.Models;
 
-/// <summary>Presentation only: which card group, icon and plain-language line a module gets on the Modules screen. Keyed by module id; an id missing here still shows (Other group, its own DisplayName, no description).</summary>
-public sealed record ModuleInfo(string Group, string Icon, string Description);
+/// <summary>Presentation only: icon and plain-language line a module gets on the Modules screen. Keyed by module id; an id missing here still shows (generic icon, no description).</summary>
+public sealed record ModuleInfo(string Icon, string Description);
 
 public static class ModulePresentation
 {
-    public const string GroupActivity = "User activity and execution";
-    public const string GroupFiles = "Files and storage";
-    public const string GroupNetwork = "Network and live state";
-    public const string GroupCrypto = "Encryption and memory";
-    public const string GroupLab = "Lab modules";
-    public const string GroupOther = "Other";
-
-    /// <summary>Order the groups appear in, and the one-line subtitle under each title.</summary>
-    public static readonly IReadOnlyList<(string Title, string Subtitle)> Groups = new[]
-    {
-        (GroupActivity, "What the person ran, opened and visited."),
-        (GroupFiles, "What is on the disks, and what was removed."),
-        (GroupNetwork, "What the machine is, and what it is doing right now."),
-        (GroupCrypto, "Evidence that can vanish at power-off."),
-        (GroupLab, "Deeper, slower analysis. Meant for the lab, not the scene."),
-        (GroupOther, "Other modules available for this target."),
-    };
-
     private static readonly Dictionary<string, ModuleInfo> Map = new()
     {
-        ["windows.artifacts"] = new(GroupActivity, "user", "Prefetch, Amcache, Shimcache, Run keys, LNK files, Jump Lists and USB history."),
-        ["windows.eventlogs"] = new(GroupActivity, "doc", "Logons, account changes, service installs, process execution and remote sessions."),
-        ["macos.artifacts"] = new(GroupActivity, "user", "Persistence, app usage, download provenance, privacy grants, recent items, shell history and unified logs."),
-        ["linux.artifacts"] = new(GroupActivity, "terminal", "Logons, the sudo log, shell history, and systemd and cron persistence."),
-        ["crossplatform.browser"] = new(GroupActivity, "globe", "History, downloads, bookmarks, search terms and saved-login names for every browser profile."),
-        ["crossplatform.filecategory"] = new(GroupFiles, "folder", "Hashes and sorts files, and flags wallets, VPNs, cloud sync, messaging and anti-forensic apps."),
-        ["crossplatform.deletedfiles"] = new(GroupFiles, "trash", "Names and traces of removed files from the Recycle Bin or Trash and the file-system records."),
-        ["crossplatform.liveioc"] = new(GroupNetwork, "wifi", "Running programs, open connections and startup entries, matched against known-bad lists."),
-        ["crossplatform.osmetrics"] = new(GroupNetwork, "cpu", "Accounts and recent logons, installed software, hardware identity, USB and Wi-Fi history."),
-        ["crossplatform.encryption"] = new(GroupCrypto, "lock", "Whether disks are encrypted and unlocked right now, plus encrypted containers and running encryptors."),
-        ["crossplatform.ramacquisition"] = new(GroupCrypto, "layers", "Saves a copy of memory: keys, open documents and chats that exist only while the machine is on. Not zero-footprint."),
-        ["crossplatform.contentextraction"] = new(GroupLab, "doc", "Reads text inside documents and images so their contents become searchable."),
-        ["crossplatform.carving"] = new(GroupLab, "scan", "Searches free space for deleted files that have not been overwritten yet."),
-        ["windows.artifacts.lab"] = new(GroupLab, "user", "A minute-by-minute timeline of every file on the volume, from the NTFS file table and change journal."),
-        ["windows.eventlogs.lab"] = new(GroupLab, "doc", "Every event-log file on the machine and every record in it, with no event-ID filter."),
-        ["macos.artifacts.lab"] = new(GroupLab, "user", "File-system events, the Spotlight store and the extra unified-log events."),
-        ["linux.artifacts.lab"] = new(GroupLab, "terminal", "The system journal, syslog and the audit log."),
+        ["windows.artifacts"] = new("user", "Prefetch, Amcache, Shimcache, Run keys, LNK files, Jump Lists and USB history."),
+        ["windows.eventlogs"] = new("doc", "Logons, account changes, service installs, process execution and remote sessions."),
+        ["macos.artifacts"] = new("user", "Persistence, app usage, download provenance, privacy grants, recent items, shell history and unified logs."),
+        ["linux.artifacts"] = new("terminal", "Logons, the sudo log, shell history, and systemd and cron persistence."),
+        ["crossplatform.browser"] = new("globe", "History, downloads, bookmarks, search terms and saved-login names for every browser profile."),
+        ["crossplatform.filecategory"] = new("folder", "Hashes and sorts files, and flags wallets, VPNs, cloud sync, messaging and anti-forensic apps."),
+        ["crossplatform.deletedfiles"] = new("trash", "Names and traces of removed files from the Recycle Bin or Trash and the file-system records."),
+        ["crossplatform.liveioc"] = new("wifi", "Running programs, open connections and startup entries, matched against known-bad lists."),
+        ["crossplatform.osmetrics"] = new("cpu", "Accounts and recent logons, installed software, hardware identity, USB and Wi-Fi history."),
+        ["crossplatform.encryption"] = new("lock", "Whether disks are encrypted and unlocked right now, plus encrypted containers and running encryptors."),
+        ["crossplatform.ramacquisition"] = new("layers", "Saves a copy of memory: keys, open documents and chats that exist only while the machine is on. Not zero-footprint."),
+        ["crossplatform.contentextraction"] = new("doc", "Reads text inside documents and images so their contents become searchable."),
+        ["crossplatform.carving"] = new("scan", "Searches free space for deleted files that have not been overwritten yet."),
+        ["windows.artifacts.lab"] = new("user", "A minute-by-minute timeline of every file on the volume, from the NTFS file table and change journal."),
+        ["windows.eventlogs.lab"] = new("doc", "Every event-log file on the machine and every record in it, with no event-ID filter."),
+        ["macos.artifacts.lab"] = new("user", "File-system events, the Spotlight store and the extra unified-log events."),
+        ["linux.artifacts.lab"] = new("terminal", "The system journal, syslog and the audit log."),
     };
 
-    /// <summary>Lab modules always land in the Lab group, whatever the map says, so a new Lab module is still separated.</summary>
-    public static ModuleInfo For(string id, bool labOnly)
-    {
-        if (Map.TryGetValue(id, out var info))
-            return labOnly ? info with { Group = GroupLab } : info;
-        return new ModuleInfo(labOnly ? GroupLab : GroupOther, "box", "");
-    }
+    public static ModuleInfo For(string id, bool labOnly) =>
+        Map.TryGetValue(id, out var info) ? info : new ModuleInfo("box", "");
 
     /// <summary>The cost chip on an option, from the CLI flag it mirrors. Null when it has nothing worth flagging.</summary>
     public static string? OptionTag(string flag, bool slow) => flag switch

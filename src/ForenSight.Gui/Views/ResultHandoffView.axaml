@@ -4,8 +4,8 @@
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.ResultHandoffView"
              x:DataType="vm:ResultHandoffViewModel">
-  <Grid RowDefinitions="*,Auto">
-  <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+  <Grid>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
   <StackPanel Spacing="20" Margin="0,8,0,20">
     <StackPanel Spacing="10">
       <SelectableTextBlock Text="Report ready" Classes="pageHeading" />
@@ -34,20 +34,20 @@
       </Border>
     </Grid>
 
-    <Grid ColumnDefinitions="3*,2*" ColumnSpacing="14" IsVisible="{Binding HasVerdict}">
       <!-- Triage verdict: read from the fact, never recomputed here. -->
-      <Border Grid.Column="0" Classes="glassCard" Padding="30,26" VerticalAlignment="Top">
-        <StackPanel Spacing="20">
+      <Border Grid.Column="0" Classes="glassCard verdict" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" Padding="30,26" IsVisible="{Binding HasVerdict}">
+        <Grid ColumnDefinitions="3*,Auto,2*">
+        <StackPanel Grid.Column="0" Spacing="20">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="8">
               <SelectableTextBlock Text="Triage verdict" Classes="caption" />
-              <SelectableTextBlock Text="{Binding VerdictWord}" Foreground="{Binding VerdictBrush}" FontSize="40" FontWeight="SemiBold" LetterSpacing="-1.2" />
+              <SelectableTextBlock Text="{Binding VerdictWord}" Classes="verdictWord" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" FontSize="40" FontWeight="SemiBold" LetterSpacing="-1.2" />
               <SelectableTextBlock Text="{Binding VerdictText}" Classes="body" TextWrapping="Wrap" />
               <SelectableTextBlock Text="{Binding VerdictConfidence}" Classes="caption"
                                    IsVisible="{Binding VerdictConfidence, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top" Margin="16,0,0,0">
-              <SelectableTextBlock Text="{Binding VerdictScore}" Classes="heroMetric" Foreground="{Binding VerdictBrush}" />
+              <SelectableTextBlock Text="{Binding VerdictScore}" Classes="heroMetric verdictWord" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" />
               <SelectableTextBlock Text="of 100" Classes="caption" VerticalAlignment="Bottom" Margin="0,0,0,6" />
             </StackPanel>
           </Grid>
@@ -86,53 +86,51 @@
                                  IsVisible="{Binding VerdictLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
         </StackPanel>
+          <Border Grid.Column="1" Width="1" Margin="28,0" Background="{DynamicResource HairlineStrongBrush}" IsVisible="{Binding VerdictActions.Count}" />
+          <StackPanel Grid.Column="2" Spacing="12" IsVisible="{Binding VerdictActions.Count}">
+            <SelectableTextBlock Text="ORDER OF WORK" Classes="microLabel" />
+            <ItemsControl ItemsSource="{Binding VerdictActions}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Border Classes="row"><SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" /></Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Grid>
       </Border>
 
-      <Border Grid.Column="1" Classes="glassCard" Padding="26,22" VerticalAlignment="Top" IsVisible="{Binding VerdictActions.Count}">
-        <StackPanel Spacing="12">
-          <SelectableTextBlock Text="ORDER OF WORK" Classes="microLabel" />
-          <ItemsControl ItemsSource="{Binding VerdictActions}">
+      <Border Classes="glassCard" Padding="26,22">
+        <StackPanel Spacing="10">
+          <SelectableTextBlock Text="SAVED TO" Classes="microLabel" />
+          <SelectableTextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding SavedFiles}" IsVisible="{Binding HasSavedFiles}" Margin="0,6,0,0">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" ColumnSpacing="28" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="x:String">
-                <Border Classes="row"><SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" /></Border>
+              <DataTemplate x:DataType="vm:SavedFile">
+                <Border Classes="row" ToolTip.Tip="{Binding Hash}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                      <SelectableTextBlock Text="{Binding Name}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" />
+                      <SelectableTextBlock Text="{Binding ShortHash}" Classes="mono caption" />
+                    </StackPanel>
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding Size}" Classes="caption" VerticalAlignment="Top" />
+                  </Grid>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <SelectableTextBlock Text="This is the only thing the scan wrote to disk." Classes="caption" />
+          <WrapPanel Margin="0,6,0,0" ItemSpacing="10" LineSpacing="10">
+            <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
+            <Button Classes="ghost" Content="Start a new scan" Command="{Binding StartNewScanCommand}" />
+          </WrapPanel>
+          <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{DynamicResource DangerBrush}"
+                     IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
       </Border>
-    </Grid>
-
-    <Border Classes="glassCard" Padding="26,22">
-      <StackPanel Spacing="10">
-        <SelectableTextBlock Text="SAVED TO" Classes="microLabel" />
-        <SelectableTextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
-        <ItemsControl ItemsSource="{Binding SavedFiles}" IsVisible="{Binding HasSavedFiles}" Margin="0,6,0,0">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:SavedFile">
-              <Border Classes="row" ToolTip.Tip="{Binding Hash}">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Spacing="2">
-                    <SelectableTextBlock Text="{Binding Name}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <SelectableTextBlock Text="{Binding ShortHash}" Classes="mono caption" />
-                  </StackPanel>
-                  <SelectableTextBlock Grid.Column="1" Text="{Binding Size}" Classes="caption" VerticalAlignment="Top" />
-                </Grid>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <SelectableTextBlock Text="This is the only thing the scan wrote to disk." Classes="caption" />
-        <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{DynamicResource DangerBrush}"
-                   IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-      </StackPanel>
-    </Border>
   </StackPanel>
   </ScrollViewer>
 
-  <!-- The primary action (Open report) sits in the shell footer; these two are secondary. -->
-  <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
-    <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
-    <Button Classes="ghost" Content="Start a new scan" Command="{Binding StartNewScanCommand}" />
-  </StackPanel>
   </Grid>
 </UserControl>

@@ -26,7 +26,7 @@ public static class AppThemeVariants
 /// <summary>The five themes. Blue is Avalonia's Dark variant and Case File its Light variant, so the framework's own controls follow; the rest are custom variants of Dark.</summary>
 public static class AppTheme
 {
-    public const string DefaultKey = "Blue";
+    public const string DefaultKey = "Horizon";
 
     public static IReadOnlyList<ThemeOption> CreateAll() => new[]
     {

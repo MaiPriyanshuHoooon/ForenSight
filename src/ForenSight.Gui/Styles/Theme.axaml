@@ -61,6 +61,9 @@
           <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
           <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
           <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F3D9BFF" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
           <SolidColorBrush x:Key="FillHoverBrush" Color="#1896C3FF" />
           <SolidColorBrush x:Key="FillRestBrush" Color="#0E96C3FF" />
           <SolidColorBrush x:Key="HairlineStrongBrush" Color="#388CB9FF" />
@@ -123,6 +126,9 @@
           <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
           <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
           <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F3D9BFF" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
           <SolidColorBrush x:Key="FillHoverBrush" Color="#18FFFFFF" />
           <SolidColorBrush x:Key="FillRestBrush" Color="#0EFFFFFF" />
           <SolidColorBrush x:Key="HairlineStrongBrush" Color="#38FFFFFF" />
@@ -185,6 +191,9 @@
           <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
           <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
           <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F5AD8CC" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
           <SolidColorBrush x:Key="FillHoverBrush" Color="#1896FFD7" />
           <SolidColorBrush x:Key="FillRestBrush" Color="#0E96FFD7" />
           <SolidColorBrush x:Key="HairlineStrongBrush" Color="#388CF0CD" />
@@ -247,6 +256,9 @@
           <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
           <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
           <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1FF3DCC4" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
           <SolidColorBrush x:Key="FillHoverBrush" Color="#18FFDCBE" />
           <SolidColorBrush x:Key="FillRestBrush" Color="#0EFFDCBE" />
           <SolidColorBrush x:Key="HairlineStrongBrush" Color="#38FFD2AF" />
@@ -309,6 +321,9 @@
           <SolidColorBrush x:Key="HighWash18Brush" Color="#29C93400" />
           <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#26248A3D" />
           <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F2450C8" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#29D70015" /><GradientStop Offset="0.6" Color="#0FD70015" /><GradientStop Offset="1" Color="#00D70015" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#29A86A00" /><GradientStop Offset="0.6" Color="#0FA86A00" /><GradientStop Offset="1" Color="#00A86A00" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#29248A3D" /><GradientStop Offset="0.6" Color="#0F248A3D" /><GradientStop Offset="1" Color="#00248A3D" /></LinearGradientBrush>
           <SolidColorBrush x:Key="FillHoverBrush" Color="#1328241C" />
           <SolidColorBrush x:Key="FillRestBrush" Color="#0B28241C" />
           <SolidColorBrush x:Key="HairlineStrongBrush" Color="#3328241C" />
@@ -329,21 +344,22 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- ==================== App-wide typography (UI.md v2.1 §2 — IBM Plex, larger scale) ==== -->
-  <!-- Self-hosted IBM Plex Sans/Mono TTFs loaded via avares:// — never a system fallback.
-       FontFamily is inherited (TextElement attached property), so setting it once on Window
-       covers every descendant TextBlock/Button/etc. unless locally overridden. -->
+  <!-- ==================== App-wide typography (platform system fonts) ==== -->
   <Style Selector="Window">
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Sans" />
+    <Setter Property="FontFamily" Value="System Font, SF Pro Text, Segoe UI Variable Text, Segoe UI Variable, Segoe UI, Cantarell, Ubuntu, Noto Sans, DejaVu Sans" />
     <Setter Property="FontSize" Value="14" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
+  <!-- SF in Skia renders at its tight display tracking and words run together; a touch of tracking restores the text-size spacing the mockup shows. -->
+  <Style Selector=":is(TextBlock)"><Setter Property="LetterSpacing" Value="0.4" /></Style>
+  <Style Selector="TextBox"><Setter Property="LetterSpacing" Value="0.4" /></Style>
+
   <Style Selector=":is(TextBlock).mono">
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
+    <Setter Property="FontFamily" Value="SF Mono, Cascadia Mono, Menlo, Consolas, DejaVu Sans Mono, Liberation Mono" />
   </Style>
   <Style Selector="TextBox.mono">
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
+    <Setter Property="FontFamily" Value="SF Mono, Cascadia Mono, Menlo, Consolas, DejaVu Sans Mono, Liberation Mono" />
   </Style>
 
   <!-- Page title 24px — reserved for the top-bar brand only (600 weight per §2 is reserved
@@ -710,6 +726,9 @@
   </Style>
   <Style Selector="Border.callout.warn"><Setter Property="Background" Value="{DynamicResource AmberWash18Brush}" /></Style>
   <Style Selector="Border.callout.ok"><Setter Property="Background" Value="{DynamicResource EmeraldWash18Brush}" /></Style>
+  <!-- Plain text link button (View licence). -->
+  <Style Selector="Button.link"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" /></Style>
+  <Style Selector="Button.link /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" /></Style>
   <Style Selector="ToggleButton.calloutLink">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -730,6 +749,25 @@
     <Setter Property="Background" Value="{DynamicResource AccentWash10Brush}" />
     <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
+  <!-- Segmented control: a pill track with one raised segment. -->
+  <Style Selector="Border.segmented">
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="Border.seg">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16,7" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.seg:pointerover"><Setter Property="Background" Value="{DynamicResource FillRestBrush}" /></Style>
+  <Style Selector="Border.seg.on"><Setter Property="Background" Value="{DynamicResource FillHoverBrush}" /></Style>
+  <Style Selector="Border.seg TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector="Border.seg.on TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style>
+
   <Style Selector="Border.tag">
     <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
     <Setter Property="CornerRadius" Value="8" />
@@ -809,7 +847,7 @@
     <Setter Property="Padding" Value="6" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
+    <Setter Property="FontFamily" Value="SF Mono, Cascadia Mono, Menlo, Consolas, DejaVu Sans Mono, Liberation Mono" />
   </Style>
   <Style Selector="Button.iconChevron:pointerover">
     <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
@@ -1021,4 +1059,12 @@
     <Setter Property="BorderThickness" Value="0" />
   </Style>
 
+
+  <!-- Verdict card wash and word colour: one rule per verdict, drawn from theme tokens, so SEIZE is the same critical red in every theme. -->
+  <Style Selector="Border.glassCard.verdict.seize"><Setter Property="Background" Value="{DynamicResource VerdictWashSeizeBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource RoseBorder55Brush}" /></Style>
+  <Style Selector="Border.glassCard.verdict.review"><Setter Property="Background" Value="{DynamicResource VerdictWashReviewBrush}" /></Style>
+  <Style Selector="Border.glassCard.verdict.low"><Setter Property="Background" Value="{DynamicResource VerdictWashLowBrush}" /></Style>
+  <Style Selector=":is(TextBlock).verdictWord.seize"><Setter Property="Foreground" Value="{DynamicResource CriticalRedBrush}" /></Style>
+  <Style Selector=":is(TextBlock).verdictWord.review"><Setter Property="Foreground" Value="{DynamicResource WarningAmberBrush}" /></Style>
+  <Style Selector=":is(TextBlock).verdictWord.low"><Setter Property="Foreground" Value="{DynamicResource SuccessEmeraldBrush}" /></Style>
 </Styles>

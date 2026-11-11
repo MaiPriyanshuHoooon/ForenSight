@@ -35,6 +35,11 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// it never branches on OS to decide which MODULES run (the registry does that filtering).
     /// Volume *presentation* below is a different concern and does gate on the runtime OS, which
     /// is exactly the "runtime OS gating, never build-time assumptions" rule.</summary>
+    /// <summary>The Case step's template list, shown here as the depth presets (set once by the shell).</summary>
+    public TemplateSelectorViewModel? Presets { get; set; }
+
+    public string MachineName { get; } = Environment.MachineName;
+
     public HostOs DetectedOs { get; } = HostOsDetector.Current;
     public string DetectedOsName => ForenSight.Gui.Models.OsNames.Display(DetectedOs);
 
@@ -310,6 +315,35 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         _ => false,
     };
 
+    // macOS mount flags from statfs(2): read-only, quarantined (a downloaded disk image) and nobrowse (hidden from Finder).
+    private const uint MntRdOnly = 0x1, MntQuarantine = 0x400, MntDontBrowse = 0x00100000;
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "statfs", SetLastError = true)]
+    private static extern int StatFs(string path, byte[] buf);
+
+    /// <summary>The statfs f_flags of a mount (offset 64 in the 64-bit-inode struct), or null when it cannot be read.</summary>
+    private static uint? MacMountFlags(string root)
+    {
+        try { var buf = new byte[2168]; return StatFs(root, buf) == 0 ? BitConverter.ToUInt32(buf, 64) : null; }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>On macOS only "/" and real volumes under /Volumes are evidence targets; Finder-hidden mounts, quarantined disk images (an installer .dmg) and temp mounts elsewhere go behind "show all".</summary>
+    internal static bool IsMacAuxiliaryMount(string root, uint? flags) =>
+        root != "/" && (!root.StartsWith("/Volumes/", StringComparison.Ordinal)
+            || flags is { } f && ((f & MntDontBrowse) != 0 || (f & MntRdOnly) != 0 && (f & MntQuarantine) != 0));
+
+    /// <summary>The boot volume's own name ("Macintosh HD"): /Volumes holds a symlink to "/" under it.</summary>
+    private static string? MacBootVolumeName()
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries("/Volumes")
+                .FirstOrDefault(e => new FileInfo(e).LinkTarget is "/") is { } link ? Path.GetFileName(link) : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>Friendly volume name. <see cref="DriveInfo.VolumeLabel"/> carries a real label on
     /// Windows ("Windows", "Data") but on Unix .NET simply echoes the mount point back, so there
     /// the last path segment is the closest honest name available without shelling out to
@@ -330,7 +364,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             return OperatingSystem.IsWindows() ? $"{volumeLabel} ({root.TrimEnd('\\')})" : volumeLabel;
 
         if (root is "/")
-            return "System volume";
+            return (OperatingSystem.IsMacOS() ? MacBootVolumeName() : null) ?? "System volume";
 
         var segment = root.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault();
         return string.IsNullOrEmpty(segment) ? root : segment;
@@ -367,8 +401,10 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             if (!ready || size <= 0)
                 continue;
 
+            var root = drive.RootDirectory.FullName;
             var isPrimary = drive.DriveType is DriveType.Fixed or DriveType.Removable
-                && !IsSystemMount(drive.RootDirectory.FullName, os);
+                && !IsSystemMount(root, os)
+                && !(os == HostOs.MacOS && IsMacAuxiliaryMount(root, OperatingSystem.IsMacOS() ? MacMountFlags(root) : null));
             candidates.Add((drive, isPrimary));
         }
 

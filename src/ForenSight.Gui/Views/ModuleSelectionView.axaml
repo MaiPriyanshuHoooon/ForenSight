@@ -51,6 +51,10 @@
       </Expander>
     </DataTemplate>
   </UserControl.DataTemplates>
+  <UserControl.Styles>
+    <!-- A card holds one module, so its row needs no divider. -->
+    <Style Selector="Border.moduleCard Border.row"><Setter Property="BorderThickness" Value="0" /></Style>
+  </UserControl.Styles>
   <UserControl.Resources>
     <!-- One row per module: icon, plain-language line, toggle. Its options sit inline underneath once it is on, with their cost chips; the raw module id is only in the tooltip. -->
     <DataTemplate x:Key="ModuleRow" x:DataType="vm:ModuleToggleItem">
@@ -72,7 +76,8 @@
           </Grid>
         </Border>
 
-        <ItemsControl ItemsSource="{Binding Options}" IsVisible="{Binding IsEnabled}" Margin="56,2,0,8">
+        <ToggleButton Classes="calloutLink" IsChecked="{Binding IsExpanded}" Content="{Binding OptionToggleLabel}" IsVisible="{Binding ShowOptionToggle}" Margin="56,-6,0,10" Padding="0" HorizontalAlignment="Left" Tapped="OnCheckBoxTapped" />
+        <ItemsControl ItemsSource="{Binding Options}" IsVisible="{Binding ShowOptionList}" Margin="56,2,0,8">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Spacing="8" />
@@ -119,11 +124,11 @@
       </StackPanel>
     </DataTemplate>
 
-    <DataTemplate x:Key="GroupCard" x:DataType="vm:ModuleGroup">
-      <Border Classes="glassCard" Padding="26,22,26,10">
+    <DataTemplate x:Key="ModuleCardTemplate" x:DataType="vm:ModuleCard">
+      <Border Classes="glassCard moduleCard" Padding="24,18,24,8">
         <StackPanel Spacing="2">
-          <TextBlock Text="{Binding Title}" Classes="sectionHeading" />
-          <TextBlock Text="{Binding Subtitle}" Classes="caption" Margin="0,0,0,8" />
+          <TextBlock Text="{Binding Title}" Classes="sectionHeading" IsVisible="{Binding HasTitle}" />
+          <TextBlock Text="{Binding Subtitle}" Classes="caption" Margin="0,0,0,8" IsVisible="{Binding HasTitle}" />
           <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource ModuleRow}" />
         </StackPanel>
       </Border>
@@ -250,21 +255,31 @@
         </StackPanel>
       </Border>
 
-      <!-- Modules grouped by what they tell you, balanced over two columns. -->
-      <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-        <ItemsControl Grid.Column="0" ItemsSource="{Binding ModuleColumnLeft}" ItemTemplate="{StaticResource GroupCard}" VerticalAlignment="Top">
-          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-        </ItemsControl>
-        <ItemsControl Grid.Column="1" ItemsSource="{Binding ModuleColumnRight}" ItemTemplate="{StaticResource GroupCard}" VerticalAlignment="Top">
-          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-        </ItemsControl>
-      </Grid>
+      <!-- Cards keep their natural height; each section is split into two columns balanced by content so the bottoms end level. -->
+      <ItemsControl ItemsSource="{Binding CardSections}" Margin="0,0,4,0">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ModuleSection">
+            <StackPanel Spacing="12">
+              <TextBlock Text="{Binding Heading}" Classes="sectionHeading" IsVisible="{Binding HasHeading}" Margin="2,6,0,0" />
+              <ItemsControl ItemsSource="{Binding Left}" ItemTemplate="{StaticResource ModuleCardTemplate}" IsVisible="{Binding IsWide}" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="16" IsVisible="{Binding IsSplit}">
+                <ItemsControl Grid.Column="0" ItemsSource="{Binding Left}" ItemTemplate="{StaticResource ModuleCardTemplate}" VerticalAlignment="Top">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding Right}" ItemTemplate="{StaticResource ModuleCardTemplate}" VerticalAlignment="Top">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </Grid>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
 
       <!-- The nine option cards that used to sit here are gone: each now renders inside the module
            it belongs to (ModuleSelectionViewModel.OptionsFor). They were a global list an operator
            had to map back to a module themselves, and it listed every flag whether or not the
-           module that reads it was even enabled. The saved-search-index card below stays standalone
-           because it is not a plain checkbox — it carries a key choice and a passphrase field. -->
+           module that reads it was even enabled.  -->
 
       <!-- The only two settings that belong to no single module, so the only two outside a module
            row. Blank means "leave it alone" — a limit nobody set should never look like one that was
@@ -292,32 +307,6 @@
         </StackPanel>
       </Border>
 
-      <!-- Saved search index. Only surfaces once there is content to index, and the index file is
-           written into the same report folder so the Search screen can open it afterwards. -->
-      <Border Classes="glassCard navHover" Classes.selected="{Binding SaveSearchIndex}"
-              Padding="18,14" Cursor="Hand" Tag="index" Tapped="OnOptionCardTapped"
-              IsVisible="{Binding ShowIndexOptions}">
-        <StackPanel Spacing="8">
-          <CheckBox Content="Save a searchable index with the report" IsChecked="{Binding SaveSearchIndex}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Saves the extracted text as a search file next to the report, so you can come back later and search everything this scan read without running it again. Open it from the Search screen. The file is always encrypted." />
-
-          <StackPanel Spacing="8" Margin="0,4,0,0" IsVisible="{Binding SaveSearchIndex}" Tapped="OnCheckBoxTapped">
-            <TextBlock Text="HOW TO LOCK IT" Classes="microLabel" />
-            <RadioButton GroupName="IndexKey" Content="With a passphrase — opens on any computer"
-                         IsChecked="{Binding !IndexLicenceBound}" />
-            <RadioButton GroupName="IndexKey" Content="With this licence USB — opens only on this licence"
-                         IsChecked="{Binding IndexLicenceBound}" />
-            <StackPanel Spacing="4" IsVisible="{Binding ShowPassphraseBox}">
-              <TextBox Text="{Binding IndexPassphrase}" PasswordChar="•" Watermark="Passphrase"
-                       Width="320" HorizontalAlignment="Left" />
-              <TextBlock Text="{Binding IndexPassphraseError}" Classes="caption"
-                         Foreground="{DynamicResource DangerBrush}"
-                         IsVisible="{Binding HasIndexPassphraseError}" />
-            </StackPanel>
-          </StackPanel>
-        </StackPanel>
-      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

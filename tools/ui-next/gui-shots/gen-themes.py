@@ -69,6 +69,8 @@ def tokens(t):
     sc("HighWash18Brush", s["high"], .16)
     sc("EmeraldWash18Brush", s["low"], .15)
     sc("OptionPillWashBrush", tr, .12)
+    for nm, key in (("Seize", "critical"), ("Review", "medium"), ("Low", "low")):
+        add(f"VerdictWash{nm}Brush", f'<LinearGradientBrush x:Key="VerdictWash{nm}Brush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="{hx(s[key], .26 if d else .16)}" /><GradientStop Offset="0.6" Color="{hx(s[key], .06)}" /><GradientStop Offset="1" Color="{hx(s[key], 0)}" /></LinearGradientBrush>')
     sc("FillHoverBrush", f, .095 if d else .075); sc("FillRestBrush", f, .055 if d else .045)
     sc("HairlineStrongBrush", h, .22 if d else .20)
     sc("InputBgBrush", (0, 4, 14) if d else (255, 255, 255), .35 if d else .7)

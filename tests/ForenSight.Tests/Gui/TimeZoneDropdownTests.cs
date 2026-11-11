@@ -11,7 +11,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Gui;
 
-/// <summary>Focusing the Case-setup time zone box opens the FULL list even though the box already shows one zone's label.</summary>
+/// <summary>Case-setup time zone dropdown, result-screen reachability and the theme list.</summary>
 [Collection("HeadlessAvalonia")]
 public sealed class TimeZoneDropdownTests
 {
@@ -29,71 +29,26 @@ public sealed class TimeZoneDropdownTests
     private static void Pump() => Dispatcher.UIThread.RunJobs();
 
     [Fact]
-    public void Focus_opens_the_full_list_and_selecting_closes_it()
+    public void Dropdown_lists_every_zone_and_picking_one_sets_it()
     {
         Run(() =>
         {
             var vm = new TemplateSelectorViewModel();
-            vm.TimeZoneText = vm.TimeZoneOptions[0].Label; // pre-filled label would filter a Contains list to one row
             var view = new TemplateSelectorView { DataContext = vm };
             var window = new Window { Content = view, Width = 1100, Height = 900 };
             window.Show();
             Pump();
-            var box = view.GetVisualDescendants().OfType<AutoCompleteBox>().Single();
+            var box = view.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "TimeZoneBox");
+            Assert.Equal(vm.TimeZoneOptions.Count, box.ItemCount);
+            Assert.Null(vm.TimeZoneOptions[0].Id); // first row is this computer's zone, the default
 
-            box.Focus(NavigationMethod.Tab);
+            box.IsDropDownOpen = true;
             Pump();
-            Assert.True(box.IsDropDownOpen);
-            var list = box.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Popup>().Single().Child!.GetVisualDescendants().OfType<ListBox>().Single();
-            Assert.Equal(vm.TimeZoneOptions.Count, list.ItemCount);
-
-            if (Environment.GetEnvironmentVariable("FORENSIGHT_SHOT_DIR") is { Length: > 0 } dir)
-                window.CaptureRenderedFrame()?.Save(Path.Combine(dir, "tz-dropdown.png"));
-
             box.SelectedItem = vm.TimeZoneOptions.First(o => o.Label == "UTC");
             box.IsDropDownOpen = false;
             Pump();
-            Assert.False(box.IsDropDownOpen);
             Assert.Equal("UTC", vm.TimeZoneId);
         });
-    }
-
-    [Fact]
-    public void Mouse_click_on_an_option_selects_it_without_crashing()
-    {
-        Exception? failure = null;
-        var done = new ManualResetEventSlim();
-        Dispatcher.UIThread.Post(() =>
-        {
-            try
-            {
-                var vm = new TemplateSelectorViewModel();
-                var view = new TemplateSelectorView { DataContext = vm };
-                var window = new Window { Content = view, Width = 1100, Height = 900 };
-                window.Show();
-                Dispatcher.UIThread.RunJobs();
-                var box = view.GetVisualDescendants().OfType<AutoCompleteBox>().Single();
-                var at = box.TranslatePoint(new Point(20, box.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(at, MouseButton.Left);
-                window.MouseUp(at, MouseButton.Left);
-                Dispatcher.UIThread.RunJobs();
-                var popup = box.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Popup>().Single();
-                var item = popup.Child!.GetVisualDescendants().OfType<ListBoxItem>().Skip(1).First();
-                var root = (Avalonia.Input.IInputRoot)item.GetVisualRoot()!;
-                var tl = (TopLevel)root;
-                var p = item.TranslatePoint(new Point(10, item.Bounds.Height / 2), tl)!.Value;
-                tl.MouseDown(p, MouseButton.Left);
-                tl.MouseUp(p, MouseButton.Left);
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal("UTC", vm.TimeZoneId);
-                if (Environment.GetEnvironmentVariable("FORENSIGHT_SHOT_DIR") is { Length: > 0 } dir)
-                    window.CaptureRenderedFrame()?.Save(Path.Combine(dir, "tz-after-click.png"));
-            }
-            catch (Exception ex) { failure = ex; }
-            done.Set();
-        });
-        Assert.True(done.Wait(TimeSpan.FromSeconds(60)));
-        Assert.True(failure is null, failure?.ToString());
     }
 
     [Fact]
@@ -106,11 +61,11 @@ public sealed class TimeZoneDropdownTests
             window.Show();
             Pump();
             var open = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Open output folder");
-            // The secondary buttons now sit in a fixed row under the scroller, so they must stay on screen however short the window.
+            // The buttons live in the Saved-to card inside the scroller; scrolling must bring them on screen.
+            open.BringIntoView();
+            Pump();
             var top = open.TranslatePoint(new Point(0, 0), view)!.Value.Y;
             Assert.InRange(top, 0, view.Bounds.Height - open.Bounds.Height + 0.5);
-            if (Environment.GetEnvironmentVariable("FORENSIGHT_SHOT_DIR") is { Length: > 0 } dir)
-                window.CaptureRenderedFrame()?.Save(Path.Combine(dir, "result-scrolled.png"));
         });
     }
 

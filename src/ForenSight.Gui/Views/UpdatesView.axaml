@@ -5,7 +5,7 @@
              x:Class="ForenSight.Gui.Views.UpdatesView"
              x:DataType="vm:UpdatesViewModel">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="20" Margin="0,8,8,24" MaxWidth="900" HorizontalAlignment="Left">
+    <StackPanel Spacing="20" Margin="0,8,8,24">
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="Updates" Classes="pageHeading" />
         <SelectableTextBlock Classes="lead" MaxWidth="760" HorizontalAlignment="Left"

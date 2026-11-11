@@ -6,48 +6,63 @@
         x:Class="ForenSight.Gui.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="ForenSight"
-        Icon="/Assets/Brand/logo-512.png"
+        Icon="/Assets/Brand/forensight-256.png"
         Width="1180" Height="760" MinWidth="960" MinHeight="640"
         Background="{DynamicResource PageGradientBrush}">
 
   <Window.DataTemplates>
     <DataTemplate DataType="vm:TemplateSelectorViewModel">
-      <Grid ColumnDefinitions="*,Auto">
-        <views:TemplateSelectorView />
-        <!-- Right column: the licence and this machine, read from the shell's own view models. -->
-        <ScrollViewer Grid.Column="1" Width="330" Margin="20,8,0,0" VerticalScrollBarVisibility="Hidden"
-                      DataContext="{Binding $parent[Window].DataContext}">
-          <StackPanel Spacing="16" x:DataType="vm:MainWindowViewModel">
-            <Border Classes="glassCard" Padding="24,20">
-              <StackPanel Spacing="12">
-                <TextBlock Text="LICENCE" Classes="microLabel" />
-                <Border Classes="statusPill" Classes.active="{Binding Licensing.IsActive}" Classes.inactive="{Binding !Licensing.IsActive}" HorizontalAlignment="Left">
-                  <TextBlock Text="{Binding Licensing.StatusLabel}" FontWeight="Medium" Classes.pillOk="{Binding Licensing.IsActive}" Classes.pillBad="{Binding !Licensing.IsActive}" />
-                </Border>
-                <StackPanel Spacing="2"><TextBlock Text="Feature tier" Classes="caption" /><TextBlock Text="{Binding Licensing.Tier}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" /></StackPanel>
-                <StackPanel Spacing="2"><TextBlock Text="Expires" Classes="caption" /><TextBlock Text="{Binding Licensing.ExpiryLabel}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" /><TextBlock Text="{Binding Licensing.DaysRemaining}" Classes="caption" /></StackPanel>
-                <StackPanel Spacing="2"><TextBlock Text="Bound to this drive" Classes="caption" />
-                  <Border Classes="wash" Padding="10,8"><TextBlock Text="{Binding Licensing.BoundFingerprint}" Classes="mono caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Licensing.BoundFingerprint}" /></Border></StackPanel>
-                <Button Classes="ghost" Content="View licence" Command="{Binding GoToLicensingCommand}" HorizontalAlignment="Left" Padding="14,7" />
-              </StackPanel>
-            </Border>
-            <Border Classes="glassCard" Padding="24,20">
-              <StackPanel Spacing="12">
-                <TextBlock Text="THIS COMPUTER" Classes="microLabel" />
-                <StackPanel Spacing="2"><TextBlock Text="Host" Classes="caption" /><TextBlock Text="{Binding MachineName}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" /></StackPanel>
-                <StackPanel Spacing="2"><TextBlock Text="System" Classes="caption" /><TextBlock Text="{Binding OsDescription}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OsDescription}" /></StackPanel>
-                <StackPanel Spacing="2"><TextBlock Text="Privileges" Classes="caption" />
-                  <TextBlock Text="Elevated" Classes="body" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding ModuleStep.IsElevated}" />
-                  <TextBlock Text="Not elevated" Classes="body" Foreground="{DynamicResource WarningAmberBrush}" IsVisible="{Binding !ModuleStep.IsElevated}" /></StackPanel>
-                <StackPanel Spacing="2" IsVisible="{Binding FullDiskAccess.IsKnown}"><TextBlock Text="Full Disk Access" Classes="caption" />
-                  <TextBlock Text="Granted" Classes="body" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding FullDiskAccess.IsGranted}" />
-                  <TextBlock Text="Not granted" Classes="body" Foreground="{DynamicResource WarningAmberBrush}" IsVisible="{Binding FullDiskAccess.IsDenied}" /></StackPanel>
-                <StackPanel Spacing="2"><TextBlock Text="Resources" Classes="caption" /><TextBlock Classes="body" Foreground="{DynamicResource TextPrimaryBrush}"><Run Text="{Binding Settings.Cores}" /><Run Text=" cores, " /><Run Text="{Binding Settings.RamText}" /></TextBlock></StackPanel>
-              </StackPanel>
-            </Border>
+      <!-- Heading, then ONE grid: the form card on the left, licence and this computer stacked on the right, bottoms aligned. -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel Spacing="22" Margin="0,8,0,24">
+          <StackPanel Spacing="10">
+            <SelectableTextBlock Text="New case" Classes="pageHeading" />
+            <SelectableTextBlock Text="Name the case and choose where the report goes. Everything else has a sensible default, so you can start a scan from the next screen." Classes="lead" />
           </StackPanel>
-        </ScrollViewer>
-      </Grid>
+          <Grid ColumnDefinitions="*,340" ColumnSpacing="16">
+            <views:TemplateSelectorView />
+            <StackPanel Grid.Column="1" Spacing="16" VerticalAlignment="Top" DataContext="{Binding $parent[Window].DataContext}">
+              <Border Classes="glassCard" Padding="24,20" x:DataType="vm:MainWindowViewModel">
+                <StackPanel Spacing="12">
+                  <TextBlock Text="LICENCE" Classes="microLabel" />
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border Classes="statusPill" Classes.active="{Binding Licensing.IsActive}" Classes.inactive="{Binding !Licensing.IsActive}" HorizontalAlignment="Left">
+                      <TextBlock Text="{Binding Licensing.StatusLabel}" FontWeight="Medium" Classes.pillOk="{Binding Licensing.IsActive}" Classes.pillBad="{Binding !Licensing.IsActive}" />
+                    </Border>
+                    <TextBlock Classes="body" VerticalAlignment="Center" ToolTip.Tip="{Binding Licensing.Tier}"><Run Text="{Binding Licensing.TierShort}" /><Run Text=" · " /><Run Text="{Binding Licensing.DaysRemaining}" /></TextBlock>
+                  </StackPanel>
+                  <StackPanel Spacing="6" Margin="0,4,0,0"><TextBlock Text="Bound to this drive" Classes="body" />
+                    <Border Classes="wash" Padding="10,8"><TextBlock Text="{Binding Licensing.BoundFingerprint}" Classes="mono caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Licensing.BoundFingerprint}" /></Border></StackPanel>
+                  <Button Classes="link" Content="View licence" Command="{Binding GoToLicensingCommand}" HorizontalAlignment="Left" Padding="0,2" />
+                </StackPanel>
+              </Border>
+              <Border Classes="glassCard" Padding="24,20" x:DataType="vm:MainWindowViewModel">
+                <StackPanel Spacing="12">
+                  <TextBlock Text="THIS COMPUTER" Classes="microLabel" />
+                  <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+                    <TextBlock Grid.Row="0" Text="Host" Classes="body" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding MachineName}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Row="1" Text="System" Classes="body" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding OsDescription}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OsDescription}" />
+                    <TextBlock Grid.Row="2" Text="Privileges" Classes="body" />
+                    <Panel Grid.Row="2" Grid.Column="1">
+                      <TextBlock Text="Administrator" Classes="body" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding ModuleStep.IsElevated}" />
+                      <TextBlock Text="Not elevated" Classes="body" Foreground="{DynamicResource WarningAmberBrush}" IsVisible="{Binding !ModuleStep.IsElevated}" />
+                    </Panel>
+                    <TextBlock Grid.Row="3" Text="Disk access" Classes="body" IsVisible="{Binding FullDiskAccess.IsKnown}" />
+                    <Panel Grid.Row="3" Grid.Column="1" IsVisible="{Binding FullDiskAccess.IsKnown}">
+                      <TextBlock Text="Full Disk Access granted" Classes="body" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding FullDiskAccess.IsGranted}" />
+                      <TextBlock Text="Not granted" Classes="body" Foreground="{DynamicResource WarningAmberBrush}" IsVisible="{Binding FullDiskAccess.IsDenied}" />
+                    </Panel>
+                    <TextBlock Grid.Row="4" Text="Resources" Classes="body" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}"><Run Text="{Binding Settings.Cores}" /><Run Text=" cores, " /><Run Text="{Binding Settings.RamText}" /></TextBlock>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
     </DataTemplate>
     <DataTemplate DataType="vm:ScopeSelectionViewModel">
       <views:ScopeSelectionView />
@@ -71,9 +86,7 @@
       <Grid RowDefinitions="*,Auto" Margin="14">
         <StackPanel Grid.Row="0" Spacing="4" IsVisible="{Binding !IsSidebarCollapsed}">
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="6,6,0,14">
-            <Border Width="40" Height="40" CornerRadius="11" ClipToBounds="True" VerticalAlignment="Center">
-              <Image Source="/Assets/Brand/logo-512.png" Stretch="UniformToFill" />
-            </Border>
+            <Image Source="/Assets/Brand/forensight-256.png" Width="44" Height="44" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
             <StackPanel VerticalAlignment="Center">
               <SelectableTextBlock Text="ForenSight" FontSize="18" FontWeight="SemiBold" LetterSpacing="-0.3" Foreground="{DynamicResource TextPrimaryBrush}" />
               <SelectableTextBlock Text="On-site triage" Classes="caption" />
@@ -183,12 +196,6 @@
               <TextBlock Text="Licence" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
             </StackPanel>
           </Border>
-          <Border Classes="navItem" Classes.active="{Binding IsSearchSectionActive}" Tapped="OnSearchTapped">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-              <views:LineIcon Icon="search" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-              <TextBlock Text="Search index" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
-            </StackPanel>
-          </Border>
           <Border Classes="navItem" Classes.active="{Binding IsUpdatesSectionActive}" Tapped="OnUpdatesTapped">
             <StackPanel Orientation="Horizontal" Spacing="12">
               <views:LineIcon Icon="download" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
@@ -242,9 +249,6 @@
         <Panel IsVisible="{Binding IsLicensingSectionActive}">
           <views:LicensingView DataContext="{Binding Licensing}" />
         </Panel>
-        <Panel IsVisible="{Binding IsSearchSectionActive}">
-          <views:ContentSearchView DataContext="{Binding Search}" />
-        </Panel>
         <Panel IsVisible="{Binding IsUpdatesSectionActive}">
           <views:UpdatesView DataContext="{Binding Updates}" />
         </Panel>
@@ -269,10 +273,13 @@
           <Button Classes="cyanAction" Content="Open report" Command="{Binding ResultStep.OpenReportCommand}" />
         </Border>
         <!-- Stays CLICKABLE while the step is incomplete: clicking is what surfaces its inline validation. -->
-        <Border Grid.Column="2" Classes="ambientGlow" Classes.muted="{Binding !CanGoNext}" CornerRadius="14"
-                IsVisible="{Binding ShowNextButton}" HorizontalAlignment="Right">
-          <Button Classes="cyanAction" Classes.pending="{Binding !CanGoNext}" Content="{Binding NextLabel}" Command="{Binding NextCommand}" />
-        </Border>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" IsVisible="{Binding ShowNextButton}">
+          <Button Classes="ghost" Content="Scan now with defaults" Command="{Binding ScanNowWithDefaultsCommand}" IsVisible="{Binding IsTemplateStepActive}"
+                  ToolTip.Tip="Uses this computer's drives and the live-triage modules, then starts the scan." />
+          <Border Classes="ambientGlow" Classes.muted="{Binding !CanGoNext}" CornerRadius="14">
+            <Button Classes="cyanAction" Classes.pending="{Binding !CanGoNext}" Content="{Binding NextLabel}" Command="{Binding NextCommand}" />
+          </Border>
+        </StackPanel>
       </Grid>
     </Grid>
   </Grid>
