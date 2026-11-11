@@ -12,6 +12,14 @@ const ARCHES = [
   A("In context", ["PII Hit", "Regex Hit", "Keyword Hit", "Crypto Address Watchlist Hit"], () => import("./archetypes/hits-in-context.js")),
   A("Board", ["Persistence (On-Disk Catalog)", "Persistence (Live Snapshot)", "Persistence (systemd units)", "Persistence (cron)", "Service Installs", "Scheduled Tasks", "Run Keys"], () => import("./archetypes/persistence-board.js")),
   A("Console", ["Shell Command History", "OS Install Log", "System Log (syslog/messages)"], () => import("./archetypes/console.js")),
+  A("Conversation", ["Messages", "WhatsApp Messages", "Call Log", "WhatsApp Calls", "WhatsApp Group Events"], () => import("./archetypes/conversation.js")),
+  A("People", ["Contacts", "Contact Interactions", "WhatsApp Group Summary", "Accounts", "User Accounts", "Accounts (passwd/group)", "Recently Logged-On Users", "Last Login (lastlog)", "Docker Registry Credentials"], () => import("./archetypes/people.js")),
+  A("Ledger", ["Prefetch", "Amcache", "Shimcache", "BAM/DAM", "UserAssist", "Process Execution", "Logged Process Starts", "Process Activity", "Binary Integrity"], () => import("./archetypes/execution-ledger.js")),
+  A("Gallery", ["Photos", "Media", "Recovered Pictures", "Recovered Media", "Recovered Documents", "Recovered Databases", "Recovered Archives", "QuickLook Thumbnail Cache", "Desktop Screenshot", "Carved File Naming"], () => import("./archetypes/content.js")),
+  A("Reader", ["Notes", "Document Content", "Document Extraction", "Files With No Findings"], () => import("./archetypes/content.js")),
+  A("Timeline", ["Unified Logs", "Unified Logs (Lab)", "iPhone Unified Log Events", "Logon Events", "Account Changes", "Log Tampering", "Task Events", "Device Events", "Event Record", "Activation History", "Crash Logs", "Crash History", "Shutdown Delays", "Volume Shadow Copies", "Android Log Events"], () => import("./archetypes/event-timeline.js")),
+  A("App shelf", ["Installed Applications", "Extensions", "Package History (dpkg/apt)"], () => import("./archetypes/app-shelf.js")),
+  A("Chain", ["Download Provenance (Quarantine)", "Executable Download", "Downloads Without Source URL", "Correlated Finding"], () => import("./archetypes/evidence-chain.js")),
   A("Spec sheet", [], () => import("./archetypes/spec-sheet.js")),
 ];
 const SPEC = ARCHES[ARCHES.length - 1];

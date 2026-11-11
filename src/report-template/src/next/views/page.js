@@ -7,6 +7,8 @@ import briefs from "../../modules/sub-artifact-briefs.json";
 import { mountTable } from "./table.js";
 import { archetypeFor } from "./registry.js";
 
+const plural = (n) => `${fmtN(n)} ${n === 1 ? "record" : "records"}`;
+const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 const chosen = new Map(); // remembered View/Table choice per sub-artifact for this session
 
 function brief(sub) {
@@ -33,9 +35,10 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
 
   const head = el("div", { class: "vw-head" }, [
     el("div", {}, [el("div", { class: "vw-crumb" }, mod?.DisplayName ?? moduleId), el("h1", {}, subArtifact)]),
-    el("div", { class: "vw-head-r" }, [el("span", { class: "vw-count" }, stat ? `${fmtN(stat.count)} records` : "")]),
+    el("div", { class: "vw-head-r" }, [el("span", { class: "vw-count" }, stat ? plural(stat.count) : "")]),
   ]);
   const tools = el("div", { class: "vw-tools-line" });
+  tools.style.display = "contents";
   page.append(head, el("p", { class: "vw-status" }, "Loading records…"));
 
   (async () => {
@@ -47,11 +50,11 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
       return;
     }
     if (dead) return;
-    head.append(tools);
     page.replaceChildren(head);
     const right = head.querySelector(".vw-head-r");
+    right.append(tools);
     const count = right.querySelector(".vw-count");
-    count.textContent = `${fmtN(facts.length)} records${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
+    count.textContent = `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
     if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
     const b = brief(subArtifact);
     if (b) page.appendChild(b);
@@ -98,7 +101,7 @@ function mountTables(stage, app, subArtifact, facts, tools) {
   const live = [];
   if (!split) live.push(mountTable(stage, app, { facts, subArtifact, controls: tools }));
   else for (const t of types) {
-    const sec = el("section", { style: "margin-bottom:32px" }, [el("h2", { style: "font-size:var(--fs-title3);margin:0 0 12px" }, t)]);
+    const sec = el("section", { style: "margin-bottom:32px" }, [el("h2", { style: "font-size:var(--fs-title3);margin:0 0 12px" }, title(t))]);
     stage.appendChild(sec);
     live.push(mountTable(sec, app, { facts: facts.filter((f) => f.Fields.record_type === t), subArtifact: `${subArtifact} ${t}` }));
   }

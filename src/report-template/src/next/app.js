@@ -65,12 +65,14 @@ export async function createApp(shell, hooks = {}) {
     allFacts() {
       return (all ??= Promise.all(modules.map((m) => readModuleFacts(m.Id))).then((l) => l.flat().filter((f) => f.SubArtifact !== "Triage Verdict")));
     },
+    // verbatim like main's loadPayload: every island including the Triage Verdict
+    async verbatimFacts() { return (await Promise.all(modules.map((m) => readModuleFacts(m.Id)))).flat(); },
     async verdict() {
       if (!modules.some((m) => m.Id === CORRELATION_MODULE)) return null;
       return (await readModuleFacts(CORRELATION_MODULE)).find((f) => f.SubArtifact === "Triage Verdict") ?? null;
     },
     truncationOf: (moduleId, sub) => resolveTruncation(moduleId, sub, truncations),
-    async loadPayload() { return { ScanMetadata: meta, Facts: await app.allFacts(), FootprintEntries: footprint, Truncations: truncations }; },
+    async loadPayload() { return { ScanMetadata: meta, Facts: await app.verbatimFacts(), FootprintEntries: footprint, Truncations: truncations }; },
     go(route) { if (location.hash === route) window.dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = route; },
     async openRecord(fact, opts) {
       const m = drawerMods["./views/drawer.js"] && (await drawerMods["./views/drawer.js"]());

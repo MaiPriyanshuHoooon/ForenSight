@@ -1,5 +1,7 @@
 # Handoff — Apple redesign: GUI done, report next
 
+> **Superseded for the report work by [`HANDOFF-REPORT-NEXT.md`](./HANDOFF-REPORT-NEXT.md) (2026-11-12). §2 rules below still apply.**
+
 Branch: `ui/apple-redesign`. Design branch rules apply: **no code-reviewer / security-auditor /
 critique rounds**. Build, render, hand over; the operator checks by hand. Review only when merging to `main`.
 Every UI build applies the `apple-design` skill (`~/.claude/skills/apple-design/SKILL.md`).

@@ -1,12 +1,12 @@
 // Filter search: one term across every collected fact (metadata only), smart match with disclosed expansions, module scope, suggestions.
-import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, val } from "./evkit.js";
+import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl } from "./evkit.js";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "../../modules/smart-match.js";
-import { fmtInstant, isInstant, instantSearchSpellings } from "../../modules/dom.js";
 
-const MAX_RENDERED = 300; // ponytail: caps rendered rows, the summary always reports the true total
+const MAX_RENDERED = 500; // ponytail: caps rendered rows, the summary always reports the true total
 const CONCEPT_SAMPLE = 40000;
 
-const blobOf = (f) => [f.ModuleId ?? "", f.SubArtifact ?? "", ...Object.values(f.Fields ?? {}).filter((v) => v != null).flatMap((v) => instantSearchSpellings(String(v)))].join(" ").toLowerCase();
+// raw stored strings only, exactly as main's Filter Search matches
+const blobOf = (f) => [f.ModuleId ?? "", f.SubArtifact ?? "", ...Object.values(f.Fields ?? {}).filter((v) => v != null).map(String)].join(" ").toLowerCase();
 const matchBlob = (blob, sets) => sets.every((s) => s.substring.some((t) => blob.includes(t)) || s.boundary.some((t) => boundaryIncludes(blob, t)));
 
 /** Text with literal hits and expanded-term hits marked; literal wins on overlap, boundary terms mark whole words only. */
@@ -30,10 +30,10 @@ export function mount(host, app, opts = {}) {
   app.allFacts().then((all) => { if (alive) build(all); });
   function build(all) {
     clear(host);
-    const facts = all.filter((f) => f.ModuleId !== "analyzers.correlation" || f.SubArtifact === "Correlated Finding");
+    const facts = all;
     const blobs = new Map(); const blob = (f) => { let b = blobs.get(f); if (b == null) blobs.set(f, (b = blobOf(f))); return b; };
     const names = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
-    const counts = new Map(); for (const f of facts) counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
+    const counts = new Map(); for (const f of facts) if (f.ModuleId !== "analyzers.correlation") counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
     const input = el("input", { type: "search", class: "ev-input", placeholder: "Search every collected record", "aria-label": "Search every collected record", autocomplete: "off" });
     const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart match", onChange: () => run() });
     const disclosure = el("p", { class: "t-footnote tone-warn", style: "min-height:16px;margin:0 0 var(--s2)" }), summary = el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)", "aria-live": "polite" });
@@ -48,29 +48,53 @@ export function mount(host, app, opts = {}) {
 
     const pool = () => (scope ? facts.filter((f) => f.ModuleId === scope) : facts);
     const cache = new Map();
-    function suggestions() {
+    const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); // message-channel yield: no timer clamping
+    let idx = null; // time-sliced: builds every record's search text in the background so the page paints first
+    const indexAll = () => (idx ??= (async () => {
+      let t = performance.now();
+      for (const f of facts) { blob(f); if (performance.now() - t > 12) { await tick(); if (!alive) return; t = performance.now(); } }
+    })());
+    let sgTok = 0;
+    async function suggestions() {
+      const tok = ++sgTok, key = scope ?? "", p = pool();
       clear(sugg);
-      const key = scope ?? "", p = pool();
-      if (!cache.has(key)) cache.set(key, CONCEPTS.map((c) => { const set = expand(c); let n = 0; for (let i = 0; i < Math.min(p.length, CONCEPT_SAMPLE); i++) { const b = blob(p[i]); if (set.substring.some((t) => b.includes(t)) || set.boundary.some((t) => boundaryIncludes(b, t))) n++; } return { c, n, hi: HIGH_VALUE.has(c) }; }).filter((x) => x.n));
+      if (!cache.has(key)) {
+        sugg.appendChild(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0" }, "Finding common terms in this report…"));
+        await indexAll();
+        const out = [];
+        for (const c of CONCEPTS) {
+          await tick(); if (tok !== sgTok || !alive) return;
+          const set = expand(c); let n = 0;
+          for (let i = 0; i < Math.min(p.length, CONCEPT_SAMPLE); i++) { const b = blob(p[i]); if (set.substring.some((t) => b.includes(t)) || set.boundary.some((t) => boundaryIncludes(b, t))) n++; }
+          out.push({ c, n, hi: HIGH_VALUE.has(c) });
+        }
+        cache.set(key, out.filter((x) => x.n));
+      }
+      if (tok !== sgTok || !alive) return;
+      clear(sugg);
       const present = cache.get(key); if (!present.length) return;
       const row = (label, list) => list.length ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map((x) => el("button", { type: "button", class: "chip", onClick: () => { input.value = x.c; run(); input.focus(); } }, [x.hi ? el("i", { class: "sevdot medium", "aria-hidden": "true" }) : null, x.c, el("span", { class: "n c-3" }, fmt(x.n))])))] : [];
       sugg.append(...row("High-value terms found in this report", present.filter((x) => x.hi).sort((a, b) => b.n - a.n)), ...row("Also present", present.filter((x) => !x.hi).sort((a, b) => b.n - a.n).slice(0, 14)));
     }
+    // the matching fields come first, each shown around the hit, so a listed record always shows why it matched
     function card(f, hl) {
-      const m = (v) => mark(v, ...hl);
-      const fields = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "" && !String(k0(v)).startsWith("data:")).slice(0, 14);
+      const m = (v) => mark(v, ...hl), terms = [...hl[0], ...hl[1], ...hl[2]];
+      const hit = (t) => { const low = t.toLowerCase(); return terms.some((x) => x && low.includes(x)); };
+      const win = (t) => { if (t.length <= 400) return t; const low = t.toLowerCase(), at = Math.max(0, Math.min(...terms.filter(Boolean).map((x) => low.indexOf(x)).filter((i) => i >= 0), t.length) - 120); return `${at ? "… " : ""}${t.slice(at, at + 400)}${at + 400 < t.length ? " …" : ""}`; };
+      const all = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]);
+      const hits = all.filter(([, v]) => hit(v)), rest = all.filter(([, v]) => !hit(v)).slice(0, Math.max(0, 14 - hits.length));
+      const fields = [...hits, ...rest];
       return el("button", { type: "button", class: "card sr-card", style: "text-align:left;width:100%", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [
         el("div", { class: "flex gap3", style: "flex-wrap:wrap" }, [el("b", {}, m(f.SubArtifact ?? "—")), el("span", { class: "c-3 t-footnote" }, m(names.get(f.ModuleId) ?? f.ModuleId ?? "")), f.Severity ? sevPill(f) : null]),
-        el("div", { class: "sr-fields" }, fields.flatMap(([k, v]) => [el("span", {}, lbl(k)), el("span", {}, m(isInstant(v) ? fmtInstant(v) : ct(String(val(k, v))).slice(0, 400)))])),
+        el("div", { class: "sr-fields" }, fields.flatMap(([k, v]) => [el("span", {}, lbl(k)), el("span", {}, m(win(v.startsWith("data:") ? `${v.slice(0, 60)}… (${fmt(v.length)} characters)` : v)))])),
       ]);
     }
-    const k0 = (v) => v;
     function run() {
       smart = smartBox.checked;
       const tokens = input.value.trim().split(/\s+/).filter(Boolean), p = pool(), scopeName = scope ? names.get(scope) ?? scope : null;
       clear(results); clear(disclosure);
       if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} records). Type a term, or pick a suggestion.` : "Type a term, or pick a suggestion."; sugg.hidden = false; suggestions(); return; }
-      sugg.hidden = true;
+      sugg.hidden = true; sgTok++;
       const sets = tokens.map((t) => (smart ? expand(t) : { substring: [t.toLowerCase()], boundary: [] })), lit = tokens.map((t) => t.toLowerCase());
       if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s) => s !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart match also matching: ${lines.join("  ·  ")}`; }
       const expSub = smart ? [...new Set(sets.flatMap((s) => s.substring))].filter((t) => !lit.includes(t)) : [], expBound = smart ? [...new Set(sets.flatMap((s) => s.boundary))] : [];

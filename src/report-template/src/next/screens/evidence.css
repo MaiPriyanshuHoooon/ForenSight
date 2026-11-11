@@ -149,3 +149,25 @@ mark.exp { background: var(--sev-medium-fill); color: inherit; border-radius: 3p
 }
 
 .viz-tools button.txt { width: auto; padding: 0 9px; font-size: var(--fs-footnote); }
+/* critical hits: one clean row per hit, grouped cards */
+.crit-filters { gap: var(--s3) var(--s5); }
+.crow { display: flex; align-items: center; gap: var(--s3); border-radius: var(--r-row); padding-left: var(--s3); } .thumb-ph { width: 44px; flex: none; }
+.crow:hover { background: var(--fill-2); }
+.crow-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 22px minmax(0, 1fr) 14px; gap: var(--s3); align-items: center; text-align: left; padding: var(--s3) var(--s4) var(--s3) var(--s4); border-radius: var(--r-row); }
+.crow .gly { display: grid; place-items: center; }
+.crow .ftitle, .crow .fchain { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.crow .fchain { margin-top: 2px; color: var(--label-3); font-size: var(--fs-subhead); }
+.crow .why { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.crow .chev { width: 14px; height: 14px; color: var(--label-4); }
+.crow .thumb-btn { flex: none; } .crow .thumb { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--fill-1); display: block; }
+
+/* integrity: tables show every row inside the card, settings keep a readable name column, long notes fold */
+.cor-tscroll.flat { max-height: none; }
+.int-tbl td:first-child, .int-tbl th:first-child { width: 240px; min-width: 200px; }
+.int-tbl td:nth-child(2) { white-space: nowrap; }
+.int-more > summary { cursor: pointer; color: var(--tint-strong); font-size: var(--fs-subhead); font-weight: 560; padding: var(--s1) 0; }
+.int-more[open] > summary { margin-bottom: var(--s2); }
+/* malware: rows that share one reason fold under a counted heading */
+.mw-group { margin: 0 var(--s4) var(--s2); border-radius: var(--r-row); background: var(--fill-2); box-shadow: 0 0 0 1px var(--hairline) inset; }
+.mw-group > summary { cursor: pointer; padding: var(--s3) var(--s4); font-size: var(--fs-subhead); color: var(--label-2); }
+.mw-group > summary b { color: var(--label-1); }

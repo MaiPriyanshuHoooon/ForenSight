@@ -31,8 +31,8 @@ function filters(ds, spec, onChange) {
   const upd = () => onChange(F);
   const tl = spec.money ? ds.TX.map((x) => x.dn) : days, mn = spec.money ? Math.min(...tl) : lo, mx = spec.money ? Math.max(...tl) : hi;
   const kids = [
-    el("label", { class: "ev-date" }, ["From", el("input", { type: "date", min: ymd(mn), max: ymd(mx), onChange: (e) => { F.d0 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
-    el("label", { class: "ev-date" }, ["To", el("input", { type: "date", min: ymd(mn), max: ymd(mx), onChange: (e) => { F.d1 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
+    el("label", { class: "ev-date" }, ["From", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mn), onChange: (e) => { F.d0 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
+    el("label", { class: "ev-date" }, ["To", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mx), onChange: (e) => { F.d1 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
   ];
   if (spec.calls) {
     kids.push(...ds.CH.map((c) => chip(c, true, (on) => { const i = chAll.indexOf(c); on ? F.chs.add(i) : F.chs.delete(i); upd(); })), chip("SMS", true, (on) => { on ? F.chs.add(ds.SMS) : F.chs.delete(ds.SMS); upd(); }));
@@ -292,12 +292,12 @@ function overview(host, app, facts) {
       chk.state === "clean" ? el("p", { class: "t-footnote c-3", style: "margin-top:var(--s3)" }, "Offline Amnesty MVT indicator bundles (STIX 2.1) compared with this phone's apps, processes, URLs, domains, e-mail addresses and attachment hashes. A clean result means none of these known indicators appeared in what was collected; it is not proof the phone is uncompromised. Coverage per indicator type is in Scan Integrity.") : null]));
   }
   const dev = phone.find((f) => f.SubArtifact === "Device");
-  if (dev) host.appendChild(el("section", { class: "card", style: "margin-top:var(--s5)" }, [el("div", { class: "card-head" }, el("h3", {}, "Device record")), el("dl", { class: "dl", style: "grid-template-columns:minmax(120px,220px) 1fr" }, Object.entries(dev.Fields ?? {}).filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", {}, lbl(k)), el("dd", { class: "mono", style: "text-align:left;word-break:break-all" }, ct(String(v)))]))]));
+  if (dev) host.appendChild(el("section", { class: "card", style: "margin-top:var(--s5)" }, [el("div", { class: "card-head" }, el("h3", {}, "Device record")), el("dl", { class: "dl", style: "grid-template-columns:minmax(120px,220px) 1fr" }, Object.entries(dev.Fields ?? {}).filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", {}, lbl(k)), el("dd", { class: /^[\w.+-]*[\d:/_-]{8,}[\w.]*$|^[0-9a-f]{12,}$/i.test(String(v)) ? "mono" : "", style: "text-align:left;word-break:break-all" }, ct(String(v)))]))]));
   const accts = phone.filter((f) => f.SubArtifact === "Accounts");
-  if (accts.length) host.appendChild(el("section", { class: "card", style: "margin-top:var(--s5)" }, [el("div", { class: "card-head" }, el("h3", {}, `Accounts on the phone · ${accts.length}`)), el("div", {}, accts.map((a) => el("button", { type: "button", class: "row", style: "width:100%;text-align:left", onClick: () => app.openRecord(a, { title: a.Fields?.account_name ?? "Account", siblings: accts }) }, [el("span", { class: "grow" }, [el("div", { class: "title mono" }, a.Fields?.account_name ?? "—"), el("div", { class: "meta" }, a.Fields?.application ?? a.Fields?.account_type ?? "")])])))]));
+  if (accts.length) host.appendChild(el("section", { class: "card", style: "margin-top:var(--s5)" }, [el("div", { class: "card-head" }, el("h3", {}, `Accounts on the phone · ${accts.length}`)), el("div", {}, accts.map((a) => el("button", { type: "button", class: "row", style: "width:100%;text-align:left", onClick: () => app.openRecord(a, { title: a.Fields?.account_name ?? "Account", siblings: accts }) }, [el("span", { class: "grow" }, [el("div", { class: "title" }, a.Fields?.account_name ?? "—"), el("div", { class: "meta" }, a.Fields?.application ?? a.Fields?.account_type ?? "")]), a.Fields?.account_type && a.Fields?.application ? el("span", { class: "chip" }, a.Fields.account_type) : null])))]));
   const counts = new Map(); for (const f of phone) { const k = `${f.ModuleId}|${f.SubArtifact}`; counts.set(k, (counts.get(k) ?? 0) + 1); }
   host.appendChild(el("h2", { class: "t-title3", style: "margin:var(--s8) 0 var(--s3)" }, "What the extraction yielded"));
-  host.appendChild(el("div", { class: "stage-grid" }, [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [mid, sub] = k.split("|"); return el("button", { type: "button", class: "card", style: "text-align:left", onClick: () => app.go(`#/m/${encodeURIComponent(mid)}/${encodeURIComponent(sub)}`) }, [el("div", { class: "v" }, fmt(n)), el("div", { class: "l" }, sub)]); })));
+  host.appendChild(el("div", { class: "stage-grid" }, [...counts].filter(([k]) => !(dev && k.endsWith("|Device"))).sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [mid, sub] = k.split("|"); return el("button", { type: "button", class: "card", style: "text-align:left", onClick: () => app.go(`#/m/${encodeURIComponent(mid)}/${encodeURIComponent(sub)}`) }, [el("div", { class: "v" }, fmt(n)), el("div", { class: "l" }, sub)]); })));
 }
 
 export function mount(host, app, opts = {}) {

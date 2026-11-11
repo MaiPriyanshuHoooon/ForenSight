@@ -5,8 +5,9 @@ import { SEV_NAME, dkey, dlabel } from "../../modules/insight-kit.js";
 import { icon, sv } from "../shell/icons.js";
 import { tip, sevPill } from "../shell/kit.js";
 import { cleanText } from "../shell/text.js";
-import { vizCard } from "../dash/charts.js";
+import { vizCard, footprintCard } from "../dash/charts.js";
 import { buildVerdict } from "../dash/verdict.js";
+import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
 import "./top.css";
 
 const DAY = 864e5, RANK = { low: 0, medium: 1, high: 2, critical: 3 };
@@ -47,7 +48,7 @@ function criticalCard(app, { rows, crit }) {
 }
 
 /** Stacked severity bars per day, drag to zoom, click a day for Story. */
-function dayChart(app, findings, scanMs) {
+function dayChart(app, findings, scanMs, tall) {
   const dated = findings.filter((f) => f.t0 != null);
   if (!dated.length) return null;
   const keys = dated.map((f) => dkey(f.t0)), scanKey = Number.isFinite(scanMs) ? dkey(scanMs) : null;
@@ -66,7 +67,7 @@ function dayChart(app, findings, scanMs) {
   const dayTip = (d) => ({ title: dlabel(d.key), rows: tot(d) ? ["critical", "high", "medium", "low"].filter((k) => d[k]).map((k) => [SEV_NAME[k], d[k], k]) : [["No findings", ""]], note: tot(d) ? "Click to open this day in Story" : null });
   function draw() {
     W = svg.clientWidth || W;
-    const H = viz.isExpanded() ? 420 : 240, vis = days.slice(a, b + 1), mx = Math.max(4, ...vis.map(tot)), nice = mx <= 6 ? 2 : mx <= 12 ? 4 : Math.ceil(mx / 5 / 5) * 5, top = Math.ceil(mx / nice) * nice;
+    const H = viz.isExpanded() ? 420 : tall ? 330 : 240, vis = days.slice(a, b + 1), mx = Math.max(4, ...vis.map(tot)), nice = mx <= 6 ? 2 : mx <= 12 ? 4 : Math.ceil(mx / 5 / 5) * 5, top = Math.ceil(mx / nice) * nice;
     const bw = (W - L) / vis.length, Y = (v) => T + (H - B - T) * (1 - v / top), P = [];
     for (let v = 0; v <= top; v += nice) P.push(sv("line", { class: "grid-line", x1: L, x2: W, y1: Y(v), y2: Y(v) }), sv("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, String(v)));
     const step = Math.max(1, Math.ceil(vis.length / Math.max(2, Math.floor((W - L) / 70))));
@@ -106,7 +107,10 @@ export function mount(host, app) {
   host.append(
     el("div", { class: "page-head" }, [el("div", {}, el("h1", {}, "Dashboard")), el("div", { class: "flex gap2" }, [elev > 0 ? el("span", { class: "chip" }, [icon("key"), "Elevated scan"]) : null, el("span", { class: "chip" }, [icon("shield"), `${fmtN(app.shown.length)} module${app.shown.length === 1 ? "" : "s"} ran`])])]), body);
 
-  const foot = el("div", { class: "footline" }, [el("span", {}, [el("b", {}, fmtN(S.totalCollected)), " facts collected"]), items != null ? el("span", {}, [el("b", {}, fmtN(items)), " items examined"]) : null, el("span", {}, [el("b", {}, elapsed), " scan time"]), el("span", {}, [el("b", {}, fmtN(app.shown.length)), " modules"]), el("a", { class: "link", href: "#/integrity" }, "Open Scan integrity")]);
+  // facts removed as system noise, read from the report's own footprint entry; absent means no figure is shown
+  const noise = (() => { for (const e of app.footprint) { const m = e.ModuleId === "report" && /System-noise drop:\s*([\d,]+) fact/.exec(e.Detail ?? ""); if (m) return Number(m[1].replace(/,/g, "")); } return null; })();
+  const kept = S.totalCollected, inReport = S.totalFacts, b = (n) => el("b", {}, fmtN(n));
+  const foot = el("div", { class: "footline" }, [el("span", {}, [b(kept + (noise ?? 0)), " facts collected"]), noise ? el("span", {}, [b(noise), " system noise removed"]) : null, el("span", {}, [b(inReport), " in this report"]), items != null ? el("span", {}, [b(items), " items examined"]) : null, el("span", {}, [el("b", {}, elapsed), " scan time"]), el("span", {}, [b(app.shown.length), " modules"]), el("a", { class: "link", href: "#/integrity" }, "Open Scan integrity")]);
 
   // modules that ran incomplete or not at all are said first, never shown as clean runs
   const warn = app.shown.filter((m) => m.IncompleteReason);
@@ -117,11 +121,14 @@ export function mount(host, app) {
   let dead = false;
   Promise.all([app.verdict(), app.allFacts()]).then(([vf, facts]) => {
     if (dead) return;
+    // the count the Correlation page shows: every linked finding (posture included), unlinked signals excluded
+    const linked = facts.filter((f) => f.ModuleId === CORRELATION_MODULE && f.SubArtifact === "Correlated Finding").map(parseFinding).filter((f) => f.rule !== "COR-UNLINKED-01").length;
     const findings = buildStory(facts), crit = criticalRows(app, facts, findings);
-    const { hero, order } = buildVerdict(app, vf, app.truncations, { critical: crit.crit, findings: findings.length, os: OS[meta.HostOs] });
-    const chart = dayChart(app, findings, Date.parse(meta.ScanStartUtc));
+    const { hero, order } = buildVerdict(app, vf, app.truncations, { critical: crit.crit, findings: linked, os: OS[meta.HostOs] });
+    const fp = app.footprint.length ? footprintCard(app) : null, chart = dayChart(app, findings, Date.parse(meta.ScanStartUtc), !!fp);
     if (chart) stops.push(chart.stop);
-    body.replaceChildren(...[warnCard, hero, order ? section("Order of work") : null, order, ...(crit.rows.length ? criticalCard(app, crit) : []), chart ? section("Findings by day") : null, chart?.node, foot].filter(Boolean));
+    const pair = chart && fp ? el("div", { class: "dash-pair" }, [chart.node, fp]) : null;
+    body.replaceChildren(...[warnCard, hero, order ? section("Order of work") : null, order, ...(crit.rows.length ? criticalCard(app, crit) : []), chart || fp ? section(chart ? "Over time" : "What the tool did") : null, pair ?? chart?.node ?? fp, foot].filter(Boolean));
   }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "The verdict could not be read"), el("p", { class: "t-subhead c-2" }, "The correlation island failed to decode, so there is no verdict to show, not even a clean one."), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
   return { unmount() { dead = true; stops.forEach((s) => s()); } };
 }

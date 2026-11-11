@@ -3,14 +3,15 @@ import { el, fmtDateTimeUtc, fmtInstantZone, hasDisplayZone, displayZoneName, is
 import { exportCsv, exportJson } from "../../modules/export.js";
 import { icon } from "./icons.js";
 import { menu } from "./kit.js";
-import { printExhibit, completePages } from "./print.js";
+import { printExhibit, completePages, installNativePrint } from "./print.js";
 import { fmtN } from "../../modules/dom.js";
+import { viewExport } from "./viewexport.js";
 import { THEMES, getTheme, setTheme } from "./theme.js";
 
 const MAC = /Mac|iP/.test(navigator.platform);
 
 function zoneToggle() {
-  const zones = isUtcDisplayZone() || !hasDisplayZone() ? [false] : [true, false];
+  const zones = isUtcDisplayZone() ? [false] : [true, false];
   const bs = zones.map((z) => ({ z, b: el("button", { type: "button", onClick: () => setZoneTimeDisplay(z) }) }));
   const sync = () => bs.forEach(({ z, b }) => { b.textContent = z ? displayZoneName() : "UTC"; b.setAttribute("aria-pressed", String(isZoneTimeDisplay() === z)); });
   sync(); onDisplayTimezoneChange(sync);
@@ -41,18 +42,33 @@ function searchBox(app) {
 }
 
 export function buildToolbar(app) {
+  installNativePrint(app);
   const meta = app.meta, src = meta.EvidenceSource ?? {};
   const scanned = hasDisplayZone() ? fmtInstantZone(meta.ScanStartUtc) : fmtDateTimeUtc(meta.ScanStartUtc ?? "");
   const pick = el("select", { class: "theme-pick no-print", id: "fs-theme", "aria-label": "Colour theme", onChange: (e) => setTheme(e.target.value) }, Object.entries(THEMES).map(([k, v]) => el("option", { value: k, selected: getTheme() === k ? "" : null }, v)));
-  const exp = el("button", { class: "btn no-print", "aria-haspopup": "menu", onClick: () => menu(exp, [
-    ["-", "Print or save as PDF"],
-    ["Summary exhibit: totals, charts, every screen's headline", () => printExhibit(app, "summary")],
-    ["This page only, with its filters as shown", () => printExhibit(app, "page")],
-    [`Complete record: every row, about ${fmtN(completePages(app))} pages`, () => printExhibit(app, "complete")],
-    ["-", "Data"],
-    ["Facts as CSV (credentials masked)", async () => exportCsv(await app.allFacts(), meta)],
-    ["Full payload as JSON", async () => exportJson(await app.loadPayload(), meta)],
-  ]) }, [icon("download"), "Export"]);
+  const copyLink = async () => {
+    const url = location.href;
+    try { await navigator.clipboard.writeText(url); return; } catch { /* file:// pages may refuse the async clipboard */ }
+    const t = el("textarea", { style: "position:fixed;opacity:0" }); t.value = url; document.body.append(t); t.select();
+    try { document.execCommand("copy"); } finally { t.remove(); }
+  };
+  const exp = el("button", { class: "btn no-print", "aria-haspopup": "menu", onClick: () => {
+    const v = viewExport.cur;
+    menu(exp, [
+      ["-", "Print or save as PDF"],
+      ["Summary exhibit: totals, charts, every screen's headline", () => printExhibit(app, "summary")],
+      ["This page only, with its filters as shown", () => printExhibit(app, "page")],
+      [`Complete record: every row, about ${fmtN(completePages(app))} pages`, () => printExhibit(app, "complete")],
+      ...(v ? [["-", `This view: ${v.label}`], [`Rows shown as CSV (${fmtN(v.rows())})`, v.csv], [`Rows shown as JSON (${fmtN(v.rows())})`, v.json]] : []),
+      ["-", "Whole report"],
+      ["All facts as CSV (credentials masked)", async () => exportCsv(await app.verbatimFacts(), meta)],
+      ["Full payload as JSON", async () => exportJson(await app.loadPayload(), meta)],
+      ["-", "Share"],
+      ["Copy link to this view (opens on this computer)", copyLink],
+    ]);
+    const m = document.querySelector(".menu"); // right-align under the button, inside the window
+    if (m) { m.style.left = "auto"; m.style.right = Math.max(12, innerWidth - exp.getBoundingClientRect().right) + "px"; }
+  } }, [icon("download"), "Export"]);
   return el("header", { class: "toolbar" }, [
     el("div", { class: "tb-ctx" }, [
       el("span", {}, [icon("laptop"), app.isPhone ? (src.Model ?? src.Identifier ?? "Phone") : (meta.HostOs ?? "Computer")]),

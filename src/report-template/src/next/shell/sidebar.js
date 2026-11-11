@@ -23,21 +23,20 @@ export function buildSidebar(app) {
   const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
   const top = [
     ["#/dashboard", "Dashboard", "dashboard"],
+    ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
     ["#/correlation", "Correlation", "link", corr ? [corr.count, worstTier(corr)] : null],
-    ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "User activity", "user"]]),
   ];
-  const findings = [["#/modules", "All modules", "layers"], ["#/critical", "Critical hits", "alert"], ["#/malware", "Malware detection", "shield"], ["#/search", "Filter search", "search"]];
+  const findings = [["#/critical", "Critical hits", "alert"], ["#/malware", "Malware detection", "shield"], ["#/search", "Filter search", "search"]];
   const link = (href, name, ic, pip) => el("a", { class: "nav-item nav-top", href, "data-route": href }, [icon(ic), el("span", {}, name), pip ? el("span", { class: "pip" }, [pip[1] ? el("i", { class: `sevdot ${pip[1]}` }) : null, fmtN(pip[0])]) : null]);
   const modNode = (m) => {
     const subs = [...(app.index.get(m.Id) ?? [])];
     const total = subs.reduce((n, [, b]) => n + b.count, 0), worst = subs.reduce((w, [, b]) => worstOf(w, worstTier(b)), null);
     const wrap = el("div", { class: "nav-mod" });
-    const chev = el("button", { type: "button", class: "nav-chev", "aria-label": `Toggle ${m.DisplayName} sub-artifacts`, "aria-expanded": "false", onClick: () => chev.setAttribute("aria-expanded", String(wrap.classList.toggle("open"))) }, icon("chevron"));
-    if (!subs.length) { chev.style.visibility = "hidden"; chev.tabIndex = -1; }
-    const route = `#/m/${encodeURIComponent(m.Id)}`;
-    const label = el("a", { class: "nav-item nav-modlink", href: route, "data-route": route, title: m.IncompleteReason ?? m.DisplayName }, [el("span", {}, m.DisplayName), worst ? el("i", { class: `sevdot ${worst}`, role: "img", "aria-label": `Worst finding here: ${worst}` }) : null, el("span", { class: `count${m.IncompleteReason ? " warn" : ""}` }, fmtN(total))]);
+    const row = el("button", { type: "button", class: "nav-item nav-modlink nav-mod-row", "aria-expanded": "false", title: m.IncompleteReason ?? m.DisplayName }, [el("span", { class: "nav-chev" }, icon("chevron")), el("span", { class: "grow" }, m.DisplayName), worst ? el("i", { class: `sevdot ${worst}`, role: "img", "aria-label": `Worst finding here: ${worst}` }) : null, el("span", { class: `count${m.IncompleteReason ? " warn" : ""}` }, fmtN(total))]);
+    row.addEventListener("click", () => row.setAttribute("aria-expanded", String(wrap.classList.toggle("open"))));
+    if (!subs.length) row.disabled = true;
     const list = el("div", { class: "nav-sub" }, subs.map(([sub, b]) => { const r = subRoute(m.Id, sub), w = worstTier(b); return el("a", { class: "nav-item", href: r, "data-route": r, title: sub }, [el("span", {}, sub), w ? el("i", { class: `sevdot ${w}`, role: "img", "aria-label": `Worst finding here: ${w}` }) : null, el("span", { class: "count" }, fmtN(b.count))]); }));
-    wrap.append(el("div", { class: "nav-mod-row" }, [chev, label]), list);
+    wrap.append(row, list);
     return wrap;
   };
   const isAnalyzer = (m) => m.Id.startsWith("analyzers.");
@@ -45,7 +44,7 @@ export function buildSidebar(app) {
   const groups = [el("div", { class: "nav-cap" }, "Modules"), ...collectors.map(modNode), ...(analyzers.length ? [el("div", { class: "nav-cap" }, "Analyzers"), ...analyzers.map(modNode)] : [])];
   const phoneSub = app.isPhone ? [["#/device/calls", "Calls", "terminal"], ["#/device/network", "Network", "wifi"], ["#/device/money", "Money", "key"]].map(([h, n, ic]) => el("a", { class: "nav-item", style: "margin-left:28px;height:32px;font-size:13px;font-weight:450", href: h, "data-route": h }, [icon(ic), el("span", {}, n)])) : [];
   const topNodes = top.flatMap((t) => [link(...t), ...(t[0] === "#/device" ? phoneSub : [])]);
-  const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...topNodes, el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...groups]);
+  const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...topNodes, el("div", { class: "sb-sep" }), ...groups, el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t))]);
   const host = meta.EvidenceSource?.Model ?? meta.EvidenceSource?.Identifier ?? meta.HostOs ?? "";
   const aside = el("aside", { class: "sidebar", "aria-label": "Report navigation" }, [
     el("div", { class: "sb-brand" }, [el("div", { class: "sb-mark" }, el("img", { src: brandUrl, alt: "", width: 30, height: 30 })), el("div", {}, [el("div", { class: "t-headline", style: "font-size:15px" }, "ForenSight"), el("div", { class: "t-caption c-3" }, "Triage report")])]),
@@ -60,7 +59,7 @@ export function buildSidebar(app) {
     const hit = links.find((a) => a.dataset.route === route) ?? links.filter((a) => route.startsWith(`${a.dataset.route}/`)).sort((a, b) => b.dataset.route.length - a.dataset.route.length)[0];
     links.forEach((a) => { if (a === hit) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     const cur = aside.querySelector('.nav-sub [aria-current="page"]');
-    if (cur) { const w = cur.closest(".nav-mod"); w.classList.add("open"); w.querySelector(".nav-chev").setAttribute("aria-expanded", "true"); cur.scrollIntoView({ block: "nearest" }); }
+    if (cur) { const w = cur.closest(".nav-mod"); w.classList.add("open"); w.querySelector(".nav-modlink").setAttribute("aria-expanded", "true"); cur.scrollIntoView({ block: "nearest" }); }
   };
   return { aside, setActive };
 }

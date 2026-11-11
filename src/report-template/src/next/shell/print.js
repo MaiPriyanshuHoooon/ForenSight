@@ -3,6 +3,7 @@
 import { el, fmtN } from "../../modules/dom.js";
 import { estimateCompletePageCount } from "../../modules/print-modes.js";
 import { subRoute } from "./sidebar.js";
+import { viewExport } from "./viewexport.js";
 
 const screens = import.meta.glob("../screens/*.js");
 const pageMods = import.meta.glob("../views/page.js");
@@ -17,6 +18,9 @@ function stamp(app, mode) {
     el("p", {}, total > 0 ? `The complete, untrimmed record is ${fmtN(total)} fact(s) in 'facts.json', written beside this report.` : "The complete, untrimmed record is in 'facts.json', written beside this report."),
     sha ? el("p", {}, ["facts.json SHA-256: ", el("span", { class: "mono" }, sha)]) : el("p", {}, "NOTE: facts.json could not be hashed when this report was generated, so this exhibit cites the complete record without a verifying digest. See the footprint log."),
   ];
+  // a filtered exhibit states the filter and row count in force, like main's print-modes filterStamp
+  const status = document.querySelector("#page .vw-status")?.textContent?.trim(), v = viewExport.cur;
+  if (mode === "page" && (status || v)) lines.splice(2, 0, el("p", { style: "font-weight:600" }, `Filter in force: ${v?.label ? `${v.label}, ` : ""}${status ? `showing ${status}` : `${fmtN(v.rows())} row(s) shown`}`));
   return el("div", { class: "print-stamp card", style: "margin-bottom:16px" }, lines);
 }
 
@@ -61,5 +65,20 @@ export async function printExhibit(app, mode) {
   window.addEventListener("afterprint", cleanup);
   window.print();
   setTimeout(() => { if (!document.hidden) cleanup(); }, 2000);
+}
+
+// A print that did not come from the Export menu has no mode set: stamp it partial (the page's own tables and findings expand themselves on beforeprint).
+export function installNativePrint(app) {
+  let st = null;
+  window.addEventListener("beforeprint", () => {
+    if (document.documentElement.dataset.printMode) return;
+    st = stamp(app, "page"); st.classList.add("print-only");
+    document.getElementById("page")?.prepend(st);
+  });
+  window.addEventListener("afterprint", () => { st?.remove(); st = null; });
+  // Ctrl/Cmd+P is the complete record, as main's native print was; the browser's menu print falls back to the stamped page
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") { e.preventDefault(); printExhibit(app, "complete"); }
+  });
 }
 void subRoute;

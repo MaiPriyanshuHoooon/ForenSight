@@ -381,13 +381,13 @@ Four fixed tiers, used identically in badges, chart segments and table flags.
 
 | Tier | Meaning | Examples |
 |---|---|---|
-| **Low** | Contextual | Baseline system facts; PII shape-only match; any PII or list hit outside a user file (browser, app data, system); a known public value (token contract, genesis address, documented test card); weak checksums (Solana on-curve, IMEI, ICCID) |
-| **Medium** | Notable, unverified | Checksum-valid (or label-word-backed Aadhaar) PII in a user file; keyword/regex hit in a user file; a usable secret outside a user file; JWT in a user file; test payment key; entropy container heuristic |
+| **Low** | Contextual | Baseline system facts; PII shape-only match (including an email/phone outside a user file); any PII or list hit outside a user file (browser, app data, system); a known public value (token contract, genesis address, documented test card); weak checksums (Solana on-curve, IMEI, ICCID) |
+| **Medium** | Notable, unverified | Checksum-valid (or label-word-backed Aadhaar) PII in a user file; an email address or phone number in a user file; keyword/regex hit in a user file; a usable secret outside a user file; JWT in a user file; test payment key; entropy container heuristic |
 | **High** | Confirmed, case-linked | Crypto watchlist match, known-bad hash, YARA hit, EFS/encrypted archive, posture ceiling; a usable secret (private key, BIP-39 phrase with context, live cloud/API/DB/payment key) in a user file; an operator `.high` list hit in a user file |
 | **Critical** | Immediate operator attention | Two separable classes on one tier: `CriticalFde` (active FDE / running encryptor) and `CriticalIoc` (known-bad image running, or an ESTABLISHED socket to a known-bad endpoint) |
 
 PII severity is an **evidence ladder** (amended 2026-11-11): a checksum proves a string is well-formed,
-not that it is the suspect's. Format only is Low; a checksum in a user's own file is Medium; High needs a
+not that it is the suspect's. Format only is Low; a checksum, or an email/phone (contact detail), in a user's own file is Medium; High needs a
 case link (watchlist, hash set, YARA) or a usable secret in a user file. Every PII and list hit carries a
 `severity_basis` field saying why. "User file" is `UserFilePaths.IsUserFile` (the same test the verdict uses);
 the starter known-public list is embedded and extendable under `<sidecar>/pii-known-public/*.txt`.

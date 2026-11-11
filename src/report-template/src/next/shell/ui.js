@@ -46,6 +46,7 @@ export function miniTable(cols, rows, { page = 25, onRow, searchText, empty: emp
     if (!list.length) body.replaceChildren(el("tr", {}, el("td", { colspan: cols.length, class: "empty-state" }, emptyText)));
     info.textContent = `${fmtN(list.length)} of ${fmtN(rows.length)} row${rows.length === 1 ? "" : "s"}`;
     pager.replaceChildren(el("span", { class: "t-footnote c-3", style: "align-self:center" }, `Page ${p + 1} of ${pages}`), el("button", { class: "btn", disabled: p === 0 ? "" : null, onClick: () => { p--; draw(); } }, "Previous"), el("button", { class: "btn", disabled: p >= pages - 1 ? "" : null, onClick: () => { p++; draw(); } }, "Next"));
+    pager.style.display = pages <= 1 ? "none" : "";
   }
   draw();
   host.append(el("div", { class: "flex between", style: "margin-bottom:10px" }, [info, search]), el("div", { style: "overflow-x:auto" }, table), pager);

@@ -4,7 +4,7 @@ import { el, S, SEV, vizCard, svgZoom, tipShow, tipHide, TIER_RANK, plural } fro
 import { clip } from "../../modules/correlation-ui.js";
 
 const portOf = (a) => String(a ?? "").split(":").pop();
-const MAP_COL_W = 540, MAP_MAX_H = 720, RH = 30, LW = 190, GAP = 36, RW = 270, PAD = 12, COL_GAP = 20, TOP = 30, GROUP_GAP = 14;
+const MAP_COL_W = 620, RH = 30, LW = 230, GAP = 36, RW = 310, PAD = 12, COL_GAP = 20, TOP = 30, GROUP_GAP = 14;
 
 /** E: buildEndpoints result; flagOf(fact) -> {tier,text}|null; open(fact) opens a record. Returns the card element. */
 export function networkMap(E, flagOf, open) {
@@ -13,10 +13,10 @@ export function networkMap(E, flagOf, open) {
   let z = null;
   const card = vizCard({ title: "Network map", sub: `${plural(E.conns.length, "socket")}. Solid: connected. Dashed: listening. Colour: flagged.`, bodyCls: "panable", onZoom: (f) => z?.zoom(f), onReset: () => z?.reset(), onExpand: () => draw() });
 
-  function build(cols) {
+  function build(cols, cw) {
     const { left } = mapNodes(E.conns);
     const rowsOf = (p) => p.remotes.size + (p.listen.length ? 1 : 0), groupH = (p) => rowsOf(p) * RH + GROUP_GAP;
-    const colW = PAD + LW + GAP + RW + PAD;
+    const colW = Math.max(PAD + LW + GAP + RW + PAD, Math.floor((cw - (cols - 1) * COL_GAP) / cols)), RWD = colW - PAD * 2 - LW - GAP;
     // fill columns in reading order, moving on once a column holds its share
     const share = left.reduce((n, p) => n + groupH(p), 0) / cols, columns = [[]];
     let used = 0;
@@ -61,14 +61,14 @@ export function networkMap(E, flagOf, open) {
     // pills over the lines
     for (const { p, py, lx, rx, targets } of drawn) {
       const t = worst(p.facts);
-      svg.appendChild(pill(lx, py, LW, clip(p.name, 18), `${p.facts.length}`, t ? SEV[t.tier] : null, false, p.facts, p.name));
+      svg.appendChild(pill(lx, py, LW, clip(p.name, 26), `${p.facts.length}`, t ? SEV[t.tier] : null, false, p.facts, p.name));
       for (const n of targets) {
         if (n.listen) {
           const ports = [...new Set(n.fs.map((f) => portOf(f.Fields.local_address)))];
-          svg.appendChild(pill(rx, n.y, RW, clip(`listening ${ports.slice(0, 5).map((x) => `:${x}`).join(" ")}${ports.length > 5 ? ` +${ports.length - 5}` : ""}`, 32), null, null, true, n.fs, `${p.name} listening on ${ports.map((x) => `:${x}`).join(" ")}`));
+          svg.appendChild(pill(rx, n.y, RWD, clip(`listening ${ports.slice(0, 5).map((x) => `:${x}`).join(" ")}${ports.length > 5 ? ` +${ports.length - 5}` : ""}`, 40), null, null, true, n.fs, `${p.name} listening on ${ports.map((x) => `:${x}`).join(" ")}`));
         } else {
           const fl = worst(n.fs);
-          svg.appendChild(pill(rx, n.y, RW, clip(n.addr, 22), placeOf(hostOf(n.addr)), fl ? SEV[fl.tier] : null, false, n.fs, n.addr));
+          svg.appendChild(pill(rx, n.y, RWD, clip(n.addr, 30), placeOf(hostOf(n.addr)), fl ? SEV[fl.tier] : null, false, n.fs, n.addr));
         }
       }
     }
@@ -78,11 +78,11 @@ export function networkMap(E, flagOf, open) {
     if (!card.node.isConnected) return;
     const ex = card.isOpen(), cw = card.body.clientWidth || 1000;
     card.body.replaceChildren();
-    const svg = build(Math.max(1, Math.floor((cw + 20) / MAP_COL_W)));
-    card.body.style.maxHeight = ex ? "" : `${Math.min(MAP_MAX_H, +svg.dataset.h + 4)}px`;
+    const svg = build(Math.max(1, Math.floor((cw + 20) / MAP_COL_W)), cw - 4);
     card.body.appendChild(svg);
     z = svgZoom(card.body, svg, { min: 0.3, max: 3 });
-    if (ex) z.refit(1.6); else z.set(1);
+    // fit the card width (never enlarged), full height: no inner scrolling
+    if (ex) z.refit(1.6); else z.set(Math.min(1, (card.body.clientWidth - 4) / +svg.dataset.w));
   }
   requestAnimationFrame(draw);
   let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(draw, 150); });

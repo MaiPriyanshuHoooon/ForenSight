@@ -24,9 +24,21 @@ public sealed class PiiEvidenceLadderTests
     [Fact]
     public async Task Shape_only_is_Low()
     {
-        var h = Hit(await Run("mail me at someone@example.org", UserDoc), "Email");
+        var h = Hit(await Run("mail me at someone@example.org", BraveDb), "Email");
         Assert.Equal(Severity.Low, h.Severity);
         Assert.Equal("format only", h.Fields["severity_basis"]);
+    }
+
+    [Fact]
+    public async Task Contact_detail_in_a_user_file_is_Medium_else_Low()
+    {
+        foreach (var (text, kind) in new[] { ("mail me at someone@example.org", "Email"), ("call +91 98765 43210 now", "Phone") })
+        {
+            var u = Hit(await Run(text, UserDoc), kind);
+            Assert.Equal(Severity.Medium, u.Severity);
+            Assert.Equal("contact detail · user document", u.Fields["severity_basis"]);
+            Assert.Equal(Severity.Low, Hit(await Run(text, BraveDb), kind).Severity);
+        }
     }
 
     [Fact]

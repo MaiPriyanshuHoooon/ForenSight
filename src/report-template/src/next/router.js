@@ -4,7 +4,7 @@ import { icon } from "./shell/icons.js";
 
 const screens = import.meta.glob("./screens/*.js");
 const pageMods = import.meta.glob("./views/page.js");
-const NAMES = { dashboard: "Dashboard", correlation: "Correlation", story: "Story", machine: "Machine summary", activity: "User activity", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary" };
+const NAMES = { dashboard: "Dashboard", correlation: "Correlation", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary" };
 
 const parse = () => {
   let raw = "";
@@ -23,6 +23,9 @@ export function startRouter(host, app) {
   let current = null, seq = 0;
   async function apply() {
     const my = ++seq, { head } = parse(), s = segs();
+    if (head === "modules") { location.replace("#/dashboard"); return; } // the All modules tab is gone; old links land on the dashboard
+    // programs and network left the Machine summary; old deep links land on their new home
+    if (head === "machine" && (s[1] === "programs" || s[1] === "network")) { location.replace(s[1] === "network" ? "#/network" : "#/activity/programs"); return; }
     current?.unmount?.(); current = null;
     clear(host.page);
     host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);

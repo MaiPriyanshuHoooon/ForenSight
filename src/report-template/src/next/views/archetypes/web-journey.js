@@ -44,8 +44,9 @@ export function mount(host, app, ctx) {
   const rail = el("div", { class: "l" }), main = el("div", { class: "r" });
   host.appendChild(el("div", { class: "av-stage av-split" }, [rail, main]));
   const max = topSites[0]?.[1] ?? 1;
+  const sn = ctx.subArtifact.toLowerCase(), railTitle = /download/.test(sn) ? "Sources by number of downloads" : /search|term/.test(sn) ? "Search engines used" : "Most visited sites";
   function drawRail() {
-    rail.replaceChildren(el("div", { class: "av-meta", style: "padding:4px 8px 8px" }, "Most visited sites"), ...topSites.map(([d, n]) => {
+    rail.replaceChildren(el("div", { class: "av-meta", style: "padding:4px 8px 8px" }, railTitle), ...topSites.map(([d, n]) => {
       const row = el("button", { type: "button", class: `av-row ${st.domain === d ? "sel" : ""}`, style: "flex-direction:column;align-items:stretch;gap:3px" }, [el("div", { style: "display:flex;gap:8px" }, [el("span", { class: "grow" }, d || "(no address)"), el("span", { class: "n" }, fmtN(n))]), el("div", { class: "meter", style: "height:3px;border-radius:2px;background:var(--fill-1)" }, el("i", { style: `display:block;height:100%;border-radius:2px;background:var(--data);width:${(n / max) * 100}%` }))]);
       row.addEventListener("click", () => { st.domain = st.domain === d ? null : d; st.more = 250; drawRail(); drawMain(); });
       return row;

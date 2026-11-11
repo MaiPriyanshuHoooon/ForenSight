@@ -204,7 +204,7 @@ export function footprintCard(app) {
   const seg = el("div", { class: "seg", role: "group", "aria-label": "Chart type" }, [["lanes", "By kind"], ["total", "Running total"]].map(([k, t]) => el("button", { type: "button", "aria-pressed": String(k === mode), onClick: (e) => { mode = k; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === e.currentTarget))); draw(); } }, t)));
   const zoom = (f) => { const c = (a + b) / 2, half = Math.max(dur / 200, ((b - a) * f) / 2); a = Math.max(0, c - half); b = Math.min(dur, c + half); if (b - a >= dur * 0.98) { a = 0; b = dur; } draw(); };
   const legend = el("div", { class: "legend", style: "margin-top:14px" });
-  const vc = vizCard({ title: "Footprint timeline", sub: "", extra: seg, onZoom: (d) => zoom(d > 0 ? 0.5 : 2), onReset: () => { a = 0; b = dur; off.clear(); draw(); }, onExpand: () => draw() });
+  const vc = vizCard({ title: "What the tool did", sub: "", extra: seg, onZoom: (d) => zoom(d > 0 ? 0.5 : 2), onReset: () => { a = 0; b = dur; off.clear(); draw(); }, onExpand: () => draw() });
   vc.card.appendChild(legend);
   if (!entries.length) { vc.body.appendChild(el("p", { class: "empty-state" }, "No footprint entries were logged.")); vc.tools.node.hidden = seg.hidden = true; return vc.card; }
   const color = (c) => `var(${c})`, counts = new Map(KINDS.map(([k]) => [k, entries.filter((e) => e.Kind === k).length]));

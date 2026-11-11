@@ -1,7 +1,7 @@
 // The triage verdict in the mockup's shape: a hero (verdict word, counting score, lens meters), the order of work, and the sheets behind them.
 import { el, fmtN } from "../../modules/dom.js";
 import { parseVerdict } from "../../modules/verdict-hero.js";
-import { icon } from "../shell/icons.js";
+import { icon, sv } from "../shell/icons.js";
 import { tip, sheet } from "../shell/kit.js";
 import { cleanText } from "../shell/text.js";
 
@@ -100,11 +100,20 @@ function decidedSheet(app, V, notExamined) {
   ], foot: el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go("#/correlation"); } }, "Review the findings") });
 }
 
-function countUp(node, to) {
-  if (reduced() || to <= 0) { node.textContent = String(to); return; }
+function countUp(node, to, arc) {
+  const paint = (v) => { node.textContent = String(Math.round(v)); arc?.setAttribute("stroke-dasharray", `${Math.max(0, v)} 100`); if (arc) arc.style.opacity = v > 0 ? "1" : "0"; };
+  if (reduced() || to <= 0) { paint(to); return; }
   const t0 = performance.now(), D = 900;
-  const step = (t) => { const k = Math.min(1, (t - t0) / D); node.textContent = String(Math.round(to * (1 - (1 - k) ** 3))); if (k < 1 && node.isConnected) requestAnimationFrame(step); };
-  node.textContent = "0"; requestAnimationFrame(step);
+  const step = (t) => { const k = Math.min(1, (t - t0) / D); paint(to * (1 - (1 - k) ** 3)); if (k < 1 && node.isConnected) requestAnimationFrame(step); };
+  paint(0); requestAnimationFrame(step);
+}
+
+/** A semicircle dial of the 0 to 100 score; the arc is the verdict colour, the number sits inside it. */
+function gauge(score, col, num) {
+  const d = "M 12 84 A 68 68 0 0 1 148 84", arc = sv("path", { d, pathLength: 100, fill: "none", stroke: col, "stroke-width": 11, "stroke-linecap": "round", "stroke-dasharray": `${score} 100`, class: "gauge-arc" });
+  return { arc, node: el("div", { class: "gauge", role: "img", "aria-label": `Score ${score} of 100` }, [
+    sv("svg", { viewBox: "0 0 160 92", "aria-hidden": "true" }, [sv("path", { d, pathLength: 100, fill: "none", class: "gauge-track", "stroke-width": 11, "stroke-linecap": "round" }), arc]),
+    el("div", { class: "gauge-n" }, [num, el("span", { class: "c-3" }, "of 100")])]) };
 }
 
 /** counts: { critical, findings }. Returns { hero, order, V }, or hero only (with a plain note) when the verdict did not complete. */
@@ -116,7 +125,7 @@ export function buildVerdict(app, fact, truncations, counts) {
   const notExamined = [...V.notExamined, ...[...trimmed].map(([s, x]) => `${s} table trimmed in this report (${fmtN(x.c)} of ${fmtN(x.n)} rows; the rest are in facts.json)`)];
   const sub = V.text.includes("—") ? V.text.split("—").slice(1).join("—").trim() : V.text;
   const callout = V.tier === "LOW" && V.score === 0 && !V.reasons.length ? "Nothing scored." : sub ? sub[0].toUpperCase() + sub.slice(1).replace(/\.$/, "") + "." : "";
-  const scoreNum = el("span", { class: "score-n num" }, String(V.score));
+  const scoreNum = el("span", { class: "score-n num" }, String(V.score)), dial = gauge(V.score, col, scoreNum);
   const primary = acts[0];
     const one = cleanText(notExamined[0] ?? "").replace(/\.$/, ""), short = (one.length > 60 ? one.slice(0, 59).trimEnd() + "…" : one) + (notExamined.length > 1 ? `, and ${notExamined.length - 1} more` : "");
   const lenses = el("div", { class: "stack gap5" }, V.lenses.map((l) => {
@@ -130,8 +139,7 @@ export function buildVerdict(app, fact, truncations, counts) {
   const hero = el("section", { class: `card hero${V.tier === "SEIZE" ? " seize" : ""}`, "aria-label": "Triage verdict", style: `--hero-glow: color-mix(in srgb, ${col} 22%, transparent)` }, el("div", { class: "hero-grid" }, [
     el("div", {}, [
       el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: `color:${col}`, "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Triage verdict${counts.os ? ` for this ${counts.os} computer` : ""}`)]),
-      el("h2", { style: V.tier === "UNKNOWN" ? "font-size:44px" : V.tier === "REVIEW" ? "font-size:clamp(34px,4vw,48px)" : "" }, V.tier === "REVIEW" ? "Review" : TIER[V.tier]),
-      el("div", { class: "score-line", "aria-label": `Score ${V.score} of 100` }, [scoreNum, el("span", { class: "c-3" }, " of 100")]),
+      el("div", { class: "verdict-row" }, [el("h2", { style: V.tier === "UNKNOWN" ? "font-size:44px" : V.tier === "REVIEW" ? "font-size:clamp(34px,4vw,48px)" : "" }, V.tier === "REVIEW" ? "Review" : TIER[V.tier]), dial.node]),
       el("div", { class: "t-subhead c-2 hero-counts" }, [counts.critical != null ? el("b", { class: "w6" }, plural(counts.critical, "critical item")) : null, counts.critical != null ? " · " : null, el("b", { class: "w6" }, plural(counts.findings, "finding"))]),
       callout ? el("p", { class: "t-callout c-2", style: "margin-top:10px" }, callout) : null,
       el("div", { class: "hero-actions" }, [
@@ -141,7 +149,7 @@ export function buildVerdict(app, fact, truncations, counts) {
       notExamined.length ? el("p", { class: "t-subhead c-3 hero-note" }, ["Not examined: ", short, ". ", el("a", { class: "link", href: "#/machine" }, "See coverage")]) : null,
     ]),
     lenses]));
-  countUp(scoreNum, V.score);
+  countUp(scoreNum, V.score, dial.arc);
   const order = acts.length ? el("ol", { class: "order", style: "margin:0;padding:0" }, acts.slice(0, 8).map((a, i) => el("li", {}, el(a.reason ? "button" : "div", { class: "otile", ...(a.reason ? { type: "button", onClick: () => reasonSheet(app, V, a.reason) } : {}) }, [el("span", { class: "n" }, String(i + 1)), el("b", {}, a.title), a.why ? el("span", { class: "d" }, a.why) : null])))) : null;
   return { hero, order, V };
 }

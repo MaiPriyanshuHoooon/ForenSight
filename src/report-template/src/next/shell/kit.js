@@ -2,6 +2,7 @@
 import { el, fmtN } from "../../modules/dom.js";
 import { icon } from "./icons.js";
 import { cleanText as ct } from "./text.js";
+import "../screens/top.css";
 
 /** Tooltip spec -> node: { title, rows: [[label, value]], note }. */
 export function tipNode(spec) {
@@ -119,30 +120,68 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const isoOf = (t) => new Date(t).toISOString().slice(0, 10);
 const longDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
+const WD3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const dow = (iso) => new Date(`${iso}T00:00:00Z`).getUTCDay();
+const shortDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
 /**
- * Responsive activity heatmap, 53 week columns x 7 rows that fill any width, paged by year (Earlier / Later).
- * dayCounts: Map|object|[[ 'YYYY-MM-DD', n ]]. opts: { end, quarter(day) -> number[96]|null, onDay(day, n, event), onPage(endIso), ring(day) -> tier|null, dim(day) -> bool, tip(day, n) -> [[label, value]], selected, label }.
- * Returns an Element with .select(day). Clicking a day calls onDay and, when quarter() gives data, shows that day's quarter-hour strip below.
+ * Activity calendar for "when was this person at the machine, and what happened on the days that matter".
+ * A heatmap of 53 week columns x 7 rows that fills any width (paged by year); days with findings carry a severity ring, days that stand out carry a dot
+ * (filled: far above the usual; hollow: mostly 00:00 to 05:59), a row of jump chips names them, an hour x weekday grid shows when the person normally works,
+ * and a day opens its quarter-hour profile plus whatever opts.panel(day) adds.
+ * dayCounts: Map|object|[[ 'YYYY-MM-DD', n ]]. opts: { end, quarter(day) -> number[96]|null, panel(day, n) -> Node|null, onDay(day, n, event), onPage(endIso), ring(day) -> tier|null, dim(day) -> bool, tip(day, n) -> [[label, value]], selected, label }.
+ * Returns an Element with .select(day).
  */
 export function activityCalendar(dayCounts, opts = {}) {
   const counts = dayCounts instanceof Map ? dayCounts : new Map(Array.isArray(dayCounts) ? dayCounts : Object.entries(dayCounts ?? {}));
   const days = [...counts.keys()].sort(), first = days[0], last = days[days.length - 1];
   const root = el("div", { class: "acal" });
   if (!days.length) { root.appendChild(el("p", { class: "empty-state" }, "No dated activity.")); root.select = () => {}; return root; }
-  const vals = [...counts.values()].filter((n) => n > 0).sort((a, b) => a - b);
+  const vals = [...counts.values()].filter((n) => n > 0).sort((a, b) => a - b), act = days.filter((d) => counts.get(d) > 0);
   const q = (p) => vals[Math.min(vals.length - 1, Math.floor(vals.length * p))] ?? 1, cuts = [q(.25), q(.5), q(.75), q(.92)];
   const level = (n) => (n <= 0 ? 0 : cuts.findIndex((c) => n <= c) + 1 || 5), ALPHA = [0, 22, 40, 60, 80, 100];
+  // what stands out: spikes against the person's own normal, late-night days, a return after a long quiet stretch
+  const fence = Math.max(4 * (vals[Math.floor(vals.length / 2)] ?? 0), q(.75) + 3 * (q(.75) - q(.25)), 20);
+  const spike = new Set(vals.length >= 8 ? act.filter((d) => counts.get(d) > fence) : []), night = new Set(), pat = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  let patTot = 0, nightTot = 0;
+  for (const d of act) {
+    const qs = opts.quarter?.(d); if (!qs) continue;
+    const w = dow(d); let dt = 0, nt = 0;
+    for (let i = 0; i < 96; i++) { const v = qs[i] || 0; pat[w][i >> 2] += v; dt += v; if (i < 24) nt += v; }
+    patTot += dt; nightTot += nt;
+    if (dt >= 10 && nt / dt >= 0.4) night.add(d);
+  }
+  let gapDay = null, gapN = 0;
+  act.forEach((d, i) => { if (i) { const g = (Date.parse(d) - Date.parse(act[i - 1])) / DAYMS - 1; if (g >= 7 && g > gapN) { gapN = g; gapDay = d; } } });
+  const busiest = act.reduce((b, d) => (counts.get(d) > (counts.get(b) ?? 0) ? d : b), act[0]);
+  const flags = (d) => [spike.has(d) ? "Far above the usual for this machine" : null, night.has(d) ? "Mostly between 00:00 and 05:59" : null, d === gapDay ? `First activity after ${gapN} quiet days` : null, d === first ? "First record on this machine" : null].filter(Boolean);
   const mondayOf = (t) => t - ((new Date(t).getUTCDay() + 6) % 7) * DAYMS;
   let end = Date.parse(`${opts.end ?? last}T00:00:00Z`), sel = opts.selected ?? null;
   const head = el("div", { class: "acal-head no-print" }), grid = el("div", { class: "acal-grid", role: "grid", "aria-label": opts.label ?? "Activity by day" }), months = el("div", { class: "acal-months", "aria-hidden": "true" }), strip = el("div", { class: "acal-strip" });
-  const legend = el("div", { class: "acal-legend" }, [el("span", {}, "Less"), ...[1, 2, 3, 4, 5].map((l) => el("i", { style: `--a:${ALPHA[l]}%` })), el("span", {}, "More")]);
-  root.append(head, el("div", { class: "acal-body" }, [el("div", { class: "acal-wd", "aria-hidden": "true" }, ["Mon", "", "Wed", "", "Fri", "", ""].map((d) => el("span", {}, d))), el("div", { class: "acal-main" }, [months, grid])]), legend, strip);
+  const legend = el("div", { class: "acal-legend" }, [opts.ring ? el("span", { class: "acal-key" }, [el("i", { class: "ringkey" }), "Ring: day with a finding"]) : null, el("span", { class: "grow" }), el("span", {}, "Less"), ...[1, 2, 3, 4, 5].map((l) => el("i", { style: `--a:${ALPHA[l]}%` })), el("span", {}, "More")]);
+  const cyc = new Map(), chipFor = (mark, label, list) => list.length ? el("button", { type: "button", class: "chip acal-note", title: "Jump to the next one", onClick: () => { const k = cyc.get(label) ?? 0; cyc.set(label, k + 1); root.select(list[k % list.length]); } }, [mark ? el("i", { class: `mk ${mark}`, "aria-hidden": "true" }) : null, label]) : null;
+  const notes = el("div", { class: "acal-notes no-print" }, [
+    chipFor("", `Busiest day, ${shortDay(busiest)}`, [busiest]),
+    chipFor("spike", `${fmtN(spike.size)} unusually busy day${spike.size === 1 ? "" : "s"}`, [...spike]),
+    chipFor("night", `${fmtN(night.size)} late-night day${night.size === 1 ? "" : "s"}`, [...night]),
+    gapDay ? chipFor("", `Back after ${fmtN(gapN)} quiet days, ${shortDay(gapDay)}`, [gapDay]) : null,
+    days.length > 1 ? chipFor("", `First record, ${shortDay(first)}`, [first]) : null].filter(Boolean));
+  const hourGrid = () => {
+    if (!patTot) return null;
+    const mx = Math.max(...pat.flat(), 1), cells = [], ord = [1, 2, 3, 4, 5, 6, 0];
+    let bw = 0, bh = 0, bv = -1; pat.forEach((r, w) => r.forEach((v, h) => { if (v > bv) { bv = v; bw = w; bh = h; } }));
+    ord.forEach((w) => { cells.push(el("span", { class: "hg-wd" }, WD3[w])); pat[w].forEach((v, h) => cells.push(el("span", { class: "hg-c", "data-w": w, "data-h": h, style: `--a:${v ? Math.max(10, Math.round(v / mx * 100)) : 0}%` }))); });
+    cells.push(el("span", {}), ...Array.from({ length: 24 }, (_, h) => el("span", { class: "hg-h" }, h % 6 === 0 ? String(h).padStart(2, "0") : "")));
+    const g = el("div", { class: "hg-grid", role: "img", "aria-label": "Acts by weekday and hour" }, cells);
+    tip.bind(g, ".hg-c", (c) => ({ title: `${WD3[+c.dataset.w]} ${String(c.dataset.h).padStart(2, "0")}:00`, rows: [["Recorded acts", fmtN(pat[+c.dataset.w][+c.dataset.h])]] }));
+    return el("div", { class: "acal-hours" }, [el("div", { class: "acal-qh" }, [el("b", {}, "When this person is at the machine"), el("span", { class: "c-3" }, `Most active ${WD3[bw]} ${String(bh).padStart(2, "0")}:00. ${Math.round(nightTot / patTot * 100)}% of acts fall between 00:00 and 05:59.`)]), g]);
+  };
+  root.append(head, notes, el("div", { class: "acal-body" }, [el("div", { class: "acal-wd", "aria-hidden": "true" }, ["Mon", "", "Wed", "", "Fri", "", ""].map((d) => el("span", {}, d))), el("div", { class: "acal-main" }, [months, grid])]), legend, hourGrid(), strip);
   const drawStrip = () => {
-    const qs = sel && opts.quarter?.(sel);
-    if (!qs) return strip.replaceChildren();
-    const mx = Math.max(...qs, 1), total = qs.reduce((a, b) => a + b, 0);
-    const bars = el("div", { class: "acal-q" }, qs.map((v, i) => el("i", { "data-i": i, style: `height:${v ? Math.max(6, Math.round(v / mx * 100)) : 0}%`, title: `${String(i >> 2).padStart(2, "0")}:${String((i & 3) * 15).padStart(2, "0")} · ${v}` })));
-    strip.replaceChildren(el("div", { class: "acal-qh" }, [el("b", {}, longDay(sel)), el("span", { class: "c-3" }, `${fmtN(total)} acts`)]), bars, el("div", { class: "acal-qa", "aria-hidden": "true" }, ["00", "06", "12", "18", "24"].map((h) => el("span", {}, h))));
+    if (!sel) return strip.replaceChildren();
+    const qs = opts.quarter?.(sel), n = counts.get(sel) ?? 0, fl = flags(sel);
+    const bars = qs ? [el("div", { class: "acal-q" }, qs.map((v, i) => el("i", { "data-i": i, style: `height:${v ? Math.max(6, Math.round(v / Math.max(...qs, 1) * 100)) : 0}%`, title: `${String(i >> 2).padStart(2, "0")}:${String((i & 3) * 15).padStart(2, "0")} · ${v}` }))), el("div", { class: "acal-qa", "aria-hidden": "true" }, ["00", "06", "12", "18", "24"].map((h) => el("span", {}, h)))] : [];
+    strip.replaceChildren(el("div", { class: "acal-qh" }, [el("b", {}, longDay(sel)), el("span", { class: "c-3" }, `${fmtN(n)} acts`)]), fl.length ? el("div", { class: "acal-flags" }, fl.map((t) => el("span", { class: "chip sm" }, t))) : null, ...bars, opts.panel?.(sel, n) ?? null);
   };
   function draw() {
     const start = mondayOf(end) - 52 * 7 * DAYMS, from = start, to = end;
@@ -154,18 +193,17 @@ export function activityCalendar(dayCounts, opts = {}) {
       const t = start + i * DAYMS, day = isoOf(t), n = counts.get(day) ?? 0, inWin = t <= end, col = Math.floor(i / 7);
       if (new Date(t).getUTCDate() <= 7 && i % 7 === 0 && !(lab.at(-1) && col - lab.at(-1)[0] < 3)) lab.push([col, MON[new Date(t).getUTCMonth()]]);
       if (!inWin) { cells.push(el("span", { class: "acal-c off" })); continue; }
-      const ring = opts.ring?.(day), cls = `acal-c${n ? " has" : ""}${opts.dim?.(day) ? " dim" : ""}${day === sel ? " sel" : ""}`;
-      const c = el(n ? "button" : "span", { class: cls, "data-day": day, style: `--a:${ALPHA[level(n)]}%${ring ? `;box-shadow:0 0 0 1.5px var(--sev-${ring}) inset` : ""}`, ...(n ? { type: "button", "aria-label": `${longDay(day)}, ${n} acts` } : {}) });
-      cells.push(c);
+      const ring = opts.ring?.(day), cls = `acal-c${n || ring ? " has" : ""}${spike.has(day) ? " spike" : ""}${night.has(day) ? " night" : ""}${opts.dim?.(day) ? " dim" : ""}${day === sel ? " sel" : ""}`;
+      cells.push(el(n || ring ? "button" : "span", { class: cls, "data-day": day, style: `--a:${ALPHA[level(n)]}%${ring ? `;box-shadow:0 0 0 2px var(--sev-${ring}) inset` : ""}`, ...(n || ring ? { type: "button", "aria-label": `${longDay(day)}, ${n} acts${ring ? `, ${ring} finding` : ""}` } : {}) }));
     }
     grid.replaceChildren(...cells);
     months.replaceChildren(...lab.map(([c, m]) => el("span", { style: `grid-column:${c + 1} / span 3` }, m)));
     drawStrip();
   }
   const pick = (day, e) => { sel = day; grid.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); grid.querySelector(`[data-day="${day}"]`)?.classList.add("sel"); drawStrip(); opts.onDay?.(day, counts.get(day) ?? 0, e); };
-  grid.addEventListener("click", (e) => { const c = e.target.closest("[data-day]"); if (c) pick(c.dataset.day, e); });
-  tip.bind(grid, "[data-day]", (c) => { const day = c.dataset.day, n = counts.get(day) ?? 0; return { title: longDay(day), rows: opts.tip?.(day, n) ?? [["Activity", n ? `${fmtN(n)} acts` : "no records"]] }; });
-  root.select = (day) => { if (day) { const t = Date.parse(`${day}T00:00:00Z`); if (t > end || t < mondayOf(end) - 52 * 7 * DAYMS) { end = Math.min(Date.parse(`${last}T00:00:00Z`), Math.max(t, end)); draw(); } } pick(day, null); };
+  grid.addEventListener("click", (e) => { const c = e.target.closest("[data-day]"); if (c && c.tagName === "BUTTON") pick(c.dataset.day, e); });
+  tip.bind(grid, "[data-day]", (c) => { const day = c.dataset.day, n = counts.get(day) ?? 0; return { title: longDay(day), rows: [...(opts.tip?.(day, n) ?? [["Activity", n ? `${fmtN(n)} acts` : "no records"]]), ...flags(day).map((t) => [t, ""])] }; });
+  root.select = (day) => { if (day) { const t = Date.parse(`${day}T00:00:00Z`); if (t > end || t < mondayOf(end) - 52 * 7 * DAYMS) { end = Math.min(Date.parse(`${last}T00:00:00Z`), t + 26 * 7 * DAYMS); draw(); } } pick(day, null); };
   draw();
   return root;
 }

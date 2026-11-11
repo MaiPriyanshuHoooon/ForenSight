@@ -6,11 +6,17 @@ import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "../../modules/column-filters.js";
 import { estimateColumnWidth } from "../../modules/resizable-table.js";
 import { severityTier } from "../../modules/theme.js";
-import { openRecord } from "./drawer.js";
+import { openRecord, prettyEnum } from "./drawer.js";
+import { menu } from "../shell/kit.js";
+import { viewExport } from "../shell/viewexport.js";
+
+const savedWidths = new Map(); // column widths the operator dragged, kept per sub-artifact for the session
 
 const ROW_H = 40, OVERSCAN = 8, LONG_FIELD = 500;
 const HIDDEN = new Set(["noise_class", "noise_reason"]);
 const BYTE_KEY = /(^|_)(size|allocated|bytes)(_bytes)?$|_bytes$/i;
+const MONO_RE = /^[\/~]|^[A-Za-z]:\\|\.[a-z0-9]{2,5}$|^[0-9a-f]{16,}$/i;
+const plural = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : many}`;
 const blank = (v) => v == null || v === "";
 
 const tsOf = (fact) => {
@@ -23,7 +29,7 @@ const tsOf = (fact) => {
 const cellText = (k, v) => {
   if (blank(v)) return "";
   if (BYTE_KEY.test(k) && /^\d+$/.test(String(v))) return fmtBytes(v) ?? String(v);
-  const d = fmtInstant(fieldValueFor(k, v));
+  const d = prettyEnum(fmtInstant(fieldValueFor(k, v)));
   return typeof d === "object" ? JSON.stringify(d) : String(d);
 };
 const csvCell = (v) => { let s = blank(v) ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -37,7 +43,10 @@ export function mountTable(host, app, opts) {
     for (const f of facts) { const v = f.Fields?.[c]; if (blank(v)) return false; seen.add(v); if (seen.size > 1) return false; }
     return seen.size === 1;
   });
-  const columns = populated.filter((c) => !constant.includes(c));
+  const sparse = populated.filter((c) => !constant.includes(c) && facts.length >= 2 && facts.filter((f) => !blank(f.Fields?.[c])).length <= facts.length * 0.05);
+  const keep = populated.filter((c) => !constant.includes(c) && !sparse.includes(c));
+  const columns = keep.length ? keep : populated.filter((c) => !constant.includes(c));
+  const emptied = sparse.filter((c) => !columns.includes(c)); // empty columns stay in the drawer and exports
   const scored = facts.some(isScored);
   const dated = facts.some((f) => tsOf(f) != null);
 
@@ -46,15 +55,23 @@ export function mountTable(host, app, opts) {
 
   let sort = null;
   const colState = new Map();
-  const widths = columns.map((c) => Math.min(380, Math.max(110, Math.round(estimateColumnWidth(c, facts) * 0.88))));
-  if (scored) widths.unshift(104);
-  const sevOffset = scored ? 1 : 0;
-  let extra = 0; // slack added to the last column so a narrow table still fills its card
-  const total = () => widths.reduce((a, b) => a + b, 0) + extra;
-  const wOf = (i) => widths[i] + (i === widths.length - 1 ? extra : 0);
-  const fitWidth = () => { const base = widths.reduce((a, b) => a + b, 0); extra = Math.max(0, (scroll.clientWidth || 0) - base - 2); };
+  let measure = null;
+  const hdrW = (label) => { const g = (measure ??= document.createElement("canvas").getContext("2d")); g.font = `600 12px ${getComputedStyle(document.body).fontFamily}`; return Math.ceil(g.measureText(label).width) + 52; };
   const labels = columns.map((c) => fieldLabelFor(c, facts.some((f) => isInstant(f.Fields?.[c]))));
+  const widths = columns.map((c, i) => Math.max(Math.min(260, hdrW(labels[i])), Math.min(380, Math.max(110, Math.round(estimateColumnWidth(c, facts) * 0.88)))));
+  if (scored) widths.unshift(104);
+  const wKey = subArtifact + "\u0000" + columns.join("|");
+  const saved = savedWidths.get(wKey);
+  if (saved?.length === widths.length) widths.splice(0, widths.length, ...saved);
+  const sevOffset = scored ? 1 : 0;
+  let scale = 1; // spare card width is spread across every column in proportion, not dumped on the last one
+  const base = () => widths.reduce((a, b) => a + b, 0);
+  const wOf = (i) => Math.round(widths[i] * scale);
+  const total = () => widths.reduce((a, _, i) => a + wOf(i), 0);
+  const fitWidth = () => { scale = Math.max(1, ((scroll.clientWidth || 0) - 2) / base()); };
+  const applyWidths = () => { fitWidth(); [...thead.children].forEach((c, k) => { c.style.width = `${wOf(k)}px`; }); thead.style.width = `${total()}px`; renderRows(true); };
   const infer = columns.map((c) => inferColumn(facts.map((f) => f.Fields?.[c]), (v) => fieldValueFor(c, v)));
+  const monoCol = columns.map((c) => { let n = 0, m = 0; for (const f of facts) { const v = f.Fields?.[c]; if (blank(v)) continue; n++; if (typeof v === "string" && MONO_RE.test(v)) m++; } return n > 0 && m >= n * 0.8; });
   columns.forEach((c, i) => { if (infer[i]) colState.set(c, { kind: infer[i].kind, state: newColumnState(), disp: (v) => fieldValueFor(c, v), choices: infer[i].choices }); });
 
   let matched = entries, printing = false;
@@ -79,7 +96,11 @@ export function mountTable(host, app, opts) {
   };
   const doJson = () => downloadBlob(`${stem}.json`, JSON.stringify(exportRows().map((f) => ({ ...f, Fields: Object.fromEntries(Object.entries(f.Fields ?? {}).map(([k, v]) => [k, mask(k, v)])) })), null, 2), "application/json");
 
-  const bar = el("div", { class: "vw-tools no-print" }, [status, clearBtn, btn("CSV", "download", doCsv), btn("JSON", "download", doJson)]);
+  const dl = btn("Download", "download", () => menu(dl, [[`CSV, ${fmtN(matched.length)} rows`, doCsv], [`JSON, ${fmtN(matched.length)} rows`, doJson]]));
+  dl.setAttribute("aria-haspopup", "menu");
+  const me = { label: subArtifact, rows: () => matched.length, csv: doCsv, json: doJson };
+  viewExport.cur = me;
+  const bar = el("div", { class: "vw-tools no-print" }, [status, clearBtn, dl]);
 
   // ---- table ----
   const thead = el("div", { class: "vw-thead", role: "row" });
@@ -148,18 +169,30 @@ export function mountTable(host, app, opts) {
       const fOn = cs && isActive(cs.kind, cs.state);
       const fb = cs ? el("button", { type: "button", class: fOn ? "on" : "", "aria-label": `Filter ${labels[i]}`, "aria-pressed": String(!!fOn) }, [icon("filter", 13)]) : null;
       fb?.addEventListener("click", () => openFilter(i, fb));
-      const rz = el("span", { class: "rz", "aria-hidden": "true" });
+      const rz = el("span", { class: "rz", "aria-hidden": "true", title: "Drag to resize, double-click to fit" });
+      const k = i + sevOffset, setW = (w) => { widths[k] = Math.max(70, Math.min(900, Math.round(w))); applyWidths(); savedWidths.set(wKey, widths.slice()); };
       rz.addEventListener("pointerdown", (e) => {
-        e.preventDefault(); rz.setPointerCapture(e.pointerId);
-        const x0 = e.clientX, w0 = widths[i + sevOffset];
-        const mv = (m) => { widths[i + sevOffset] = Math.max(70, w0 + m.clientX - x0); fitWidth(); buildHead(); renderRows(true); };
+        e.preventDefault(); e.stopPropagation(); rz.setPointerCapture(e.pointerId);
+        const x0 = e.clientX, w0 = widths[k];
+        const mv = (m) => setW(w0 + (m.clientX - x0) / scale);
         const up = () => { rz.removeEventListener("pointermove", mv); rz.removeEventListener("pointerup", up); };
         rz.addEventListener("pointermove", mv); rz.addEventListener("pointerup", up);
       });
-      kids.push(el("div", { class: "vw-th", role: "columnheader", style: `width:${w}px` }, [t, fb, rz]));
+      rz.addEventListener("click", (e) => e.stopPropagation());
+      rz.addEventListener("dblclick", (e) => { e.stopPropagation(); setW(fitOf(columns[i], labels[i], !!cs)); });
+      kids.push(el("div", { class: `vw-th ${infer[i]?.kind === "number" ? "num" : ""}`, role: "columnheader", style: `width:${w}px` }, [t, fb, rz]));
     });
     thead.style.width = `${total()}px`;
     thead.replaceChildren(...kids);
+  }
+
+  // content-fit width: widest of the header and the first rows, plus cell padding and the filter button
+  function fitOf(c, label, filterable) {
+    measure ??= document.createElement("canvas").getContext("2d");
+    measure.font = `13px ${getComputedStyle(scroll).fontFamily}`;
+    let w = measure.measureText(label).width + (filterable ? 44 : 24);
+    for (let r = 0, n = Math.min(matched.length, 300); r < n; r++) { const v = matched[r].fact.Fields?.[c]; if (!blank(v)) w = Math.max(w, measure.measureText(cellText(c, v).slice(0, 300)).width + 26); }
+    return w;
   }
 
   function buildRow(e, i) {
@@ -171,7 +204,7 @@ export function mountTable(host, app, opts) {
       if (blank(v)) { cells.push(el("div", { class: "vw-td dim", style: `width:${w}px` }, "—")); return; }
       const t = cellText(c, v);
       const num = infer[ci]?.kind === "number";
-      cells.push(el("div", { class: `vw-td ${num ? "num" : ""} ${typeof v === "string" && /^[\/~]|^[A-Za-z]:\\|\.[a-z0-9]{2,5}$|^[0-9a-f]{16,}$/i.test(v) ? "mono" : ""}`, style: `width:${w}px`, title: t.length > 40 ? t.slice(0, 600) : null }, t.length > 300 ? t.slice(0, 300) : t));
+      cells.push(el("div", { class: `vw-td ${num ? "num" : ""} ${monoCol[ci] ? "mono" : ""}`, style: `width:${w}px`, title: t.length > 40 ? t.slice(0, 600) : null }, t.length > 300 ? t.slice(0, 300) : t));
     });
     const row = el("div", { class: `vw-row ${scored && ["medium", "high", "critical"].includes(tier) && isScored(f) ? "sev-" + tier : ""}`, role: "row", tabindex: "0", style: `top:${i * ROW_H}px;width:${total()}px` }, cells);
     const open = () => openRecord(app, f, { siblings: matched.map((m) => m.fact) });
@@ -196,32 +229,41 @@ export function mountTable(host, app, opts) {
     for (let i = a; i < z; i++) frag.appendChild(buildRow(matched[i], i));
     body.replaceChildren(frag);
   }
-  scroll.addEventListener("scroll", () => renderRows(false), { passive: true });
+  const cue = () => { // right-edge fade while columns are clipped; "scroll" hint only when rows overflow
+    root.classList.toggle("more-x", scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft > 4);
+    if (matched.length) foot.firstChild.textContent = `${plural(matched.length, "row", "rows")}${matched.length * ROW_H > scroll.clientHeight ? ", scroll to browse" : ""}. Click a row for every field.`;
+  };
+  scroll.addEventListener("scroll", () => { renderRows(false); cue(); }, { passive: true });
 
   function refilter() {
     const active = new Map([...colState].filter(([, c]) => isActive(c.kind, c.state)));
     const out = active.size ? entries.filter((e) => rowPasses(e.fact.Fields, active)) : entries;
     matched = sort ? sortRows(out, sort.col, colState.get(sort.col)?.kind ?? "text", sort.dir) : out;
     clearBtn.hidden = !(active.size || sort);
-    status.textContent = `${fmtN(matched.length)} of ${fmtN(facts.length)} rows`;
-    foot.firstChild.textContent = matched.length === 0 ? "No rows match these filters." : `${fmtN(matched.length)} rows, scroll to browse. Click a row for every field.`;
+    status.textContent = `${fmtN(matched.length)} of ${plural(facts.length, "row", "rows")}`;
+    foot.firstChild.textContent = matched.length === 0 ? "No rows match these filters." : `${plural(matched.length, "row", "rows")}. Click a row for every field.`;
     scroll.scrollTop = 0;
-    fitWidth(); buildHead(); renderRows(true);
+    fitWidth(); buildHead(); renderRows(true); cue();
     opts.onChange?.(matched.length);
   }
 
   if (opts.controls) opts.controls.replaceChildren(bar); else host.append(bar);
-  host.append(root);
+  if (facts.length === 1 && (columns.length > 5 || columns.some((c) => String(facts[0].Fields[c]).length > 120))) { // one record with many or prose-long fields: a key/value strip reads better than a one-row grid
+    const f = facts[0];
+    const kv = el("dl", { class: "vw-kv" }, columns.filter((c) => !blank(f.Fields?.[c])).flatMap((c, i) => { const t = cellText(c, f.Fields[c]); return [el("div", { class: "vw-kv-i" }, [el("dt", {}, labels[columns.indexOf(c)]), el("dd", { class: MONO_RE.test(String(f.Fields[c])) ? "mono" : "" }, t.length > 300 ? t.slice(0, 300) : t)])]; }));
+    host.append(kv, btn("Open full record", null, () => openRecord(app, f, { siblings: [f] }), "ghost"));
+  } else host.append(root);
   if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Same on every row, so not shown as columns: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Each stays in the record drawer.`));
+  if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Empty on nearly every row, so not shown as columns: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Each stays in the record drawer and in exports.`));
   refilter();
-  const ro = new ResizeObserver(() => { const b = extra; fitWidth(); if (b !== extra) { buildHead(); renderRows(true); } }); ro.observe(scroll);
+  const ro = new ResizeObserver(() => { const b = scale; fitWidth(); if (b !== scale) { buildHead(); renderRows(true); } cue(); }); ro.observe(scroll);
   const onBefore = () => { printing = true; renderRows(true); }, onAfter = () => { printing = false; renderRows(true); };
   window.addEventListener("beforeprint", onBefore); window.addEventListener("afterprint", onAfter);
 
   return {
     node: root,
     matched: () => matched.map((e) => e.fact),
-    destroy() { bar.remove(); ro.disconnect(); closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
+    destroy() { if (viewExport.cur === me) viewExport.cur = null; bar.remove(); ro.disconnect(); closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
     relayout: () => renderRows(true),
   };
 }

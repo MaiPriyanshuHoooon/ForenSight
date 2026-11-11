@@ -17,8 +17,13 @@ export function closeRecord(instant) {
   sheet.classList.add("pre"); scrim.classList.remove("in"); setTimeout(done, 280);
 }
 
+const ENUM_RE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
+const ENUM_NAMES = { IN_AADHAAR: "Aadhaar number", IN_PAN: "PAN number", IN_GSTIN: "GST number", IBAN_CODE: "Bank account (IBAN)", EMAIL_ADDRESS: "Email address", PHONE_NUMBER: "Phone number", CREDIT_CARD: "Card number", IP_ADDRESS: "IP address", API_KEY: "API key", SIM_ICCID: "SIM number", CRYPTO_SEED_PHRASE: "Seed phrase" };
+/** Display only: SHOUTING_SNAKE enum values read as plain labels; the raw value stays in the drawer's "collected" line and in exports. */
+export const prettyEnum = (v) => (typeof v === "string" && ENUM_RE.test(v) ? (ENUM_NAMES[v] ?? v.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())) : v);
+
 function fieldRow(key, value, allInstant) {
-  const decoded = fmtInstant(fieldValueFor(key, value));
+  const decoded = prettyEnum(fmtInstant(fieldValueFor(key, value)));
   const text = typeof decoded === "string" ? decoded : String(decoded);
   const rawStr = typeof value === "string" ? value : String(value);
   const showRaw = isInstant(value) || text !== rawStr;
