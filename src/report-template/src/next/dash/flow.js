@@ -3,7 +3,7 @@ import { el, fmtN } from "../../modules/dom.js";
 import { buildFlow } from "../../modules/data-movement.js";
 import { when } from "../../modules/insight-kit.js";
 import { sheet, tip, vizTools } from "../shell/kit.js";
-import { sv } from "../shell/icons.js";
+import { sv, icon } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
 import { card, chipRow, seg, kvRows, preBox, empty } from "../shell/ui.js";
 import { viewport, dragNode } from "./viewport.js";
@@ -31,9 +31,10 @@ function nodeSheet(n) {
   else sheet.open({ title: n.label, sub: "Cloud folder", body: [kvRows([["Files seen opened inside it", n.v]]), ...n.raw.cloud.map((c) => kvRows([["App", c.app ?? c.provider], ["Where", c.path ?? c.cloud_root]]))] });
 }
 
+const TOP = 30, sankeyColH = (M) => Math.min(480, Math.max(150, Math.max(M.srcs.length, M.archs.length, M.exits.length) * 46));
 function sankey(M, vp) {
-  const TOP = 30, COLH = 480, X = [40, 560, 1080], NW = 16, kids = [];
-  [["YOUR FOLDERS", X[0]], ["ARCHIVES", X[1]], ["EXITS: VOLUMES AND CLOUD", X[2] - 210]].forEach(([t, x]) => kids.push(sv("text", { x, y: 16, style: "letter-spacing:.5px;font-size:11px" }, t)));
+  const COLH = sankeyColH(M), X = [40, 560, M.archs.length ? 1080 : 780], NW = 16, kids = [];
+  [[M.srcs.length, "YOUR FOLDERS", X[0]], [M.archs.length, "ARCHIVES", X[1]], [M.exits.length, "EXITS: VOLUMES AND CLOUD", X[2] - 210]].filter(([n]) => n).forEach(([, t, x]) => kids.push(sv("text", { x, y: 16, style: "letter-spacing:.5px;font-size:11px" }, t)));
   const lay = (nodes, minH) => { const tot = nodes.reduce((a, n) => a + Math.max(n.v, 1), 0), gap = 14, avail = COLH - gap * Math.max(0, nodes.length - 1); let y = TOP; nodes.forEach((n) => { n.h = Math.max(minH, (Math.max(n.v, 1) / tot) * avail); n.y = y; y += n.h + gap; }); };
   lay(M.srcs, 22); lay(M.archs, 40); lay(M.exits, 22);
   M.srcs.forEach((n) => { n.x = X[0]; }); M.archs.forEach((n) => { n.x = X[1]; }); M.exits.forEach((n) => { n.x = X[2] - NW; });
@@ -84,11 +85,16 @@ export function flowCard(app, facts) {
   if (!D.sources.length && !D.exits.length) return null;
   const g = { folder: "all", exit: "all", min: "0", gap: false }, pos = {};
   let mode = "sankey", vp = null, nodes = new Map(), M = null, expanded = false;
-  const body = el("div", {}), legend = el("div", { class: "legend", style: "margin-top:12px" }, [["src", "Your folders"], ["arch", "Archives"], ["exit", "Exits (volumes)"], ["cloud", "Cloud"]].map(([k, t]) => el("span", {}, [el("i", { style: `background:${COL[k]}` }), t])).concat(el("span", {}, [el("i", { style: "background:transparent;border-top:2px solid var(--label-3);height:0;border-radius:0" }), "Recorded"]), el("span", {}, [el("i", { style: "background:transparent;border-top:2px dashed var(--label-3);height:0;border-radius:0" }), "Not recorded"]), el("span", { class: "c-3" }, "Drag to pan, Ctrl or Cmd with the wheel to zoom, drag a node in the graph to move it.")));
+  const hasExit = D.exits.length > 0 || D.onedrive > 0;
+  const line = (st) => el("i", { style: `background:transparent;border-top:2px ${st} var(--label-3);height:0;border-radius:0` });
+  const legendItems = (M) => [[M.srcs.length, "src", "Your folders"], [M.archs.length, "arch", "Archives"], [M.exits.some((e) => e.type === "exit"), "exit", "Exits (volumes)"], [M.exits.some((e) => e.type === "cloud"), "cloud", "Cloud"]].filter(([n]) => n).map(([, k, t]) => el("span", {}, [el("i", { style: `background:${COL[k]}` }), t]))
+    .concat(M.edges.some((e) => e.rec) ? [el("span", {}, [line("solid"), "Recorded"])] : [], M.edges.some((e) => !e.rec) ? [el("span", {}, [line("dashed"), "Not recorded"])] : [], el("span", { class: "c-3" }, "Drag to pan, Ctrl or Cmd with the wheel to zoom."));
+  const body = el("div", {}), legend = el("div", { class: "legend", style: "margin-top:12px" });
   function draw() {
     M = model(D, g);
     if (!M.srcs.length && !M.exits.length) return body.replaceChildren(empty("Nothing matches these filters."));
-    vp = viewport(1180, mode === "sankey" ? 540 : 560);
+    vp = viewport(1180, mode === "sankey" ? TOP + sankeyColH(M) + 30 : 560);
+    legend.replaceChildren(...legendItems(M));
     nodes = new Map((mode === "sankey" ? sankey(M, vp) : graph(M, vp, pos)).map((n) => [n.id, n]));
     vp.svg.setAttribute("aria-label", mode === "sankey" ? "Data movement flow, left to right" : "Data movement node graph");
     if (mode === "sankey") vp.svg.addEventListener("click", (e) => { const n = nodes.get(e.target.closest("[data-n]")?.dataset.n); if (n) nodeSheet(n); });
@@ -97,13 +103,15 @@ export function flowCard(app, facts) {
   tip.bind(body, "[data-n],[data-edge]", (t) => { if (t.dataset.n) return nodeTip(nodes.get(t.dataset.n)); const e = M.edges[+t.dataset.edge]; return e?.tip; });
   const tools = vizTools({ zin: () => vp?.zoom(1.3), zout: () => vp?.zoom(1 / 1.3), reset: () => { Object.keys(pos).forEach((k) => delete pos[k]); draw(); },
     expand: () => { expanded = !expanded; c.classList.toggle("viz-expanded", expanded); } });
-  const controls = el("div", { class: "filters", style: "margin:0 0 16px" }, [
+  const controls = el("div", { class: "filters flow-filters", style: "margin:0 0 16px", hidden: "" }, [
     chipRow([["all", "All folders"], ...D.sources.map((x) => [x.name, x.name])], () => g.folder, (v) => { g.folder = v; draw(); }),
-    chipRow([["all", "All exits"], ["usb", "USB match"], ["fixed", "No USB match"], ["cloud", "Cloud"]], () => g.exit, (v) => { g.exit = v; draw(); }),
-    chipRow([["0", "Any size"], ["5", "5+ files"], ["20", "20+ files"]], () => g.min, (v) => { g.min = v; draw(); }),
-    chipRow([["hide", "Hide unrecorded links"], ["show", "Show unrecorded links"]], () => (g.gap ? "show" : "hide"), (v) => { g.gap = v === "show"; draw(); })]);
-  const c = card("Data movement", `${fmtN(D.total)} opened-file records. Solid links are recorded; dashed ones mark where a copy would land but none was recorded.`, el("div", {}, [controls, body, legend, D.rules.length ? el("p", { class: "note" }, D.rules.join(" · ")) : null]),
-    el("div", { class: "flex gap2" }, [seg([["sankey", "Flow"], ["graph", "Node graph"]], () => mode, (v) => { mode = v; draw(); }), tools.node]));
+    hasExit ? chipRow([["all", "All exits"], ["usb", "USB match"], ["fixed", "No USB match"], ["cloud", "Cloud"]], () => g.exit, (v) => { g.exit = v; draw(); }) : null,
+    hasExit ? chipRow([["0", "Any size"], ["5", "5+ files"], ["20", "20+ files"]], () => g.min, (v) => { g.min = v; draw(); }) : null,
+    hasExit && D.arch.length ? chipRow([["hide", "Hide unrecorded links"], ["show", "Show unrecorded links"]], () => (g.gap ? "show" : "hide"), (v) => { g.gap = v === "show"; draw(); }) : null].filter(Boolean));
+  const fbtn = el("button", { type: "button", class: "btn ghost", "aria-expanded": "false", onClick: () => { controls.hidden = !controls.hidden; fbtn.setAttribute("aria-expanded", String(!controls.hidden)); } }, [icon("filter"), "Filters"]);
+  const info = D.rules.length ? el("span", { class: "info-i", tabindex: "0", role: "img", title: D.rules.join(" · "), "aria-label": `Checks run: ${D.rules.join(" · ")}` }, icon("info")) : null;
+  const c = card("Data movement", `${fmtN(D.total)} opened-file records.`, el("div", {}, [hasExit ? null : el("p", { class: "t-subhead c-2 flow-none" }, "No file left these folders by USB, archive or cloud in the records."), controls, body, legend]),
+    el("div", { class: "flex gap2" }, [info, fbtn, seg([["sankey", "Flow"], ["graph", "Node graph"]], () => mode, (v) => { mode = v; draw(); }), tools.node]));
   draw();
   return c;
 }

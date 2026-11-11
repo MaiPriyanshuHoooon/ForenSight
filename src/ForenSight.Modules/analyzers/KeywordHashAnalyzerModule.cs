@@ -221,21 +221,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal)
         && PhoneOwnIdentifiers.TryGetValue((fact.SubArtifact, fieldName), out var kinds) && Array.IndexOf(kinds, kind) >= 0;
 
-    // Identifier types that are High the moment they are found, checksum or not. The two-step
-    // "Medium until a checksum confirms it" rule exists because a card/Aadhaar/phone SHAPE is
-    // ambiguous — plenty of digit runs look like one. A private key block, a live cloud access key,
-    // a database connection string with the password in it, a payment-gateway live key, a JWT or a
-    // BIP-39 mnemonic is not ambiguous: the prefix or the wordlist IS the confirmation, and none of
-    // these formats defines a checksum for a second step to run. These shapes previously reached
-    // High through the sidecar credentials-secrets.high.txt list; that list's duplicate patterns
-    // were removed once the engine typed them, so the severity has to be carried here or a private
-    // key on the disk would have quietly dropped from High to Medium.
-    private static readonly HashSet<PiiKind> CredentialKinds = new()
-    {
-        PiiKind.PrivateKeyBlock, PiiKind.CloudAccessKey, PiiKind.ApiKeySecret,
-        PiiKind.DatabaseCredential, PiiKind.Jwt, PiiKind.PaymentGatewayKey,   // SeedPhrase is not here: BIP-39 has a checksum, so it follows the checksum rule in SeverityFor
-    };
-
     private const string YaraPrepKey = "keywordhash.yaraprep";
     private const string YaraOutcomeKey = "keywordhash.yaraoutcome";
 
@@ -307,6 +292,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
             using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
             var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
+            var knownPublic = KnownPublicValues.Load(context, Id);
+            var docNoise = NoiseClassifier.DocumentPathIsNoise(context.SidecarBaseDirectory);
             SidecarPaths.DiscloseUnsupportedSeize(context.Footprint, Id, context.SidecarBaseDirectory);
             var isPhoneScan = context.Facts.Any(f => f.ModuleId.StartsWith("mobile.", StringComparison.Ordinal));
             var phoneWatch = isPhoneScan ? PhoneWatchlist.Load(context, Id) : new PhoneWatchlist();
@@ -430,6 +417,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var fact = facts[factIndex];
                 cancellationToken.ThrowIfCancellationRequested();
                 var findingsBefore = findings.Count;
+                var userFile = fieldMatches[factIndex].Length > 0 && UserFilePaths.IsUserFile(fact, docNoise);   // one path test per fact, only when it has hits
 
                 // ---- keyword/regex/PII text matching over every string field this fact carries ----
                 foreach (var fm in fieldMatches[factIndex])
@@ -439,14 +427,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     {
                         var list = keywordLists[l];
                         foreach (var hit in keywordHits[l])
-                            findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity, list.Seize));
+                            { var (sev, basis) = PiiTiering.ForList(list.Severity, userFile); findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, sev, list.Seize, basis)); }
                     }
 
                     for (var l = 0; l < regexLists.Count; l++)
                     {
                         var list = regexLists[l];
                         foreach (var hit in regexHits[l])
-                            findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity, list.Seize));
+                            { var (sev, basis) = PiiTiering.ForList(list.Severity, userFile); findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, sev, list.Seize, basis)); }
                     }
 
                     if (piiMatches is null)
@@ -472,7 +460,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                                 phoneIdentifierSkipped.AddOrUpdate((fact.SubArtifact, fieldName), 1, (_, n) => n + 1);
                                 continue;
                             }
-                            var severity = SeverityFor(hit, value);
+                            var (severity, basis) = PiiTiering.Decide(hit, userFile, knownPublic.Contains(hit.MatchedValue), HasProximityContext(hit, value));
                             var occurrence = new PiiOccurrence(
                                 $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
                                 SourcePath(fact), fieldName);
@@ -486,7 +474,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             {
                                 piiFirstIndex[occurrence] = findings.Count;
                                 piiOccurrences[occurrence] = 1;
-                                findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity));
+                                findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity, basis));
                             }
 
                             // A detected wallet address says a wallet exists. Whether it is one we are
@@ -971,7 +959,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
               "its column boundaries and identity are reconstructed, so weigh it accordingly"
             : null;
 
-    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity, bool seize) =>
+    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity, bool seize, string basis) =>
         new(Id, matchKind == "keyword" ? "Keyword Hit" : "Regex Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -986,6 +974,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["contextSnippet"] = ContextSnippet(sourceText, offset, matchedValue.Length),
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
                 ["seize_on_match"] = seize ? "true" : null,
+                ["severity_basis"] = basis,
             },
             severity);
 
@@ -1074,19 +1063,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     }
     private static readonly char[] MnemonicWhitespace = { ' ', '\t', '\r', '\n' };
 
-    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity)
+    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis)
     {
         if (hit.Kind == PiiKind.SeedPhrase)
         {
             var masked = MaskSeedPhrase(hit.MatchedValue);
             var fits = hit.Offset >= 0 && hit.Offset + hit.MatchedValue.Length <= sourceText.Length;
             var redacted = fits ? sourceText.Remove(hit.Offset, hit.MatchedValue.Length).Insert(hit.Offset, masked) : masked;
-            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity, hit.MatchedValue.Length);
+            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity, basis, hit.MatchedValue.Length);
         }
-        return BuildPiiFindingCore(source, fieldName, hit, sourceText, severity);
+        return BuildPiiFindingCore(source, fieldName, hit, sourceText, severity, basis);
     }
 
-    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, int originalLength = 0) =>
+    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, int originalLength = 0) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -1105,6 +1094,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["record_id"] = source.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) ? source.Fields.GetValueOrDefault("record_id") : null,
                 ["contextSnippet"] = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length),
                 ["checksumValid"] = hit.ChecksumValid.ToString(),
+                ["severity_basis"] = basis,
                 ["confidenceTier"] = ConfidenceTier(hit, sourceText),
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
                 // A 12-digit run failing Verhoeff is almost never an Aadhaar — measured on a real
@@ -1250,20 +1240,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             return false;
         var window = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length) ?? "";
         return words.Any(w => window.Contains(w, StringComparison.OrdinalIgnoreCase));
-    }
-
-    // Aadhaar is the one kind where a failing checksum drops all the way to Low (not Medium) so it
-    // becomes eligible for NoiseClassifier's existing path-based rules — see PLAN-FIXES-2026-09-10
-    // item 5(c). Every other kind keeps its original Medium/High rule unchanged.
-    private static Severity SeverityFor(PiiHit hit, string sourceText)
-    {
-        if (hit.Kind == PiiKind.IndianAadhaar)
-        {
-            if (!hit.ChecksumValid) return Severity.Low; // never dropped — still reported, just deprioritized
-            return HasProximityContext(hit, sourceText) ? Severity.High : Severity.Medium;
-        }
-        if (hit.Kind == PiiKind.SeedPhrase && hit.ChecksumValid && hit.PartialRun && !HasProximityContext(hit, sourceText)) return Severity.Medium; // chance-valid window inside a longer wordlist run
-        return hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium; // a seed phrase without a valid BIP-39 checksum stays Medium
     }
 
     // Field names that carry the artifact's own filesystem path, most authoritative first. "path"

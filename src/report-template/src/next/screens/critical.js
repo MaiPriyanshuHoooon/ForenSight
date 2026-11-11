@@ -1,5 +1,5 @@
 // Critical hits: every High or Critical finding. Critical splits into encryption (solid pill, lock) and live indicator (outlined, target).
-import { el, clear, sevPill, seg, btn, chip, emptyState, fmt, plural, ct, lbl, val } from "./evkit.js";
+import { el, clear, ico, sevPill, seg, btn, chip, emptyState, fmt, plural, ct, lbl, val } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 
 const PRIORITY = ["path", "volume", "matchedValue", "excerpt", "remote_address", "note", "ruleName"];
@@ -16,15 +16,30 @@ function keyFields(f) {
   return ordered.slice(0, 3).map(([k, v]) => [label(k), ct(String(val(k, v))).slice(0, 300)]);
 }
 let lightbox = null;
-function open(src, alt) {
-  if (!lightbox) { const img = el("img", {}); lightbox = el("dialog", { class: "lightbox" }, [img]); lightbox._img = img; lightbox.addEventListener("click", () => lightbox.close()); document.body.appendChild(lightbox); }
-  lightbox._img.src = src; lightbox._img.alt = alt; lightbox.showModal();
+const baseName = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
+/** Photo lightbox for a finding; closes on Esc, the close button or a backdrop click, and focus returns to the opener. */
+function open(src, f, opener) {
+  const F = f.Fields ?? {}, path = F.path ?? F.file_path ?? "", kind = [f.SubArtifact, F.matchKind ?? F.entityType].filter(Boolean).join(" · "), matched = F.matchedValue ?? F.excerpt ?? "";
+  if (!lightbox) {
+    const img = el("img", { class: "lb-img", alt: "" }), cap = el("figcaption", { class: "lb-cap" });
+    const x = el("button", { type: "button", class: "btn round lb-x", "aria-label": "Close preview", onClick: () => lightbox.close() }, ico("close", 18));
+    const d = el("dialog", { class: "lightbox", "aria-label": "Photo preview" }, el("figure", { class: "lb-fig" }, [img, cap, x]));
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    d.addEventListener("close", () => d._opener?.focus?.({ preventScroll: true }));
+    img.addEventListener("load", () => { const k = Math.min((Math.min(innerWidth * .88, 1100)) / img.naturalWidth, innerHeight * .7 / img.naturalHeight, 4); img.style.width = `${Math.round(img.naturalWidth * k)}px`; img.style.height = `${Math.round(img.naturalHeight * k)}px`; });
+    document.body.appendChild(d); lightbox = Object.assign(d, { _img: img, _cap: cap });
+  }
+  lightbox._opener = opener; lightbox._img.removeAttribute("style"); lightbox._img.src = src; lightbox._img.alt = `Preview of ${baseName(path) || f.SubArtifact}`;
+  lightbox._cap.replaceChildren(el("div", { class: "lb-name" }, ct(baseName(path)) || ct(f.SubArtifact) || "Image"), path ? el("div", { class: "lb-path mono" }, ct(String(path))) : null,
+    el("div", { class: "lb-kind" }, [kind, matched ? ` · ${ct(String(matched)).slice(0, 160)}` : ""]));
+  lightbox.showModal();
 }
+/** Thumbnail button, a sibling of the row's main button (never nested inside it); null when the finding has no decodable image. */
 function thumb(f) {
   const F = f.Fields ?? {};
   if (!F.ThumbnailBase64 || !F.ThumbnailMime) return null;
-  const src = `data:${F.ThumbnailMime};base64,${F.ThumbnailBase64}`, img = el("img", { class: "thumb", src, alt: `Preview of ${f.SubArtifact}` });
-  const b = el("button", { type: "button", "aria-label": "Open the full-size preview", onClick: (e) => { e.stopPropagation(); open(src, img.alt); } }, img);
+  const src = `data:${F.ThumbnailMime};base64,${F.ThumbnailBase64}`, img = el("img", { class: "thumb", src, alt: "" });
+  const b = el("button", { type: "button", class: "thumb-btn", "aria-label": `Open a larger preview of ${baseName(F.path ?? F.file_path) || f.SubArtifact}`, onClick: () => open(src, f, b) }, img);
   img.addEventListener("error", () => b.remove(), { once: true });
   return b;
 }
@@ -52,9 +67,9 @@ export function mount(host, app) {
         list.appendChild(el("section", { class: "card gcard" }, [
           el("div", { class: "ghead" }, [el("h3", { class: "t-title3", style: "margin:0" }, title), el("span", { class: "c-3 t-subhead num" }, plural(rows.length, "finding"))]),
           el("p", { class: "t-subhead c-3", style: "margin:0 var(--s4) var(--s2)" }, blurb),
-          el("div", {}, rows.slice(0, lim[key]).map((f) => { const th = thumb(f); return el("button", { type: "button", class: "hit", style: th ? null : "grid-template-columns:minmax(0,1fr)", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: rows.slice(0, 50) }) }, [
+          el("div", {}, rows.slice(0, lim[key]).map((f) => { const th = thumb(f); return el("div", { class: `hit${th ? "" : " nothumb"}` }, [
             th,
-            el("span", {}, [el("span", { class: "head" }, [sevPill(f, true), el("span", { class: "title" }, ct(f.SubArtifact) ?? "—"), el("span", { class: "c-3 t-footnote" }, names.get(f.ModuleId) ?? f.ModuleId ?? "")]),
+            el("button", { type: "button", class: "hit-main", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: rows.slice(0, 50) }) }, [el("span", { class: "head" }, [sevPill(f, true), el("span", { class: "title" }, ct(f.SubArtifact) ?? "—"), el("span", { class: "c-3 t-footnote" }, names.get(f.ModuleId) ?? f.ModuleId ?? "")]),
               el("span", { class: "kvs" }, keyFields(f).map(([k, v]) => el("span", {}, [el("b", {}, k), el("span", { class: "mono" }, v)])))]),
           ]); })),
           rows.length > lim[key] ? el("div", { style: "padding:var(--s3) var(--s4)" }, btn(`Show ${Math.min(200, rows.length - lim[key])} more of ${fmt(rows.length - lim[key])} not shown`, "chevD", () => { lim[key] += 200; render(); }, "")) : null,

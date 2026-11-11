@@ -35,6 +35,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     el("div", {}, [el("div", { class: "vw-crumb" }, mod?.DisplayName ?? moduleId), el("h1", {}, subArtifact)]),
     el("div", { class: "vw-head-r" }, [el("span", { class: "vw-count" }, stat ? `${fmtN(stat.count)} records` : "")]),
   ]);
+  const tools = el("div", { class: "vw-tools-line" });
   page.append(head, el("p", { class: "vw-status" }, "Loading records…"));
 
   (async () => {
@@ -46,6 +47,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
       return;
     }
     if (dead) return;
+    head.append(tools);
     page.replaceChildren(head);
     const right = head.querySelector(".vw-head-r");
     const count = right.querySelector(".vw-count");
@@ -74,7 +76,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
       if (which === "view" && arche) {
         try { current = arche.mod.mount(stage, app, ctxOf()); }
         catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "This view could not be drawn. "), String(e?.message ?? e))); current = null; }
-      } else current = mountTables(stage, app, subArtifact, facts);
+      } else current = mountTables(stage, app, subArtifact, facts, tools);
     };
     if (arche) {
       const start = chosen.get(subArtifact) ?? "view";
@@ -90,11 +92,11 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
 }
 
 /** One table, or one per record shape when the sub-artifact mixes shapes (record_type). */
-function mountTables(stage, app, subArtifact, facts) {
+function mountTables(stage, app, subArtifact, facts, tools) {
   const types = [...new Set(facts.map((f) => f.Fields?.record_type).filter((v) => v != null && v !== ""))];
   const split = types.length > 1 && facts.every((f) => f.Fields?.record_type);
   const live = [];
-  if (!split) live.push(mountTable(stage, app, { facts, subArtifact }));
+  if (!split) live.push(mountTable(stage, app, { facts, subArtifact, controls: tools }));
   else for (const t of types) {
     const sec = el("section", { style: "margin-bottom:32px" }, [el("h2", { style: "font-size:var(--fs-title3);margin:0 0 12px" }, t)]);
     stage.appendChild(sec);

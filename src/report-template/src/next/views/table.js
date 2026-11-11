@@ -1,7 +1,7 @@
-// The modern table every sub-artifact falls back to: virtualised rows, sort, column filters, facets, search, tz toggle, export.
+// The modern table every sub-artifact falls back to: virtualised rows, sort, per-column filters, export.
 import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn } from "./ui.js";
-import { fmtInstant, isInstant, instantSearchSpellings, highlight, fmtN, hasDisplayZone, isUtcDisplayZone, isZoneTimeDisplay, setZoneTimeDisplay, displayZoneName, onDisplayTimezoneChange } from "../../modules/dom.js";
-import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, CREDENTIAL_KEY_PATTERN } from "../../modules/data.js";
+import { fmtInstant, isInstant, fmtN, onDisplayTimezoneChange } from "../../modules/dom.js";
+import { collectColumns, CREDENTIAL_KEY_PATTERN } from "../../modules/data.js";
 import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "../../modules/column-filters.js";
 import { estimateColumnWidth } from "../../modules/resizable-table.js";
@@ -28,7 +28,7 @@ const cellText = (k, v) => {
 };
 const csvCell = (v) => { let s = blank(v) ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
-/** Mounts the table into `host`. opts: { facts, subArtifact, stem, onChange(count) } -> { destroy, matched() } */
+/** Mounts the table into `host`; the CSV/JSON/row-count line goes into opts.controls (the page head) when given. opts: { facts, subArtifact, stem, controls, onChange(count) } -> { destroy, matched() } */
 export function mountTable(host, app, opts) {
   const { facts, subArtifact } = opts;
   const populated = collectColumns(facts).filter((c) => !HIDDEN.has(c));
@@ -41,22 +41,10 @@ export function mountTable(host, app, opts) {
   const scored = facts.some(isScored);
   const dated = facts.some((f) => tsOf(f) != null);
 
-  const entries = facts.map((fact) => {
-    const long = [];
-    const text = columns.flatMap((c) => {
-      const v = fact.Fields?.[c];
-      if (typeof v === "string" && v.length > LONG_FIELD) { long.push(c); return []; }
-      return instantSearchSpellings(v ?? "");
-    }).join(" ").toLowerCase();
-    return { fact, ts: tsOf(fact), text, long };
-  });
+  const entries = facts.map((fact) => ({ fact, ts: tsOf(fact) }));
   if (dated) entries.sort((a, b) => (a.ts === b.ts ? 0 : a.ts == null ? 1 : b.ts == null ? -1 : b.ts - a.ts));
 
-  // facets: data-driven chips for any field with more than one value
-  const picks = pickFilterFields(facts).filter((p) => columns.includes(p.field) || p.readValue);
-  const facetState = picks.map((p) => ({ pick: p, read: pickValueOf(p), value: null }));
-  const tsField = dated ? pickTimestampField(facts) : null;
-  let query = "", from = null, to = null, sort = null;
+  let sort = null;
   const colState = new Map();
   const widths = columns.map((c) => Math.min(380, Math.max(110, Math.round(estimateColumnWidth(c, facts) * 0.88))));
   if (scored) widths.unshift(104);
@@ -69,26 +57,15 @@ export function mountTable(host, app, opts) {
   const infer = columns.map((c) => inferColumn(facts.map((f) => f.Fields?.[c]), (v) => fieldValueFor(c, v)));
   columns.forEach((c, i) => { if (infer[i]) colState.set(c, { kind: infer[i].kind, state: newColumnState(), disp: (v) => fieldValueFor(c, v), choices: infer[i].choices }); });
 
-  let matched = entries, terms = [], printing = false;
+  let matched = entries, printing = false;
 
   // ---- controls ----
   const status = el("span", { class: "vw-status", "aria-live": "polite" }, "");
-  const search = el("input", { type: "search", class: "vw-input", placeholder: "Search this table", "aria-label": `Search ${subArtifact}` });
-  search.addEventListener("input", () => { query = search.value.trim().toLowerCase(); refilter(); });
-  const clearBtn = btn("Clear filters", null, () => { query = ""; search.value = ""; from = to = null; fromIn.value = toIn.value = ""; sort = null; facetState.forEach((f) => (f.value = null)); for (const c of colState.values()) Object.assign(c.state, newColumnState()); syncFacets(); refilter(); }, "ghost");
+  const clearBtn = btn("Clear filters", null, () => { sort = null; for (const c of colState.values()) Object.assign(c.state, newColumnState()); refilter(); }, "ghost");
   clearBtn.hidden = true;
-  const fromIn = el("input", { type: "date", class: "vw-date", "aria-label": "From date" });
-  const toIn = el("input", { type: "date", class: "vw-date", "aria-label": "To date" });
-  fromIn.addEventListener("change", () => { from = fromIn.value ? Date.parse(`${fromIn.value}T00:00:00`) : null; refilter(); });
-  toIn.addEventListener("change", () => { to = toIn.value ? Date.parse(`${toIn.value}T23:59:59.999`) : null; refilter(); });
 
-  const zoneBtns = (hasDisplayZone() && !isUtcDisplayZone() && facts.some((f) => Object.values(f.Fields ?? {}).some(isInstant))) ? [true, false].map((z) => {
-    const b = el("button", { type: "button" }, ""); b.addEventListener("click", () => setZoneTimeDisplay(z)); return { b, z };
-  }) : null;
-  const syncZone = () => zoneBtns?.forEach(({ b, z }) => { b.textContent = z ? displayZoneName() : "UTC"; b.setAttribute("aria-pressed", String(isZoneTimeDisplay() === z)); });
-  const zoneNode = zoneBtns ? el("div", { class: "vw-seg", role: "group", "aria-label": "Timestamp display time zone" }, zoneBtns.map((z) => z.b)) : null;
-  syncZone();
-  const tzHandler = () => { syncZone(); renderRows(true); };
+  // The top bar owns the time-zone switch; tables only re-render when it changes.
+  const tzHandler = () => renderRows(true);
   onDisplayTimezoneChange(tzHandler);
 
   const exportRows = () => matched.map((e) => e.fact);
@@ -102,23 +79,7 @@ export function mountTable(host, app, opts) {
   };
   const doJson = () => downloadBlob(`${stem}.json`, JSON.stringify(exportRows().map((f) => ({ ...f, Fields: Object.fromEntries(Object.entries(f.Fields ?? {}).map(([k, v]) => [k, mask(k, v)])) })), null, 2), "application/json");
 
-  const facetRows = facetState.map((fs) => {
-    const btns = fs.pick.counts.map(([val, n]) => {
-      const b = el("button", { type: "button", class: "vw-chip", "aria-pressed": "false" }, [String(fieldValueFor(fs.pick.field, val)), el("span", { class: "n" }, fmtN(n))]);
-      b.addEventListener("click", () => { fs.value = fs.value === val ? null : val; syncFacets(); refilter(); });
-      return { b, val };
-    });
-    fs.btns = btns;
-    return el("div", { class: "vw-facets" }, [el("span", { class: "vw-facet-l" }, pickLabel(fs.pick)), ...btns.map((x) => x.b), fs.pick.omitted ? el("span", { class: "vw-status" }, `+${fs.pick.omitted} more, use search`) : null]);
-  });
-  function syncFacets() { facetState.forEach((fs) => fs.btns.forEach(({ b, val }) => b.setAttribute("aria-pressed", String(fs.value === val)))); }
-
-  const bar = el("div", { class: "vw-bar no-print" }, [
-    el("span", { class: "vw-search" }, [icon("search"), search]),
-    tsField ? el("span", { class: "vw-facets" }, [el("span", { class: "vw-facet-l" }, "Dates"), fromIn, "–", toIn]) : null,
-    zoneNode, clearBtn, el("span", { class: "grow" }), status,
-    btn("CSV", "download", doCsv), btn("JSON", "download", doJson),
-  ]);
+  const bar = el("div", { class: "vw-tools no-print" }, [status, clearBtn, btn("CSV", "download", doCsv), btn("JSON", "download", doJson)]);
 
   // ---- table ----
   const thead = el("div", { class: "vw-thead", role: "row" });
@@ -210,7 +171,7 @@ export function mountTable(host, app, opts) {
       if (blank(v)) { cells.push(el("div", { class: "vw-td dim", style: `width:${w}px` }, "—")); return; }
       const t = cellText(c, v);
       const num = infer[ci]?.kind === "number";
-      cells.push(el("div", { class: `vw-td ${num ? "num" : ""} ${typeof v === "string" && /^[\/~]|^[A-Za-z]:\\|\.[a-z0-9]{2,5}$|^[0-9a-f]{16,}$/i.test(v) ? "mono" : ""}`, style: `width:${w}px`, title: t.length > 40 ? t.slice(0, 600) : null }, terms.length ? highlight(t.length > 300 ? t.slice(0, 300) : t, terms, [], []) : (t.length > 300 ? t.slice(0, 300) : t)));
+      cells.push(el("div", { class: `vw-td ${num ? "num" : ""} ${typeof v === "string" && /^[\/~]|^[A-Za-z]:\\|\.[a-z0-9]{2,5}$|^[0-9a-f]{16,}$/i.test(v) ? "mono" : ""}`, style: `width:${w}px`, title: t.length > 40 ? t.slice(0, 600) : null }, t.length > 300 ? t.slice(0, 300) : t));
     });
     const row = el("div", { class: `vw-row ${scored && ["medium", "high", "critical"].includes(tier) && isScored(f) ? "sev-" + tier : ""}`, role: "row", tabindex: "0", style: `top:${i * ROW_H}px;width:${total()}px` }, cells);
     const open = () => openRecord(app, f, { siblings: matched.map((m) => m.fact) });
@@ -238,23 +199,10 @@ export function mountTable(host, app, opts) {
   scroll.addEventListener("scroll", () => renderRows(false), { passive: true });
 
   function refilter() {
-    const q = query;
-    terms = q ? [...new Set([q, ...q.split(/\s+/)])].filter(Boolean) : [];
     const active = new Map([...colState].filter(([, c]) => isActive(c.kind, c.state)));
-    const out = [];
-    for (const e of entries) {
-      const f = e.fact;
-      if (q && !e.text.includes(q) && !(e.long.length && e.long.some((c) => String(f.Fields?.[c] ?? "").toLowerCase().includes(q)))) continue;
-      let ok = true;
-      for (const fs of facetState) if (fs.value != null && fs.read(f) !== fs.value) { ok = false; break; }
-      if (!ok) continue;
-      if ((from != null || to != null) && (e.ts == null || (from != null && e.ts < from) || (to != null && e.ts > to))) continue;
-      if (active.size && !rowPasses(f.Fields, active)) continue;
-      out.push(e);
-    }
+    const out = active.size ? entries.filter((e) => rowPasses(e.fact.Fields, active)) : entries;
     matched = sort ? sortRows(out, sort.col, colState.get(sort.col)?.kind ?? "text", sort.dir) : out;
-    const filtered = query || from != null || to != null || active.size || sort || facetState.some((x) => x.value != null);
-    clearBtn.hidden = !filtered;
+    clearBtn.hidden = !(active.size || sort);
     status.textContent = `${fmtN(matched.length)} of ${fmtN(facts.length)} rows`;
     foot.firstChild.textContent = matched.length === 0 ? "No rows match these filters." : `${fmtN(matched.length)} rows, scroll to browse. Click a row for every field.`;
     scroll.scrollTop = 0;
@@ -262,7 +210,8 @@ export function mountTable(host, app, opts) {
     opts.onChange?.(matched.length);
   }
 
-  host.append(bar, ...facetRows.map((r) => el("div", { class: "vw-bar no-print" }, [r])), root);
+  if (opts.controls) opts.controls.replaceChildren(bar); else host.append(bar);
+  host.append(root);
   if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Same on every row, so not shown as columns: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Each stays in the record drawer.`));
   refilter();
   const ro = new ResizeObserver(() => { const b = extra; fitWidth(); if (b !== extra) { buildHead(); renderRows(true); } }); ro.observe(scroll);
@@ -272,7 +221,7 @@ export function mountTable(host, app, opts) {
   return {
     node: root,
     matched: () => matched.map((e) => e.fact),
-    destroy() { ro.disconnect(); closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
+    destroy() { bar.remove(); ro.disconnect(); closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
     relayout: () => renderRows(true),
   };
 }

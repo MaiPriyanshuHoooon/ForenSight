@@ -146,13 +146,8 @@ svg { display: block; }
 .nav-top { height: 42px; font-size: var(--fs-body); font-weight: 560; letter-spacing: var(--tr-body); }
 .nav-top svg { width: 20px; height: 20px; }
 .nav-top .pip { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: var(--fs-footnote); color: var(--label-3); }
-.nav-group-h { display: flex; align-items: flex-start; line-height: 17px; gap: var(--s2); width: 100%; padding: var(--s2) var(--s3); margin-top: var(--s1); color: var(--label-2); font-size: var(--fs-subhead); font-weight: 600; letter-spacing: var(--tr-subhead); border-radius: var(--r-control); text-align: left; }
-.nav-group-h:hover { color: var(--label-1); }
-.nav-group-h svg { width: 12px; height: 12px; flex: none; margin-top: 2.5px; transition: transform var(--t-base) var(--ease); stroke-width: 2.2; }
-.nav-group-h[aria-expanded="true"] svg { transform: rotate(90deg); }
-.nav-group-h .count { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
-.nav-sub { display: none; padding-left: var(--s2); }
-.nav-group-h[aria-expanded="true"] + .nav-sub { display: block; }
+.nav-sub { display: none; padding-left: var(--s6); }
+.nav-mod.open > .nav-sub { display: block; }
 .nav-sub .nav-item span:not(.count) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-sub .nav-item { height: 32px; font-size: 13px; font-weight: 450; padding-left: var(--s5); }
 .nav-sub .nav-item .sevdot { width: 6px; height: 6px; border-radius: 50%; }
@@ -319,8 +314,6 @@ body.has-sheet .page { opacity: .7; }
 h1, h2, h3, .t-title1, .t-title2, .t-title3 { text-wrap: balance; }
 .page-head p { text-wrap: pretty; }
 .pip-n { margin-left: auto; min-width: 22px; height: 18px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill-1); color: var(--label-3); font-size: var(--fs-caption); font-weight: 500; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
-.nav-group-h .pip-n { margin-top: 0; }
-.nav-sub .nav-item .sevdot { margin-left: auto; }
 /* search is a real input, focusable with Ctrl/Cmd K */
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--label-1); font: inherit; letter-spacing: inherit; }
 .search input::placeholder { color: var(--label-3); }

@@ -68,8 +68,8 @@ public static class ThumbnailStage
     /// classic bomb (e.g. a few-KB PNG declaring 60000x60000 = 3.6 gigapixels, ~14GB decoded).</summary>
     private const long MaxSourcePixels = 40_000_000;
 
-    /// <summary>Longest edge of the emitted thumbnail (§6.1.3, LOCKED at ≤200px).</summary>
-    private const int MaxEdge = 200;
+    /// <summary>Longest edge of the emitted thumbnail (raised from 200 to 640px on 2026-11-11; JPEG uses the ImageSharp default, q75).</summary>
+    private const int MaxEdge = 640;
 
     /// <summary>
     /// Security-audit gate (Gateway #16 round 2, blocking finding #3): a <see cref="File.Exists"/> +

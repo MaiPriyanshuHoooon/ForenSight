@@ -2,7 +2,8 @@
 import { el, fmtN } from "../../modules/dom.js";
 import { buildPerson } from "../../modules/user-activity.js";
 import { SYSTEM_ACCT, hm, dkey, dlabel, when, base } from "../../modules/insight-kit.js";
-import { sheet, vizTools, tip as tipKit } from "../shell/kit.js";
+import { sheet, vizTools, tip as tipKit, sectionNav, activityCalendar } from "../shell/kit.js";
+import { buildActivity } from "../../modules/correlation-activity.js";
 import { sv } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
 import { pageHead, sectionH, empty, card, chipRow, miniTable, plural, h4, kvRows, preBox } from "../shell/ui.js";
@@ -23,11 +24,11 @@ export async function mount(host, app) {
   P.events.forEach((e) => { e.text = cleanText(e.text); });
   P.docs.forEach((d) => { d.path = cleanText(d.path); });
   if (P.empty) { host.appendChild(card("User activity", null, empty("No user-activity records are in this scan. That can mean the execution, browser and shortcut collectors did not run or found nothing; see Scan integrity for what ran."))); return {}; }
-  const S = { acct: "all", kind: "all", range: "all", limit: 100 };
+  const S = { acct: "all", kind: "all", range: "all", limit: 30 };
   const okA = (a) => S.acct === "all" || !a || a === S.acct;
   const inR = (t) => { const d = RANGES.find((r) => r[0] === S.range)[2]; return d === Infinity || (t != null && t <= P.ref && t >= P.ref - d * DAY); };
   const weekHost = el("div", {}), tlHost = el("div", {}), docHost = el("div", {}), usbHost = el("div", {}), cloudHost = el("div", {});
-  const redraw = () => { S.limit = 100; week(); timeline(); docs(); usb(); };
+  const redraw = () => { S.limit = 30; week(); timeline(); docs(); usb(); calendar(); };
 
   const eventSheet = (e) => sheet.open({ title: e.text, sub: `${e.kind}, ${when(e.t)}`, body: [kvRows([["When", when(e.t)], ["What", e.text], ["Account", e.acct || "not recorded"]])] });
   function week() {
@@ -45,17 +46,15 @@ export async function mount(host, app) {
     let last = "";
     tlHost.replaceChildren(...ev.slice(0, S.limit).flatMap((e) => { const d = dkey(e.t), head = d !== last ? (last = d, [el("div", { class: "ghead", style: "margin-top:12px" }, el("h3", { class: "t-subhead w6" }, dlabel(d)))]) : [];
       return [...head, el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px;flex:none" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title", style: "font-weight:450;white-space:normal" }, e.text), e.acct ? el("span", { class: "t-footnote c-3" }, e.acct) : null])]; }),
-      el("p", { class: "note", style: "margin-top:10px" }, `${plural(ev.length, "event")}${ev.length > S.limit ? `; the newest ${fmtN(S.limit)} are shown` : ""}. Linked findings are on the Correlation page.`), ev.length > S.limit ? el("button", { class: "btn", onClick: () => { S.limit += 300; timeline(); } }, "Show 300 more") : null);
+      el("p", { class: "note", style: "margin-top:10px" }, `${plural(ev.length, "event")}${ev.length > S.limit ? `; the newest ${fmtN(S.limit)} are shown` : ""}.`), ev.length > S.limit ? el("button", { class: "btn", onClick: () => { S.limit += 100; timeline(); } }, "Show 100 more") : null);
   }
   function docs() {
     const ds = P.docs.filter((d) => okA(d.acct) && inR(d.t));
     if (!P.docs.length) return docHost.replaceChildren(empty("No document-open records (shortcuts, Jump Lists, recent items) are in this scan."));
     docHost.replaceChildren(miniTable([
       { label: "Document", get: (d) => base(d.path).toLowerCase(), cell: (d) => el("b", { class: "w5" }, base(d.path)) },
-      { label: "Last opened", get: (d) => d.t, cell: (d) => (d.t ? when(d.t) : "no time recorded") },
-      { label: "Account", get: (d) => d.acct, cell: (d) => d.acct || "—" },
+      { label: "Last opened", get: (d) => d.t, cell: (d) => el("span", { style: "white-space:nowrap" }, d.t ? when(d.t) : "no time recorded") },
       { label: "Where", get: (d) => d.path, cell: (d) => el("span", { class: "mono t-footnote c-3", title: d.path }, d.path.length > 60 ? `…${d.path.slice(-59)}` : d.path) },
-      { label: "Source", get: (d) => d.src },
     ], ds, { page: 12, searchText: (d) => `${d.path} ${d.acct} ${d.src}`, empty: "No documents opened in this range.", onRow: (d) => sheet.open({ title: base(d.path), sub: "Document opened", body: [kvRows([["Path", d.path], ["Last opened", d.t ? when(d.t) : "no time recorded"], ["Account", d.acct], ["Source record", d.src], ["Volume", d.vol]])] }) }));
   }
   // USB time bars: one bar per device from first connection to last removal; zoom, reset and expand like every chart card
@@ -96,14 +95,32 @@ export async function mount(host, app) {
   cloudHost.replaceChildren(P.cloud.length ? el("div", { class: "rows" }, P.cloud.map((x) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => sheet.open({ title: x.app ?? x.provider ?? "Cloud", sub: "Cloud sync", body: [kvRows(Object.entries(x).filter(([, v]) => v != null && v !== "" && v !== "None").slice(0, 16))] }) }, [el("span", { class: "grow" }, [el("span", { class: "title", style: "display:block" }, x.app ?? x.provider ?? "Cloud service"), el("span", { class: "meta", style: "display:block" }, x.path ?? x.cloud_root ?? x.record_type ?? "")])]))) : empty("No cloud-sync records are in this scan."));
 
   const acctSel = P.accounts.length > 1 ? el("select", { class: "theme-pick", "aria-label": "Account", onChange: (e) => { S.acct = e.target.value; redraw(); } }, [["all", "All accounts"], ...P.accounts.map((a) => [a, a])].map(([v, t]) => el("option", { value: v }, t))) : null;
-  host.append(
-    el("div", { class: "filters" }, [chipRow(RANGES.map(([v, t]) => [v, t]), () => S.range, (v) => { S.range = v; redraw(); }), acctSel]),
-    card("Last 7 days", `Up to ${dlabel(dkey(P.ref))}. Select a day for its events.`, weekHost),
-    sectionH("Timeline", "Newest first"), card("What happened", null, el("div", {}, [el("div", { style: "margin-bottom:12px" }, chipRow([["all", "All kinds"], ...KINDS.filter((k) => P.events.some((e) => e.kind === k)).map((k) => [k, k, P.events.filter((e) => e.kind === k).length])], () => S.kind, (v) => { S.kind = v; timeline(); })), tlHost])),
-    sectionH("Documents opened", "From shortcut, Jump List and recent-item records"), card("Documents", null, docHost),
-    sectionH("USB sessions"), card("USB devices", "Every device with connection history.", usbHost),
-    sectionH("Cloud accounts"), card("Cloud sync", null, cloudHost));
-  redraw();
+  // calendar counts per local day with the quarter-hour split, from the engine's Activity Day facts
+  const cal = { model: buildActivity(facts.filter((f) => f.ModuleId === "analyzers.correlation" && f.SubArtifact === "Activity Day")) };
+  const calData = () => {
+    const days = new Map(), q = new Map();
+    for (const b of cal.model.buckets) {
+      if (S.acct !== "all" && b.acct.toLowerCase() !== S.acct.toLowerCase()) continue;
+      const d = new Date(Math.floor(b.lt / DAY) * DAY).toISOString().slice(0, 10), i = Math.floor((((b.lt % DAY) + DAY) % DAY) / 9e5);
+      days.set(d, (days.get(d) ?? 0) + b.n);
+      if (!q.has(d)) q.set(d, new Array(96).fill(0));
+      q.get(d)[i] += b.n;
+    }
+    return { days, q };
+  };
+  const calHost = el("div", {});
+  const calendar = () => { const { days, q } = calData(); calHost.replaceChildren(days.size ? activityCalendar(days, { label: "Dated acts per day", quarter: (d) => q.get(d) ?? null }) : empty("No dated acts were counted, so there is no calendar. That is not the same as an idle machine.")); };
+  const sect = (id, title, lead, body) => ({ id, label: title, el: el("section", { class: "sect", "aria-label": title }, [el("div", {}, [el("h2", {}, title), lead ? el("p", { class: "lead" }, lead) : null]), el("div", {}, body)]) });
+  const sections = [
+    sect("week", "Last 7 days", `Up to ${dlabel(dkey(P.ref))}.`, el("div", { class: "card" }, weekHost)),
+    sect("timeline", "Timeline", "Newest first.", el("div", { class: "card" }, [el("div", { style: "margin-bottom:12px" }, chipRow([["all", "All kinds"], ...KINDS.filter((k) => P.events.some((e) => e.kind === k)).map((k) => [k, k, P.events.filter((e) => e.kind === k).length])], () => S.kind, (v) => { S.kind = v; timeline(); })), tlHost])),
+    P.docs.length ? sect("documents", "Documents", "Opened, from shortcuts and recent items.", el("div", { class: "card" }, docHost)) : null,
+    P.usb.length ? sect("usb", "USB devices", "Every device with connection history.", usbHost) : null,
+    P.cloud.length ? sect("cloud", "Cloud", "Sync services found.", el("div", { class: "card" }, cloudHost)) : null,
+    cal.model.buckets.length ? sect("calendar", "Activity calendar", "Every dated act the engine counted.", el("div", { class: "card" }, calHost)) : null,
+  ].filter(Boolean);
+  host.append(el("div", { class: "filters" }, [chipRow(RANGES.map(([v, t]) => [v, t]), () => S.range, (v) => { S.range = v; redraw(); }), acctSel]), sectionNav(sections));
+  redraw(); calendar();
   void SYSTEM_ACCT;
   return {};
 }

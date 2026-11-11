@@ -57,10 +57,10 @@ public sealed class ThumbnailStageTests : IDisposable
         // The original fields survive — this stage adds, never replaces.
         Assert.Equal(path, result[0].Fields["path"]);
 
-        // ≤200px longest edge (§6.1.3), verified by decoding what we actually emitted.
+        // ≤640px longest edge, verified by decoding what we actually emitted.
         using var decoded = Image.Load(Convert.FromBase64String(thumb!));
-        Assert.True(Math.Max(decoded.Width, decoded.Height) <= 200,
-            $"thumbnail is {decoded.Width}x{decoded.Height}, over the 200px cap");
+        Assert.True(Math.Max(decoded.Width, decoded.Height) <= 640,
+            $"thumbnail is {decoded.Width}x{decoded.Height}, over the 640px cap");
         Assert.Equal(2.0, (double)decoded.Width / decoded.Height, precision: 1); // aspect ratio preserved
 
         // §4.5: the extra target read is disclosed, never silent.
@@ -218,7 +218,7 @@ public sealed class ThumbnailStageTests : IDisposable
         // Lowered so this test stays fast and small — same test-seam idiom as
         // HashsetLoader.MaxHashsetEntries in KeywordHashFixRoundTests. A handful of small thumbnails
         // easily clears a tiny budget without needing dozens of MB of real fixture images.
-        ThumbnailStage.MaxTotalEmbeddedBytes = 4096;
+        ThumbnailStage.MaxTotalEmbeddedBytes = 40_000;
         try
         {
             var facts = new List<Fact>();

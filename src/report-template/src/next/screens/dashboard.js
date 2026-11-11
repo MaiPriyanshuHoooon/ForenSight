@@ -1,70 +1,127 @@
-// Dashboard: verdict hero (computer scans) or device card (phones), stat tiles, then facts per module, severity mix and the footprint timeline.
+// Dashboard: verdict hero, order of work, the critical items, one chart whose days lead to Story, and a one-line footnote of counts.
 import { el, fmtN, fmtDuration } from "../../modules/dom.js";
-import { icon } from "../shell/icons.js";
-import { mountVerdict } from "../dash/verdict.js";
-import { rankedBarsCard, severityCard, footprintCard } from "../dash/charts.js";
-import { subRoute } from "../shell/sidebar.js";
+import { buildStory, STAGES } from "../../modules/insight-story.js";
+import { SEV_NAME, dkey, dlabel } from "../../modules/insight-kit.js";
+import { icon, sv } from "../shell/icons.js";
+import { tip, sevPill } from "../shell/kit.js";
+import { cleanText } from "../shell/text.js";
+import { vizCard } from "../dash/charts.js";
+import { buildVerdict } from "../dash/verdict.js";
+import "./top.css";
 
-const tile = (v, l, sub, tone) => el("div", { class: "card stat span-3" }, [el("div", { class: "v", style: tone ? `color:${tone}` : "" }, String(v)), el("div", { class: "l" }, l), sub ? el("div", { class: "t-footnote c-3", style: "margin-top:4px" }, sub) : null]);
+const DAY = 864e5, RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const section = (h, aside) => el("div", { class: "section-h" }, [el("h2", {}, h), aside ? el("span", { class: "aside" }, aside) : null]);
+const OS = { MacOS: "macOS", Windows: "Windows", Linux: "Linux" };
+const fieldOf = (f, keys) => { for (const k of keys) { const v = f.Fields?.[k]; if (v != null && v !== "" && v !== "None") return String(v); } return ""; };
 
 function deviceCard(app) {
   const src = app.meta.EvidenceSource ?? {}, phone = src.Kind === "iPhone";
   const kv = (k, v) => el("div", {}, [el("div", { class: "t-caption c-3" }, k), el("div", { class: "t-subhead mono", style: "word-break:break-all" }, v || "Not recorded")]);
   return el("section", { class: "card hero", "aria-label": "Device examined" }, el("div", { style: "display:grid;grid-template-columns:auto 1fr;gap:var(--s6);align-items:center" }, [
     el("div", { class: "sb-mark", style: "width:64px;height:64px;border-radius:18px" }, icon("scan")),
-    el("div", {}, [el("div", { class: "flex gap3" }, [el("h2", { class: "t-title2", style: "margin:0" }, src.Model || (phone ? "iPhone" : "Android phone")), el("span", { class: "chip" }, `${src.ExtractionType || "Logical"} extraction`)]),
+    el("div", {}, [el("div", { class: "flex gap3" }, [el("h2", { class: "t-title2", style: "margin:0;font-size:var(--fs-title2)" }, src.Model || (phone ? "iPhone" : "Android phone")), el("span", { class: "chip" }, `${src.ExtractionType || "Logical"} extraction`)]),
       el("div", { class: "grid", style: "margin-top:16px;gap:var(--s4)" }, [["OS", src.OsVersion], [phone ? "UDID" : "Serial", src.Identifier], ["Collected via", src.ConnectedVia], ["Manufacturer", src.Manufacturer]].map(([k, v]) => el("div", { class: "span-3" }, kv(k, v)))),
       el("button", { class: "btn primary", style: "margin-top:20px", onClick: () => app.go("#/device") }, ["Open the device summary", icon("chevron")])])]));
 }
 
-export function mount(host, app) {
-  const meta = app.meta, S = app.summary;
-  const elapsed = fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc), ms = Date.parse(meta.ScanEndUtc) - Date.parse(meta.ScanStartUtc);
-  const items = typeof meta.ItemsProcessed === "number" ? meta.ItemsProcessed : null, hits = typeof meta.Hits === "number" ? meta.Hits : null;
-  const rate = items != null && Number.isFinite(ms) && ms >= 1000 ? Math.round(items / (ms / 1000)) : null;
-  const elev = app.footprint.filter((e) => e.Kind === "Elevation").length;
-
-  const heroHost = el("div", {});
-  host.append(
-    el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Dashboard"), el("p", {}, app.isPhone ? "What was examined and what the scan found. Findings are in Correlation, the phone itself in Device summary." : "The verdict and what to do about it. Linked acts are in Correlation, time order in Story, device facts in Machine summary.")]),
-      el("div", { class: "flex gap2" }, [elev > 0 ? el("span", { class: "chip" }, [icon("key"), `${fmtN(elev)} elevated action${elev === 1 ? "" : "s"}`]) : null, el("span", { class: "chip" }, [icon("shield"), `${fmtN(app.shown.length)} module${app.shown.length === 1 ? "" : "s"} ran`])])]),
-    heroHost);
-  if (app.isPhone) heroHost.appendChild(deviceCard(app));
-  else {
-    heroHost.appendChild(el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the triage verdict.")));
-    Promise.all([app.verdict()]).then(([fact]) => { heroHost.replaceChildren(); mountVerdict(heroHost, app, fact, app.truncations); }).catch((e) => heroHost.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "The verdict could not be read"), el("p", { class: "t-subhead c-2" }, "The correlation island failed to decode, so there is no verdict to show, not even a clean one."), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
+/** Rows for the critical card: every Critical encryption or live-indicator fact first, then High and Critical correlation findings. */
+function criticalRows(app, facts, findings) {
+  const rows = [];
+  for (const f of facts) {
+    if (f.Severity !== "CriticalFde" && f.Severity !== "CriticalIoc") continue;
+    const fde = f.Severity === "CriticalFde";
+    const title = fde ? `Full-disk encryption is active${fieldOf(f, ["volume"]) ? ` on ${fieldOf(f, ["volume"])}` : ""}` : cleanText(f.SubArtifact);
+    const line = fde ? [fieldOf(f, ["os_provider"]), fieldOf(f, ["method"])].filter(Boolean).join(" · ") : cleanText(fieldOf(f, ["process_name", "remote_address", "path", "matchedValue", "signature", "note"])).slice(0, 140);
+    rows.push({ pill: sevPill("critical", fde ? "fde" : "ioc"), title, line, act: fde ? "Open details" : "Open record", go: () => app.openRecord(f, { title: f.SubArtifact }) });
   }
+  const crit = rows.length;
+  findings.filter((f) => RANK[f.tier] >= 2).sort((a, b) => RANK[b.tier] - RANK[a.tier] || (a.t0 ?? Infinity) - (b.t0 ?? Infinity)).forEach((f) => rows.push({ pill: sevPill(f.tier), title: cleanText(f.line), line: [STAGES[f.stage]?.[2] && f.stage, f.accounts.slice(0, 2).join(", ")].filter(Boolean).join(" · "), act: "Open finding", go: () => app.go(`#/correlation/${encodeURIComponent(f.id)}`) }));
+  return { rows, crit };
+}
+
+function criticalCard(app, { rows, crit }) {
+  const SHOW = 5, list = rows.slice(0, SHOW);
+  return [section(crit ? "Critical items" : "Top findings", crit ? `${fmtN(crit)} live or active` : `${fmtN(rows.length)} scored High`),
+    el("div", { class: "card", style: "padding:12px" }, [...list.map((r) => el("button", { type: "button", class: "crit", onClick: r.go }, [el("span", {}, r.pill), el("span", { style: "min-width:0" }, [el("span", { class: "t-body w6", style: "display:block" }, r.title), r.line ? el("span", { class: "t-subhead c-3 oneline", style: "display:block;margin-top:2px" }, r.line) : null]), el("span", { class: "link t-subhead" }, [r.act, " ", icon("chevron", "chev-inline")])])),
+      rows.length > SHOW ? el("div", { style: "padding:8px 8px 4px" }, el("button", { class: "btn ghost", onClick: () => app.go("#/critical") }, [`Show all ${fmtN(rows.length)}`, icon("chevron")])) : null])];
+}
+
+/** Stacked severity bars per day, drag to zoom, click a day for Story. */
+function dayChart(app, findings, scanMs) {
+  const dated = findings.filter((f) => f.t0 != null);
+  if (!dated.length) return null;
+  const keys = dated.map((f) => dkey(f.t0)), scanKey = Number.isFinite(scanMs) ? dkey(scanMs) : null;
+  const dn = (k) => Math.floor(Date.parse(k) / DAY), lo = Math.min(...keys.map(dn)), hi = Math.max(...keys.map(dn), scanKey ? dn(scanKey) : 0);
+  const days = Array.from({ length: hi - lo + 1 }, (_, i) => ({ i, key: new Date((lo + i) * DAY).toISOString().slice(0, 10), low: 0, medium: 0, high: 0, critical: 0 }));
+  dated.forEach((f) => { days[dn(dkey(f.t0)) - lo][f.tier]++; });
+  const tot = (d) => d.low + d.medium + d.high + d.critical, N = days.length;
+  const hasLow = dated.some((f) => f.tier === "low"), fmt = (k) => dlabel(k).slice(4, 10);
+  let a = 0, b = N - 1, W = 1100, sx = null;
+  const L = 32, B = 28, T = 10;
+  const viz = vizCard({ title: "When the findings happened", sub: "",
+    onZoom: (d) => zoom(d > 0 ? 0.5 : 2), onReset: () => { a = 0; b = N - 1; draw(); }, onExpand: () => draw(),
+    legend: [el("span", {}, [el("i", { class: "fill-ioc" }), "Critical"]), el("span", {}, [el("i", { class: "fill-high" }), "High"]), el("span", {}, [el("i", { class: "fill-medium" }), "Medium"]), hasLow ? el("span", {}, [el("i", { class: "fill-low" }), "Low"]) : null, el("span", { class: "c-3" }, "Drag across days to zoom. Click a day to see it in Story.")] });
+  const svg = sv("svg", { class: "chart", role: "group", "aria-label": "Findings per day, stacked by severity" });
+  viz.body.appendChild(svg);
+  const dayTip = (d) => ({ title: dlabel(d.key), rows: tot(d) ? ["critical", "high", "medium", "low"].filter((k) => d[k]).map((k) => [SEV_NAME[k], d[k], k]) : [["No findings", ""]], note: tot(d) ? "Click to open this day in Story" : null });
+  function draw() {
+    W = svg.clientWidth || W;
+    const H = viz.isExpanded() ? 420 : 240, vis = days.slice(a, b + 1), mx = Math.max(4, ...vis.map(tot)), nice = mx <= 6 ? 2 : mx <= 12 ? 4 : Math.ceil(mx / 5 / 5) * 5, top = Math.ceil(mx / nice) * nice;
+    const bw = (W - L) / vis.length, Y = (v) => T + (H - B - T) * (1 - v / top), P = [];
+    for (let v = 0; v <= top; v += nice) P.push(sv("line", { class: "grid-line", x1: L, x2: W, y1: Y(v), y2: Y(v) }), sv("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, String(v)));
+    const step = Math.max(1, Math.ceil(vis.length / Math.max(2, Math.floor((W - L) / 70))));
+    vis.forEach((d, k) => {
+      const w = Math.max(4, Math.min(34, bw - Math.min(4, bw * 0.2))), x = L + k * bw; let y = H - B;
+      [["low", "var(--sev-low)"], ["medium", "var(--sev-medium)"], ["high", "var(--sev-high)"], ["critical", "var(--sev-critical)"]].forEach(([s, c]) => { if (!d[s]) return; const hh = (H - B - T) * d[s] / top; y -= hh; P.push(sv("rect", { class: "bar", x: x + (bw - w) / 2, y, width: w, height: hh, rx: Math.min(3, w / 3), fill: s === "critical" ? "url(#hatch)" : c, ...(s === "critical" ? { stroke: "var(--sev-critical)", "stroke-width": 1 } : {}) })); });
+      P.push(sv("rect", { class: "hit daybar", "data-day": d.i, x, y: T, width: bw, height: H - B - T, fill: "transparent", tabindex: "0", role: "img", "aria-label": `${dlabel(d.key)}: ${tot(d)} findings` }));
+      if (k % step === 0) P.push(sv("text", { x: x + bw / 2, y: H - 8, "text-anchor": "middle" }, fmt(d.key)));
+    });
+    const si = scanKey ? dn(scanKey) - lo : -1;
+    if (si >= a && si <= b) { const sxp = L + (si - a + 1) * bw; P.push(sv("line", { x1: sxp - 0.5, x2: sxp - 0.5, y1: T, y2: H - B, stroke: "var(--tint)", "stroke-dasharray": "3 4", "stroke-width": 1.2 }), sv("text", { x: sxp - 8, y: T + 12, "text-anchor": "end", style: "fill:var(--tint-strong)" }, "Scan taken")); }
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const hatch = sv("defs", {}, sv("pattern", { id: "hatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, [sv("rect", { width: 6, height: 6, fill: "color-mix(in srgb, var(--sev-critical) 40%, transparent)" }), sv("rect", { width: 3, height: 6, fill: "var(--sev-critical)" })]));
+    svg.replaceChildren(hatch, ...P, sv("rect", { class: "sel-rect", id: "sel", height: H - B - T, y: T, width: 0, rx: 4 }));
+    viz.setSub(`${fmt(days[a].key)} to ${fmt(days[b].key)}. ${fmtN(vis.reduce((s, d) => s + tot(d), 0))} findings in view.`);
+    viz.tools.zin.disabled = b - a < 4; viz.tools.zout.disabled = viz.tools.reset.disabled = a === 0 && b === N - 1;
+  }
+  function zoom(f) { const c = (a + b) / 2, half = Math.max(2, Math.round((b - a + 1) * f / 2)); a = Math.max(0, Math.round(c - half)); b = Math.min(N - 1, Math.round(c + half) - 1 + (f > 1 ? 1 : 0)); if (f > 1 && b - a >= N - 2) { a = 0; b = N - 1; } draw(); }
+  const idx = (e) => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, bw = (W - L) / (b - a + 1); return Math.max(a, Math.min(b, a + Math.floor((x - L) / bw))); };
+  const toStory = (d) => tot(d) && app.go(`#/story/${d.key}`);
+  svg.addEventListener("pointerdown", (e) => { sx = idx(e); svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener("pointermove", (e) => { if (sx == null) return; const i = idx(e), bw = (W - L) / (b - a + 1), s = svg.querySelector("#sel"); s.setAttribute("x", L + (Math.min(sx, i) - a) * bw); s.setAttribute("width", (Math.abs(i - sx) + 1) * bw); tip.hide(); });
+  svg.addEventListener("pointerup", (e) => { if (sx == null) return; const i = idx(e), l0 = Math.min(sx, i), h0 = Math.max(sx, i); sx = null; if (h0 - l0 >= 1) { a = l0; b = h0; draw(); } else toStory(days[i]); });
+  svg.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset?.day != null) toStory(days[+e.target.dataset.day]); });
+  tip.bind(svg, ".daybar", (t) => dayTip(days[+t.dataset.day]));
+  const ro = new ResizeObserver(() => { if (svg.clientWidth && Math.abs(svg.clientWidth - W) > 2) draw(); });
+  requestAnimationFrame(() => { draw(); ro.observe(svg); });
+  return { node: viz.card, stop: () => ro.disconnect() };
+}
+
+export function mount(host, app) {
+  const meta = app.meta, S = app.summary, stops = [];
+  const elapsed = fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc);
+  const items = typeof meta.ItemsProcessed === "number" ? meta.ItemsProcessed : null;
+  const elev = app.footprint.filter((e) => e.Kind === "Elevation").length;
+  const body = el("div", {});
+  host.append(
+    el("div", { class: "page-head" }, [el("div", {}, el("h1", {}, "Dashboard")), el("div", { class: "flex gap2" }, [elev > 0 ? el("span", { class: "chip" }, [icon("key"), "Elevated scan"]) : null, el("span", { class: "chip" }, [icon("shield"), `${fmtN(app.shown.length)} module${app.shown.length === 1 ? "" : "s"} ran`])])]), body);
+
+  const foot = el("div", { class: "footline" }, [el("span", {}, [el("b", {}, fmtN(S.totalCollected)), " facts collected"]), items != null ? el("span", {}, [el("b", {}, fmtN(items)), " items examined"]) : null, el("span", {}, [el("b", {}, elapsed), " scan time"]), el("span", {}, [el("b", {}, fmtN(app.shown.length)), " modules"]), el("a", { class: "link", href: "#/integrity" }, "Open Scan integrity")]);
 
   // modules that ran incomplete or not at all are said first, never shown as clean runs
   const warn = app.shown.filter((m) => m.IncompleteReason);
-  if (warn.length) host.appendChild(el("div", { class: "card", style: "margin-top:20px;box-shadow:0 0 0 1px var(--sev-medium) inset" }, [el("h3", { class: "t-headline" }, `${warn.length} module${warn.length === 1 ? "" : "s"} did not finish cleanly`), ...warn.map((m) => el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, [el("b", {}, `${m.DisplayName}${m.NotRun ? " (not run)" : " (incomplete)"}: `), m.IncompleteReason]))]));
+  const warnCard = warn.length ? el("div", { class: "card", style: "margin-bottom:20px;box-shadow:0 0 0 1px var(--sev-medium) inset" }, [el("h3", { class: "t-headline" }, `${warn.length} module${warn.length === 1 ? "" : "s"} did not finish cleanly`), ...warn.map((m) => el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, [el("b", {}, `${m.DisplayName}${m.NotRun ? " (not run)" : " (incomplete)"}: `), m.IncompleteReason]))]) : null;
 
-  host.append(section("The scan in numbers", "Counts measured during this run, not estimates"),
-    el("div", { class: "grid" }, [
-      tile(fmtN(S.totalCollected), "Facts collected", S.totalCollected !== S.totalFacts ? `${fmtN(S.totalFacts)} in this report` : null),
-      tile(fmtN(S.subArtifactCount), "Sub-artifacts covered"),
-      tile(items != null ? fmtN(items) : "Not recorded", "Items processed", rate != null ? `${fmtN(rate)} per second` : "Rate needs a run over 1 second"),
-      tile(hits != null ? fmtN(hits) : "Not recorded", "Hits flagged", null, hits > 0 ? "var(--sev-high)" : null),
-      tile(elapsed, "Elapsed"), tile(fmtN(app.footprint.length), "Footprint entries logged"), tile(fmtN(elev), "Elevation uses", elev ? "Each is listed in Scan integrity" : "The scan ran unelevated"),
-      el("button", { class: "card span-3", style: "text-align:left", onClick: () => app.go("#/integrity") }, [el("div", { class: "t-headline" }, "Scan integrity"), el("div", { class: "t-subhead c-3", style: "margin-top:4px" }, "Footprint log, coverage and the honest disclosure"), el("span", { class: "link t-subhead", style: "display:inline-block;margin-top:10px" }, "Open")]),
-    ]));
-
-  const done = (b) => b.completeCount ?? b.count;
-  const modRows = app.shown.map((m) => { const subs = [...(app.index.get(m.Id) ?? [])]; return { label: m.DisplayName, value: subs.reduce((n, [, b]) => n + done(b), 0), shown: subs.reduce((n, [, b]) => n + b.count, 0), route: subs.length ? `#/m/${encodeURIComponent(m.Id)}` : null }; }).filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
-  const subRows = app.shown.flatMap((m) => [...(app.index.get(m.Id) ?? [])].map(([sub, b]) => ({ label: S.subArtifactRows.find((r) => r.module === m.DisplayName && (r.subArtifact === sub || r.subArtifact === `${sub} (${m.DisplayName})`))?.subArtifact ?? sub, value: done(b), shown: b.count, module: m.DisplayName, route: subRoute(m.Id, sub) }))).filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
-  const sev = app.shown.map((m) => { const t = { low: 0, medium: 0, high: 0, critical: 0 }; for (const b of app.index.get(m.Id)?.values() ?? []) for (const k of Object.keys(t)) t[k] += b[k]; return { label: m.DisplayName, id: m.Id, ...t }; }).filter((r) => r.low + r.medium + r.high + r.critical > 0).sort((a, b) => (b.critical - a.critical) || (b.high - a.high) || (b.medium - a.medium));
-  // Critical splits into encryption and live indicator only once facts are decoded
-  const refine = async () => { const f = await app.allFacts(); const by = new Map(sev.map((r) => [r.id, r])); for (const x of f) { if (x.Severity !== "CriticalFde" && x.Severity !== "CriticalIoc") continue; const r = by.get(x.ModuleId); if (r) r[x.Severity === "CriticalFde" ? "fde" : "ioc"] = (r[x.Severity === "CriticalFde" ? "fde" : "ioc"] ?? 0) + 1; } };
-
-  host.append(section("What was collected", "Select a bar to open it"),
-    el("div", { class: "grid" }, [
-      el("div", { class: "span-6" }, rankedBarsCard(app, { title: "Facts per module", sub: "Everything collected.", rows: modRows, empty: "No facts were collected this scan." })),
-      el("div", { class: "span-6" }, severityCard(app, { byModule: sev, overall: S.severityCounts, refine })),
-      el("div", { class: "span-12" }, rankedBarsCard(app, { title: "Facts per sub-artifact", sub: "The busiest artifacts first.", rows: subRows, hier: true, empty: "No facts were collected this scan." })),
-    ]),
-    section("What the tool did", "The footprint it leaves on the machine"),
-    footprintCard(app),
-    el("div", { class: "footline" }, [el("span", {}, [el("b", {}, fmtN(S.totalCollected)), " facts collected"]), el("span", {}, [el("b", {}, elapsed), " scan time"]), el("span", {}, [el("b", {}, fmtN(app.shown.length)), " modules"]), el("a", { class: "link", href: "#/integrity" }, "Open Scan integrity")]));
-  return {};
+  if (app.isPhone) { body.append(...[warnCard, deviceCard(app), foot].filter(Boolean)); return {}; }
+  body.append(el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the triage verdict.")));
+  let dead = false;
+  Promise.all([app.verdict(), app.allFacts()]).then(([vf, facts]) => {
+    if (dead) return;
+    const findings = buildStory(facts), crit = criticalRows(app, facts, findings);
+    const { hero, order } = buildVerdict(app, vf, app.truncations, { critical: crit.crit, findings: findings.length, os: OS[meta.HostOs] });
+    const chart = dayChart(app, findings, Date.parse(meta.ScanStartUtc));
+    if (chart) stops.push(chart.stop);
+    body.replaceChildren(...[warnCard, hero, order ? section("Order of work") : null, order, ...(crit.rows.length ? criticalCard(app, crit) : []), chart ? section("Findings by day") : null, chart?.node, foot].filter(Boolean));
+  }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "The verdict could not be read"), el("p", { class: "t-subhead c-2" }, "The correlation island failed to decode, so there is no verdict to show, not even a clean one."), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
+  return { unmount() { dead = true; stops.forEach((s) => s()); } };
 }

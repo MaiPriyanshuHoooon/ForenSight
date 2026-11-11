@@ -1,18 +1,47 @@
-// Story: what happened on the machine in order, folded by day and stage, from the correlation findings; then where files went (data movement).
-import { el, fmtN } from "../../modules/dom.js";
+// Story: a strip of active days, a zoomable lane chart, and up to three computed chapters that frame it; then where files went.
+import { el, fmtN, displayZoneName } from "../../modules/dom.js";
 import { buildStory, STAGES } from "../../modules/insight-story.js";
 import { flowCard } from "../dash/flow.js";
-import { parseVerdict } from "../../modules/verdict-hero.js";
+import { vizCard } from "../dash/charts.js";
 import { GROUP_NAME } from "../../modules/correlation.js";
-import { toLocal, dayIndex } from "../../modules/correlation-ui.js";
+import { toLocal } from "../../modules/correlation-ui.js";
 import { SYSTEM_ACCT, SEV_NAME, hm, dkey, dlabel, when } from "../../modules/insight-kit.js";
 import { cleanText } from "../shell/text.js";
-import { sheet, sevPill, tip, vizTools } from "../shell/kit.js";
+import { sheet, tip } from "../shell/kit.js";
 import { icon, sv } from "../shell/icons.js";
-import { pageHead, sectionH, empty, card, seg, chipRow, plural, h4, kvRows, preBox } from "../shell/ui.js";
+import { pageHead, sectionH, empty, card, seg, plural, h4, kvRows, preBox } from "../shell/ui.js";
+import "./top.css";
 
-const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
-const lineTip = (f) => ({ title: f.line, rows: [["Severity", SEV_NAME[f.tier], f.tier], ["When", f.t0 == null ? "no time recorded" : when(f.t0)], ["Accounts", f.accounts.join(", ") || "not recorded"], ["Steps", plural(f.steps.length, "step")]], note: "Click for the details" });
+const RANK = { low: 0, medium: 1, high: 2, critical: 3 }, DAY = 864e5, H = 3600e3;
+const LANES = ["Arrived", "Opened", "Ran", "Persisted", "Connected", "Hid", "Account", "Moved"];
+const NOUN = { Persisted: ["thing set to survive a reboot", "things set to survive a reboot"], Ran: ["program ran", "programs ran"], Arrived: ["file arrived", "files arrived"], Opened: ["flagged file opened", "flagged files opened"], Connected: ["connection of interest", "connections of interest"], Hid: ["attempt to hide or clear traces", "attempts to hide or clear traces"], Account: ["account event", "account events"], Moved: ["data move", "data moves"] };
+const STEPS = [1e3, 5e3, 10e3, 30e3, 60e3, 120e3, 300e3, 600e3, 1800e3, H, 2 * H, 6 * H, 12 * H, DAY, 2 * DAY, 7 * DAY, 30 * DAY, 91 * DAY, 365 * DAY];
+const dm = (t) => dlabel(dkey(t)).slice(4, 10), dmy = (t) => dlabel(dkey(t)).slice(4);
+const stamp = (t) => `${dmy(t)} ${hm(t)}`;
+const utc = (t) => new Date(t).toISOString().slice(11, 16);
+
+/** Splits dated findings at the largest quiet gaps into at most three chapters (fewer when there are few findings). */
+export function chaptersOf(list) {
+  const ev = list.filter((f) => f.t0 != null).sort((a, b) => a.t0 - b.t0), n = ev.length;
+  if (!n) return [];
+  const want = n >= 12 ? 3 : n >= 6 ? 2 : 1;
+  const gaps = ev.slice(1).map((f, i) => ({ i: i + 1, g: f.t0 - ev[i].t0 })).filter((x) => x.g >= 10 * 60e3).sort((a, b) => b.g - a.g || a.i - b.i).slice(0, want - 1).map((x) => x.i).sort((a, b) => a - b);
+  const cuts = [0, ...gaps, n];
+  return cuts.slice(1).map((c, k) => ev.slice(cuts[k], c));
+}
+
+function chapterTitle(ev) {
+  const by = new Map(); ev.forEach((f) => by.set(f.stage, (by.get(f.stage) ?? 0) + 1));
+  const [stage, c] = [...by].sort((a, b) => b[1] - a[1])[0], noun = NOUN[stage];
+  if (!noun) return `${plural(ev.length, "finding")} on ${dm(ev[0].t0)}`;
+  return c === ev.length ? `${fmtN(c)} ${noun[c === 1 ? 0 : 1]}` : `${fmtN(c)} ${noun[c === 1 ? 0 : 1]}, plus ${fmtN(ev.length - c)} more`;
+}
+function chapterLead(ev) {
+  const top = [...ev].sort((a, b) => RANK[b.tier] - RANK[a.tier] || a.t0 - b.t0).slice(0, 2).map((f) => cleanText(f.line).replace(/\.$/, ""));
+  return top.length > 1 ? `Includes ${top[0]} and ${top[1]}.` : `${top[0]}.`;
+}
+
+const lineTip = (f) => ({ title: f.line, rows: [["Severity", SEV_NAME[f.tier], f.tier], ["When", f.t0 == null ? "no time recorded" : `${when(f.t0)} (${utc(f.t0)} UTC)`], ["Accounts", f.accounts.join(", ") || "not recorded"], ["Steps", plural(f.steps.length, "step")]], note: "Click for the details" });
 
 function findingSheet(app, f) {
   sheet.open({ title: cleanText(f.title), sub: `${SEV_NAME[f.tier]} · ${f.rule}`, body: [
@@ -24,92 +53,125 @@ function findingSheet(app, f) {
   ], foot: el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(f.id)}`); } }, "Open on the Correlation page") });
 }
 
-const stageChip = (s) => el("span", { class: "tag", style: "color:var(--tint-strong);min-width:92px;display:inline-flex;gap:6px" }, [el("span", { "aria-hidden": "true" }, STAGES[s][0]), s]);
-const line = (app, f) => el("button", { type: "button", class: `frow story${f.low ? " dim" : ""}`, "data-i": "", onClick: () => findingSheet(app, f), style: f.low ? "opacity:.7" : "" }, [
-  el("span", { class: "ftime" }, f.t0 == null ? "--:--" : hm(f.t0)), el("span", { class: "gly" }, stageGlyph(f)), el("span", {}, [el("span", { class: "ftitle" }, cleanText(f.line)), el("span", { class: "fchain" }, [stageChip(f.stage), f.accounts.length ? el("b", {}, f.accounts.slice(0, 2).join(", ")) : null])]), el("span", { class: "fact" }, sevPill(f.tier)), icon("chevron", "chev")]);
-const stageGlyph = (f) => el("span", { class: `sevdot ${f.tier}`, role: "img", "aria-label": f.tier });
+const row = (app, f, sel) => el("button", { type: "button", class: "frow story", "aria-label": `${cleanText(f.title)}, ${SEV_NAME[f.tier]}. Open details.`, onClick: () => { sel?.(); findingSheet(app, f); } }, [
+  el("span", { class: "ftime", title: `${new Date(f.t0).toISOString().slice(0, 16).replace("T", " ")} UTC` }, [hm(f.t0), el("small", {}, dm(f.t0))]), el("span", { class: "gly" }, el("span", { class: `sevdot ${f.tier}`, role: "img", "aria-label": f.tier })),
+  el("span", { style: "min-width:0" }, [el("span", { class: "ftitle" }, cleanText(f.line)), el("span", { class: "fchain" }, [f.stage, " · ", f.completeness || plural(f.steps.length, "step")])]),
+  el("span", { class: "fact oneline" }, f.accounts.slice(0, 2).join(", ")), icon("chevron", "chev")]);
 
-function narrative(app, list, st, lowAll) {
-  if (!list.length) return empty("No linked activity found for these filters. Findings are on the Correlation page.");
-  const days = new Map();
-  list.forEach((f) => { const k = f.t0 == null ? "none" : dkey(f.t0); (days.get(k) ?? days.set(k, []).get(k)).push(f); });
-  const keys = [...days.keys()].sort((a, b) => (a === "none" ? 1 : b === "none" ? -1 : a.localeCompare(b)));
-  const out = keys.map((k) => {
-    const byStage = new Map();
-    days.get(k).forEach((f) => (byStage.get(f.stage) ?? byStage.set(f.stage, []).get(f.stage)).push(f));
-    return el("section", { class: "gcard card flat", style: "margin-bottom:14px" }, [el("div", { class: "ghead" }, [el("h3", { class: "t-headline" }, k === "none" ? "No time recorded" : dlabel(k)), el("span", { class: "t-footnote c-3" }, plural(days.get(k).length, "event"))]),
-      ...[...byStage].map(([stage, items]) => {
-        if (items.length === 1) return line(app, items[0]);
-        const worst = items.reduce((t, x) => (RANK[x.tier] > RANK[t] ? x.tier : t), "low");
-        return el("details", { class: "iv-fold" }, [el("summary", { class: "frow story", style: "cursor:pointer;list-style:none" }, [el("span", { class: "ftime" }, "▸"), el("span", { class: "gly" }, stageGlyph({ tier: worst })), el("span", {}, [el("span", { class: "ftitle" }, `${items.length} ${STAGES[stage][2]}`), el("span", { class: "fchain" }, [stageChip(stage), "Open to list them"])]), el("span", { class: "fact" }, sevPill(worst)), icon("chevron", "chev")]), ...items.map((f) => line(app, f))]);
-      })]);
-  });
-  if (lowAll.length) out.push(el("button", { type: "button", class: "chip", "aria-pressed": String(st.showLow), onClick: () => { st.showLow = !st.showLow; st.redraw(); } }, `${st.showLow ? "Hide" : "Show"} ${plural(lowAll.length, "weak link")} (joined by program name only)`));
-  return el("div", {}, out);
-}
-
-function swimlane(app, list, zoomRef) {
-  if (!list.length) return empty("No linked activity found for these filters.");
-  const stages = Object.keys(STAGES).filter((s) => list.some((f) => f.stage === s)), W = Math.max(600, document.querySelector(".page")?.clientWidth - 90 || 1000), LH = 54, L = 110, T = 30, R = W - 24;
-  const dated = list.filter((f) => f.t0 != null), noT = list.filter((f) => f.t0 == null);
-  const lo0 = dated.length ? Math.min(...dated.map((f) => f.t0)) : 0, hi0 = dated.length ? Math.max(...dated.map((f) => f.t1 ?? f.t0)) : 1, pad = (hi0 - lo0) * 0.04 || 6e4;
-  const a = zoomRef.a ?? lo0 - pad, b = zoomRef.b ?? hi0 + pad, NT = noT.length ? 90 : 0, X = (t) => L + ((t - a) / (b - a)) * (R - L - NT);
-  const kids = [];
-  stages.forEach((s, i) => kids.push(sv("rect", { x: 0, y: T + i * LH, width: W, height: LH, fill: i % 2 ? "var(--fill-3)" : "transparent" }), sv("text", { x: 8, y: T + i * LH + LH / 2 + 4, style: "fill:var(--label-2);font-size:12px" }, s)));
-  if (dated.length) for (let i = 0; i <= 5; i++) { const t = a + ((b - a) * i) / 5, x = X(t); kids.push(sv("line", { class: "grid-line", x1: x, y1: T, x2: x, y2: T + stages.length * LH }), sv("text", { x, y: T - 10, "text-anchor": "middle" }, `${dkey(t).slice(5)} ${hm(t)}`)); }
-  if (noT.length) kids.push(sv("text", { x: R - 30, y: T - 10, "text-anchor": "middle" }, "no time"));
-  const slots = new Map(); let nt = 0;
-  list.forEach((f, idx) => {
-    const li = stages.indexOf(f.stage); let x, y;
-    if (f.t0 != null) { if (f.t0 < a || f.t0 > b) return; x = X(f.t0); const used = slots.get(li) ?? slots.set(li, []).get(li); const slot = used.filter((q) => Math.abs(q - x) < 16).length; used.push(x); y = T + li * LH + 15 + (slot % 3) * 14; }
-    else { x = R - 30 + ((nt % 3) - 1) * 18; y = T + li * LH + 15 + (Math.floor(nt / 3) % 3) * 14; nt++; }
-    kids.push(sv("g", { tabindex: "0", role: "button", "data-i": idx, style: "cursor:pointer" }, [sv("circle", { cx: x, cy: y, r: 13, fill: "transparent" }), sv("rect", { x: x - 6, y: y - 6, width: 12, height: 12, rx: 2, transform: `rotate(45 ${x} ${y})`, fill: `var(--sev-${f.tier})`, stroke: "var(--canvas)" })]));
-  });
-  const svg = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${T + stages.length * LH + 10}`, role: "group", "aria-label": "Findings by stage over time" }, kids);
-  svg.addEventListener("click", (e) => { const g = e.target.closest("[data-i]"); if (g) findingSheet(zoomRef.app, list[+g.dataset.i]); });
-  tip.bind(svg, "[data-i]", (g) => lineTip(list[+g.dataset.i]));
-  return el("div", {}, [svg, el("p", { class: "note" }, "Diamond colour is the severity; the row is the stage. Zoom narrows the time span.")]);
-}
-
-export async function mount(host, app) {
-  const state = { showLow: false, redraw: () => {} };
-  host.append(pageHead("Story", "What happened on this machine, in order, then where files went."), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the findings.")));
-  let facts, vf;
-  try { [facts, vf] = await Promise.all([app.allFacts(), app.verdict()]); } catch (e) { host.lastChild.replaceChildren(el("p", { class: "t-subhead c-2" }, `The findings could not be read: ${e?.message ?? e}`)); return {}; }
-  host.lastChild.remove();
-  const all = buildStory(facts);
-  if (vf) { const V = parseVerdict(vf); host.appendChild(el("a", { class: "chip", href: "#/dashboard", style: "margin-bottom:20px" }, [el("span", { class: "sevdot", style: "color:var(--sev-high)" }), `${V.word}, score ${V.score}. See it on the Dashboard`])); }
-  const f = { sev: "all", acct: "all", day: null, mode: "narr" };
-  const accts = [...new Set(all.flatMap((x) => x.accounts))].filter((a) => !SYSTEM_ACCT.test(a)).sort().slice(0, 6);
-  const dayCounts = new Map();
-  all.filter((x) => x.t0 != null).forEach((x) => dayCounts.set(dkey(x.t0), (dayCounts.get(dkey(x.t0)) ?? 0) + 1));
-  const dayKeys = [...dayCounts.keys()].sort();
-  const zoomRef = { app, a: null, b: null };
-  const out = el("div", {}), strip = el("div", { class: "strip", style: "margin-bottom:16px;overflow-x:auto" });
-  const filtered = () => all.filter((x) => (f.sev === "all" || (f.sev === "high" ? RANK[x.tier] >= 2 : x.tier === f.sev)) && (f.acct === "all" || x.accounts.includes(f.acct)) && (f.day == null || (x.t0 != null && dkey(x.t0) === f.day)));
-  const drawStrip = () => { const mx = Math.max(1, ...dayCounts.values()); strip.replaceChildren(...dayKeys.map((k) => el("button", { type: "button", class: "day", "aria-pressed": String(f.day === k), title: `${dlabel(k)}: ${plural(dayCounts.get(k), "event")}`, onClick: () => { f.day = f.day === k ? null : k; drawStrip(); draw(); } }, [el("b", {}, String(dayCounts.get(k))), el("i", { style: `height:${Math.max(6, (dayCounts.get(k) / mx) * 54)}px` }), el("span", {}, dlabel(k).slice(4, 10))]))); };
-  function draw() {
-    const list = filtered(), lowAll = list.filter((x) => x.low);
-    state.redraw = draw;
-    out.replaceChildren(f.mode === "lane" ? swimlane(app, list, zoomRef) : narrative(app, list.filter((x) => !x.low || state.showLow), state, lowAll));
-    sub.textContent = `${plural(list.length, "event")} shown of ${fmtN(all.length)}.`;
-  }
-  const sub = el("span", { class: "t-subhead c-3" });
-  const lanes = () => { const dated = filtered().filter((x) => x.t0 != null); return { lo: dated.length ? Math.min(...dated.map((x) => x.t0)) : 0, hi: dated.length ? Math.max(...dated.map((x) => x.t1 ?? x.t0)) : 1 }; };
-  const tools = vizTools({
-    zin: () => { const { lo, hi } = lanes(), a = zoomRef.a ?? lo, b = zoomRef.b ?? hi, c = (a + b) / 2, hw = (b - a) / 4; zoomRef.a = c - hw; zoomRef.b = c + hw; if (f.mode === "lane") draw(); },
-    zout: () => { const { lo, hi } = lanes(), a = zoomRef.a ?? lo, b = zoomRef.b ?? hi, c = (a + b) / 2, hw = b - a; zoomRef.a = Math.max(lo - 1e5, c - hw); zoomRef.b = Math.min(hi + 1e5, c + hw); if (f.mode === "lane") draw(); },
-    reset: () => { zoomRef.a = zoomRef.b = null; f.day = null; drawStrip(); draw(); },
-    expand: () => { const c = tools.node.closest(".card"); c.classList.toggle("viz-expanded"); draw(); },
-  });
-  if (!all.length) host.appendChild(card("Story", null, empty("The correlation engine found no linked activity on this machine. An empty story is a result, not a failure; see Correlation coverage for what it checked.")));
-  else host.appendChild(card("Story", "Select a line for its details.", el("div", {}, [
-    el("div", { class: "flex between", style: "flex-wrap:wrap;gap:12px;margin-bottom:12px" }, [el("div", { class: "filters", style: "margin:0" }, [chipRow([["all", "All"], ["high", "High and above"], ["medium", "Medium"], ["low", "Low"]], () => f.sev, (v) => { f.sev = v; draw(); }),
-      accts.length > 1 ? el("select", { class: "theme-pick", "aria-label": "Account", onChange: (e) => { f.acct = e.target.value; draw(); } }, [["all", "All accounts"], ...accts.map((a) => [a, a])].map(([v, t]) => el("option", { value: v }, t))) : null]), seg([["narr", "Narrative"], ["lane", "Swimlane"]], () => f.mode, (v) => { f.mode = v; draw(); })]),
-    dayKeys.length > 1 ? strip : null, sub, el("div", { style: "margin-top:12px" }, out)]), tools.node));
-  drawStrip(); draw();
-  const dm = flowCard(app, facts);
-  host.append(sectionH("Where files went"), dm ?? card("Data movement", null, empty("No opened-file records to follow in this scan.")));
+export async function mount(host, app, { args = [] } = {}) {
+  host.append(pageHead("Story"), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the findings.")));
+  let facts;
+  try { facts = await app.allFacts(); } catch (e) { host.lastChild.replaceChildren(el("p", { class: "t-subhead c-2" }, `The findings could not be read: ${e?.message ?? e}`)); return {}; }
+  host.replaceChildren();
+  const allBuilt = buildStory(facts), all = allBuilt.filter((f) => f.t0 != null);
+  const undated = allBuilt.length - all.length;
+  const st = { actor: "all", r0: 0, r1: 0, chapter: null, more: new Set(), focus: null };
+  const accts = [...all.reduce((m, f) => { f.accounts.filter((a) => !SYSTEM_ACCT.test(a)).forEach((a) => m.set(a, (m.get(a) ?? 0) + 1)); return m; }, new Map())].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const vis = () => all.filter((f) => st.actor === "all" || f.accounts.includes(st.actor));
+  const head = pageHead("Story");
+  host.appendChild(head);
+  if (!all.length) { host.appendChild(card("Story", null, empty("The correlation engine found no dated linked activity on this machine. An empty story is a result, not a failure; see Correlation coverage for what it checked."))); }
+  else build();
+  const flow = flowCard(app, facts);
+  if (flow) host.append(sectionH("Where files went"), flow);
   return {};
+
+  function span(list, pad) { const a = Math.min(...list.map((f) => f.t0)), b = Math.max(...list.map((f) => f.t1 ?? f.t0)), p = Math.max(pad, (b - a) * 0.08); return [a - p, b + p]; }
+  /** The tightest window that holds at least three events, so the first view shows something dense. */
+  function busiest() {
+    const t = all.map((f) => f.t0).sort((a, b) => a - b), need = Math.min(3, t.length);
+    for (const w of [420e3, H, 6 * H, DAY]) {
+      let best = [0, t[0]]; t.forEach((s) => { const n = t.filter((m) => m >= s && m < s + w).length; if (n > best[0]) best = [n, s]; });
+      if (best[0] >= need) { const s0 = Math.floor(best[1] / 60e3) * 60e3; return [s0 - w * 0.02, s0 + w]; }
+    }
+    return span(all, 6 * H);
+  }
+
+  function build() {
+    const def = busiest(); let W = 1100, expanded = false, sx = null, drag = false;
+    st.r0 = def[0]; st.r1 = def[1];
+    const stripHost = el("div", { class: "strip", role: "group", "aria-label": "Days with events" }), chapHost = el("div", { class: "stack gap5" }), actorHost = el("div", {}), count = el("span", { class: "aside" });
+    const viz = vizCard({ title: "Timeline", sub: "", onZoom: (d) => { const c = (st.r0 + st.r1) / 2, h = d > 0 ? Math.max(5e3, (st.r1 - st.r0) / 4) : st.r1 - st.r0, e = span(all, 6 * H); let a = c - h, b = c + h; if (d < 0 && b - a > e[1] - e[0]) [a, b] = e; frame(a, b); },
+      onReset: () => { st.chapter = null; frame(...def); chapHost.replaceChildren(...chapters()); }, onExpand: (on) => { expanded = on; lanes(); },
+      legend: [el("span", {}, [el("i", { style: "width:9px;height:9px;background:var(--sev-critical);transform:rotate(45deg);border-radius:2px" }), "Critical"]), el("span", {}, [el("i", { class: "fill-high", style: "border-radius:50%" }), "High"]), el("span", {}, [el("i", { class: "fill-medium", style: "border-radius:50%" }), "Medium"]), el("span", {}, [el("i", { class: "fill-low", style: "border-radius:50%" }), "Low"]), el("span", { class: "c-3" }, "A number is several events close together. Drag across the lanes to zoom.")] });
+    const svg = sv("svg", { class: "chart", role: "group", "aria-label": "Findings in lanes over time" });
+    viz.body.appendChild(svg);
+    const card1 = viz.card; card1.insertBefore(stripHost, viz.body);
+    const frame = (a, b) => { st.r0 = a; st.r1 = b; lanes(); drawStrip(); };
+
+    function lanes() {
+      W = svg.clientWidth || W;
+      const L0 = 100, R = 24, RH = expanded ? 58 : 46, TOPY = 54, list = vis().filter((f) => f.t0 >= st.r0 && f.t0 <= st.r1), X = (m) => L0 + (m - st.r0) / (st.r1 - st.r0) * (W - L0 - R);
+      const shown = LANES.filter((l) => list.some((f) => f.stage === l)), none = LANES.filter((l) => !shown.includes(l) && vis().some((f) => f.stage === l));
+      const step = STEPS.find((s) => (s / (st.r1 - st.r0)) * (W - L0 - R) >= 96) || STEPS[STEPS.length - 1], dayLabel = step >= 30 * DAY ? (m) => dmy(m).slice(3) : dm, bodyH = Math.max(1, shown.length) * RH, off = toLocal(st.r0) - st.r0, kids = [];
+      for (let lm = Math.ceil((st.r0 + off) / step) * step; lm - off <= st.r1; lm += step) { const m = lm - off, x = X(m); kids.push(sv("line", { class: "grid-line", x1: x, x2: x, y1: TOPY - 8, y2: TOPY + bodyH, "stroke-dasharray": "2 5" }), sv("text", { x, y: 16, "text-anchor": "middle", style: "fill:var(--label-2)" }, step >= DAY ? dayLabel(m) : hm(m))); }
+      shown.forEach((ln, li) => {
+        const y = TOPY + li * RH + RH / 2;
+        kids.push(sv("line", { class: "grid-line", x1: L0, x2: W - R, y1: y, y2: y }), sv("text", { x: 0, y: y + 4, style: "fill:var(--label-2);font-size:12.5px" }, ln));
+        const ev = list.filter((f) => f.stage === ln).sort((a, b) => a.t0 - b.t0), cl = [];
+        ev.forEach((f) => { const c = cl[cl.length - 1]; if (c && X(f.t0) - X(c[c.length - 1].t0) <= 24) c.push(f); else cl.push([f]); });
+        cl.forEach((c, k) => {
+          const x = X(c.reduce((a, f) => a + f.t0, 0) / c.length), top = c.reduce((t, f) => (RANK[f.tier] > RANK[t] ? f.tier : t), "low"), col = `var(--sev-${top})`, selD = c.some((f) => f.id === st.focus), nextX = cl[k + 1] ? X(cl[k + 1][0].t0) : W;
+          const txt = c.length === 1 ? cleanText(c[0].line) : "", fits = txt && nextX - x > txt.length * 6.4 + 30 && x + txt.length * 6.4 + 24 < W - 4;
+          const shape = c.length > 1 ? [sv("circle", { cx: x, cy: y, r: 12, fill: col, stroke: "var(--canvas)", "stroke-width": 2.5 }), sv("text", { x, y: y + 4, "text-anchor": "middle", style: "fill:#1a1204;font-weight:650;font-size:11.5px" }, String(c.length))]
+            : [top === "critical" ? sv("rect", { x: x - 7, y: y - 7, width: 14, height: 14, rx: 3, transform: `rotate(45 ${x} ${y})`, fill: col, stroke: "var(--canvas)", "stroke-width": 2 }) : sv("circle", { cx: x, cy: y, r: 7.5, fill: col, stroke: "var(--canvas)", "stroke-width": 2.5 })];
+          kids.push(sv("g", { class: "ev", tabindex: "0", role: "button", "data-ids": c.map((f) => all.indexOf(f)).join(","), "aria-label": c.length > 1 ? `${c.length} events` : cleanText(c[0].title), style: "cursor:pointer" }, [selD ? sv("circle", { cx: x, cy: y, r: c.length > 1 ? 18 : 15, fill: "none", stroke: "var(--tint)", "stroke-width": 2 }) : null, sv("circle", { cx: x, cy: y, r: 20, fill: "transparent" }), ...shape, fits ? sv("text", { x: x + 14, y: y + 4, style: "fill:var(--label-1);font-size:12px" }, txt) : null]));
+        });
+      });
+      const stubY = TOPY + bodyH + 20, outside = vis().length - list.length;
+      if (none.length) kids.push(sv("text", { class: "lane-stub", x: 0, y: stubY }, `No events in this view: ${none.join(", ")}.`));
+      kids.push(sv("text", { class: "lane-stub", x: W, y: stubY, "text-anchor": "end" }, `${plural(outside, "event")} outside this view`));
+      const H2 = stubY + 12;
+      svg.replaceChildren(...kids, sv("rect", { class: "sel-rect", id: "sel", y: TOPY - 8, height: bodyH + 8, width: 0, rx: 4 }));
+      svg.setAttribute("viewBox", `0 0 ${W} ${H2}`); svg.setAttribute("height", H2); svg.dataset.l0 = L0; svg.dataset.r = R;
+      viz.setSub(`${stamp(st.r0)} to ${stamp(st.r1)} (${displayZoneName()}). ${fmtN(list.length)} of ${fmtN(vis().length)} events in view.`);
+      const ext = span(all, 6 * H);
+      viz.tools.zin.disabled = st.r1 - st.r0 <= 10e3; viz.tools.zout.disabled = st.r1 - st.r0 >= ext[1] - ext[0]; viz.tools.reset.disabled = st.r0 === def[0] && st.r1 === def[1];
+    }
+    function drawStrip() {
+      const days = new Map(); vis().forEach((f) => { const k = dkey(f.t0); (days.get(k) ?? days.set(k, []).get(k)).push(f); });
+      const keys = [...days.keys()].sort(), mx = Math.max(1, ...keys.map((k) => days.get(k).length)), out = [];
+      keys.forEach((k, i) => {
+        if (i) { const gap = Math.round((Date.parse(k) - Date.parse(keys[i - 1])) / DAY) - 1; if (gap > 0) out.push(el("div", { class: "gapmark" }, `${gap} quiet day${gap > 1 ? "s" : ""}`)); }
+        const n = days.get(k).length, ev = days.get(k), [a, b] = span(ev, 30e3), on = Math.abs(st.r0 - a) < 1 && Math.abs(st.r1 - b) < 1;
+        out.push(el("button", { type: "button", class: "day", "data-day": k, "aria-pressed": String(on), "aria-label": `${dlabel(k).slice(4, 10)}, ${plural(n, "event")}. Show this day.`, onClick: () => { st.chapter = null; frame(a, b); chapHost.replaceChildren(...chapters()); } }, [el("b", {}, String(n)), el("i", { style: `height:${Math.max(6, n / mx * 48)}px` }), el("span", {}, dlabel(k).slice(4, 10))]));
+      });
+      stripHost.replaceChildren(...out);
+    }
+    function chapters() {
+      const cs = chaptersOf(vis().filter((f) => !f.low).length ? vis().filter((f) => !f.low) : vis());
+      count.textContent = `${fmtN(vis().length)} of ${fmtN(all.length)} events${undated ? `. ${fmtN(undated)} more have no recorded time and are on Correlation` : ""}`;
+      secTitle.textContent = cs.length ? `In ${["one", "two", "three"][cs.length - 1]} chapter${cs.length > 1 ? "s" : ""}` : "In chapters";
+      return cs.map((ev, k) => {
+        const a = ev[0].t0, b = ev[ev.length - 1].t0, when2 = dmy(a) === dmy(b) ? `${dmy(a)}, ${hm(a)} to ${hm(b)}` : `${dmy(a)} to ${dmy(b)}`, lim = st.more.has(k) ? ev.length : 5, shown = ev.slice(0, lim);
+        return el("section", { class: `card chapter${st.chapter === k ? " on" : ""}`, "aria-label": chapterTitle(ev) }, [
+          el("div", {}, [el("div", { class: "t-subhead c-3 num" }, when2), el("h3", { class: "t-title3", style: "margin:6px 0 10px" }, chapterTitle(ev)), el("p", { class: "t-subhead c-2 lead-p", style: "margin:0;line-height:20px" }, chapterLead(ev)),
+            el("div", { class: "t-footnote c-3", style: "margin-top:14px" }, [`${plural(ev.length, "event")}. `, el("button", { class: "link", onClick: () => { st.chapter = k; frame(...span(ev, 20e3)); chapHost.replaceChildren(...chapters()); card1.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); } }, "Show on timeline")])]),
+          el("div", {}, [...shown.map((f) => row(app, f, () => { st.focus = f.id; })), ev.length > lim ? el("div", { style: "padding:6px 8px" }, el("button", { class: "btn ghost", onClick: () => { st.more.add(k); chapHost.replaceChildren(...chapters()); } }, [`Show ${ev.length - lim} more`, icon("chevron")])) : null])]);
+      });
+    }
+    function actors() {
+      if (accts.length < 2) return actorHost.replaceChildren();
+      const opts = [["all", "Everyone", all.length], ...accts.map(([a, n]) => [a, a, n])];
+      actorHost.replaceChildren(seg(opts.map(([v, t, n]) => [v, [t, " ", el("span", { class: "n" }, String(n))]]), () => st.actor, (v) => { st.actor = v; render(); }));
+    }
+    const secTitle = el("h2", {}, "In chapters");
+    function render() { actors(); drawStrip(); lanes(); chapHost.replaceChildren(...chapters()); }
+
+    head.appendChild(actorHost);
+    host.append(card1, el("div", { class: "section-h" }, [secTitle, count]), chapHost);
+    requestAnimationFrame(() => { render(); new ResizeObserver(() => { if (svg.clientWidth && Math.abs(svg.clientWidth - W) > 2) lanes(); }).observe(svg); });
+    tip.bind(svg, ".ev", (t) => { const l = t.dataset.ids.split(",").map((i) => all[+i]); return l.length === 1 ? lineTip(l[0]) : { title: `${l.length} events close together`, rows: l.slice(0, 5).map((f) => [f.line, hm(f.t0), f.tier]), note: "Click to expand" }; });
+    svg.addEventListener("click", (e) => { const g = e.target.closest(".ev"); if (!g || drag) return; const l = g.dataset.ids.split(",").map((i) => all[+i]); if (l.length === 1) { st.focus = l[0].id; findingSheet(app, l[0]); } else frame(...span(l, 5e3)); });
+    svg.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.classList?.contains("ev")) e.target.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const tx = (e) => { const r = svg.getBoundingClientRect(), L0 = +svg.dataset.l0, R = +svg.dataset.r; return Math.max(L0, Math.min(W - R, (e.clientX - r.left) / r.width * W)); };
+    svg.addEventListener("pointerdown", (e) => { if (e.target.closest(".ev")) return; sx = tx(e); drag = false; svg.setPointerCapture(e.pointerId); });
+    svg.addEventListener("pointermove", (e) => { if (sx == null) return; const x = tx(e); if (Math.abs(x - sx) > 6) drag = true; const s = svg.querySelector("#sel"); s.setAttribute("x", Math.min(sx, x)); s.setAttribute("width", Math.abs(x - sx)); tip.hide(); });
+    svg.addEventListener("pointerup", () => { if (sx == null) return; const sel = svg.querySelector("#sel"), L0 = +svg.dataset.l0, R = +svg.dataset.r, px = +sel.getAttribute("x"), w = +sel.getAttribute("width"), t = (p) => st.r0 + (p - L0) / (W - L0 - R) * (st.r1 - st.r0); sx = null; if (w > 14) { st.chapter = null; frame(t(px), t(px + w)); chapHost.replaceChildren(...chapters()); } else sel.setAttribute("width", 0); setTimeout(() => (drag = false), 0); });
+    // deep links: #/story/<YYYY-MM-DD> from the Dashboard chart, #/story/<finding id> (or #/story/f/<id>) from a drawer
+    const fid = args[0] === "f" ? args[1] : args[0];
+    const hit = fid && !/^\d{4}-\d\d-\d\d$/.test(fid) ? allBuilt.find((x) => x.id === fid) : null;
+    if (hit) { st.focus = hit.id; if (hit.t0 != null) { st.r0 = hit.t0 - 3 * 60e3; st.r1 = hit.t0 + 3 * 60e3; } setTimeout(() => findingSheet(app, hit), 60); }
+    else if (/^\d{4}-\d\d-\d\d$/.test(args[0] ?? "")) { const ev = all.filter((f) => dkey(f.t0) === args[0]); if (ev.length) [st.r0, st.r1] = span(ev, 30e3); }
+  }
 }
-void toLocal; void dayIndex;

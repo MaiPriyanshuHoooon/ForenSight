@@ -175,43 +175,8 @@ internal static class CorrelationVerdict
 
     private static string Cite(Fact f) => TextOf(f) is var t && t == Cln(f.SubArtifact) ? t : Cln(f.SubArtifact + ": " + TextOf(f));
 
-    private static readonly string[] SystemRoots = { "tmp", "private", "etc", "var", "usr", "bin", "sbin", "opt", "lib", "lib64", "proc", "sys", "dev", "boot", "srv", "run", "snap", "cores", "System", "Library", "Applications" };
-    private static readonly string[] WinSystemDirs = { "Windows", "Program Files", "Program Files (x86)", "ProgramData", "$WINDOWS.~BT", "System Volume Information", "Recovery" };
-    private static readonly string[] ToolDirs = { ".cache", ".npm", ".cargo", ".rustup", ".gradle", ".m2", ".nuget", ".dotnet", ".pyenv", ".rbenv", ".nvm", ".conda", ".claude", ".vscode", ".gem", ".bundle", ".node-gyp", ".cocoapods", ".oh-my-zsh", ".zsh_sessions" };
-    private static readonly string[] ProjectToolDirs = { ".git", ".tox", ".venv" };   // tool bookkeeping wherever a project sits
-    private static readonly string[] AppDataVendors = { "Temp", "Packages", "Microsoft", "Google", "Mozilla", "Programs", "Adobe", "npm", "Code", "pip", "JetBrains", "Apple", "Apple Computer", "Discord", "Slack", "Zoom", "Dropbox", "Spotify", "Nuitka", "NuGet", "Docker", "Postman", "Opera Software", "BraveSoftware", "Comms", "ConnectedDevices", "CrashDumps", "D3DSCache", "VirtualStore" };
-
-    internal const string SystemFolder = "system folder", ToolCache = "tool cache", AppData = "app data", NoiseRule = "system-noise rule";
-
-    /// <summary>Why a hit path is not a person's document (a system tree, a tool cache or app-data folder directly under a home, a noise rule), or null when it is one. Cloud-sync folders, trash and user-named hidden folders (~/.private, C:\stash, UNC shares, %APPDATA%\stash) DO count: they are where files get hidden.
-    /// Ceiling: anything under ~/Library other than iCloud Drive and CloudStorage is treated as app data.</summary>
-    internal static string? NotUserFileReason(string? path, Func<string, bool> noise)
-    {
-        if (string.IsNullOrEmpty(path)) return null;
-        var parts = path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length > 3 && parts[0] == "System" && parts[1] == "Volumes" && parts[2] == "Data") parts = parts[3..];   // macOS Data volume
-        if (parts.Length > 0 && SystemRoots.Contains(parts[0], StringComparer.Ordinal)) return SystemFolder;
-        if (parts.Length > 1 && parts[0].EndsWith(':') && WinSystemDirs.Contains(parts[1], StringComparer.OrdinalIgnoreCase)) return SystemFolder;
-        var home = HomeChildIndex(parts);
-        if (home >= 0 && home < parts.Length)
-        {
-            var seg = parts[home];
-            if (ToolDirs.Contains(seg, StringComparer.OrdinalIgnoreCase)) return ToolCache;
-            if (seg.Equals("Library", StringComparison.OrdinalIgnoreCase) && !(home + 1 < parts.Length && parts[home + 1] is "CloudStorage" or "Mobile Documents")) return AppData;   // app data, except cloud-sync roots
-            if (seg.Equals("AppData", StringComparison.OrdinalIgnoreCase) && home + 2 < parts.Length && AppDataVendors.Contains(parts[home + 2], StringComparer.OrdinalIgnoreCase)) return AppData;
-        }
-        if (parts.Any(p => ProjectToolDirs.Contains(p, StringComparer.OrdinalIgnoreCase))) return ToolCache;
-        return noise(path) ? NoiseRule : null;
-    }
-
-    /// <summary>Index of the first segment inside a home folder (/Users/x, /home/x, /root, C:\Users\x), or -1 when the path is not under one.</summary>
-    private static int HomeChildIndex(string[] parts) => parts switch
-    {
-        [var u, _, ..] when u.Equals("Users", StringComparison.OrdinalIgnoreCase) || u == "home" => 2,
-        ["root", ..] => 1,
-        [var d, var u, _, ..] when d.EndsWith(':') && u.Equals("Users", StringComparison.OrdinalIgnoreCase) => 3,
-        _ => -1,
-    };
+    /// <inheritdoc cref="UserFilePaths.NotUserFileReason"/>
+    internal static string? NotUserFileReason(string? path, Func<string, bool> noise) => UserFilePaths.NotUserFileReason(path, noise);
 
     internal static string Cut(string v)
     {

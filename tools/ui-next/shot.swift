@@ -1,4 +1,4 @@
-// Usage: swift shot.swift <in.html> <#/route> <theme> <out.png> [width=1440] [waitSeconds=7]  -- hash-route and theme aware variant of design/apple-redesign/render.swift
+// Usage: swift shot.swift <in.html> <#/route> <theme> <out.png> [width=1440] [waitSeconds=7] [jsAfterLoad]  (jsAfterLoad runs once after the wait, e.g. a click, then 1.2s settle)  -- hash-route and theme aware variant of design/apple-redesign/render.swift
 import Cocoa
 import WebKit
 
@@ -8,6 +8,7 @@ let input = URL(fileURLWithPath: a[1]), output = URL(fileURLWithPath: a[4]), rou
 let width = a.count > 5 ? CGFloat(Double(a[5]) ?? 1440) : 1440
 let wait = a.count > 6 ? Double(a[6]) ?? 7 : 7
 let fixedH: CGFloat = 0
+let after = a.count > 7 ? a[7] : ""
 
 final class R: NSObject, WKNavigationDelegate {
   let web: WKWebView, win: NSWindow
@@ -24,7 +25,11 @@ final class R: NSObject, WKNavigationDelegate {
   }
   func webView(_ w: WKWebView, didFinish _: WKNavigation!) {
     // wait for fonts, then the page's own ready flag, then measure
+    let pre = "await document.fonts.ready; await new Promise(r=>setTimeout(r,\(Int(wait*1000)))); return 1;"
     let js = "await document.fonts.ready; await new Promise(r=>setTimeout(r,\(Int(wait*1000)))); return Math.ceil(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));"
+    w.callAsyncJavaScript(pre, arguments: [:], in: nil, in: .page) { _ in
+    if !after.isEmpty { w.evaluateJavaScript(after, completionHandler: nil) }   // evaluateJavaScript is exempt from the page CSP
+    DispatchQueue.main.asyncAfter(deadline: .now() + (after.isEmpty ? 0 : 1.2)) {
     w.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { res in
       var h: CGFloat = 1000
       if case .success(let v) = res, let n = v as? NSNumber { h = CGFloat(truncating: n) }
@@ -38,6 +43,8 @@ final class R: NSObject, WKNavigationDelegate {
           try? png.write(to: output); print("wrote \(output.path) \(Int(width))x\(Int(h)) @2x (retina backing)"); exit(0)
         }
       }
+    }
+    }
     }
   }
   func webView(_ w: WKWebView, didFail _: WKNavigation!, withError e: Error) { print("load failed \(e)"); exit(3) }

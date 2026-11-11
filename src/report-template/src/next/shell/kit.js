@@ -1,5 +1,5 @@
 // Shared floating surfaces from the mockups' shell.js: tooltip, popover menu, detail sheet. Content is DOM nodes or specs, never HTML strings.
-import { el } from "../../modules/dom.js";
+import { el, fmtN } from "../../modules/dom.js";
 import { icon } from "./icons.js";
 import { cleanText as ct } from "./text.js";
 
@@ -100,4 +100,72 @@ export function vizTools(h) {
   const b = (n, label, fn) => el("button", { type: "button", "aria-label": label, title: label, onClick: fn }, icon(n));
   const zin = b("zoomIn", "Zoom in", h.zin), zout = b("zoomOut", "Zoom out", h.zout), reset = b("reset", "Reset view", h.reset), exp = b("expand", "Expand", h.expand);
   return { node: el("div", { class: "viz-tools", role: "toolbar", "aria-label": "Chart view" }, [zin, zout, reset, exp]), zin, zout, reset, exp };
+}
+
+/** Sticky right-hand jump nav with scroll-spy; below 1100px it is a sticky chip row. sections: [{ id, label, el }] -> layout Element (.layout2). */
+export function sectionNav(sections) {
+  const main = el("div", { class: "layout2-main" }, sections.map((s) => { s.el.id = s.id; s.el.style.scrollMarginTop = "calc(var(--toolbar-h) + 24px)"; return s.el; }));
+  const links = sections.map((s, i) => el("a", { href: `#${s.id}`, "aria-current": String(i === 0), onClick: (e) => { e.preventDefault(); s.el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); links.forEach((a) => a.setAttribute("aria-current", String(a === e.currentTarget))); } }, s.label));
+  const toc = el("nav", { class: "toc no-print", "aria-label": "On this page" }, [el("h2", {}, "On this page"), ...links]);
+  const layout = el("div", { class: "layout2" }, [main, toc]);
+  if (typeof IntersectionObserver === "function") {
+    const io = new IntersectionObserver((es) => es.forEach((en) => { if (en.isIntersecting) links.forEach((a) => a.setAttribute("aria-current", String(a.getAttribute("href") === `#${en.target.id}`))); }), { rootMargin: "-20% 0px -70% 0px" });
+    sections.forEach((s) => io.observe(s.el));
+  }
+  return layout;
+}
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], DAYMS = 864e5;
+const isoOf = (t) => new Date(t).toISOString().slice(0, 10);
+const longDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/**
+ * Responsive activity heatmap, 53 week columns x 7 rows that fill any width, paged by year (Earlier / Later).
+ * dayCounts: Map|object|[[ 'YYYY-MM-DD', n ]]. opts: { end, quarter(day) -> number[96]|null, onDay(day, n, event), onPage(endIso), ring(day) -> tier|null, dim(day) -> bool, tip(day, n) -> [[label, value]], selected, label }.
+ * Returns an Element with .select(day). Clicking a day calls onDay and, when quarter() gives data, shows that day's quarter-hour strip below.
+ */
+export function activityCalendar(dayCounts, opts = {}) {
+  const counts = dayCounts instanceof Map ? dayCounts : new Map(Array.isArray(dayCounts) ? dayCounts : Object.entries(dayCounts ?? {}));
+  const days = [...counts.keys()].sort(), first = days[0], last = days[days.length - 1];
+  const root = el("div", { class: "acal" });
+  if (!days.length) { root.appendChild(el("p", { class: "empty-state" }, "No dated activity.")); root.select = () => {}; return root; }
+  const vals = [...counts.values()].filter((n) => n > 0).sort((a, b) => a - b);
+  const q = (p) => vals[Math.min(vals.length - 1, Math.floor(vals.length * p))] ?? 1, cuts = [q(.25), q(.5), q(.75), q(.92)];
+  const level = (n) => (n <= 0 ? 0 : cuts.findIndex((c) => n <= c) + 1 || 5), ALPHA = [0, 22, 40, 60, 80, 100];
+  const mondayOf = (t) => t - ((new Date(t).getUTCDay() + 6) % 7) * DAYMS;
+  let end = Date.parse(`${opts.end ?? last}T00:00:00Z`), sel = opts.selected ?? null;
+  const head = el("div", { class: "acal-head no-print" }), grid = el("div", { class: "acal-grid", role: "grid", "aria-label": opts.label ?? "Activity by day" }), months = el("div", { class: "acal-months", "aria-hidden": "true" }), strip = el("div", { class: "acal-strip" });
+  const legend = el("div", { class: "acal-legend" }, [el("span", {}, "Less"), ...[1, 2, 3, 4, 5].map((l) => el("i", { style: `--a:${ALPHA[l]}%` })), el("span", {}, "More")]);
+  root.append(head, el("div", { class: "acal-body" }, [el("div", { class: "acal-wd", "aria-hidden": "true" }, ["Mon", "", "Wed", "", "Fri", "", ""].map((d) => el("span", {}, d))), el("div", { class: "acal-main" }, [months, grid])]), legend, strip);
+  const drawStrip = () => {
+    const qs = sel && opts.quarter?.(sel);
+    if (!qs) return strip.replaceChildren();
+    const mx = Math.max(...qs, 1), total = qs.reduce((a, b) => a + b, 0);
+    const bars = el("div", { class: "acal-q" }, qs.map((v, i) => el("i", { "data-i": i, style: `height:${v ? Math.max(6, Math.round(v / mx * 100)) : 0}%`, title: `${String(i >> 2).padStart(2, "0")}:${String((i & 3) * 15).padStart(2, "0")} · ${v}` })));
+    strip.replaceChildren(el("div", { class: "acal-qh" }, [el("b", {}, longDay(sel)), el("span", { class: "c-3" }, `${fmtN(total)} acts`)]), bars, el("div", { class: "acal-qa", "aria-hidden": "true" }, ["00", "06", "12", "18", "24"].map((h) => el("span", {}, h))));
+  };
+  function draw() {
+    const start = mondayOf(end) - 52 * 7 * DAYMS, from = start, to = end;
+    head.replaceChildren(el("span", { class: "t-subhead c-2" }, `${isoOf(from)} to ${isoOf(to)}`), el("span", { class: "grow" }),
+      el("button", { type: "button", class: "btn", disabled: isoOf(from) <= first ? "" : null, onClick: () => { end -= 364 * DAYMS; opts.onPage?.(isoOf(end)); draw(); } }, "Earlier year"),
+      el("button", { type: "button", class: "btn", disabled: isoOf(to) >= last ? "" : null, onClick: () => { end = Math.min(Date.parse(`${last}T00:00:00Z`), end + 364 * DAYMS); opts.onPage?.(isoOf(end)); draw(); } }, "Later year"));
+    const cells = [], lab = [];
+    for (let i = 0; i < 53 * 7; i++) {
+      const t = start + i * DAYMS, day = isoOf(t), n = counts.get(day) ?? 0, inWin = t <= end, col = Math.floor(i / 7);
+      if (new Date(t).getUTCDate() <= 7 && i % 7 === 0 && !(lab.at(-1) && col - lab.at(-1)[0] < 3)) lab.push([col, MON[new Date(t).getUTCMonth()]]);
+      if (!inWin) { cells.push(el("span", { class: "acal-c off" })); continue; }
+      const ring = opts.ring?.(day), cls = `acal-c${n ? " has" : ""}${opts.dim?.(day) ? " dim" : ""}${day === sel ? " sel" : ""}`;
+      const c = el(n ? "button" : "span", { class: cls, "data-day": day, style: `--a:${ALPHA[level(n)]}%${ring ? `;box-shadow:0 0 0 1.5px var(--sev-${ring}) inset` : ""}`, ...(n ? { type: "button", "aria-label": `${longDay(day)}, ${n} acts` } : {}) });
+      cells.push(c);
+    }
+    grid.replaceChildren(...cells);
+    months.replaceChildren(...lab.map(([c, m]) => el("span", { style: `grid-column:${c + 1} / span 3` }, m)));
+    drawStrip();
+  }
+  const pick = (day, e) => { sel = day; grid.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); grid.querySelector(`[data-day="${day}"]`)?.classList.add("sel"); drawStrip(); opts.onDay?.(day, counts.get(day) ?? 0, e); };
+  grid.addEventListener("click", (e) => { const c = e.target.closest("[data-day]"); if (c) pick(c.dataset.day, e); });
+  tip.bind(grid, "[data-day]", (c) => { const day = c.dataset.day, n = counts.get(day) ?? 0; return { title: longDay(day), rows: opts.tip?.(day, n) ?? [["Activity", n ? `${fmtN(n)} acts` : "no records"]] }; });
+  root.select = (day) => { if (day) { const t = Date.parse(`${day}T00:00:00Z`); if (t > end || t < mondayOf(end) - 52 * 7 * DAYMS) { end = Math.min(Date.parse(`${last}T00:00:00Z`), Math.max(t, end)); draw(); } } pick(day, null); };
+  draw();
+  return root;
 }

@@ -51,7 +51,9 @@ export function openRecord(app, fact, opts = {}) {
   sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, next, pos, el("span", {}, "Esc to close")]));
 
   function show(f) {
-    const fields = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "");
+    const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && k !== "ThumbnailBase64" && k !== "ThumbnailMime");
+    const preview = F.ThumbnailBase64 && F.ThumbnailMime ? el("img", { class: "vw-preview", alt: "Preview of the file", src: `data:${F.ThumbnailMime};base64,${F.ThumbnailBase64}` }) : null;
+    preview?.addEventListener("error", () => preview.remove(), { once: true });
     const title = typeof opts.title === "function" ? opts.title(f) : (opts.title ?? headline(f, fields));
     const sub = typeof opts.subtitle === "function" ? opts.subtitle(f) : (opts.subtitle ?? `${f.SubArtifact}`);
     head.replaceChildren(
@@ -63,6 +65,7 @@ export function openRecord(app, fact, opts = {}) {
     const shown = structured ? fields.filter(([k]) => !CONTENT_VIEWER_FIELDS.has(k)) : fields;
     const extra = typeof opts.extra === "function" ? opts.extra(f) : opts.extra;
     body.replaceChildren(...[
+      preview,
       extra,
       structured ? el("div", {}, [structured]) : null,
       el("h4", {}, `All fields (${shown.length})`),
