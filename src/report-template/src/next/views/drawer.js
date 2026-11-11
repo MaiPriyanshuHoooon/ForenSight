@@ -22,6 +22,21 @@ const ENUM_NAMES = { IN_AADHAAR: "Aadhaar number", IN_PAN: "PAN number", IN_GSTI
 /** Display only: SHOUTING_SNAKE enum values read as plain labels; the raw value stays in the drawer's "collected" line and in exports. */
 export const prettyEnum = (v) => (typeof v === "string" && ENUM_RE.test(v) ? (ENUM_NAMES[v] ?? v.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())) : v);
 
+// Findings that cite this record (finding_refs), resolved against the Correlated Finding facts and linked, as main's correlation drawer does; unresolved ids are not listed.
+function citedBy(app, f) {
+  const refs = String(f.Fields?.finding_refs ?? "").split(",").filter(Boolean);
+  if (!refs.length || f.SubArtifact === "Correlated Finding") return null;
+  const list = el("div", { class: "vw-cited-l" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Cited by"), list]);
+  app.subFacts?.("analyzers.correlation", "Correlated Finding").then((fs) => {
+    const byId = new Map(fs.map((x) => [x.Fields?.finding_id, x.Fields?.title ?? "Finding"]));
+    const found = refs.filter((r) => byId.has(r));
+    if (!found.length) return;
+    list.replaceChildren(...found.map((id) => el("a", { class: "vw-cited-a", href: `#/correlation/${encodeURIComponent(id)}`, onClick: () => closeRecord(true) }, `${String(byId.get(id)).slice(0, 80)} \u203a`)));
+    box.hidden = false;
+  }).catch(() => {});
+  return box;
+}
+
 function fieldRow(key, value, allInstant) {
   const decoded = prettyEnum(fmtInstant(fieldValueFor(key, value)));
   const text = typeof decoded === "string" ? decoded : String(decoded);
@@ -72,6 +87,7 @@ export function openRecord(app, fact, opts = {}) {
     body.replaceChildren(...[
       preview,
       extra,
+      citedBy(app, f),
       structured ? el("div", {}, [structured]) : null,
       el("h4", {}, `All fields (${shown.length})`),
       el("dl", { class: "vw-dl" }, shown.map(([k, v]) => fieldRow(k, v))),

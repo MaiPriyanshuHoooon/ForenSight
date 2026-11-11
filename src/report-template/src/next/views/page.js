@@ -61,10 +61,10 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "This module did not run. "), mod.IncompleteReason ?? "Nothing here was collected, so an empty page does not mean the machine is clean."));
     else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "This module ran incomplete. "), mod.IncompleteReason));
     const tr = app.truncationOf?.(moduleId, subArtifact);
-    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} rows. `), `The remaining ${fmtN(tr.Total - tr.Carried)} are in facts.json beside this file, complete and unmodified. This report keeps a fixed number of rows per sub-artifact so it stays openable; findings and the most recent rows come first.`));
+    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} rows. `), `The remaining ${fmtN(tr.Total - tr.Carried)} are in facts.json beside this file, complete and unmodified. This exhibit carries a fixed number of facts per sub-artifact so it stays openable. The cap is ABSOLUTE: no table exceeds it, findings included. Facts scored Medium or above, and every Critical finding, get FIRST CLAIM on this table's budget, most severe first, newest first within a tier, so unflagged facts are only shown once every finding already is, and a table whose findings alone exceed the cap is trimmed from its least severe, oldest end.`));
 
     if (facts.length === 0) {
-      page.appendChild(el("div", { class: "vw-empty" }, [el("h3", {}, mod?.NotRun ? "Not run" : "Ran, and collected nothing"),
+      page.appendChild(el("div", { class: "vw-empty" }, [mod?.NotRun ? null : el("h3", {}, "Ran, and collected nothing"), // the warn note above already says "did not run"
         el("p", {}, mod?.NotRun ? "The module was not part of this scan." : "The module ran and found no records for this artifact. That is a real result, not an error."),
         briefs[subArtifact]?.matters ? el("p", { style: "margin-top:8px" }, briefs[subArtifact].matters) : null]));
       return;
@@ -72,17 +72,24 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
 
     const stage = el("div", {});
     const arche = await archetypeFor(moduleId, subArtifact, facts).catch(() => null);
-    const ctxOf = () => ({ facts, subArtifact, moduleId, mod, stat });
+    const noiseN = facts.filter((f) => f.Fields?.noise_class).length;
+    let showNoise = false;
+    const noiseCb = el("input", { type: "checkbox", "aria-label": "Show system-noise facts" });
+    const noiseToggle = el("label", { class: "vw-noise no-print" }, [noiseCb, `Show ${fmtN(noiseN)} system-noise fact(s) hidden by default`]);
+    noiseCb.addEventListener("change", () => { showNoise = noiseCb.checked; show("view"); });
+    // archetype views get the default (noise-hidden) set; the table applies the same rule itself, with search overriding it
+    const ctxOf = () => ({ facts: showNoise || !noiseN ? facts : facts.filter((f) => !f.Fields?.noise_class), subArtifact, moduleId, mod, stat });
     let current = null;
     const show = async (which) => {
       current?.destroy?.(); stage.replaceChildren(); current = null;
       if (which === "view" && arche) {
+        tools.replaceChildren(...(noiseN ? [noiseToggle] : []));
         try { current = arche.mod.mount(stage, app, ctxOf()); }
         catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "This view could not be drawn. "), String(e?.message ?? e))); current = null; }
       } else current = mountTables(stage, app, subArtifact, facts, tools);
     };
     if (arche) {
-      const start = chosen.get(subArtifact) ?? "view";
+      const start = document.documentElement.dataset.printMode === "complete" ? "table" : (chosen.get(subArtifact) ?? "view"); // a complete-record exhibit prints the full table, as main does
       const s = seg([{ key: "view", label: arche.label }, { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show as");
       right.appendChild(s.node);
       await show(start);

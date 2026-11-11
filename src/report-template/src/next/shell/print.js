@@ -48,7 +48,7 @@ export async function printExhibit(app, mode) {
     pr.appendChild(host);
     try { const out = await mounter(host); if (out?.unmount) unmounts.push(out.unmount); } catch (e) { host.appendChild(el("p", { class: "mono" }, `${title} could not be built: ${e?.message ?? e}`)); }
   };
-  pr.appendChild(el("div", { class: "page" }, [el("h1", {}, `ForenSight triage report${app.meta.CaseNumber ? `, case ${app.meta.CaseNumber}` : ""}`), stamp(app, mode)]));
+  pr.appendChild(el("div", { class: "page" }, [el("h1", {}, `ForenSight triage report${app.meta.CaseNumber ? `, case ${app.meta.CaseNumber}` : ""}`), mode === "complete" ? null : stamp(app, mode)].filter(Boolean))); // the complete record carries no omission stamp, as main
   root.dataset.printMode = mode;
   const names = app.isPhone ? ["dashboard", "correlation", "device", "modules", "critical", "malware", "integrity"] : ["dashboard", "correlation", "story", "machine", "activity", "modules", "critical", "malware", "integrity"];
   let i = 0;
