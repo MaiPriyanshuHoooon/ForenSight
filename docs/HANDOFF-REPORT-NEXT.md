@@ -1,14 +1,14 @@
-# Handoff — report "next" redesign, round 3 (stopped 2026-11-12, operator asked for a fresh chat)
+# Handoff — report "next" redesign, round 4 (stopped 2026-11-12, operator asked for a fresh chat)
 
-Branch `ui/apple-redesign`. The new report shell is `src/report-template/src/next/`. Build it with
-`cd src/report-template && npm run build:next`, which writes `dist-next/template.html`. It is **not**
-copied into `src/ForenSight.Core/Resources/template.html` yet. Do that only when the operator approves
-the merge.
+Branch `ui/apple-redesign`, everything pushed, the working tree is clean apart from the operator's untracked `docs/HANDOFF-RELEASE.md`. The new report shell is `src/report-template/src/next/`. Build it with `cd src/report-template && npm run build:next`, which writes `dist-next/template.html`. It is **not** copied into `src/ForenSight.Core/Resources/template.html` yet. Do that only when the operator approves the merge.
 
-Commits this session:
-- `12655e4`: parity batches 1 and 2, the table search box, and coloured borders removed.
-- `b66d748`: round 3. Stretched cards, pagination, calm graphs, shell fixes, and hit previews written to `thumbs/`.
-- The last commit, "round 3 WIP checkpoint", holds the unfinished severity, gallery and handoff work. Its state is in §3.
+Commits, oldest first:
+- `12655e4`, `b66d748`, `c5bcb44`: round 3 (see §2).
+- `b8953ec`: hits gallery front-end, done and verified.
+- `e6ab874`: hit severity replay results, recorded in `docs/HIT-SEVERITY-RULES.md` §7.
+- `7d6036b`: PDF render helper (pdfium, NativeAOT) with the snippet fallback.
+- `b09e99a`: **the ceremony**, which signed the macOS pdf-render slots into the production and dev acquirer manifests and updated the pins.
+- `95e4c11`: the handoff note.
 
 ## 1. Standing operator rules (new this session; also in memory)
 
@@ -73,71 +73,74 @@ Commits this session:
   - **Full-size thumbnails inline** (about +49 MB of report.html on the big sweep, accepted).
   - The hits gallery shows real thumbnails plus a highlight, with snippet cards for text, in Live AND Lab.
 
-## 3. NOT done — next session, in this order
+## 3. Status and what is next
 
-### 3.1 Confidence-based hit severity (analyzer-dev; code written, NOT verified)
-- The operator wants severity to follow how SURE we are (the validation checks passed) × the inherent sensitivity: secrets > financial > national ID > contact > technical.
-- Written so far (all in the WIP commit):
-  - `docs/HIT-SEVERITY-RULES.md` (full rule table)
-  - `src/ForenSight.Modules/analyzers/HitRater.cs`
-  - edits to `PiiEngine.cs`, `PiiTiering.cs`, `KeywordHashAnalyzerModule.cs`, `AnalysisPostPass.cs`
-  - tests `HitSeverityRulesTests.cs` and `HitSeverityReplayTests.cs`, plus updated Pii and KeywordHash tests
-  - `CLAUDE.md`, `FEATURE-MATRIX.md`
-- **Stopped at "final replays and the full suite".** Still to do:
-  1. Build, then run the filtered tests (`Pii|KeywordHash|PhonePlain|TriageVerdict|Correlation|HitSeverity`).
-  2. Run the replay (`HitSeverityReplayTests`, env `FS_HITRATE_FACTS` / `FS_HITRATE_OUT` / `FS_HITRATE_OS`) on the 2026-11-05 mac sweep facts.json and on the Windows VM sweep. Record the severity distribution before and after, and the verdict, in §7 of the rules doc.
-  3. Calibration must hold: Windows VM = SEIZE, real laptop = LOW. Also check that correlation `HighPlus` tier inflation is acceptable.
-  4. Run the full `dotnet test`. Known flaky tests: LevelDbFuzz PoC4, LightThemeTests.
-  5. Review the rule table with the operator. In particular: Contact is capped at Medium, and Critical stays reserved for FDE/IOC, so no PII hit is ever Critical.
+### 3.1 Confidence-based hit severity: VERIFIED, waiting on operator decisions
+- **Tests.** The full suite passed 6661/6661 with 2 skipped. Run 1 hit a timing flake (`ContentExtractionHardeningTests` deadline) and run 2 hung on an unknown test, so use `--blame-hang-timeout`.
+- **Verdicts are unchanged.** The real numbers are in rules §7. Datasets: `reports/p2-sweep/VM-run2` and `LAPTOP` in the repo.
+  - Windows VM: SEIZE 77
+  - laptop: LOW 0
+  - Linux VM: SEIZE 62
+  - 2026-11-05 mac sweep: SEIZE 48 (it holds the seeded corpus)
+- **Operator decisions still open.** Ask these:
+  1. Contact (email/phone) is capped at Medium.
+  2. No PII hit is ever Critical.
+  3. Confirmed Aadhaar/PAN may reach High.
+  4. Financial hits need a label word nearby to reach High. Windows VM Bitcoin went from 4 High to 0 High, which needs a live spot-check.
+  5. 3+ distinct keyword terms in one user file lift each hit a tier. Keyword High went 0→202 on the mac sweep and 0→46 on the VM.
+- Mac PII is now ~92% Low, so the hits gallery shows far fewer tiles. That is intended.
 
-### 3.2 Hits gallery front-end (report-frontend; started)
-- `views/archetypes/hits-gallery.js` (72 lines) exists, along with edits to `content.js`, `drawer.js`, `critical.js`, `page.js`, `views.css` and `archetypes.css`. None of it is verified. Test files are in `/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/round3-views/gallery/` (`g.html` plus shots).
-- Spec:
-  - **Tiles.** Every Medium/High/Critical hit is a tile. Image hits show the thumbnail: `ThumbnailBase64` + `ThumbnailMime` inline, or else `./${ThumbnailFile}`, only if the value starts with `thumbs/`, with an onerror fallback to a snippet card. Other hits show a snippet card built from `contextSnippet` + `snippetMatchStart` / `snippetMatchLength`, with the match highlighted.
-  - **Highlight box.** When `matchRegion` is present, draw a box scaled to `ThumbnailSourceWidth` / `Height`. Use a translucent fill, not a coloured border.
-  - **On each tile:** severity pill, kind, matched value and file name.
-  - **Controls:** filters by severity and kind, the table search, and paging or "Show more" with `loading=lazy`. Clicking a tile opens the drawer.
-  - **Where it appears:** reachable from Critical hits and as a view toggle on each hit sub-artifact (PII Hit, Keyword Hits, …).
-  - **Hidden fields.** Keep `Thumbnail*`, `snippetMatch*` and `matchRegion` out of the drawer's "All fields" list and out of the table columns, but keep them in exports.
-- Test with FAKE previews in a copy of a reinjected report: generated JPEGs, never real case images. Cover the base64 / file-only / missing-file cases.
+### 3.2 Hits gallery: DONE (`b8953ec`)
+- **Spec.** Every item in the old §3.2 spec is built.
+- **Verification.** Screenshots in `round3-views/gallery/r2-*.png` were checked by eye: region box aligned, no coloured border, snippet whole-line clamp, portrait centring, drawer painted.
+- **Toggle coverage.** PII, Keyword and Regex Hit toggles were probed. Crypto Address Watchlist Hit and Hash Match were not.
 
-### 3.3 PDF page render helper (core-backend; BUILT 2026-11-12, macOS SIGNED 2026-11-12 `b09e99a`)
+### 3.3 PDF page render helper: macOS SIGNED and VERIFIED in production; Windows/Linux NOT built
+- **Production check.** It was verified with a Release osx-arm64 build, the USB licence (`/Volumes/exFAT/ForenSight/license.forensight`) and a synthetic PDF. The footprint showed `cleared to exec` for both files and "PDF page previews: 4 of 4". The rendered page in `thumbs/` was correct. Output is in `/Volumes/exFAT/ForenSight-runs/pdf-render/ceremony-out/`, and `report-next.html` there shows it in the gallery.
+- **Signed digests:**
+  - macos-arm64: helper `3d9dbbff…`, dylib `a45c4464…`
+  - macos-x64: helper `e624bbfe…`, dylib `a9f428a1…`
+- **Where it lives.** The signed slots are in the repo's gitignored `sidecar/pdf-render/` and were copied to the USB at `/Volumes/exFAT/ForenSight/sidecar/pdf-render/`, where the hashes were checked. The USB's existing binaries (v0.9.x, Nov 6) predate this code, so the helper takes effect from the next release.
+- **`build-sidecar.sh`.** It now passes `-p:NuGetAudit=false`, because the vulnerability fetch hung offline for about 10 minutes per publish.
+- **Test changed.** `An_unsigned_helper…` is now `A_helper_not_matching_the_embedded_manifest…`, because the embedded manifest now pins the macOS slots.
+- **NEXT. The operator wants all 6 RIDs: win/linux/osx × x64/arm64.**
+  1. Add `windows-arm64` and `linux-arm64` slots in three places: `LicenseService.AcquirerBinaryNames`, `build-sidecar.sh` (bblanchon has `win-arm64` and `linux-arm64` assets; pin their SHA-256) and the slot lookup in `PdfPageRender.cs`/`OcrSidecarRunner.PlatformSidecarDirectories`.
+  2. Decide how to build them. **Both VMs are ARM**: `/Volumes/APFS/Windows 11 64-bit Arm.vmwarevm` and `Ubuntu 64-bit Arm 26.04.vmwarevm`. Both were powered off this session. NativeAOT cannot cross OS, so pick one:
+     - **(a)** Drop `PublishAot` for the helper: self-contained single-file, every RID built on the Mac, about 70 MB per slot, slower spawn (measure it).
+     - **(b)** Keep AOT. The arm64 slots build on the VMs, which need the .NET 8 SDK plus clang (Linux) or VS C++ tools (Windows). win-x64 builds on the Windows x64 laptop with VS C++ build tools. linux-x64 needs a cross-compile on the ARM VM.
+     The operator interrupted before choosing. **Ask again**, and recommend (a) unless the spawn cost is bad.
+  3. Run each slot on its own OS (Real-Host Verification Gate).
+  4. Run a **second ceremony**, with the steps in gateway §A.1.2:
+     - Operator: `! ./run-ceremony.sh --restore` (passphrase).
+     - Agent: resign the prod and dev manifests, `cmp`, update the pins, run the tests, commit, then `--install-anchors` plus a Release publish plus a real PDF scan, then `git checkout src/ForenSight.Modules/Resources/` and `rm -rf restored-anchors`.
+     - Copy the new slots to the USB sidecar.
+- **Operator cleanup still pending.** The safety check blocked deleting two top-level drive folders: `rm -rf /Volumes/exFAT/ceremony-acquirers /Volumes/exFAT/pub-check`.
+- **Not verified:**
+  - the full `dotnet test` after `7d6036b`/`b09e99a` (only the filtered suites were run: 73/73 + 113/113 + ForensicIntegrity 245/245)
+  - the NU1903 advisory on ILCompiler 8.0.29
+  - osx-x64 never run (no Intel Mac)
+- **OCR region boxes** remain a separate follow-up.
 
-**Status 2026-11-12:** the ceremony signed the two macOS slots. Production was verified with a Release osx-arm64 build, the USB licence and a synthetic PDF: `cleared to exec` for both files and "PDF page previews: 4 of 4". **Still open:**
-- **All 6 shipped RIDs.** The helper still knows only 4 slots. Add `windows-arm64` and `linux-arm64` to `LicenseService.AcquirerBinaryNames`, `build-sidecar.sh` and the slot lookup.
-- **Builds on the ARM VMs.** Both VMs are ARM, so NativeAOT x64 can't build there. Decide: drop AOT for the helper (it then builds every RID on the Mac), or build x64 on the Windows laptop with VS C++ tools and cross-compile linux-x64.
-- **A second ceremony** for those 4 slots.
+### 3.4 Smaller open items (unchanged)
+- **Programs "Most seen".** It is now pure count. Ask the operator whether to go back to the risk-first order (findings → unsigned → user folder) with count as a tiebreak. Asked twice, no answer yet.
+- **Unchecked by eye:** Search, Network, Machine and Correlation at 1100px and in paper. The Windows, Linux and iPhone reports have not been probed with the round-3/4 changes.
+- **Never seen:** a SEIZE render, print to real paper, real-mouse column resize, and the drawer "Cited by" list.
+- **PII "In context" chips** need `prettyEnum` labels.
 
-- **Built** as designed, recorded in `docs/gateways/critical-hits-thumbnails.md` §A.1.1:
-  - `tools/pdf-render/` holds the NativeAOT helper plus `build-sidecar.sh`. pdfium is `bblanchon/pdfium-binaries` `chromium/8125`, pinned per archive by SHA-256.
-  - `PdfPageRender.cs` (Modules) is the render path. `PdfPageRenderDelegate` (Core) is the seam, wired in the CLI and the GUI.
-  - The tests are `PdfPageRenderTests` and `PdfPageRenderIntegrityTests`.
-- **What ships today.** The embedded manifest pins no `pdf-render/…` digest. Every PDF hit therefore keeps the snippet card, and the footprint says "PDF render helper not in signed manifest: N PDF hits shown as snippets". There is no bypass.
-- **Measured** on the 2026-11-05 sweep's 399 PDF hits, with a dev-signed manifest through the test seam:
-  - +10.6–12.0 s, which is ~0.35% of that 51.5-minute sweep;
-  - 383 of 399 hits previewed, 367 with a box.
-- **Operator ceremony.** Full text is in gateway §A.1.2; run it in your own terminal:
-  1. `tools/pdf-render/build-sidecar.sh sidecar <rid>` for osx-arm64 and osx-x64 on the Mac, linux-x64 on the VM, and win-x64 in Git Bash on Windows.
-  2. Stage `sidecar/acquirers/*` plus `sidecar/pdf-render/` in one folder `$S`.
-  3. Run `./run-ceremony.sh --restore`.
-  4. Run `license resign-acquirers --provisioning restored-anchors/production-release-provisioning.json --acquirers-dir $S --out-dir assets/release-anchors`. It must print 12 names.
-  5. Run the same command with `--provisioning tests/ForenSight.Tests/Resources/dev-release-provisioning.json --out-dir src/ForenSight.Modules/Resources`. Then `cmp` the two manifests: they must be identical.
-  6. In `Directory.Build.targets`, update the manifest `DevSha256` = `ReleaseSha256` (the new manifest hash) and the `.sig` `DevSha256` (dev sig) and `ReleaseSha256` (production sig). The other three anchors are unchanged.
-  7. Run the ReleaseAnchorGuard, Licensing, RamAcquisition and PdfPageRender tests, then commit.
-  8. Run `--install-anchors`, a Release publish and a real PDF-hit scan. The footprint must show "cleared to exec" and "PDF page previews: N of N". Then `git checkout src/ForenSight.Modules/Resources/`.
-  9. `rm -rf restored-anchors $S`.
-- **Still open.** The Linux and Windows helpers are not yet built or run on their own OS; only the archive pins were verified. The release-packaging doc and the notices are updated (§2–§9 of `docs/manual/14-release-packaging.md`, `THIRD-PARTY-NOTICES.md` §5.7).
-- **Matched-region boxes for OCR images** are a separate follow-up. Tesseract word boxes are parsed and then thrown away today, so carrying them means changing content extraction and the analyzer.
+### 3.5 Real Mac report
+- **What exists now.** The operator asked for a report from OLD data. `new/mac-2026-11-12.html` is the 2026-11-05 regen4 data reinjected into the current `dist-next`.
+  - Probes: 0 JS errors, no overflow on dashboard/critical/story/machine/correlation/search.
+  - Verdict: REVIEW 42.
+  - It has no previews and the old severities. The sidebar shows raw module ids (`crossplatform.browser`, not "Browser Data") and "0s scan time". The likely cause is old data missing those fields, but this is **unconfirmed**. Check whether the template should fall back to friendly names.
+- **Fresh sweep (needs sudo, operator runs it; ~50 min).** The binary is already built (`dotnet build src/ForenSight.Cli -c Release`):
+  ```
+  ! cd "/Users/priyanshu/Desktop/Forensic Tool/ForenSight" && sudo src/ForenSight.Cli/bin/Release/net8.0/forensight scan --template full-forensic-sweep --lab --content-extraction --target / --sidecar sidecar --output /Volumes/exFAT/ForenSight-runs/2026-11-12-mac-sweep --case-number 2026-CF-1112 --license dev-license/license.forensight
+  ```
+  Then run `python3 tools/ui-next/reinject.py <out>/2026-CF-1112/report.html src/report-template/dist-next/template.html <out>/report-next.html` and compare it with `old/mac-lab.html`.
 
-### 3.4 Smaller open items
-- **Programs "Most seen".** It is now pure count. Ask the operator whether to keep the old risk-first order (findings → unsigned → user folder) with count only as a tiebreak.
-- **Unchecked by eye:** Search, Network, Machine and Correlation at 1100px and in paper for card gaps. The Windows, Linux and iPhone reports have not been swept by probe with the round-3 changes.
-- **Never seen:** a SEIZE render (no dataset scores SEIZE), print to real paper/PDF, real-mouse column resize, and the drawer "Cited by" list.
-- **PII "In context" chips** still need `prettyEnum` labels.
-
-### 3.5 Then
-1. Build ONE fresh Mac report for the operator to compare with `old/mac-lab.html`. Ask first: a fresh elevated sweep (needed for the new severities, the hit previews and `thumbs/`), or a reinject of `new/mac-ladder2.html`, which predates both. Per memory, it is one final sweep, not one per step.
-2. Run the full `dotnet test`, then commit and push. The author is Priyanshu only, with no co-author line.
+### 3.6 Then
+1. Run the full `dotnet test` once, then commit and push. The author is Priyanshu only, with no co-author line.
+2. Run one review + audit over the whole branch diff when merging to main. This is a design branch, so it is not reviewed before then. The PDF helper and severity code touch licensing and process spawn, so give them full security-auditor attention.
 3. On merge approval, copy `dist-next/template.html` to `src/ForenSight.Core/Resources/template.html`.
 
 ## 4. Tools
@@ -155,43 +158,30 @@ Commits this session:
   Never put scratch on the Mac disk.
 - The hit-preview bench harness is in `/Volumes/exFAT/ForenSight-runs/hit-previews/bench`.
 
-## 5. Agent history this session (all stopped; agents die with the chat, so relaunch from the briefs in §6)
+## 5. Agent history (all stopped; relaunch from §6)
 
-| # | Agent (type) | Task | Outcome |
+| # | Agent | Task | Outcome |
 |---|---|---|---|
-| 1 | report-frontend | Parity batch 1 (search, correlation, print, dashboard count) | ✅ Done. Only edit was `shell/print.js` (removed the stamp on the complete record). |
-| 2 | report-frontend | Parity batch 2 plus the table search box | ✅ Done, committed `12655e4` |
-| 3 | report-frontend ("views") | Round 3 tables, cards, sub-modules (11 items), then the app-cards redo, then the hits gallery | ✅ Items and app cards done (`b66d748`). ⏸ **Gallery stopped mid-build** (§3.2). |
-| 4 | report-frontend ("shell") | Round 3 shell and screens (9 items) | ✅ Done (`b66d748`) |
-| 5 | report-frontend ("graphs") | Network flowy, correlation graph and flow strip, calm graphs, phone graph, clipping fix | ✅ Done (`b66d748`) |
-| 6 | analyzer-dev | Confidence-based hit severity | ⏸ **Stopped before the replay and full suite** (§3.1) |
-| 7 | core-backend | Hit previews to `thumbs/`, inline 500 | ✅ Done (`b66d748`). PDF helper built, unsigned; operator ceremony pending (§3.3). |
+| 1-7 | (round 3) | parity, views, shell, graphs, severity, previews | See git history `12655e4`..`c5bcb44` |
+| 8 | analyzer-dev | Severity verify + replay + full suite | ✅ `e6ab874` |
+| 9 | report-frontend | Hits gallery finish, then round 2 (clamp, centring, region check, toggles) | ✅ `b8953ec` |
+| 10 | core-backend | PDF render helper (Option A) | ✅ `7d6036b`. Ceremony done by main session, `b09e99a` |
 
-Lessons from these runs:
-- The agents verify by probe numbers. Still open the key screenshots yourself: that is how the Gaming Apps regression (a thin app strip that dropped fields) and the network-map clipping were caught.
-- Give parallel agents disjoint file ownership.
-- The dotnet test agents can leave a `testhost` running after they're stopped. Run `pgrep -fl testhost` and kill only those PIDs.
+Lessons:
+- **Open the screenshots yourself.** The gallery round 1 shots hid clipped snippet text and an unpainted drawer.
+- **Disable transitions in shots.** The hidden WebKit window doesn't advance them: inject `*{transition:none!important;animation:none!important}` and `.vw-sheet{opacity:1;transform:none}`.
+- **Never run two dotnet agents at once** in this repo (`obj/` collisions). npm and dotnet in parallel is fine.
+- **Pass `-p:NuGetAudit=false`** to any `dotnet publish` here. Without it, it can hang for about 10 minutes on the advisory fetch.
+- **The rm safety check** blocks `rm -rf /Volumes/exFAT/<top-level>`. Put scratch one level deeper, under `ForenSight-runs/`.
 
-## 6. Paste-ready briefs to relaunch
+## 6. Paste-ready briefs
 
-**Severity verify (`analyzer-dev`):**
-> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Read CLAUDE.md, `docs/HIT-SEVERITY-RULES.md`, `docs/HANDOFF-REPORT-NEXT.md` §3.1, `HitRater.cs` and the memory note `laptop-intelligence-layer.md`. The rule implementation is written but unverified. Steps:
-> 1. Build, then run the filtered tests (Pii|KeywordHash|PhonePlain|TriageVerdict|Correlation|HitSeverity).
-> 2. Run the replay harness on the 2026-11-05 mac sweep facts.json and the Windows VM sweep under `/Volumes/exFAT/ForenSight-runs/`. Record the severity distribution before and after, the verdict, and the correlation tier changes in rules §7.
-> 3. Calibration must hold: VM = SEIZE, laptop = LOW.
-> 4. Run the full `dotnet test` once.
-> 5. Fix what fails. Report the numbers, plus anything in the rule table the operator should decide (e.g. the Contact cap at Medium).
+**Six-RID PDF helper (`core-backend`, after the operator picks build option a or b):**
+> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Read CLAUDE.md, `docs/HANDOFF-REPORT-NEXT.md` §3.3, gateway `docs/gateways/critical-hits-thumbnails.md` §A.1.1–§A.1.2, `tools/pdf-render/*`, `src/ForenSight.Modules/common/PdfPageRender.cs`, `LicenseService.AcquirerBinaryNames`, and `OcrSidecarRunner.PlatformSidecarDirectories`.
+> 1. Add the `windows-arm64` and `linux-arm64` slots (bblanchon `chromium/8125` assets; pin their SHA-256 after downloading and checking the licence).
+> 2. Apply the operator's chosen build option <a|b>. The macOS slots are already signed (`b09e99a`): do NOT rebuild or replace them unless option (a) requires it, and say so if it does.
+> 3. Produce all slots into `sidecar/pdf-render/`. Tests use synthetic PDFs and the dev-signed seam, plus ForensicIntegrity. Use `-p:NuGetAudit=false`.
+> 4. Report the digests per slot and what still needs running on each real OS. Do not run the ceremony; the operator does that with the main session.
 
-**Hits gallery (`report-frontend`):**
-> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Read `docs/HANDOFF-REPORT-NEXT.md` §1 (rules), §3.2 (spec) and §4 (tools), plus `docs/report-data-contract.md` (hit-preview fields). Finish `views/archetypes/hits-gallery.js` and the related edits in `content.js`, `drawer.js`, `critical.js`, `page.js` and the CSS. Test with fake previews in a copy of a reinjected report on exFAT. Look at screenshots at 1440 and 1100 in dark and paper; there must be 0 JS errors. Scratch goes in `round3-views/gallery/`. Report per item.
-
-**PDF render helper (`core-backend`):**
-> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Read CLAUDE.md, `docs/gateways/critical-hits-thumbnails.md` (Amendment 2026-11-12, §A.1), `docs/HANDOFF-REPORT-NEXT.md` §3.3, `ThumbnailStage.cs`, `src/ForenSight.Modules/licensing/AcquirerManifest.cs`, and the memory note `third-party-licensing.md`. Build Option A exactly as §3.3 describes:
-> - Build now, sign later, with no verify bypass. Unsigned means a snippet fallback plus a footprint disclosure.
-> - The pdfium download is approved, pinned by tag and SHA-256.
-> - Write the operator's ceremony steps into the docs.
->
-> Tests use synthetic PDFs and a test-signed manifest through the existing test seams, and include ForensicIntegrity with the no-socket test. Measure the time added on the 2026-11-05 sweep's PDF hits. One-line comments. Scratch goes on exFAT.
-
-**Final re-audit (general-purpose, read-only, after the three above):**
-> Re-run the parity audit (`/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/parity/PARITY.md` method) on a FRESH build, covering every screen and archetype on the mac, windows-vm, linux and iphone data, plus every rule in `docs/HANDOFF-REPORT-NEXT.md` §1: no coloured borders, stretched cards, no clipping or overflow, and scroll containers that scroll. Write `PARITY-3.md`, worst first.
+**Final re-audit (general-purpose, read-only, after a fresh sweep):**
+> Re-run the parity audit (`/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/parity/PARITY.md` method) on a FRESH build. Cover every screen and archetype on the mac, windows-vm, linux and iphone data, including the hits gallery, plus every rule in `docs/HANDOFF-REPORT-NEXT.md` §1: no coloured borders, stretched cards, no clipping or overflow, scroll containers that scroll. Write `PARITY-3.md`, worst first.
