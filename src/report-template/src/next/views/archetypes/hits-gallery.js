@@ -45,13 +45,16 @@ export function mountHitsGallery(host, app, facts) {
   host.append(el("div", { class: "av-bar" }, bar), root);
   const redo = () => { st.lim = PAGE; draw(); };
 
+  const clampRO = new ResizeObserver((es) => es.forEach((e) => e.target.style.setProperty("--n", Math.max(1, Math.floor(e.contentRect.height / 16.5)))));
   function snippetCard(i, note) {
     const nodes = snippetNodes(i.x);
-    return el("div", { class: "hg-snip" }, [nodes.length ? el("div", { class: "hg-txt" }, nodes) : el("div", { class: "hg-val" }, i.value || i.file || i.kind), note ? el("div", { class: "hg-note" }, note) : null]);
+    const txt = el("div", { class: "hg-txt" }, nodes); // whole lines only: the clamp follows the room the tile leaves
+    if (nodes.length) clampRO.observe(txt);
+    return el("div", { class: "hg-snip" }, [nodes.length ? txt : el("div", { class: "hg-val" }, i.value || i.file || i.kind), note ? el("div", { class: "hg-note", title: note }, note) : null]);
   }
   function tile(i, list) {
     const pv = el("div", { class: `ct-pv hg-pv${i.img ? " img" : ""}` });
-    const fallback = () => { pv.classList.remove("img"); pv.replaceChildren(snippetCard(i, "Preview not inline. Open report.html beside its thumbs/ folder."), badge()); };
+    const fallback = () => { pv.classList.remove("img"); pv.replaceChildren(snippetCard(i, "Preview file not found"), badge()); };
     const badge = () => el("div", { class: "ct-b tl" }, sevPill(i.f));
     const im = i.img ? previewEl(i.x, { onFail: fallback }) : null;
     if (im) pv.append(el("div", { class: "hg-pvc" }, im), badge()); else pv.append(snippetCard(i), badge());
@@ -68,5 +71,5 @@ export function mountHitsGallery(host, app, facts) {
       ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)} left)`)] : []));
   }
   draw();
-  return { destroy() {} };
+  return { destroy() { clampRO.disconnect(); } };
 }
