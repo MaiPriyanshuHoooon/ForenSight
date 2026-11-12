@@ -1,5 +1,6 @@
 // Sub-artifact page: header, About brief, notices, View/Table toggle, filters. Falls back to the modern table.
 import "./views.css";
+import "./archetypes.css";
 import { el, icon, seg, sevPill } from "./ui.js";
 import { fmtN } from "../../modules/dom.js";
 import { highestSeverityTier } from "../../modules/theme.js";

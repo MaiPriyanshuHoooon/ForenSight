@@ -21,7 +21,7 @@ export function mount(host, app, ctx) {
   host.appendChild(el("div", { class: "av-bar" }, [chip("Runs from a user folder", false, (on) => { st.user = on; draw(); }, ctx.facts.filter(userT).length),
     ctx.facts.some((f) => f.Fields.run_at_load != null) ? chip("Starts at login", false, (on) => { st.login = on; draw(); }, ctx.facts.filter((f) => String(f.Fields.run_at_load) === "True").length) : null,
     ...scopes.map((s) => chip(s, false, (on) => { on ? st.scopes.add(s) : st.scopes.delete(s); draw(); })), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
-  const board = el("div", { style: `display:grid;grid-template-columns:repeat(${Math.min(cols.size, 4)},minmax(0,1fr));gap:16px;align-items:start` });
+  const board = el("div", { style: `display:grid;grid-template-columns:repeat(${Math.min(cols.size, 4)},minmax(0,1fr));gap:16px;align-items:stretch` });
   host.appendChild(board);
   function draw() {
     const terms = st.q ? [st.q] : [];

@@ -21,6 +21,15 @@ const dm = (t) => dlabel(dkey(t)).slice(4, 10), dmy = (t) => dlabel(dkey(t)).sli
 const stamp = (t) => `${dmy(t)} ${hm(t)}`;
 const utc = (t) => new Date(t).toISOString().slice(11, 16);
 
+/** A short gap is a thin spacer; a long one is a break marker that names the stretch in whole weeks, months or years, never a day count. */
+function gapNode(d) {
+  if (d < 1) return null;
+  if (d < 7) return el("div", { class: "gapsm", title: `${plural(d, "day")} with nothing recorded`, "aria-hidden": "true" });
+  const m = d / 30.44, y = d / 365.25;
+  const txt = d < 60 ? plural(Math.round(d / 7), "week") : d < 730 ? plural(Math.round(m), "month") : `${(Math.round(y * 10) / 10).toString()} years`;
+  return el("div", { class: "gapmark", role: "separator", title: `${plural(d, "day")} between these two days` }, [el("i", { "aria-hidden": "true" }), el("span", {}, `${txt} with nothing recorded`)]);
+}
+
 /** Splits dated findings at the largest quiet gaps into at most three chapters (fewer when there are few findings). */
 export function chaptersOf(list, minSz = 1) {
   const ev = list.filter((f) => f.t0 != null).sort((a, b) => a.t0 - b.t0), n = ev.length;
@@ -123,7 +132,7 @@ export async function mount(host, app, { args = [] } = {}) {
     const stripHost = el("div", { class: "strip", role: "group", "aria-label": "Days with events" }), chapHost = el("div", { class: "stack gap5" }), actorHost = el("div", {}), count = el("span", { class: "aside" });
     const viz = vizCard({ title: "Timeline", sub: "", onZoom: (d) => { const c = (st.r0 + st.r1) / 2, h = d > 0 ? Math.max(5e3, (st.r1 - st.r0) / 4) : st.r1 - st.r0, e = span(all, 6 * H); let a = c - h, b = c + h; if (d < 0 && b - a > e[1] - e[0]) [a, b] = e; frame(a, b); },
       onReset: () => { st.chapter = null; frame(...def); chapHost.replaceChildren(...chapters()); }, onExpand: (on) => { expanded = on; lanes(); },
-      legend: [el("span", {}, [el("i", { style: "width:9px;height:9px;background:var(--sev-critical);transform:rotate(45deg);border-radius:2px" }), "Critical"]), el("span", {}, [el("i", { class: "fill-high", style: "border-radius:50%" }), "High"]), el("span", {}, [el("i", { class: "fill-medium", style: "border-radius:50%" }), "Medium"]), el("span", {}, [el("i", { class: "fill-low", style: "border-radius:50%" }), "Low"]), acts.length ? el("span", {}, [el("i", { style: "border-radius:50%;background:none;box-shadow:0 0 0 2px var(--tint) inset" }), "Act, not a finding"]) : null, el("span", { class: "c-3" }, "A number is several events close together. Drag across the lanes to zoom.")] });
+      legend: [el("span", {}, [el("i", { style: "width:9px;height:9px;background:var(--sev-critical);transform:rotate(45deg);border-radius:2px" }), "Critical"]), el("span", {}, [el("i", { class: "fill-high", style: "border-radius:50%" }), "High"]), el("span", {}, [el("i", { class: "fill-medium", style: "border-radius:50%" }), "Medium"]), el("span", {}, [el("i", { class: "fill-low", style: "border-radius:50%" }), "Low"]), acts.length ? el("span", {}, [sv("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true" }, sv("circle", { cx: 6, cy: 6, r: 4, fill: "none", stroke: "var(--tint)", "stroke-width": 2 })), "Act, not a finding"]) : null, el("span", { class: "c-3" }, "A number is several events close together. Drag across the lanes to zoom.")] });
     const svg = sv("svg", { class: "chart", role: "group", "aria-label": "Findings in lanes over time" });
     viz.body.appendChild(svg);
     const card1 = viz.card; card1.insertBefore(stripHost, viz.body);
@@ -162,11 +171,11 @@ export async function mount(host, app, { args = [] } = {}) {
       const days = new Map(); vis().forEach((f) => { const k = dkey(f.t0); (days.get(k) ?? days.set(k, []).get(k)).push(f); });
       const keys = [...days.keys()].sort(), mx = Math.max(1, ...keys.map((k) => days.get(k).length)), out = [];
       keys.forEach((k, i) => {
-        if (i) { const gap = Math.round((Date.parse(k) - Date.parse(keys[i - 1])) / DAY) - 1; if (gap > 0) out.push(el("div", { class: "gapmark" }, `${gap} quiet day${gap > 1 ? "s" : ""}`)); }
+        if (i) out.push(gapNode(Math.round((Date.parse(k) - Date.parse(keys[i - 1])) / DAY) - 1));
         const n = days.get(k).length, ev = days.get(k), [a, b] = span(ev, 30e3), on = Math.abs(st.r0 - a) < 1 && Math.abs(st.r1 - b) < 1;
         out.push(el("button", { type: "button", class: "day", "data-day": k, "aria-pressed": String(on), "aria-label": `${dlabel(k).slice(4, 10)}, ${plural(n, "event")}. Show this day.`, onClick: () => { st.chapter = null; frame(a, b); chapHost.replaceChildren(...chapters()); } }, [el("b", {}, String(n)), el("i", { style: `height:${Math.max(6, n / mx * 48)}px` }), el("span", {}, dlabel(k).slice(4, 10))]));
       });
-      stripHost.replaceChildren(...out);
+      stripHost.replaceChildren(...out.filter(Boolean));
     }
     function chapters() {
       const cs = chaptersOf(vis().filter((f) => !f.low).length ? vis().filter((f) => !f.low) : vis(), acts.length ? 3 : 1);

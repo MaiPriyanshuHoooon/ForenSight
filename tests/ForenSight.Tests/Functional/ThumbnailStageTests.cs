@@ -48,7 +48,7 @@ public sealed class ThumbnailStageTests : IDisposable
         var path = WritePng(dir.Path, "evidence.jpg", 900, 450, alpha: false);
         var footprint = new FootprintLog();
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, footprint);
 
         Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
         var thumb = result[0].Fields[ThumbnailStage.ThumbnailField];
@@ -74,7 +74,7 @@ public sealed class ThumbnailStageTests : IDisposable
         using var dir = new TempDirectory();
         var path = WritePng(dir.Path, "alpha.png", 300, 300, alpha: true);
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
 
         Assert.Equal("image/png", result[0].Fields[ThumbnailStage.MimeField]);
     }
@@ -85,10 +85,12 @@ public sealed class ThumbnailStageTests : IDisposable
         using var dir = new TempDirectory();
         var path = WritePng(dir.Path, "low.jpg", 300, 300, alpha: false);
 
-        // A Medium or Low fact with a perfectly good image path is out of scope (§0.1) — severity
-        // gates this, not path validity. Both non-qualifying severities below the "High" floor are
-        // exercised, not just one, since the gate is a range check (Low < Medium < High).
-        var mediumSeverity = Flagged(path, Severity.Medium);
+        // A Low fact with a perfectly good image path is out of scope — severity gates this, not path
+        // validity (amended 2026-11-12: the floor is now Medium). A Medium hit on a NON-image file is
+        // also never opened: it has no picture to preview.
+        var textPath = Path.Combine(dir.Path, "notes.txt");
+        File.WriteAllText(textPath, "synthetic");
+        var mediumSeverity = Flagged(textPath, Severity.Medium);
         var lowSeverity = Flagged(path, Severity.Low);
         // ...as is a collector fact with no severity at all...
         var unscored = new Fact("test.module", "Volumes", FactClassification.SystemContextMetric,
@@ -101,14 +103,14 @@ public sealed class ThumbnailStageTests : IDisposable
             new Dictionary<string, string?> { ["remote"] = "203.0.113.7:443" }, Severity.CriticalIoc);
 
         var footprint = new FootprintLog();
-        var result = ThumbnailStage.Attach(
-            new[] { mediumSeverity, lowSeverity, unscored, volumeLevel, iocNoPath }, footprint, CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(
+            new[] { mediumSeverity, lowSeverity, unscored, volumeLevel, iocNoPath }, footprint);
 
         Assert.All(result, f => Assert.DoesNotContain(ThumbnailStage.ThumbnailField, f.Fields.Keys));
-        // No thumbnail attempt means no read at all — nothing to disclose. This is the load-bearing
-        // proof that a path-less CriticalFde/CriticalIoc fact is never even File.Exists-probed, let
-        // alone opened.
-        Assert.Empty(footprint.Snapshot());
+        Assert.All(result, f => Assert.DoesNotContain(ThumbnailStage.FileField, f.Fields.Keys));
+        // No thumbnail attempt means no read at all — only the run summary is recorded, no per-file
+        // "opened" line. Load-bearing proof that a path-less Critical fact is never opened.
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("READ-ONLY"));
     }
 
     [Fact]
@@ -121,7 +123,7 @@ public sealed class ThumbnailStageTests : IDisposable
         File.WriteAllBytes(path, new byte[25 * 1024 * 1024 + 1]);
 
         var footprint = new FootprintLog();
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, footprint);
 
         Assert.DoesNotContain(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
         Assert.DoesNotContain(ThumbnailStage.MimeField, result[0].Fields.Keys);
@@ -144,7 +146,7 @@ public sealed class ThumbnailStageTests : IDisposable
         var good = WritePng(dir.Path, "good.jpg", 400, 400, alpha: false);
 
         var facts = new[] { Flagged(notAnImage), Flagged(empty), Flagged(missing), Flagged(good) };
-        var result = ThumbnailStage.Attach(facts, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(facts, new FootprintLog());
 
         Assert.DoesNotContain(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
         Assert.DoesNotContain(ThumbnailStage.ThumbnailField, result[1].Fields.Keys);
@@ -166,7 +168,7 @@ public sealed class ThumbnailStageTests : IDisposable
         Assert.True(new FileInfo(path).Length < 1024 * 1024, "fixture should be small on disk, like a real bomb");
 
         var footprint = new FootprintLog();
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, footprint);
 
         Assert.DoesNotContain(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("decompression-bomb guard"));
@@ -196,7 +198,7 @@ public sealed class ThumbnailStageTests : IDisposable
         }
 
         var footprint = new FootprintLog();
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, footprint);
 
         Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
         // The property, counted rather than timed. This used to assert "< 3s" as a proxy for "one
@@ -226,7 +228,7 @@ public sealed class ThumbnailStageTests : IDisposable
                 facts.Add(Flagged(WritePng(dir.Path, $"evidence-{i}.jpg", 500, 500, alpha: false)));
 
             var footprint = new FootprintLog();
-            var result = ThumbnailStage.Attach(facts, footprint, CancellationToken.None);
+            var result = ThumbTestHarness.AttachAndInline(facts, footprint);
 
             var withThumbnail = result.Count(f => f.Fields.ContainsKey(ThumbnailStage.ThumbnailField));
             var withoutThumbnail = result.Count - withThumbnail;
@@ -254,7 +256,7 @@ public sealed class ThumbnailStageTests : IDisposable
         var path = WritePng(dir.Path, "disclosure.jpg", 200, 200, alpha: false);
         var footprint = new FootprintLog();
 
-        ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+        ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, footprint);
 
         var entry = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("disclosure.jpg"));
         Assert.DoesNotContain("no timestamp mutation", entry.Detail);
@@ -266,7 +268,7 @@ public sealed class ThumbnailStageTests : IDisposable
     /// calls the stage by hand. Uses the same in-process ScanRunner harness as
     /// <see cref="KeywordHashPipelineTests"/> (the CLI is a thin shell over exactly this call).</summary>
     [Fact]
-    public async Task ScanRunner_writes_thumbnails_into_factsjson_after_analyzers_and_not_onto_unflagged_facts()
+    public async Task ScanRunner_writes_thumb_files_and_references_and_inlines_only_into_the_report()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
@@ -279,16 +281,23 @@ public sealed class ThumbnailStageTests : IDisposable
             CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance);
 
         var flagged = Assert.Single(result.Facts, f => f.ModuleId == "test.flagger");
-        Assert.Contains(ThumbnailStage.ThumbnailField, flagged.Fields.Keys);
+        // facts.json carries the thumbs/ reference, never the base64 (amendment 2026-11-12).
+        var rel = flagged.Fields[ThumbnailStage.FileField]!;
+        Assert.StartsWith("thumbs/", rel);
+        Assert.DoesNotContain(ThumbnailStage.ThumbnailField, flagged.Fields.Keys);
+        var caseDir = Path.GetDirectoryName(result.FactsPath)!;
+        Assert.True(File.Exists(Path.Combine(caseDir, rel)), "the referenced preview file must exist inside the output folder");
 
         // A collector fact with an equally valid image path but no severity is untouched — the stage
         // is severity-scoped, not "thumbnail every image on the target".
         var unflagged = Assert.Single(result.Facts, f => f.ModuleId == "test.paths");
-        Assert.DoesNotContain(ThumbnailStage.ThumbnailField, unflagged.Fields.Keys);
+        Assert.DoesNotContain(ThumbnailStage.FileField, unflagged.Fields.Keys);
 
-        // And it survives serialization into facts.json with no Fact/JsonContext schema change.
+        // facts.json holds the reference only; report.html holds the inlined copy.
         var json = await File.ReadAllTextAsync(result.FactsPath);
-        Assert.Contains(ThumbnailStage.ThumbnailField, json);
+        Assert.Contains(ThumbnailStage.FileField, json);
+        Assert.DoesNotContain(ThumbnailStage.ThumbnailField, json);
+        Assert.Contains(ThumbnailStage.ThumbnailField, await File.ReadAllTextAsync(result.ReportPath));
     }
 
     private sealed class PathEmittingCollector(string path) : ICollectorModule
@@ -331,7 +340,7 @@ public sealed class ThumbnailStageTests : IDisposable
         // other read-only-pillar test in the repo.
         var before = FileStat.Capture(path);
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
         Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
 
         var after = FileStat.Capture(path);

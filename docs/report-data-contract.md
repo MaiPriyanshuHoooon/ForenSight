@@ -286,15 +286,38 @@ Each `#forensight-data-mN` island is a bare array of these, all sharing that isl
   `Severity` when present and only falls back to the old Classification-based heuristic
   (`ThreatAnomaly` -> High, `SystemContextMetric` -> Low) for facts where `Severity` is
   null/absent -- i.e. every collector-only fact, and any older payload predating this field.
-- `Fields.ThumbnailBase64` / `Fields.ThumbnailMime` (Gateway #16, `src/ForenSight.Core/ThumbnailStage.cs`)
-  are an optional PAIR inside the ordinary `Fields` dictionary, not new top-level `Fact`
-  properties -- no `Fact.cs`/`ForenSightJsonContext` change was needed. `ThumbnailStage` runs
-  post-analyzer, pre-write and attaches them only to facts with `Severity` in
-  `{High, CriticalFde, CriticalIoc}` **and** a `Fields.path` that resolves to a decodable image
-  under its size/dimension caps. `ThumbnailBase64` is raw base64 (no `data:` prefix);
-  `ThumbnailMime` is `"image/jpeg"` or `"image/png"` and is always present together with it. Both
-  keys are **absent, not null**, on every non-qualifying or undecodable fact -- the frontend
-  (`critical-hits.js`) checks for presence before rendering an `<img>`, never sets a blind `src`.
+- **Hit previews** (Gateway #16, amended 2026-11-12; `src/ForenSight.Core/ThumbnailStage.cs`,
+  `ReportBudget.InlineThumbnails`). These are optional keys inside the ordinary `Fields` dictionary,
+  so no `Fact.cs`/`ForenSightJsonContext` change was needed. They apply only to facts with `Severity`
+  Medium, High, CriticalFde or CriticalIoc. Every key is **absent, never null**, when it does not
+  apply.
+  - `ThumbnailFile`: the preview's path relative to the report folder, always `thumbs/<20 hex>.jpg`
+    or `.png`. It is set on every fact whose file rendered: an image hit with a `path`, Medium only
+    when the file has an image extension, never a PDF. The value is in facts.json, case.sqlite and
+    report.html. Several facts on one file share one preview.
+  - `ThumbnailMime`: `image/jpeg` or `image/png`. Always present together with `ThumbnailFile`.
+  - `ThumbnailBase64`: raw base64, no `data:` prefix. It is in **report.html only**: at most 500
+    facts, most severe first, newest within a tier, also bound by a 64 MB budget. facts.json and
+    case.sqlite never carry it.
+  - `ThumbnailSourceWidth` / `ThumbnailSourceHeight`: the source image's pixel size, as integer
+    strings.
+  - `matchRegion` (reserved, **no producer yet**): `x,y,w,h[;x,y,w,h…]` in source pixels. When it
+    is present the tile draws a box at `region / ThumbnailSourceWidth|Height` × the displayed size.
+  - `snippetMatchStart` / `snippetMatchLength`: UTF-16 offset and length of the match inside
+    `contextSnippet`, so `snippet.slice(start, start + length)` is the match. They are set on any
+    Medium+ hit with both `contextSnippet` and `matchedValue` when the match is found in the snippet.
+    `offset` (existing) indexes the full source text, not the snippet.
+
+  **Gallery rule (front-end):**
+  - If `ThumbnailBase64` is present, render `data:${ThumbnailMime};base64,…`.
+  - Otherwise, if `ThumbnailFile` is present **and starts with `thumbs/`**, render
+    `<img src="./${ThumbnailFile}">` with an `onerror` that falls back to the snippet card ("preview
+    not inline — open report.html beside its thumbs/ folder"), as carved pictures already do. Never
+    use any other value as a `src`: a report must not issue a request outside its folder.
+  - Otherwise draw the snippet card from `contextSnippet` + `snippetMatchStart`/`Length`. A PDF hit
+    always lands here.
+  - Hide `ThumbnailBase64`, `ThumbnailMime`, `ThumbnailFile`, `ThumbnailSource*` and `snippetMatch*`
+    from field lists, the same way the two thumbnail keys already are.
 
 ### Carving sub-artifacts (`crossplatform.carving`)
 

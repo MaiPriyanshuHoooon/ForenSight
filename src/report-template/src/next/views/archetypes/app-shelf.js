@@ -2,6 +2,8 @@
 import { el, icon, chip, sevPill, isScored, fmtBytes } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
+import { specGroups, showValue, flagEl, CODE_LIKE } from "./spec-sheet.js";
+import { fieldLabelFor } from "../../../modules/field-labels.js";
 import { fx, msOf, monogram, searchBox, shortDay, dayKey, dayLabel, nice, trunc, modulesWith } from "./shared.js";
 
 const PAGE = 80;
@@ -11,7 +13,8 @@ const norm = (s) => String(s ?? "").toLowerCase().replace(/\.app$/, "").replace(
 const same = (a, b) => a && b && (a === b || (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a))));
 const dateOf = (f) => { const v = fx(f, "installed_on", "install_date", "last_modified", "last_update_utc"); if (!v) return null; const m = /^(\d{4})(\d\d)(\d\d)$/.exec(v); const t = m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : msOf(v); return t && t > Date.UTC(1990, 0, 1) ? t : null; };
 const SKIP = new Set(["category", "matched_name", "path", "app", "record_type", "finding_refs", "matchType", "signatureVerified", "onRemovableMedia", "sourceVolume", "size_bytes", "created_utc", "modified_utc", "accessed_utc", "config_source", "resume_source", "registry_source", "info_hash", "config_path", "timestamp_meaning", "tor_last_written_raw"]);
-export const viable = (facts) => (facts[0]?.SubArtifact === "Package History (dpkg/apt)" ? facts.some((f) => / (install|upgrade|remove|purge) /.test(f.Fields?.raw_line ?? "")) : facts.length >= 6);
+const isCat = (sub) => Object.hasOwn(CAT, sub); // file-type sub-artifacts (Gaming Apps, P2P Apps...) read as app cards at any count
+export const viable = (facts) => (facts[0]?.SubArtifact === "Package History (dpkg/apt)" ? facts.some((f) => / (install|upgrade|remove|purge) /.test(f.Fields?.raw_line ?? "")) : isCat(facts[0]?.SubArtifact) || facts.length >= 6);
 
 function facets(x) {
   const t = x.record_type, out = [];
@@ -29,6 +32,10 @@ const provOf = (x) => x.obtained_from ? (PROV[x.obtained_from] ?? nice(x.obtaine
 
 function baseTile(f, sub) {
   const x = f.Fields;
+  if (isCat(sub)) {
+    const nm = x.app ?? x.tool ?? x.client ?? x.profile_name ?? x.platform ?? x.vm_name ?? x.hypervisor ?? x.provider ?? x.matched_name ?? (x.tor_version ? "Tor Browser" : null) ?? nice(x.record_type ?? sub), item = x.record_type === "installed item";
+    return { f, cat: true, facts: [f], name: String(nm), ver: null, pub: null, prov: item ? "Found on disk" : null, section: nice(x.record_type ?? CAT[sub]).replace(/^Vm\b/, "VM"), flags: x.finding_refs ? ["Linked to a finding"] : [], facets: [...(item ? [] : facets(x)), x.path ? trunc(x.path, 48) : null].filter(Boolean), t: msOf(x.modified_utc ?? x.config_last_written_utc), sev: isScored(f) ? f : null };
+  }
   if (sub === "Extensions") return { f, facts: [f], name: fx(f, "name") ?? x.extension_id, ver: fx(f, "version"), pub: [x.profile, x.home_folder].filter(Boolean).join(" · "), prov: x.from_webstore === "False" ? "Not from the web store" : x.from_webstore === "True" ? "Web Store" : null, section: x.browser ?? "Extensions", flags: [x.state, x.installed_on_disk === "False" ? "Not on disk" : null].filter(Boolean), facets: x.description ? [trunc(x.description, 90)] : [], t: msOf(x.added_utc), sev: isScored(f) ? f : null };
   const perms = x.granted_permissions ? String(x.granted_permissions).split(/[;,|]/).filter(Boolean).length : 0;
   return { f, facts: [f], name: fx(f, "name", "application") ?? fx(f, "package") ?? "(unnamed)", ver: fx(f, "version"), pub: fx(f, "publisher"), prov: provOf(x), section: "Everything else", flags: [x.risk_indicator ? nice(x.risk_indicator) : null, perms ? `${perms} permissions` : null, x.finding_refs ? "Linked to a finding" : null].filter(Boolean), facets: [], t: dateOf(f), sev: isScored(f) ? f : null, id: fx(f, "package", "name") };
@@ -66,6 +73,7 @@ function shelf(host, app, ctx) {
   function rebuildBar() {
     const secN = new Map(); tiles.forEach((t) => secN.set(t.section, (secN.get(t.section) ?? 0) + 1));
     const provN = new Map(); tiles.forEach((t) => t.prov && provN.set(t.prov, (provN.get(t.prov) ?? 0) + 1));
+    barHost.hidden = !installed && tiles.length < 6; // a handful of apps needs no filters
     barHost.replaceChildren(...[
       ...(secN.size > 1 ? secs().filter((s) => secN.has(s)).map((s) => chip(s, st.sec.has(s), (on) => { on ? st.sec.add(s) : st.sec.delete(s); redo(); }, secN.get(s))) : []),
       ...[...provN].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => chip(p, st.prov.has(p), (on) => { on ? st.prov.add(p) : st.prov.delete(p); redo(); }, n)),
@@ -75,13 +83,20 @@ function shelf(host, app, ctx) {
   }
   const isFlag = (t) => t.sev || t.flags.some((f) => /finding|sideload|risk/i.test(f));
 
+  // every non-empty field of a file-type app record, grouped like the spec sheet (Details / Settings / Times / long values)
+  function fieldsEl(f) {
+    const g = specGroups(f), kv = (title, items, fmt) => items.length ? el("div", { class: "sf-grp" }, [el("h4", {}, title), el("dl", { class: "ss-kv" }, items.flatMap(([k, v]) => [el("dt", {}, fieldLabelFor(k)), el("dd", {}, fmt ? fmt(v) : showValue(k, v))]))]) : null;
+    return el("div", { class: "sf-all" }, [kv("Details", g.rest), kv("Settings", g.flags, flagEl), kv("Times", g.dates), ...g.longs.map(([k, v]) => el("div", { class: "sf-grp" }, [el("h4", {}, fieldLabelFor(k)), CODE_LIKE.test(showValue(k, v)) ? el("pre", { class: "vw-pre" }, showValue(k, v)) : el("p", { class: "ss-prose" }, showValue(k, v))]))].filter(Boolean));
+  }
   function tileEl(t, list, terms) {
-    const b = el("button", { type: "button", class: "sf-tile" }, [
+    const b = el(t.cat ? "div" : "button", { ...(t.cat ? { role: "button", tabindex: "0" } : { type: "button" }), class: `sf-tile${t.cat ? " all" : ""}` }, [
       el("div", { class: "sf-top" }, [monogram(t.name), el("div", { class: "sf-id" }, [el("b", { class: "sf-name" }, highlight(trunc(t.name, 48), terms, [], [])), el("div", { class: "av-meta sf-line" }, [t.ver, t.pub].filter(Boolean).join(" · ") || " ")]), t.sev ? sevPill(t.sev) : null]),
       (t.prov || t.flags.length) ? el("div", { class: "sf-chips" }, [t.prov ? el("span", { class: "sh-pill" }, t.prov) : null, ...t.flags.slice(0, 3).map((x) => el("span", { class: "vw-flag" }, x))].filter(Boolean)) : null,
-      t.facets.length ? el("ul", { class: "sf-facets" }, [...new Set(t.facets)].slice(0, 4).map((x) => el("li", {}, x))) : null,
-      t.t ? el("div", { class: "av-meta" }, `${installed ? "Installed or changed" : "Added"} ${shortDay(t.t)}`) : null,
+      t.cat ? fieldsEl(t.f) : null,
+      !t.cat && t.facets.length ? el("ul", { class: "sf-facets" }, [...new Set(t.facets)].slice(0, 4).map((x) => el("li", {}, x))) : null,
+      t.t && !t.cat ? el("div", { class: "av-meta" }, `${installed ? "Installed or changed" : "Added"} ${shortDay(t.t)}`) : null,
     ]);
+    if (t.cat) b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.click(); } });
     b.addEventListener("click", () => open(t.f, t.facts.length > 1 ? t.facts : list.map((z) => z.f), { title: t.name, subtitle: [t.section, t.prov].filter(Boolean).join(" · ") }));
     return b;
   }
@@ -93,7 +108,7 @@ function shelf(host, app, ctx) {
     for (const s of order.filter((o) => bySec.has(o))) {
       const l = bySec.get(s).sort((a, b) => (isFlag(b) - isFlag(a)) || a.name.localeCompare(b.name)), lim = st.lim.get(s) ?? PAGE;
       const collapsed = s === "Everything else" && installed && !only && !st.more && !st.q && !st.sec.has(s);
-      nodes.push(el("div", { class: "sf-sec" }, [el("h3", {}, s), el("span", { class: "av-meta" }, `${fmtN(l.length)} app${l.length === 1 ? "" : "s"}`), collapsed ? el("button", { type: "button", class: "vw-btn", onClick: () => { st.more = true; draw(); } }, "Show") : null]));
+      if (!(only && !installed)) nodes.push(el("div", { class: "sf-sec" }, [el("h3", {}, s), el("span", { class: "av-meta" }, `${fmtN(l.length)} app${l.length === 1 ? "" : "s"}`), collapsed ? el("button", { type: "button", class: "vw-btn", onClick: () => { st.more = true; draw(); } }, "Show") : null]));
       if (collapsed) continue;
       nodes.push(el("div", { class: "sf-grid" }, l.slice(0, lim).map((t) => tileEl(t, l, terms))));
       if (l.length > lim) nodes.push(el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim.set(s, lim + PAGE); draw(); } }, `Show more (${fmtN(l.length - lim)})`));

@@ -1,6 +1,7 @@
-// Connection graph: processes as hubs, remote hosts and listening ports around them. Force layout; drag pins a node.
+// Connection graph: processes as hubs, remote hosts and listening ports around them. Laid out once; a drag moves only that node and it stays; edges curve and only the hovered one flows.
 import { el, svg, icon, seg, chip, tipBind, tipLine, sevPill, isScored } from "../ui.js";
 import { opener, card, toolsFor, panZoom } from "../kit.js";
+import "../../screens/graphs.css";
 
 const W = 1000, H = 600;
 const hostOf = (a) => String(a ?? "").replace(/:(\d+|\*)$/, "").replace(/^\[|\]$/g, "");
@@ -23,7 +24,7 @@ export function mount(host, app, ctx) {
   const N = [...nodes.values()], E = [...edges.values()];
   const st = { state: "all", proto: new Set(), q: "", loopback: true };
 
-  // layout: repulsion + springs + centring; relaxed synchronously, then only while dragging
+  // layout: repulsion + springs + centring; relaxed once, synchronously, and never run again
   const step = (alpha) => {
     for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) {
       const a = N[i], b = N[j]; let dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy || 1; const d = Math.sqrt(d2);
@@ -45,9 +46,10 @@ export function mount(host, app, ctx) {
   const colorOf = (n) => (n.kind === "process" ? "var(--tint)" : n.kind === "remote" ? "var(--sev-medium)" : "var(--label-3)");
   const eEls = new Map(), nEls = new Map();
   for (const e of E) {
-    const l = svg("line", { stroke: e.b.kind === "listen" ? "var(--hairline-strong)" : "var(--tint-edge)", "stroke-width": e.b.kind === "listen" ? 1 : 1.5 + Math.min(3, e.facts.length * 0.4), "data-node": "" });
+    const l = svg("path", { class: "gv-edge", stroke: e.b.kind === "listen" ? "var(--hairline-strong)" : "var(--tint-edge)", "stroke-width": e.b.kind === "listen" ? 1 : 1.5 + Math.min(3, e.facts.length * 0.4), "data-node": "" });
     l.addEventListener("click", () => open(e.facts[0], e.facts, { title: `${e.a.label} to ${e.b.label}` }));
     tipBind(l, () => [el("div", { class: "tt" }, `${e.a.label} to ${e.b.label}`), tipLine("Connections", e.facts.length), tipLine("State", [...new Set(e.facts.map((f) => f.Fields.state))].filter(Boolean).join(", "))]);
+    l.addEventListener("pointerenter", () => l.classList.add("gv-hot")); l.addEventListener("pointerleave", () => l.classList.remove("gv-hot"));
     eg.appendChild(l); eEls.set(e.k, l);
   }
   for (const n of N) {
@@ -56,18 +58,20 @@ export function mount(host, app, ctx) {
     g.appendChild(c);
     if (n.kind !== "listen") g.appendChild(svg("text", { y: R(n) + 13, "text-anchor": "middle", style: "paint-order:stroke;stroke:var(--canvas);stroke-width:3px" }, n.label.length > 24 ? n.label.slice(0, 23) + "…" : n.label));
     tipBind(g, () => [el("div", { class: "tt" }, n.label), tipLine("Kind", { process: "Process", remote: "Remote host", listen: "Listening address" }[n.kind]), tipLine("Connections", n.facts.length), n.kind === "process" ? tipLine("Process IDs", [...new Set(n.facts.map((f) => f.Fields.pid))].join(", ")) : null].filter(Boolean));
-    let moved = false;
+    let moved = false, sx = 0, sy = 0;
     g.addEventListener("pointerdown", (ev) => {
-      ev.stopPropagation(); g.setPointerCapture(ev.pointerId); moved = false; n.fixed = true;
-      const mv = (m) => { const b = sv.getBoundingClientRect(), t = pz.get(); moved = true; n.x = ((m.clientX - b.left) * (W / b.width) - t.x) / t.k; n.y = ((m.clientY - b.top) * (H / b.height) - t.y) / t.k; for (let i = 0; i < 4; i++) step(.6); paint(); };
+      ev.stopPropagation(); g.setPointerCapture(ev.pointerId); moved = false; n.fixed = true; sx = ev.clientX; sy = ev.clientY;
+      const mv = (m) => { if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return; const b = sv.getBoundingClientRect(), t = pz.get(); moved = true; n.x = ((m.clientX - b.left) * (W / b.width) - t.x) / t.k; n.y = ((m.clientY - b.top) * (H / b.height) - t.y) / t.k; paint(); };
       const up = () => { g.removeEventListener("pointermove", mv); g.removeEventListener("pointerup", up); if (!moved) open(n.facts[0], n.facts, { title: n.label, subtitle: `${n.facts.length} connection(s)` }); };
       g.addEventListener("pointermove", mv); g.addEventListener("pointerup", up);
     });
     g.addEventListener("keydown", (e) => { if (e.key === "Enter") open(n.facts[0], n.facts, { title: n.label }); });
     ng.appendChild(g); nEls.set(n.id, g);
   }
+  // a gentle arc from the process to the remote end, always bowing the same way
+  const arc = (e) => { const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, d = Math.hypot(dx, dy) || 1, bow = Math.min(30, d * 0.16); return `M${e.a.x} ${e.a.y}Q${(e.a.x + e.b.x) / 2 - (dy / d) * bow} ${(e.a.y + e.b.y) / 2 + (dx / d) * bow} ${e.b.x} ${e.b.y}`; };
   function paint() {
-    for (const e of E) { const l = eEls.get(e.k); l.setAttribute("x1", e.a.x); l.setAttribute("y1", e.a.y); l.setAttribute("x2", e.b.x); l.setAttribute("y2", e.b.y); }
+    for (const e of E) eEls.get(e.k).setAttribute("d", arc(e));
     for (const n of N) nEls.get(n.id).setAttribute("transform", `translate(${n.x} ${n.y})`);
   }
   function filter() {

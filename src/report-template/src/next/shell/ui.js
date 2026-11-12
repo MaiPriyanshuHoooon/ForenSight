@@ -53,3 +53,6 @@ export function miniTable(cols, rows, { page = 25, onRow, searchText, empty: emp
   return host;
 }
 void icon;
+
+/** Runs an in-place re-render and puts the page back at the scroll position it had. */
+export function inPlace(fn) { const y = scrollY; fn(); if (scrollY !== y) scrollTo(0, y); }

@@ -22,16 +22,51 @@ function mark(value, lit, expSub, expBound) {
   return out;
 }
 
+// the index and the common-term counts live at module level: built once in the background after first paint, instant on every return visit
+const W = { facts: null, blobs: new Map(), done: new Map(), pending: new Map(), idx: null };
+const blobFor = (f) => { let b = W.blobs.get(f); if (b == null) W.blobs.set(f, (b = blobOf(f))); return b; };
+const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); // message-channel yield: no timer clamping
+const poolOf = (facts, scope) => (scope ? facts.filter((f) => f.ModuleId === scope) : facts);
+const indexAll = (facts) => (W.idx ??= (async () => {
+  let t = performance.now();
+  for (const f of facts) { blobFor(f); if (performance.now() - t > 10) { await tick(); t = performance.now(); } }
+})());
+/** Common-term counts for one scope, computed once; resolves to [{c, n, hi}]. */
+function concepts(facts, key) {
+  if (!W.pending.has(key)) W.pending.set(key, (async () => {
+    await indexAll(facts);
+    const p = poolOf(facts, key), out = [];
+    for (const c of CONCEPTS) {
+      await tick();
+      const set = expand(c); let n = 0;
+      for (let i = 0; i < Math.min(p.length, CONCEPT_SAMPLE); i++) { const b = blobFor(p[i]); if (set.substring.some((t) => b.includes(t)) || set.boundary.some((t) => boundaryIncludes(b, t))) n++; }
+      out.push({ c, n, hi: HIGH_VALUE.has(c) });
+    }
+    const res = out.filter((x) => x.n); W.done.set(key, res); return res;
+  })());
+  return W.pending.get(key);
+}
+/** Called once after first paint: loads facts, builds the index, then every scope's common terms, in idle slices. */
+export function warmSearch(app) {
+  const idle = globalThis.requestIdleCallback ?? ((fn) => setTimeout(fn, 200));
+  idle(async () => {
+    const facts = (W.facts ??= await app.allFacts());
+    await concepts(facts, "");
+    const ids = [...new Set(facts.map((f) => f.ModuleId))].filter((id) => id !== "analyzers.correlation");
+    for (const id of ids) await concepts(facts, id);
+  });
+}
+
 export function mount(host, app, opts = {}) {
   let pendingTerm = opts.args?.[0] || null; // #/search/<term> is a literal hand-off (e.g. a finding id)
   let alive = true, scope = null, smart = true;
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Preparing the search index…"));
-  app.allFacts().then((all) => { if (alive) build(all); });
+  if (!W.facts) host.appendChild(el("div", { class: "card empty" }, "Preparing the search index…"));
+  Promise.resolve(W.facts ?? app.allFacts()).then((all) => { W.facts ??= all; if (alive) build(all); });
   function build(all) {
     clear(host);
     const facts = all;
-    const blobs = new Map(); const blob = (f) => { let b = blobs.get(f); if (b == null) blobs.set(f, (b = blobOf(f))); return b; };
+    const blob = blobFor;
     const names = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
     const counts = new Map(); for (const f of facts) if (f.ModuleId !== "analyzers.correlation") counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
     const input = el("input", { type: "search", class: "ev-input", placeholder: "Search every collected record", "aria-label": "Search every collected record", autocomplete: "off" });
@@ -46,33 +81,15 @@ export function mount(host, app, opts = {}) {
     host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Filter Search"), el("p", {}, `Every collected record mentioning a term, across all modules: filenames, paths, URLs, values, hit descriptions. Case-insensitive; several words must all match. Metadata only; document interiors stay in the Lab content index. ${fmt(facts.length)} records searched.`)])]),
       el("div", { class: "filters", style: "margin-bottom:var(--s2)" }, [input, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart match"])]), scopeRow, disclosure, summary, sugg, results);
 
-    const pool = () => (scope ? facts.filter((f) => f.ModuleId === scope) : facts);
-    const cache = new Map();
-    const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); // message-channel yield: no timer clamping
-    let idx = null; // time-sliced: builds every record's search text in the background so the page paints first
-    const indexAll = () => (idx ??= (async () => {
-      let t = performance.now();
-      for (const f of facts) { blob(f); if (performance.now() - t > 12) { await tick(); if (!alive) return; t = performance.now(); } }
-    })());
+    const pool = () => poolOf(facts, scope);
     let sgTok = 0;
     async function suggestions() {
-      const tok = ++sgTok, key = scope ?? "", p = pool();
-      clear(sugg);
-      if (!cache.has(key)) {
-        sugg.appendChild(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0" }, "Finding common terms in this report…"));
-        await indexAll();
-        const out = [];
-        for (const c of CONCEPTS) {
-          await tick(); if (tok !== sgTok || !alive) return;
-          const set = expand(c); let n = 0;
-          for (let i = 0; i < Math.min(p.length, CONCEPT_SAMPLE); i++) { const b = blob(p[i]); if (set.substring.some((t) => b.includes(t)) || set.boundary.some((t) => boundaryIncludes(b, t))) n++; }
-          out.push({ c, n, hi: HIGH_VALUE.has(c) });
-        }
-        cache.set(key, out.filter((x) => x.n));
-      }
+      const tok = ++sgTok, key = scope ?? "";
+      let present = W.done.get(key);
+      if (!present) { clear(sugg); sugg.appendChild(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0" }, "Finding common terms in this report…")); present = await concepts(facts, key); }
       if (tok !== sgTok || !alive) return;
       clear(sugg);
-      const present = cache.get(key); if (!present.length) return;
+      if (!present.length) return;
       const row = (label, list) => list.length ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map((x) => el("button", { type: "button", class: "chip", onClick: () => { input.value = x.c; run(); input.focus(); } }, [x.hi ? el("i", { class: "sevdot medium", "aria-hidden": "true" }) : null, x.c, el("span", { class: "n c-3" }, fmt(x.n))])))] : [];
       sugg.append(...row("High-value terms found in this report", present.filter((x) => x.hi).sort((a, b) => b.n - a.n)), ...row("Also present", present.filter((x) => !x.hi).sort((a, b) => b.n - a.n).slice(0, 14)));
     }

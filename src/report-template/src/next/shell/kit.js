@@ -40,16 +40,20 @@ export const tip = {
 
 /** Popover menu anchored under a button. items: [[label, fn, checked?]] or ["-", sectionLabel]. */
 export function menu(anchor, items) {
+  // a second click on the same trigger closes the menu instead of reopening it
+  const was = document.querySelector(".menu.pop-anchored");
   document.querySelectorAll(".menu").forEach((m) => m.remove());
-  const m = el("div", { class: "menu", role: "menu" }, items.map((it) => it[0] === "-"
+  if (was && was._anchor === anchor) { was._off?.(false); return; }
+  const m = el("div", { class: "menu pop-anchored", role: "menu" }, items.map((it) => it[0] === "-"
     ? el("div", { class: "t-caption c-3", style: "padding:8px 12px 4px" }, it[1])
     : el("button", { role: "menuitem", onClick: () => { off(); it[1](); } }, [el("span", { class: "ck" }, it[2] ? icon("check") : null), it[0]])));
   document.body.append(m);
   const r = anchor.getBoundingClientRect();
   m.style.top = r.bottom + 8 + "px"; m.style.left = Math.max(12, Math.min(r.left, innerWidth - 260)) + "px";
-  const out = (e) => { if (!m.contains(e.target)) off(false); };
+  const out = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) off(false); };
   const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); off(); } };
   function off(refocus = true) { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc, true); if (refocus) anchor.focus(); }
+  m._anchor = anchor; m._off = off;
   setTimeout(() => { document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", esc, true); }, 0);
   m.querySelector("button")?.focus();
 }
@@ -193,8 +197,8 @@ export function activityCalendar(dayCounts, opts = {}) {
       const t = start + i * DAYMS, day = isoOf(t), n = counts.get(day) ?? 0, inWin = t <= end, col = Math.floor(i / 7);
       if (new Date(t).getUTCDate() <= 7 && i % 7 === 0 && !(lab.at(-1) && col - lab.at(-1)[0] < 3)) lab.push([col, MON[new Date(t).getUTCMonth()]]);
       if (!inWin) { cells.push(el("span", { class: "acal-c off" })); continue; }
-      const ring = opts.ring?.(day), cls = `acal-c${n || ring ? " has" : ""}${spike.has(day) ? " spike" : ""}${night.has(day) ? " night" : ""}${opts.dim?.(day) ? " dim" : ""}${day === sel ? " sel" : ""}`;
-      cells.push(el(n || ring ? "button" : "span", { class: cls, "data-day": day, style: `--a:${ALPHA[level(n)]}%${ring ? `;box-shadow:0 0 0 2px var(--sev-${ring}) inset` : ""}`, ...(n || ring ? { type: "button", "aria-label": `${longDay(day)}, ${n} acts${ring ? `, ${ring} finding` : ""}` } : {}) }));
+      const ring = opts.ring?.(day), cls = `acal-c${ring ? ` ring-${ring}` : ""}${n || ring ? " has" : ""}${spike.has(day) ? " spike" : ""}${night.has(day) ? " night" : ""}${opts.dim?.(day) ? " dim" : ""}${day === sel ? " sel" : ""}`;
+      cells.push(el(n || ring ? "button" : "span", { class: cls, "data-day": day, style: `--a:${ALPHA[level(n)]}%${ring ? `` : ""}`, ...(n || ring ? { type: "button", "aria-label": `${longDay(day)}, ${n} acts${ring ? `, ${ring} finding` : ""}` } : {}) }));
     }
     grid.replaceChildren(...cells);
     months.replaceChildren(...lab.map(([c, m]) => el("span", { style: `grid-column:${c + 1} / span 3` }, m)));

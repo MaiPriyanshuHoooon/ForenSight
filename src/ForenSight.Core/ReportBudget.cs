@@ -422,6 +422,55 @@ public static class ReportBudget
         return none == 0 ? text : text + $"; {none:N0} chat(s) not shown (more chats than slots)";
     }
 
+    /// <summary>Hit previews inlined into report.html (Gateway #16 amendment 2026-11-12).</summary>
+    public const int DefaultInlineThumbnailCap = 500;
+
+    /// <summary>
+    /// Inlines base64 previews into the REPORT's copy of the facts (never facts.json): at most
+    /// <paramref name="cap"/> facts carrying <see cref="ThumbnailStage.FileField"/>, most severe first
+    /// and newest within a tier, also stopping at <see cref="ThumbnailStage.MaxTotalEmbeddedBytes"/>.
+    /// Reads the preview back from the output folder's <c>thumbs/</c> (this run's own output, not the
+    /// target). Every other fact keeps only its file reference, which the report shows when opened
+    /// beside the folder. Returns the footprint disclosure.
+    /// </summary>
+    public static string InlineThumbnails(List<Fact> carried, string outputDirectory, int cap = DefaultInlineThumbnailCap)
+    {
+        var thumbsRoot = Path.Combine(Path.GetFullPath(outputDirectory), ThumbnailStage.ThumbsFolder) + Path.DirectorySeparatorChar;
+        var order = Enumerable.Range(0, carried.Count)
+            .Where(i => carried[i].Fields.TryGetValue(ThumbnailStage.FileField, out var f) && !string.IsNullOrEmpty(f))
+            .OrderByDescending(i => FloorRank(carried[i])).ThenByDescending(i => Recency(carried[i])).ThenBy(i => i)
+            .ToList();
+        var cache = new Dictionary<string, string?>(StringComparer.Ordinal);
+        int inlined = 0, unreadable = 0;
+        long bytes = 0;
+        var budgetHit = false;
+        foreach (var i in order)
+        {
+            if (inlined >= cap)
+                break;
+            var rel = carried[i].Fields[ThumbnailStage.FileField]!;
+            if (!cache.TryGetValue(rel, out var b64))
+            {
+                var full = Path.GetFullPath(Path.Combine(thumbsRoot, "..", rel));
+                try { b64 = full.StartsWith(thumbsRoot, StringComparison.Ordinal) ? Convert.ToBase64String(File.ReadAllBytes(full)) : null; }   // only this run's thumbs/, never a path a field names elsewhere
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { b64 = null; }
+                cache[rel] = b64;
+            }
+            if (b64 is null) { unreadable++; continue; }
+            if (bytes + b64.Length > ThumbnailStage.MaxTotalEmbeddedBytes) { budgetHit = true; break; }
+            bytes += b64.Length; // ponytail: a preview shared by two facts counts twice — it is serialized twice
+            carried[i] = carried[i] with { Fields = new Dictionary<string, string?>(carried[i].Fields) { [ThumbnailStage.ThumbnailField] = b64 } };
+            inlined++;
+        }
+        var rest = order.Count - inlined - unreadable;
+        return $"Hit previews inlined into report.html: {inlined:N0} of the {order.Count:N0} report fact(s) that have a preview " +
+               $"file ({bytes:N0} base64 chars; cap {cap:N0}, most severe first, newest within a tier" +
+               (budgetHit ? $"; stopped early at the {ThumbnailStage.MaxTotalEmbeddedBytes / (1024 * 1024)}MB total embedded-thumbnail budget" : "") +
+               $"). The other {Math.Max(rest, 0):N0} show from the '{ThumbnailStage.ThumbsFolder}/' folder only when report.html is opened beside " +
+               "its output folder; facts.json and case.sqlite carry the file reference, never the image bytes." +
+               (unreadable > 0 ? $" {unreadable:N0} preview file(s) could not be read back from the output folder and were not inlined." : "");
+    }
+
     /// <summary>Footprint wording for a run, whether or not anything was trimmed — the absence of a
     /// notice has to be meaningful (Gateway #19 §5 Q6), so this is recorded either way.</summary>
     public static string DescribeForFootprint(IReadOnlyList<FactTruncation> truncations, int cap, int totalFacts)

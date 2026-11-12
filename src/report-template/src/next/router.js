@@ -20,12 +20,14 @@ function notice(title, text, detail) {
 }
 
 export function startRouter(host, app) {
-  let current = null, seq = 0;
+  let current = null, seq = 0, lastHash = null;
   async function apply() {
     const my = ++seq, { head } = parse(), s = segs();
     if (head === "modules") { location.replace("#/dashboard"); return; } // the All modules tab is gone; old links land on the dashboard
     // programs and network left the Machine summary; old deep links land on their new home
     if (head === "machine" && (s[1] === "programs" || s[1] === "network")) { location.replace(s[1] === "network" ? "#/network" : "#/activity/programs"); return; }
+    // the same route re-applied (time-zone switch, app.go to the current page) keeps the reader where they were
+    const keepY = lastHash === location.hash ? scrollY : null; lastHash = location.hash;
     current?.unmount?.(); current = null;
     clear(host.page);
     host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);
@@ -50,6 +52,7 @@ export function startRouter(host, app) {
       // a corrupt island must say so on screen: an empty view reads exactly like a module that collected nothing
       host.page.appendChild(notice("This page could not be built", "Its data failed to decode or render, so nothing here can be read as a finding, not even an absence of one. The complete record is in facts.json beside this report.", String(e?.message ?? e)));
     }
+    if (keepY != null) { window.scrollTo(0, keepY); return; }
     document.querySelector(".main")?.scrollIntoView?.({ block: "start" });
     window.scrollTo(0, 0);
   }

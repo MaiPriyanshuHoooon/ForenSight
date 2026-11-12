@@ -1,5 +1,5 @@
 // The modern table every sub-artifact falls back to: virtualised rows, sort, per-column filters, export.
-import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn } from "./ui.js";
+import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn, PREVIEW_KEY } from "./ui.js";
 import { fmtInstant, isInstant, fmtN, onDisplayTimezoneChange, instantSearchSpellings } from "../../modules/dom.js";
 import { collectColumns, CREDENTIAL_KEY_PATTERN } from "../../modules/data.js";
 import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
@@ -12,7 +12,7 @@ import { viewExport } from "../shell/viewexport.js";
 
 const savedWidths = new Map(); // column widths the operator dragged, kept per sub-artifact for the session
 
-const ROW_H = 40, OVERSCAN = 8, LONG_FIELD = 500;
+const ROW_H = 40, OVERSCAN = 8, LONG_FIELD = 500, PAGE_SIZE = 250; // page size matches main's facts-table
 const HIDDEN = new Set(["noise_class", "noise_reason"]);
 const NOISE = "noise_class";
 const SEARCH_LONG = 500;
@@ -49,7 +49,7 @@ const csvCell = (v) => { let s = blank(v) ? "" : String(v); if (/^[=+\-@\t\r]/.t
 /** Mounts the table into `host`; the CSV/JSON/row-count line goes into opts.controls (the page head) when given. opts: { facts, subArtifact, stem, controls, onChange(count) } -> { destroy, matched() } */
 export function mountTable(host, app, opts) {
   const { facts, subArtifact } = opts;
-  const populated = collectColumns(facts).filter((c) => !HIDDEN.has(c));
+  const populated = collectColumns(facts).filter((c) => !HIDDEN.has(c) && !PREVIEW_KEY.test(c)); // preview keys stay in exports and search
   const constant = facts.length < 2 ? [] : populated.filter((c) => {
     const seen = new Set();
     for (const f of facts) { const v = f.Fields?.[c]; if (blank(v)) return false; seen.add(v); if (seen.size > 1) return false; }
@@ -94,7 +94,10 @@ export function mountTable(host, app, opts) {
   const monoCol = columns.map((c) => { let n = 0, m = 0; for (const f of facts) { const v = f.Fields?.[c]; if (blank(v)) continue; n++; if (typeof v === "string" && MONO_RE.test(v)) m++; } return n > 0 && m >= n * 0.8; });
   columns.forEach((c, i) => { if (infer[i]) colState.set(c, { kind: infer[i].kind, state: newColumnState(), disp: (v) => fieldValueFor(c, v), choices: infer[i].choices }); });
 
-  let matched = entries, printing = false, query = "", showNoise = false;
+  let matched = entries, printing = false, query = "", showNoise = false, page = 0;
+  const unpaged = () => printing || !!document.documentElement.dataset.printMode; // an exhibit prints every matched row
+  const pageCount = () => Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+  const view = () => (unpaged() ? matched : matched.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
 
   // ---- controls ----
   const status = el("span", { class: "vw-status", "aria-live": "polite" }, "");
@@ -135,7 +138,11 @@ export function mountTable(host, app, opts) {
   const thead = el("div", { class: "vw-thead", role: "row" });
   const body = el("div", { class: "vw-body", role: "rowgroup" });
   const scroll = el("div", { class: "vw-scroll", role: "table", "aria-label": subArtifact, "aria-rowcount": String(facts.length) }, [thead, body]);
-  const foot = el("div", { class: "vw-foot" }, [el("span", {}, ""), el("span", {}, dated ? "Newest first unless sorted" : "Collector order unless sorted")]);
+  const pgLabel = el("span", { class: "vw-pglabel", "aria-live": "polite" }, "");
+  const pgBtn = (label, aria, fn) => { const b = el("button", { type: "button", class: "vw-btn", "aria-label": aria }, label); b.addEventListener("click", fn); return b; };
+  const pgFirst = pgBtn("« First", "First page", () => setPage(0)), pgPrev = pgBtn("‹ Prev", "Previous page", () => setPage(page - 1)), pgNext = pgBtn("Next ›", "Next page", () => setPage(page + 1)), pgLast = pgBtn("Last »", "Last page", () => setPage(Infinity));
+  const foot = el("div", { class: "vw-foot no-print", role: "navigation", "aria-label": "Pages" }, [pgFirst, pgPrev, pgLabel, pgNext, pgLast]);
+  status.title = dated ? "Newest first unless sorted" : "Collector order unless sorted";
   const root = el("div", { class: "vw-table" }, [scroll, foot]);
 
   let popover = null;
@@ -146,6 +153,7 @@ export function mountTable(host, app, opts) {
   document.addEventListener("keydown", onKey);
 
   function openFilter(ci, anchor) {
+    if (popover?._anchor === anchor) return closePop(); // second click on the same trigger closes it
     closePop();
     const c = columns[ci], cs = colState.get(c); if (!cs) return;
     const { kind, state } = cs;
@@ -181,6 +189,7 @@ export function mountTable(host, app, opts) {
     }
     parts.push(el("div", { class: "row2" }, [btn("Reset column", null, () => { Object.assign(state, newColumnState()); if (sort?.col === c) sort = null; closePop(); refilter(); }, "ghost")]));
     popover = el("div", { class: "vw-pop", role: "dialog", "aria-label": `Filter ${labels[ci]}` }, parts);
+    popover._anchor = anchor;
     document.body.appendChild(popover);
     const r = anchor.getBoundingClientRect(), pr = popover.getBoundingClientRect();
     popover.style.left = Math.max(8, Math.min(r.left, innerWidth - pr.width - 8)) + "px";
@@ -243,25 +252,32 @@ export function mountTable(host, app, opts) {
     return row;
   }
 
+  function syncPager() {
+    const pc = pageCount(), a = page * PAGE_SIZE;
+    foot.hidden = matched.length <= PAGE_SIZE || unpaged();
+    pgLabel.textContent = matched.length ? `Rows ${fmtN(a + 1)}\u2013${fmtN(Math.min(matched.length, a + PAGE_SIZE))} of ${fmtN(matched.length)} (page ${fmtN(page + 1)} of ${fmtN(pc)})` : "No rows match these filters.";
+    pgFirst.disabled = pgPrev.disabled = page === 0; pgNext.disabled = pgLast.disabled = page >= pc - 1;
+  }
+  function setPage(n) { page = Math.min(Math.max(0, n), pageCount() - 1); syncPager(); scroll.scrollTop = 0; renderRows(true); root.scrollIntoView({ block: "nearest" }); }
   let lastKey = "";
   function renderRows(force) {
-    const n = matched.length;
+    const rows = view(), n = rows.length;
     body.style.height = `${n * ROW_H}px`; body.style.width = `${total()}px`;
     let a = 0, z = n;
     if (!printing) {
       const top = scroll.scrollTop, vh = scroll.clientHeight || 600;
       a = Math.max(0, Math.floor(top / ROW_H) - OVERSCAN); z = Math.min(n, Math.ceil((top + vh) / ROW_H) + OVERSCAN);
     }
-    const key = `${a}:${z}:${n}`;
+    if (n === 0) { lastKey = ""; body.style.height = `${ROW_H}px`; body.replaceChildren(el("div", { class: "vw-brk", style: "top:0" }, "No rows match these filters.")); return; }
+    const key = `${a}:${z}:${n}:${page}`;
     if (!force && key === lastKey) return;
     lastKey = key;
     const frag = document.createDocumentFragment();
-    for (let i = a; i < z; i++) frag.appendChild(buildRow(matched[i], i));
+    for (let i = a; i < z; i++) frag.appendChild(buildRow(rows[i], i));
     body.replaceChildren(frag);
   }
   const cue = () => { // right-edge fade while columns are clipped; "scroll" hint only when rows overflow
     root.classList.toggle("more-x", scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft > 4);
-    if (matched.length) foot.firstChild.textContent = `${plural(matched.length, "row", "rows")}${matched.length * ROW_H > scroll.clientHeight ? ", scroll to browse" : ""}. Click a row for every field.`;
   };
   scroll.addEventListener("scroll", () => { renderRows(false); cue(); }, { passive: true });
 
@@ -273,23 +289,26 @@ export function mountTable(host, app, opts) {
     clearBtn.hidden = !(active.size || sort || query);
     const how = [query ? `search \u201c${query}\u201d` : "", active.size ? `${active.size} column filter${active.size > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
     status.textContent = `${fmtN(matched.length)} of ${plural(facts.length, "row", "rows")}${how ? ` (${how})` : ""}`;
-    foot.firstChild.textContent = matched.length === 0 ? "No rows match these filters." : `${plural(matched.length, "row", "rows")}. Click a row for every field.`;
+    page = 0; syncPager();
     scroll.scrollTop = 0;
     fitWidth(); buildHead(); renderRows(true); cue();
     opts.onChange?.(matched.length);
   }
 
   if (opts.controls) opts.controls.replaceChildren(bar); else host.append(bar);
+  const single = facts.length === 1 && (columns.length > 5 || columns.some((c) => String(facts[0].Fields[c]).length > 120));
+  if (single) { searchBox.hidden = true; status.hidden = true; } // one record: nothing to search
   if (facts.length === 1 && (columns.length > 5 || columns.some((c) => String(facts[0].Fields[c]).length > 120))) { // one record with many or prose-long fields: a key/value strip reads better than a one-row grid
     const f = facts[0];
-    const kv = el("dl", { class: "vw-kv" }, columns.filter((c) => !blank(f.Fields?.[c])).flatMap((c, i) => { const t = cellText(c, f.Fields[c]); return [el("div", { class: "vw-kv-i" }, [el("dt", {}, labels[columns.indexOf(c)]), el("dd", { class: MONO_RE.test(String(f.Fields[c])) ? "mono" : "" }, t.length > 300 ? t.slice(0, 300) : t)])]; }));
+    const nice = (l) => l.replace(/^Macos\b/, "macOS").replace(/^Ios\b/, "iOS");
+    const kv = el("div", { class: "vw-flow" }, columns.filter((c) => !blank(f.Fields?.[c])).map((c) => { const t = cellText(c, f.Fields[c]); return el("section", { class: `vw-card${t.length > 600 ? " wide" : ""}`, style: "--min:280px" }, [el("h3", {}, nice(labels[columns.indexOf(c)])), el("p", { class: `ss-prose${MONO_RE.test(String(f.Fields[c])) ? " mono" : ""}` }, t.length > 1500 ? t.slice(0, 1500) : t)]); }));
     host.append(kv, btn("Open full record", null, () => openRecord(app, f, { siblings: [f] }), "ghost"));
   } else host.append(root);
   if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Same on every row, so not shown as columns: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Each stays in the record drawer.`));
   if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Empty on nearly every row, so not shown as columns: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Each stays in the record drawer and in exports.`));
   refilter();
   const ro = new ResizeObserver(() => { const b = scale; fitWidth(); if (b !== scale) { buildHead(); renderRows(true); } cue(); }); ro.observe(scroll);
-  const onBefore = () => { printing = true; renderRows(true); }, onAfter = () => { printing = false; renderRows(true); };
+  const onBefore = () => { printing = true; renderRows(true); }, onAfter = () => { printing = false; syncPager(); renderRows(true); };
   window.addEventListener("beforeprint", onBefore); window.addEventListener("afterprint", onAfter);
 
   return {

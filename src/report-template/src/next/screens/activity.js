@@ -10,7 +10,7 @@ import { buildProgramsPart } from "./parts/programs.js";
 import "./top.css";
 import { sv } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
-import { pageHead, sectionH, empty, card, chipRow, miniTable, plural, h4, kvRows, preBox } from "../shell/ui.js";
+import { inPlace, pageHead, sectionH, empty, card, chipRow, miniTable, plural, h4, kvRows, preBox } from "../shell/ui.js";
 
 const DAY = 864e5;
 const KINDS = ["Ran", "Opened", "Web", "USB", "Search", "Login", "Deleted"];
@@ -50,7 +50,7 @@ export async function mount(host, app, { args = [] } = {}) {
     let last = "";
     tlHost.replaceChildren(...ev.slice(0, S.limit).flatMap((e) => { const d = dkey(e.t), head = d !== last ? (last = d, [el("div", { class: "ghead", style: "margin-top:12px" }, el("h3", { class: "t-subhead w6" }, dlabel(d)))]) : [];
       return [...head, el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px;flex:none" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title", style: "font-weight:450;white-space:normal" }, e.text), e.acct ? el("span", { class: "t-footnote c-3" }, e.acct) : null])]; }),
-      el("p", { class: "note", style: "margin-top:10px" }, `${plural(ev.length, "event")}${ev.length > S.limit ? `; the newest ${fmtN(S.limit)} are shown` : ""}.`), ev.length > S.limit ? el("button", { class: "btn", onClick: () => { S.limit += 100; timeline(); } }, "Show 100 more") : null);
+      el("p", { class: "note", style: "margin-top:10px" }, `${plural(ev.length, "event")}${ev.length > S.limit ? `; the newest ${fmtN(S.limit)} are shown` : ""}.`), ev.length > S.limit ? el("button", { class: "btn", onClick: () => { inPlace(() => { S.limit += 100; timeline(); }); } }, "Show 100 more") : null);
   }
   function docs() {
     const ds = P.docs.filter((d) => okA(d.acct) && inR(d.t));
@@ -144,7 +144,7 @@ export async function mount(host, app, { args = [] } = {}) {
   const sections = [
     cal.model.buckets.length ? sect("calendar", "Activity calendar", null, el("div", { class: "card" }, calHost), true) : null,
     sect("week", "Last 7 days", `Up to ${dlabel(dkey(P.ref))}.`, el("div", { class: "card" }, weekHost)),
-    sect("timeline", "Timeline", "Newest first.", el("div", { class: "card" }, [el("div", { style: "margin-bottom:12px" }, chipRow([["all", "All kinds"], ...KINDS.filter((k) => P.events.some((e) => e.kind === k)).map((k) => [k, k, P.events.filter((e) => e.kind === k).length])], () => S.kind, (v) => { S.kind = v; timeline(); })), tlHost])),
+    sect("timeline", "Timeline", "Newest first.", el("div", { class: "card" }, [el("div", { style: "margin-bottom:12px" }, chipRow([["all", "All kinds"], ...KINDS.filter((k) => P.events.some((e) => e.kind === k)).map((k) => [k, k, P.events.filter((e) => e.kind === k).length])], () => S.kind, (v) => { S.kind = v; timeline(); })), el("div", { class: "rows-scroll tl-scroll", tabindex: "0", "aria-label": "Timeline, scrollable" }, tlHost)])),
     P.docs.length ? sect("documents", "Documents", "Opened, from shortcuts and recent items.", el("div", { class: "card" }, docHost)) : null,
     progPart.count ? sect("programs", "Programs", "Seen running, or set to run.", el("div", { class: "card" }, progPart.node)) : null,
     P.usb.length ? sect("usb", "USB devices", "Every device with connection history.", usbHost) : null,

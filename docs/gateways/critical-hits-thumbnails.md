@@ -1,5 +1,7 @@
 # Gateway #16 — Critical Hits UI + Thumbnail Previews
 
+> **Amended 2026-11-12** — Medium+ scope, uncapped `thumbs/` folder, 500 inline. See the amendment section at the end.
+
 > **Status:** ✅ GATEWAY APPROVED — 2026-07-31, **Option B** (post-analyzer/pre-write thumbnail pass,
 > A1 severity-badge fix bundled as the first deliverable). Locked decisions in §6.1 below.
 > **Implementation deliberately HELD** — user has queued build order #16 → #17 → #18 and asked to
@@ -295,6 +297,54 @@ barely collected anything else, when it isn't true.
    in whichever is the default, not which granularity wins by default).
 
 Build sequencing: this is queued **first** of the three 2026-07-31 gateways (#16 → #17 → #18).
+
+## Amendment 2026-11-12 — Medium+ scope, uncapped thumbs/ folder, 500 inline (operator decision)
+
+An extension of this approved module, so no new gateway. Built in `ThumbnailStage.cs`,
+`ReportBudget.InlineThumbnails` and `ScanRunner.cs`; contract in `docs/report-data-contract.md`.
+
+1. **Scope:** every hit scored **Medium, High or Critical** (was High/Critical). A Medium hit is only
+   opened when its file has an image extension; High/Critical keep the any-extension probe (a renamed
+   image behind a hash match). Path-less facts are never touched, as before.
+2. **Tile content:**
+   - Image hit: a real thumbnail. Where a region is known, the report boxes it from the hit's
+     `matchRegion` (source pixels) scaled by `ThumbnailSourceWidth`/`Height`. **No producer emits
+     `matchRegion` yet:** OCR word boxes are parsed from tesseract's TSV and discarded today
+     (`OcrSidecarRunner.ParseTsv`). Carrying them is a content-extraction + analyzer change, still open.
+   - PDF hit: **no page render.** No permissively licensed rasterizer is in the dependency tree. PdfPig
+     (Apache-2.0) extracts text and embedded images but does not render pages, and in-process pdfium
+     was already rejected by Gateway #9 (`doc-ocr-content-extraction.md` §4, process isolation). A PDF
+     hit is not opened and gets the snippet card, counted in the footprint. Options are in §A.1.
+   - Text/document hit: no image. The report draws a snippet card from `contextSnippet`, using the new
+     `snippetMatchStart`/`snippetMatchLength` (UTF-16 offsets into the snippet) to mark the match.
+3. **Quality:** unchanged. 640px longest edge, JPEG (ImageSharp default q75), or PNG when the source
+   can carry alpha. Same 25 MB source cap, 40 MP decode cap, first-frame-only GIF/TIFF, 10 s watchdog.
+4. **Storage, both together:**
+   - (a) **Inline in report.html, capped at 500**: most severe first, newest within a tier. Also bound
+     by the existing 64 MB embedded-bytes budget. Base64 goes into report.html's copy only. facts.json
+     and case.sqlite carry the file reference, never the bytes.
+   - (b) **Every preview, uncapped, as a file** in `<output>/thumbs/<sha256(path)[:20]>.jpg|png`. The
+     folder is only ever created under the operator's output folder. It is covered by SHA256SUMS.txt.
+     Each preview is written once per distinct source path.
+   - **Disclosed in the footprint log:** hits considered, distinct files, previews written, facts
+     referencing them, failures by reason, PDF hits not rendered, worker count, and time taken. A
+     second line gives inline vs. folder counts, base64 size and whether the budget stopped it early.
+     Per-file read lines are as before.
+5. **Live and Lab:** runs in both. Renders run in parallel on `context.CapWorkers(ProcessorCount)`.
+   Each source is decoded once. Each render runs on a dedicated (LongRunning) thread under the
+   watchdog, so a parallel batch cannot starve the pool into false timeouts.
+6. **Target reads:** the same read-only, share-permissive open as before. mtime/ctime cannot move.
+   atime may move per mount policy, which is disclosed per file, unchanged.
+
+### A.1 PDF page render — options (not built; operator to choose)
+
+| Option | What | Licence | Fit |
+|---|---|---|---|
+| **A (recommended)** | A small pdfium-based render helper we build and sign, shipped on the USB sidecar and spawned with an argument array (page number, output path in scratch/output). Highlight from PdfPig letter boxes for that page. | pdfium BSD-3 / Apache-2 | Matches the Gateway #9 process-isolation rule and the YARA/tesseract sidecar pattern. Works on all 3 OSes. Cost: we own a native build per RID. |
+| B | Scanned PDFs only: use the page's embedded raster via PdfPig (code already in `OcrSidecarRunner.DecodeEmbeddedImage`). No new dependency. | Apache-2.0 | Covers image-only pages (the OCR case). Born-digital pages still get no render. Needs Core→Modules via a delegate. |
+| C | macOS-only native helper (PDFKit, Swift), spawned. `sips` was ruled out: it has no page-selection option. `qlmanage` writes to QuickLook caches on the target. | Apple SDK | macOS only. Windows/Linux would still need A. |
+
+`PDFtoImage`/in-process pdfium and poppler (GPL) are excluded by Gateway #9 and the licensing rule.
 
 ---
 

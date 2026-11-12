@@ -6,6 +6,7 @@ import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { indicatorCheck } from "../../modules/phone.js";
 import { toLocal } from "../../modules/correlation-ui.js";
 import { fmtInstant } from "../../modules/dom.js";
+import { calm } from "./graph-calm.js";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], WDN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], pad = (n) => String(n).padStart(2, "0");
 const DAYS = 86400, sum = (a) => a.reduce((s, x) => s + x, 0), clip = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
@@ -146,13 +147,13 @@ function callsTab(host, app, ds) {
 // ---------------------------------------------------------------- NETWORK (owner in the centre, channels ring, people by main channel)
 function networkTab(host, app, ds) {
   const st = { min: 1, q: "", hov: null, sel: null, pins: new Map() };
-  let G = null, nodes = [], links = [], fitted = false, last = { clientX: 0, clientY: 0 }, lastClick = { n: null, t: 0 }, C = {};
+  let G = null, cal = null, nodes = [], links = [], fitted = false, last = { clientX: 0, clientY: 0 }, lastClick = { n: null, t: 0 }, C = {};
   const gh = el("div", { class: "dev-net" });
   const mv = el("b", {}, "1");
   const f = filters(ds, { calls: true }, () => build());
-  const card = vizCard({ title: "Call network", sub: "The owner in the centre, each channel as a ring, each person linked to the channels they called on. Drag a node and it stays; double-click releases. Hover for details, click a person for the full record.",
+  const card = vizCard({ title: "Call network", sub: "The owner in the centre, each channel as a ring, each person linked to the channels they called on. Drag a node and it stays; Hover for details, click a person for the full record.",
     onZoom: (z) => G?.zoom(G.zoom() * z, 250), onReset: () => G?.zoomToFit(300, 50), onExpand: () => setTimeout(() => { G?.width(gh.clientWidth).height(gh.clientHeight); G?.zoomToFit(300, 50); }, 120),
-    extraTools: [el("button", { type: "button", class: "txt", title: "Release every dragged node", "aria-label": "Release every dragged node", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub) n.fx = n.fy = undefined; }); G?.d3ReheatSimulation(); } }, "Unpin")],
+    extraTools: [el("button", { type: "button", class: "txt", title: "Release every dragged node", "aria-label": "Release every dragged node", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub) n.fx = n.fy = undefined; }); cal?.relayout(); } }, "Unpin")],
     ctrl: [el("label", { class: "ev-date" }, ["At least ", mv, " calls", el("input", { type: "range", min: 1, max: 20, value: 1, "aria-label": "Minimum calls", style: "width:140px", onInput: (e) => { st.min = +e.target.value; mv.textContent = e.target.value; build(); } })]),
       el("input", { type: "search", class: "ev-select", placeholder: "Find a person", "aria-label": "Find a person", style: "margin-left:auto", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); } })] });
   const chName = (i) => (i === ds.SMS ? "SMS" : ds.CH[i]), chCol = (i) => rgbVar(SERIES[i % SERIES.length]);
@@ -177,13 +178,13 @@ function networkTab(host, app, ds) {
     pe.forEach((n) => Object.entries(n.o.ch).forEach(([c, v]) => links.push({ source: `c${c}`, target: n.id, n: v, kind: "cp", ch: +c })));
     nodes.forEach((n) => { if (n.hub) return; const pn = st.pins.get(n.id); if (pn) { n.x = n.fx = pn.x; n.y = n.fy = pn.y; } else { n.x = n.tx + (Math.random() - 0.5) * 30; n.y = n.ty + (Math.random() - 0.5) * 30; } n.vx = n.vy = 0; });
     stat.replaceChildren(stats([[fmt(people.length), "people"], [fmt(chs.length), "channels"], [fmt(sum(people.map((o) => o.t))), "calls shown"]]));
-    if (G) { fitted = false; G.graphData({ nodes, links }); G.d3ReheatSimulation(); }
+    if (G) { fitted = false; G.graphData({ nodes, links }); }
   }
   const active = () => st.sel ?? st.hov;
   function ensure() {
     if (G) return;
     const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    G = new ForceGraph(gh).backgroundColor("rgba(0,0,0,0)").nodeRelSize(1).d3VelocityDecay(0.4).cooldownTime(3500).cooldownTicks(Infinity).warmupTicks(60).nodeLabel(() => "").linkLabel(() => "").autoPauseRedraw(!!still).enableZoomInteraction(false)
+    G = new ForceGraph(gh).backgroundColor("rgba(0,0,0,0)").nodeRelSize(1).d3VelocityDecay(0.4).nodeLabel(() => "").linkLabel(() => "").enableZoomInteraction(false)
       .onRenderFramePre(() => { C = { tint: rgbVar("--tint"), l1: rgbVar("--label-1"), l2: rgbVar("--label-2"), bg: rgbVar("--canvas"), data: rgbVar("--data") }; })
       .linkCanvasObjectMode(() => "replace")
       .linkCanvasObject((l, g, s) => { const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh; g.beginPath(); g.moveTo(l.source.x, l.source.y); g.lineTo(l.target.x, l.target.y); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "mc" ? 0.55 : 0.3; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1; })
@@ -201,9 +202,9 @@ function networkTab(host, app, ds) {
       .nodePointerAreaPaint((n, c, g) => { g.fillStyle = c; g.beginPath(); g.arc(n.x, n.y, Math.max(n.r || 8, 7) + 2, 0, 7); g.fill(); })
       .onNodeHover((n) => { st.hov = n && !n.hub ? n.id : null; gh.style.cursor = n && !n.hub ? "grab" : ""; if (n?.p != null) tipShow(last, ds.PP[n.p].l, personRows(ds, n.p)); else if (n?.ch != null) tipShow(last, chName(n.ch), [["Calls shown", n.tot]]); else tipHide(); })
       .onNodeDragEnd((n) => { if (n.hub) return; n.fx = n.x; n.fy = n.y; st.pins.set(n.id, { x: n.x, y: n.y }); })
-      .onNodeClick((n) => { if (n.hub) return; const now = performance.now(), dbl = lastClick.n === n && now - lastClick.t < 400; lastClick = { n, t: now }; if (dbl && n.fx != null) { n.fx = n.fy = undefined; st.pins.delete(n.id); G.d3ReheatSimulation(); return; } if (n.p != null) { st.sel = n.id; openPerson(app, ds, n.p); } else st.sel = st.sel === n.id ? null : n.id; })
+      .onNodeClick((n) => { if (n.hub) return; if (n.p != null) { st.sel = n.id; openPerson(app, ds, n.p); } else st.sel = st.sel === n.id ? null : n.id; })
       .onBackgroundClick(() => { st.sel = null; })
-      .onEngineStop(() => { if (!fitted) { fitted = true; G.zoomToFit(450, 50); } });
+      ;
     gh.addEventListener("pointermove", (e) => { last = e; });
     gh.addEventListener("pointerleave", tipHide);
     gh.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); G.zoom(Math.max(0.2, Math.min(8, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });
@@ -212,7 +213,11 @@ function networkTab(host, app, ds) {
     // ponytail: O(n^2) pairwise spacing, fine to a few thousand dots
     const col = (a) => { for (let i = 0; i < ns.length; i++) { const p = ns[i]; if (p.hub) continue; for (let j = i + 1; j < ns.length; j++) { const q = ns[j]; if (q.hub) continue; const dx = p.x - q.x; if (Math.abs(dx) > 70) continue; const dy = p.y - q.y, d = Math.hypot(dx, dy) || 0.5, m = (p.r || 8) + (q.r || 8) + 3; if (d < m) { const k = ((m - d) / d) * 0.12 * Math.max(a, 0.15); if (p.fx == null) { p.vx += dx * k; p.vy += dy * k; } if (q.fx == null) { q.vx -= dx * k; q.vy -= dy * k; } } } } }; col.initialize = (a) => { ns = a; }; G.d3Force("collide", col);
     new ResizeObserver(() => { if (gh.clientWidth) G.width(gh.clientWidth).height(gh.clientHeight); }).observe(gh);
-    G.width(gh.clientWidth).height(gh.clientHeight); G.graphData({ nodes, links });
+    G.width(gh.clientWidth).height(gh.clientHeight);
+    // repaint on hover and selection only; the layout is computed once, then frozen (graph-calm)
+    for (const k of ["onNodeHover", "onNodeClick", "onBackgroundClick"]) { const h = G[k](); G[k]((...a) => { h?.(...a); cal.redraw(); }); }
+    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; G.zoomToFit(450, 50); } } });
+    G.graphData({ nodes, links });
   }
   host.append(f.node, card.node);
   build();

@@ -5,7 +5,7 @@ const ARCHES = [
   A("Process tree", ["Process Snapshot", "Running Processes"], () => import("./archetypes/process-tree.js")),
   A("Connection graph", ["Network Connections"], () => import("./archetypes/connection-graph.js")),
   A("Lifespans", ["App Usage"], () => import("./archetypes/lifespan.js")),
-  A("Permission matrix", ["Privacy Grants (TCC)"], () => import("./archetypes/permission-matrix.js")),
+  A("Permission matrix", ["Privacy Grants (TCC)", "Privacy Grant Risk"], () => import("./archetypes/permission-matrix.js")),
   A("Explorer", ["macOS FSEvents", "Spotlight Store", "Recent Items (MRU)", "Virtual Machine Disk Files", "Trash", "File Hash", "Archive Contents", "Recent Files (XBEL)", "NTFS $UsnJrnl", "NTFS $MFT (Deleted)", "LNK Files", "ShellBags", "Recycle Bin", "ext4 Journal (Deleted)", "File Activity Timeline"], () => import("./archetypes/file-explorer.js")),
   A("Journey", ["Browsing History", "Search Terms", "Downloads", "Open Tabs / Sessions"], () => import("./archetypes/web-journey.js")),
   A("Calendar", ["Activity Day"], () => import("./archetypes/calendar.js")),
@@ -18,14 +18,16 @@ const ARCHES = [
   A("Gallery", ["Photos", "Media", "Recovered Pictures", "Recovered Media", "Recovered Documents", "Recovered Databases", "Recovered Archives", "QuickLook Thumbnail Cache", "Desktop Screenshot", "Carved File Naming"], () => import("./archetypes/content.js")),
   A("Reader", ["Notes", "Document Content", "Document Extraction", "Files With No Findings"], () => import("./archetypes/content.js")),
   A("Timeline", ["Unified Logs", "Unified Logs (Lab)", "iPhone Unified Log Events", "Logon Events", "Account Changes", "Log Tampering", "Task Events", "Device Events", "Event Record", "Activation History", "Crash Logs", "Crash History", "Shutdown Delays", "Volume Shadow Copies", "Android Log Events"], () => import("./archetypes/event-timeline.js")),
-  A("App shelf", ["Installed Applications", "Extensions", "Package History (dpkg/apt)"], () => import("./archetypes/app-shelf.js")),
+  A("App shelf", ["Installed Applications", "Extensions", "Package History (dpkg/apt)", "Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "P2P Apps", "Messaging Apps", "Encryption & Anti-Forensics", "Virtual Machine Apps", "VPN Apps", "Gaming Apps", "Known Stalkerware Package"], () => import("./archetypes/app-shelf.js")),
   A("Chain", ["Download Provenance (Quarantine)", "Executable Download", "Downloads Without Source URL", "Correlated Finding"], () => import("./archetypes/evidence-chain.js")),
   A("Spec sheet", [], () => import("./archetypes/spec-sheet.js")),
 ];
 const SPEC = ARCHES[ARCHES.length - 1];
 
 /** archetypeFor(moduleId, sub, facts) -> Promise<{ label, mod } | null>; each view module's viable(facts) decides if it earns its place. */
+const APP_SUBS = new Set(["Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "P2P Apps", "Messaging Apps", "Encryption & Anti-Forensics", "Virtual Machine Apps", "VPN Apps", "Gaming Apps", "Known Stalkerware Package"]);
 export async function archetypeFor(moduleId, sub, facts) {
+  if (APP_SUBS.has(sub) && facts.length >= 1 && facts.length <= 2) return { label: SPEC.label, mod: await SPEC.load() }; // 1-2 app records read best as a spec sheet
   let a = ARCHES.find((x) => x.subs.has(sub));
   if (!a && facts.length >= 1 && facts.length <= 8 && facts.every((f) => Object.keys(f.Fields ?? {}).length >= 5)) a = SPEC;
   if (!a) return null;

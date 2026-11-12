@@ -12,13 +12,13 @@ export function mount(host, app) {
   });
   let f = "all";
   const n = (s) => rows.filter((r) => (s === "all" ? true : s === "attention" ? r.state !== "ok" : r.state === s)).length;
-  const grid = el("div", { class: "grid", style: "align-items:start" });
+  const grid = el("div", { class: "vw-grid", style: "--min:300px" });
   const STATE = { ok: null, empty: ["No facts", "This module ran and collected nothing. That is a result, not proof the machine is clean; Scan integrity shows what it read."], incomplete: ["Incomplete", null], notrun: ["Not run", null] };
-  const emptyNote = (list) => el("div", { class: "card", style: "grid-column:1/-1" }, [el("div", { class: "flex gap2", style: "align-items:center" }, [el("h3", { class: "t-headline" }, `${plural(list.length, "module")} with no facts`)]), el("p", { class: "t-footnote c-3", style: "margin:6px 0 10px" }, STATE.empty[1]),
+  const emptyNote = (list) => el("div", { class: "card", style: "flex-basis:100%" }, [el("div", { class: "flex gap2", style: "align-items:center" }, [el("h3", { class: "t-headline" }, `${plural(list.length, "module")} with no facts`)]), el("p", { class: "t-footnote c-3", style: "margin:6px 0 10px" }, STATE.empty[1]),
     el("div", { class: "flex gap2", style: "flex-wrap:wrap" }, list.map((r) => el("a", { class: "chip", href: `#/m/${encodeURIComponent(r.m.Id)}` }, cleanText(r.m.DisplayName))))]);
   const draw = () => { const sel = rows.filter((r) => f === "all" || (f === "attention" ? r.state !== "ok" : r.state === f)), none = sel.filter((r) => r.state === "empty"); grid.replaceChildren(...sel.filter((r) => r.state !== "empty").map((r) => {
     const st = STATE[r.state];
-    return el("a", { class: "card span-4", href: `#/m/${encodeURIComponent(r.m.Id)}`, style: "display:block", "aria-label": `${r.m.DisplayName}: ${r.count} facts` }, [
+    return el("a", { class: "card", href: `#/m/${encodeURIComponent(r.m.Id)}`, style: "display:block", "aria-label": `${r.m.DisplayName}: ${r.count} facts` }, [
       el("div", { class: "flex between", style: "gap:12px" }, [el("h3", { class: "t-headline" }, cleanText(r.m.DisplayName)), st ? el("span", { class: "chip", style: "color:var(--sev-medium)" }, [icon("alert"), st[0]]) : icon("chevron", "chev")]),
       el("div", { class: "stat", style: "margin-top:10px" }, [el("div", { class: "v" }, fmtN(r.count)), el("div", { class: "l" }, r.subs ? `${plural(r.subs, "sub-artifact")}${r.shown < r.count ? `, ${fmtN(r.shown)} in this report` : ""}` : "facts")]),
       r.t.critical || r.t.high || r.t.medium ? el("div", { class: "flex gap2", style: "margin-top:10px;flex-wrap:wrap" }, [["critical", r.t.critical], ["high", r.t.high], ["medium", r.t.medium]].filter(([, c]) => c).map(([k, c]) => el("span", { class: `sev ${k}` }, `${fmtN(c)} ${k}`))) : null,

@@ -40,7 +40,9 @@ button.otile:hover { background: var(--fill-2); }
 .mrow .chev { width: 14px; height: 14px; color: var(--label-4); }
 
 /* verdict dial: sits beside the verdict word */
-.verdict-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3) var(--s7); margin-bottom: var(--s2); }
+.hero-left { display: grid; width: fit-content; max-width: 100%; min-width: min(100%, 460px); justify-items: stretch; }
+.hero-left > p { width: 0; min-width: 100%; }
+.verdict-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: var(--s3) var(--s12, 48px); margin-bottom: var(--s2); }
 .hero .verdict-row h2 { margin: 6px 0; }
 .gauge { position: relative; width: 168px; flex: none; }
 .gauge svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -62,7 +64,7 @@ button.otile:hover { background: var(--fill-2); }
 .acal-c.spike::after { top: 2px; right: 2px; background: var(--label-1); box-shadow: 0 0 0 1px var(--canvas); }
 .acal-c.night::before { bottom: 2px; left: 2px; background: var(--canvas); box-shadow: 0 0 0 1.2px var(--label-1); }
 .acal-legend .acal-key { display: inline-flex; align-items: center; gap: 6px; } .acal-legend .grow { flex: 1; }
-.acal-legend .ringkey { width: 12px; height: 12px; border-radius: 3px; background: none; box-shadow: 0 0 0 2px var(--sev-high) inset; }
+.acal-legend .ringkey { width: 10px; height: 10px; border-radius: 50%; background: var(--sev-high); }
 .acal-hours { margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--hairline); }
 .hg-grid { display: grid; grid-template-columns: 30px repeat(24, minmax(0, 1fr)); gap: 3px; align-items: center; }
 .hg-c { aspect-ratio: 2.4 / 1; border-radius: 3px; background: color-mix(in srgb, var(--tint) var(--a, 0%), var(--fill-1)); }
@@ -89,3 +91,9 @@ button.otile:hover { background: var(--fill-2); }
 .kv.prog .k > b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kv.prog .v { flex: none; }
 .cellpath { display: block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-scroll { max-height: 560px; padding-right: var(--s2); } .prog-scroll { max-height: 520px; padding-right: var(--s2); }
+.tl-scroll:focus-visible, .prog-scroll:focus-visible { outline: 2px solid var(--focus, var(--tint)); outline-offset: 2px; }
+
+.acal-c[class*="ring-"] { background-image: radial-gradient(circle at 50% 50%, var(--ringc) 0 3.2px, var(--canvas) 3.4px 4.8px, transparent 5px); }
+.acal-c.ring-low { --ringc: var(--sev-low); } .acal-c.ring-medium { --ringc: var(--sev-medium); } .acal-c.ring-high { --ringc: var(--sev-high); } .acal-c.ring-critical { --ringc: var(--sev-critical); }
+.hero .hero-note { margin-top: var(--s5); }

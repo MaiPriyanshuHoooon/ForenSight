@@ -53,6 +53,26 @@ export function sevPill(tierOrFact) {
   else if (fact?.Severity === "CriticalIoc") { cls.push("ioc"); ico = icon("target", 12); text = "Critical · live indicator"; }
   return el("span", { class: cls.join(" ") }, [ico, text]);
 }
+/** Preview keys (Thumbnail*, snippetMatch*, matchRegion) are drawn as images/marks, never listed as fields or columns; exports keep them. */
+export const PREVIEW_KEY = /^(Thumbnail|snippetMatch|matchRegion$)/;
+/** Image source for a hit's preview: inline base64 first, else the thumbs/ file beside the report. Any other value is never used as a src, so a report issues no request outside its folder. */
+export const thumbSrc = (F) => (F?.ThumbnailBase64 && F.ThumbnailMime ? `data:${F.ThumbnailMime};base64,${F.ThumbnailBase64}` : typeof F?.ThumbnailFile === "string" && /^thumbs\/[A-Za-z0-9._-]+$/.test(F.ThumbnailFile) ? `./${F.ThumbnailFile}` : null);
+/** matchRegion "x,y,w,h;..." in source px -> fractions of the source size; [] unless both source dimensions are known. */
+function regions(F) {
+  const W = Number(F?.ThumbnailSourceWidth), H = Number(F?.ThumbnailSourceHeight);
+  if (!F?.matchRegion || !(W > 0) || !(H > 0)) return [];
+  return String(F.matchRegion).split(";").map((r) => r.split(",").map(Number)).filter((a) => a.length === 4 && a.every(Number.isFinite)).map(([x, y, w, h]) => ({ x: x / W, y: y / H, w: w / W, h: h / H }));
+}
+/** Preview image box (aspect from the source size) with the match region drawn on it; null when the hit has no preview. onFail runs once if the file will not load. */
+export function previewEl(F, { sheet = false, onFail } = {}) {
+  const src = thumbSrc(F); if (!src) return null;
+  const W = Number(F.ThumbnailSourceWidth), H = Number(F.ThumbnailSourceHeight);
+  const img = el("img", { class: "vw-pvimg", src, alt: "Preview of the file", loading: "lazy", draggable: "false" });
+  const box = el("span", { class: `vw-pv${sheet ? " sheet" : ""}`, style: `--ar:${W > 0 && H > 0 ? W / H : 1}` }, [img, ...regions(F).map((r) => el("span", { class: "vw-region", style: `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%` }))]);
+  img.addEventListener("load", () => { if (!(W > 0 && H > 0) && img.naturalHeight) box.style.setProperty("--ar", img.naturalWidth / img.naturalHeight); });
+  img.addEventListener("error", () => { box.remove(); onFail?.(); }, { once: true });
+  return box;
+}
 /** True only when an analyzer scored the fact (a collector never sets Severity). */
 export const isScored = (f) => f?.Severity != null;
 

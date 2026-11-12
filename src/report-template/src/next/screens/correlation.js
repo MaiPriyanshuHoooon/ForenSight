@@ -127,12 +127,12 @@ function build(host, app, facts, routeId) {
 
   // ---- layout ----
   const filtersHost = el("div", {}), mainHost = el("div", {}), netHost = el("div", { hidden: "" }), checksHost = el("div", {});
-  const viewSeg = () => { const b = (k, t) => el("button", { type: "button", "aria-pressed": String(state.view === k), onClick: () => { state.view = k; applyView(); } }, t); return el("div", { class: "seg", role: "group", "aria-label": "View" }, [b("findings", "Findings"), b("network", "Network")]); };
+  const viewSeg = () => { const b = (k, t) => el("button", { type: "button", "aria-pressed": String(state.view === k), onClick: () => { state.view = k; applyView(); } }, t); return el("div", { class: "seg", role: "group", "aria-label": "View" }, [b("findings", "Findings"), b("network", "Chains")]); };
   const headHost = el("div", {});
   const renderHead = () => { clear(headHost); headHost.append(head(noFindings ? "No rule linked two or more records into one act on this scan." : `${fmt(findings.length)} findings link two or more artifacts into one thing a person did.`, noFindings ? null : viewSeg())); };
   host.append(headHost, filtersHost, mainHost, netHost, checksHost);
   let net = null;
-  const cx = { state, findings, byId, visible, select: (id) => { state.sel = id; net?.refresh(); }, showFinding: (id) => { const f = byId.get(id); if (f) { state.view = "findings"; applyView(); openFinding(f); } } };
+  const cx = { state, findings, byId, visible, moduleName, openStep, isQuiet, stepOn: (s) => (!state.from && !state.to) || dayOk(s), select: (id) => { state.sel = id; net?.refresh(); }, showFinding: (id) => { const f = byId.get(id); if (f) { state.view = "findings"; applyView(); openFinding(f); } } };
   function refilter() { if (state.sel && !visible(byId.get(state.sel))) state.sel = null; renderFilters(); renderMain(); net?.refresh(); }
   function applyView() {
     const n = state.view === "network" && !noFindings;

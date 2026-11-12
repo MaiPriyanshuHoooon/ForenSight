@@ -675,16 +675,16 @@ public static class ScanRunner
 
             // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
             // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
-            // and BEFORE facts.json/report.html are serialized, so the embedded base64 previews ride the
-            // normal Fields dictionary into both. Deliberately placed AFTER the content-index export above:
-            // ContentIndexModel.BuildBody indexes every non-empty field VALUE, so an FTS index built from
-            // thumbnail-bearing facts would swallow megabytes of base64 as searchable "text". Runs in both
+            // and BEFORE facts.json is serialized, so the thumbs/ file reference rides the normal Fields
+            // dictionary into it; the capped base64 copy is added to report.html's facts only, after
+            // ReportBudget below. The index snapshot above is taken before this stage. Runs in both
             // Live Triage and Lab Mode (§6.1.6 — a report-render step, not a target-facing collection pass).
             // Fails per-file, never per-batch: a fact whose file is missing/oversized/undecodable is simply
-            // returned unmodified, with no ThumbnailBase64 key at all.
+            // returned unmodified, with no ThumbnailFile key at all.
             stageClock.Restart();
-            allFacts = ThumbnailStage.Attach(allFacts, footprint, cancellationToken);
-            RecordStageTime(footprint, "Critical Hits thumbnail pass (ThumbnailStage)", allFacts.Count, stageClock);
+            // Amended 2026-11-12: Medium+ hits, previews written to <output>/thumbs/ (uncapped); facts carry only the file reference.
+            allFacts = ThumbnailStage.Attach(allFacts, footprint, output, context.CapWorkers(Environment.ProcessorCount), cancellationToken);
+            RecordStageTime(footprint, "Hit preview pass (ThumbnailStage)", allFacts.Count, stageClock);
 
             // Gateway #19 §4 Option C, layer 2 — noise CLASSIFICATION. Deliberately here and not as an
             // IAnalyzerModule: analyzers emit new facts and never mutate existing ones, and this has to
@@ -836,6 +836,10 @@ public static class ScanRunner
             RecordStageTime(footprint, "Report volume budget (ReportBudget), facts carried into report.html", reportFacts.Count, stageClock);
             footprint.Record(FootprintKind.Other, "report",
                 ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
+            // The inline subset of the hit previews: report.html's copy only, capped and most severe first.
+            stageClock.Restart();
+            footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, ReportBudget.InlineThumbnails(reportFacts, output));
+            RecordStageTime(footprint, "Hit preview inlining (ReportBudget.InlineThumbnails)", reportFacts.Count, stageClock);
 
             PurgeScratch(scratchRoot, footprint);
             footprint.Record(FootprintKind.Other, "report",
