@@ -30,7 +30,7 @@ export function buildProgramsPart({ facts, app, byId }) {
   const PS = { acct: "all", bad: false, all: false, order: "most" };
   const countOf = (p) => p.runs ?? p.seen;
   function drawPrograms() {
-    const rows = P.rows.filter((p) => (PS.acct === "all" || p.accounts.has(PS.acct)) && (!PS.bad || isBad(p))).sort((a, b) => (PS.order === "most" ? countOf(b) - countOf(a) || b.seen - a.seen : countOf(a) - countOf(b) || a.seen - b.seen) || rankOf(a) - rankOf(b) || a.name.localeCompare(b.name));
+    const rows = P.rows.filter((p) => (PS.acct === "all" || p.accounts.has(PS.acct)) && (!PS.bad || isBad(p))).sort((a, b) => rankOf(a) - rankOf(b) || (PS.order === "most" ? countOf(b) - countOf(a) || b.seen - a.seen : countOf(a) - countOf(b) || a.seen - b.seen) || a.name.localeCompare(b.name)); // risk first, count breaks ties
     const shown = PS.all ? rows : rows.slice(0, 10);
     const filt = el("div", { class: "filters", style: "margin:0 0 var(--s3)" }, [
       accounts.length > 1 ? el("button", { type: "button", class: "chip", "aria-haspopup": "menu", "aria-pressed": String(PS.acct !== "all"), onClick: (e) => menu(e.currentTarget, [["Any account", () => { PS.acct = "all"; drawPrograms(); }, PS.acct === "all"], ...accounts.map((a) => [a, () => { PS.acct = a; drawPrograms(); }, PS.acct === a])]) }, [icon("user"), `Account: ${PS.acct === "all" ? "any" : PS.acct}`, icon("chevron")]) : null,

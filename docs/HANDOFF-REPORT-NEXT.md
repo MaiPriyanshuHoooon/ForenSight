@@ -1,4 +1,4 @@
-# Handoff — report "next" redesign, round 4 (stopped 2026-11-12, operator asked for a fresh chat)
+# Handoff — report "next" redesign, round 4 (updated 2026-11-12 after the fresh Mac sweep)
 
 Branch `ui/apple-redesign`, everything pushed, the working tree is clean apart from the operator's untracked `docs/HANDOFF-RELEASE.md`. The new report shell is `src/report-template/src/next/`. Build it with `cd src/report-template && npm run build:next`, which writes `dist-next/template.html`. It is **not** copied into `src/ForenSight.Core/Resources/template.html` yet. Do that only when the operator approves the merge.
 
@@ -8,7 +8,8 @@ Commits, oldest first:
 - `e6ab874`: hit severity replay results, recorded in `docs/HIT-SEVERITY-RULES.md` §7.
 - `7d6036b`: PDF render helper (pdfium, NativeAOT) with the snippet fallback.
 - `b09e99a`: **the ceremony**, which signed the macOS pdf-render slots into the production and dev acquirer manifests and updated the pins.
-- `95e4c11`: the handoff note.
+- `95e4c11`, `e380d00`: handoff notes.
+- (this commit): Programs risk-first order, fresh Mac sweep results, this update.
 
 ## 1. Standing operator rules (new this session; also in memory)
 
@@ -75,14 +76,14 @@ Commits, oldest first:
 
 ## 3. Status and what is next
 
-### 3.1 Confidence-based hit severity: VERIFIED, waiting on operator decisions
+### 3.1 Confidence-based hit severity: VERIFIED, operator ACCEPTED all 5 decisions (2026-11-12)
 - **Tests.** The full suite passed 6661/6661 with 2 skipped. Run 1 hit a timing flake (`ContentExtractionHardeningTests` deadline) and run 2 hung on an unknown test, so use `--blame-hang-timeout`.
 - **Verdicts are unchanged.** The real numbers are in rules §7. Datasets: `reports/p2-sweep/VM-run2` and `LAPTOP` in the repo.
   - Windows VM: SEIZE 77
   - laptop: LOW 0
   - Linux VM: SEIZE 62
   - 2026-11-05 mac sweep: SEIZE 48 (it holds the seeded corpus)
-- **Operator decisions still open.** Ask these:
+- **Operator decisions: all 5 accepted as written** (2026-11-12). Still do the live spot-check in item 4.
   1. Contact (email/phone) is capped at Medium.
   2. No PII hit is ever Critical.
   3. Confirmed Aadhaar/PAN may reach High.
@@ -114,7 +115,8 @@ Commits, oldest first:
      - Operator: `! ./run-ceremony.sh --restore` (passphrase).
      - Agent: resign the prod and dev manifests, `cmp`, update the pins, run the tests, commit, then `--install-anchors` plus a Release publish plus a real PDF scan, then `git checkout src/ForenSight.Modules/Resources/` and `rm -rf restored-anchors`.
      - Copy the new slots to the USB sidecar.
-- **Operator cleanup still pending.** The safety check blocked deleting two top-level drive folders: `rm -rf /Volumes/exFAT/ceremony-acquirers /Volumes/exFAT/pub-check`.
+- **Cleanup done.** The operator deleted `/Volumes/exFAT/ceremony-acquirers` and `pub-check`.
+- **Real-sweep proof.** The 2026-11-12 Mac sweep (§3.5) showed `cleared to exec` for both macos-arm64 files and "PDF page previews: 197 of 230" (62.1 s). The other 33 fell back to snippets: 26 over the per-file time budget, 6 with no text layer, 1 file gone.
 - **Not verified:**
   - the full `dotnet test` after `7d6036b`/`b09e99a` (only the filtered suites were run: 73/73 + 113/113 + ForensicIntegrity 245/245)
   - the NU1903 advisory on ILCompiler 8.0.29
@@ -122,21 +124,25 @@ Commits, oldest first:
 - **OCR region boxes** remain a separate follow-up.
 
 ### 3.4 Smaller open items (unchanged)
-- **Programs "Most seen".** It is now pure count. Ask the operator whether to go back to the risk-first order (findings → unsigned → user folder) with count as a tiebreak. Asked twice, no answer yet.
+- **Programs "Most seen": DONE.** Operator agreed. Order is risk first (finding High+ → finding → unsigned → user folder → rest), count as tiebreak, in `screens/parts/programs.js`. If the operator meant pure count, move `rankOf` back after the count terms.
 - **Unchecked by eye:** Search, Network, Machine and Correlation at 1100px and in paper. The Windows, Linux and iPhone reports have not been probed with the round-3/4 changes.
 - **Never seen:** a SEIZE render, print to real paper, real-mouse column resize, and the drawer "Cited by" list.
 - **PII "In context" chips** need `prettyEnum` labels.
 
-### 3.5 Real Mac report
-- **What exists now.** The operator asked for a report from OLD data. `new/mac-2026-11-12.html` is the 2026-11-05 regen4 data reinjected into the current `dist-next`.
-  - Probes: 0 JS errors, no overflow on dashboard/critical/story/machine/correlation/search.
-  - Verdict: REVIEW 42.
-  - It has no previews and the old severities. The sidebar shows raw module ids (`crossplatform.browser`, not "Browser Data") and "0s scan time". The likely cause is old data missing those fields, but this is **unconfirmed**. Check whether the template should fall back to friendly names.
-- **Fresh sweep (needs sudo, operator runs it; ~50 min).** The binary is already built (`dotnet build src/ForenSight.Cli -c Release`):
-  ```
-  ! cd "/Users/priyanshu/Desktop/Forensic Tool/ForenSight" && sudo src/ForenSight.Cli/bin/Release/net8.0/forensight scan --template full-forensic-sweep --lab --content-extraction --target / --sidecar sidecar --output /Volumes/exFAT/ForenSight-runs/2026-11-12-mac-sweep --case-number 2026-CF-1112 --license dev-license/license.forensight
-  ```
-  Then run `python3 tools/ui-next/reinject.py <out>/2026-CF-1112/report.html src/report-template/dist-next/template.html <out>/report-next.html` and compare it with `old/mac-lab.html`.
+### 3.5 Real Mac report: FRESH SWEEP DONE (2026-11-12)
+- **Output.** `/Volumes/exFAT/ForenSight-runs/2026-11-12-mac-sweep/2026-CF-1112/`. The new UI is `report-next.html` in that folder, beside `thumbs/` so previews load. The old UI is `report.html`.
+  - Run with `sudo` in Terminal.app, not with `!`: the `!` prompt cannot take a sudo password, so the command silently never ran the first time.
+- **Numbers.**
+  - 63m 53s, 14 modules.
+  - 1,034,223 facts; 821,210 noise removed; 45,765 in the report.
+  - Verdict REVIEW 40: 1 critical item (FileVault), 11 findings.
+  - 538 critical hits (1 Critical, 537 High); 399 files in `thumbs/`.
+- **Probe.** 0 JS errors and no overflow. The sidebar shows friendly module names and the real scan time, so the raw-id / "0s" problem in `new/mac-2026-11-12.html` was the old data, not the template. No fallback needed.
+- **Checked by eye:** dashboard and Critical hits (dark, 1440). **Not yet checked:** gallery, drawer, Programs on this data.
+- **NEW OPEN ITEM: the sweep scanned our own old outputs.** `--target /` walked `/Volumes/exFAT/ForenSight-runs/...`, which holds earlier reports and screenshots. Those raised High "API key" hits, labelled `user document`. Two questions to settle:
+  1. Should content extraction skip earlier ForenSight output folders (`facts.json` + `footprint.json` + `SHA256SUMS.txt` side by side)?
+  2. Should a path on an external volume be called a "user document" at all? `/Volumes/*` is not a home folder.
+  This is a filtering change to an approved module, so no gateway is needed, but check `docs/MODULE-INTELLIGENCE-PASS.md` first.
 
 ### 3.6 Then
 1. Run the full `dotnet test` once, then commit and push. The author is Priyanshu only, with no co-author line.
