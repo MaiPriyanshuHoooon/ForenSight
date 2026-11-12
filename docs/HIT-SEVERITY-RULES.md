@@ -125,3 +125,5 @@ These analyzers already tier by evidence (confirmed state High or Critical, heur
 Calibration holds: the seeded Windows VM reads SEIZE and the real laptop reads LOW PRIORITY, both unchanged (the verdict does not read hit severity, section 6).
 
 Correlation tiers (Low / Medium / High): Windows VM 1/23/8 to 1/20/11 (3 findings gain High); Linux VM 1/18/3 to 1/12/9 (6 cloud-sync "flagged file" findings gain High, all on seeded files with confirmed financial hits); mac 2026-11-05 1/49/0 to 1/13/0 and p5 mac 1/48/1 to 1/11/1 (Medium findings fall away because the Medium hits that fed them dropped to Low, no High change); laptop unchanged at 1/0/0. No finding count or verdict moved up.
+
+**Operator decision (2026-11-12):** all five calibration choices above were accepted as written: contact capped at Medium, PII never Critical, confirmed Aadhaar/PAN may reach High, financial hits need a label word for High, 3+ distinct keyword terms lift a tier.
