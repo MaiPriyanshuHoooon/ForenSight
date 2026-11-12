@@ -106,3 +106,22 @@ These analyzers already tier by evidence (confirmed state High or Critical, heur
 ## 7. Replay (re-analysis without re-collecting)
 
 `HitSeverityReplayTests` re-rates the saved PII, keyword and regex hits of a `facts.json` from their stored fields (value, context snippet, path) with the current rules, then replays `AnalysisPostPass` on both versions and prints the distribution and verdict. Env: `FS_HITRATE_FACTS`, `FS_HITRATE_OUT`, `FS_HITRATE_OS` (`MacOS` or `Windows`), optional `FS_HITRATE_KIND`. It uses the 160-char saved snippet as context, so a label word more than 80 characters from a value is invisible to it; a live re-scan sees the whole field.
+
+### Replay results (2026-11-12, `HitSeverityReplayTests`, current rules; raw output in `/Volumes/exFAT/ForenSight-runs/2026-11-12-hit-severity/<name>/rerate.txt`)
+
+| Dataset | Hit type | Before (L/M/H) | After (L/M/H) | Verdict before / after |
+|---|---|---|---|---|
+| Windows seeded VM (`reports/p2-sweep/VM-run2`) | PII | 2 / 295 / 178 | 281 / 129 / 65 | SEIZE 77 / SEIZE 77 |
+| | Keyword | 0 / 56 / 0 | 0 / 10 / 46 | |
+| | Regex | 0 / 8 / 0 | 8 / 0 / 0 | |
+| Real laptop (`reports/p2-sweep/LAPTOP`) | PII | 208 / 281 / 8 | 497 / 0 / 0 | LOW 0 / LOW 0 |
+| | Regex | 0 / 1 / 2 | 3 / 0 / 0 | |
+| 2026-11-05 mac sweep (carries the seeded test corpus, not a clean laptop) | PII | 890 / 9050 / 3763 | 12615 / 1031 / 57 | SEIZE 48 / SEIZE 48 |
+| | Keyword | 0 / 463 / 0 | 135 / 126 / 202 | |
+| | Regex | 0 / 477 / 96 | 516 / 47 / 10 | |
+| Linux VM (`p5/vmout/FINAL`) | PII | 1 / 504 / 321 | 450 / 252 / 124 | SEIZE 62 / SEIZE 62 |
+| 2026-11-10 mac ladder2 | PII | 5701 / 133 / 6 | 5169 / 615 / 56 | REVIEW 40 / REVIEW 40 |
+
+Calibration holds: the seeded Windows VM reads SEIZE and the real laptop reads LOW PRIORITY, both unchanged (the verdict does not read hit severity, section 6).
+
+Correlation tiers (Low / Medium / High): Windows VM 1/23/8 to 1/20/11 (3 findings gain High); Linux VM 1/18/3 to 1/12/9 (6 cloud-sync "flagged file" findings gain High, all on seeded files with confirmed financial hits); mac 2026-11-05 1/49/0 to 1/13/0 and p5 mac 1/48/1 to 1/11/1 (Medium findings fall away because the Medium hits that fed them dropped to Low, no High change); laptop unchanged at 1/0/0. No finding count or verdict moved up.
