@@ -29,11 +29,11 @@
          of public hashes; its integrity comes from the .sig, which is NOT exempt. -->
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest"
                            DenylistExempt="true"
-                           DevSha256="9829708aa1d8239a3ee300192ff5e04f93076d0c830dcfef54ab93847bc8759b"
-                           ReleaseSha256="9829708aa1d8239a3ee300192ff5e04f93076d0c830dcfef54ab93847bc8759b" />
+                           DevSha256="9fd4f834b17a32ff3187b3b2a31b08027332210d5b4ae70657579d5e3c53a0a9"
+                           ReleaseSha256="9fd4f834b17a32ff3187b3b2a31b08027332210d5b4ae70657579d5e3c53a0a9" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest.sig"
-                           DevSha256="d44649a4ed63dcca26ca387a9fd970a7217a3f74d0bd92f69a3eacf9a97079f5"
-                           ReleaseSha256="7ec83fb42ae29ffbf544ff3dd416a247ab196d0dfe2146750d3ab788bd903214" />
+                           DevSha256="8a54e2cad68e6d4366a009e1c955b50fe03ee88b6fdead1b9d1e571637e5bc91"
+                           ReleaseSha256="165c8ef98b2c50252e0caa6f4c634e646a8fd6d7d3f914916e647f7fcd97ba4d" />
   </ItemGroup>
 
   <!-- PrepareForPublish, not Publish: BeforeTargets="Publish" fires AFTER CopyFilesToPublishDirectory,

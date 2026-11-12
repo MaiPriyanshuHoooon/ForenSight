@@ -43,8 +43,8 @@ cp "$WORK/x/LICENSE" "$OUT/licenses/pdfium-binaries-LICENSE.txt"
 cp "$WORK/x/licenses/"* "$OUT/licenses/"
 cp "$WORK/x/VERSION" "$OUT/licenses/pdfium-VERSION.txt"
 
-# 2. The helper: NativeAOT, self-contained, one file.
-dotnet publish "$HERE/PdfRender.csproj" -c Release -r "$RID" -o "$WORK/pub" >/dev/null
+# 2. The helper: NativeAOT, self-contained, one file. NuGetAudit off: the advisory fetch hangs offline and never changes the bytes.
+dotnet publish "$HERE/PdfRender.csproj" -c Release -r "$RID" -p:NuGetAudit=false -o "$WORK/pub" >/dev/null
 cp "$WORK/pub/$HELPER" "$OUT/"
 
 echo "pdf-render/$SLOT ready (pdfium $PDFIUM_TAG):"

@@ -138,7 +138,7 @@ public sealed class PdfPageRenderTests
     }
 
     [Fact]
-    public void An_unsigned_helper_is_never_executed_and_the_footprint_says_so()
+    public void A_helper_not_matching_the_embedded_manifest_is_never_executed_and_the_footprint_says_so()
     {
         if (OperatingSystem.IsWindows()) return; // stub is a POSIX shell script
         using var target = new TempDirectory();
@@ -150,14 +150,14 @@ public sealed class PdfPageRenderTests
         var pdf = PdfRenderFixture.Pdf(target.Path, "a.pdf", new[] { "secret 4111111111111111" });
         var footprint = new FootprintLog();
 
-        // Production delegate: the embedded (dev) manifest pins no pdf-render digest, so this is the unsigned state.
+        // Production delegate: the stub matches no pdf-render pin in the embedded manifest (unpinned slot or swapped bytes).
         var result = ThumbnailStage.Attach(new[] { PdfRenderFixture.Hit(pdf, "4111111111111111"), PdfRenderFixture.Hit(pdf, "4111111111111111") },
             footprint, output.Path, 2, CancellationToken.None, PdfPageRender.Render, sidecar.Path);
 
         Assert.False(File.Exists(marker));
         Assert.All(result, f => Assert.DoesNotContain(ThumbnailStage.FileField, f.Fields.Keys));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("PDF render helper not in signed manifest: 2 PDF hits shown as snippets"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("is not pinned in the signed manifest"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("refusing to exec"));
         Assert.Empty(Directory.GetFileSystemEntries(output.Path)); // work folder purged, no thumbs/
     }
 
