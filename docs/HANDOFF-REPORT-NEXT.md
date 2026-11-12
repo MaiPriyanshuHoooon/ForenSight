@@ -101,7 +101,13 @@ Commits this session:
   - **Hidden fields.** Keep `Thumbnail*`, `snippetMatch*` and `matchRegion` out of the drawer's "All fields" list and out of the table columns, but keep them in exports.
 - Test with FAKE previews in a copy of a reinjected report: generated JPEGs, never real case images. Cover the base64 / file-only / missing-file cases.
 
-### 3.3 PDF page render helper (core-backend; BUILT 2026-11-12, unsigned until the operator's ceremony)
+### 3.3 PDF page render helper (core-backend; BUILT 2026-11-12, macOS SIGNED 2026-11-12 `b09e99a`)
+
+**Status 2026-11-12:** the ceremony signed the two macOS slots. Production was verified with a Release osx-arm64 build, the USB licence and a synthetic PDF: `cleared to exec` for both files and "PDF page previews: 4 of 4". **Still open:**
+- **All 6 shipped RIDs.** The helper still knows only 4 slots. Add `windows-arm64` and `linux-arm64` to `LicenseService.AcquirerBinaryNames`, `build-sidecar.sh` and the slot lookup.
+- **Builds on the ARM VMs.** Both VMs are ARM, so NativeAOT x64 can't build there. Decide: drop AOT for the helper (it then builds every RID on the Mac), or build x64 on the Windows laptop with VS C++ tools and cross-compile linux-x64.
+- **A second ceremony** for those 4 slots.
+
 - **Built** as designed, recorded in `docs/gateways/critical-hits-thumbnails.md` §A.1.1:
   - `tools/pdf-render/` holds the NativeAOT helper plus `build-sidecar.sh`. pdfium is `bblanchon/pdfium-binaries` `chromium/8125`, pinned per archive by SHA-256.
   - `PdfPageRender.cs` (Modules) is the render path. `PdfPageRenderDelegate` (Core) is the seam, wired in the CLI and the GUI.
