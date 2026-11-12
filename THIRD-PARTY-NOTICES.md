@@ -660,6 +660,32 @@ exact bytes, which is what an examiner challenging an OCR-derived hit would ask 
 See §2.7. `avml` / `avml-aarch64` = **Microsoft AVML v0.20.0, MIT**. `forenram_x64.exe` /
 `forenram_arm64.exe` = first-party, built from `native/winram/`.
 
+### 5.7 PDF page render helper (Gateway #16 §A.1, built 2026-11-12)
+
+`sidecar/pdf-render/<os>-<arch>/` holds two files. ForenSight starts the helper as a child process, and it runs only after both digests match the signed acquirer manifest. pdfium is never loaded into ForenSight's own process.
+
+| Component | Version | Licence | Verification |
+|---|---|---|---|
+| `pdf-render` / `pdf-render.exe` | built from `tools/pdf-render/` | first-party | — |
+| `libpdfium.dylib` / `libpdfium.so` / `pdfium.dll` — PDFium, prebuilt by **bblanchon/pdfium-binaries** | release tag **`chromium/8125`** (PDFium 158.0.8125.0). Archive SHA-256s are pinned in `tools/pdf-render/build-sidecar.sh`: mac-arm64 `4939bd93…a9e`, mac-x64 `8a519353…b0`, linux-x64 `e1c3ce6e…659`, win-x64 `9a964261…b8b` | PDFium: **BSD-3-Clause** (The PDFium Authors). The binary distribution's build scripts: **MIT** (© 2014-2025 Benoît Blanchon). | **VERIFIED 2026-11-12**: all four archives downloaded, pins matched, and `LICENSE` + `licenses/pdfium.txt` read |
+
+PDFium statically links Chromium third-party code. Its licence texts ship in the archive's `licenses/`. `build-sidecar.sh` copies them, and the distribution's `LICENSE`, to `sidecar/pdf-render/<slot>/licenses/`. **They must travel with the binary.**
+
+| Bundled library | Licence (from the archive's own text) |
+|---|---|
+| abseil, highway, dragonbox | Apache-2.0 (dragonbox also Boost-1.0) |
+| FreeType | FreeType Licence (FTL), taken under its FTL option, which requires the credit line in §10 |
+| HarfBuzz | MIT ("Old MIT") |
+| ICU | Unicode-3.0 / ICU. Its GPL mentions cover autoconf build scripts carrying the Autoconf exception, not the shipped library. |
+| lcms2, fast_float, simdutf | MIT |
+| libjpeg-turbo | IJG + BSD-3-Clause + zlib |
+| libopenjpeg | BSD-2-Clause |
+| libpng, zlib | libpng / zlib |
+| agg 2.3 | BSD-style (agg23.txt) |
+| llvm-libc | Apache-2.0 WITH LLVM-exception |
+
+There is no GPL/LGPL code in effect, and it would not matter here anyway: this is a separate, unmodified-library process, not a link into ForenSight.
+
 ### 5.6 Phone triage tools (Gateways #26 / #27) — NOT YET ON THE SIDECAR
 
 Not shipped yet; listed so they are not forgotten when they are. **UNVERIFIED** until the binaries are
@@ -801,6 +827,9 @@ licenses/
   dotnet/THIRD-PARTY-NOTICES.TXT
   skiasharp/THIRD-PARTY-NOTICES.txt
   harfbuzzsharp/THIRD-PARTY-NOTICES.txt
+  pdfium/                       = sidecar/pdf-render/<slot>/licenses/ (§5.7), plus the FreeType credit:
+                                "Portions of this software are copyright © The FreeType Project
+                                (www.freetype.org). All rights reserved."
   WRITTEN-SOURCE-OFFER.txt      only if §9 item 2 forces it; §2.1 no longer does
 ```
 

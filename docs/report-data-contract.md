@@ -292,17 +292,20 @@ Each `#forensight-data-mN` island is a bare array of these, all sharing that isl
   Medium, High, CriticalFde or CriticalIoc. Every key is **absent, never null**, when it does not
   apply.
   - `ThumbnailFile`: the preview's path relative to the report folder, always `thumbs/<20 hex>.jpg`
-    or `.png`. It is set on every fact whose file rendered: an image hit with a `path`, Medium only
-    when the file has an image extension, never a PDF. The value is in facts.json, case.sqlite and
-    report.html. Several facts on one file share one preview.
+    or `.png`. It is set on every fact whose file rendered: an image hit with a `path` (Medium only
+    when the file has an image extension), or a PDF hit whose page the signed `pdf-render` helper
+    rendered (Gateway #16 §A.1; one JPEG per PDF page). The value is in facts.json, case.sqlite and
+    report.html. Several facts on one file (or one PDF page) share one preview.
   - `ThumbnailMime`: `image/jpeg` or `image/png`. Always present together with `ThumbnailFile`.
   - `ThumbnailBase64`: raw base64, no `data:` prefix. It is in **report.html only**: at most 500
     facts, most severe first, newest within a tier, also bound by a 64 MB budget. facts.json and
     case.sqlite never carry it.
   - `ThumbnailSourceWidth` / `ThumbnailSourceHeight`: the source image's pixel size, as integer
-    strings.
-  - `matchRegion` (reserved, **no producer yet**): `x,y,w,h[;x,y,w,h…]` in source pixels. When it
+    strings. For a PDF hit, the rendered page's pixel size (equal to the preview's).
+  - `matchRegion`: `x,y,w,h[;x,y,w,h…]` in source pixels. When it
     is present the tile draws a box at `region / ThumbnailSourceWidth|Height` × the displayed size.
+    Produced today only for PDF hits (PdfPig letter boxes, one per text line, touching boxes merged);
+    absent on a scanned/OCR-only page or a rotated page. OCR image boxes are still open.
   - `snippetMatchStart` / `snippetMatchLength`: UTF-16 offset and length of the match inside
     `contextSnippet`, so `snippet.slice(start, start + length)` is the match. They are set on any
     Medium+ hit with both `contextSnippet` and `matchedValue` when the match is found in the snippet.
@@ -315,7 +318,8 @@ Each `#forensight-data-mN` island is a bare array of these, all sharing that isl
     not inline — open report.html beside its thumbs/ folder"), as carved pictures already do. Never
     use any other value as a `src`: a report must not issue a request outside its folder.
   - Otherwise draw the snippet card from `contextSnippet` + `snippetMatchStart`/`Length`. A PDF hit
-    always lands here.
+    lands here whenever the helper is not provisioned, not in the signed manifest, or could not
+    locate/render the page (the footprint says which).
   - Hide `ThumbnailBase64`, `ThumbnailMime`, `ThumbnailFile`, `ThumbnailSource*` and `snippetMatch*`
     from field lists, the same way the two thumbnail keys already are.
 

@@ -101,17 +101,26 @@ Commits this session:
   - **Hidden fields.** Keep `Thumbnail*`, `snippetMatch*` and `matchRegion` out of the drawer's "All fields" list and out of the table columns, but keep them in exports.
 - Test with FAKE previews in a copy of a reinjected report: generated JPEGs, never real case images. Cover the base64 / file-only / missing-file cases.
 
-### 3.3 PDF page render helper (core-backend; NOT started, design settled)
-- The operator approved:
-  - **build now, sign later**;
-  - downloading prebuilt pdfium from **bblanchon/pdfium-binaries** at dev/build time, pinned by release tag plus the SHA-256 of each archive, with its licence checked.
-- Design:
-  - **The helper.** A NativeAOT C# console helper (`tools/pdf-render/`) P/Invokes pdfium. It is built for osx-arm64, osx-x64, win-x64 and linux-x64, takes an argument array, and reads the PDF read-only. It writes only under the output dir, makes no network calls, and holds no caches.
-  - **The render path.** It lives in **Modules**, because PdfPig and `AcquirerManifest` live there. Core's `ThumbnailStage` calls it through a delegate, the same pattern as `NoiseClassifierDelegate`. ThumbnailStage passes `(pdfPath, matchedValue, snippet, thumbsDir)` and gets back a preview plus `matchRegion`, or a failure reason.
-  - **The highlight.** PdfPig finds the page and the letter boxes, and the match gets a translucent fill.
-  - **Trust.** Verify exactly like AVML/ForenRam (`AcquirerManifest.VerifyDigest` against the Ed25519-signed `forensight-acquirers.manifest`). **No bypass.** Until it is signed, PDF hits fall back to the snippet card and the footprint says "PDF render helper not in signed manifest: N PDF hits shown as snippets".
-  - **Operator ceremony.** Signing needs the RELEASE private seed, which the agent cannot reach: `dev-provisioning.json` is not in the tree, and production uses `assets/release-anchors/` via `./run-ceremony.sh --restore`. Write the exact ceremony steps into gateway §A.1 and here: which files get re-signed, and which `ReleaseSha256` pins in `Directory.Build.targets` change.
-  - **Paperwork.** Add third-party notices (pdfium BSD-3/Apache-2 plus the distribution's licence) and update the release-packaging doc. Don't trigger CI.
+### 3.3 PDF page render helper (core-backend; BUILT 2026-11-12, unsigned until the operator's ceremony)
+- **Built** as designed, recorded in `docs/gateways/critical-hits-thumbnails.md` §A.1.1:
+  - `tools/pdf-render/` holds the NativeAOT helper plus `build-sidecar.sh`. pdfium is `bblanchon/pdfium-binaries` `chromium/8125`, pinned per archive by SHA-256.
+  - `PdfPageRender.cs` (Modules) is the render path. `PdfPageRenderDelegate` (Core) is the seam, wired in the CLI and the GUI.
+  - The tests are `PdfPageRenderTests` and `PdfPageRenderIntegrityTests`.
+- **What ships today.** The embedded manifest pins no `pdf-render/…` digest. Every PDF hit therefore keeps the snippet card, and the footprint says "PDF render helper not in signed manifest: N PDF hits shown as snippets". There is no bypass.
+- **Measured** on the 2026-11-05 sweep's 399 PDF hits, with a dev-signed manifest through the test seam:
+  - +10.6–12.0 s, which is ~0.35% of that 51.5-minute sweep;
+  - 383 of 399 hits previewed, 367 with a box.
+- **Operator ceremony.** Full text is in gateway §A.1.2; run it in your own terminal:
+  1. `tools/pdf-render/build-sidecar.sh sidecar <rid>` for osx-arm64 and osx-x64 on the Mac, linux-x64 on the VM, and win-x64 in Git Bash on Windows.
+  2. Stage `sidecar/acquirers/*` plus `sidecar/pdf-render/` in one folder `$S`.
+  3. Run `./run-ceremony.sh --restore`.
+  4. Run `license resign-acquirers --provisioning restored-anchors/production-release-provisioning.json --acquirers-dir $S --out-dir assets/release-anchors`. It must print 12 names.
+  5. Run the same command with `--provisioning tests/ForenSight.Tests/Resources/dev-release-provisioning.json --out-dir src/ForenSight.Modules/Resources`. Then `cmp` the two manifests: they must be identical.
+  6. In `Directory.Build.targets`, update the manifest `DevSha256` = `ReleaseSha256` (the new manifest hash) and the `.sig` `DevSha256` (dev sig) and `ReleaseSha256` (production sig). The other three anchors are unchanged.
+  7. Run the ReleaseAnchorGuard, Licensing, RamAcquisition and PdfPageRender tests, then commit.
+  8. Run `--install-anchors`, a Release publish and a real PDF-hit scan. The footprint must show "cleared to exec" and "PDF page previews: N of N". Then `git checkout src/ForenSight.Modules/Resources/`.
+  9. `rm -rf restored-anchors $S`.
+- **Still open.** The Linux and Windows helpers are not yet built or run on their own OS; only the archive pins were verified. The release-packaging doc and the notices are updated (§2–§9 of `docs/manual/14-release-packaging.md`, `THIRD-PARTY-NOTICES.md` §5.7).
 - **Matched-region boxes for OCR images** are a separate follow-up. Tesseract word boxes are parsed and then thrown away today, so carrying them means changing content extraction and the analyzer.
 
 ### 3.4 Smaller open items
@@ -150,7 +159,7 @@ Commits this session:
 | 4 | report-frontend ("shell") | Round 3 shell and screens (9 items) | ✅ Done (`b66d748`) |
 | 5 | report-frontend ("graphs") | Network flowy, correlation graph and flow strip, calm graphs, phone graph, clipping fix | ✅ Done (`b66d748`) |
 | 6 | analyzer-dev | Confidence-based hit severity | ⏸ **Stopped before the replay and full suite** (§3.1) |
-| 7 | core-backend | Hit previews to `thumbs/`, inline 500 | ✅ Done (`b66d748`). PDF helper ⏸ not started (§3.3). |
+| 7 | core-backend | Hit previews to `thumbs/`, inline 500 | ✅ Done (`b66d748`). PDF helper built, unsigned; operator ceremony pending (§3.3). |
 
 Lessons from these runs:
 - The agents verify by probe numbers. Still open the key screenshots yourself: that is how the Gaming Apps regression (a thin app strip that dropped fields) and the network-map clipping were caught.

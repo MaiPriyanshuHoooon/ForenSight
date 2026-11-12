@@ -945,14 +945,15 @@ internal static class MemoryAcquirerRunner
         await ProcessRunner.RunAsync(chmod, new[] { "+x", binaryPath }, moduleId, "RAM Acquirer chmod", context.Footprint, ct, TimeSpan.FromSeconds(10));
     }
 
-    private static (string Dir, bool UsedTmpfs) ChooseWorkDir(string outputDir)
+    /// <summary>Off-target exec folder under <paramref name="outputDir"/> (tmpfs on FAT media); shared with PdfPageRender's helper staging.</summary>
+    internal static (string Dir, bool UsedTmpfs) ChooseWorkDir(string outputDir, string prefix = "forensight-acquirer-")
     {
         // Default: off-target output working dir. Fallback: RAM-backed tmpfs if it exists AND the
         // output media is FAT/exFAT (no Unix exec bit to chmod). Detecting noexec authoritatively
         // requires an exec attempt; the format check is the cheap, honest pre-filter.
-        var work = Path.Combine(outputDir, ".forensight-acquirer-" + Guid.NewGuid().ToString("N")[..8]);
+        var work = Path.Combine(outputDir, "." + prefix + Guid.NewGuid().ToString("N")[..8]);
         if (!OperatingSystem.IsWindows() && Directory.Exists(TmpfsFallback) && IsExecHostileFilesystem(outputDir))
-            return (Path.Combine(TmpfsFallback, "forensight-acquirer-" + Guid.NewGuid().ToString("N")[..8]), true);
+            return (Path.Combine(TmpfsFallback, prefix + Guid.NewGuid().ToString("N")[..8]), true);
         return (work, false);
     }
 

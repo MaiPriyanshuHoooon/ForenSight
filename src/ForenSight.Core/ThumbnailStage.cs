@@ -7,6 +7,21 @@ using SixLabors.ImageSharp.Processing;
 
 namespace ForenSight.Core;
 
+/// <summary>One PDF hit to preview: the file, and the value plus snippet that locate the match on a page.</summary>
+public sealed record PdfRenderRequest(string PdfPath, string? MatchedValue, string? Snippet);
+
+/// <summary>A PDF page preview written to <c>thumbs/</c> (RelativeFile, page pixel size, optional <c>matchRegion</c> in those pixels), or why not (FailReason).</summary>
+public sealed record PdfRenderResult(string? RelativeFile, int Width, int Height, string? MatchRegion, string? FailReason);
+
+/// <summary>
+/// Gateway #16 §A.1 Option A: the PDF page render path. It lives in Modules (PdfPig, the signed acquirer
+/// manifest and the sidecar helper all live there) and Core must not reference Modules, so it is injected
+/// like <see cref="NoiseClassifierDelegate"/>. One call per scan: returns one result per request, in order,
+/// writes only into <paramref name="thumbsDir"/> and its own purged work folder beside it, and never throws.
+/// </summary>
+public delegate IReadOnlyList<PdfRenderResult> PdfPageRenderDelegate(
+    IReadOnlyList<PdfRenderRequest> requests, string thumbsDir, string sidecarBaseDirectory, FootprintLog footprint, int workers, CancellationToken cancellationToken);
+
 /// <summary>
 /// Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1 LOCKED) — the
 /// post-analyzer, pre-write thumbnail pass. NOT a collector and NOT an analyzer: it runs once in
@@ -15,8 +30,9 @@ namespace ForenSight.Core;
 /// a rendered preview to facts an analyzer ALREADY flagged.
 ///
 /// Qualifying subset (amended 2026-11-12): <see cref="Severity.Medium"/> and above AND a <c>path</c>
-/// field pointing at a file that exists — Medium only when the file has an image extension, PDFs never
-/// (no permissive rasterizer; snippet card instead). Volume/process/socket-level Critical facts carry
+/// field pointing at a file that exists — Medium only when the file has an image extension. PDFs (any
+/// Medium+ tier) go to the injected <see cref="PdfPageRenderDelegate"/>; without one, or when its helper is
+/// not in the signed manifest, they keep the snippet card. Volume/process/socket-level Critical facts carry
 /// no <c>path</c> and are never touched. This is NOT a "thumbnail every image on the target" pass.
 ///
 /// Output: one preview file per distinct source under <c>&lt;output&gt;/thumbs/</c>, referenced by
@@ -138,6 +154,12 @@ public static class ThumbnailStage
     /// <summary>Folder under the operator's output folder that holds every rendered preview, uncapped.</summary>
     public const string ThumbsFolder = "thumbs";
 
+    /// <summary>Field key: the match's box(es) on the preview, <c>x,y,w,h[;…]</c> in source pixels (for a PDF, the rendered page's pixels).</summary>
+    public const string MatchRegionField = "matchRegion";
+
+    /// <summary>The FailReason a <see cref="PdfPageRenderDelegate"/> returns when its helper's digest is not pinned in the signed acquirer manifest.</summary>
+    public const string PdfHelperUntrusted = "PDF render helper not in signed manifest";
+
     // Extensions ImageSharp 2.1 decodes; a Medium hit is only opened when its file carries one (High+ keeps the any-extension probe for renamed images).
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".dib", ".tif", ".tiff", ".webp", ".tga", ".pbm", ".pgm", ".ppm" };
@@ -154,7 +176,8 @@ public static class ThumbnailStage
     /// Renders run in parallel (<paramref name="workers"/>); footprint lines are recorded afterwards
     /// in input order so the log is deterministic. Runs in Live Triage and Lab Mode alike.
     /// </summary>
-    public static List<Fact> Attach(IReadOnlyList<Fact> facts, FootprintLog footprint, string outputDirectory, int workers, CancellationToken cancellationToken)
+    public static List<Fact> Attach(IReadOnlyList<Fact> facts, FootprintLog footprint, string outputDirectory, int workers, CancellationToken cancellationToken,
+        PdfPageRenderDelegate? pdfRenderer = null, string? sidecarBaseDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(footprint);
@@ -163,6 +186,8 @@ public static class ThumbnailStage
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var result = new List<Fact>(facts.Count);
         var byPath = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        // PDF hits keyed by (path, matched value): each value may sit on a different page, so each gets its own page and region.
+        var pdfGroups = new Dictionary<(string Path, string Value), List<int>>();
         int pdfHits = 0, hits = 0;
         for (var i = 0; i < facts.Count; i++)
         {
@@ -179,7 +204,11 @@ public static class ThumbnailStage
             var ext = Path.GetExtension(path);
             if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             {
-                pdfHits++; // no permissive in-process page rasterizer exists in the tree; the report draws the snippet card instead
+                pdfHits++;
+                var key = (path, fact.Fields.GetValueOrDefault("matchedValue") ?? "");
+                if (!pdfGroups.TryGetValue(key, out var group))
+                    pdfGroups[key] = group = new List<int>();
+                group.Add(i);
                 continue;
             }
             if (fact.Severity == Severity.Medium && !ImageExtensions.Contains(ext))
@@ -227,15 +256,70 @@ public static class ThumbnailStage
             }
         }
 
+        var pdfLine = AttachPdfPreviews(result, pdfGroups, pdfHits, thumbsDir, sidecarBaseDirectory, pdfRenderer, footprint, degree, cancellationToken);
+
         footprint.Record(FootprintKind.Other, ModuleId,
             $"Hit previews (Gateway #16, amended 2026-11-12): {hits:N0} Medium/High/Critical hit(s); {paths.Length:N0} distinct file(s) " +
             $"qualified for an image preview and each was read at most once; {written:N0} preview(s) written to '{ThumbsFolder}/' inside " +
             $"the operator's output folder (uncapped, never the target), referenced by {factsWithFile:N0} fact(s). Not rendered: " +
             (failures.Count == 0 ? "none" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ". " +
-            $"{pdfHits:N0} hit(s) inside PDFs were not opened for a page render — no permissively licensed PDF rasterizer is in the " +
-            "dependency tree — and show as a text-snippet card instead. Medium hits in non-image files are not opened. " +
+            pdfLine + " Medium hits in non-image, non-PDF files are not opened. " +
             $"Took {clock.Elapsed.TotalSeconds:F1} s on up to {degree} worker thread(s).");
         return result;
+    }
+
+    // §A.1 Option A: hands PDF hits to the injected renderer and stamps each fact; returns the footprint sentence.
+    private static string AttachPdfPreviews(List<Fact> result, Dictionary<(string Path, string Value), List<int>> groups, int pdfHits, string thumbsDir,
+        string? sidecar, PdfPageRenderDelegate? renderer, FootprintLog footprint, int workers, CancellationToken ct)
+    {
+        if (pdfHits == 0)
+            return "No hit was inside a PDF.";
+        if (renderer is null || string.IsNullOrEmpty(sidecar))
+            return $"{pdfHits:N0} hit(s) inside PDFs were not rendered — no PDF render helper is wired into this run — and show as a text-snippet card.";
+
+        var keys = groups.Keys.ToArray();
+        var requests = keys.Select(k => new PdfRenderRequest(k.Path, k.Value.Length == 0 ? null : k.Value,
+            result[groups[k][0]].Fields.GetValueOrDefault("contextSnippet"))).ToArray();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        IReadOnlyList<PdfRenderResult> outcomes;
+        try { outcomes = renderer(requests, thumbsDir, sidecar, footprint, workers, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"{pdfHits:N0} hit(s) inside PDFs show as a text-snippet card: the PDF renderer failed as a whole ({ex.GetType().Name}).";
+        }
+
+        int rendered = 0;
+        var failures = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        for (var k = 0; k < keys.Length; k++)
+        {
+            var o = k < outcomes.Count ? outcomes[k] : new PdfRenderResult(null, 0, 0, null, "no result returned");
+            if (o.RelativeFile is null || !o.RelativeFile.StartsWith(ThumbsFolder + "/", StringComparison.Ordinal))
+            {
+                var reason = o.FailReason ?? "not rendered";
+                failures[reason] = failures.GetValueOrDefault(reason) + groups[keys[k]].Count;
+                continue;
+            }
+            foreach (var i in groups[keys[k]])
+            {
+                var fields = new Dictionary<string, string?>(result[i].Fields)
+                {
+                    [FileField] = o.RelativeFile,
+                    [MimeField] = "image/jpeg",
+                    [SourceWidthField] = o.Width.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    [SourceHeightField] = o.Height.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                };
+                if (!string.IsNullOrEmpty(o.MatchRegion))
+                    fields[MatchRegionField] = o.MatchRegion;
+                result[i] = result[i] with { Fields = fields };
+                rendered++;
+            }
+        }
+
+        if (failures.Count == 1 && failures.ContainsKey(PdfHelperUntrusted))
+            return $"{PdfHelperUntrusted}: {pdfHits:N0} PDF hits shown as snippets.";
+        return $"PDF page previews: {rendered:N0} of {pdfHits:N0} hit(s) inside PDFs got a page render ({keys.Length:N0} distinct file/value pair(s), " +
+               $"{clock.Elapsed.TotalSeconds:F1} s); the rest show as a text-snippet card — " +
+               (failures.Count == 0 ? "none failed" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ".";
     }
 
     // An analyzer-scored finding at Medium or above — the amended scope.
