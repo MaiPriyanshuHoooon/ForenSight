@@ -53,7 +53,7 @@
 /* spec sheet */
 
 .ss-card h3 { margin: 0 0 var(--s3); font-size: var(--fs-footnote); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--label-3); }
-.ss-kv { display: grid; grid-template-columns: minmax(110px, min(40%, 240px)) minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; font-size: var(--fs-subhead); }
+.ss-kv { display: grid; grid-template-columns: fit-content(240px) minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; font-size: var(--fs-subhead); }
 .ss-kv dt { color: var(--label-3); } .ss-kv dd { margin: 0; overflow-wrap: anywhere; }
 .ss-stat { --min: 220px; } .ss-stat .v { font-size: var(--fs-title2); font-weight: 650; letter-spacing: var(--tr-title2); line-height: var(--lh-title2); overflow-wrap: anywhere; } .ss-stat .l { color: var(--label-3); font-size: var(--fs-subhead); margin-top: 2px; }
 .ss-tf { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; } .ss-tf.on { color: var(--sev-low); } .ss-tf.off { color: var(--sev-high); }

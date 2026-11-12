@@ -7,7 +7,8 @@ import { fieldLabelFor, fieldValueFor } from "../../../modules/field-labels.js";
 const TF = new Set(["true", "false", "yes", "no", "enabled", "disabled", "on", "off"]);
 const POS = new Set(["true", "yes", "enabled", "on"]);
 const IDLIKE = /(^|_)(id|pid|ppid|uid|gid|port|serial|year|hash|number|code|version)$/i;
-const show = (k, v) => { if (/^\d+$/.test(String(v))) { if (/bytes$/i.test(k) && Number(v) >= 1024) return `${fmtBytes(v)} (${Number(v).toLocaleString("en-US")} bytes)`; if (String(v).length >= 4 && !IDLIKE.test(k)) return Number(v).toLocaleString("en-US"); } const d = fmtInstant(fieldValueFor(k, v)); return typeof d === "object" ? JSON.stringify(d) : String(d); };
+const SIZE = { K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
+const show = (k, v) => { const sz = /^(\d+(?:\.\d+)?)\s*([KMGT])B?$/i.exec(String(v)); if (sz) return `${fmtBytes(Number(sz[1]) * SIZE[sz[2].toUpperCase()])} (${v})`; if (/(^|_)(percent|pct)$/i.test(k) && /^\d+(\.\d+)?$/.test(String(v))) return `${v}%`; if (/^\d+$/.test(String(v))) { if (/bytes$/i.test(k) && Number(v) >= 1024) return `${fmtBytes(v)} (${Number(v).toLocaleString("en-US")} bytes)`; if (String(v).length >= 4 && !IDLIKE.test(k)) return Number(v).toLocaleString("en-US"); } const d = fmtInstant(fieldValueFor(k, v)); return typeof d === "object" ? JSON.stringify(d) : String(d); };
 export const viable = (facts) => facts.length === 1; // several records read better as a table
 /** Splits a record's non-empty fields into the spec sheet's groups; shared with the app cards so both show every field. */
 export function specGroups(f) {
@@ -26,7 +27,7 @@ export function mount(host, app, ctx) {
     const { dates, flags, rest, longs } = specGroups(f);
     const group = (title, items, fmt) => items.length ? el("section", { class: "vw-card ss-card" }, [el("h3", {}, title), el("dl", { class: "ss-kv" }, items.flatMap(([k, v]) => [el("dt", {}, fieldLabelFor(k)), el("dd", {}, fmt ? fmt(k, v) : show(k, v))]))]) : null;
     const heroSrc = rest.filter(([, v]) => String(v).length <= 24 && !ID_LIKE.test(String(v))).slice(0, 3), heroKeys = new Set(heroSrc.map(([k]) => k));
-    const hero = heroSrc.map(([k, v]) => el("div", { class: "vw-card ss-stat" }, [el("div", { class: "v" }, show(k, v)), el("div", { class: "l" }, fieldLabelFor(k))]));
+    const hero = heroSrc.map(([k, v]) => { const t = show(k, v), i = t.indexOf(" ("); return el("div", { class: "vw-card ss-stat" }, [el("div", { class: "v" }, i > 0 ? t.slice(0, i) : t), el("div", { class: "l" }, fieldLabelFor(k) + (i > 0 ? ` ${t.slice(i + 1)}` : ""))]); }); // big figure stays readable, the raw value rides in the label
     const wrap = el("div", { class: "ss-rec" }, [
       el("div", { class: "av-bar" }, [el("button", { type: "button", class: "vw-btn", onClick: () => open(f, ctx.facts) }, "Open full record")]),
       hero.length ? el("div", { class: "ss-hero" }, hero) : null,
