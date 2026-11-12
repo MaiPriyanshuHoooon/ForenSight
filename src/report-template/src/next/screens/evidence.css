@@ -12,9 +12,9 @@
 .ev-body.panable { cursor: grab; background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; }
 .ev-body.limit { max-height: 520px; }
 .ev-body.ev-panning { cursor: grabbing; }
-.ev-expanded { position: fixed !important; z-index: 38; inset: 24px; background: var(--mat-sheet) !important; box-shadow: var(--shadow-sheet) !important; overflow: auto; display: flex; flex-direction: column; }
+.ev-expanded { position: fixed !important; z-index: 38; inset: 24px 24px 24px calc(var(--sidebar-w, 280px) + var(--sidebar-inset, 12px) * 2 + 12px); overflow: auto; display: flex; flex-direction: column; }
 .ev-expanded .ev-body { flex: 1; min-height: 0; max-height: none !important; height: auto !important; }
-.ev-scrim { position: fixed; inset: 0; z-index: 37; background: rgba(4, 6, 10, .46); }
+.ev-scrim { position: fixed; inset: 0; z-index: 37; background: rgba(2, 4, 8, .68); }
 .ev-date { display: inline-flex; align-items: center; gap: 6px; color: var(--label-3); font-size: var(--fs-footnote); }
 .ev-date input, .ev-select, .ev-input { height: 30px; padding: 0 var(--s3); border-radius: var(--r-control); background: var(--fill-2); color: var(--label-1); border: 0; box-shadow: 0 0 0 1px var(--hairline) inset; font: inherit; font-size: var(--fs-subhead); color-scheme: inherit; }
 .ev-input { min-width: 240px; flex: 1; height: 38px; border-radius: var(--r-pill); padding: 0 var(--s4); font-size: var(--fs-body); }

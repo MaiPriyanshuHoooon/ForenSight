@@ -111,10 +111,10 @@
 .vw-pop .row2 { display: flex; gap: var(--s2); justify-content: space-between; margin-top: var(--s2); }
 .vw-pop .sortrow { display: flex; gap: var(--s2); margin-bottom: var(--s3); }
 
-/* record drawer: floats over content as glass, never pushes layout */
+/* record drawer: floats over content as glass, never pushes layout; fixed 680px = value column of ~470px, measured on the mac data (75% of values <=36 chars, 90% <=104, longer ones wrap) */
 .vw-scrim { position: fixed; inset: 0; z-index: 35; background: rgba(4, 6, 10, .38); opacity: 0; transition: opacity var(--t-sheet) var(--ease); }
 .vw-scrim.in { opacity: 1; }
-.vw-sheet { position: fixed; z-index: 40; top: var(--sidebar-inset, 12px); right: var(--sidebar-inset, 12px); bottom: var(--sidebar-inset, 12px); width: min(540px, calc(100vw - 24px)); border-radius: var(--r-sheet); background: var(--mat-sheet); -webkit-backdrop-filter: var(--mat-sheet-blur); backdrop-filter: var(--mat-sheet-blur); box-shadow: var(--shadow-sheet), 0 0 0 1px var(--hairline) inset; display: flex; flex-direction: column; overflow: hidden; color: var(--label-1); transition: opacity var(--t-sheet) var(--ease), transform var(--t-sheet) var(--ease); }
+.vw-sheet { position: fixed; z-index: 40; top: var(--sidebar-inset, 12px); right: var(--sidebar-inset, 12px); bottom: var(--sidebar-inset, 12px); width: min(680px, calc(100vw - 24px)); border-radius: var(--r-sheet); background: var(--mat-sheet); -webkit-backdrop-filter: var(--mat-sheet-blur); backdrop-filter: var(--mat-sheet-blur); box-shadow: var(--shadow-sheet), 0 0 0 1px var(--hairline) inset; display: flex; flex-direction: column; overflow: hidden; color: var(--label-1); transition: opacity var(--t-sheet) var(--ease), transform var(--t-sheet) var(--ease); }
 .vw-sheet.pre { opacity: 0; transform: translateX(28px) scale(.985); }
 .vw-sheet:focus { outline: none; }
 .vw-sheet-head { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s6) var(--s6) var(--s3); }
@@ -149,7 +149,8 @@
 .vw-viztools { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-control); background: var(--fill-2); box-shadow: 0 0 0 1px var(--hairline) inset; flex: none; }
 .vw-viztools button { width: 28px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--label-2); }
 .vw-viztools button:hover { background: var(--fill-1); color: var(--label-1); } .vw-viztools button[aria-pressed="true"] { color: var(--tint-strong); }
-.vw-expanded { position: fixed !important; inset: 12px; z-index: 30; background: var(--canvas) !important; overflow: auto; }
+.vw-xscrim { position: fixed; inset: 0; z-index: 37; background: rgba(2, 4, 8, .68); }
+.vw-expanded { position: fixed !important; top: 24px; right: 24px; bottom: 24px; left: calc(var(--sidebar-w, 280px) + var(--sidebar-inset, 12px) * 2 + 12px); z-index: 38; overflow: auto; }
 .vw-viewhost[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) { .vw-sheet, .vw-scrim { transition: opacity 150ms linear; } .vw-sheet.pre { transform: none; } }
@@ -222,3 +223,21 @@
 .vw-pv.sheet { width: min(100%, calc(320px * var(--ar, 1))); margin: 0 0 var(--s4); border-radius: var(--r-row); overflow: hidden; }
 .vw-pvimg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; }
 .vw-region { position: absolute; background: color-mix(in srgb, var(--tint) 28%, transparent); outline: 1.5px solid rgba(255, 255, 255, .92); box-shadow: 0 0 0 3px rgba(0, 0, 0, .45); border-radius: 2px; pointer-events: none; }
+
+/* picture lightbox */
+.vw-lb { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: rgba(2, 4, 8, .96); }
+.vw-lb-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s3) var(--s5); }
+.vw-lb-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s4); min-width: 0; color: var(--label-2); font-size: var(--fs-subhead); }
+.vw-lb-cap b { color: var(--label-1); font-weight: 620; overflow-wrap: anywhere; } .vw-lb-cap .dim { color: var(--label-3); font-size: var(--fs-footnote); } .vw-lb-level { font-variant-numeric: tabular-nums; color: var(--label-3); font-size: var(--fs-footnote); }
+.vw-lb-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; overflow: hidden; touch-action: none; user-select: none; cursor: zoom-in; }
+.vw-lb-stage.zoomed { cursor: grab; } .vw-lb-stage.zoomed:active { cursor: grabbing; }
+.vw-lb-layer { width: 100%; height: 100%; display: grid; place-items: center; transform-origin: center; will-change: transform; pointer-events: none; }
+.vw-lb .vw-pv { pointer-events: none; box-shadow: 0 20px 60px rgba(0, 0, 0, .6); }
+.vw-lb-hint { padding: var(--s2) var(--s5) var(--s3); text-align: center; color: var(--label-3); font-size: var(--fs-footnote); }
+.vw-zoombtn { position: absolute; z-index: 3; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--mat-pop); color: var(--label-1); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.vw-zoombtn:focus-visible, .hg-cell:hover .vw-zoombtn, .vw-pv.sheet:hover .vw-zoombtn { opacity: 1; }
+.hg-cell { position: relative; min-width: 0; } .hg-cell .vw-zoombtn { top: 8px; right: 8px; }
+.vw-pv.sheet .vw-zoombtn { top: 8px; right: 8px; } .vw-pv.sheet { cursor: zoom-in; }
+@media (hover: none) { .vw-zoombtn { opacity: 1; } }
+@media print { .vw-lb, .vw-zoombtn { display: none !important; } }
+.hg-cell > .ct-tile { width: 100%; }

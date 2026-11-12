@@ -106,7 +106,17 @@ export function vizTools({ zoomIn, zoomOut, reset, expandTarget }) {
   if (zoomOut) kids.push(mk("minus", "Zoom out", zoomOut));
   if (reset) kids.push(mk("reset", "Reset view", reset));
   if (expandTarget) {
-    const b = mk("expand", "Expand", () => { const on = expandTarget.classList.toggle("vw-expanded"); b.setAttribute("aria-pressed", String(on)); window.dispatchEvent(new Event("resize")); });
+    let home = null, scrim = null;
+    const esc = (e) => { if (e.key === "Escape") toggle(false); };
+    const toggle = (on) => {
+      if (on === !!home) return;
+      expandTarget.classList.toggle("vw-expanded", on); // the card moves to body so no ancestor stacking context can put the scrim over it
+      if (on) { home = document.createComment("viz"); expandTarget.replaceWith(home); scrim = el("div", { class: "vw-xscrim", onClick: () => toggle(false) }); document.body.append(scrim, expandTarget); document.addEventListener("keydown", esc); }
+      else { scrim.remove(); home.replaceWith(expandTarget); home = scrim = null; document.removeEventListener("keydown", esc); }
+      b.replaceChildren(icon(on ? "close" : "expand")); b.setAttribute("aria-label", on ? "Close expanded view" : "Expand"); b.setAttribute("aria-pressed", String(on));
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    };
+    const b = mk("expand", "Expand", () => toggle(!home));
     kids.push(b);
   }
   return el("div", { class: "vw-viztools" }, kids);

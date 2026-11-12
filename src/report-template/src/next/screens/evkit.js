@@ -166,7 +166,7 @@ export function vizCard(o) {
       scrim?.remove();
       document.removeEventListener("keydown", esc);
     }
-    bExpand.setAttribute("aria-pressed", String(open));
+    bExpand.setAttribute("aria-pressed", String(open)); bExpand.replaceChildren(ico(open ? "close" : "expand")); bExpand.setAttribute("aria-label", open ? "Close expanded view" : "Expand to full screen");
     requestAnimationFrame(() => { o.onExpand?.(open); window.dispatchEvent(new Event("resize")); });
   }
   const esc = (e) => { if (e.key === "Escape") toggle(false); };

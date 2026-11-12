@@ -92,3 +92,5 @@ button.acal-c { cursor: pointer; } button.acal-c:hover { outline: 1.5px solid va
 
 .acal-body { position: relative; } .acal-wd { position: absolute; left: 0; top: 18px; bottom: 0; width: 28px; margin: 0; } .acal-main { grid-column: 2; }
 .acal-wd { gap: 0; padding-bottom: 3px; }
+.layout2.notoc { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.layout2-main { min-width: 0; }

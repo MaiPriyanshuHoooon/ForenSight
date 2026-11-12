@@ -350,7 +350,11 @@ h1, h2, h3, .t-title1, .t-title2, .t-title3 { text-wrap: balance; }
 .chip .x { margin-left: 2px; width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--fill-1); }
 .chip .x svg { width: 10px; height: 10px; }
 /* expanded viz card */
-.card.viz-expanded { position: fixed; z-index: 50; inset: 48px 48px 48px calc(var(--sidebar-w) + var(--sidebar-inset) * 2 + 24px); background: var(--mat-sheet); box-shadow: var(--shadow-sheet); overflow: auto; }
+.card.viz-expanded { position: fixed; z-index: 50; inset: 24px 24px 24px calc(var(--sidebar-w) + var(--sidebar-inset) * 2 + 12px); overflow: auto; }
+/* expanded surface shared by every viz card: opaque raised well with a faint tint wash, so it reads as a lifted sheet over a darker scrim */
+.card.viz-expanded, .ev-expanded, .vw-expanded { background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 10%, var(--canvas-raised)), var(--canvas-raised) 220px) !important; box-shadow: var(--shadow-sheet), 0 0 0 1px var(--hairline-strong) inset !important; padding: var(--s6) !important; }
+.card.viz-expanded .card-head h3, .ev-expanded .card-head h3, .vw-expanded .vw-card-h h3 { font-size: var(--fs-title3); }
+.scrim.in { background: rgba(2, 4, 8, .68); }
 .viz-tools button:focus-visible { outline-offset: 0; }
 .sevmark { display: inline-block; width: 10px; height: 10px; vertical-align: middle; }
 .sevmark.ioc { background: var(--sev-critical); transform: rotate(45deg); border-radius: 2px; }

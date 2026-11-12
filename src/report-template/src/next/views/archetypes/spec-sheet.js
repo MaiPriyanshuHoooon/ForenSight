@@ -1,12 +1,13 @@
 // Spec sheet: one record read as labelled cards instead of a one-row table with dozens of columns.
-import { el, PREVIEW_KEY } from "../ui.js";
+import { el, PREVIEW_KEY, fmtBytes } from "../ui.js";
 import { opener, card } from "../kit.js";
 import { fmtInstant, isInstant } from "../../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor } from "../../../modules/field-labels.js";
 
 const TF = new Set(["true", "false", "yes", "no", "enabled", "disabled", "on", "off"]);
 const POS = new Set(["true", "yes", "enabled", "on"]);
-const show = (k, v) => { const d = fmtInstant(fieldValueFor(k, v)); return typeof d === "object" ? JSON.stringify(d) : String(d); };
+const IDLIKE = /(^|_)(id|pid|ppid|uid|gid|port|serial|year|hash|number|code|version)$/i;
+const show = (k, v) => { if (/^\d+$/.test(String(v))) { if (/bytes$/i.test(k) && Number(v) >= 1024) return `${fmtBytes(v)} (${Number(v).toLocaleString("en-US")} bytes)`; if (String(v).length >= 4 && !IDLIKE.test(k)) return Number(v).toLocaleString("en-US"); } const d = fmtInstant(fieldValueFor(k, v)); return typeof d === "object" ? JSON.stringify(d) : String(d); };
 export const viable = (facts) => facts.length === 1; // several records read better as a table
 /** Splits a record's non-empty fields into the spec sheet's groups; shared with the app cards so both show every field. */
 export function specGroups(f) {

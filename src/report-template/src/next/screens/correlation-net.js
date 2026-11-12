@@ -39,8 +39,8 @@ export function networkCard(cx) {
   const pick = el("select", { class: "ev-select", "aria-label": "Finding shown in the flow strip", hidden: "", onChange: (e) => { flowId = e.target.value; cx.select(flowId); } });
   const modeSeg = seg([{ key: "graph", label: "Graph" }, { key: "flow", label: "Flow strip" }], "graph", (k) => setMode(k), "Chain view");
   const card = vizCard({
-    title: "Chains of linked items", sub: "Graph: every finding's chain in one picture, joined by what the records share. Flow strip: one finding, record by record. Drag a node and it stays.",
-    ctrl: [modeSeg.node, pick],
+    title: "Chains of linked items", sub: "Graph: every finding's chain in one picture, joined by what the records share. Flow strip: one finding, record by record. Choose the view above. Drag a node and it stays.",
+    ctrl: [pick],
     onZoom: (f) => (mode === "flow" ? fz?.zoom(f) : G?.zoom(G.zoom() * f, 250)),
     onReset: () => (mode === "flow" ? fz?.reset() : fit()),
     extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Re-layout", onClick: () => { if (G) { animate(true); cal.relayout(() => { fitted = false; }); } } }, "Re-layout")],
@@ -71,8 +71,10 @@ export function networkCard(cx) {
     pick.replaceChildren(...l.map((f) => el("option", { value: f.id, selected: f.id === flowId }, `${f.shortName} (${TIER_LABEL[f.tier]})`)));
     const f = cx.byId.get(flowId);
     if (!f || !l.includes(f)) { flowWrap.appendChild(el("p", { class: "gv-empty" }, "No finding matches these filters.")); return; }
-    const svg = drawFlow(f, cx, Math.max(360, (flowWrap.clientHeight || 520) - 4));
+    const svg = drawFlow(f, cx);
     flowWrap.appendChild(svg);
+    // size the box to the strip (as scaled to the card width), never taller than the default
+    flowWrap.style.height = card.isOpen() ? "" : `${Math.min(520, Math.ceil(+svg.dataset.h * Math.min(1, (flowWrap.clientWidth - 4) / +svg.dataset.w)) + 4)}px`;
     fz = svgZoom(flowWrap, svg, { min: 0.4, max: 3 });
     fz.refit(1);
   }
@@ -132,7 +134,7 @@ export function networkCard(cx) {
   }
   const selCaption = () => { const f = cx.byId.get(sel()); return f ? [`Selected: ${f.title} (${TIER_LABEL[f.tier]}). `, el("button", { type: "button", class: "link", onClick: () => cx.showFinding(f.id) }, "Show it in the findings list")] : []; };
   return {
-    node: card.node,
+    node: card.node, setMode,
     show() { if (mode === "flow") { requestAnimationFrame(drawStrip); } else { ensure(); G.resumeAnimation(); size(); if (!fitted) fit(); } caption.replaceChildren(...selCaption()); },
     hide() { G?.pauseAnimation(); tipHide(); },
     // a filter or selection changed: repaint only, the layout is never re-run

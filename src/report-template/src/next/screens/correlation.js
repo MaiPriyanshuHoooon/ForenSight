@@ -127,17 +127,17 @@ function build(host, app, facts, routeId) {
 
   // ---- layout ----
   const filtersHost = el("div", {}), mainHost = el("div", {}), netHost = el("div", { hidden: "" }), checksHost = el("div", {});
-  const viewSeg = () => { const b = (k, t) => el("button", { type: "button", "aria-pressed": String(state.view === k), onClick: () => { state.view = k; applyView(); } }, t); return el("div", { class: "seg", role: "group", "aria-label": "View" }, [b("findings", "Findings"), b("network", "Chains")]); };
+  const viewSeg = () => { const b = (k, t) => el("button", { type: "button", "aria-pressed": String(state.view === k), onClick: () => { state.view = k; applyView(); } }, t); return el("div", { class: "seg", role: "group", "aria-label": "View" }, [b("findings", "Findings list"), b("graph", "Chain graph"), b("flow", "Flow strip")]); };
   const headHost = el("div", {});
-  const renderHead = () => { clear(headHost); headHost.append(head(noFindings ? "No rule linked two or more records into one act on this scan." : `${fmt(findings.length)} findings link two or more artifacts into one thing a person did.`, noFindings ? null : viewSeg())); };
+  const renderHead = () => { clear(headHost); headHost.append(head(noFindings ? "No rule linked two or more records into one act on this scan. With no linked findings there is no chain to draw, so the graph and flow strip are not offered." : `${fmt(findings.length)} findings link two or more artifacts into one thing a person did.`), noFindings ? null : el("div", { class: "flex gap3 no-print", style: "align-items:center;flex-wrap:wrap;margin-bottom:var(--s4)" }, [viewSeg(), el("span", { class: "t-subhead c-3" }, "Same findings, three ways to read them: a list, one graph of every chain, or one finding step by step.")])); };
   host.append(headHost, filtersHost, mainHost, netHost, checksHost);
   let net = null;
   const cx = { state, findings, byId, visible, moduleName, openStep, isQuiet, stepOn: (s) => (!state.from && !state.to) || dayOk(s), select: (id) => { state.sel = id; net?.refresh(); }, showFinding: (id) => { const f = byId.get(id); if (f) { state.view = "findings"; applyView(); openFinding(f); } } };
   function refilter() { if (state.sel && !visible(byId.get(state.sel))) state.sel = null; renderFilters(); renderMain(); net?.refresh(); }
   function applyView() {
-    const n = state.view === "network" && !noFindings;
+    const n = state.view !== "findings" && !noFindings;
     mainHost.hidden = n; netHost.hidden = !n;
-    if (n) { if (!net) { net = networkCard(cx); netHost.appendChild(net.node); } net.show(); } else net?.hide();
+    if (n) { if (!net) { net = networkCard(cx); netHost.appendChild(net.node); } net.setMode(state.view); net.show(); } else net?.hide();
     renderHead(); renderFilters();
   }
 

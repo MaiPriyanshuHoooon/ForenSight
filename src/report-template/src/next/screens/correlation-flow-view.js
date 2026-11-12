@@ -18,14 +18,14 @@ function chevron(svg, d, speed) {
 const icon = (g, kind, cx, cy, col, size = 17) => g.appendChild(S("path", { d: ICON_PATHS[kind] ?? ICON_PATHS.file, transform: `translate(${cx - size / 2} ${cy - size / 2}) scale(${size / 24})`, fill: "none", stroke: col, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "pointer-events": "none" }));
 
 /** Natural size of the strip (what draw() makes at zoom 1). */
-export const flowSize = (f) => ({ w: 400 + Math.max(1, f.chain.length - 1) * 120 + 110, h: Math.max(360, f.steps.length * 56 + 110) });
+export const flowSize = (f) => ({ w: 400 + Math.max(1, f.chain.length - 1) * 120 + 110, h: (f.steps.length - 1) * 56 + 60 + 44 + 16 + 30 });
 
 /** ctx: findings, moduleName(id), stepOn(s), isQuiet(s), openStep(f, s). Returns the svg (width/height/data-w/data-h set). */
 export function drawFlow(f, ctx, minH = 360) {
-  const n = f.steps.length, k = f.chain.length, { w: W } = flowSize(f), sp = 56, H = Math.max(minH, n * sp + 110);
+  const n = f.steps.length, k = f.chain.length, { w: W } = flowSize(f), sp = 56, H = (n - 1) * sp + 60 + 44 + 16 + 30;
   const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Flow of ${f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
-  const col = SEV[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60, x1 = W - 110, Y = H / 2 + 6;
+  const col = SEV[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60, x1 = W - 110, Y = 60 + ((n - 1) * sp) / 2, bandY = 60 + (n - 1) * sp + 44;
   [["MODULE", 16], ["RECORD", recX], ["HOW IT CONNECTS", x0 - 20]].forEach(([t, x]) => svg.appendChild(S("text", { x, y: 28, fill: "var(--label-3)", "font-size": 10.5, "letter-spacing": 1 }, t)));
   const recY = f.steps.map((_, i) => Y - ((n - 1) * sp) / 2 + i * sp);
   for (let i = 0; i < n;) {
@@ -71,11 +71,12 @@ export function drawFlow(f, ctx, minH = 360) {
     const ng = S("g", { "data-n": i });
     ng.append(S("circle", { cx: x, cy: Y, r: r + 6, fill: col, opacity: 0.08 }), S("circle", { cx: x, cy: Y, r, fill: "var(--canvas)", stroke: col, "stroke-width": 2.4 }));
     icon(ng, f.chain[i].kind, x, Y, col);
+    ng.prepend(S("path", { d: `M${x} ${Y + r + 6}V${bandY - 12 + (i % 2) * 16}`, stroke: "var(--tint)", "stroke-opacity": 0.22, "stroke-width": 1, "stroke-dasharray": "2 3" }));
     const hit = S("circle", { cx: x, cy: Y, r: r + 4, fill: "transparent", "data-hit": "" });
     hit.addEventListener("pointermove", (e) => tipShow(e, leaf(f.chain[i].id), itemRows(ctx.findings, f.chain[i].id), col));
     hit.addEventListener("pointerleave", tipHide);
     ng.appendChild(hit);
-    ng.appendChild(S("text", { x, y: i % 2 ? Y + r + 22 : Y - r - 26, fill: "var(--label-1)", "text-anchor": "middle", "font-size": 11, class: "mono" }, clip(leaf(f.chain[i].id), labelMax)));
+    ng.appendChild(S("text", { x, y: bandY + (i % 2) * 16, fill: "var(--label-1)", "text-anchor": "middle", "font-size": 11, class: "mono" }, clip(leaf(f.chain[i].id), labelMax)));
     svg.appendChild(ng);
   });
   // hovering a step lights that step and the item it points at; the rest dims

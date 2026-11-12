@@ -18,7 +18,7 @@ export function networkMap(E, flagOf, open) {
   const host = el("div", { class: "gv-host", role: "img", "aria-label": "Programs and the addresses they connect to. The tables below list the same connections." });
   const count = el("span", { class: "ev-note c-3 t-subhead num", "aria-live": "polite" });
   const card = vizCard({
-    title: "Network map", sub: "Programs on the left, the addresses they talk to on the right. Arrows point at the remote end; dashed means listening. Drag a node and it stays; hover or click for details.",
+    title: "Network map", sub: "Programs on the left, the addresses they talk to on the right. Blue dashes flow from the program to the remote end; a still dashed line means listening; edges in a severity colour are flagged. Drag a node and it stays; hover or click for details.",
     ctrl: [seg([{ key: "all", label: "All" }, { key: "conn", label: "Connected" }, { key: "listen", label: "Listening" }], "all", (k) => { st.state = k; build(); }, "Connection state").node,
       chip("Flagged only", false, (on) => { st.flagged = on; build(); }),
       el("input", { type: "search", class: "ev-select", placeholder: "Find a program or address", "aria-label": "Find a program or address", style: "margin-left:auto;width:240px", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); build(); } }), count],
@@ -28,7 +28,7 @@ export function networkMap(E, flagOf, open) {
   const empty = el("div", { class: "gv-empty", hidden: "" }, "No connection matches these filters.");
   card.body.append(host, empty);
   card.body.style.overflow = "hidden";
-  card.node.appendChild(el("div", { class: "ev-leg" }, [el("span", {}, [el("i", { style: "background:var(--label-3)" }), "Not flagged"]), ...["medium", "high", "critical"].map((t) => el("span", {}, [el("i", { style: `background:var(--sev-${t})` }), `Flagged ${t}`]))]));
+  card.node.appendChild(el("div", { class: "ev-leg" }, [el("span", {}, [el("i", { style: "background:var(--tint)" }), "Not flagged"]), ...["medium", "high", "critical"].map((t) => el("span", {}, [el("i", { style: `background:var(--sev-${t})` }), `Flagged ${t}`]))]));
   card.node.classList.add("net-map");
 
   let G = null, cal = null, nodes = [], links = [], hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, lastW = 0, cols = 0, C = {}, animating = false;
@@ -41,7 +41,10 @@ export function networkMap(E, flagOf, open) {
     G.zoom(k, 0); G.centerAt((x0 + x1) / 2, (y0 + y1) / 2, 0);
   };
   const colour = (m) => (m ? rgbVar(`--sev-${m.tier}`) : null);
-  const animate = (on) => { const want = on && !reduced(); if (want !== animating) { animating = want; G.autoPauseRedraw(!want); } cal.redraw(); };
+  // edges flow continuously; paused when off screen, in print, or under reduced motion
+  let onScreen = true, printing = false;
+  const animate = () => { const want = onScreen && !printing && !reduced(); if (want !== animating) { animating = want; G.autoPauseRedraw(!want); } cal.redraw(); };
+  addEventListener("beforeprint", () => { printing = true; animate(); }); addEventListener("afterprint", () => { printing = false; animate(); });
   const ok = (f) => (st.state === "all" || (st.state === "listen") === isListen(f.Fields)) && (!st.flagged || flagOf(f))
     && (!st.q || `${progOf(f)} ${f.Fields.remote_address ?? ""} ${f.Fields.local_address ?? ""}`.toLowerCase().includes(st.q));
   const progOf = (f) => f.Fields.owner_command ?? (f.Fields.pid != null ? `pid ${f.Fields.pid}` : "owner not resolved");
@@ -124,9 +127,10 @@ export function networkMap(E, flagOf, open) {
       .linkCanvasObject((l, g, s) => {
         const hot = hotLink(l), dim = hov != null && !hot, c = curve(l), z = Math.min(Math.max(s, 0.8), 2), col = colour(l.m);
         g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]);
-        g.strokeStyle = col ?? (hot ? C.tint : C.l3); g.globalAlpha = dim ? 0.12 : hot ? 0.95 : col ? 0.85 : 0.5; g.lineCap = "round";
+        g.strokeStyle = col ?? C.tint; g.globalAlpha = dim ? 0.12 : hot ? 1 : col ? 0.85 : 0.7; g.lineCap = "round";
         g.lineWidth = ((hot ? 1.5 : 1) * Math.min(4.5, 1.1 + Math.log2(l.fs.length))) / z;
-        if (hot || l.listen) { g.setLineDash(l.listen && !hot ? [4 / z, 3 / z] : [6 / z, 5 / z]); g.lineDashOffset = hot ? flowOffset() / z : 0; }
+        // dashes march from the program to the remote end; listening edges stay still
+        if (l.listen) g.setLineDash([4 / z, 3 / z]); else { g.setLineDash([7 / z, 6 / z]); g.lineDashOffset = flowOffset(26) / z; }
         g.stroke(); g.setLineDash([]);
         g.beginPath(); g.moveTo(c[6] + 1, c[7]); g.lineTo(c[6] - 7, c[7] - 3.6); g.lineTo(c[6] - 7, c[7] + 3.6); g.closePath(); g.fillStyle = g.strokeStyle; g.fill();
         g.globalAlpha = 1;
@@ -134,8 +138,8 @@ export function networkMap(E, flagOf, open) {
       .linkPointerAreaPaint((l, color, g) => { const c = curve(l); g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); g.strokeStyle = color; g.lineWidth = 9; g.stroke(); })
       .nodeCanvasObject((n, g, s) => pill(g, n, s, related(n) ? 1 : 0.45))
       .nodePointerAreaPaint((n, color, g) => { g.fillStyle = color; g.fillRect(n.x - n.w / 2, n.y - PH / 2, n.w, PH); })
-      .onNodeHover((n) => { hov = n; host.style.cursor = n ? "pointer" : ""; if (n) tipShow(last, titleFor(n), rowsFor(n), colour(n.m)); else tipHide(); animate(!!n); })
-      .onLinkHover((l) => { if (hov && hov.kind) return; hov = l; host.style.cursor = l ? "pointer" : ""; if (l) tipShow(last, titleFor(l), rowsFor(l), colour(l.m)); else tipHide(); animate(!!l); })
+      .onNodeHover((n) => { hov = n; host.style.cursor = n ? "pointer" : ""; if (n) tipShow(last, titleFor(n), rowsFor(n), colour(n.m)); else tipHide(); animate(); })
+      .onLinkHover((l) => { if (hov && hov.kind) return; hov = l; host.style.cursor = l ? "pointer" : ""; if (l) tipShow(last, titleFor(l), rowsFor(l), colour(l.m)); else tipHide(); animate(); })
       .onNodeClick((n) => open(n.fs[0]))
       .onLinkClick((l) => open(l.fs[0]));
     G.d3Force("center", null); G.d3Force("charge").strength(0); G.d3Force("link").strength(0);
@@ -143,7 +147,8 @@ export function networkMap(E, flagOf, open) {
     const pull = (a) => { const k = Math.max(a, 0.1); ns.forEach((n) => { if (n.fx != null) return; n.vx += (n.tx - n.x) * 0.4 * k; n.vy += (n.ty - n.y) * 0.4 * k; }); };
     pull.initialize = (a) => { ns = a; };
     G.d3Force("pull", pull);
-    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; size(); fit(); } } });
+    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; size(); fit(); } animate(); } });
+    new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }).observe(host);
     host.addEventListener("pointermove", (e) => { last = e; if (hov) tipShow(e, titleFor(hov), rowsFor(hov), colour(hov.m)); });
     host.addEventListener("pointerleave", () => { tipHide(); });
     host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); G.zoom(Math.max(0.15, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });

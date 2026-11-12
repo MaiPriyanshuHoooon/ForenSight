@@ -88,12 +88,16 @@ function shelf(host, app, ctx) {
     const g = specGroups(f), kv = (title, items, fmt) => items.length ? el("div", { class: "sf-grp" }, [el("h4", {}, title), el("dl", { class: "ss-kv" }, items.flatMap(([k, v]) => [el("dt", {}, fieldLabelFor(k)), el("dd", {}, fmt ? fmt(v) : showValue(k, v))]))]) : null;
     return el("div", { class: "sf-all" }, [kv("Details", g.rest), kv("Settings", g.flags, flagEl), kv("Times", g.dates), ...g.longs.map(([k, v]) => el("div", { class: "sf-grp" }, [el("h4", {}, fieldLabelFor(k)), CODE_LIKE.test(showValue(k, v)) ? el("pre", { class: "vw-pre" }, showValue(k, v)) : el("p", { class: "ss-prose" }, showValue(k, v))]))].filter(Boolean));
   }
+  // provenance, flags and facts read as one bullet list (the blue-dot style), never as grey chips
+  function bullets(t) {
+    const items = [...new Set([t.prov, ...t.flags.slice(0, 3), ...(t.cat ? [] : t.facets.slice(0, 4))].filter(Boolean))];
+    return items.length ? el("ul", { class: "sf-facets" }, items.map((x) => el("li", {}, x))) : null;
+  }
   function tileEl(t, list, terms) {
     const b = el(t.cat ? "div" : "button", { ...(t.cat ? { role: "button", tabindex: "0" } : { type: "button" }), class: `sf-tile${t.cat ? " all" : ""}` }, [
       el("div", { class: "sf-top" }, [monogram(t.name), el("div", { class: "sf-id" }, [el("b", { class: "sf-name" }, highlight(trunc(t.name, 48), terms, [], [])), el("div", { class: "av-meta sf-line" }, [t.ver, t.pub].filter(Boolean).join(" · ") || " ")]), t.sev ? sevPill(t.sev) : null]),
-      (t.prov || t.flags.length) ? el("div", { class: "sf-chips" }, [t.prov ? el("span", { class: "sh-pill" }, t.prov) : null, ...t.flags.slice(0, 3).map((x) => el("span", { class: "vw-flag" }, x))].filter(Boolean)) : null,
+      bullets(t),
       t.cat ? fieldsEl(t.f) : null,
-      !t.cat && t.facets.length ? el("ul", { class: "sf-facets" }, [...new Set(t.facets)].slice(0, 4).map((x) => el("li", {}, x))) : null,
       t.t && !t.cat ? el("div", { class: "av-meta" }, `${installed ? "Installed or changed" : "Added"} ${shortDay(t.t)}`) : null,
     ]);
     if (t.cat) b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.click(); } });
@@ -110,7 +114,7 @@ function shelf(host, app, ctx) {
       const collapsed = s === "Everything else" && installed && !only && !st.more && !st.q && !st.sec.has(s);
       if (!(only && !installed)) nodes.push(el("div", { class: "sf-sec" }, [el("h3", {}, s), el("span", { class: "av-meta" }, `${fmtN(l.length)} app${l.length === 1 ? "" : "s"}`), collapsed ? el("button", { type: "button", class: "vw-btn", onClick: () => { st.more = true; draw(); } }, "Show") : null]));
       if (collapsed) continue;
-      nodes.push(el("div", { class: "sf-grid" }, l.slice(0, lim).map((t) => tileEl(t, l, terms))));
+      nodes.push(el("div", { class: `sf-grid${Math.min(l.length, lim) > 12 ? " sf-scroll" : ""}` }, l.slice(0, lim).map((t) => tileEl(t, l, terms))));
       if (l.length > lim) nodes.push(el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim.set(s, lim + PAGE); draw(); } }, `Show more (${fmtN(l.length - lim)})`));
     }
     body.replaceChildren(...(nodes.length ? nodes : [el("div", { class: "av-empty" }, "No app matches.")]));

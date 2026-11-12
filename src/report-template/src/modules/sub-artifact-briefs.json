@@ -1766,7 +1766,6 @@
     ],
     "matters": "The member list is the phone's last-synced copy, not a history, so it can differ from the group today; the notice counts only cover changes seen after the phone joined. Nothing is lost, because every notice is still its own row."
   },
-
   "WhatsApp Messages": {
     "summary": "WhatsApp chats on the phone, one row per message, sent or received, in one-to-one chats, groups and channels. A message deleted for everyone is kept and flagged.",
     "shows": [
@@ -1784,5 +1783,23 @@
       "Whether it was a voice or a video call"
     ],
     "matters": "Shows who the owner spoke to on WhatsApp and when, including calls no message thread mentions."
+  },
+  "Document Extraction": {
+    "summary": "Personal data and keyword matches found inside the text of documents and photos on the machine.",
+    "shows": [
+      "Each document or photo that contains a match, with how many matches it holds",
+      "The document text with every matched value highlighted",
+      "For photos, the picture with the matched value outlined where it was found"
+    ],
+    "matters": "This is where a name, number, key or keyword turns up inside something a person wrote, saved or photographed, which is stronger evidence than a match in a system file."
+  },
+  "Files With No Findings": {
+    "summary": "Files that were opened and read but contained nothing that matched.",
+    "shows": [
+      "Each file the scan read, with its text when it could be extracted",
+      "Files that could not be read, such as encrypted or damaged ones",
+      "Files that hold binary data rather than text"
+    ],
+    "matters": "A file the tool looked at and found clean is a result in its own right, and a file it could not open, such as a password-protected document, can be a sign of concealment."
   }
 }

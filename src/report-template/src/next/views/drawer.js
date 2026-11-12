@@ -3,6 +3,7 @@ import { el, icon, sevPill, isScored, tipHide, PREVIEW_KEY, previewEl } from "./
 import { fmtInstant, isInstant } from "../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { severityTier } from "../../modules/theme.js";
+import { zoomImage, zoomButton } from "./lightbox.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "../../modules/content-viewer.js";
 
 let cur = null;
@@ -70,16 +71,11 @@ export function openRecord(app, fact, opts = {}) {
   const head = el("div", { class: "vw-sheet-head" });
   sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, next, pos, el("span", {}, "Esc to close")]));
 
-  // widen the sheet (up to the viewport minus the sidebar) until nothing inside needs a sideways scroll; long tokens then wrap
-  function fit() {
-    const max = Math.max(540, Math.min(1100, innerWidth - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-w")) || 280) - 48));
-    const longest = Math.max(0, ...(body.textContent.match(/\S{40,}/g) ?? []).map((t) => Math.min(t.length, 200))); // widest unbroken token drives the width; beyond max it wraps
-    const w = Math.round(Math.min(max, Math.max(540, longest * 7.4 + 250)));
-    sheet.style.width = `min(${w}px, calc(100vw - 24px))`;
-  }
   function show(f) {
     const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && !PREVIEW_KEY.test(k));
     const preview = previewEl(F, { sheet: true }); // inline image, else the thumbs/ file; removed if it will not load
+    const pvNote = () => ({ title: typeof opts.title === "function" ? opts.title(f) : (opts.title ?? headline(f)), note: F.matchedValue ? `Matched: ${F.matchedValue}` : "" });
+    if (preview) { preview.append(zoomButton(F, pvNote)); preview.addEventListener("click", () => zoomImage(F, pvNote())); }
     const title = typeof opts.title === "function" ? opts.title(f) : (opts.title ?? headline(f, fields));
     const sub = typeof opts.subtitle === "function" ? opts.subtitle(f) : (opts.subtitle ?? `${f.SubArtifact}`);
     head.replaceChildren(
@@ -99,7 +95,6 @@ export function openRecord(app, fact, opts = {}) {
       el("dl", { class: "vw-dl" }, shown.map(([k, v]) => fieldRow(k, v))),
     ].filter(Boolean));
     body.scrollTop = 0;
-    fit();
     prev.disabled = idx <= 0; next.disabled = idx < 0 || idx >= siblings.length - 1;
     pos.textContent = idx >= 0 ? `${(idx + 1).toLocaleString("en-US")} of ${siblings.length.toLocaleString("en-US")}` : "";
     opts.onShow?.(f);

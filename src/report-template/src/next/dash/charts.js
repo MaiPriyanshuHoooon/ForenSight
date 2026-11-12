@@ -21,10 +21,13 @@ export function vizCard({ title, sub, extra, onZoom, onReset, onExpand, legend, 
     body, legend ? el("div", { class: "legend", style: "margin-top:14px" }, legend) : null,
   ]);
   const onKey = (e) => { if (e.key === "Escape" && expanded) setExpanded(false); };
+  let home = null;
   function setExpanded(on) {
+    if (on === expanded) return;
     expanded = on; card.classList.toggle("viz-expanded", on);
-    if (on) { scrim = document.body.appendChild(el("div", { class: "scrim in", style: "z-index:49", onClick: () => setExpanded(false) })); document.addEventListener("keydown", onKey); }
-    else { scrim?.remove(); document.removeEventListener("keydown", onKey); }
+    if (on) { home = document.createComment("viz"); card.replaceWith(home); scrim = el("div", { class: "scrim in", style: "z-index:49", onClick: () => setExpanded(false) }); document.body.append(scrim, card); document.addEventListener("keydown", onKey); } // card moves to body so no stacking context puts the scrim over it
+    else { scrim?.remove(); home?.replaceWith(card); home = null; document.removeEventListener("keydown", onKey); }
+    tools.exp.replaceChildren(icon(on ? "x" : "expand"));
     tools.exp.setAttribute("aria-label", on ? "Close expanded view" : "Expand");
     onExpand?.(on);
   }

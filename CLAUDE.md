@@ -112,7 +112,7 @@ the live checklist — read it at the start of any session that touches a collec
 as modules are done.** Order: Linux → Windows → macOS.
 
 **`docs/NOISE-REDUCTION-PLAYBOOK.md` is the PROCEDURE** — how the Windows pass was actually run,
-and the one to follow for Linux and macOS. Fable 5 plans (a section appended to
+and the one to follow for Linux and macOS. Opus 5.5 plans (never Fable; a section appended to
 `docs/PLAN-SYSTEM-NOISE-FILTERING.md`, measured against a real sweep); Sonnet builds; the main
 session owns the VM sweep, the survival gate and the calls a subagent must not make alone. Read it
 before starting a new OS pass — it carries the rules each round cost a round to learn.

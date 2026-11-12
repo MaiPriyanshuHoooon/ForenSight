@@ -21,7 +21,7 @@ export function mount(host, app, ctx) {
   host.appendChild(el("div", { class: "av-bar" }, [chip("Runs from a user folder", false, (on) => { st.user = on; draw(); }, ctx.facts.filter(userT).length),
     ctx.facts.some((f) => f.Fields.run_at_load != null) ? chip("Starts at login", false, (on) => { st.login = on; draw(); }, ctx.facts.filter((f) => String(f.Fields.run_at_load) === "True").length) : null,
     ...scopes.map((s) => chip(s, false, (on) => { on ? st.scopes.add(s) : st.scopes.delete(s); draw(); })), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
-  const board = el("div", { style: `display:grid;grid-template-columns:repeat(${Math.min(cols.size, 4)},minmax(0,1fr));gap:16px;align-items:stretch` });
+  const board = el("div", { class: "pb-board", style: `--cols:${Math.min(cols.size, 4)}` });
   host.appendChild(board);
   function draw() {
     const terms = st.q ? [st.q] : [];
@@ -29,8 +29,8 @@ export function mount(host, app, ctx) {
       const shown = list.filter((f) => (!st.user || userT(f)) && (!st.login || String(f.Fields.run_at_load) === "True") && (!st.scopes.size || st.scopes.has(f.Fields.scope)) && (!st.q || `${nameOf(f.Fields)} ${targetOf(f.Fields)}`.toLowerCase().includes(st.q)))
         .sort((a, b) => (userT(b) - userT(a)) || (!!b.Fields.finding_refs - !!a.Fields.finding_refs));
       const lim = st.more.get(name) ?? 40;
-      return el("section", { class: "vw-card", style: "padding:14px;background:var(--fill-3)" }, [el("div", { style: "display:flex;justify-content:space-between;margin:2px 4px 10px" }, [el("h3", { class: "av-title" }, name), el("span", { class: "av-meta" }, `${fmtN(shown.length)} of ${fmtN(list.length)}`)]),
-        ...shown.slice(0, lim).map((f) => {
+      return el("section", { class: "vw-card pb-col", style: "padding:14px;background:var(--fill-3)" }, [el("div", { style: "display:flex;justify-content:space-between;margin:2px 4px 10px" }, [el("h3", { class: "av-title" }, name), el("span", { class: "av-meta" }, `${fmtN(shown.length)} of ${fmtN(list.length)}`)]),
+        el("div", { class: "pb-scroll" }, [...shown.slice(0, lim).map((f) => {
           const x = f.Fields, t = targetOf(x), flags = [];
           if (x.scope) flags.push(`${x.scope[0].toUpperCase()}${x.scope.slice(1)} scope`); if (userT(f)) flags.push("Runs from user folder"); if (String(x.run_at_load) === "True") flags.push("Starts at login"); if (String(x.keep_alive) === "present") flags.push("Restarts if stopped"); if (String(x.disabled) === "True") flags.push("Disabled"); if (x.finding_refs) flags.push("Referenced by a finding");
           const c = el("button", { type: "button", style: "display:block;width:100%;text-align:left;padding:10px 12px;margin-bottom:8px;border-radius:var(--r-row);background:var(--fill-2);box-shadow:0 0 0 1px var(--hairline) inset" }, [
@@ -39,7 +39,7 @@ export function mount(host, app, ctx) {
             flags.length ? el("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, flags.map((s) => el("span", { class: "vw-flag" }, s))) : null]);
           c.addEventListener("click", () => open(f, shown, { title: nameOf(x), subtitle: `${name}${x.scope ? ", " + x.scope : ""}` })); return c;
         }), shown.length > lim ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.more.set(name, lim + 60); draw(); } }, `Show more (${fmtN(shown.length - lim)})`) : null,
-        !shown.length ? el("div", { class: "av-empty" }, "None match.") : null]);
+        !shown.length ? el("div", { class: "av-empty" }, "None match.") : null].filter(Boolean))]);
     }));
   }
   draw();

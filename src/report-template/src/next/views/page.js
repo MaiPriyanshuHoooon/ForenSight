@@ -7,7 +7,8 @@ import { highestSeverityTier } from "../../modules/theme.js";
 import briefs from "../../modules/sub-artifact-briefs.json";
 import { mountTable } from "./table.js";
 import { archetypeFor } from "./registry.js";
-import { HIT_SUBS, hitsOf, mountHitsGallery } from "./archetypes/hits-gallery.js";
+import { withToc } from "./toc.js";
+import { HIT_SUBS, hitsOf, imageFactsOf, mountHitsGallery } from "./archetypes/hits-gallery.js";
 
 const plural = (n) => `${fmtN(n)} ${n === 1 ? "record" : "records"}`;
 const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -81,27 +82,30 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     noiseCb.addEventListener("change", () => { showNoise = noiseCb.checked; show("view"); });
     // archetype views get the default (noise-hidden) set; the table applies the same rule itself, with search overriding it
     const ctxOf = () => ({ facts: showNoise || !noiseN ? facts : facts.filter((f) => !f.Fields?.noise_class), subArtifact, moduleId, mod, stat });
-    let current = null;
+    let current = null, galleryFacts = facts;
     const show = async (which) => {
       current?.destroy?.(); stage.replaceChildren(); current = null;
       if (which === "gallery") {
         tools.replaceChildren();
-        try { current = mountHitsGallery(stage, app, facts); } catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "The gallery could not be drawn. "), String(e?.message ?? e))); }
+        try { current = mountHitsGallery(stage, app, galleryFacts); } catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "The gallery could not be drawn. "), String(e?.message ?? e))); }
       } else if (which === "view" && arche) {
         tools.replaceChildren(...(noiseN ? [noiseToggle] : []));
         try { current = arche.mod.mount(stage, app, ctxOf()); }
         catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "This view could not be drawn. "), String(e?.message ?? e))); current = null; }
       } else current = mountTables(stage, app, subArtifact, facts, tools);
     };
-    const gallery = HIT_SUBS.has(subArtifact) && hitsOf(facts).length > 0; // every Medium+ hit as a tile
+    const isHitSub = HIT_SUBS.has(subArtifact), imgFacts = imageFactsOf(facts);
+    const gallery = (isHitSub && hitsOf(facts).length > 0) || imgFacts.length > 0; // every Medium+ hit as a tile; any other sub-artifact carrying pictures gets a Photos gallery
+    galleryFacts = isHitSub ? facts : imgFacts;
     if (arche || gallery) {
-      const dflt = arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
-      const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: "Hits gallery" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show as");
+      const dflt = !isHitSub && imgFacts.length ? "gallery" : arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
+      const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: isHitSub ? "Hits gallery" : "Photos" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show as");
       right.appendChild(s.node);
       await show(start);
     } else await show("table");
-    page.appendChild(stage);
-    parts.destroy.push(() => current?.destroy?.());
+    const lay = withToc(stage); // right-hand "On this page" index appears when the view draws 3 or more sections
+    page.appendChild(lay.node); lay.scan();
+    parts.destroy.push(() => current?.destroy?.(), lay.destroy);
   })();
 
   return { unmount() { dead = true; parts.destroy.forEach((f) => f()); host.replaceChildren(); } };
@@ -114,7 +118,7 @@ function mountTables(stage, app, subArtifact, facts, tools) {
   const live = [];
   if (!split) live.push(mountTable(stage, app, { facts, subArtifact, controls: tools }));
   else for (const t of types) {
-    const sec = el("section", { style: "margin-bottom:32px" }, [el("h2", { style: "font-size:var(--fs-title3);margin:0 0 12px" }, title(t))]);
+    const sec = el("section", { class: "vw-sec", style: "margin-bottom:32px" }, [el("h2", { style: "font-size:var(--fs-title3);margin:0 0 12px" }, title(t))]);
     stage.appendChild(sec);
     live.push(mountTable(sec, app, { facts: facts.filter((f) => f.Fields.record_type === t), subArtifact: `${subArtifact} ${t}` }));
   }

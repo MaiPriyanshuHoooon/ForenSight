@@ -6,19 +6,22 @@ import { fmtN } from "../../../modules/dom.js";
 import { severityTier } from "../../../modules/theme.js";
 import { prettyEnum } from "../drawer.js";
 import { searchBox, trunc, nice } from "./shared.js";
+import { zoomButton } from "../lightbox.js";
 
 export const HIT_SUBS = new Set(["PII Hit", "Regex Hit", "Keyword Hit", "Crypto Address Watchlist Hit", "Hash Match"]);
 const RANK = { medium: 1, high: 2, critical: 3 }, SEV_LABEL = { critical: "Critical", high: "High", medium: "Medium" };
 const PAGE = 120, SIZES = [{ key: "112px", label: "Small" }, { key: "150px", label: "Medium" }, { key: "210px", label: "Large" }];
 /** A hit is a fact from a hit sub-artifact, or any fact that carries a preview or a context snippet. */
 export const isHit = (f) => HIT_SUBS.has(f.SubArtifact) || f.Fields?.contextSnippet != null || thumbSrc(f.Fields) != null || f.Fields?.ThumbnailFile != null;
+/** Facts that carry a picture preview. */
+export const imageFactsOf = (facts) => facts.filter((f) => RANK[severityTier(f)] >= 1 && thumbSrc(f.Fields) != null);
 export const hitsOf = (facts) => facts.filter((f) => RANK[severityTier(f)] >= 1 && isHit(f));
 
 const kindOf = (f) => { const x = f.Fields ?? {}, k = x.entityType ?? x.listName ?? x.matchKind ?? f.SubArtifact; const p = prettyEnum(String(k)); return p === k && /^[A-Z0-9_]+$/.test(k) ? nice(k) : p; };
 const valueOf = (x) => String(x.matchedValue ?? x.excerpt ?? x.address ?? "");
 
 /** The snippet around the match, with the match in <mark>; offsets come from snippetMatchStart/Length, else the value is searched for. */
-function snippetNodes(x) {
+export function snippetNodes(x) {
   const s = String(x.contextSnippet ?? ""), v = valueOf(x);
   if (!s) return v ? [v] : [];
   let a = Number(x.snippetMatchStart), n = Number(x.snippetMatchLength);
@@ -54,14 +57,15 @@ export function mountHitsGallery(host, app, facts) {
   }
   function tile(i, list) {
     const pv = el("div", { class: `ct-pv hg-pv${i.img ? " img" : ""}` });
-    const fallback = () => { pv.classList.remove("img"); pv.replaceChildren(snippetCard(i, "Preview file not found"), badge()); };
+    const fallback = () => { pv.classList.remove("img"); pv.replaceChildren(snippetCard(i, "Preview file not found"), badge()); cell.querySelector(".vw-zoombtn")?.remove(); };
     const badge = () => el("div", { class: "ct-b tl" }, sevPill(i.f));
     const im = i.img ? previewEl(i.x, { onFail: fallback }) : null;
     if (im) pv.append(el("div", { class: "hg-pvc" }, im), badge()); else pv.append(snippetCard(i), badge());
     const b = el("button", { type: "button", class: "ct-tile hg-tile", title: `${i.kind}${i.value ? `: ${i.value}` : ""}${i.file ? ` in ${i.file}` : ""}` }, [pv, el("div", { class: "ct-cap" }, [
       el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, i.file || (i.src ? `from ${i.src}` : "No file"))])]);
     b.addEventListener("click", () => open(i.f, list.map((z) => z.f), { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.src || i.kind }));
-    return b;
+    const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note: i.value ? `${i.kind}: ${i.value}` : i.kind })) : null]);
+    return cell;
   }
   function draw() {
     const list = items.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || st.kind.has(i.kind)) && (!st.q || i.hay.includes(st.q)));

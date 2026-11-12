@@ -27,6 +27,7 @@ const SPEC = ARCHES[ARCHES.length - 1];
 /** archetypeFor(moduleId, sub, facts) -> Promise<{ label, mod } | null>; each view module's viable(facts) decides if it earns its place. */
 const APP_SUBS = new Set(["Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "P2P Apps", "Messaging Apps", "Encryption & Anti-Forensics", "Virtual Machine Apps", "VPN Apps", "Gaming Apps", "Known Stalkerware Package"]);
 export async function archetypeFor(moduleId, sub, facts) {
+  if (facts.length === 1) return { label: SPEC.label, mod: await SPEC.load() }; // one rule for every sub-artifact: a single record reads as a spec sheet, never a one-row table
   if (APP_SUBS.has(sub) && facts.length >= 1 && facts.length <= 2) return { label: SPEC.label, mod: await SPEC.load() }; // 1-2 app records read best as a spec sheet
   let a = ARCHES.find((x) => x.subs.has(sub));
   if (!a && facts.length >= 1 && facts.length <= 8 && facts.every((f) => Object.keys(f.Fields ?? {}).length >= 5)) a = SPEC;
