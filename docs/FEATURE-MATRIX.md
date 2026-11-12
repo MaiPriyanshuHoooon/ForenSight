@@ -381,16 +381,21 @@ Four fixed tiers, used identically in badges, chart segments and table flags.
 
 | Tier | Meaning | Examples |
 |---|---|---|
-| **Low** | Contextual | Baseline system facts; PII shape-only match (including an email/phone outside a user file); any PII or list hit outside a user file (browser, app data, system); a known public value (token contract, genesis address, documented test card); weak checksums (Solana on-curve, IMEI, ICCID) |
-| **Medium** | Notable, unverified | Checksum-valid (or label-word-backed Aadhaar) PII in a user file; an email address or phone number in a user file; keyword/regex hit in a user file; a usable secret outside a user file; JWT in a user file; test payment key; entropy container heuristic |
-| **High** | Confirmed, case-linked | Crypto watchlist match, known-bad hash, YARA hit, EFS/encrypted archive, posture ceiling; a usable secret (private key, BIP-39 phrase with context, live cloud/API/DB/payment key) in a user file; an operator `.high` list hit in a user file |
+| **Low** | Contextual | Baseline system facts; a Weak or Plausible PII hit (shape only, failed check, placeholder, fake or sequential number, unlabelled phone, unvalidated email); a Validated hit outside a user file; a known public value; technical identifiers (IP, MAC, GPS, IMEI, ICCID) unless Confirmed |
+| **Medium** | Notable, partly corroborated | Validated financial or national-ID hit in a user file (checksum plus range, or checksum plus label); a validated phone (valid country code, length and plan) or email (real TLD, consumer mailbox or label) in a user file; whole-word keyword hit in a user file; Plausible secret (PEM header only, test payment key); Confirmed secret outside a user file; JWT; entropy container heuristic |
+| **High** | Confirmed or case-linked | Crypto watchlist match, known-bad hash, YARA hit, EFS/encrypted archive, posture ceiling; a Validated or Confirmed secret (full private key, live cloud/API/DB/payment key, credential assignment with a real-looking value, BIP-39 phrase with context) in a user file; a Confirmed financial or national-ID hit (checksum, range and label, e.g. a Luhn card with IIN and a card word); 3+ distinct list terms in one user file |
 | **Critical** | Immediate operator attention | Two separable classes on one tier: `CriticalFde` (active FDE / running encryptor) and `CriticalIoc` (known-bad image running, or an ESTABLISHED socket to a known-bad endpoint) |
 
-PII severity is an **evidence ladder** (amended 2026-11-11): a checksum proves a string is well-formed,
-not that it is the suspect's. Format only is Low; a checksum, or an email/phone (contact detail), in a user's own file is Medium; High needs a
-case link (watchlist, hash set, YARA) or a usable secret in a user file. Every PII and list hit carries a
-`severity_basis` field saying why. "User file" is `UserFilePaths.IsUserFile` (the same test the verdict uses);
-the starter known-public list is embedded and extendable under `<sidecar>/pii-known-public/*.txt`.
+Hit severity is **two axes** (amended 2026-11-12, full rule table in `docs/HIT-SEVERITY-RULES.md`). *Confidence* is how sure
+we are the pattern is real, counted in points from the checks it passed (checksum, issuer or number-plan range, placeholder and
+sequential-digit vetoes, entropy, label or context words): Weak, Plausible, Validated, Confirmed. *Inherent sensitivity* orders the
+kinds (secrets, then financial identifiers, national IDs, contact details, technical identifiers) and sets how much of that confidence
+becomes severity: a Confirmed secret or financial/national ID is High, a Validated one Medium, a contact detail tops out at Medium and a
+technical identifier at Medium only when Confirmed. A hit outside a user's own file drops one tier; a known public value is Low; Critical
+is never used for hits. Operator keyword and regex lists use their own severity as the ceiling and step down for weak matches; three or more
+distinct terms of one list in one user file step a keyword up one tier. Every hit carries `confidence` (the checks passed) and
+`severity_basis`. "User file" is `UserFilePaths.IsUserFile` (the same test the verdict uses); the known-public list is embedded and
+extendable under `<sidecar>/pii-known-public/*.txt`. The triage verdict does not read these severities; correlation reads only the High tier.
 
 ### 4.9 Measured reference figures
 

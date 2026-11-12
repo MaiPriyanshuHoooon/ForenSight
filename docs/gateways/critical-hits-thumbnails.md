@@ -346,6 +346,22 @@ An extension of this approved module, so no new gateway. Built in `ThumbnailStag
 
 `PDFtoImage`/in-process pdfium and poppler (GPL) are excluded by Gateway #9 and the licensing rule.
 
+**Operator decisions (2026-11-12, after the build above):**
+
+1. **PDF page render: Option A.** We build a small NativeAOT pdfium render helper of our own, ship it
+   on the USB sidecar and spawn it with an argument array. PdfPig finds the matching page and the
+   letter boxes for the match. The highlight is a semi-transparent fill, never a coloured border. A
+   missing or failing helper degrades to the snippet card and is disclosed.
+2. **Report size: unchanged.** Previews stay full quality inline: 640px and the 500 inline cap. The
+   measured cost is about 49 MB of base64 in report.html on the 2026-11-05 sweep, accepted.
+
+**Blocked on trust (2026-11-12):** before it runs, the helper must be pinned in the Ed25519-signed
+`forensight-acquirers.manifest`, the same as AVML/ForenRam (`AcquirerManifest.VerifyDigest`). That
+manifest is signed with the RELEASE private seed. `dev-provisioning.json` is not in the working tree,
+and production uses `assets/release-anchors/`, restored only through the operator's
+`run-ceremony.sh --restore`. Building Option A waits on the operator choosing how the helper's digests
+get signed.
+
 ---
 
 > Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.

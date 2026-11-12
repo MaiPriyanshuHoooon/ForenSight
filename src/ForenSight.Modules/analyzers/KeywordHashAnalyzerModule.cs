@@ -278,6 +278,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         var findings = new List<Fact>();
+        var kwGroups = new Dictionary<(string Path, string List), List<(int Index, string Term, bool User, Severity ListSev, HitConf Conf)>>();   // distinct list terms per file, for the co-occurrence step-up
         // Collected during the field walk, resolved against the watchlist after it — so the chain
         // label and watchlist verdict are decided once per address rather than per field visit.
         var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
@@ -427,14 +428,23 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     {
                         var list = keywordLists[l];
                         foreach (var hit in keywordHits[l])
-                            { var (sev, basis) = PiiTiering.ForList(list.Severity, userFile); findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, sev, list.Seize, basis)); }
+                            {
+                                var typed = fact.SubArtifact == "Search Terms" && fieldName == "term";   // what the person typed counts as their own act
+                                var r = HitRater.RateList(false, list.Severity, list.WholeWord, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || typed, 0);
+                                if (!kwGroups.TryGetValue((SourcePath(fact) ?? "", list.Name), out var grp)) kwGroups[(SourcePath(fact) ?? "", list.Name)] = grp = new();
+                                grp.Add((findings.Count, hit.MatchedValue.ToLowerInvariant(), userFile || typed, list.Severity, r.Conf));
+                                findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence));
+                            }
                     }
 
                     for (var l = 0; l < regexLists.Count; l++)
                     {
                         var list = regexLists[l];
                         foreach (var hit in regexHits[l])
-                            { var (sev, basis) = PiiTiering.ForList(list.Severity, userFile); findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, sev, list.Seize, basis)); }
+                            {
+                                var r = HitRater.RateList(true, list.Severity, false, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || (fact.SubArtifact == "Search Terms" && fieldName == "term"), 0);
+                                findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence));
+                            }
                     }
 
                     if (piiMatches is null)
@@ -460,7 +470,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                                 phoneIdentifierSkipped.AddOrUpdate((fact.SubArtifact, fieldName), 1, (_, n) => n + 1);
                                 continue;
                             }
-                            var (severity, basis) = PiiTiering.Decide(hit, userFile, knownPublic.Contains(hit.MatchedValue), HasProximityContext(hit, value));
+                            var rating = HitRater.RatePii(hit, value, fieldName, SourcePath(fact), userFile, knownPublic.Contains(hit.MatchedValue));
+                            var (severity, basis) = (rating.Severity, rating.Basis);
                             var occurrence = new PiiOccurrence(
                                 $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
                                 SourcePath(fact), fieldName);
@@ -474,7 +485,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             {
                                 piiFirstIndex[occurrence] = findings.Count;
                                 piiOccurrences[occurrence] = 1;
-                                findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity, basis));
+                                findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity, basis, rating.Confidence));
                             }
 
                             // A detected wallet address says a wallet exists. Whether it is one we are
@@ -583,6 +594,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             timings.Add($"serial loop {phase.Elapsed.TotalSeconds:0.00}s");
             phase.Restart();
             CoalescePiiFindings(findings, piiFirstIndex, piiOccurrences, context);
+            foreach (var g in kwGroups.Values)   // 3+ distinct terms of one list in one user file: a whole-word hit steps up a tier (docs/HIT-SEVERITY-RULES.md R-L3)
+            {
+                var distinct = g.Select(x => x.Term).Distinct().Count();
+                if (distinct < 3) continue;
+                foreach (var (idx, _, user, listSev, conf) in g)
+                {
+                    if (HitRater.CoOccurrenceTier(conf, user, listSev, distinct) is not { } up) continue;
+                    var f = findings[idx]; var fields = new Dictionary<string, string?>(f.Fields);
+                    fields["confidence"] = $"confirmed: whole-word term match + {distinct} distinct list terms in the same file";
+                    fields["severity_basis"] = "operator list · confirmed · user document";
+                    findings[idx] = f with { Fields = fields, Severity = up };
+                }
+            }
 
             // ---- crypto address chain labelling + sanctioned/known-bad watchlist ------------------
             // Runs whether or not a watchlist is loaded: the CHAIN label is useful on its own (an
@@ -959,7 +983,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
               "its column boundaries and identity are reconstructed, so weigh it accordingly"
             : null;
 
-    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity, bool seize, string basis) =>
+    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity, bool seize, string basis, string confidence) =>
         new(Id, matchKind == "keyword" ? "Keyword Hit" : "Regex Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -975,6 +999,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
                 ["seize_on_match"] = seize ? "true" : null,
                 ["severity_basis"] = basis,
+                ["confidence"] = confidence,
             },
             severity);
 
@@ -1063,19 +1088,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     }
     private static readonly char[] MnemonicWhitespace = { ' ', '\t', '\r', '\n' };
 
-    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis)
+    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, string confidence)
     {
         if (hit.Kind == PiiKind.SeedPhrase)
         {
             var masked = MaskSeedPhrase(hit.MatchedValue);
             var fits = hit.Offset >= 0 && hit.Offset + hit.MatchedValue.Length <= sourceText.Length;
             var redacted = fits ? sourceText.Remove(hit.Offset, hit.MatchedValue.Length).Insert(hit.Offset, masked) : masked;
-            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity, basis, hit.MatchedValue.Length);
+            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity, basis, confidence, hit.MatchedValue.Length);
         }
-        return BuildPiiFindingCore(source, fieldName, hit, sourceText, severity, basis);
+        return BuildPiiFindingCore(source, fieldName, hit, sourceText, severity, basis, confidence);
     }
 
-    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, int originalLength = 0) =>
+    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, string confidence, int originalLength = 0) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -1095,6 +1120,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["contextSnippet"] = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length),
                 ["checksumValid"] = hit.ChecksumValid.ToString(),
                 ["severity_basis"] = basis,
+                ["confidence"] = confidence,
                 ["confidenceTier"] = ConfidenceTier(hit, sourceText),
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
                 // A 12-digit run failing Verhoeff is almost never an Aadhaar — measured on a real
@@ -1184,7 +1210,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     // Label words that legitimately sit beside each identifier type in a real document. Presence of
     // one inside the context window is the third confidence factor, mirroring Microsoft Purview's
     // published pattern / pattern+checksum / pattern+checksum+keyword model.
-    private static readonly Dictionary<PiiKind, string[]> ProximityKeywords = new()
+    internal static readonly Dictionary<PiiKind, string[]> ProximityKeywords = new()
     {
         [PiiKind.IndianAadhaar] = new[] { "aadhaar", "aadhar", "uidai", "uid", "आधार" },
         [PiiKind.CreditCard] = new[] { "card", "credit", "debit", "visa", "mastercard", "cvv", "expiry" },

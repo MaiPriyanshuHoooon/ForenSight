@@ -7,6 +7,7 @@ import { highestSeverityTier } from "../../modules/theme.js";
 import briefs from "../../modules/sub-artifact-briefs.json";
 import { mountTable } from "./table.js";
 import { archetypeFor } from "./registry.js";
+import { HIT_SUBS, hitsOf, mountHitsGallery } from "./archetypes/hits-gallery.js";
 
 const plural = (n) => `${fmtN(n)} ${n === 1 ? "record" : "records"}`;
 const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -83,15 +84,19 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     let current = null;
     const show = async (which) => {
       current?.destroy?.(); stage.replaceChildren(); current = null;
-      if (which === "view" && arche) {
+      if (which === "gallery") {
+        tools.replaceChildren();
+        try { current = mountHitsGallery(stage, app, facts); } catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "The gallery could not be drawn. "), String(e?.message ?? e))); }
+      } else if (which === "view" && arche) {
         tools.replaceChildren(...(noiseN ? [noiseToggle] : []));
         try { current = arche.mod.mount(stage, app, ctxOf()); }
         catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "This view could not be drawn. "), String(e?.message ?? e))); current = null; }
       } else current = mountTables(stage, app, subArtifact, facts, tools);
     };
-    if (arche) {
-      const start = document.documentElement.dataset.printMode === "complete" ? "table" : (chosen.get(subArtifact) ?? "view"); // a complete-record exhibit prints the full table, as main does
-      const s = seg([{ key: "view", label: arche.label }, { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show as");
+    const gallery = HIT_SUBS.has(subArtifact) && hitsOf(facts).length > 0; // every Medium+ hit as a tile
+    if (arche || gallery) {
+      const dflt = arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
+      const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: "Hits gallery" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show as");
       right.appendChild(s.node);
       await show(start);
     } else await show("table");

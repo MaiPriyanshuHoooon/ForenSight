@@ -26,17 +26,18 @@ public sealed class PiiEvidenceLadderTests
     {
         var h = Hit(await Run("mail me at someone@example.org", BraveDb), "Email");
         Assert.Equal(Severity.Low, h.Severity);
-        Assert.Equal("format only", h.Fields["severity_basis"]);
+        Assert.Contains("failed check", h.Fields["severity_basis"]);   // example.org is a placeholder domain
     }
 
     [Fact]
     public async Task Contact_detail_in_a_user_file_is_Medium_else_Low()
     {
-        foreach (var (text, kind) in new[] { ("mail me at someone@example.org", "Email"), ("call +91 98765 43210 now", "Phone") })
+        foreach (var (text, kind) in new[] { ("mail me at priya.nair@gmail.com", "Email"), ("call +91 98765 43210 now", "Phone") })
         {
             var u = Hit(await Run(text, UserDoc), kind);
             Assert.Equal(Severity.Medium, u.Severity);
-            Assert.Equal("contact detail · user document", u.Fields["severity_basis"]);
+            Assert.StartsWith("contact detail · ", u.Fields["severity_basis"]);
+            Assert.EndsWith(" · user document", u.Fields["severity_basis"]);
             Assert.Equal(Severity.Low, Hit(await Run(text, BraveDb), kind).Severity);
         }
     }
@@ -57,20 +58,21 @@ public sealed class PiiEvidenceLadderTests
     }
 
     [Fact]
-    public async Task Checksum_valid_outside_a_user_file_is_Low()
+    public async Task Confirmed_card_outside_a_user_file_is_one_tier_lower()
     {
         var h = Hit(await Run($"card {ValidCard} charged", BraveDb, "crossplatform.browser"), "CreditCard");
-        Assert.Equal(Severity.Low, h.Severity);
-        Assert.Equal("not in a user file", h.Fields["severity_basis"]);
+        Assert.Equal(Severity.Medium, h.Severity);
+        Assert.Equal("financial identifier · confirmed · not in a user file", h.Fields["severity_basis"]);
         Assert.Equal("True", h.Fields["checksumValid"]);
     }
 
     [Fact]
-    public async Task Checksum_valid_in_a_user_file_is_Medium()
+    public async Task Validated_card_without_a_label_is_Medium_and_with_one_High_in_a_user_file()
     {
+        Assert.Equal(Severity.Medium, Hit(await Run($"ref {ValidCard} charged", UserDoc), "CreditCard").Severity);
         var h = Hit(await Run($"card {ValidCard} charged", UserDoc), "CreditCard");
-        Assert.Equal(Severity.Medium, h.Severity);
-        Assert.Equal("checksum valid · user document", h.Fields["severity_basis"]);
+        Assert.Equal(Severity.High, h.Severity);
+        Assert.Equal("financial identifier · confirmed · user document", h.Fields["severity_basis"]);
     }
 
     [Fact]

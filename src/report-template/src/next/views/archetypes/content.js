@@ -1,5 +1,5 @@
 // Gallery and reader: a Photos-style grid for pictures, media and recovered files; a Notes-style reader for notes and extracted document text.
-import { el, icon, seg, chip, fmtBytes } from "../ui.js";
+import { el, icon, seg, chip, fmtBytes, thumbSrc } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { fx, msOf, dayKey, dayLabel, shortDay, fmtDur, searchBox, trunc, hueOf, modulesWith } from "./shared.js";
@@ -33,7 +33,7 @@ function grid(host, app, ctx) {
   const items = ctx.facts.map((f) => {
     const x = f.Fields, name = fx(f, "file_name", "original_name", "matched_name") ?? base(fx(f, "path", "original_file_name") ?? "") ?? "(unnamed)";
     const t = msOf(fx(f, "taken_utc", "timestamp_utc", "modified_utc", "created_utc"));
-    return { f, x, name: name || "(unnamed)", ext: extOf(name), kind: kindOf(x, name), t, app: appOf(x), del: String(x.deleted) === "true" || !!x.deleted_utc, hidden: String(x.hidden) === "true", fav: String(x.favorite) === "true", gps: x.gps_latitude != null && x.gps_latitude !== "", thumb: x.ThumbnailBase64 && x.ThumbnailMime ? `data:${x.ThumbnailMime};base64,${x.ThumbnailBase64}` : null };
+    return { f, x, name: name || "(unnamed)", ext: extOf(name), kind: kindOf(x, name), t, app: appOf(x), del: String(x.deleted) === "true" || !!x.deleted_utc, hidden: String(x.hidden) === "true", fav: String(x.favorite) === "true", gps: x.gps_latitude != null && x.gps_latitude !== "", thumb: thumbSrc(x) };
   }).sort((a, b) => (b.t ?? 0) - (a.t ?? 0));
   const count = (fn) => items.filter(fn).length;
   const kinds = [...items.reduce((m, i) => m.set(i.kind, (m.get(i.kind) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
@@ -53,7 +53,7 @@ function grid(host, app, ctx) {
   function tile(i, list) {
     const b = el("button", { type: "button", class: "ct-tile", title: i.name }, [
       el("div", { class: `ct-pv ${i.thumb ? "has" : ""}`, style: `--c:${hueOf(i.kind)}` }, [
-        i.thumb ? el("img", { src: i.thumb, alt: "", loading: "lazy" }) : el("div", { class: "ct-type" }, [icon(i.kind === "Video" ? "target" : "file", 22), el("b", {}, i.ext || i.kind)]),
+        (() => { const ty = el("div", { class: "ct-type" }, [icon(i.kind === "Video" ? "target" : "file", 22), el("b", {}, i.ext || i.kind)]); if (!i.thumb) return ty; const im = el("img", { src: i.thumb, alt: "", loading: "lazy" }); im.addEventListener("error", () => im.replaceWith(ty), { once: true }); return im; })(),
         el("div", { class: "ct-b tl" }, [i.kind === "Screenshot" || i.kind === "Video" ? el("span", {}, i.kind === "Video" && i.x.duration_seconds ? fmtDur(i.x.duration_seconds) : i.kind) : null, carved ? el("span", {}, "Carved") : null].filter(Boolean)),
         el("div", { class: "ct-b tr" }, [i.fav ? el("span", { title: "Favourite" }, "★") : null, i.gps ? el("span", { title: "Has location" }, icon("target", 11)) : null].filter(Boolean)),
         i.del || i.hidden ? el("div", { class: "ct-b bl" }, [el("span", { class: i.del ? "bad" : "" }, i.del ? "Deleted" : "Hidden")]) : null,

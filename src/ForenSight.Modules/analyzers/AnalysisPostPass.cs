@@ -24,9 +24,17 @@ public static class AnalysisPostPass
         Correlate(
             FrequencyStacker.Apply(
                 CarvedNameAnalyzer.MergeIntoCarves(
-                    NoiseClassifier.Classify(facts, hostOs, staleBefore, sidecarBaseDirectory, footprint, maxDegree), footprint),
+                    NoiseClassifier.Classify(StampFindings(facts), hostOs, staleBefore, sidecarBaseDirectory, footprint, maxDegree), footprint),
                 footprint),
             sidecarBaseDirectory, footprint, modulesRun, self);
+
+    private static IReadOnlyList<Fact> StampFindings(IReadOnlyList<Fact> facts)
+    {
+        List<Fact>? copy = null;
+        for (var i = 0; i < facts.Count; i++)
+            if (facts[i].Severity is not null && HitRater.Stamp(facts[i]) is var s && !ReferenceEquals(s, facts[i])) { copy ??= new List<Fact>(facts); copy[i] = s; }
+        return copy ?? facts;
+    }
 
     /// <summary>Correlation is additive: if it fails, the scan keeps every fact (minus any forged finding_refs) and loses only the lead layer, disclosed.</summary>
     internal static IReadOnlyList<Fact> Correlate(IReadOnlyList<Fact> facts, string sidecarBaseDirectory, FootprintLog footprint, IReadOnlyList<ModuleRun>? modulesRun = null, RunIdentity? self = null)

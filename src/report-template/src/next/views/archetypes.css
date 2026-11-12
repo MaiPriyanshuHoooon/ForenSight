@@ -181,3 +181,16 @@
 .sf-tile.all .vw-pre { max-height: 140px; }
 .ss-rec-h { margin: var(--s5) 0 var(--s3); font-size: var(--fs-headline); font-weight: 620; letter-spacing: var(--tr-headline); }
 .ss-rec-h:first-child { margin-top: 0; }
+
+/* hits gallery: square tiles, image or snippet card */
+.hg-pv { container-type: size; }
+.hg-pvc { position: absolute; inset: 0; display: grid; place-items: center; background: var(--canvas-raised); }
+.hg-snip { position: absolute; inset: 0; padding: 38px 12px 10px; display: flex; flex-direction: column; justify-content: flex-start; gap: 6px; overflow: hidden; background: var(--fill-2); }
+.hg-txt { font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--label-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
+.hg-pv mark { background: var(--tint-fill); color: var(--label-1); font-weight: 650; border-radius: 3px; padding: 0 2px; box-shadow: none; }
+.hg-val { font-weight: 650; font-size: var(--fs-callout); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.hg-note { margin-top: auto; color: var(--label-3); font-size: var(--fs-caption); }
+.hg-mv { font-family: var(--font-mono); font-size: 12px; color: var(--label-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hg-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hg-pv .ct-b.tl { z-index: 2; max-width: calc(100% - 16px); }
+.hg-pv .vw-sev { max-width: 100%; overflow: hidden; }

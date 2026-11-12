@@ -2,6 +2,8 @@
 import { el, clear, ico, seg, chip, emptyState, fmt, plural, ct, lbl } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
+import { inPlace } from "../shell/ui.js";
+import { thumbSrc } from "../views/ui.js";
 
 let lightbox = null;
 const baseName = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
@@ -25,8 +27,9 @@ function open(src, f, opener) {
 /** Thumbnail button, a sibling of the row's main button (never nested inside it); null when the finding has no decodable image. */
 function thumb(f) {
   const F = f.Fields ?? {};
-  if (!F.ThumbnailBase64 || !F.ThumbnailMime) return null;
-  const src = `data:${F.ThumbnailMime};base64,${F.ThumbnailBase64}`, img = el("img", { class: "thumb", src, alt: "" });
+  const src = thumbSrc(F); // inline base64, else the thumbs/ file
+  if (!src) return null;
+  const img = el("img", { class: "thumb", src, alt: "" });
   const b = el("button", { type: "button", class: "thumb-btn", "aria-label": `Open a larger preview of ${baseName(F.path ?? F.file_path) || f.SubArtifact}`, onClick: () => open(src, f, b) }, img);
   img.addEventListener("error", () => b.remove(), { once: true });
   return b;
@@ -49,30 +52,34 @@ function groupOf(f) {
   return "other";
 }
 const pick = (F, ...k) => { for (const x of k) if (F[x] != null && F[x] !== "" && F[x] !== "None") return String(F[x]); return ""; };
-/** One short line: what it is and where. */
-function headline(f) {
-  const F = f.Fields ?? {}, file = baseName(F.path ?? F.file_path), at = file ? ` in ${file}` : "";
+const val = (v) => { const t = String(v).replace(/\s+/g, " ").trim(); return t.length > 48 ? `${t.slice(0, 45)}…` : t; };
+const home = (p) => String(p).replace(/^\/Users\/[^/]+|^\/home\/[^/]+|^[A-Za-z]:\\Users\\[^\\]+/, "~");
+/** One line as [before, matched value, after]: what it is, the value found, and where. The value is shown as stored, like main's tables. */
+function headParts(f) {
+  const F = f.Fields ?? {}, path = F.path ?? F.file_path, file = baseName(path), at = path ? ` found in ${home(path)}` : "", v = pick(F, "matchedValue", "excerpt");
   switch (f.SubArtifact) {
-    case "PII Hit": return `${ENTITY[F.entityType] ?? lbl(F.entityType ?? "Personal data")}${at}`;
-    case "Regex Hit": return `Match on ${F.listName ? `“${F.listName}”` : "a pattern"}${at}`;
-    case "Hash Match": return `Known file${file ? `: ${file}` : ""}`;
-    case "Crypto Address Watchlist Hit": return `${F.chain ? `${F.chain} address` : "Address"} on a watchlist`;
-    case "Privacy Grant Risk": return `${baseName(pick(F, "client_app", "client")) || "An app"} can use ${pick(F, "capability_granted", "service").split(" — ")[0] || "a protected resource"}`;
-    case "Active Full-Disk Encryption": return `Full-disk encryption is active${F.volume ? ` on ${F.volume}` : ""}`;
-    case "Correlated Finding": return pick(F, "title", "label") || "Correlated finding";
-    case "Machine Posture": return `Machine posture: ${pick(F, "verdict") || "flagged"}`;
+    case "PII Hit": return [`${ENTITY[F.entityType] ?? lbl(F.entityType ?? "Personal data")} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
+    case "Regex Hit": return [`Match on ${F.listName ? `“${F.listName}”` : "a pattern"} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
+    case "Hash Match": return [`Known file${file ? `: ${file}` : ""}`, "", path ? ` in ${home(path)}` : ""];
+    case "Crypto Address Watchlist Hit": return [`${F.chain ? `${F.chain} address ` : "Address "}`, pick(F, "address") && val(pick(F, "address")), " on a watchlist"];
+    case "Privacy Grant Risk": return [`${baseName(pick(F, "client_app", "client")) || "An app"} can use ${pick(F, "capability_granted", "service").split(" — ")[0] || "a protected resource"}`, "", ""];
+    case "Active Full-Disk Encryption": return [`Full-disk encryption is active${F.volume ? ` on ${F.volume}` : ""}`, "", ""];
+    case "Correlated Finding": return [pick(F, "title", "label") || "Correlated finding", "", ""];
+    case "Machine Posture": return [`Machine posture: ${pick(F, "verdict") || "flagged"}`, "", ""];
   }
-  return pick(F, "subject", "process_name", "remote_address", "path", "note") ? `${f.SubArtifact}: ${pick(F, "subject", "process_name", "remote_address", "path", "note")}` : f.SubArtifact;
+  return [pick(F, "subject", "process_name", "remote_address", "path", "note") ? `${f.SubArtifact}: ${pick(F, "subject", "process_name", "remote_address", "path", "note")}` : f.SubArtifact, "", ""];
 }
+const headline = (f) => headParts(f).join("");
 const basis = (f) => { const F = f.Fields ?? {}; return pick(F, "severity_basis") || (f.SubArtifact === "Privacy Grant Risk" ? pick(F, "reach", "scope") : "") || pick(F, "listName", "listOrSet", "findingClass"); };
 
 const printing = () => !!document.documentElement.dataset.printMode || printNow;
 let printNow = false;
 
 export function mount(host, app) {
-  let alive = true, redraw = null;
+  let alive = true, redraw = null, galView = null;
   // print shows every hit, not 5 per group
-  const before = () => { printNow = true; redraw?.(); }, after = () => { printNow = false; redraw?.(); };
+  let undo = null;
+  const before = () => { printNow = true; undo = galView?.(); redraw?.(); }, after = () => { printNow = false; undo?.(); redraw?.(); };
   window.addEventListener("beforeprint", before); window.addEventListener("afterprint", after);
   clear(host);
   host.appendChild(el("div", { class: "card empty" }, "Collecting the High and Critical findings…"));
@@ -80,16 +87,17 @@ export function mount(host, app) {
   function build(facts) {
     clear(host);
     const hits = facts.filter((f) => TIERS[severityTier(f)] >= 2), names = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
-    host.appendChild(el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "Critical hits"))));
+    const headR = el("div", { class: "flex gap2", style: "align-items:center" }), galHost = el("div", { class: "no-print", hidden: true }), listWrap = el("div", {});
+    host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, el("h1", {}, "Critical hits")), headR]));
     if (!hits.length) { host.appendChild(emptyState("No High or Critical severity findings this scan.", "This reflects what the scan collected and scored; the Scan Integrity page states what was and was not examined.")); return; }
     const rows = hits.map((f) => ({ f, g: groupOf(f), t: severityTier(f) })), st = { sev: "all", grp: null }, open = new Set();
     const nCrit = rows.filter((r) => r.t === "critical").length, gcount = (id) => rows.filter((r) => r.g === id).length, used = GROUPS.filter(([id]) => gcount(id));
-    const list = el("div", { class: "stack" });
+    const list = el("div", { class: "stack gap4" });
     const row = ({ f, t }, siblings, ph) => { const th = thumb(f), b = basis(f);
       return el("div", { class: "crow" }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
         el("button", { type: "button", class: "crow-main", "aria-label": `${headline(f)}, ${t}. Open details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings }) }, [
           el("span", { class: "gly" }, el("span", { class: `sevdot ${t}`, role: "img", "aria-label": t, title: f.Severity === "CriticalFde" ? "Critical: encryption" : f.Severity === "CriticalIoc" ? "Critical: live indicator" : t })),
-          el("span", { style: "min-width:0" }, [el("span", { class: "ftitle" }, ct(headline(f))), el("span", { class: "fchain" }, [b ? el("span", { class: "why", title: `Why ${t}: ${b}` }, ct(b)) : ct(names.get(f.ModuleId) ?? f.ModuleId ?? "")])]),
+          el("span", { style: "min-width:0" }, [el("span", { class: "ftitle", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))), el("span", { class: "fchain" }, [b ? el("span", { class: "why", title: `Why ${t}: ${b}` }, ct(b)) : ct(names.get(f.ModuleId) ?? f.ModuleId ?? "")])]),
           icon("chevron", "chev")])]); };
     function render() {
       clear(list);
@@ -100,15 +108,22 @@ export function mount(host, app) {
         const lim = open.has(id) || printing() ? rs.length : 5, sib = rs.slice(0, 50).map((r) => r.f);
         list.appendChild(el("section", { class: "card gcard", "aria-label": title }, [
           el("div", { class: "ghead" }, [el("h3", { class: "t-headline", style: "margin:0" }, title), el("span", { class: "c-3 t-subhead num" }, fmt(rs.length))]),
-          el("div", {}, rs.slice(0, lim).map((r) => row(r, sib, rs.slice(0, lim).some((x) => x.f.Fields?.ThumbnailBase64)))),
-          rs.length > lim ? el("div", { style: "padding:var(--s2) var(--s3) 0" }, el("button", { class: "btn ghost", onClick: () => { open.add(id); render(); } }, [`Show ${fmt(rs.length - lim)} more`, icon("chevron")])) : null]));
+          el("div", {}, rs.slice(0, lim).map((r) => row(r, sib, rs.slice(0, lim).some((x) => thumbSrc(x.f.Fields))))),
+          rs.length > lim ? el("div", { style: "padding:var(--s2) var(--s3) 0" }, el("button", { class: "btn ghost", onClick: () => inPlace(() => { open.add(id); render(); }) }, [`Show ${fmt(rs.length - lim)} more`, icon("chevron")])) : null]));
       }
       if (!list.children.length) list.appendChild(emptyState("No findings match these filters."));
     }
     const sevs = [{ key: "all", label: "All", n: rows.length }, ...(nCrit ? [{ key: "critical", label: "Critical", n: nCrit, dot: "critical" }] : []), { key: "high", label: "High", n: rows.length - nCrit, dot: "high" }].filter((x) => x.n);
     const chips = el("div", { class: "flex gap2", style: "flex-wrap:wrap" }, used.length > 1 ? used.map(([id, t]) => { const c = chip(t, false, (on) => { st.grp = on ? id : null; chips.querySelectorAll(".chip").forEach((x) => { if (x !== c) x.setAttribute("aria-pressed", "false"); }); render(); }, gcount(id)); return c; }) : []);
-    host.appendChild(el("div", { class: "filters crit-filters" }, [sevs.length > 2 ? seg(sevs, "all", (k) => { st.sev = k; render(); }, "Severity").node : null, chips]));
-    host.appendChild(list); render(); redraw = render;
+    listWrap.append(el("div", { class: "filters crit-filters" }, [sevs.length > 2 ? seg(sevs, "all", (k) => { st.sev = k; render(); }, "Severity").node : null, chips]), list);
+    host.append(listWrap, galHost); render(); redraw = render;
+    // Hits gallery: every Medium, High and Critical hit as a tile, drawn on first use
+    let gal = null, view = "list";
+    headR.appendChild(seg([{ key: "list", label: "List" }, { key: "gallery", label: "Hits gallery" }], "list", async (k) => {
+      view = k; listWrap.hidden = k !== "list"; galHost.hidden = k !== "gallery";
+      if (k === "gallery" && !gal) { const m = await import("../views/archetypes/hits-gallery.js"); gal = m.mountHitsGallery(galHost, app, facts); }
+    }, "Show as").node);
+    galView = () => { listWrap.hidden = false; return () => { listWrap.hidden = view !== "list"; }; };
   }
   return { unmount() { alive = false; window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); } };
 }

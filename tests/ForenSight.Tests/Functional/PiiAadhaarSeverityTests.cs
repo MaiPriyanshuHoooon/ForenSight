@@ -39,11 +39,11 @@ public sealed class PiiAadhaarSeverityTests
     }
 
     [Fact]
-    public async Task Checksum_valid_Aadhaar_with_no_proximity_keyword_stays_Medium()
+    public async Task Checksum_valid_Aadhaar_with_no_proximity_keyword_is_only_Plausible_so_Low()
     {
         var findings = await AnalyzeAsync($"order reference {ValidAadhaar} confirmed");
         var hit = Assert.Single(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:IndianAadhaar");
-        Assert.Equal(Severity.Medium, hit.Severity);
+        Assert.Equal(Severity.Low, hit.Severity);   // Verhoeff alone passes 1 in 10 random numbers
     }
 
     [Fact]

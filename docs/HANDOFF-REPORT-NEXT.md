@@ -1,116 +1,182 @@
-# Handoff — report "next" redesign, round 2 (stopped 2026-11-12 ~00:30 IST)
+# Handoff — report "next" redesign, round 3 (stopped 2026-11-12, operator asked for a fresh chat)
 
-Branch `ui/apple-redesign`. Read this file first, then `docs/HANDOFF-APPLE-REDESIGN-REPORT.md` §2 for the
-standing design rules: never stretch cards, don't invent data, SEIZE red in every theme, system font.
-The new report shell is `src/report-template/src/next/`, built with `npm run build:next` into
-`dist-next/template.html`. It is **not** copied into `src/ForenSight.Core/Resources/template.html`
-yet. Do that only when the operator approves the merge.
+Branch `ui/apple-redesign`. The new report shell is `src/report-template/src/next/`. Build it with
+`cd src/report-template && npm run build:next`, which writes `dist-next/template.html`. It is **not**
+copied into `src/ForenSight.Core/Resources/template.html` yet. Do that only when the operator approves
+the merge.
 
-Commits:
-- `32149a1` holds the round 1 redesign and the PII evidence ladder.
-- Round 2 (everything below) is committed as a **WIP checkpoint**. The commit right after `32149a1` is "Report next: round 2 WIP".
+Commits this session:
+- `12655e4`: parity batches 1 and 2, the table search box, and coloured borders removed.
+- `b66d748`: round 3. Stretched cards, pagination, calm graphs, shell fixes, and hit previews written to `thumbs/`.
+- The last commit, "round 3 WIP checkpoint", holds the unfinished severity, gallery and handoff work. Its state is in §3.
 
-## 1. Operator decisions this round (2026-11-11/12)
+## 1. Standing operator rules (new this session; also in memory)
 
-| Decision | What the operator wants |
+| Rule | Detail |
 |---|---|
-| Top-level tabs | **Dashboard → Story → Machine summary → Activity → Network → Correlation**. Each tab answers one question, so the report reads as a story. Phone reports keep Dashboard / Device summary / Correlation. |
-| Sidebar | The per-module list comes before Critical hits / Malware / Filter search. There is no "All modules" tab. Clicking a module only expands its sub-artifacts and never navigates. |
-| Verdict hero | A gauge of the score sits inline beside the SEIZE/REVIEW/LOW word. |
-| Dashboard | Keep the "What the tool did" card (the footprint timeline). Show "N collected · M noise removed · K in this report". |
-| Story | The Windows-VM look is the one design. When fewer than 6 findings have dates, add dated acts. "Where files went" is a list, not a sankey. |
-| Activity calendar | Built around investigator questions: finding rings, busy and late-night markers, jump chips, an hour×weekday map, and a day panel. |
-| Tables | No separate filter bar. Per-column filters only. CSV/JSON go in a Download menu on the title line. Columns resize. Height fits the rows. |
-| Time zone | Exactly one switch, in the top toolbar. |
-| Export | A real menu: three print modes, all facts as CSV/JSON, the current view's rows as CSV/JSON, and copy link. |
-| Catalogue | All 18 archetypes are built (Conversation and People were the "phone catalogues"). |
-| PII | Emails and phones **in a user's own file → Medium**; elsewhere they stay Low. |
-| **Logic parity** | **"Everything must work according to main's logic, in every functionality."** The redesign changes presentation only. |
+| **No coloured borders anywhere** | No `border`, inset `box-shadow` ring or `outline` coloured with `--sev-*` / `--tint-*` / an accent. Edges use `--hairline` / `--hairline-strong`, and state is shown by fill. Kept on purpose: keyboard `:focus-visible` rings, the outlined Critical-IOC pill (the spec requires the FDE/IOC split), and graph node/edge severity colour as data. Memory: `no-colored-borders.md`. |
+| **Cards symmetric AND stretched** | This supersedes the old "never stretch" rule. Cards in a row are equal height, and every row, a lone last card included, fills the full width with no empty space on the right. Reference: `new/mac-ladder.html#/m/crossplatform.filecategory/Gaming%20Apps`. One shared flex-wrap rule (`flex:1 1 var(--min)`) is in `views/views.css`. The gallery tiles are the one exception and stay square. Memory: `balance-dont-stretch-cards.md`. |
+| **Parity with main** | Every function of main's old report (`git show main:src/report-template/src/modules/...`) must exist and behave the same here. Only the presentation changes. |
+| **Production quality, not mockups** | Every list scrolls, nothing clips, nothing overflows sideways, and every gap between stacked cards and toolbars is there. Check the screenshots yourself before reporting. |
+| Table search box | Wanted (the operator reversed the "no search box" rule). There is still no filter bar and no chip row. |
+| Sidebar order | Dashboard → Story → Machine → Activity → Network → Correlation, then **Critical hits / Malware detection / Filter search**, then Modules and Analyzers. |
 
-## 2. Done this round (all verified by the agents on real reports, unless noted)
+## 2. Done and verified this session (on mac-ladder2 data, unless noted)
 
-- **Sidebar, toolbar, tables** (`shell/sidebar.js`, `toolbar.js`, `viewexport.js` (new), `views/table.js`, `views.css`, `page.js`, `router.js`).
-  - Filter search: first paint went from 2.2s to 0.25s by indexing in the background. This restores main's deferral, which was lost in the port.
-  - **Column drag and double-click resize have never been exercised in a real browser.**
-- **Dashboard, Story, Critical hits, calendar** (`dash/verdict.js`, `flow.js`, `charts.js`, `screens/dashboard.js`, `story.js`, `critical.js`, `evidence.css`, `top.css`, `shell/kit.js`).
-  - **A SEIZE render has never been seen.** No dataset scores SEIZE.
-  - The calendar has not been checked at 1100px.
-- **Restructure** (`screens/machine.js`, `activity.js`, `network.js` (new), `screens/parts/programs.js` (new), `machine-net.js`).
-  - Counts matched before and after on mac, windows and linux: programs 155/262/21, sockets 83/32/19, documents 29/5/3, USB 9.
-  - `#/machine/programs` redirects to `#/activity/programs`; `#/machine/network` redirects to `#/network`.
-- **7 new archetypes** (`views/archetypes/{shared,conversation,people,execution-ledger,content,event-timeline,app-shelf,evidence-chain}.js`, plus `registry.js` and `archetypes.css`). Zero JS errors on 69 real routes.
-  - The Gallery image path is unproven, because no dataset carries thumbnails outside PII hits.
-  - The Evidence-chain "next step" match is unproven on real data.
-- **Visual fix pass** from QA (`/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/qa-audit/FINDINGS.md`), totals over mac + windows + linux:
-  - Truncated headers: 392 → 1.
-  - "1 records": 32 → 0.
-  - False scroll hints: 67 → 0.
-  - Misaligned number headers: 160 → 0.
-  - Columns that are ≥95% empty are dropped from the grid with a note. They stay in the drawer and in exports.
-  - Spec sheets are used for exactly 1 record.
-  - Integrity, Malware and phone device screens were also cleaned up.
-  - I applied the spec-sheet CSS (`align-items:start`, `.ss-prose`, sticky journey rail).
-- **Backend:** emails and phones in user files are now Medium (`PiiTiering.cs`, `PiiEvidenceLadderTests.cs`, FEATURE-MATRIX §4.8, the keyword-hash gateway note, and CLAUDE.md).
-  - Filtered tests pass: 436/436 (Pii | KeywordHash | PhonePlain | TriageVerdict).
-  - **The full suite was NOT completed.** Run it before merging.
-  - Known load-flaky tests: LevelDbFuzz PoC4, LightThemeTests.
-  - **Open question: does the change inflate correlation anchoring or the verdict score?** The verdict reads `checksumValid`, not Severity, but this needs a check on a real sweep.
+- **Parity batch 1 + 2** (`12655e4`):
+  - Filter Search searches 47,444 records, as main does, and returns the same hit counts with the 500 cap.
+  - Correlation has its date range filter and the UTC toggle. Print shows all 49 findings and all 3,874 critical hits.
+  - The Dashboard shows 49 findings.
+  - Default sort uses main's `RECENCY_FIELD_ORDER`.
+  - Noise rows are hidden with a "Show N" toggle: 2,134 / 4,999 rows, matching main.
+  - The footprint log shows all 1,099 entries.
+  - Per-view CSV uses field keys plus the noise columns.
+  - The column filter trims text, and the date range sits inside the date column's popover.
+- **Table search box:** on every table's tools line. It is debounced, combines with the column filters, shows "N of M", and both export and the "This page only" print respect it.
+- **Round 3 views** (`b66d748`):
+  - Stretched, symmetric cards on all 67 mac sub-artifact routes. A probe found 0 JS errors and no overflow.
+  - 250-row pagination, as in main.
+  - The "click a row" line is removed, along with the grey fills.
+  - The drawer widens automatically up to 1100px and never scrolls sideways.
+  - The Document extraction and PII panes scroll again (fixed with `.av-split` clamp height).
+  - The PII in-card kind chips can be clicked.
+  - There is a gap between the tools line and the table.
+- **File Types app sub-artifacts:** 1–2 records use the spec sheet, more use app cards that show every field. A probe confirmed no field is lost on 9 of 10; Stalkerware has no data.
+- **Other sub-artifacts:**
+  - Recoverability Disclosure shows one card per field.
+  - Privacy Grant Risk uses a permission matrix (app × service, cells coloured by risk with H/M/L).
+  - Column popovers close on a second click.
+- **Shell:**
+  - Export and every other `menu()` toggle closed on a second click, on Esc, or on an outside click.
+  - The sidebar order matches §1.
+  - Scroll no longer jumps. It is guarded in three layers: router same-route restore, a `.page` click guard in `shell/shell.js`, and an `inPlace()` helper. The jump never reproduced in WebKit, so ask the operator to confirm it in their browser.
+  - Filter search is warmed in idle time from `main.js` and cached. It opens in ~15ms, and only a very early open shows the placeholder once.
+  - Critical hits has gaps between groups, and each row shows "what · matched value · where".
+  - The Activity timeline sits in a 560px scroll box. Programs sits in a 520px box with a Most / Rarely seen switch.
+  - Story gaps of 7 days or more show as "N weeks / months / X.Y years with nothing recorded". The "quiet days" wording is gone.
+  - The verdict gauge is spaced from the word, and its right edge lines up with "How this was decided" (within 1px).
+- **Graphs:**
+  - A new shared `screens/graph-calm.js` lays out invisibly, then freezes. A click moves nothing, a drag moves only that node, and it stays where dropped. Repaints happen only on events, and "Re-layout" is a button.
+  - Measured displacement of the other nodes after a drag was 0.0 on network (44 nodes), correlation (27) and the iPhone call network (182).
+  - The network map was rewritten in `machine-net.js`: flowing curved edges, a fit that covers every pill's full width, and full zoom / reset / expand / filters / search.
+  - Correlation has Findings | Chains, and inside Chains a Graph | Flow strip switch (`correlation-flow-view.js`, main's `renderFlow`).
+  - Edge animation is off in print and under reduced motion.
+- **Hit previews backend** (`b66d748`, extends Gateway #16):
+  - Every Medium+ hit inside an image gets a preview: 640px, JPEG q75 or PNG, unchanged quality.
+  - ALL previews go to `<output>/thumbs/<sha256(path)[:20]>.jpg|png` with no cap. report.html inlines the 500 most severe (`ReportBudget.InlineThumbnails`), and facts.json and case.sqlite carry only `ThumbnailFile`.
+  - The previews are covered by SHA256SUMS.
+  - Adds about +3 s on the big sweep.
+  - Tests passed 348/348 (filtered plus ForensicIntegrity).
+  - The data contract is in `docs/report-data-contract.md`.
+- **Operator decisions recorded:**
+  - PDF render uses **Option A**: our own NativeAOT pdfium helper.
+  - **Full-size thumbnails inline** (about +49 MB of report.html on the big sweep, accepted).
+  - The hits gallery shows real thumbnails plus a highlight, with snippet cards for text, in Live AND Lab.
 
 ## 3. NOT done — next session, in this order
 
-### 3.1 Parity with main (the operator's top rule)
-The audit is `/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/parity/PARITY.md`. It has 26 rows, each citing main's file:line and next's file:line. Two fix agents were **stopped mid-work**.
+### 3.1 Confidence-based hit severity (analyzer-dev; code written, NOT verified)
+- The operator wants severity to follow how SURE we are (the validation checks passed) × the inherent sensitivity: secrets > financial > national ID > contact > technical.
+- Written so far (all in the WIP commit):
+  - `docs/HIT-SEVERITY-RULES.md` (full rule table)
+  - `src/ForenSight.Modules/analyzers/HitRater.cs`
+  - edits to `PiiEngine.cs`, `PiiTiering.cs`, `KeywordHashAnalyzerModule.cs`, `AnalysisPostPass.cs`
+  - tests `HitSeverityRulesTests.cs` and `HitSeverityReplayTests.cs`, plus updated Pii and KeywordHash tests
+  - `CLAUDE.md`, `FEATURE-MATRIX.md`
+- **Stopped at "final replays and the full suite".** Still to do:
+  1. Build, then run the filtered tests (`Pii|KeywordHash|PhonePlain|TriageVerdict|Correlation|HitSeverity`).
+  2. Run the replay (`HitSeverityReplayTests`, env `FS_HITRATE_FACTS` / `FS_HITRATE_OUT` / `FS_HITRATE_OS`) on the 2026-11-05 mac sweep facts.json and on the Windows VM sweep. Record the severity distribution before and after, and the verdict, in §7 of the rules doc.
+  3. Calibration must hold: Windows VM = SEIZE, real laptop = LOW. Also check that correlation `HighPlus` tier inflation is acceptable.
+  4. Run the full `dotnet test`. Known flaky tests: LevelDbFuzz PoC4, LightThemeTests.
+  5. Review the rule table with the operator. In particular: Contact is capped at Medium, and Critical stays reserved for FDE/IOC, so no PII hit is ever Critical.
 
-**Batch 1 (partly landed, verify each):**
+### 3.2 Hits gallery front-end (report-frontend; started)
+- `views/archetypes/hits-gallery.js` (72 lines) exists, along with edits to `content.js`, `drawer.js`, `critical.js`, `page.js`, `views.css` and `archetypes.css`. None of it is verified. Test files are in `/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/round3-views/gallery/` (`g.html` plus shots).
+- Spec:
+  - **Tiles.** Every Medium/High/Critical hit is a tile. Image hits show the thumbnail: `ThumbnailBase64` + `ThumbnailMime` inline, or else `./${ThumbnailFile}`, only if the value starts with `thumbs/`, with an onerror fallback to a snippet card. Other hits show a snippet card built from `contextSnippet` + `snippetMatchStart` / `snippetMatchLength`, with the match highlighted.
+  - **Highlight box.** When `matchRegion` is present, draw a box scaled to `ThumbnailSourceWidth` / `Height`. Use a translucent fill, not a coloured border.
+  - **On each tile:** severity pill, kind, matched value and file name.
+  - **Controls:** filters by severity and kind, the table search, and paging or "Show more" with `loading=lazy`. Clicking a tile opens the drawer.
+  - **Where it appears:** reachable from Critical hits and as a view toggle on each hit sub-artifact (PII Hit, Keyword Hits, …).
+  - **Hidden fields.** Keep `Thumbnail*`, `snippetMatch*` and `matchRegion` out of the drawer's "All fields" list and out of the table columns, but keep them in exports.
+- Test with FAKE previews in a copy of a reinjected report: generated JPEGs, never real case images. Cover the base64 / file-only / missing-file cases.
 
-| Item | State | Where |
-|---|---|---|
-| Filter-search cap restored to 500 | ✅ | — |
-| Verbatim whole-report export including the Triage Verdict | ✅ | `app.js:68` |
-| "Cited by N records" and "Open in Filter Search" in the correlation sheet | ✅ | `correlation.js:91,122` |
-| Filter-search record set and display-zone date matching (#7) | ? | — |
-| Result cards showing the match (#8) | ? | — |
-| Correlation date-range filter, UTC toggle on step times, viewer zone with no display zone (#12) | ? | — |
-| Print modes, Cmd+P expand-all, print stamps; printing ALL correlation findings and critical hits (#1–#3) | ❌ | It stopped while editing `print.js` |
-| Dashboard "48 vs 49 findings" | ? | — |
+### 3.3 PDF page render helper (core-backend; NOT started, design settled)
+- The operator approved:
+  - **build now, sign later**;
+  - downloading prebuilt pdfium from **bblanchon/pdfium-binaries** at dev/build time, pinned by release tag plus the SHA-256 of each archive, with its licence checked.
+- Design:
+  - **The helper.** A NativeAOT C# console helper (`tools/pdf-render/`) P/Invokes pdfium. It is built for osx-arm64, osx-x64, win-x64 and linux-x64, takes an argument array, and reads the PDF read-only. It writes only under the output dir, makes no network calls, and holds no caches.
+  - **The render path.** It lives in **Modules**, because PdfPig and `AcquirerManifest` live there. Core's `ThumbnailStage` calls it through a delegate, the same pattern as `NoiseClassifierDelegate`. ThumbnailStage passes `(pdfPath, matchedValue, snippet, thumbsDir)` and gets back a preview plus `matchRegion`, or a failure reason.
+  - **The highlight.** PdfPig finds the page and the letter boxes, and the match gets a translucent fill.
+  - **Trust.** Verify exactly like AVML/ForenRam (`AcquirerManifest.VerifyDigest` against the Ed25519-signed `forensight-acquirers.manifest`). **No bypass.** Until it is signed, PDF hits fall back to the snippet card and the footprint says "PDF render helper not in signed manifest: N PDF hits shown as snippets".
+  - **Operator ceremony.** Signing needs the RELEASE private seed, which the agent cannot reach: `dev-provisioning.json` is not in the tree, and production uses `assets/release-anchors/` via `./run-ceremony.sh --restore`. Write the exact ceremony steps into gateway §A.1 and here: which files get re-signed, and which `ReleaseSha256` pins in `Directory.Build.targets` change.
+  - **Paperwork.** Add third-party notices (pdfium BSD-3/Apache-2 plus the distribution's licence) and update the release-packaging doc. Don't trigger CI.
+- **Matched-region boxes for OCR images** are a separate follow-up. Tesseract word boxes are parsed and then thrown away today, so carrying them means changing content extraction and the analyzer.
 
-**Batch 2 (barely started, assume not done):**
-- #4 Default sort: use main's ranked time fields (`modules/facts-table.js:127`, `:847-852`).
-- #5 Noise rows hidden by default, with a "Show N" toggle (`facts-table.js:1007`). Expected counts: Files With No Findings 2,134; FSEvents 4,999.
-- #10 Column text filter must trim (`google ` → 2,389). The date-range filter goes INSIDE the date column's popover. **Do not bring back a filter bar.**
-- #1 "Complete record" print prints the full TABLE for every sub-artifact (`views/page.js:83`). "This page only" stamps the filters and rows in force.
-- #3 Footprint log: the full log on screen and in print. Today it shows 400/1,117 entries and 220-character details while claiming "verbatim".
-- #11 Phone integrity lists the collectors that ran (`integrity.js:111`).
-- Record drawer "Cited by". Per-view CSV uses field keys and includes the noise columns, like main.
-- Also:
-  - Mac Browser Data "Extensions" overflows by 443px.
-  - One truncated header on Recoverability Disclosure.
-  - Windows Event Logs shows "Not run" twice.
-  - The PII "In context" chips need `prettyEnum` (for the label only).
+### 3.4 Smaller open items
+- **Programs "Most seen".** It is now pure count. Ask the operator whether to keep the old risk-first order (findings → unsigned → user folder) with count only as a tiebreak.
+- **Unchecked by eye:** Search, Network, Machine and Correlation at 1100px and in paper for card gaps. The Windows, Linux and iPhone reports have not been swept by probe with the round-3 changes.
+- **Never seen:** a SEIZE render (no dataset scores SEIZE), print to real paper/PDF, real-mouse column resize, and the drawer "Cited by" list.
+- **PII "In context" chips** still need `prettyEnum` labels.
 
-**After both batches:** re-run the parity audit on a FRESH build of every screen. The original audit used a stale `new/mac-lab.html`, so Dashboard, Story, Activity, Network and the new archetypes still need checking.
-
-### 3.2 Then
-1. Build ONE fresh Mac report and give it to the operator. They want one latest Mac report to compare against `old/mac-lab.html`.
-   - Data: `new/mac-ladder2.html` is the latest sweep (`sweep-ladder2`, with content extraction).
-   - **Re-sweep, or reinject?** The emails/phones → Medium change needs a re-run of the analyzers to show up. Reinjecting reuses the old severities. Ask the operator about a fresh elevated sweep, or say plainly that the report predates the email/phone change.
-   - Delete the clutter of older `new/*.html` files only with the operator's OK.
-2. Run the full `dotnet test`. Commit and push with Priyanshu as sole author and no co-author line.
+### 3.5 Then
+1. Build ONE fresh Mac report for the operator to compare with `old/mac-lab.html`. Ask first: a fresh elevated sweep (needed for the new severities, the hit previews and `thumbs/`), or a reinject of `new/mac-ladder2.html`, which predates both. Per memory, it is one final sweep, not one per step.
+2. Run the full `dotnet test`, then commit and push. The author is Priyanshu only, with no co-author line.
 3. On merge approval, copy `dist-next/template.html` to `src/ForenSight.Core/Resources/template.html`.
 
 ## 4. Tools
-- `python3 tools/ui-next/reinject.py <data.html> <template> <out>`: put a report's data into a new template.
-- `swift tools/ui-next/shot.swift <html> "#/route" <theme> <png> <width> <wait> [js]`. The theme is dark by default; light is `paper` (the word "light" silently renders dark).
-- `swift tools/ui-next/probe.swift <html> "<js expr>" "#/route"`: JS value plus console errors.
-- Scratch and reports live under `/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/` (`old/`, `new/`, `qa-audit/`, `parity/`, `fixpass/`, `restructure/`, `agent-*`). Never put them on the Mac disk.
+- `python3 tools/ui-next/reinject.py <data.html> <template> <out>` puts a report's data into a new template.
+- `swift tools/ui-next/shot.swift <html> "#/route" <theme> <png> <width> <wait> [js]` takes a screenshot.
+  - The theme defaults to dark; light is `paper`.
+  - The hidden window does NOT advance CSS transitions, so a segmented-control highlight can look stale in a shot.
+- `swift tools/ui-next/probe.swift <html> "<js expr>" "#/route"` returns a JS value plus console errors. `parity-fix/probe2.swift` awaits async expressions.
+- Scratch lives under `/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/`:
+  - `round3-views/`, `round3-shell/`, `round3-graphs/`
+  - `parity-fix*/`
+  - `new/mac-latest.html` and `new/mac-ladder2.html` (newest data)
+  - `old/mac-lab.html` (main)
 
-## 5. Paste-ready briefs to relaunch
+  Never put scratch on the Mac disk.
+- The hit-preview bench harness is in `/Volumes/exFAT/ForenSight-runs/hit-previews/bench`.
 
-**Parity batch 1 (`report-frontend`):**
-> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Operator rule: the new report (`src/report-template/src/next/`) must work exactly like main's logic (`src/report-template/src/modules/` + `src/main.js`; `git show main:<path>` is the authority) in every functionality. Presentation changes only. Read `/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/parity/PARITY.md` and `docs/HANDOFF-REPORT-NEXT.md` §3.1. Finish the batch-1 items marked ? or ❌ there: search.js, correlation*.js, toolbar.js, viewexport.js, app.js, print.js, critical.js, dashboard.js, dash/*. Verify each one numerically against `old/mac-lab.html` with probe.swift, using a fresh reinject of the current template into `new/mac-lab.html`. Check print with print-media emulation and count the rendered rows. Scratch goes in `/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/parity-fix/`. One-line comments. Report before → after numbers against main.
+## 5. Agent history this session (all stopped; agents die with the chat, so relaunch from the briefs in §6)
 
-**Parity batch 2 (`report-frontend`, can run in parallel since it owns different files):**
-> Same rules as batch 1. Own views/table.js, views.css, page.js, drawer.js, screens/integrity.js, module.js, modules.js, malware.js and archetypes/*.js (for the print fallback only). Fix the batch-2 list in `docs/HANDOFF-REPORT-NEXT.md` §3.1. Do NOT bring back a filter bar, search box or chip row; the operator removed them on purpose. Restore the date range inside the date column's filter. Scratch goes in `.../parity-fix2/`.
+| # | Agent (type) | Task | Outcome |
+|---|---|---|---|
+| 1 | report-frontend | Parity batch 1 (search, correlation, print, dashboard count) | ✅ Done. Only edit was `shell/print.js` (removed the stamp on the complete record). |
+| 2 | report-frontend | Parity batch 2 plus the table search box | ✅ Done, committed `12655e4` |
+| 3 | report-frontend ("views") | Round 3 tables, cards, sub-modules (11 items), then the app-cards redo, then the hits gallery | ✅ Items and app cards done (`b66d748`). ⏸ **Gallery stopped mid-build** (§3.2). |
+| 4 | report-frontend ("shell") | Round 3 shell and screens (9 items) | ✅ Done (`b66d748`) |
+| 5 | report-frontend ("graphs") | Network flowy, correlation graph and flow strip, calm graphs, phone graph, clipping fix | ✅ Done (`b66d748`) |
+| 6 | analyzer-dev | Confidence-based hit severity | ⏸ **Stopped before the replay and full suite** (§3.1) |
+| 7 | core-backend | Hit previews to `thumbs/`, inline 500 | ✅ Done (`b66d748`). PDF helper ⏸ not started (§3.3). |
 
-**Parity re-audit (general-purpose, read-only, after both):**
-> Re-run the parity audit described in PARITY.md on a FRESH build of the current template, covering every screen: Dashboard, Story, Machine, Activity, Network, Correlation, Critical, Malware, Search, Integrity, all archetypes and print modes, on mac-lab, windows-vm and iphone. Write `PARITY-2.md` listing any remaining divergences, worst first.
+Lessons from these runs:
+- The agents verify by probe numbers. Still open the key screenshots yourself: that is how the Gaming Apps regression (a thin app strip that dropped fields) and the network-map clipping were caught.
+- Give parallel agents disjoint file ownership.
+- The dotnet test agents can leave a `testhost` running after they're stopped. Run `pgrep -fl testhost` and kill only those PIDs.
+
+## 6. Paste-ready briefs to relaunch
+
+**Severity verify (`analyzer-dev`):**
+> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Read CLAUDE.md, `docs/HIT-SEVERITY-RULES.md`, `docs/HANDOFF-REPORT-NEXT.md` §3.1, `HitRater.cs` and the memory note `laptop-intelligence-layer.md`. The rule implementation is written but unverified. Steps:
+> 1. Build, then run the filtered tests (Pii|KeywordHash|PhonePlain|TriageVerdict|Correlation|HitSeverity).
+> 2. Run the replay harness on the 2026-11-05 mac sweep facts.json and the Windows VM sweep under `/Volumes/exFAT/ForenSight-runs/`. Record the severity distribution before and after, the verdict, and the correlation tier changes in rules §7.
+> 3. Calibration must hold: VM = SEIZE, laptop = LOW.
+> 4. Run the full `dotnet test` once.
+> 5. Fix what fails. Report the numbers, plus anything in the rule table the operator should decide (e.g. the Contact cap at Medium).
+
+**Hits gallery (`report-frontend`):**
+> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Read `docs/HANDOFF-REPORT-NEXT.md` §1 (rules), §3.2 (spec) and §4 (tools), plus `docs/report-data-contract.md` (hit-preview fields). Finish `views/archetypes/hits-gallery.js` and the related edits in `content.js`, `drawer.js`, `critical.js`, `page.js` and the CSS. Test with fake previews in a copy of a reinjected report on exFAT. Look at screenshots at 1440 and 1100 in dark and paper; there must be 0 JS errors. Scratch goes in `round3-views/gallery/`. Report per item.
+
+**PDF render helper (`core-backend`):**
+> Repo ForenSight, branch ui/apple-redesign, do NOT commit. Read CLAUDE.md, `docs/gateways/critical-hits-thumbnails.md` (Amendment 2026-11-12, §A.1), `docs/HANDOFF-REPORT-NEXT.md` §3.3, `ThumbnailStage.cs`, `src/ForenSight.Modules/licensing/AcquirerManifest.cs`, and the memory note `third-party-licensing.md`. Build Option A exactly as §3.3 describes:
+> - Build now, sign later, with no verify bypass. Unsigned means a snippet fallback plus a footprint disclosure.
+> - The pdfium download is approved, pinned by tag and SHA-256.
+> - Write the operator's ceremony steps into the docs.
+>
+> Tests use synthetic PDFs and a test-signed manifest through the existing test seams, and include ForensicIntegrity with the no-socket test. Measure the time added on the 2026-11-05 sweep's PDF hits. One-line comments. Scratch goes on exFAT.
+
+**Final re-audit (general-purpose, read-only, after the three above):**
+> Re-run the parity audit (`/Volumes/exFAT/ForenSight-runs/2026-11-10-ui-next/parity/PARITY.md` method) on a FRESH build, covering every screen and archetype on the mac, windows-vm, linux and iphone data, plus every rule in `docs/HANDOFF-REPORT-NEXT.md` §1: no coloured borders, stretched cards, no clipping or overflow, and scroll containers that scroll. Write `PARITY-3.md`, worst first.

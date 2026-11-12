@@ -341,7 +341,7 @@ public sealed class KeywordHashAnalyzerTests
             // PII (email, no checksum step) -> Medium.
             new("crossplatform.browser", "Search Terms", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?> { ["searchTerm"] = "contact suspect@example.com now" }),
-            // PII with Step-2 checksum pass (valid card) in a user file -> Medium.
+            // PII with Luhn + IIN + a "card" label word in a user file -> Confirmed -> High.
             new("crossplatform.filecategory", "Notes", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?> { ["path"] = "/home/user/card.txt", ["content"] = "card 4539578763621486 charged" }),
             // Known-bad hash -> High.
@@ -374,7 +374,7 @@ public sealed class KeywordHashAnalyzerTests
 
         Assert.Contains(findings, f => f.SubArtifact == "Keyword Hit" && f.Severity == Severity.Medium);
         Assert.Contains(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:Email" && f.Severity == Severity.Low);
-        Assert.Contains(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:CreditCard" && f.Severity == Severity.Medium);
+        Assert.Contains(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:CreditCard" && f.Severity == Severity.High);
         Assert.Contains(findings, f => f.SubArtifact == "Hash Match" && f.Fields["sha256"] == badHashHex && f.Severity == Severity.High);
 
         // The known-good hash never produced a "Hash Match" finding for that fact.
