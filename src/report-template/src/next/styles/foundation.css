@@ -39,6 +39,9 @@
   --sev-high-fill: rgba(255, 140, 74, .16);
   --sev-critical-fill: rgba(255, 77, 94, .18);
 
+  /* App Usage categories (UI.md section 8): six fixed hues, none shared with a severity tier */
+  --cat-prod: #6ea8ff; --cat-dev: #a78bfa; --cat-brow: #3cc4d8; --cat-soc: #f07fb0; --cat-ent: #c2b6ff; --cat-oth: #8da4cc;
+
   /* type: system font carries optical sizing and tracking tables */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;

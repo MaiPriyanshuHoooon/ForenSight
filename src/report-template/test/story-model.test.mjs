@@ -1,0 +1,39 @@
+// Pins Story's date wording, chapter cuts, light-use folding and episode rule. Pure functions.
+import { installDomStub } from "./dom-stub.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+installDomStub(); globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
+const { range, span, buildChapters, foldBlocks, episodes, addDays, localDayCounts } = await import("../src/next/screens/story-model.js");
+
+test("one day is one dated year, never X to X; ranges keep their years", () => {
+  assert.equal(range("2026-10-31", "2026-10-31"), "31 Oct 2026");
+  assert.equal(range("2026-10-05", "2026-10-27"), "5 – 27 Oct 2026");
+  assert.equal(range("2024-11-28", "2025-01-01"), "28 Nov 2024 – 1 Jan 2025");
+  assert.equal(range("2019-10-08", "2026-11-12"), "8 Oct 2019 – 12 Nov 2026");
+});
+test("span wording boundaries", () => {
+  assert.equal(span(1), "1 day"); assert.equal(span(13), "13 days"); assert.equal(span(14), "2 weeks");
+  assert.equal(span(59), "8 weeks"); assert.equal(span(60), "2 months"); assert.equal(span(729), "24 months"); assert.equal(span(730), "2 years");
+});
+const days = (...ks) => new Map(ks.map((k) => [k, 5]));
+test("a 15-day gap splits a chapter, 14 does not", () => {
+  assert.equal(buildChapters(days("2026-01-01", addDays("2026-01-01", 14))).length, 1);
+  assert.equal(buildChapters(days("2026-01-01", addDays("2026-01-01", 15))).length, 2);
+});
+test("light-use chapters fold into one block", () => {
+  const m = new Map([["2026-01-01", 2], ["2026-03-01", 2], ["2026-06-01", 50], ["2026-06-02", 50], ["2026-06-03", 50]]);
+  const b = foldBlocks(buildChapters(m));
+  assert.equal(b.length, 2); assert.ok(b[0].sparse && b[0].items.length === 2); assert.ok(!b[1].sparse);
+});
+test("an episode needs three acts within 15 minutes", () => {
+  const mk = (m) => ({ m, kind: "Downloaded", name: `f${m}` });
+  assert.equal(episodes([mk(10), mk(20)]).length, 0);
+  assert.equal(episodes([mk(10), mk(20), mk(30)]).length, 1);
+  assert.equal(episodes([mk(10), mk(40), mk(70)]).length, 0);
+});
+test("quarter-hour buckets move to the local day", () => {
+  const q = new Array(96).fill(0); q[90] = 3; // 22:30 UTC
+  const f = { Fields: { day_utc: "2026-11-10", quarter_hour_counts: q.join(",") } };
+  assert.equal(localDayCounts([f], 5.5 * 3600e3).get("2026-11-11"), 3);
+  assert.equal(localDayCounts([f], 0).get("2026-11-10"), 3);
+});

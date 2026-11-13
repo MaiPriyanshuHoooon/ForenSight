@@ -4,6 +4,7 @@ const A = (label, subs, load, viable) => ({ label, subs: new Set(subs), load, vi
 const ARCHES = [
   A("Process tree", ["Process Snapshot", "Running Processes"], () => import("./archetypes/process-tree.js")),
   A("Connection graph", ["Network Connections"], () => import("./archetypes/connection-graph.js")),
+  A("Screen Time", ["App Usage"], () => import("./archetypes/screen-time.js")),
   A("Lifespans", ["App Usage"], () => import("./archetypes/lifespan.js")),
   A("Permission matrix", ["Privacy Grants (TCC)", "Privacy Grant Risk"], () => import("./archetypes/permission-matrix.js")),
   A("Explorer", ["macOS FSEvents", "Spotlight Store", "Recent Items (MRU)", "Virtual Machine Disk Files", "Trash", "File Hash", "Archive Contents", "Recent Files (XBEL)", "NTFS $UsnJrnl", "NTFS $MFT (Deleted)", "LNK Files", "ShellBags", "Recycle Bin", "ext4 Journal (Deleted)", "File Activity Timeline"], () => import("./archetypes/file-explorer.js")),
@@ -29,7 +30,9 @@ const APP_SUBS = new Set(["Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "
 export async function archetypeFor(moduleId, sub, facts) {
   if (facts.length === 1) return { label: SPEC.label, mod: await SPEC.load() }; // one rule for every sub-artifact: a single record reads as a spec sheet, never a one-row table
   if (APP_SUBS.has(sub) && facts.length >= 1 && facts.length <= 2) return { label: SPEC.label, mod: await SPEC.load() }; // 1-2 app records read best as a spec sheet
-  let a = ARCHES.find((x) => x.subs.has(sub));
+  const cands = ARCHES.filter((x) => x.subs.has(sub));
+  for (const c of cands.slice(0, -1)) { const m = await c.load(); if (!m.viable || m.viable(facts)) return { label: c.label, mod: m }; } // several views for one sub-artifact: the first whose viable() holds
+  let a = cands[cands.length - 1];
   if (!a && facts.length >= 1 && facts.length <= 8 && facts.every((f) => Object.keys(f.Fields ?? {}).length >= 5)) a = SPEC;
   if (!a) return null;
   const mod = await a.load();

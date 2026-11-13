@@ -224,6 +224,19 @@ The static HTML report may be printed or screenshotted into a case file or evide
 - Chart series color order: `--accent-cyan` → `--secondary-violet` → `--warning-amber` → `--success-emerald` → `--low-slate`. Severity-specific charts always use the fixed severity mapping from §1, not this general order.
 - Smooth enter/transition animations on chart load; hover tooltips styled as a small glass panel matching §3.
 
+**v2.7 — App Usage category colors (LOCKED, 2026-11-13).** The Screen Time view colors every bar and app tile by app category. Six fixed tokens, none sharing a hue with the four severity tiers, identical in every chart, tile and legend:
+
+| Category | Dark / blue themes | Paper (light) | Token |
+|---|---|---|---|
+| Productivity | `#6ea8ff` | `#2f64cf` | `--cat-prod` |
+| Developer | `#a78bfa` | `#7a52d6` | `--cat-dev` |
+| Browsers | `#3cc4d8` | `#0c8fa6` | `--cat-brow` |
+| Social | `#f07fb0` | `#c93f80` | `--cat-soc` |
+| Entertainment | `#c2b6ff` | `#9684dc` | `--cat-ent` |
+| Other | `#8da4cc` | `#5b6b86` | `--cat-oth` |
+
+Defined in `src/report-template/src/next/styles/foundation.css` (dark base) and `theme-paper.css`. Story reuses the same tokens for its act kinds (download, trash, install, USB, first use) and draws dated findings in their severity color. Never add a seventh category color or recolor one per component.
+
 **v2.2 — OpenCTI-style widget grid (the report's dashboard design language; reference: OpenCTI dashboard):**
 - Dashboard views (global + per-module) are a **dense multi-column grid** of widget cards (3–4 columns on desktop, CSS grid, cards of varying spans), not a few large sparse cards.
 - Every widget card is headed by a **small UPPERCASE muted label** (12px, `letter-spacing: 0.5px`, `--text-muted`) naming the widget — e.g. "FACTS PER SUB-ARTIFACT", "CONNECTION STATES" — with the widget's chart/content below.

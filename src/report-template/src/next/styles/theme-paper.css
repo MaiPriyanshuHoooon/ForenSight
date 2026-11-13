@@ -22,6 +22,7 @@
   --tint-fill-weak: rgba(36, 80, 200, .06);
   --tint-edge: rgba(36, 80, 200, .3);
   --data: #5b6b86;
+  --cat-prod: #2f64cf; --cat-dev: #7a52d6; --cat-brow: #0c8fa6; --cat-soc: #c93f80; --cat-ent: #9684dc; --cat-oth: #5b6b86;
   --data-soft: rgba(91, 107, 134, .28);
   --hero-glow: rgba(36, 80, 200, .09);
   --hero-base: linear-gradient(180deg, #fffdf8, #fbf8f1);
