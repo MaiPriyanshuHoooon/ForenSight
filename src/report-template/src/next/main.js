@@ -30,6 +30,7 @@ async function boot() {
     const app = await createApp(shell);
     const host = mountShell(root, app);
     startRouter(host, app);
+    app.pictures().catch(() => {}); // fills the Gallery sidebar entry once the facts are read
     warmSearch(app); // filter-search index + common terms built in the background after first paint
   } catch (error) {
     card(root, true, "This report could not be rendered", "The scan data is present in this file but the report failed to build from it, so nothing below can be read as a finding, not even an absence of one. The complete record is in facts.json beside this report.", String(error?.message ?? error));

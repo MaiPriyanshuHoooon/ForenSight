@@ -14,6 +14,7 @@ namespace ForenSight.Modules.Common;
 /// Windows needs no table: a walk of C:\ cannot reach D:\, and mounted folders are reparse points the
 /// walk already skips. Reads the kernel mount table only (getmntinfo / /proc/self/mountinfo); no child process.
 /// </summary>
+// Exempt fixed-path OS-kept reads (Trash, FSEvents, Spotlight, encryption state, USB history): see docs/gateways/file-category.md amendment 2026-11-13.
 internal sealed class MountBoundary
 {
     private static readonly HashSet<string> LinuxForeignFsTypes = new(StringComparer.Ordinal)
@@ -31,6 +32,9 @@ internal sealed class MountBoundary
     private readonly HostOs _os;
     private readonly string _targetMount;
     private readonly bool _targetIsSystem;
+    private readonly string _target;
+    private readonly char? _targetDrive;
+    private static readonly string[] MacForeignPrefixes = { "/Volumes/" };
     private readonly Dictionary<string, string> _mounts = new(StringComparer.Ordinal);
     private readonly List<(string Mount, string FsType)> _skipped = new();
     private readonly List<(string Mount, string FsType)> _crossed = new();
@@ -43,6 +47,9 @@ internal sealed class MountBoundary
                 _mounts[mp.Length > 1 ? mp.TrimEnd('/') : mp] = fs;
         var target = targetPath.Length > 1 ? targetPath.TrimEnd('/') : targetPath;
         _targetMount = _mounts.Keys.Where(m => IsUnderOrEqual(target, m)).OrderByDescending(m => m.Length).FirstOrDefault() ?? target;
+        _target = target;
+        if (os == HostOs.Windows)
+            _targetDrive = target.Length >= 2 && target[1] == ':' ? char.ToUpperInvariant(target[0]) : SystemDriveLetter();
         _targetIsSystem = _targetMount == "/" || (os == HostOs.MacOS && _targetMount == "/System/Volumes/Data");
     }
 
@@ -74,6 +81,60 @@ internal sealed class MountBoundary
         if (!list.Contains((d, fs)))
             list.Add((d, fs));
         return !allowed;
+    }
+
+    private static char? SystemDriveLetter()
+    {
+        var sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        return sys.Length >= 2 && sys[1] == ':' ? char.ToUpperInvariant(sys[0]) : null;
+    }
+
+    /// <summary>True when the --target sits on (or is) the volume rooted at <paramref name="root"/>; independent of the mount table, so it fails closed.</summary>
+    public bool IsTargetVolume(string root)
+    {
+        if (_os == HostOs.Windows)
+            return _targetDrive is { } t && root.Length >= 2 && root[1] == ':' && char.ToUpperInvariant(root[0]) == t;
+        var r = root.Length > 1 ? root.TrimEnd('/') : root;
+        return IsUnderOrEqual(_target, r) && r != "/" || r == "/" && _targetIsSystem;
+    }
+
+    /// <summary>
+    /// True when a volume ROOT enumerated outside a directory walk (DriveInfo, /Volumes) is a drive the
+    /// operator did not select and must not be read. The target's own volume is never foreign; on Windows any other
+    /// drive letter is; on macOS/Linux a mount the walk rule prunes, or anything under the conventional
+    /// removable prefixes, is (the prefix test keeps it closed when the mount table was unreadable). Recorded either way.
+    /// </summary>
+    public bool ShouldSkipVolume(string root)
+    {
+        if (IsTargetVolume(root))
+            return false;
+        var r = root.Length > 1 ? root.TrimEnd(_os == HostOs.Windows ? '\\' : '/') : root;
+        if (_os == HostOs.Windows)
+            return RecordSkip(r, "drive");
+        var prefix = _os == HostOs.MacOS
+            ? MacForeignPrefixes.Any(p => r.StartsWith(p, StringComparison.Ordinal))
+            : LinuxRemovableRoots.Any(p => IsUnderOrEqual(r, p));
+        if (ShouldSkip(r) || prefix)
+            return RecordSkip(r, _mounts.GetValueOrDefault(r) ?? "not in mount table");
+        return false;
+    }
+
+    private bool RecordSkip(string mount, string fs)
+    {
+        if (!_skipped.Contains((mount, fs)) && !_skipped.Any(x => x.Mount == mount))
+            _skipped.Add((mount, fs));
+        return true;
+    }
+
+    /// <summary>Keeps only the volume roots the operator selected; one footprint line names the rest.</summary>
+    public static List<string> FilterVolumes(IEnumerable<string> roots, string targetPath, HostOs os, FootprintLog? footprint, string moduleId, string label,
+        IEnumerable<(string MountPoint, string FsType)>? mounts = null)
+    {
+        var b = mounts is null ? For(targetPath, os) : new MountBoundary(targetPath, os, mounts);
+        var kept = roots.Where(r => !b.ShouldSkipVolume(r)).ToList();
+        if (footprint is not null)
+            b.Disclose(footprint, moduleId, label, targetPath);
+        return kept;
     }
 
     private bool IsSystemVolume(string mount, string fs) => _os switch

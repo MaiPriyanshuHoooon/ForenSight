@@ -3,16 +3,17 @@ import ForceGraph from "force-graph";
 import { el, vizCard, tipShow, tipHide, rgbVar, TIER_LABEL, TIER_RANK, seg, svgZoom, clear } from "./evkit.js";
 import { leaf } from "../../modules/correlation-ui.js";
 import { ICON_PATHS, itemRows } from "../../modules/correlation-flow.js";
-import { calm, reduced, flowOffset } from "./graph-calm.js";
+import { calm } from "./graph-calm.js";
 import { drawFlow } from "./correlation-flow-view.js";
 import "./graphs.css";
 
 const cssv = rgbVar;
 
-export function networkCard(cx) {
+/** opts.single: one finding (flow strip first, graph second, no finding picker); opts.graphOnly: the all-findings graph without the view switch. */
+export function networkCard(cx, opts = {}) {
   const { findings } = cx;
   const nodes = new Map(), links = [], acct = new Map();
-  const node = (id, kind, fid) => { if (!nodes.has(id)) nodes.set(id, { id, kind, fs: new Set(), label: leaf(id).slice(0, 28) }); nodes.get(id).fs.add(fid); return nodes.get(id); };
+  const node = (id, kind, fid) => { if (!nodes.has(id)) nodes.set(id, { id, kind, fs: new Set(), label: leaf(id).slice(0, opts.single ? 22 : 28) }); nodes.get(id).fs.add(fid); return nodes.get(id); };
   findings.forEach((f) => {
     f.chain.forEach((c) => node(c.id, c.kind, f.id));
     f.chain.slice(1).forEach((c, i) => links.push({ source: f.chain[i].id, target: c.id, verb: c.verb, f: f.id }));
@@ -34,29 +35,31 @@ export function networkCard(cx) {
   nodes.forEach((n) => { n.x = n.hx ?? 0; n.y = n.hy ?? 0; });
 
   const host = el("div", { class: "gv-host cor-graph" }), flowWrap = el("div", { class: "gv-flowwrap", hidden: "", tabindex: "0", "aria-label": "Flow of the chosen finding; Ctrl or Cmd with the wheel zooms, drag to pan" });
+  const PAD = opts.single ? 80 : 70;
   const caption = el("p", { class: "cor-note", style: "margin:var(--s3) 0 0" });
-  let G = null, cal = null, hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, C = {}, mode = "graph", fz = null, flowId = null, animating = false;
+  let G = null, cal = null, hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, C = {}, mode = opts.single ? "flow" : "graph", fz = null, flowId = opts.single ? cx.findings[0]?.id : null;
   const pick = el("select", { class: "ev-select", "aria-label": "Finding shown in the flow strip", hidden: "", onChange: (e) => { flowId = e.target.value; cx.select(flowId); } });
-  const modeSeg = seg([{ key: "graph", label: "Graph" }, { key: "flow", label: "Flow strip" }], "graph", (k) => setMode(k), "Chain view");
+  const modeOpts = [{ key: "graph", label: "Graph" }, { key: "flow", label: "Flow strip" }], modeSeg = seg(opts.single ? modeOpts.reverse() : modeOpts, mode, (k) => setMode(k), "Chain view");
   const card = vizCard({
-    title: "Chains of linked items", sub: "Graph: every finding's chain in one picture, joined by what the records share. Flow strip: one finding, record by record. Choose the view above. Drag a node and it stays.",
-    ctrl: [pick],
+    title: opts.single ? "How this finding connects" : "All chains in one graph", sub: opts.single ? "Flow strip: the records in order, joined by what they share. Graph: the same chain as a network; drag a node and it stays." : "Every finding's chain in one network, joined by what the records share. Drag a node and it stays; click one to see its finding.",
+    ctrl: opts.graphOnly ? [] : opts.single ? [modeSeg.node] : [modeSeg.node, pick],
     onZoom: (f) => (mode === "flow" ? fz?.zoom(f) : G?.zoom(G.zoom() * f, 250)),
     onReset: () => (mode === "flow" ? fz?.reset() : fit()),
-    extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Re-layout", onClick: () => { if (G) { animate(true); cal.relayout(() => { fitted = false; }); } } }, "Re-layout")],
+    extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Re-layout", onClick: () => { if (G) { cal.relayout(() => { fitted = false; }); } } }, "Re-layout")],
     onExpand: () => { size(); setTimeout(() => (mode === "flow" ? drawStrip() : fit()), 120); },
   });
   card.body.append(host, flowWrap);
-  card.node.appendChild(caption);
+  if (opts.single) { host.hidden = true; flowWrap.hidden = false; }
+  if (!opts.single) card.node.appendChild(caption);
   card.node.querySelector(".ev-body").style.overflow = "hidden";
 
   const sel = () => cx.state.sel, vis = (n) => [...n.fs].some((id) => cx.visible(cx.byId.get(id)));
   const tier = (id) => cx.byId.get(id)?.tier;
   const sevCol = (id) => cssv(`--sev-${tier(id) ?? "low"}`);
-  const fit = () => setTimeout(() => G?.zoomToFit(300, 70), 60);
+  const fit = () => setTimeout(() => G?.zoomToFit(300, PAD), 60);
   const size = () => G?.width(host.clientWidth).height(host.clientHeight);
-  // the only animation: flowing dashes on the selected finding's edges, slow and steady; off under reduced motion
-  const animate = (on) => { const want = on && !reduced() && mode === "graph"; if (G && want !== animating) { animating = want; G.autoPauseRedraw(!want); } cal?.redraw(); };
+  // edges never animate: a repaint is requested only on an event, so dragging one node cannot make anything else run
+  const animate = () => cal?.redraw();
   const wantFlow = () => sel() != null && cx.visible(cx.byId.get(sel()));
   const tipFor = (n, e) => (n.kind === "account" ? tipShow(e, n.label, [["Type", "Account"], ["In findings", [...n.fs].map((id) => cx.byId.get(id)?.shortName).join(", ")]]) : tipShow(e, n.label, itemRows(findings, n.id), n.fs.has(sel()) ? sevCol(sel()) : null));
   const ICON = Object.fromEntries(Object.entries(ICON_PATHS).map(([k, d]) => [k, new Path2D(d)]));
@@ -91,25 +94,26 @@ export function networkCard(cx) {
       .nodeRelSize(9).enableZoomInteraction(false).nodeLabel(() => "").linkLabel(() => "")
       .onNodeClick((n) => {
         const id = [...n.fs].sort((a, b) => cx.byId.get(a).index - cx.byId.get(b).index)[0];
-        if (!n.fs.has(sel())) { cx.select(id, { stay: true }); animate(true); }
+        if (!n.fs.has(sel())) { cx.select(id, { stay: true }); }
         caption.replaceChildren(...selCaption());
       })
       .onNodeHover((n) => { hov = n; host.style.cursor = n ? "pointer" : ""; if (n) tipFor(n, last); else tipHide(); cal.redraw(); })
       .onRenderFramePre(() => { C = { tint: cssv("--tint"), l1: cssv("--label-1"), l2: cssv("--label-2"), l3: cssv("--label-3"), bg: cssv("--canvas"), data: cssv("--data") }; if (!host.isConnected) G.pauseAnimation(); })
       .linkCanvasObjectMode(() => "replace")
       .linkCanvasObject((l, g, s) => {
+        // main's look: a straight edge between node rims, a chevron at the head and two on the shaft; static, so a drag only repaints
         const on = l.f === sel(), shown = cx.visible(cx.byId.get(l.f)), a = l.source, b = l.target, r = 11;
         const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
         if (len <= 2 * r) return;
-        // a gentle arc, always bowing the same way for a given direction, so flow reads left to right
-        const sx = a.x + ux * r, sy = a.y + uy * r, ex = b.x - ux * r, ey = b.y - uy * r, bow = Math.min(34, len * 0.16), mx = (sx + ex) / 2 - uy * bow, my = (sy + ey) / 2 + ux * bow;
-        g.globalAlpha = (shown ? 1 : 0.08) * (on ? 1 : 0.45); g.lineCap = "round"; g.strokeStyle = on ? C.tint : C.data; g.lineWidth = (on ? 1.8 : 1) / s;
-        g.beginPath(); g.moveTo(sx, sy); g.quadraticCurveTo(mx, my, ex, ey);
-        if (on && shown) { g.setLineDash([7 / s, 6 / s]); g.lineDashOffset = flowOffset() / s; }
-        g.stroke(); g.setLineDash([]);
-        const tx = ex - mx, ty = ey - my, tl = Math.hypot(tx, ty) || 1, hx = tx / tl, hy = ty / tl, z = 6 / s;
-        g.beginPath(); g.moveTo(ex - hx * z - hy * z * 0.6, ey - hy * z + hx * z * 0.6); g.lineTo(ex, ey); g.lineTo(ex - hx * z + hy * z * 0.6, ey - hy * z - hx * z * 0.6); g.stroke();
-        if (on) { g.font = `${10 / s}px sans-serif`; g.fillStyle = C.l2; g.textAlign = "center"; g.fillText(l.verb, (sx + ex) / 2 + (mx - (sx + ex) / 2) / 2, (sy + ey) / 2 + (my - (sy + ey) / 2) / 2 - 5 / s); }
+        const sx = a.x + ux * r, sy = a.y + uy * r, ex = b.x - ux * r, ey = b.y - uy * r, L = len - 2 * r;
+        g.globalAlpha = (shown ? 1 : 0.08) * (on ? 1 : 0.45); g.lineCap = g.lineJoin = "round"; g.strokeStyle = on ? C.tint : C.data; g.lineWidth = (on ? 1.8 : 1) / s;
+        g.beginPath(); g.moveTo(sx, sy); g.lineTo(ex, ey); g.stroke();
+        if (on && L > 0) {
+          const chev = (px, py, sz) => { g.beginPath(); g.moveTo(px - ux * sz - uy * sz, py - uy * sz + ux * sz); g.lineTo(px, py); g.lineTo(px - ux * sz + uy * sz, py - uy * sz - ux * sz); g.stroke(); };
+          chev(ex, ey, 6 / s);
+          if (L > 40) for (let k = 1; k <= 2; k++) chev(sx + ux * L * (k / 3), sy + uy * L * (k / 3), 3.5 / s);
+          g.font = `${10 / s}px sans-serif`; g.fillStyle = C.l2; g.textAlign = "center"; g.fillText(l.verb, (a.x + b.x) / 2, (a.y + b.y) / 2 - 5 / s);
+        }
         g.globalAlpha = 1;
       })
       .nodeCanvasObject((n, g, s) => {
@@ -120,6 +124,7 @@ export function networkCard(cx) {
         if (on || n === hov) { g.fillStyle = on ? C.l1 : C.l2; g.font = `${11 / s}px ui-monospace, monospace`; g.textAlign = "center"; g.textBaseline = "top"; g.fillText(n.label, n.x, n.y + r + 3); }
         g.globalAlpha = 1;
       });
+    host.__fg = G; // test hook: the drag check reads node positions
     G.d3Force("charge").strength(-90); G.d3Force("link").distance(60).strength(0.3);
     let ns = [];
     const home = (a) => ns.forEach((n) => { if (n.fx != null) return; n.vx += ((n.hx ?? 0) - n.x) * a * 0.25; n.vy += ((n.hy ?? 0) - n.y) * a * 0.25; });
@@ -128,7 +133,7 @@ export function networkCard(cx) {
     // ponytail: O(n^2) spacing pass, fine for a few hundred nodes; swap for d3.forceCollide if graphs grow
     G.d3Force("collide", () => { for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) { const a = ns[i], b = ns[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1; if (d >= 80) continue; const k = ((80 - d) / d) * 0.5; if (a.fx == null) { a.x -= dx * k; a.y -= dy * k; } if (b.fx == null) { b.x += dx * k; b.y += dy * k; } } });
     host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); G.zoom(Math.max(0.2, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });
-    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; G.zoomToFit(400, 70); } animate(wantFlow()); } });
+    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; G.zoomToFit(400, PAD); } animate(wantFlow()); } });
     size();
     G.graphData({ nodes: [...nodes.values()], links });
   }

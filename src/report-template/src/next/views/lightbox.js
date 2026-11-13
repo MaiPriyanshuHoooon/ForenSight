@@ -5,7 +5,7 @@ let open = null;
 const MIN = 1, MAX = 8;
 
 /** Opens the picture of a preview-carrying Fields object; `note` is the matched value / caption line. No-op when the fact has no picture. */
-export function zoomImage(F, { title = "Picture", note = "" } = {}) {
+export function zoomImage(F, { title = "Picture", note = "", action = null } = {}) {
   if (!thumbSrc(F) || open) return;
   const opener = document.activeElement, t = { k: 1, x: 0, y: 0 };
   const pv = previewEl(F), hasRegion = !!pv?.querySelector(".vw-region");
@@ -39,7 +39,7 @@ export function zoomImage(F, { title = "Picture", note = "" } = {}) {
 
   const mk = (ico, label, fn) => el("button", { type: "button", "aria-label": label, title: label, onClick: fn }, [icon(ico)]);
   const closeBtn = mk("close", "Close picture", () => close());
-  const tools = el("div", { class: "vw-viztools" }, [mk("plus", "Zoom in", () => zoomAt(1.5)), mk("minus", "Zoom out", () => zoomAt(1 / 1.5)), mk("reset", "Reset zoom", reset), closeBtn]);
+  const tools = el("div", { class: "vw-viztools" }, [...(action ? [el("button", { type: "button", class: "vw-btn vw-lb-act", onClick: () => { close(); action.onClick(); } }, action.label)] : []), mk("plus", "Zoom in", () => zoomAt(1.5)), mk("minus", "Zoom out", () => zoomAt(1 / 1.5)), mk("reset", "Reset zoom", reset), closeBtn]);
   const cap = el("div", { class: "vw-lb-cap" }, [el("b", {}, title), note ? el("span", {}, note) : null, el("span", { class: "dim" }, hasRegion ? "The matched value is outlined on the picture." : "Where the value sits in the picture was not recorded for this match."), level]);
   const root = el("div", { class: "vw-lb", role: "dialog", "aria-modal": "true", "aria-label": `${title}, zoomable picture` }, [el("div", { class: "vw-lb-bar" }, [cap, tools]), stage, el("div", { class: "vw-lb-hint" }, "Scroll or pinch to zoom, drag to move, double-click to toggle, Esc to close")]);
   const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if ((e.key === "+" || e.key === "=")) zoomAt(1.5); else if (e.key === "-") zoomAt(1 / 1.5); else if (e.key === "0") reset(); };

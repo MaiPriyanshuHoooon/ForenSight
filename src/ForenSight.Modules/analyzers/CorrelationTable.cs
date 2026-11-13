@@ -1238,8 +1238,9 @@ internal static class CorrelationTable
                 Item: F("event"), Detail: F("Log lines|record_count"), Group: Triage.Removable));
         Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));
 
-        Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
+        Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Time in front|focused_seconds", "Focus records|record_count"),
             EndFields: F("end_utc")));
+        Add(Mac, "App Intents", new Projection(ActKind.Communicated, TimeKind.Exact, F("time_utc"), Item: F("intent"), Detail: F("Intent|intent")));
         Add(Mac, "Download Provenance (Quarantine)", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),   // the downloading app is an agent, not a person: no account
             Item: F("file_name"), Detail: F("Source|downloaded_from_url", "Downloaded by|responsible_app_name"), Group: Triage.Internet, Sig: Sig.Family));
         Add(Mac, "Downloads Without Source URL", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),
@@ -1397,6 +1398,7 @@ internal static class CorrelationTable
     /// <summary>Sub-artifacts that are not acts, each with the reason (tripwire-tested against the About-this-artifact registry).</summary>
     public static readonly IReadOnlyDictionary<string, string> NotAnAct = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["App Usage Day"] = "daily aggregate of App Usage sittings; the sittings are projected on their own",
         ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk,
         ["Document Extraction"] = "a content match inside a file, not an act; the file's own acts are projected from file-system and activity sources",
         ["Files With No Findings"] = "coverage disclosure of files read without a hit; records no act",

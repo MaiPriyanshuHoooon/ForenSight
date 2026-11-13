@@ -105,7 +105,7 @@ internal static class FileCategoryEngine
             .ToList();
 
         // ---- removable/external volume intake (gateway §5 #2, §7.1) ------------------------
-        var removableRoots = ResolveRemovableRoots(context.HostOs).ToList();
+        var removableRoots = ResolveRemovableRoots(context.HostOs, context.TargetPath, context.Footprint, moduleId);
         if (removableRoots.Count > 0)
         {
             var removableRules = applicable.Where(r => r.Root == RuleRoot.Removable || r.RemovableEligible).ToList();
@@ -143,7 +143,7 @@ internal static class FileCategoryEngine
             $"File Categories scope: {scopedRoots.Count} root(s) resolved from the catalog for this host, " +
             $"{presentRoots.Count} of which exist and were searched" +
             (presentRoots.Count == 0 ? "" : " — " + string.Join(", ", presentRoots.Select(r => EncryptionScan.Sanitize(r)))) +
-            $". Removable/external intake contributed {removableRoots.Count} mounted volume(s). " +
+            $". Removable/external intake contributed {removableRoots.Count} mounted volume(s): only the volume holding --target is ever read, every other mounted drive is skipped (see the volume-boundary line). " +
             $"The --target path ('{EncryptionScan.Sanitize(context.TargetPath)}') is NOT itself walked by this " +
             "module: scope comes from the catalog's OS/home locations plus mounted removable volumes, so a " +
             "file outside those roots is NOT searched and its absence from this report is NOT evidence it " +
@@ -505,7 +505,17 @@ internal static class FileCategoryEngine
     };
 
     // ---- removable/external volume discovery -------------------------------------------------
-    internal static IEnumerable<string> ResolveRemovableRoots(HostOs hostOs)
+    /// <summary>
+    /// Mounted external/removable/network volumes this scan may read: only the volume that IS the --target
+    /// (operator decision 2026-11-13, "no module may scan a drive I didn't select"). Every other candidate is
+    /// dropped through <see cref="MountBoundary"/> and named in one footprint line with counts.
+    /// </summary>
+    internal static List<string> ResolveRemovableRoots(HostOs hostOs, string targetPath, FootprintLog? footprint = null,
+        string moduleId = "crossplatform.filecategory", IEnumerable<string>? candidates = null,
+        IEnumerable<(string MountPoint, string FsType)>? mounts = null) =>
+        MountBoundary.FilterVolumes(candidates ?? CandidateRemovableRoots(hostOs), targetPath, hostOs, footprint, moduleId, "File Categories", mounts);
+
+    private static IEnumerable<string> CandidateRemovableRoots(HostOs hostOs)
     {
         // ponytail: DriveInfo.DriveType is well-known unreliable for "is this actually
         // removable/external media" on macOS/Linux — a USB/Thunderbolt external disk normally

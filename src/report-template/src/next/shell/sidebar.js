@@ -25,9 +25,10 @@ export function buildSidebar(app) {
     ["#/dashboard", "Dashboard", "dashboard"],
     ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
     ["#/correlation", "Correlation", "link", corr ? [corr.count, worstTier(corr)] : null],
+    ["#/gallery", "Gallery", "gallery", null, true],
   ];
   const findings = [["#/critical", "Critical hits", "alert"], ["#/malware", "Malware detection", "shield"], ["#/search", "Filter search", "search"]];
-  const link = (href, name, ic, pip) => el("a", { class: "nav-item nav-top", href, "data-route": href }, [icon(ic), el("span", {}, name), pip ? el("span", { class: "pip" }, [pip[1] ? el("i", { class: `sevdot ${pip[1]}` }) : null, fmtN(pip[0])]) : null]);
+  const link = (href, name, ic, pip, hidden) => el("a", { class: "nav-item nav-top", href, "data-route": href, hidden: hidden ? "" : null }, [icon(ic), el("span", {}, name), pip ? el("span", { class: "pip" }, [pip[1] ? el("i", { class: `sevdot ${pip[1]}` }) : null, fmtN(pip[0])]) : null]);
   const modNode = (m) => {
     const subs = [...(app.index.get(m.Id) ?? [])];
     const total = subs.reduce((n, [, b]) => n + b.count, 0), worst = subs.reduce((w, [, b]) => worstOf(w, worstTier(b)), null);
@@ -43,6 +44,9 @@ export function buildSidebar(app) {
   const collectors = app.shown.filter((m) => !isAnalyzer(m)), analyzers = app.shown.filter(isAnalyzer);
   const groups = [el("div", { class: "nav-cap" }, "Modules"), ...collectors.map(modNode), ...(analyzers.length ? [el("div", { class: "nav-cap" }, "Analyzers"), ...analyzers.map(modNode)] : [])];
   const phoneSub = app.isPhone ? [["#/device/calls", "Calls", "terminal"], ["#/device/network", "Network", "wifi"], ["#/device/money", "Money", "key"]].map(([h, n, ic]) => el("a", { class: "nav-item", style: "margin-left:28px;height:32px;font-size:13px;font-weight:450", href: h, "data-route": h }, [icon(ic), el("span", {}, n)])) : [];
+  // the Gallery entry stays hidden until the facts show at least one picture
+  const galleryLink = () => aside.querySelector('[data-route="#/gallery"]');
+  app.pictures?.().then(({ tiles }) => { const a = galleryLink(); if (a && tiles.length) { a.hidden = false; a.append(el("span", { class: "pip" }, fmtN(tiles.length))); } }).catch(() => {});
   const topNodes = top.flatMap((t) => [link(...t), ...(t[0] === "#/device" ? phoneSub : [])]);
   const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...topNodes, el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...groups]);
   const host = meta.EvidenceSource?.Model ?? meta.EvidenceSource?.Identifier ?? meta.HostOs ?? "";

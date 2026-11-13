@@ -1,0 +1,209 @@
+using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
+using ForenSight.Modules.Common;
+using ForenSight.Modules.MacOS;
+using Microsoft.Data.Sqlite;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>App Usage sittings, day facts, intents split and the off-hours analyzer, over synthetic knowledgeC fixtures.</summary>
+public sealed class MacAppUsageTests
+{
+    private const string Brave = "com.brave.Browser", Code = "com.microsoft.VSCode";
+    private static readonly DateTimeOffset T0 = new(2026, 10, 1, 10, 0, 0, TimeSpan.Zero);
+
+    private static double Core(DateTimeOffset t) => (t - new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero)).TotalSeconds;
+
+    private sealed record R(string Stream, string? Value, DateTimeOffset Start, double Secs, int Off = 0, int? Int = null);
+
+    private static async Task<SqliteConnection> Db(IEnumerable<R> rows)
+    {
+        var conn = new SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+        using (var c = conn.CreateCommand())
+        {
+            c.CommandText = "CREATE TABLE ZOBJECT (ZSTREAMNAME VARCHAR, ZVALUESTRING VARCHAR, ZSTARTDATE TIMESTAMP, ZENDDATE TIMESTAMP, ZSECONDSFROMGMT INTEGER, ZVALUEINTEGER INTEGER);";
+            await c.ExecuteNonQueryAsync();
+        }
+        foreach (var r in rows)
+        {
+            using var c = conn.CreateCommand();
+            c.CommandText = "INSERT INTO ZOBJECT VALUES ($s,$v,$a,$b,$o,$i)";
+            c.Parameters.AddWithValue("$s", r.Stream);
+            c.Parameters.AddWithValue("$v", (object?)r.Value ?? DBNull.Value);
+            c.Parameters.AddWithValue("$a", Core(r.Start));
+            c.Parameters.AddWithValue("$b", Core(r.Start.AddSeconds(r.Secs)));
+            c.Parameters.AddWithValue("$o", r.Off);
+            c.Parameters.AddWithValue("$i", (object?)r.Int ?? DBNull.Value);
+            await c.ExecuteNonQueryAsync();
+        }
+        return conn;
+    }
+
+    private static R U(string app, DateTimeOffset start, double secs, int off = 0) => new("/app/usage", app, start, secs, off);
+
+    private static async Task<(List<Fact> All, FootprintLog Log)> Read(IEnumerable<R> rows, Dictionary<string, string?>? cats = null)
+    {
+        await using var conn = await Db(rows);
+        var log = new FootprintLog();
+        var facts = (await MacExecutionUsageCollector.ReadKnowledgeCAsync(conn, "macos.artifacts", CancellationToken.None, log, cats)).ToList();
+        return (facts, log);
+    }
+
+    private static List<Fact> Sub(List<Fact> f, string s) => f.Where(x => x.SubArtifact == s).ToList();
+
+    [Fact]
+    public async Task Same_app_records_299s_apart_merge_and_301s_apart_do_not()
+    {
+        var (f, _) = await Read(new[] { U(Brave, T0, 20), U(Brave, T0.AddSeconds(20 + 299), 20), U(Code, T0, 20), U(Code, T0.AddSeconds(20 + 301), 20) });
+        var s = Sub(f, "App Usage");
+        Assert.Equal(3, s.Count);
+        Assert.Equal("2", Assert.Single(s, x => x.Fields["bundle_id"] == Brave).Fields["record_count"]);
+        Assert.Equal(2, s.Count(x => x.Fields["bundle_id"] == Code));
+    }
+
+    [Fact]
+    public async Task Screen_off_inside_a_short_gap_splits_the_sitting()
+    {
+        var off = new R("/display/isBacklit", null, T0.AddSeconds(50), 100, Int: 0);
+        var (f, _) = await Read(new[] { U(Brave, T0, 30), U(Brave, T0.AddSeconds(90), 30), off });
+        Assert.Equal(2, Sub(f, "App Usage").Count);
+        Assert.Empty(Sub(f, "App Usage").Where(x => x.Fields["record_count"] != "1"));
+    }
+
+    [Fact]
+    public async Task Duration_is_time_in_front_not_span_and_raw_records_survive()
+    {
+        var (f, _) = await Read(new[] { U(Brave, T0, 30), U(Brave, T0.AddSeconds(230), 40) });
+        var s = Assert.Single(Sub(f, "App Usage"));
+        Assert.Equal("70", s.Fields["focused_seconds"]);
+        Assert.Equal("270", s.Fields["span_seconds"]);
+        Assert.Null(s.Severity);
+        var raw = System.Text.Json.JsonSerializer.Deserialize<string[][]>(s.Fields["raw_records"]!)!;
+        Assert.Equal(int.Parse(s.Fields["record_count"]!), raw.Length);
+    }
+
+    [Fact]
+    public async Task A_run_under_10s_is_not_listed_but_counts_in_totals_and_sits_on_the_day_fact()
+    {
+        var (f, _) = await Read(new[] { U(Brave, T0, 600), U(Code, T0.AddHours(2), 4), U(Code, T0.AddHours(2).AddSeconds(5), 3) });
+        var s = Assert.Single(Sub(f, "App Usage"));
+        Assert.Equal(Brave, s.Fields["bundle_id"]);
+        var day = Assert.Single(Sub(f, "App Usage Day"));
+        Assert.Equal("1", day.Fields["brief_activation_count"]);   // one run, two raw records
+        Assert.Equal(2, System.Text.Json.JsonSerializer.Deserialize<object[]>(day.Fields["brief_activations"]!)!.Length);
+        Assert.Contains(Code, day.Fields["brief_activations"]);
+        // Seconds are conserved: sittings plus brief activations equal the raw durations.
+        Assert.Equal("607", day.Fields["total_seconds"]);
+    }
+
+    [Fact]
+    public async Task A_sitting_across_local_midnight_is_listed_once_and_hours_split_600_600()
+    {
+        var start = new DateTimeOffset(2026, 10, 1, 23, 50, 0, TimeSpan.Zero);   // offset 0: local == UTC
+        var (f, _) = await Read(new[] { U(Code, start, 1200) });
+        var s = Assert.Single(Sub(f, "App Usage"));
+        Assert.Equal("2026-10-01", s.Fields["local_day"]);
+        Assert.Equal("yes", s.Fields["crosses_midnight"]);
+        Assert.Equal("600", s.Fields["after_midnight_seconds"]);
+        var days = Sub(f, "App Usage Day").ToDictionary(d => d.Fields["local_day"]!);
+        Assert.Equal(2, days.Count);
+        Assert.Equal("yes", days["2026-10-01"].Fields["ran_past_midnight"]);
+        var h1 = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long[]>>(days["2026-10-01"].Fields["hourly_seconds"]!)!;
+        var h2 = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long[]>>(days["2026-10-02"].Fields["hourly_seconds"]!)!;
+        Assert.Equal(600, h1[Code][23]);
+        Assert.Equal(600, h2[Code][0]);
+    }
+
+    [Fact]
+    public async Task Local_day_follows_the_records_own_offset_not_the_host_zone()
+    {
+        var start = new DateTimeOffset(2026, 10, 1, 20, 0, 0, TimeSpan.Zero);   // IST (+19800) is already 1:30 on the 2nd
+        var (f, _) = await Read(new[] { U(Code, start, 120, off: 19800) });
+        var s = Assert.Single(Sub(f, "App Usage"));
+        Assert.Equal("2026-10-02", s.Fields["local_day"]);
+        Assert.Equal("01", s.Fields["start_local_hour"]);
+        Assert.Equal("120", s.Fields["after_midnight_seconds"]);
+    }
+
+    [Fact]
+    public async Task Intents_are_their_own_sub_artifact_and_noise_streams_are_excluded_with_counts()
+    {
+        var (f, log) = await Read(new[]
+        {
+            U(Brave, T0, 60),
+            new R("/app/intents", "Messages", T0, 0), new R("/app/intents", "Calls", T0.AddSeconds(5), 0),
+            new R("/notification/usage", "Receive", T0, 1),
+            new R("/knowledge-sync-addition-window/AAA", "Rapport", T0, 100),
+            new R("/knowledge-sync-deletion-bookmark/BBB", "Cloud(Up)", T0, 100),
+            new R("/discoverability/signals", "com.apple.siri.dictation", T0, 1),
+        });
+        Assert.Single(Sub(f, "App Usage"));
+        Assert.Equal(2, Sub(f, "App Intents").Count);
+        Assert.DoesNotContain(Sub(f, "App Usage"), x => x.Fields["bundle_id"] is "Messages" or "Calls" or "Rapport");
+        Assert.Equal(new[] { "Calls", "Messages" }, Sub(f, "App Intents").Select(x => x.Fields["intent"]!).OrderBy(x => x));
+        var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("excluded as machinery")).Detail;
+        Assert.Contains("/knowledge-sync-* (2)", line);
+        Assert.Contains("/notification/usage (1)", line);
+        Assert.Contains("/discoverability/signals (1)", line);
+        Assert.All(f, x => Assert.Null(x.Severity));
+    }
+
+    [Fact]
+    public void Category_prefers_the_apps_own_plist_then_the_browser_terminal_table()
+    {
+        var root = Directory.CreateTempSubdirectory("fs-cat").FullName;
+        try
+        {
+            var contents = Directory.CreateDirectory(Path.Combine(root, "Dev.app", "Contents")).FullName;
+            File.WriteAllText(Path.Combine(contents, "Info.plist"),
+                "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>com.acme.dev</string>" +
+                "<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string></dict></plist>");
+            var declared = MacExecutionUsageCollector.DeclaredCategories(new[] { root });
+            Assert.Equal(("Developer", "app-declared"), BundleIdNames.Category("com.acme.dev", declared["com.acme.dev"]));
+        }
+        finally { Directory.Delete(root, true); }
+        Assert.Equal(("Browsers", "ForenSight table"), BundleIdNames.Category(Brave, null));
+        Assert.Equal(("Developer", "ForenSight table"), BundleIdNames.Category("com.apple.Terminal", "public.app-category.utilities"));
+        Assert.Equal(("Other", "none"), BundleIdNames.Category("com.x.y", null));
+    }
+
+    [Fact]
+    public void Correlation_projects_App_Usage_as_a_range_and_every_new_sub_artifact_is_covered()
+    {
+        Assert.Equal(CorrelationTable.Coverage.Projected, CorrelationTable.StatusOf("App Usage"));
+        Assert.Equal(CorrelationTable.Coverage.Projected, CorrelationTable.StatusOf("App Intents"));
+        Assert.Equal(CorrelationTable.Coverage.NotAnAct, CorrelationTable.StatusOf("App Usage Day"));
+    }
+
+    // ---- Off-hours analyzer, fed by the REAL collector output (the regression: it filtered a removed field and found zero) ----
+
+    private static Task<IReadOnlyList<Fact>> Analyze(List<Fact> facts, FootprintLog log) =>
+        new OsArtifactRiskAnalyzer().AnalyzeAsync(new AnalysisContext { Facts = facts, Progress = new ProgressBroadcaster(), Footprint = log }, CancellationToken.None);
+
+    [Fact]
+    public async Task Off_hours_rule_evaluates_sittings_produced_by_the_collector()
+    {
+        var rows = new List<R>();
+        for (var d = 0; d < 30; d++)
+            for (var h = 9; h <= 17; h++)
+                rows.Add(U(Code, new DateTimeOffset(2026, 9, 1, h, 0, 0, TimeSpan.Zero).AddDays(d), 1200));   // 270 sittings
+        rows.Add(U("com.apple.Terminal", new DateTimeOffset(2026, 9, 20, 3, 0, 0, TimeSpan.Zero), 1800));
+        var (facts, _) = await Read(rows);
+        Assert.True(Sub(facts, "App Usage").Count >= OsArtifactRiskAnalyzer.MinimumSessionsForBaseline);
+
+        var log = new FootprintLog();
+        var findings = await Analyze(facts, log);
+        var hit = Assert.Single(findings, f => f.SubArtifact == "Unusual-Hours Activity");
+        Assert.Equal("03:00", hit.Fields["local_hour"]);
+    }
+
+    [Fact]
+    public async Task Off_hours_rule_writes_a_footprint_line_even_with_zero_sittings()
+    {
+        var log = new FootprintLog();
+        await Analyze(new List<Fact>(), log);
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("Off-hours activity: NOT assessed"));
+    }
+}

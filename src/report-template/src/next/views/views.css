@@ -241,3 +241,4 @@
 @media (hover: none) { .vw-zoombtn { opacity: 1; } }
 @media print { .vw-lb, .vw-zoombtn { display: none !important; } }
 .hg-cell > .ct-tile { width: 100%; }
+.vw-viztools .vw-lb-act { width: auto; height: 30px; padding: 0 var(--s4); white-space: nowrap; border-radius: var(--r-pill); flex: none; }

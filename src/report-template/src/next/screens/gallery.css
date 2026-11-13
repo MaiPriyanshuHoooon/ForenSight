@@ -1,0 +1,13 @@
+/* Gallery screen: filter bar rows and the print grid. Tiles reuse the hits-gallery styles. */
+.gl-bar { display: flex; flex-direction: column; gap: var(--s3); margin: 0 0 var(--s5); }
+.gl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.gl-row .grow { flex: 1 1 0; min-width: 0; }
+.gl-k { font-size: var(--fs-footnote); color: var(--label-3); margin-right: var(--s1); min-width: 52px; }
+.gl-row .gl-k:not(:first-child) { min-width: 0; margin-left: var(--s3); }
+.gl-grid { min-width: 0; }
+.gl-foot { margin: var(--s4) 0 0; }
+@media print {
+  .gl-bar, .gl-grid .av-more { display: none; }
+  .gl-grid { --tile: 130px !important; }
+  .gl-grid .hg-cell { break-inside: avoid; }
+}

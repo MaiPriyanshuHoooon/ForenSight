@@ -127,4 +127,47 @@ internal static class BundleIdNames
         var parts = bundleId.Split('.');
         return parts.Length < 3 ? null : parts[1];
     }
+
+    private static readonly HashSet<string> CategoryBrowsers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "com.apple.Safari", "com.google.Chrome", "com.brave.Browser", "org.mozilla.firefox", "com.microsoft.edgemac",
+        "company.thebrowser.Browser", "org.torproject.torbrowser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
+    };
+
+    private static readonly HashSet<string> Terminals = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.mitchellh.ghostty",
+    };
+
+    /// <summary>Report category for an app: its own Info.plist LSApplicationCategoryType first, then a small
+    /// table for browsers and terminals (which declare nothing useful), else Other. Source says which won.</summary>
+    public static (string Category, string Source) Category(string? bundleId, string? declared)
+    {
+        var mapped = MapDeclared(declared);
+        if (mapped is not null && mapped != "Other")
+            return (mapped, "app-declared");
+        if (!string.IsNullOrEmpty(bundleId))
+        {
+            if (CategoryBrowsers.Contains(bundleId)) return ("Browsers", "ForenSight table");
+            if (Terminals.Contains(bundleId)) return ("Developer", "ForenSight table");
+        }
+        return ("Other", mapped is null ? "none" : "app-declared");
+    }
+
+    private static string? MapDeclared(string? declared)
+    {
+        const string prefix = "public.app-category.";
+        if (string.IsNullOrEmpty(declared) || !declared.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var c = declared[prefix.Length..].ToLowerInvariant();
+        return c switch
+        {
+            "developer-tools" => "Developer",
+            "productivity" or "business" or "finance" => "Productivity",
+            "social-networking" => "Social",
+            "entertainment" or "music" or "video" or "photography" => "Entertainment",
+            _ when c.EndsWith("games", StringComparison.Ordinal) => "Entertainment",
+            _ => "Other",
+        };
+    }
 }

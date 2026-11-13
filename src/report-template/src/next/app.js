@@ -52,7 +52,7 @@ export async function createApp(shell, hooks = {}) {
     }));
     return loaded.get(moduleId);
   };
-  let all;
+  let all, pics;
   const app = {
     shell, meta, modules, shown, index, rawIndex, summary, truncations, footprint,
     isPhone: isPhoneReport(meta),
@@ -64,6 +64,10 @@ export async function createApp(shell, hooks = {}) {
     // every island, raw as collected, Triage Verdict excluded
     allFacts() {
       return (all ??= Promise.all(modules.map((m) => readModuleFacts(m.Id))).then((l) => l.flat().filter((f) => f.SubArtifact !== "Triage Verdict")));
+    },
+    // every picture that carries a matched value, merged per picture and value; memoized, shared by the Gallery screen and the sidebar entry
+    pictures() {
+      return (pics ??= app.allFacts().then(async (fs) => (await import("./screens/gallery-model.js")).galleryTiles(fs, (id) => modules.find((m) => m.Id === id)?.DisplayName ?? id)));
     },
     // verbatim like main's loadPayload: every island including the Triage Verdict
     async verbatimFacts() { return (await Promise.all(modules.map((m) => readModuleFacts(m.Id)))).flat(); },

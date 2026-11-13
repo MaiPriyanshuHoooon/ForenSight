@@ -2,10 +2,9 @@
 import { el, icon, seg, chip, fmtBytes, thumbSrc } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
-import { mount as hitReader } from "./doc-reader.js";
 import { fx, msOf, dayKey, dayLabel, shortDay, fmtDur, searchBox, trunc, hueOf, modulesWith } from "./shared.js";
 
-const READER = new Set(["Notes", "Document Content", "Document Extraction", "Files With No Findings"]);
+const READER = new Set(["Notes", "Document Content"]);
 const base = (p) => String(p ?? "").split(/[\\/]/).pop();
 const extOf = (n) => (/\.([A-Za-z0-9]{1,6})$/.exec(n ?? "")?.[1] ?? "").toUpperCase();
 const VIDEO = /^(MOV|MP4|M4V|AVI|MKV|3GP|WEBM)$/, IMAGE = /^(JPG|JPEG|PNG|HEIC|HEIF|GIF|WEBP|BMP|TIF|TIFF|DNG)$/;
@@ -26,7 +25,6 @@ function kindOf(x, name) {
 const appOf = (x) => { const s = x.saved_by ?? x.album ?? x.source_app; return s ? String(s).replace(/\s*\(.*\)$/, "").replace(/^com\.apple\./, "") : null; };
 
 export function mount(host, app, ctx) {
-  if (ctx.subArtifact === "Document Extraction") return hitReader(host, app, ctx); // its rows are matches, not documents: grouped per file and read with the matches marked
   return READER.has(ctx.subArtifact) ? reader(host, app, ctx) : grid(host, app, ctx);
 }
 

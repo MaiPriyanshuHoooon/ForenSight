@@ -4,7 +4,7 @@ import { icon } from "./shell/icons.js";
 
 const screens = import.meta.glob("./screens/*.js");
 const pageMods = import.meta.glob("./views/page.js");
-const NAMES = { dashboard: "Dashboard", correlation: "Correlation", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary" };
+const NAMES = { dashboard: "Dashboard", correlation: "Correlation", gallery: "Gallery", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary" };
 
 const parse = () => {
   let raw = "";

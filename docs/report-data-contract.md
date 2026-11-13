@@ -332,6 +332,18 @@ Rendered by `modules/carved-files.js`, not the generic table, for every `Recover
 - `Carving Summary` rows: per format `format`, `headers_found`, `failed_validation`, `not_relevant`, `duplicates`, `kept`, `why_dropped`; one surface row `surface_verdict`, `zero_percent`, `high_entropy_percent`, `swept_percent`, `stride_bytes`.
 - Pictures use `<img loading="lazy">` with an `onerror` fallback ("preview unavailable - report.html is not next to its carved/ folder"); 120 rows are drawn per "Show more".
 
+### macOS App Usage sub-artifacts (`macos.artifacts`, 2026-11-13 round 5)
+
+All values are strings. `Severity` is null on all three (collector facts).
+
+**`App Usage`** keeps only `/app/usage`: one fact per **sitting** (one app's focus records less than 300 s apart with the screen never off between them; runs under 10 s in front are not listed). New fields: `focused_seconds` (time in front, not span), `span_seconds`, `record_count`, `raw_records` (JSON `[[startIso,endIso],...]`, every merged record), `local_day` (`yyyy-MM-dd` in the record's own `ZSECONDSFROMGMT`), `utc_offset_minutes`, `crosses_midnight` (`yes`/`no`; listed once, on the day it started), `after_midnight_seconds` (focused seconds between 00:00 and 05:00 local), `category` (`Productivity`/`Developer`/`Browsers`/`Social`/`Entertainment`/`Other`), `category_source` (`app-declared` from the app's `LSApplicationCategoryType`, `ForenSight table`, or `none`). Kept: `app`, `bundle_id`, `vendor`, `start_utc`, `end_utc`, `start_local_hour` (now from the record's own offset, not the host zone). **Removed:** `duration_seconds`, `segment_count`, `interaction`. The Android `App Usage` rows are unchanged (they carry no `focused_seconds`).
+
+**`App Usage Day`** (new): one fact per local day. `local_day`; `first_use_utc` / `last_use_utc` (clipped to the day); `ran_past_midnight`; `total_seconds` (all time in front that day, brief runs included); `sitting_count`; `brief_activation_count` (runs under 10 s, one per run, not per record); `screen_sessions` (device-level, any app, 5 min gap or screen off); `hourly_seconds` (JSON `{bundleId:[24 ints]}`, seconds per local hour; a sitting crossing midnight is split into the hours and days it truly falls in); `brief_activations` (JSON `[{bundle_id,start,end}]`, every raw record of every sub-10 s run, verbatim). Listed in `CorrelationTable.NotAnAct`.
+
+**`App Intents`** (new): one fact per `/app/intents` row. `intent` (`Messages` / `Calls` / `Media` / `Unspecified`), `time_utc`, `local_day`, `utc_offset_minutes`. Projected in the correlation engine as a Communicated act, exact time. These rows never appear in `App Usage`.
+
+Streams read but not emitted, with per-stream row counts in the footprint: `/notification/usage`, `/discoverability/signals`, `/knowledge-sync-*`, and any other stream; `/display/isBacklit` is read only to break sittings.
+
 ### Phone plain-check findings (`analyzers.keywordhash`, on `mobile.*` source facts)
 
 Single-record signals. Severity is set by the analyzer only; collectors are untouched. Every one carries `sourceModuleId` (`mobile.android` / `mobile.ios`), `sourceSubArtifact`, `record_id` (the source row id) and a plain-language `summary`.

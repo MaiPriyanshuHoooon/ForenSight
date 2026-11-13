@@ -31,11 +31,38 @@ export function snippetNodes(x) {
   return a >= 0 ? [pre, el("mark", {}, s.slice(a, a + n)), post] : [pre + (to < s.length ? "…" : "")];
 }
 
+/** One gallery entry for a hit fact: its fields, tier, kind, matched value, file and whether it carries a picture. */
+export function hitItem(f) {
+  const x = f.Fields ?? {}, tier = severityTier(f), path = x.path ?? x.file_path ?? "";
+  return { f, x, tier, kind: kindOf(f), value: valueOf(x), file: path ? basename(path) : "", src: x.sourceSubArtifact ?? "", img: thumbSrc(x) != null, hay: `${kindOf(f)} ${valueOf(x)} ${path} ${x.contextSnippet ?? ""}`.toLowerCase() };
+}
+
+/** Observes snippet boxes so only whole lines show; one observer per gallery, disconnected on destroy. */
+export const lineClamp = () => new ResizeObserver((es) => es.forEach((e) => e.target.style.setProperty("--n", Math.max(1, Math.floor(e.contentRect.height / 16.5)))));
+
+/** One square tile. `i` is a hitItem (optionally with `.note` replacing the file line and `.zoomFact` naming the fact whose picture opens); onClick defaults to the record drawer. */
+export function hitTile(i, list, { open, clampRO, onClick }) {
+  const snippetCard = (note) => {
+    const nodes = snippetNodes(i.x), txt = el("div", { class: "hg-txt" }, nodes); // whole lines only: the clamp follows the room the tile leaves
+    if (nodes.length) clampRO.observe(txt);
+    return el("div", { class: "hg-snip" }, [nodes.length ? txt : el("div", { class: "hg-val" }, i.value || i.file || i.kind), note ? el("div", { class: "hg-note", title: note }, note) : null]);
+  };
+  const pv = el("div", { class: `ct-pv hg-pv${i.img ? " img" : ""}` });
+  const badge = () => el("div", { class: "ct-b tl" }, sevPill(i.f));
+  const fallback = () => { pv.classList.remove("img"); pv.replaceChildren(snippetCard("Preview file not found"), badge()); cell.querySelector(".vw-zoombtn")?.remove(); };
+  const im = i.img ? previewEl(i.x, { onFail: fallback }) : null;
+  if (im) pv.append(el("div", { class: "hg-pvc" }, im), badge()); else pv.append(snippetCard(), badge());
+  const b = el("button", { type: "button", class: "ct-tile hg-tile", title: i.title ?? `${i.kind}${i.value ? `: ${i.value}` : ""}${i.file ? ` in ${i.file}` : ""}` }, [pv, el("div", { class: "ct-cap" }, [
+    el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, i.note ?? (i.file || (i.src ? `from ${i.src}` : "No file")))])]);
+  b.addEventListener("click", onClick ?? (() => open(i.f, list.map((z) => z.f), { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.src || i.kind })));
+  const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note: i.value ? `${i.kind}: ${i.value}` : i.kind })) : null]);
+  return cell;
+}
+
 /** Mounts the gallery for `facts` (any facts; only Medium+ hits are shown). */
 export function mountHitsGallery(host, app, facts) {
   const open = opener(app), all = hitsOf(facts);
-  const items = all.map((f) => { const x = f.Fields ?? {}, tier = severityTier(f), path = x.path ?? x.file_path ?? ""; return { f, x, tier, kind: kindOf(f), value: valueOf(x), file: path ? basename(path) : "", src: x.sourceSubArtifact ?? "", img: thumbSrc(x) != null, hay: `${kindOf(f)} ${valueOf(x)} ${path} ${x.contextSnippet ?? ""}`.toLowerCase() }; })
-    .sort((a, b) => (RANK[b.tier] - RANK[a.tier]) || (b.img - a.img) || a.kind.localeCompare(b.kind));
+  const items = all.map(hitItem).sort((a, b) => (RANK[b.tier] - RANK[a.tier]) || (b.img - a.img) || a.kind.localeCompare(b.kind));
   if (!items.length) { host.appendChild(el("div", { class: "av-empty" }, "No Medium, High or Critical hit in this view.")); return { destroy() {} }; }
   const count = (fn) => items.filter(fn).length;
   const sevs = ["critical", "high", "medium"].map((t) => [t, count((i) => i.tier === t)]).filter(([, n]) => n);
@@ -47,31 +74,12 @@ export function mountHitsGallery(host, app, facts) {
     el("span", { class: "grow" }), status, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile size").node, searchBox((q) => { st.q = q; redo(); }, "Search hits")];
   host.append(el("div", { class: "av-bar" }, bar), root);
   const redo = () => { st.lim = PAGE; draw(); };
-
-  const clampRO = new ResizeObserver((es) => es.forEach((e) => e.target.style.setProperty("--n", Math.max(1, Math.floor(e.contentRect.height / 16.5)))));
-  function snippetCard(i, note) {
-    const nodes = snippetNodes(i.x);
-    const txt = el("div", { class: "hg-txt" }, nodes); // whole lines only: the clamp follows the room the tile leaves
-    if (nodes.length) clampRO.observe(txt);
-    return el("div", { class: "hg-snip" }, [nodes.length ? txt : el("div", { class: "hg-val" }, i.value || i.file || i.kind), note ? el("div", { class: "hg-note", title: note }, note) : null]);
-  }
-  function tile(i, list) {
-    const pv = el("div", { class: `ct-pv hg-pv${i.img ? " img" : ""}` });
-    const fallback = () => { pv.classList.remove("img"); pv.replaceChildren(snippetCard(i, "Preview file not found"), badge()); cell.querySelector(".vw-zoombtn")?.remove(); };
-    const badge = () => el("div", { class: "ct-b tl" }, sevPill(i.f));
-    const im = i.img ? previewEl(i.x, { onFail: fallback }) : null;
-    if (im) pv.append(el("div", { class: "hg-pvc" }, im), badge()); else pv.append(snippetCard(i), badge());
-    const b = el("button", { type: "button", class: "ct-tile hg-tile", title: `${i.kind}${i.value ? `: ${i.value}` : ""}${i.file ? ` in ${i.file}` : ""}` }, [pv, el("div", { class: "ct-cap" }, [
-      el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, i.file || (i.src ? `from ${i.src}` : "No file"))])]);
-    b.addEventListener("click", () => open(i.f, list.map((z) => z.f), { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.src || i.kind }));
-    const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note: i.value ? `${i.kind}: ${i.value}` : i.kind })) : null]);
-    return cell;
-  }
+  const clampRO = lineClamp();
   function draw() {
     const list = items.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || st.kind.has(i.kind)) && (!st.q || i.hay.includes(st.q)));
     status.textContent = `${fmtN(list.length)} of ${fmtN(items.length)} hits`;
     const shown = list.slice(0, st.lim);
-    root.replaceChildren(...(list.length ? [el("div", { class: "ct-row hg-row" }, shown.map((i) => tile(i, list)))] : [el("div", { class: "av-empty" }, "No hit matches these filters.")]),
+    root.replaceChildren(...(list.length ? [el("div", { class: "ct-row hg-row" }, shown.map((i) => hitTile(i, list, { open, clampRO })))] : [el("div", { class: "av-empty" }, "No hit matches these filters.")]),
       ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)} left)`)] : []));
   }
   draw();

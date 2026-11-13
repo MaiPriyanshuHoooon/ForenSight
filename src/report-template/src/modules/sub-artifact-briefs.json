@@ -16,14 +16,33 @@
     ],
     "matters": "Can reveal files that were deleted after the snapshot was taken, including ones a user may have tried to remove."
   },
-  "App Usage": {
-    "summary": "The device's own record of which applications were in use and when they were in the foreground (a Mac or a phone).",
+  "App Intents": {
+    "summary": "The Mac's record of messages sent or received, calls and media actions handed to an app through the system's intents service.",
     "shows": [
-      "The application name",
-      "Its identifier (bundle ID or package name), shown even when the app is not recognised",
-      "When it was used and for how long"
+      "Which kind of intent it was (Messages, Calls or Media)",
+      "The time it was recorded, in UTC and as a local day",
+      "One row per intent; it does not hold message text or the other person"
     ],
-    "matters": "Helps establish what the user was actively doing at a given time. The identifier still names an app that has no friendly name here."
+    "matters": "Shows when the person was communicating on this Mac, even when the app's own store is gone. Macs keep only about four weeks."
+  },
+  "App Usage": {
+    "summary": "Sittings: stretches when one application was in front. On a Mac, records of the same app less than five minutes apart, with the screen on throughout, are merged into one sitting (a phone lists its own sessions).",
+    "shows": [
+      "The application name, its identifier and its category",
+      "When the sitting started and ended, and the time actually in front (not the span)",
+      "How many focus records it merged, with every one kept in the raw record list",
+      "Whether it ran past local midnight, and how many seconds fell between 00:00 and 05:00"
+    ],
+    "matters": "Shows what the user was working in and when, including late-night use. Runs under 10 seconds are not listed but still count in totals and sit on the day row. macOS keeps about four weeks, so an earlier gap is not proof the Mac was unused."
+  },
+  "App Usage Day": {
+    "summary": "One row per local day: the seconds each app was in front, hour by hour, plus the day's first and last use.",
+    "shows": [
+      "Seconds per app for each of the 24 hours of the day",
+      "First and last use that day, and whether use ran past midnight",
+      "The number of screen sessions, and every brief activation (under 10 seconds) kept verbatim"
+    ],
+    "matters": "Gives the day-by-day shape of use and keeps the very short activations that are not listed as sittings, so no raw record is lost."
   },
   "Archive Encryption": {
     "summary": "Compressed archive files (such as ZIP) checked for whether they are password-protected.",

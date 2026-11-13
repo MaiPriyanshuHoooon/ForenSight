@@ -1100,3 +1100,22 @@ MacUnifiedLogCollector, JournaldCollector, LinuxDeletedCollector, LinuxPodmanLab
 KeywordHashAnalyzer PII pass. Left on purpose: NoiseClassifier and EphemeralFactStore (Core, no
 context), ImageHasher (fixed pair). Any new module with an inner parallel loop must use the context —
 a bare constant or raw `Environment.ProcessorCount` is a defect. Real-host timing: pending the final sweep.
+
+### macOS App Usage — sittings, day facts, intents split (round 5, 2026-11-13)
+
+Plan: `/Volumes/exFAT/ForenSight-runs/2026-11-13-round5/mockups/PLAN.md`. Collector `MacExecutionUsageCollector`; analyzer fix in `OsArtifactRiskAnalyzer.ScoreOffHoursUsage`.
+
+| Sub-artifact | Before | After | Rule |
+|---|---|---|---|
+| App Usage | 3,844 rows, all streams mixed; duration = span | 823 sittings, 136.4 h in front | `/app/usage` only; same-app records <=300 s apart and no screen-off between = one sitting; runs <10 s in front not listed (348 runs, 495 raw records, still in totals and on the day fact); local day/hour from each record's own `ZSECONDSFROMGMT`; category from the app's `LSApplicationCategoryType`, then a browser/terminal table |
+| App Usage Day | none | 30 days | hourly seconds per app, brief activations verbatim, screen sessions (366), first/last use |
+| App Intents | inside App Usage (1,617) | 6,526 rows, own sub-artifact | `/app/intents` split (Messages / Calls / Media) |
+| (excluded) | 95 sync, 127 Siri signals, 160 notification, 47 bluetooth, 6 media/web | 0 | hard-excluded, per-stream counts in the footprint |
+
+Real-host result vs the plan's 2026-11-12 numbers (store rolled a day): 823 vs 827 sittings, 136.4 vs 135 h, 1,171 vs 1,170 runs; VeraCrypt still one sitting (5 records, 387 s). **Analyzer regression found and fixed:** the off-hours rule filtered the removed `stream` field and ran on zero sessions on every Mac since the §10.9 cleanup; it now evaluates 823 sittings and flags 2 groups, and writes a footprint line when it has 0 sessions.
+
+Back-fill: Android `App Usage` still carries `duration_seconds` and the old shape; it needs the same sittings pass before the report's screen-time view can take it.
+
+### Volume boundary across modules (2026-11-13, operator rule "no module may scan a drive I didn't select")
+
+Amendment in `docs/gateways/file-category.md`. Shared rule: `MountBoundary` (target's own volume only; host system group when target is `/`; Windows other drive letters skipped; `/Volumes`, `/media`, `/mnt`, `/run/media` skipped even if the mount table is unreadable). Rule refined: no module SCANS an unselected drive. Routed through MountBoundary: File Types removable intake, File Hash (`--hash-all` Windows drives + Unix mount pruning), content extraction. EXEMPT fixed-path OS-kept records, read on mounted volumes and disclosed: Trash `.Trashes/<uid>`, FSEvents `.fseventsd`, Spotlight `.Spotlight-V100`, encryption state of attached drives, USB/device history (list: `docs/gateways/file-category.md` amendment). Tripwire: `NoUnselectedVolumeTests` (exempt files listed there).

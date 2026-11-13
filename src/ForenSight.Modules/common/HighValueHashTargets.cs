@@ -45,6 +45,8 @@ internal static class HighValueHashTargets
             RecordWideScopeDisclosure(moduleId, context);
 
         var ownPaths = OwnRunPaths.For(context);
+        // A mount the operator did not select is pruned whole (2026-11-13); disclosed once below.
+        var boundary = MountBoundary.For(context.TargetPath, context.HostOs);
         foreach (var (root, recursive) in Roots(moduleId, context, removableRoots, wide))
         {
             // Never hash what this scan itself writes: --output and our own scratch dirs are pruned whole.
@@ -55,7 +57,7 @@ internal static class HighValueHashTargets
             var before = candidates.Count;
             try
             {
-                foreach (var file in ownPaths.Enumerate(root, directories: false, new EnumerationOptions
+                foreach (var file in ownPaths.Enumerate(root, directories: false, boundary, new EnumerationOptions
                          {
                              RecurseSubdirectories = recursive,
                              IgnoreInaccessible = true,
@@ -90,6 +92,7 @@ internal static class HighValueHashTargets
         }
 
         ownPaths.Disclose(context.Footprint, moduleId, "File Hash");
+        boundary.Disclose(context.Footprint, moduleId, "File Hash", context.TargetPath);
         context.Footprint.Record(FootprintKind.Other, moduleId, searched.Count == 0
             ? "File Hash: no high-value directory (Downloads, Desktop, mounted removable media) resolved on this host, " +
               "so hashing covered CATEGORY-MATCHED files only. Anything outside the catalog's categories was NOT hashed " +
@@ -111,7 +114,7 @@ internal static class HighValueHashTargets
     {
         if (wide)
         {
-            foreach (var root in WideRoots(context.HostOs, context.HashScopeRoots))
+            foreach (var root in WideRoots(context.HostOs, context.HashScopeRoots, context.TargetPath))
                 yield return root;
 
             foreach (var removable in removableRoots)
@@ -144,7 +147,7 @@ internal static class HighValueHashTargets
     /// <summary>Internal for the blind-spot test: stock system trees MUST stay in scope (plan §0).
     /// <paramref name="scopeRoots"/> empty means every fixed volume.</summary>
     internal static IEnumerable<(string Dir, bool Recursive)> WideRoots(
-        HostOs os, IReadOnlyList<string>? scopeRoots = null)
+        HostOs os, IReadOnlyList<string>? scopeRoots = null, string? targetPath = null)
     {
         var skip = os switch
         {
@@ -153,7 +156,7 @@ internal static class HighValueHashTargets
             _ => Array.Empty<string>(),
         };
 
-        foreach (var volume in ScopedVolumeRoots(os, scopeRoots))
+        foreach (var volume in ScopedVolumeRoots(os, scopeRoots, targetPath))
         {
             if (!Directory.Exists(volume))
                 continue;
@@ -195,12 +198,12 @@ internal static class HighValueHashTargets
     // An operator-chosen subset, or every fixed volume when they chose none. A chosen root may be a
     // volume mount point or any directory (/Users, /Applications). Scoping is a COST decision, never
     // a relevance one — the disclosure below names what was left out.
-    private static IEnumerable<string> ScopedVolumeRoots(HostOs os, IReadOnlyList<string>? scopeRoots)
-        => scopeRoots is { Count: > 0 } ? scopeRoots : VolumeRoots(os);
+    private static IEnumerable<string> ScopedVolumeRoots(HostOs os, IReadOnlyList<string>? scopeRoots, string? targetPath)
+        => scopeRoots is { Count: > 0 } ? scopeRoots : VolumeRoots(os, targetPath);
 
     // No hardcoded absolute paths (§4): Windows resolves its fixed drives from the runtime, and the
     // Unix filesystem root is "/" by definition, not a guess about a particular install.
-    private static IEnumerable<string> VolumeRoots(HostOs os)
+    private static IEnumerable<string> VolumeRoots(HostOs os, string? targetPath = null)
     {
         if (os != HostOs.Windows)
         {
@@ -208,24 +211,27 @@ internal static class HighValueHashTargets
             yield break;
         }
 
+        // Windows: only the drive the operator selected; another fixed drive letter is never swept (2026-11-13).
+        var boundary = targetPath is null ? null : MountBoundary.For(targetPath, os);
         foreach (var drive in DriveInfo.GetDrives())
         {
             var name = TryDriveName(drive);
-            if (name is not null)
+            if (name is not null && (boundary is null || !boundary.ShouldSkipVolume(name)))
                 yield return name;
         }
     }
 
     private static void RecordWideScopeDisclosure(string moduleId, CollectionContext context)
     {
-        var all = VolumeRoots(context.HostOs).ToList();
+        var all = VolumeRoots(context.HostOs).ToList();   // every fixed drive, only to NAME the ones left out
+        var selected = VolumeRoots(context.HostOs, context.TargetPath).ToList();
         var scoped = context.HashScopeRoots;
         var scopeText = scoped.Count == 0
-            ? $"every fixed volume on this host ({(all.Count == 0 ? "none resolved" : string.Join(", ", all))})"
+            ? $"the volume selected as --target ({(selected.Count == 0 ? "none resolved" : string.Join(", ", selected))})"
             : $"the {scoped.Count} operator-selected root(s): {string.Join(", ", scoped)}";
 
         var omitted = scoped.Count == 0
-            ? Array.Empty<string>()
+            ? all.Where(v => !selected.Contains(v, StringComparer.OrdinalIgnoreCase)).ToArray()
             : all.Where(v => !scoped.Contains(v, StringComparer.OrdinalIgnoreCase)).ToArray();
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
