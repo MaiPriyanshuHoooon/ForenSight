@@ -73,3 +73,4 @@ Report: per step, the diff, tests and any premise that failed.
 
 ## 5. Queue (unchanged from HANDOFF-ROUND6.md §5)
 Windows + Linux stricter noise rounds (investigator's chair), round-5 carry-overs, audit low items, knowledgeC person-act streams.
+- **D1 DELETED** (operator 2026-11-14): matched 0 after the review fix; dead rule removed. Recorded in MODULE-INTELLIGENCE-PASS B5. Committed; 233 noise/identity tests green; CLI rebuilt before the sweep. Sweep script: `/Volumes/exFAT/ForenSight-runs/2026-11-14-round7/sweep/run.sh` (case 2026-CF-1117, operator runs with sudo).

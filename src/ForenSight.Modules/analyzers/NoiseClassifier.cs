@@ -178,15 +178,14 @@ public static class NoiseClassifier
             }
         }
 
-        // Only when the classifier saw Spotlight rows (zero counts stay visible then) or D1 removed something; a scan without either says nothing.
-        if (spotlightAppStateCounts.Count > 0 || contentNoiseCounts.ContainsKey(DocumentMachineryNoise.Code_) || facts.Any(f => f.SubArtifact == "Spotlight Store"))
+        // Only when the classifier saw Spotlight rows (zero counts stay visible then); a scan without them says nothing.
+        if (spotlightAppStateCounts.Count > 0 || facts.Any(f => f.SubArtifact == "Spotlight Store"))
             footprint.Record(FootprintKind.Other, "analyzers",
                 $"Noise classification, Spotlight Store: {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.PathedCode)} row(s) '{SpotlightAppStateNoise.PathedCode}' " +
                 $"(app-private file under ~/Library, /Library/Audio or /Library/Application Support with no interaction attribute), {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.UnpathedCode)} row(s) '{SpotlightAppStateNoise.UnpathedCode}' " +
                 "(parent chain unresolved, same gate; operator decision 2026-11-14). Interaction attributes that keep a row: last opened, open count, opened dates, where-from, downloaded, tags, comment, shared, Finder flags, Finder label, risk indicator, indexed-but-deleted. " +
                 "Keep-lists named: executables, scripts, app bundles, dylibs, plists, zip/dmg/pkg/7z/rar/tar/gz/bz2/xz archives and disk containers, key and vault files (kdbx, kdb, pem, p12, pfx, key, ovpn, asc, gpg, pgp, wallet, wallet.dat), dot-files; carve-out folders: Mobile Documents, Messages, Mail, CloudStorage, Group Containers, Containers/*/Data/{Documents,Downloads,Desktop}, MobileSync, ScreenRecordings, Scripts, Services, Fonts, Keychains, LaunchAgents, non-Apple Application Scripts, chatSessions, and the chat stores under Application Support (Skype, Microsoft Teams, zoom.us, Telegram, Signal, WhatsApp, discord, Slack). " +
-                "CoreSpotlight rows (contacts, calls, messages, calendar) carry no path field and are never classified. A row an analyzer scored Medium or above is kept. " +
-                $"Document Content machinery (D1, tool-managed trees, no hit only; password-protected and ciphertext bodies are never matched): {contentNoiseCounts.GetValueOrDefault(DocumentMachineryNoise.Code_)} row(s).");
+                "CoreSpotlight rows (contacts, calls, messages, calendar) carry no path field and are never classified. A row an analyzer scored Medium or above is kept.");
         if (phoneDaemonCount > 0)
             footprint.Record(FootprintKind.Other, "analyzers",
                 $"Noise classification: {phoneDaemonCount} iPhone Process Activity row(s) classified '{ClassPhoneDaemon}' - powerlog processes whose name also ran from a sealed stock path at capture (runs_at_stock_path=true) are OS daemons, not user acts. " +
@@ -245,8 +244,6 @@ public static class NoiseClassifier
         var marked = WithEntityHitMarker(fact, pathsWithFindings) ?? fact;
         if (ContentNoiseReason(fact, pathsWithFindings) is { } contentReason)
             return (WithNoise(marked, ClassSystemNoise, contentReason.Reason), NoiseKind.Content, contentReason.Code);
-        if (DocumentMachineryNoise.Code(marked) is { } machinery)
-            return (WithNoise(marked, ClassSystemNoise, machinery.Reason), NoiseKind.Content, machinery.Code);
         if (!ReferenceEquals(marked, fact))
             return (marked, NoiseKind.None, null);
 

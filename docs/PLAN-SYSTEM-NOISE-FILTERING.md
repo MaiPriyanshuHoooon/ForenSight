@@ -3967,3 +3967,5 @@ Before any noise rule, state for the sub-artifact: (a) the examiner's on-scene q
 3. D1: all 1,400 machinery doc rows vs only the 755 with no hit.
 4. `.claude/skills/synced` (481) + `.agents/skills` (344): exclude vs keep.
 5. Adopt §1c into CLAUDE.md.
+
+> **Implementation note (2026-11-14):** after the review fix exempted encrypted/password-protected bodies, D1 matched 0 rows on the 12 Nov baseline (all 777 candidates were concealment signals), and plain no-hit bodies are already `no-signal`. Operator approved deleting D1.

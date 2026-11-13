@@ -6,7 +6,7 @@ using Xunit.Abstractions;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Round 7 (PLAN-SYSTEM-NOISE-FILTERING §14): FSEvents F10-F20, Spotlight S10/S11, D1. The survival asserts matter most.</summary>
+/// <summary>Round 7 (PLAN-SYSTEM-NOISE-FILTERING §14): FSEvents F10-F20, Spotlight S10/S11; D1 deleted (its tests now assert content rows are never wrongly classified). The survival asserts matter most.</summary>
 public sealed class MacNoiseRound7Tests
 {
     private readonly ITestOutputHelper _out;
