@@ -15,7 +15,7 @@ namespace ForenSight.Modules.Common;
 /// walk already skips. Reads the kernel mount table only (getmntinfo / /proc/self/mountinfo); no child process.
 /// </summary>
 // Exempt fixed-path OS-kept reads (Trash, FSEvents, Spotlight, encryption state, USB history): see docs/gateways/file-category.md amendment 2026-11-13.
-internal sealed class MountBoundary
+public sealed class MountBoundary
 {
     private static readonly HashSet<string> LinuxForeignFsTypes = new(StringComparer.Ordinal)
     {
@@ -34,14 +34,18 @@ internal sealed class MountBoundary
     private readonly bool _targetIsSystem;
     private readonly string _target;
     private readonly char? _targetDrive;
-    private static readonly string[] MacForeignPrefixes = { "/Volumes/" };
-    private readonly Dictionary<string, string> _mounts = new(StringComparer.Ordinal);
+    private readonly StringComparison _cmp;   // APFS and NTFS are case-insensitive by default; Linux filesystems are not
+    private readonly Dictionary<string, string> _mounts;
     private readonly List<(string Mount, string FsType)> _skipped = new();
     private readonly List<(string Mount, string FsType)> _crossed = new();
 
     internal MountBoundary(string targetPath, HostOs os, IEnumerable<(string MountPoint, string FsType)> mounts)
     {
         _os = os;
+        _cmp = os == HostOs.Linux ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        _mounts = new(os == HostOs.Linux ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        if (os == HostOsDetector.Current)
+            targetPath = Path.GetFullPath(targetPath);   // a relative --target must not slip past the boundary
         foreach (var (mp, fs) in mounts)
             if (mp.Length > 0)
                 _mounts[mp.Length > 1 ? mp.TrimEnd('/') : mp] = fs;
@@ -49,9 +53,13 @@ internal sealed class MountBoundary
         _targetMount = _mounts.Keys.Where(m => IsUnderOrEqual(target, m)).OrderByDescending(m => m.Length).FirstOrDefault() ?? target;
         _target = target;
         if (os == HostOs.Windows)
-            _targetDrive = target.Length >= 2 && target[1] == ':' ? char.ToUpperInvariant(target[0]) : SystemDriveLetter();
-        _targetIsSystem = _targetMount == "/" || (os == HostOs.MacOS && _targetMount == "/System/Volumes/Data");
+            _targetDrive = target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal) ? null   // UNC / \\?\ target: no drive letter is its volume
+                : target.Length >= 2 && target[1] == ':' ? char.ToUpperInvariant(target[0]) : SystemDriveLetter();
+        _targetIsSystem = _targetMount == "/" || (os == HostOs.MacOS && string.Equals(_targetMount, MacData, _cmp));
     }
+
+    /// <summary>The mount point holding --target (the target itself when the mount table was unreadable).</summary>
+    public string TargetMount => _targetMount;
 
     /// <summary>The live kernel mount table for this host (empty on Windows or when unreadable).</summary>
     public static MountBoundary For(string targetPath, HostOs os) => new(targetPath, os, os switch
@@ -72,9 +80,9 @@ internal sealed class MountBoundary
     {
         var d = dir.Length > 1 ? dir.TrimEnd('/') : dir;
         // macOS: /System/Volumes/Data/Volumes/exFAT is the same mount as /Volumes/exFAT, reached through the Data volume's own root.
-        if (_os == HostOs.MacOS && d.StartsWith(MacData + "/", StringComparison.Ordinal) && !_mounts.ContainsKey(d))
+        if (_os == HostOs.MacOS && d.StartsWith(MacData + "/", _cmp) && !_mounts.ContainsKey(d))
             d = d[MacData.Length..];
-        if (d == _targetMount || !_mounts.TryGetValue(d, out var fs))
+        if (string.Equals(d, _targetMount, _cmp) || !_mounts.TryGetValue(d, out var fs))
             return false;
         var allowed = _targetIsSystem && IsSystemVolume(d, fs);
         var list = allowed ? _crossed : _skipped;
@@ -111,9 +119,7 @@ internal sealed class MountBoundary
         var r = root.Length > 1 ? root.TrimEnd(_os == HostOs.Windows ? '\\' : '/') : root;
         if (_os == HostOs.Windows)
             return RecordSkip(r, "drive");
-        var prefix = _os == HostOs.MacOS
-            ? MacForeignPrefixes.Any(p => r.StartsWith(p, StringComparison.Ordinal))
-            : LinuxRemovableRoots.Any(p => IsUnderOrEqual(r, p));
+        var prefix = _os == HostOs.MacOS ? r.StartsWith("/Volumes/", _cmp) : LinuxRemovableRoots.Any(p => IsUnderOrEqual(r, p));
         if (ShouldSkip(r) || prefix)
             return RecordSkip(r, _mounts.GetValueOrDefault(r) ?? "not in mount table");
         return false;
@@ -139,14 +145,42 @@ internal sealed class MountBoundary
 
     private bool IsSystemVolume(string mount, string fs) => _os switch
     {
-        HostOs.MacOS => fs == "apfs" && mount.StartsWith("/System/Volumes/", StringComparison.Ordinal),
+        HostOs.MacOS => fs == "apfs" && mount.StartsWith("/System/Volumes/", _cmp),
         HostOs.Linux => !LinuxForeignFsTypes.Contains(fs) && !fs.StartsWith("fuse", StringComparison.Ordinal)
                         && !LinuxRemovableRoots.Any(r => IsUnderOrEqual(mount, r)),
         _ => false,
     };
 
-    private static bool IsUnderOrEqual(string path, string root) =>
-        root == "/" ? path.StartsWith('/') : path == root || path.StartsWith(root + "/", StringComparison.Ordinal);
+    private bool IsUnderOrEqual(string path, string root) =>
+        root == "/" ? path.StartsWith('/') : string.Equals(path, root, _cmp) || path.StartsWith(root + "/", _cmp);
+
+    /// <summary>True when a FILE path sits on the operator's selected volume: on Windows its drive letter is the target's; elsewhere the mount
+    /// holding it is the target's own, or a host system volume when the target is the system root. Fails closed under the removable prefixes.</summary>
+    public bool ContainsPath(string path)
+    {
+        if (_os == HostOs.Windows)
+            return IsTargetVolume(path);
+        if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal))
+            return false;
+        var p = Path.TrimEndingDirectorySeparator(path);
+        var viaData = _os == HostOs.MacOS && p.StartsWith(MacData + "/", _cmp);
+        if (viaData)
+            p = p[MacData.Length..];   // the Data volume's own view: /System/Volumes/Data/Volumes/X is /Volumes/X, the rest is firmlinked
+        var mount = _mounts.Keys.Where(m => IsUnderOrEqual(p, m)).OrderByDescending(m => m.Length).FirstOrDefault();
+        if (viaData && mount == "/")
+            mount = MacData;
+        if (mount is not null && string.Equals(mount, _targetMount, _cmp))
+            return true;
+        var removable = _os == HostOs.MacOS ? p.StartsWith("/Volumes/", _cmp) : LinuxRemovableRoots.Any(r => IsUnderOrEqual(p, r));
+        if (removable && !(_target != "/" && IsUnderOrEqual(p, _target)))
+            return false;   // removable prefixes stay closed when the mount table was unreadable
+        if (mount is null)
+            return _targetIsSystem || IsUnderOrEqual(p, _target);
+        return _targetIsSystem && (mount == "/" || IsSystemVolume(mount, _mounts.GetValueOrDefault(mount) ?? ""));
+    }
+
+    /// <summary>The <see cref="ContainsPath"/> rule for one scan's --target, read once from the live mount table; the CLI and GUI inject it as a TargetVolumeRuleDelegate.</summary>
+    public static Func<string, bool> PathRule(string targetPath, HostOs os) => For(targetPath, os).ContainsPath;
 
     /// <summary>One footprint line naming every mount pruned and every system mount entered, with counts.</summary>
     public void Disclose(FootprintLog footprint, string moduleId, string label, string targetPath)

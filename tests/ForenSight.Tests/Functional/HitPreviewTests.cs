@@ -12,7 +12,7 @@ internal static class ThumbTestHarness
     public static List<Fact> AttachAndInline(IReadOnlyList<Fact> facts, FootprintLog footprint)
     {
         using var output = new TempDirectory();
-        var result = ThumbnailStage.Attach(facts, footprint, output.Path, 4, CancellationToken.None);
+        var result = ThumbnailStage.Attach(facts, footprint, output.Path, 4, CancellationToken.None, onTargetVolume: _ => true);
         footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, ReportBudget.InlineThumbnails(result, output.Path, int.MaxValue));
         return result;
     }
@@ -27,7 +27,7 @@ public sealed class HitPreviewTests : IDisposable
 
     private static Fact Hit(string path, Severity severity, Dictionary<string, string?>? extra = null)
     {
-        var fields = new Dictionary<string, string?> { ["path"] = path };
+        var fields = new Dictionary<string, string?> { ["path"] = path, ["sourceModuleId"] = "crossplatform.contentextraction" };
         foreach (var (k, v) in extra ?? new()) fields[k] = v;
         return new Fact("test.analyzer", "Keyword Hit", FactClassification.ThreatAnomaly, fields, severity);
     }
@@ -50,7 +50,7 @@ public sealed class HitPreviewTests : IDisposable
         var before = Directory.GetFileSystemEntries(target.Path).Order().ToArray();
         var stats = before.ToDictionary(p => p, FileStat.Capture);
 
-        var result = ThumbnailStage.Attach(facts, new FootprintLog(), output.Path, 4, CancellationToken.None);
+        var result = ThumbnailStage.Attach(facts, new FootprintLog(), output.Path, 4, CancellationToken.None, onTargetVolume: _ => true);
 
         var thumbs = Path.Combine(output.Path, ThumbnailStage.ThumbsFolder);
         Assert.Equal(n, Directory.GetFiles(thumbs).Length);
@@ -83,7 +83,7 @@ public sealed class HitPreviewTests : IDisposable
         var footprint = new FootprintLog();
 
         var result = ThumbnailStage.Attach(new[] { Hit(path, Severity.High), Hit(path, Severity.Medium), Hit(path, Severity.CriticalIoc) },
-            footprint, output.Path, 4, CancellationToken.None);
+            footprint, output.Path, 4, CancellationToken.None, onTargetVolume: _ => true);
 
         Assert.Single(Directory.GetFiles(Path.Combine(output.Path, ThumbnailStage.ThumbsFolder)));
         Assert.Single(result.Select(f => f.Fields[ThumbnailStage.FileField]).Distinct());
@@ -136,7 +136,7 @@ public sealed class HitPreviewTests : IDisposable
         File.WriteAllText(pdf, "%PDF-1.4 synthetic");
         var footprint = new FootprintLog();
 
-        var result = ThumbnailStage.Attach(new[] { Hit(pdf, Severity.High) }, footprint, output.Path, 2, CancellationToken.None);
+        var result = ThumbnailStage.Attach(new[] { Hit(pdf, Severity.High) }, footprint, output.Path, 2, CancellationToken.None, onTargetVolume: _ => true);
 
         Assert.DoesNotContain(ThumbnailStage.FileField, result[0].Fields.Keys);
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("READ-ONLY"));

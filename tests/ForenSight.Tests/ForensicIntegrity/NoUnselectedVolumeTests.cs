@@ -96,4 +96,34 @@ public sealed class NoUnselectedVolumeTests
 
         Assert.True(offenders.Count == 0, "Reads drives without MountBoundary: " + string.Join(", ", offenders));
     }
+    [Fact]
+    public void A_relative_target_is_resolved_before_the_volume_rule()
+    {
+        if (OperatingSystem.IsWindows()) return;   // Unix mount rule; the cwd sits on '/', never on /Volumes/exFAT
+        var os = HostOsDetector.Current;
+        var b = new MountBoundary("relative-dir", os, new[] { ("/", os == HostOs.MacOS ? "apfs" : "ext4"), ("/Volumes/exFAT", "exfat") });
+        Assert.True(b.IsTargetVolume("/"));
+    }
+
+    [Fact]
+    public void A_unc_target_matches_no_drive_letter()
+    {
+        Assert.False(new MountBoundary(@"\\server\share\case", HostOs.Windows, Array.Empty<(string, string)>()).IsTargetVolume(@"C:\"));
+        Assert.False(new MountBoundary(@"\\?\UNC\server\share", HostOs.Windows, Array.Empty<(string, string)>()).IsTargetVolume(@"C:\"));
+    }
+
+    [Fact]
+    public void Mount_paths_compare_case_insensitively_on_macOS_and_exactly_on_Linux()
+    {
+        Assert.True(new MountBoundary("/", HostOs.MacOS, MacMounts).ShouldSkip("/volumes/EXFAT"));
+        Assert.False(new MountBoundary("/", HostOs.Linux, new[] { ("/", "ext4"), ("/media/u/USB", "vfat") }).ShouldSkip("/media/u/usb"));
+    }
+
+    [Fact]
+    public void Wide_hash_root_on_Unix_is_the_targets_own_mount_not_slash()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Assert.Equal(new[] { "/dev" }, HighValueHashTargets.VolumeRoots(HostOsDetector.Current, "/dev"));   // devfs/devtmpfs: a real non-system mount on both
+        Assert.Equal(new[] { "/" }, HighValueHashTargets.VolumeRoots(HostOsDetector.Current, "/"));
+    }
 }

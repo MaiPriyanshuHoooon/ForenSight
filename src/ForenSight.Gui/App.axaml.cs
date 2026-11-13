@@ -18,8 +18,8 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-        // One family for text and values; MonoFontFamily is kept only as an alias of it.
-        Resources["UiFontFamily"] = Resources["MonoFontFamily"] = UiFont.ForHost();
+        // One family for text and values.
+        UiFont.Apply(Resources, OperatingSystem.IsMacOS());
     }
 
     public override void OnFrameworkInitializationCompleted()

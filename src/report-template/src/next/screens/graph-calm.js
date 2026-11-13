@@ -6,23 +6,40 @@ export const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: r
 export function calm(G, { warmup = 280, settle, live = false } = {}) {
   G.warmupTicks(warmup).cooldownTicks(0);
   const nodes = () => G.graphData().nodes;
-  let hot = false, dragging = false, baseCharge = null;
+  let hot = false, dragging = false, baseCharge = null, baseLink = null, baseCenter = null;
   // author-fixed nodes (fx already set) are never touched; the rest are frozen where the layout left them
   const lock = () => nodes().forEach((n) => { if (n.fx == null) { n.fx = n.x; n.__auto = true; } if (n.fy == null) n.fy = n.y; n.vx = n.vy = 0; });
-  const cool = () => { hot = false; if (baseCharge != null) { G.d3Force("charge")?.strength(baseCharge); baseCharge = null; } G.d3VelocityDecay(0.4).cooldownTime(15000); };
+  const cool = () => { hot = false; if (baseCenter) { G.d3Force("center", baseCenter); baseCenter = null; } if (baseLink != null) { G.d3Force("link")?.strength(baseLink); baseLink = null; } nodes().forEach((m) => { m.__w = undefined; }); if (baseCharge != null) { G.d3Force("charge")?.strength(baseCharge); baseCharge = null; } G.d3VelocityDecay(0.4).d3AlphaDecay(0.0228).cooldownTime(15000); };
   G.onEngineStop(() => { lock(); G.cooldownTicks(0); if (hot) cool(); settle?.(); });
   if (live && !reduced()) {
+    // hop weight per node (m.__w, also read by the spacing force) from the dragged one: 1 neighbours, 0.2 second hop, 0 frozen; applied to velocity every tick
+    const hopForce = () => nodes().forEach((m) => { const k = m.__w; if (k !== undefined && k < 1) { m.vx = m.vx * k + (m.__x0 - m.x) * 0.1; m.vy = m.vy * k + (m.__y0 - m.y) * 0.1; } });
+    hopForce.initialize = () => {};
+    G.d3Force("hop", hopForce);
+    const hops = (n) => {
+      const adj = new Map();
+      G.graphData().links.forEach((l) => { const a = l.source, b = l.target; (adj.get(a) ?? adj.set(a, []).get(a)).push(b); (adj.get(b) ?? adj.set(b, []).get(b)).push(a); });
+      const d = new Map([[n, 0]]); let fr = [n];
+      for (let h = 1; h <= 2; h++) { const nx = []; fr.forEach((u) => (adj.get(u) ?? []).forEach((v) => { if (!d.has(v)) { d.set(v, h); nx.push(v); } })); fr = nx; }
+      return d;
+    };
     G.onNodeDrag((n) => {
       if (!dragging) {
-        dragging = true; hot = true;
-        nodes().forEach((m) => { if (m !== n && m.__auto) { m.fx = m.fy = undefined; m.__auto = false; } });
-        const ch = G.d3Force("charge"); if (ch) { baseCharge = ch.strength(); ch.strength(baseCharge * 0.3); }
-        G.cooldownTicks(Infinity).cooldownTime(Infinity).d3VelocityDecay(0.55);
+        dragging = true; if (hot) cool(); hot = true; // a re-drag inside the 1.5 s tail restores the base forces first
+        const d = hops(n); nodes().forEach((m) => { m.__w = undefined; });
+        // only the dragged node's two-hop neighbourhood thaws; everything else stays pinned, so unconnected nodes never move
+        nodes().forEach((m) => { const h = d.get(m); if (m !== n && h && m.__auto) { m.fx = m.fy = undefined; m.__auto = false; m.__w = h === 1 ? 1 : 0.2; m.__x0 = m.x; m.__y0 = m.y; } });
+        // link strength by the hop of each link's far end: hop-1 links get a stiff 0.8 so neighbours follow, hop-1 to hop-2 links a quarter of that
+        const lk = G.d3Force("link"), hop = (e) => d.get(e);
+        if (lk) { baseLink = lk.strength(); const b = 0.8; lk.strength((l) => Math.max(hop(l.source) ?? 0, hop(l.target) ?? 0) >= 2 ? b * 0.25 : b); }
+        // the centering force shifts every free node by the centroid change, which dragged unrelated hop nodes along; off for the drag
+        baseCenter = G.d3Force("center"); G.d3Force("center", null);
+        const ch = G.d3Force("charge"); if (ch) { const f = baseCharge = ch.strength(); ch.strength((m, i, a) => f(m, i, a) * 0.3); }
+        G.cooldownTicks(Infinity).cooldownTime(Infinity).d3VelocityDecay(0.55).d3AlphaDecay(0.0228);
       }
-      G.d3AlphaTarget(0.18);
     });
-    // drop: pin the dragged node, stop feeding the simulation, and let it cool for about two seconds, then onEngineStop freezes everything
-    G.onNodeDragEnd((n) => { dragging = false; n.fx = n.x; n.fy = n.y; n.__auto = true; G.d3AlphaTarget(0).cooldownTicks(120).cooldownTime(2500); });
+    // drop: pin the dragged node (force-graph holds alphaTarget at 0.3 while dragging and 0 on release), fast alpha decay: it eases to rest in about 1 s, hard stop at 1.5 s, then onEngineStop freezes everything
+    G.onNodeDragEnd((n) => { dragging = false; n.fx = n.x; n.fy = n.y; n.__auto = true; G.d3AlphaDecay(0.09).d3VelocityDecay(0.8).cooldownTicks(Infinity).cooldownTime(1500); });
   }
   return {
     get hot() { return hot; },

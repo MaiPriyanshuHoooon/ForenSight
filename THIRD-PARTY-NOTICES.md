@@ -871,7 +871,7 @@ Each row states exactly what must be done and by whom, and what artefact closes 
 | 5 | **IEEE OUI registry terms** (§2.9) | IEEE RA's stated terms for redistributing `oui.csv` in a commercial product | Read the IEEE RA terms page and record them |
 | 6 | **NSRL RDS release version** (§2.9) | Which RDS release produced `nsrl-modern-minimal.hashidx`. It is recorded nowhere in the repository | Record the exact release (e.g. `RDS_2026.09.1_modern_minimal`) both here and in the release notes, per `docs/manual/14-release-packaging.md` §4. **This is an evidentiary requirement, not only a licensing one**: an examiner asked in court how they know a file was benign must be able to name the data set and its date |
 | 7 | **BIP-39 English wordlist** (§2.9) | Licence of `src/ForenSight.Modules/Resources/bip39-english.txt` | Establish the licence of the `bitcoin/bips` wordlist and record it, or regenerate the list from a source with clear terms |
-| 8 | **IBM Plex version** (§2.8) | Which release of IBM Plex the `.woff2` and `.ttf` files came from | Re-derive from the `@fontsource` package versions used, or re-provision from a pinned release and record it. Add the OFL-1.1 text to the bundle regardless |
+| 8 | **Inter version** (§2.8) | Which release of Inter the `.woff2` and `.ttf` files came from | Re-derive from the `@fontsource/inter` package version used, or re-provision from a pinned release and record it. Add the OFL-1.1 text to the bundle regardless |
 | 10 | **.NET 8 runtime pack licence and notices** (§3) | The licence and `THIRD-PARTY-NOTICES.TXT` of the runtime pack the publish actually embeds | Read `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` from the `Microsoft.NETCore.App.Runtime.<rid>` pack for the exact SDK used, and copy both into the bundle |
 | 11 | **`K4os.Compression.LZ4` 1.3.8** (§4.1) | Package declares only a URL, no SPDX expression | Read the repository `LICENSE` at the 1.3.8 tag and record the result |
 | 12 | **`RtfPipe` 2.0.7677.4303** (§4.2) | Package declares **no** licence information of any kind | Read the upstream repository's LICENSE at the matching version. If none can be established, replace or remove the dependency — it is reached only through MsgReader's RTF handling |
@@ -944,7 +944,7 @@ Copyright (c) 2014-2024 Chart.js Contributors                       (Chart.js)
 Copyright (c) 2019-2021 Jukka Kurkela                               (chartjs-chart-treemap)
 Copyright (c) 2018-2024 Jukka Kurkela                               (@kurkle/color)
 Copyright (c) Tailwind Labs Inc.                                    (Tailwind CSS)
-Copyright (c) IBM Corp.                                             (IBM Plex Sans / Mono)
+Copyright (c) 2016 The Inter Project Authors                        (Inter — OFL-1.1)
 Copyright (c) Nissl LLC                                             (NPOI — Apache-2.0)
 Copyright © Six Labors                                              (ImageSharp, SixLabors.Fonts —
                                                                      Apache-2.0)

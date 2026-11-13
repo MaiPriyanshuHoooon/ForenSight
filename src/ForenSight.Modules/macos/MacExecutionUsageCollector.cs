@@ -32,6 +32,9 @@ internal static class MacExecutionUsageCollector
     // "not applicable". The counts and the reason are stated in the footprint.
     private const string SubQuarantineNoUrl = "Downloads Without Source URL";
     private const int RowCap = 100_000;
+
+    // Excluded knowledgeC streams that record what a person did; named in the footprint as a follow-up.
+    private static readonly HashSet<string> PersonActStreams = new(StringComparer.Ordinal) { "/app/webUsage", "/media/nowPlaying", "/safari/history" };
     // Same-app focus records this close are one sitting (PLAN round 5: screen stayed on in >=91% of gaps under 5 min, 9-76% above).
     internal const int SittingGapSeconds = 300;
     // A run with less time in front than this is a brief activation, not a listed sitting (PLAN: 343 of 1,170 runs, 0.22% of time).
@@ -112,7 +115,20 @@ internal static class MacExecutionUsageCollector
     {
         public DateTimeOffset Start => Records[0].Start;
         public DateTimeOffset End => Records.Max(r => r.End);
-        public double FocusedSeconds => Records.Sum(r => Math.Max(0, (r.End - r.Start).TotalSeconds));
+        public double FocusedSeconds => Union.Sum(r => (r.End - r.Start).TotalSeconds);
+
+        /// <summary>The records merged where they overlap or nest, so time in front is counted once.</summary>
+        public List<(DateTimeOffset Start, DateTimeOffset End)> Union
+        {
+            get
+            {
+                var u = new List<(DateTimeOffset Start, DateTimeOffset End)>();
+                foreach (var (s, e) in Records.OrderBy(r => r.Start))
+                    if (u.Count > 0 && s <= u[^1].End) u[^1] = (u[^1].Start, e > u[^1].End ? e : u[^1].End);
+                    else u.Add((s, e));
+                return u;
+            }
+        }
     }
 
     private static int OffsetMinutesOf(UsageRow r) =>
@@ -222,13 +238,15 @@ internal static class MacExecutionUsageCollector
         var usage = new List<UsageRow>();
         var intents = new List<UsageRow>();
         var offStarts = new List<DateTimeOffset>();
-        var excluded = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var excluded = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        int read = 0, noStart = 0;
         using var cmd = conn.CreateCommand();
+        // Only the used streams are read, so an excluded stream can never eat the row cap; the rest are only counted.
         cmd.CommandText =
             $"""
             SELECT ZSTREAMNAME, ZVALUESTRING, ZSTARTDATE, ZENDDATE, ZSECONDSFROMGMT, ZVALUEINTEGER
             FROM ZOBJECT
-            WHERE ZSTREAMNAME IS NOT NULL
+            WHERE ZSTREAMNAME IN ('/app/usage', '/app/intents', '/display/isBacklit')
             ORDER BY ZSTARTDATE DESC
             LIMIT {RowCap};
             """;
@@ -236,6 +254,7 @@ internal static class MacExecutionUsageCollector
         {
             while (await reader.ReadAsync(ct))
             {
+                read++;
                 var stream = reader.GetString(0);
                 var row = new UsageRow(stream, reader.IsDBNull(1) ? null : reader.GetString(1),
                     reader.IsDBNull(2) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(2)),
@@ -244,18 +263,28 @@ internal static class MacExecutionUsageCollector
                     reader.IsDBNull(5) ? null : reader.GetInt64(5));
                 switch (stream)
                 {
+                    case "/app/usage" when row.Start is null: noStart++; break;
                     case "/app/usage": usage.Add(row); break;
                     case "/app/intents": intents.Add(row); break;
                     case "/display/isBacklit":
                         if (row.IntValue == 0 && row.Start is { } off) offStarts.Add(off);
                         break;
-                    default:
-                        var name = stream.StartsWith("/knowledge-sync-", StringComparison.Ordinal) ? "/knowledge-sync-*" : stream;
-                        excluded[name] = excluded.GetValueOrDefault(name) + 1;
-                        break;
                 }
             }
         }
+        cmd.CommandText = """
+            SELECT ZSTREAMNAME, COUNT(*) FROM ZOBJECT
+            WHERE ZSTREAMNAME IS NOT NULL AND ZSTREAMNAME NOT IN ('/app/usage', '/app/intents', '/display/isBacklit')
+            GROUP BY ZSTREAMNAME;
+            """;
+        using (var reader = await cmd.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct))
+            {
+                var stream = reader.GetString(0);
+                var name = stream.StartsWith("/knowledge-sync-", StringComparison.Ordinal) ? "/knowledge-sync-*" : stream;
+                excluded[name] = excluded.GetValueOrDefault(name) + reader.GetInt64(1);
+            }
+        var personActs = excluded.Keys.Where(PersonActStreams.Contains).ToList();
         offStarts.Sort();
 
         var days = new SortedDictionary<string, DayAcc>(StringComparer.Ordinal);
@@ -267,7 +296,7 @@ internal static class MacExecutionUsageCollector
         {
             var bundle = run.Bundle ?? "(no bundle id)";
             double after = 0;
-            foreach (var (s, e) in run.Records)
+            foreach (var (s, e) in run.Union)   // one app's runs never overlap each other, so no hourly cell can pass 3,600 s
                 after += Spread(days, bundle, s, e, run.OffsetMinutes);
             if (run.FocusedSeconds < BriefInteractionSeconds)
             {
@@ -355,14 +384,18 @@ internal static class MacExecutionUsageCollector
         }
 
         footprint?.Record(FootprintKind.Other, moduleId,
-            $"{SubUsage}: {usage.Count:N0} /app/usage focus record(s) became {runs.Count:N0} run(s): {listed.Count:N0} listed sitting(s) " +
+            (read >= RowCap ? $"TRUNCATED: the {RowCap:N0}-row cap was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +
+            $"{SubUsage}: {usage.Count:N0} /app/usage focus record(s) with a start time " +
+            $"({noStart:N0} more dropped because they carry no start time and cannot be placed) became {runs.Count:N0} run(s): {listed.Count:N0} listed sitting(s) " +
             $"(same-app records under {SittingGapSeconds}s apart, no screen-off between; duration is time in front, not span), " +
             $"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds}s that are not listed but count in every total and sit verbatim on the '{SubUsageDay}' facts " +
             $"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {SubIntents}: {intents.Count:N0} /app/intents row(s) reported separately. " +
             $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read to break sittings, not emitted. " +
-            "Streams excluded as machinery, never emitted (row counts): " +
-            (excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Key} ({kv.Value:N0})"))) +
-            ". macOS keeps about four weeks of knowledgeC, so an empty earlier period is not evidence the Mac was unused.");
+            "Streams not read, never emitted (row counts, from a count query): " +
+            (excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Key} ({kv.Value:N0})"))) + ". " +
+            (personActs.Count == 0 ? "" : $"Of these, {string.Join(", ", personActs)} record a person's act (web use, media played, Safari visits), not machinery — " +
+                "they are not collected by this module yet and are a known follow-up, not a judgement that they are noise. ") +
+            "macOS keeps about four weeks of knowledgeC, so an empty earlier period is not evidence the Mac was unused.");
         return facts;
     }
 

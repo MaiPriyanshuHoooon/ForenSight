@@ -278,7 +278,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         var findings = new List<Fact>();
-        var kwGroups = new Dictionary<(string Path, string List), List<(int Index, string Term, bool User, Severity ListSev, HitConf Conf)>>();   // distinct list terms per file, for the co-occurrence step-up
         // Collected during the field walk, resolved against the watchlist after it — so the chain
         // label and watchlist verdict are decided once per address rather than per field visit.
         var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
@@ -431,16 +430,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             {
                                 var typed = fact.SubArtifact == "Search Terms" && fieldName == "term";   // what the person typed counts as their own act
                                 var r = HitRater.RateList(false, list.Severity, list.WholeWord, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || typed, 0, outsideHome);
-                                var agg = Track(hitGroups, findings, new HitKey("keyword", hit.MatchedValue.ToLowerInvariant(), fact.ModuleId, fact.SubArtifact, WhereKey(fact), fieldName, list.Name),
+                                Track(hitGroups, findings, new HitKey("keyword", hit.MatchedValue.ToLowerInvariant(), fact.ModuleId, fact.SubArtifact, WhereKey(fact, factIndex), fieldName, list.Name),
                                     fact, fieldName, value, hit.Offset, hit.MatchedValue.Length, r.Severity, r.Conf,
-                                    () => BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence), out var firstSeen);
-                                if (firstSeen)
-                                {
-                                    if (!kwGroups.TryGetValue((SourcePath(fact) ?? "", list.Name), out var grp)) kwGroups[(SourcePath(fact) ?? "", list.Name)] = grp = new();
-                                    var pos = grp.Count;
-                                    grp.Add((agg.Index, hit.MatchedValue.ToLowerInvariant(), userFile || typed, list.Severity, r.Conf));
-                                    agg.Rebest = c => { var e = grp[pos]; grp[pos] = (e.Index, e.Term, e.User, e.ListSev, c); };   // the group's step-up reads the strongest occurrence
-                                }
+                                    () => BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence), out _, userFile || typed);
                             }
                     }
 
@@ -450,7 +442,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         foreach (var hit in regexHits[l])
                             {
                                 var r = HitRater.RateList(true, list.Severity, false, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || (fact.SubArtifact == "Search Terms" && fieldName == "term"), 0, outsideHome);
-                                Track(hitGroups, findings, new HitKey("regex", hit.MatchedValue.ToLowerInvariant(), fact.ModuleId, fact.SubArtifact, WhereKey(fact), fieldName, list.Name),
+                                Track(hitGroups, findings, new HitKey("regex", hit.MatchedValue.ToLowerInvariant(), fact.ModuleId, fact.SubArtifact, WhereKey(fact, factIndex), fieldName, list.Name),
                                     fact, fieldName, value, hit.Offset, hit.MatchedValue.Length, r.Severity, r.Conf,
                                     () => BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence), out _);
                             }
@@ -481,7 +473,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             }
                             var rating = HitRater.RatePii(hit, value, fieldName, SourcePath(fact), userFile, knownPublic.Contains(hit.MatchedValue), outsideHome);
                             var (severity, basis) = (rating.Severity, rating.Basis);
-                            Track(hitGroups, findings, new HitKey($"pii:{hit.Kind}", NormValue(hit.Kind, hit.MatchedValue), fact.ModuleId, fact.SubArtifact, WhereKey(fact), fieldName, ""),
+                            Track(hitGroups, findings, new HitKey($"pii:{hit.Kind}", NormValue(hit.Kind, hit.MatchedValue), fact.ModuleId, fact.SubArtifact, WhereKey(fact, factIndex), fieldName, ""),
                                 fact, fieldName, value, hit.Offset, hit.MatchedValue.Length, severity, rating.Conf,
                                 () => BuildPiiFinding(fact, fieldName, hit, value, severity, basis, rating.Confidence), out _);
 
@@ -591,13 +583,16 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             timings.Add($"serial loop {phase.Elapsed.TotalSeconds:0.00}s");
             phase.Restart();
             CoalesceHits(findings, hitGroups, context);
-            foreach (var g in kwGroups.Values)   // 3+ distinct terms of one list in one user file: a whole-word hit steps up a tier (docs/HIT-SEVERITY-RULES.md R-L3)
+            var listSeverity = keywordLists.GroupBy(l => l.Name).ToDictionary(g => g.Key, g => g.First().Severity);
+            // 3+ distinct terms of one list in one place: a whole-word hit steps up a tier (docs/HIT-SEVERITY-RULES.md R-L3); reads each group's final headline.
+            foreach (var place in hitGroups.Where(kv => kv.Key.Kind == "keyword").GroupBy(kv => (kv.Key.Where, kv.Key.List)))
             {
-                var distinct = g.Select(x => x.Term).Distinct().Count();
+                var distinct = place.Select(kv => kv.Key.Value).Distinct().Count();
                 if (distinct < 3) continue;
-                foreach (var (idx, _, user, listSev, conf) in g)
+                foreach (var (key, g) in place)
                 {
-                    if (HitRater.CoOccurrenceTier(conf, user, listSev, distinct) is not { } up) continue;
+                    if (HitRater.CoOccurrenceTier(g.Conf, g.User, listSeverity[key.List], distinct) is not { } up) continue;
+                    var idx = g.Index;
                     var f = findings[idx]; var fields = new Dictionary<string, string?>(f.Fields);
                     fields["confidence"] = $"confirmed: whole-word term match + {distinct} distinct list terms in the same file";
                     fields["severity_basis"] = "operator list · confirmed · " + (f.Fields.TryGetValue("severity_basis", out var was) && was?.LastIndexOf(" · ", StringComparison.Ordinal) is int at and >= 0 ? was[(at + 3)..] : "user document");   // keeps the hit's own location label
@@ -1033,16 +1028,18 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         public Severity Sev;
         public HitConf Conf;
         public string? Shown;   // path of the copy the surviving finding was built from
-        public readonly List<string> Paths = new();
+        public readonly List<string> Paths = new();   // first MaxAlsoPaths distinct paths, in order
+        public readonly HashSet<string> Seen = new(StringComparer.Ordinal);   // every distinct path, for the true pathCount
         public readonly SortedSet<int> Pages = new();
         public readonly List<(int Offset, int Page, string? Snippet, string? Path)> Occ = new();
-        public Action<HitConf>? Rebest;
+        public bool User;   // the headline occurrence was the person's own file or typed term
     }
 
     private const int MaxOccurrences = 25, MaxAlsoPaths = 200;
 
-    private static string WhereKey(Fact f) =>
-        f.Fields.TryGetValue("source_doc_sha256", out var sha) && !string.IsNullOrEmpty(sha) ? "sha:" + sha : SourcePath(f) ?? "";
+    // A record with neither content hash nor path is its own place, so pathless rows (search terms) never pool scan-wide.
+    private static string WhereKey(Fact f, int factIndex) =>
+        f.Fields.TryGetValue("source_doc_sha256", out var sha) && !string.IsNullOrEmpty(sha) ? "sha:" + sha : SourcePath(f) ?? "fact:" + factIndex.ToString(CultureInfo.InvariantCulture);
 
     private static string NormValue(PiiKind kind, string v) => kind switch
     {
@@ -1063,22 +1060,21 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
     /// <summary>Record one occurrence. The first makes the finding; a later one only counts, unless it is stronger, in which case it becomes the finding's headline (the group's severity is its strongest occurrence, never a sum).</summary>
     private static HitAgg Track(Dictionary<HitKey, HitAgg> groups, List<Fact> findings, HitKey key, Fact src, string fieldName, string text,
-        int offset, int length, Severity sev, HitConf conf, Func<Fact> build, out bool first)
+        int offset, int length, Severity sev, HitConf conf, Func<Fact> build, out bool first, bool user = false)
     {
         var path = SourcePath(src);
         first = !groups.TryGetValue(key, out var g);
         if (first)
         {
-            groups[key] = g = new HitAgg { Index = findings.Count, Sev = sev, Conf = conf, Shown = path };
+            groups[key] = g = new HitAgg { Index = findings.Count, Sev = sev, Conf = conf, Shown = path, User = user };
             findings.Add(build());
         }
         else if (sev > g.Sev || (sev == g.Sev && conf > g.Conf))
         {
-            g.Sev = sev; g.Conf = conf; g.Shown = path;
+            g.Sev = sev; g.Conf = conf; g.Shown = path; g.User = user;
             findings[g.Index] = build();
-            g.Rebest?.Invoke(conf);
         }
-        if (path is not null && g.Paths.Count < MaxAlsoPaths && !g.Paths.Contains(path)) g.Paths.Add(path);
+        if (path is not null && g.Seen.Add(path) && g.Paths.Count < MaxAlsoPaths) g.Paths.Add(path);
         if (!first && path != g.Paths.FirstOrDefault() && path is not null) return g;   // a byte-identical copy elsewhere: its path is listed, its occurrences are the same ones
         g.Count++;
         var page = PageOf(src, fieldName, text, offset);
@@ -1108,14 +1104,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         foreach (var (key, g) in groups)
         {
             var others = g.Paths.Where(p => p != g.Shown).ToList();
-            if (g.Count <= 1 && g.Pages.Count == 0 && others.Count == 0) continue;
-            collapsed += g.Count - 1; copies += others.Count;
+            var otherTotal = g.Seen.Count - (g.Shown is not null && g.Seen.Contains(g.Shown) ? 1 : 0);
+            if (g.Count <= 1 && g.Pages.Count == 0 && otherTotal == 0) continue;
+            collapsed += g.Count - 1; copies += otherTotal;
             var fields = new Dictionary<string, string?>(findings[g.Index].Fields);
             if (g.Count > 1) fields["occurrenceCount"] = g.Count.ToString(CultureInfo.InvariantCulture);
             if (g.Pages.Count > 0) { fields["pages"] = CompactPages(g.Pages); fields["firstPage"] = g.Pages.Min.ToString(CultureInfo.InvariantCulture); }
             if (g.Count > 1)
                 fields["occurrences"] = System.Text.Json.JsonSerializer.Serialize(g.Occ.Select(o => new { offset = o.Offset, page = o.Page > 0 ? o.Page : (int?)null, snippet = o.Snippet }));
-            if (others.Count > 0) { fields["pathCount"] = (others.Count + 1).ToString(CultureInfo.InvariantCulture); fields["alsoFoundAt"] = string.Join("; ", others); }
+            if (otherTotal > 0)
+            {
+                fields["pathCount"] = (otherTotal + 1).ToString(CultureInfo.InvariantCulture);
+                fields["alsoFoundAt"] = string.Join("; ", others) + (otherTotal > others.Count ? $"; and {otherTotal - others.Count} more" : "");
+            }
             findings[g.Index] = findings[g.Index] with { Fields = fields };
         }
 

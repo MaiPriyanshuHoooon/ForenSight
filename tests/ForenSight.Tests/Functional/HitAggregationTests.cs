@@ -76,6 +76,29 @@ public sealed class HitAggregationTests
     }
 
     [Fact]
+    public async Task Pathless_records_are_each_their_own_place_never_one_scan_wide_bucket()
+    {
+        using var sidecar = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "keywords"));
+        File.WriteAllText(Path.Combine(sidecar.Path, "keywords", "terms.txt"), "alpha\nbravo\ncharlie\n");
+        static Fact Term(string t) => new("crossplatform.browserartifacts", "Search Terms", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["term"] = t });
+        var hits = (await Run(new[] { Term("alpha plan"), Term("alpha plan"), Term("bravo"), Term("charlie") }, sidecar.Path)).Where(h => h.SubArtifact == "Keyword Hit").ToList();
+        Assert.Equal(4, hits.Count);   // two searches for the same term are two acts, not one hit with occurrenceCount 2
+        Assert.All(hits, h => Assert.False(h.Fields.ContainsKey("occurrenceCount")));
+        Assert.All(hits, h => Assert.DoesNotContain("distinct list terms", h.Fields.GetValueOrDefault("confidence") ?? ""));   // no co-occurrence across unrelated records
+    }
+
+    [Fact]
+    public async Task Copies_past_the_listed_cap_are_counted_and_named_as_more()
+    {
+        var text = Pages(1, _ => "contact owner@example-corp.com");
+        var facts = Enumerable.Range(0, 202).Select(i => Doc($"/Users/x/Documents/copy{i}.pdf", text, "same")).ToArray();
+        var hit = Assert.Single((await Run(facts)).Where(h => h.Fields.GetValueOrDefault("matchKind") == "pii:Email"));
+        Assert.Equal("202", hit.Fields["pathCount"]);
+        Assert.EndsWith("; and 2 more", hit.Fields["alsoFoundAt"]);   // 200 listed (one is the headline), 201 others in all
+    }
+
+    [Fact]
     public void Compact_pages_ranges()
     {
         Assert.Equal("1–3, 7, 9–10", KeywordHashAnalyzerModule.CompactPages(new[] { 1, 2, 3, 7, 9, 10 }));

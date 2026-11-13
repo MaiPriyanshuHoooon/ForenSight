@@ -203,16 +203,17 @@ internal static class HighValueHashTargets
 
     // No hardcoded absolute paths (§4): Windows resolves its fixed drives from the runtime, and the
     // Unix filesystem root is "/" by definition, not a guess about a particular install.
-    private static IEnumerable<string> VolumeRoots(HostOs os, string? targetPath = null)
+    internal static IEnumerable<string> VolumeRoots(HostOs os, string? targetPath = null)
     {
+        var boundary = targetPath is null ? null : MountBoundary.For(targetPath, os);
         if (os != HostOs.Windows)
         {
-            yield return "/";
+            // The target's own mount: '/' only when the operator selected the system volume, never a sweep of it for an external target.
+            yield return boundary is null || boundary.IsTargetVolume("/") ? "/" : boundary.TargetMount;
             yield break;
         }
 
         // Windows: only the drive the operator selected; another fixed drive letter is never swept (2026-11-13).
-        var boundary = targetPath is null ? null : MountBoundary.For(targetPath, os);
         foreach (var drive in DriveInfo.GetDrives())
         {
             var name = TryDriveName(drive);

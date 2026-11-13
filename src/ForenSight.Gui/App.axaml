@@ -23,7 +23,21 @@
 
   <Application.Resources>
     <ResourceDictionary>
-      <!-- UiFontFamily / MonoFontFamily are set in App.Initialize per OS (UiFont.cs): one family, text and values. -->
+      <!-- UiFontFamily is set in App.Initialize per OS (UiFont.cs): one family, text and values. -->
+      <!-- Base font sizes; App.Initialize multiplies them by UiFont.SizeScale (Inter only). -->
+      <x:Double x:Key="Fs12">12</x:Double>
+      <x:Double x:Key="Fs13">13</x:Double>
+      <x:Double x:Key="Fs14">14</x:Double>
+      <x:Double x:Key="Fs15">15</x:Double>
+      <x:Double x:Key="Fs16">16</x:Double>
+      <x:Double x:Key="Fs17">17</x:Double>
+      <x:Double x:Key="Fs18">18</x:Double>
+      <x:Double x:Key="Fs19">19</x:Double>
+      <x:Double x:Key="Fs20">20</x:Double>
+      <x:Double x:Key="Fs24">24</x:Double>
+      <x:Double x:Key="Fs34">34</x:Double>
+      <x:Double x:Key="Fs38">38</x:Double>
+      <x:Double x:Key="Fs40">40</x:Double>
 
       <!-- ================= Hover/press states: blue, never grey =================
            FluentTheme's stock interaction states are neutral greys, which read as "disabled" against

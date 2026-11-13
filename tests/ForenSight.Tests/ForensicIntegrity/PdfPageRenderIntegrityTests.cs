@@ -36,7 +36,7 @@ public sealed class PdfPageRenderIntegrityTests
         PdfPageRenderDelegate renderer = (q, d, s, fp, w, ct) => PdfPageRender.Render(q, d, s, fp, w, ct, verifier);
 
         var result = ThumbnailStage.Attach(new[] { PdfRenderFixture.Hit(pdf, "4111111111111111", severity: Severity.High) },
-            new FootprintLog(), output.Path, 2, CancellationToken.None, renderer, sidecar.Path);
+            new FootprintLog(), output.Path, 2, CancellationToken.None, renderer, sidecar.Path, _ => true);
 
         Assert.Equal(0, listener.Events);
         Assert.True(File.Exists(Path.Combine(output.Path, result[0].Fields[ThumbnailStage.FileField]!)));

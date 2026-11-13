@@ -41,7 +41,7 @@
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="8">
               <SelectableTextBlock Text="Triage verdict" Classes="caption" />
-              <SelectableTextBlock Text="{Binding VerdictWord}" Classes="verdictWord" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" FontSize="40" FontWeight="SemiBold" LetterSpacing="-1.2" />
+              <SelectableTextBlock Text="{Binding VerdictWord}" Classes="verdictWord" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" FontSize="{DynamicResource Fs40}" FontWeight="SemiBold" LetterSpacing="-1.2" />
               <SelectableTextBlock Text="{Binding VerdictText}" Classes="body" TextWrapping="Wrap" />
               <SelectableTextBlock Text="{Binding VerdictConfidence}" Classes="caption"
                                    IsVisible="{Binding VerdictConfidence, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />

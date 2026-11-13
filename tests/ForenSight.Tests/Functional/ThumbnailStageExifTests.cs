@@ -19,7 +19,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
             ? new Fact("test.module", "Files", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?> { ["path"] = path })
             : new Fact("test.module", "Hash Set Match", FactClassification.ThreatAnomaly,
-                new Dictionary<string, string?> { ["path"] = path, ["reason"] = "synthetic" }, severity);
+                new Dictionary<string, string?> { ["path"] = path, ["reason"] = "synthetic", ["sourceModuleId"] = "crossplatform.filecategory" }, severity);
 
     private static string WriteJpegWithExif(string dir, string name, Action<ExifProfile>? configureExif)
     {

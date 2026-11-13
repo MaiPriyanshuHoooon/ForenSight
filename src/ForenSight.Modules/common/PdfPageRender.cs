@@ -98,12 +98,15 @@ public static class PdfPageRender
 
             var byPath = Enumerable.Range(0, requests.Count).GroupBy(i => requests[i].PdfPath, StringComparer.Ordinal).ToArray();
             var lines = new string?[byPath.Length];
+            var spawned = new int[1];   // helper processes actually started this pass
             // Async all the way down (blocking here starved the pool: 53 s, false timeouts). Half the workers: each drives a PdfPig parse AND a helper process (measured best on 4P+4E).
             Parallel.ForEachAsync(Enumerable.Range(0, byPath.Length), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, workers / 2), CancellationToken = ct },
-                async (g, token) => lines[g] = await RenderFileAsync(byPath[g].Key, byPath[g].ToArray(), requests, results, helper, work, thumbsDir, footprint, token)).GetAwaiter().GetResult();
+                async (g, token) => lines[g] = await RenderFileAsync(byPath[g].Key, byPath[g].ToArray(), requests, results, helper, work, thumbsDir, footprint, spawned, token)).GetAwaiter().GetResult();
             foreach (var line in lines)
                 if (line is not null)
                     footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, line);
+            if (spawned[0] > 0)
+                footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, ExecutionTraces(helper, spawned[0]));
             for (var i = 0; i < results.Length; i++)
                 results[i] ??= new PdfRenderResult(null, 0, 0, null, "not rendered");
             return results;
@@ -121,12 +124,28 @@ public static class PdfPageRender
         }
     }
 
+    /// <summary>The OS records that running the helper leaves on the HOST, named with the exact executed path (mirrors RamAcquisitionModule's trace disclosure).</summary>
+    internal static string ExecutionTraces(string helper, int runs)
+    {
+        var head = $"PDF page render: the helper was executed {runs:N0} time(s) from '{helper}'. UNAVOIDABLE TRACES of running any executable, disclosed rather than pretended away: ";
+        if (OperatingSystem.IsWindows())
+            return head + $"(1) a Prefetch entry C:\\Windows\\Prefetch\\PDF-RENDER.EXE-<path hash>.pf naming '{helper}' (where Prefetch is enabled); " +
+                   $"(2) an Amcache.hve InventoryApplicationFile entry and (3) a Shimcache (AppCompatCache) entry for '{helper}', the latter written to the SYSTEM hive at shutdown; " +
+                   "(4) a BAM/DAM last-execution value under HKLM\\SYSTEM\\CurrentControlSet\\Services\\bam\\State\\UserSettings\\<SID> for the same path. " +
+                   "The work folder is purged, but these records of the execution remain on the host and an examiner will find them.";
+        if (OperatingSystem.IsMacOS())
+            return head + "the helper is ad-hoc signed, so syspolicyd/XProtect may assess the first execution and record it (the ExecPolicy database " +
+                   "/var/db/SystemPolicyConfiguration/ExecPolicy, unified-log entries from syspolicyd/amfid), and the process exec is visible to the unified log " +
+                   "and to any installed EDR. The work folder is purged; these records remain on the host.";
+        return head + "a process exec visible to auditd (where an execve rule is loaded) and to any installed EDR. The work folder is purged; such records remain on the host.";
+    }
+
     /// <summary>Where one request's match is: the 0-based page, its preview pixel size, and the region (null when unknown), or why not.</summary>
     internal readonly record struct Located(int Page, int Width, int Height, string? Region, string? Fail);
 
     // One PDF: locate every request's page in one PdfPig pass, render each distinct page once, stamp results. Returns the footprint line.
     private static async Task<string?> RenderFileAsync(string path, int[] indexes, IReadOnlyList<PdfRenderRequest> requests, PdfRenderResult[] results,
-        string helper, string work, string thumbsDir, FootprintLog footprint, CancellationToken ct)
+        string helper, string work, string thumbsDir, FootprintLog footprint, int[] spawned, CancellationToken ct)
     {
         void FailAll(string reason) { foreach (var i in indexes) results[i] = new PdfRenderResult(null, 0, 0, null, reason); }
         if (!File.Exists(path)) { FailAll("file not present at render time"); return null; }
@@ -156,7 +175,7 @@ public static class PdfPageRender
             var at = located[k];
             if (at.Fail is not null) { results[indexes[k]] = new PdfRenderResult(null, 0, 0, null, at.Fail); continue; }
             if (!pages.TryGetValue(at.Page, out var page))
-                pages[at.Page] = page = await RenderPageAsync(path, at, helper, work, thumbsDir, footprint, ct);
+                pages[at.Page] = page = await RenderPageAsync(path, at, helper, work, thumbsDir, footprint, spawned, ct);
             results[indexes[k]] = page.File is null
                 ? new PdfRenderResult(null, 0, 0, null, page.Fail)
                 : new PdfRenderResult(page.File, at.Width, at.Height, at.Region, null);
@@ -170,12 +189,13 @@ public static class PdfPageRender
     }
 
     // Spawns the verified helper for one page (argument array, CWD and TMP pinned to the work folder), then encodes its raw RGB to thumbs/.
-    private static async Task<(string? File, string? Fail)> RenderPageAsync(string path, Located at, string helper, string work, string thumbsDir, FootprintLog footprint, CancellationToken ct)
+    private static async Task<(string? File, string? Fail)> RenderPageAsync(string path, Located at, string helper, string work, string thumbsDir, FootprintLog footprint, int[] spawned, CancellationToken ct)
     {
         var raw = Path.Combine(work, Guid.NewGuid().ToString("N") + ".rgb");
         try
         {
             var inv = CultureInfo.InvariantCulture;
+            Interlocked.Increment(ref spawned[0]);
             var (exit, _, stderr) = await ProcessRunner.RunAsync(helper,
                 new[] { path, at.Page.ToString(inv), at.Width.ToString(inv), at.Height.ToString(inv), raw },
                 ThumbnailStage.ModuleId, "PDF page render", footprint, ct, RenderTimeout, workingDirectory: work, tempDirectory: work);
@@ -220,7 +240,11 @@ public static class PdfPageRender
             var needle = Strip(reqs[r].MatchedValue);
             var core = Strip(reqs[r].Snippet?.Replace("…", " "));
             int page = -1, start = -1;
-            if (needle.Length > 0)
+            // The analyzer's own page first; the search below is only the fallback when it is unknown or the text layer disagrees.
+            if (needle.Length > 0 && reqs[r].FirstPage >= 1 && reqs[r].FirstPage <= count
+                && TextOf(reqs[r].FirstPage - 1).Text.IndexOf(needle, StringComparison.OrdinalIgnoreCase) is var fi and >= 0)
+                (page, start) = (reqs[r].FirstPage - 1, fi);
+            else if (needle.Length > 0)
             {
                 // One pass: stop at the page where the value sits inside the hit's own snippet; else keep the first page carrying the value.
                 for (var p = 0; p < count; p++)

@@ -7,8 +7,11 @@ using SixLabors.ImageSharp.Processing;
 
 namespace ForenSight.Core;
 
-/// <summary>One PDF hit to preview: the file, and the value plus snippet that locate the match on a page.</summary>
-public sealed record PdfRenderRequest(string PdfPath, string? MatchedValue, string? Snippet);
+/// <summary>One PDF hit to preview: the file, the value plus snippet that locate the match, and the 1-based page the analyzer already found it on (0 = unknown).</summary>
+public sealed record PdfRenderRequest(string PdfPath, string? MatchedValue, string? Snippet, int FirstPage = 0);
+
+/// <summary>The operator's volume rule for one file path (MountBoundary, in Modules), built once per scan for the --target. Injected like <see cref="PdfPageRenderDelegate"/>.</summary>
+public delegate Func<string, bool> TargetVolumeRuleDelegate(string targetPath, HostOs os);
 
 /// <summary>A PDF page preview written to <c>thumbs/</c> (RelativeFile, page pixel size, optional <c>matchRegion</c> in those pixels), or why not (FailReason).</summary>
 public sealed record PdfRenderResult(string? RelativeFile, int Width, int Height, string? MatchRegion, string? FailReason);
@@ -177,7 +180,7 @@ public static class ThumbnailStage
     /// in input order so the log is deterministic. Runs in Live Triage and Lab Mode alike.
     /// </summary>
     public static List<Fact> Attach(IReadOnlyList<Fact> facts, FootprintLog footprint, string outputDirectory, int workers, CancellationToken cancellationToken,
-        PdfPageRenderDelegate? pdfRenderer = null, string? sidecarBaseDirectory = null)
+        PdfPageRenderDelegate? pdfRenderer = null, string? sidecarBaseDirectory = null, Func<string, bool>? onTargetVolume = null)
     {
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(footprint);
@@ -189,6 +192,7 @@ public static class ThumbnailStage
         // PDF hits keyed by (path, matched value): each value may sit on a different page, so each gets its own page and region.
         var pdfGroups = new Dictionary<(string Path, string Value), List<int>>();
         int pdfHits = 0, hits = 0;
+        var refusals = new SortedDictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < facts.Count; i++)
         {
             var fact = facts[i];
@@ -201,6 +205,11 @@ public static class ThumbnailStage
             result.Add(WithSnippetOffsets(fact));
             if (!fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
                 continue;
+            if (RefusePreview(fact, path, onTargetVolume) is { } refused)
+            {
+                refusals[refused] = refusals.GetValueOrDefault(refused) + 1;
+                continue;
+            }
             var ext = Path.GetExtension(path);
             if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             {
@@ -264,6 +273,8 @@ public static class ThumbnailStage
             $"the operator's output folder (uncapped, never the target), referenced by {factsWithFile:N0} fact(s). Not rendered: " +
             (failures.Count == 0 ? "none" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ". " +
             pdfLine + " Medium hits in non-image, non-PDF files are not opened. " +
+            (refusals.Count == 0 ? "" : "Previews REFUSED without touching the path (a hit's path can be device data naming a share or another drive): " +
+                string.Join("; ", refusals.Select(r => $"{r.Value:N0} hit(s) {r.Key}")) + ". ") +
             $"Took {clock.Elapsed.TotalSeconds:F1} s on up to {degree} worker thread(s).");
         return result;
     }
@@ -279,7 +290,8 @@ public static class ThumbnailStage
 
         var keys = groups.Keys.ToArray();
         var requests = keys.Select(k => new PdfRenderRequest(k.Path, k.Value.Length == 0 ? null : k.Value,
-            result[groups[k][0]].Fields.GetValueOrDefault("contextSnippet"))).ToArray();
+            result[groups[k][0]].Fields.GetValueOrDefault("contextSnippet"),
+            int.TryParse(result[groups[k][0]].Fields.GetValueOrDefault("firstPage"), System.Globalization.CultureInfo.InvariantCulture, out var fp) ? fp : 0)).ToArray();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         IReadOnlyList<PdfRenderResult> outcomes;
         try { outcomes = renderer(requests, thumbsDir, sidecar, footprint, workers, ct); }
@@ -320,6 +332,38 @@ public static class ThumbnailStage
         return $"PDF page previews: {rendered:N0} of {pdfHits:N0} hit(s) inside PDFs got a page render ({keys.Length:N0} distinct file/value pair(s), " +
                $"{clock.Elapsed.TotalSeconds:F1} s); the rest show as a text-snippet card — " +
                (failures.Count == 0 ? "none failed" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ".";
+    }
+
+    // Modules that opened the file at this path themselves; any other source's "path" is untrusted record content (a cookie path, a URL).
+    private static readonly HashSet<string> FileReadingModules = new(StringComparer.Ordinal) { "crossplatform.contentextraction", "crossplatform.filecategory" };
+
+    /// <summary>Why a hit's path must not be opened for a preview (null = allowed): it must come from a module that read that file, be a local
+    /// fully-qualified path (no UNC, <c>//</c>, <c>\\?\UNC</c> or Windows network drive — opening one is a socket and an NTLM leak), and sit on the selected volume.</summary>
+    internal static string? RefusePreview(Fact fact, string path, Func<string, bool>? onTargetVolume)
+    {
+        if (!FileReadingModules.Contains(fact.Fields.GetValueOrDefault("sourceModuleId") ?? ""))
+            return "whose source module did not itself read that file";
+        if (!IsLocalFullyQualified(path))
+            return "whose path is not a local, fully-qualified path (relative, UNC or network)";
+        return onTargetVolume is not null && onTargetVolume(path) ? null : "whose path is not on the selected volume";
+    }
+
+    internal static bool IsLocalFullyQualified(string path)
+    {
+        if (!Path.IsPathFullyQualified(path))
+            return false;
+        var p = path.Replace('/', '\\');
+        var device = p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal);
+        if (device)
+            p = p[4..];   // only the drive-letter form of a device path is local; \\?\UNC\ is a share
+        else if (p.StartsWith(@"\\", StringComparison.Ordinal))
+            return false;
+        if (!OperatingSystem.IsWindows())
+            return !device && path.StartsWith('/');
+        if (p.Length < 3 || !char.IsAsciiLetter(p[0]) || p[1] != ':' || p[2] != '\\')
+            return false;
+        try { return new DriveInfo(p[..1]).DriveType is not (DriveType.Network or DriveType.NoRootDirectory); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
     }
 
     // An analyzer-scored finding at Medium or above — the amended scope.

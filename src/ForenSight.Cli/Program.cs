@@ -1000,6 +1000,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             carveWholeDisk: carveWholeDisk, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
             pdfRenderer: ForenSight.Modules.Common.PdfPageRender.Render,
+            volumeRule: ForenSight.Modules.Common.MountBoundary.PathRule,
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
             reportFactCap: reportFactCap,
             hashAll: hashAll,

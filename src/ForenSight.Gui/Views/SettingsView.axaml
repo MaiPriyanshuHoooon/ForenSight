@@ -90,7 +90,7 @@
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Opacity="{Binding ValuesOpacity}">
                 <Slider Minimum="1" Maximum="{Binding MaxWorkers}" Value="{Binding WorkersSlider}" TickFrequency="1" IsSnapToTickEnabled="True"
                         AutomationProperties.Name="Worker threads" VerticalAlignment="Center" />
-                <SelectableTextBlock Grid.Column="1" Text="{Binding WorkersValue, StringFormat='{}{0} workers'}" FontSize="20" FontWeight="Medium"
+                <SelectableTextBlock Grid.Column="1" Text="{Binding WorkersValue, StringFormat='{}{0} workers'}" FontSize="{DynamicResource Fs20}" FontWeight="Medium"
                                      Foreground="{DynamicResource TextPrimaryBrush}" MinWidth="110" TextAlignment="Right" VerticalAlignment="Center" />
               </Grid>
             </StackPanel>

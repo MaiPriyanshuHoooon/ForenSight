@@ -657,6 +657,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
                     // Same PDF page renderer as the CLI (signed sidecar helper, snippet fallback).
                     pdfRenderer: ForenSight.Modules.Common.PdfPageRender.Render,
+                    volumeRule: ForenSight.Modules.Common.MountBoundary.PathRule,
                     // Same media probe as the CLI: an HDD target collects one module at a time.
                     rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
                     // Same carve pre-flight as the CLI: refuse before --output exists if it sits on the carve surface.

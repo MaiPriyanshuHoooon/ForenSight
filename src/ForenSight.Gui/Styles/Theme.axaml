@@ -347,7 +347,7 @@
   <!-- ==================== App-wide typography (platform system fonts) ==== -->
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs14}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
@@ -367,27 +367,27 @@
   <!-- Page title 24px — reserved for the top-bar brand only (600 weight per §2 is reserved
        for hero metrics + the brand, never a general heading size). -->
   <Style Selector=":is(TextBlock).pageTitle">
-    <Setter Property="FontSize" Value="24" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs24}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).sectionHeading">
-    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs20}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="LetterSpacing" Value="-0.3" />
   </Style>
 
   <Style Selector=":is(TextBlock).cardHeading">
-    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs16}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="LetterSpacing" Value="-0.2" />
   </Style>
 
   <Style Selector=":is(TextBlock).caption">
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs13}" />
     <Setter Property="LineHeight" Value="18" />
     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
@@ -419,21 +419,21 @@
   </Style>
 
   <Style Selector=":is(TextBlock).microLabel">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs12}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="LetterSpacing" Value="1.1" />
     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).heroMetric">
-    <Setter Property="FontSize" Value="34" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs34}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="LetterSpacing" Value="-1" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).body">
-    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs15}" />
     <Setter Property="LineHeight" Value="22" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
@@ -550,7 +550,7 @@
     <Setter Property="Background" Value="{DynamicResource AccentCyanBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs15}" />
     <Setter Property="Padding" Value="22,11" />
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="BorderThickness" Value="0" />
@@ -689,19 +689,19 @@
     <Setter Property="CornerRadius" Value="28" />
   </Style>
   <Style Selector=":is(TextBlock).pageHeading">
-    <Setter Property="FontSize" Value="34" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs34}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="LetterSpacing" Value="-1" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <Style Selector=":is(TextBlock).lead">
-    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs16}" />
     <Setter Property="LineHeight" Value="24" />
     <Setter Property="TextWrapping" Value="Wrap" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
   <Style Selector=":is(TextBlock).fieldLabel">
-    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs15}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
@@ -735,7 +735,7 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs13}" />
     <Setter Property="Padding" Value="8,3" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>

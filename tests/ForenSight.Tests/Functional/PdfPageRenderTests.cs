@@ -62,7 +62,7 @@ internal static class PdfRenderFixture
 
     public static Fact Hit(string path, string value, string? snippet = null, Severity severity = Severity.Medium) =>
         new("analyzers.pii", "PII Hit", FactClassification.ThreatAnomaly,
-            new Dictionary<string, string?> { ["path"] = path, ["matchedValue"] = value, ["contextSnippet"] = snippet ?? value }, severity);
+            new Dictionary<string, string?> { ["path"] = path, ["matchedValue"] = value, ["contextSnippet"] = snippet ?? value, ["sourceModuleId"] = "crossplatform.contentextraction" }, severity);
 }
 
 /// <summary>Gateway #16 §A.1 Option A: PDF page previews through the signed sidecar helper, snippet card otherwise.</summary>
@@ -129,7 +129,7 @@ public sealed class PdfPageRenderTests
         var footprint = new FootprintLog();
 
         var result = ThumbnailStage.Attach(new[] { PdfRenderFixture.Hit(pdf, "4111111111111111") }, footprint, output.Path, 2, CancellationToken.None,
-            PdfPageRender.Render, sidecar.Path);
+            PdfPageRender.Render, sidecar.Path, _ => true);
 
         Assert.DoesNotContain(ThumbnailStage.FileField, result[0].Fields.Keys);
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
@@ -152,7 +152,7 @@ public sealed class PdfPageRenderTests
 
         // Production delegate: the stub matches no pdf-render pin in the embedded manifest (unpinned slot or swapped bytes).
         var result = ThumbnailStage.Attach(new[] { PdfRenderFixture.Hit(pdf, "4111111111111111"), PdfRenderFixture.Hit(pdf, "4111111111111111") },
-            footprint, output.Path, 2, CancellationToken.None, PdfPageRender.Render, sidecar.Path);
+            footprint, output.Path, 2, CancellationToken.None, PdfPageRender.Render, sidecar.Path, _ => true);
 
         Assert.False(File.Exists(marker));
         Assert.All(result, f => Assert.DoesNotContain(ThumbnailStage.FileField, f.Fields.Keys));
@@ -184,6 +184,36 @@ public sealed class PdfPageRenderTests
     }
 
     [Fact]
+    public void Running_the_helper_discloses_the_host_execution_traces_with_the_executed_path()
+    {
+        if (OperatingSystem.IsWindows()) return; // stub is a POSIX shell script
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        using var scratch = new TempDirectory();
+        var slot = PdfRenderFixture.StubSidecar(sidecar.Path, Path.Combine(scratch.Path, "ran.txt"));
+        var pdf = PdfRenderFixture.Pdf(scratch.Path, "a.pdf", new[] { "x 4111111111111111" });
+        var footprint = new FootprintLog();
+
+        PdfPageRender.Render(new[] { new PdfRenderRequest(pdf, "4111111111111111", null) }, Path.Combine(output.Path, ThumbnailStage.ThumbsFolder),
+            sidecar.Path, footprint, 1, CancellationToken.None, PdfRenderFixture.DevSignedVerifier(PdfRenderFixture.PinsFor(slot)));
+
+        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("UNAVOIDABLE TRACES")).Detail;
+        Assert.Matches(@"executed 1 time\(s\) from '.+pdf-render'", line);
+        if (OperatingSystem.IsMacOS()) Assert.Contains("syspolicyd", line);
+    }
+
+    [Fact]
+    public void Locate_uses_the_analyzers_first_page_before_searching()
+    {
+        using var t = new TempDirectory();
+        var pdf = PdfRenderFixture.Pdf(t.Path, "p.pdf", new[] { "call 9876543210" }, new[] { "filler" }, new[] { "again 9876543210" });
+
+        var at = PdfPageRender.Locate(pdf, new[] { new PdfRenderRequest(pdf, "9876543210", "9876543210", FirstPage: 3) })[0];
+
+        Assert.Equal(2, at.Page);   // 0-based page 3, not the first page that carries the value
+    }
+
+    [Fact]
     public void A_signed_helper_renders_each_page_once_into_thumbs_with_a_region_per_hit()
     {
         if (OperatingSystem.IsWindows()) return;
@@ -205,7 +235,7 @@ public sealed class PdfPageRenderTests
             PdfRenderFixture.Hit(pdf, "not-in-the-pdf"),
         };
 
-        var result = ThumbnailStage.Attach(facts, footprint, output.Path, 2, CancellationToken.None, renderer, sidecar.Path);
+        var result = ThumbnailStage.Attach(facts, footprint, output.Path, 2, CancellationToken.None, renderer, sidecar.Path, _ => true);
 
         Assert.True(result[0].Fields.ContainsKey(ThumbnailStage.FileField), string.Join("\n", footprint.Snapshot().Select(e => e.Detail)));
         Assert.Equal(2, File.ReadAllLines(marker).Length); // two distinct pages, two spawns

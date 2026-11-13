@@ -205,6 +205,7 @@ svg { display: block; }
 .chip svg { width: 14px; height: 14px; }
 .chip[aria-pressed="true"] { background: var(--tint-fill); color: var(--tint-strong); box-shadow: 0 0 0 1px var(--hairline-strong) inset; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 var(--s4); border-radius: var(--r-pill); background: var(--fill-1); box-shadow: 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); font-weight: 560; transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.btn { white-space: nowrap; }
 .btn svg { width: 15px; height: 15px; stroke-width: 1.8; }
 .btn:hover { background: rgba(255,255,255,.11); } .btn:active { transform: scale(.97); }
 .btn.primary { background: var(--tint); color: #06101f; box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 8px 18px -8px rgba(110,168,255,.8); }
@@ -275,7 +276,10 @@ svg { display: block; }
 .sheet-head { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s6) var(--s6) var(--s4); }
 .sheet-body { flex: 1; overflow-y: auto; padding: 0 var(--s6) var(--s6); }
 .sheet-body h4 { margin: var(--s6) 0 var(--s3); font-size: var(--fs-subhead); font-weight: 600; color: var(--label-2); letter-spacing: .005em; }
-.sheet-foot { display: flex; gap: var(--s3); padding: var(--s4) var(--s6); border-top: 1px solid var(--hairline); }
+.sheet-foot { display: flex; flex-wrap: wrap; gap: var(--s3); padding: var(--s4) var(--s6); border-top: 1px solid var(--hairline); }
+/* drawer buttons size to their label, wrap to a second row when they cannot share one, and ellipsise a label wider than the drawer */
+.sheet-foot .btn { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 34px; text-align: center; }
+.sheet-foot .btn svg { display: inline-block; vertical-align: -3px; margin-left: 7px; }
 .sheet .inset { background: rgba(0,0,0,.22); border-radius: var(--r-row); padding: var(--s3) var(--s4); }
 /* tooltip: small popover, heavier than a chip */
 .tip { position: absolute; z-index: 30; min-width: 190px; padding: var(--s3) var(--s4); border-radius: var(--r-pop); background: var(--mat-pop); -webkit-backdrop-filter: var(--mat-pop-blur); backdrop-filter: var(--mat-pop-blur); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); pointer-events: none; }

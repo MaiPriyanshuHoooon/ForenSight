@@ -143,11 +143,43 @@ public sealed class MacAppUsageTests
         Assert.Equal(2, Sub(f, "App Intents").Count);
         Assert.DoesNotContain(Sub(f, "App Usage"), x => x.Fields["bundle_id"] is "Messages" or "Calls" or "Rapport");
         Assert.Equal(new[] { "Calls", "Messages" }, Sub(f, "App Intents").Select(x => x.Fields["intent"]!).OrderBy(x => x));
-        var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("excluded as machinery")).Detail;
+        var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("Streams not read")).Detail;
         Assert.Contains("/knowledge-sync-* (2)", line);
         Assert.Contains("/notification/usage (1)", line);
         Assert.Contains("/discoverability/signals (1)", line);
         Assert.All(f, x => Assert.Null(x.Severity));
+    }
+
+    [Fact]
+    public async Task Overlapping_and_nested_records_count_once_and_no_hourly_cell_passes_an_hour()
+    {
+        var (f, _) = await Read(new[] { U(Brave, T0, 3600), U(Brave, T0.AddSeconds(60), 1800), U(Brave, T0.AddSeconds(3000), 1200) });
+        Assert.Equal("4200", Assert.Single(Sub(f, "App Usage")).Fields["focused_seconds"]);   // union 10:00-11:10, not the 6,600 s sum
+        var day = Assert.Single(Sub(f, "App Usage Day"));
+        using var hourly = System.Text.Json.JsonDocument.Parse(day.Fields["hourly_seconds"]!);
+        Assert.All(hourly.RootElement.GetProperty(Brave).EnumerateArray(), c => Assert.InRange(c.GetInt64(), 0, 3600));
+        Assert.Equal("4200", day.Fields["total_seconds"]);
+    }
+
+    [Fact]
+    public async Task Excluded_streams_never_eat_the_row_cap_and_person_act_streams_are_named()
+    {
+        await using var conn = await Db(new[] { U(Brave, T0, 60), new R("/app/webUsage", "example.com", T0, 30) });
+        using (var c = conn.CreateCommand())
+        {
+            // 100,000 newer sync rows: before the fix they filled the LIMIT and the older /app/usage row was never read.
+            c.CommandText = $"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 100000) " +
+                            $"INSERT INTO ZOBJECT SELECT '/knowledge-sync-addition-window/A', 'x', {Core(T0.AddDays(1))} + i, {Core(T0.AddDays(1))} + i + 1, 0, NULL FROM n;";
+            await c.ExecuteNonQueryAsync();
+        }
+        var log = new FootprintLog();
+        var facts = (await MacExecutionUsageCollector.ReadKnowledgeCAsync(conn, "macos.artifacts", CancellationToken.None, log)).ToList();
+
+        Assert.Single(Sub(facts, "App Usage"));
+        var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("Streams not read")).Detail;
+        Assert.Contains($"/knowledge-sync-* ({100000:N0})", line);
+        Assert.Contains("/app/webUsage record a person's act", line);
+        Assert.DoesNotContain("TRUNCATED", line);
     }
 
     [Fact]

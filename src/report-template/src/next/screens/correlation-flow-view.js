@@ -5,6 +5,9 @@ import { leaf, clip } from "../../modules/correlation-ui.js";
 import { reduced } from "./graph-calm.js";
 
 let seq = 0;
+const ROW = 20, mctx = document.createElement("canvas").getContext("2d");
+/** Ellipsise text to a pixel width at the given SVG font size, measured, so neighbouring labels cannot collide. */
+const fit = (t, px, size) => { mctx.font = `${size}px ${getComputedStyle(document.body).fontFamily}`; if (mctx.measureText(t).width <= px) return t; let n = t.length; while (n > 1 && mctx.measureText(t.slice(0, n) + "…").width > px) n--; return t.slice(0, n) + "…"; };
 /** One small chevron per path, travelling slowly and steadily; none under reduced motion. */
 function chevron(svg, d, speed) {
   if (reduced()) return;
@@ -18,11 +21,11 @@ function chevron(svg, d, speed) {
 const icon = (g, kind, cx, cy, col, size = 17) => g.appendChild(S("path", { d: ICON_PATHS[kind] ?? ICON_PATHS.file, transform: `translate(${cx - size / 2} ${cy - size / 2}) scale(${size / 24})`, fill: "none", stroke: col, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "pointer-events": "none" }));
 
 /** Natural size of the strip (what draw() makes at zoom 1). */
-export const flowSize = (f) => ({ w: 400 + Math.max(1, f.chain.length - 1) * 120 + 110, h: (f.steps.length - 1) * 56 + 60 + 44 + 16 + 30 });
+export const flowSize = (f) => ({ w: 400 + Math.max(1, f.chain.length - 1) * 120 + 110, h: (f.steps.length - 1) * 56 + 60 + 44 + 16 + 30 + 10 });
 
 /** ctx: findings, moduleName(id), stepOn(s), isQuiet(s), openStep(f, s). Returns the svg (width/height/data-w/data-h set). */
 export function drawFlow(f, ctx, minH = 360) {
-  const n = f.steps.length, k = f.chain.length, { w: W } = flowSize(f), sp = 56, H = (n - 1) * sp + 60 + 44 + 16 + 30;
+  const n = f.steps.length, k = f.chain.length, { w: W } = flowSize(f), sp = 56, H = (n - 1) * sp + 60 + 44 + 16 + 30 + 10;
   const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Flow of ${f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
   const col = SEV[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60, x1 = W - 110, Y = 60 + ((n - 1) * sp) / 2, bandY = 60 + (n - 1) * sp + 44;
@@ -36,7 +39,6 @@ export function drawFlow(f, ctx, minH = 360) {
     i = j + 1;
   }
   const X = f.chain.map((_, i) => (k === 1 ? (x0 + x1) / 2 : x0 + (i * (x1 - x0)) / (k - 1)));
-  const labelMax = k === 1 ? 40 : Math.max(8, Math.floor((((x1 - x0) / (k - 1)) * 2) / 8.6) - 1);
   f.steps.forEach((s, i) => {
     const y = recY[i], dash = s.dashed ? "4 3" : null, on = ctx.stepOn(s), g = S("g", { opacity: on ? 1 : 0.25, "data-k": i });
     g.append(S("path", { d: `M132 ${y}L${recX} ${y}`, stroke: "var(--tint)", "stroke-opacity": 0.55, "stroke-width": 1.5 }),
@@ -63,7 +65,7 @@ export function drawFlow(f, ctx, minH = 360) {
     const d = `M${X[i] + r + 5} ${Y}L${X[i + 1] - r - 5} ${Y}`;
     sg.append(S("path", { d, stroke: "var(--tint)", "stroke-width": 9, "stroke-opacity": 0.14, "stroke-linecap": "round" }),
       S("path", { d, stroke: "var(--tint)", "stroke-width": 2, "stroke-dasharray": f.steps.find((s) => s.node === i + 1)?.dashed ? "5 4" : null }),
-      S("text", { x: (X[i] + X[i + 1]) / 2, y: Y - 8, fill: "var(--label-2)", "font-size": 10.5, "text-anchor": "middle" }, clip(f.chain[i + 1].verb, labelMax + 4)));
+      S("text", { x: (X[i] + X[i + 1]) / 2, y: Y - 8, fill: "var(--label-2)", "font-size": 10.5, "text-anchor": "middle" }, fit(f.chain[i + 1].verb, (x1 - x0) / Math.max(1, k - 1) - 14, 10.5)).appendChild(S("title", {}, f.chain[i + 1].verb)).parentNode);
     chevron(sg, d, 30);
   }
   svg.appendChild(sg);
@@ -71,12 +73,14 @@ export function drawFlow(f, ctx, minH = 360) {
     const ng = S("g", { "data-n": i });
     ng.append(S("circle", { cx: x, cy: Y, r: r + 6, fill: col, opacity: 0.08 }), S("circle", { cx: x, cy: Y, r, fill: "var(--canvas)", stroke: col, "stroke-width": 2.4 }));
     icon(ng, f.chain[i].kind, x, Y, col);
-    ng.prepend(S("path", { d: `M${x} ${Y + r + 6}V${bandY - 12 + (i % 2) * 16}`, stroke: "var(--tint)", "stroke-opacity": 0.22, "stroke-width": 1, "stroke-dasharray": "2 3" }));
+    ng.prepend(S("path", { d: `M${x} ${Y + r + 6}V${bandY - 12 + (i % 2) * ROW}`, stroke: "var(--tint)", "stroke-opacity": 0.22, "stroke-width": 1, "stroke-dasharray": "2 3" }));
     const hit = S("circle", { cx: x, cy: Y, r: r + 4, fill: "transparent", "data-hit": "" });
     hit.addEventListener("pointermove", (e) => tipShow(e, leaf(f.chain[i].id), itemRows(ctx.findings, f.chain[i].id), col));
     hit.addEventListener("pointerleave", tipHide);
     ng.appendChild(hit);
-    ng.appendChild(S("text", { x, y: bandY + (i % 2) * 16, fill: "var(--label-1)", "text-anchor": "middle", "font-size": 11, class: "mono" }, clip(leaf(f.chain[i].id), labelMax)));
+    // same-row neighbours are two spacings apart; the label may use that minus a gutter, and the row below never reaches it vertically
+    const full = leaf(f.chain[i].id), lt = S("text", { x, y: bandY + (i % 2) * ROW, fill: "var(--label-1)", "text-anchor": "middle", "font-size": 11 }, fit(full, k === 1 ? 420 : 2 * ((x1 - x0) / (k - 1)) - 16, 11));
+    lt.appendChild(S("title", {}, full)); ng.appendChild(lt);
     svg.appendChild(ng);
   });
   // hovering a step lights that step and the item it points at; the rest dims

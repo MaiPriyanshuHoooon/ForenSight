@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using ForenSight.Tests.ForensicIntegrity;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Gif;
@@ -23,7 +24,7 @@ public sealed class ThumbnailStageTests : IDisposable
 
     private static Fact Flagged(string path, Severity severity = Severity.High) =>
         new("test.module", "Hash Set Match", FactClassification.ThreatAnomaly,
-            new Dictionary<string, string?> { ["path"] = path, ["reason"] = "synthetic" }, severity);
+            new Dictionary<string, string?> { ["path"] = path, ["reason"] = "synthetic", ["sourceModuleId"] = "crossplatform.filecategory" }, severity);
 
     private static string WritePng(string dir, string name, int w, int h, bool alpha)
     {
@@ -278,7 +279,7 @@ public sealed class ThumbnailStageTests : IDisposable
         var result = await ScanRunner.RunAsync(
             new PathEmittingCollector(unflaggedImage), new IAnalyzerModule[] { new FlaggingAnalyzer(flaggedImage) },
             target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(),
-            CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance);
+            CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance, volumeRule: MountBoundary.PathRule);
 
         var flagged = Assert.Single(result.Facts, f => f.ModuleId == "test.flagger");
         // facts.json carries the thumbs/ reference, never the base64 (amendment 2026-11-12).
@@ -324,7 +325,7 @@ public sealed class ThumbnailStageTests : IDisposable
             Task.FromResult<IReadOnlyList<Fact>>(new[]
             {
                 new Fact(Id, "Hash Set Match", FactClassification.ThreatAnomaly,
-                    new Dictionary<string, string?> { ["path"] = path }, Severity.High),
+                    new Dictionary<string, string?> { ["path"] = path, ["sourceModuleId"] = "crossplatform.filecategory" }, Severity.High),
             });
     }
 

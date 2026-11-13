@@ -88,7 +88,7 @@
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="6,6,0,14">
             <Image Source="/Assets/Brand/forensight-256.png" Width="44" Height="44" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
             <StackPanel VerticalAlignment="Center">
-              <SelectableTextBlock Text="ForenSight" FontSize="18" FontWeight="SemiBold" LetterSpacing="-0.3" Foreground="{DynamicResource TextPrimaryBrush}" />
+              <SelectableTextBlock Text="ForenSight" FontSize="{DynamicResource Fs18}" FontWeight="SemiBold" LetterSpacing="-0.3" Foreground="{DynamicResource TextPrimaryBrush}" />
               <SelectableTextBlock Text="On-site triage" Classes="caption" />
             </StackPanel>
           </StackPanel>
@@ -97,9 +97,9 @@
           <Border Classes="wash" Padding="14,10" Margin="0,0,0,14">
             <StackPanel Spacing="2">
               <TextBlock Text="Case" Classes="caption" />
-              <TextBlock Text="{Binding TemplateStep.CaseNumber}" FontSize="19" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
+              <TextBlock Text="{Binding TemplateStep.CaseNumber}" FontSize="{DynamicResource Fs19}" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
                          IsVisible="{Binding TemplateStep.CaseNumber, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-              <TextBlock Text="Not named yet" FontSize="15" Foreground="{DynamicResource TextMutedBrush}"
+              <TextBlock Text="Not named yet" FontSize="{DynamicResource Fs15}" Foreground="{DynamicResource TextMutedBrush}"
                          IsVisible="{Binding TemplateStep.CaseNumber, Converter={x:Static conv:StringConverters.IsNullOrEmpty}}" />
               <TextBlock Text="{Binding MachineName}" Classes="caption" TextTrimming="CharacterEllipsis" />
             </StackPanel>
@@ -116,7 +116,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsTemplateStepActive}" Classes.done="{Binding IsTemplateStepDone}" VerticalAlignment="Center">
                     <Panel>
-                      <TextBlock Text="1" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsTemplateStepDone}"
+                      <TextBlock Text="1" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsTemplateStepDone}"
                                  Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsTemplateStepActive}" />
                       <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsTemplateStepDone}">
                         <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
@@ -131,7 +131,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsScopeStepActive}" Classes.done="{Binding IsScopeStepDone}" VerticalAlignment="Center">
                     <Panel>
-                      <TextBlock Text="2" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsScopeStepDone}"
+                      <TextBlock Text="2" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsScopeStepDone}"
                                  Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsScopeStepActive}" />
                       <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsScopeStepDone}">
                         <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
@@ -146,7 +146,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsModulesStepActive}" Classes.done="{Binding IsModulesStepDone}" VerticalAlignment="Center">
                     <Panel>
-                      <TextBlock Text="3" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsModulesStepDone}"
+                      <TextBlock Text="3" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsModulesStepDone}"
                                  Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsModulesStepActive}" />
                       <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsModulesStepDone}">
                         <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
@@ -161,7 +161,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsLiveScanStepActive}" Classes.done="{Binding IsLiveScanStepDone}" VerticalAlignment="Center">
                     <Panel>
-                      <TextBlock Text="4" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsLiveScanStepDone}"
+                      <TextBlock Text="4" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsLiveScanStepDone}"
                                  Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsLiveScanStepActive}" />
                       <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsLiveScanStepDone}">
                         <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
@@ -176,7 +176,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsResultStepActive}" VerticalAlignment="Center">
                     <Panel>
-                      <TextBlock Text="5" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" 
+                      <TextBlock Text="5" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" 
                                  Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsResultStepActive}" />
                       <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False">
                         <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>

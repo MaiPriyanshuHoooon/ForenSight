@@ -122,14 +122,16 @@ public static class ScanRunner
         // Phone data categories to collect (PhoneDataCategories ids). Null = all.
         IReadOnlySet<string>? phoneCategories = null,
         // Gateway #16 §A.1: the PDF page renderer (lives in Modules). Null = PDF hits keep the snippet card.
-        PdfPageRenderDelegate? pdfRenderer = null)
+        PdfPageRenderDelegate? pdfRenderer = null,
+        // The selected-volume rule (MountBoundary, in Modules) for hit previews. Null = no hit path is opened for a preview (fails closed).
+        TargetVolumeRuleDelegate? volumeRule = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -234,7 +236,9 @@ public static class ScanRunner
         // Phone data categories to collect (PhoneDataCategories ids). Null = all.
         IReadOnlySet<string>? phoneCategories = null,
         // Gateway #16 §A.1: the PDF page renderer (lives in Modules). Null = PDF hits keep the snippet card.
-        PdfPageRenderDelegate? pdfRenderer = null)
+        PdfPageRenderDelegate? pdfRenderer = null,
+        // The selected-volume rule (MountBoundary, in Modules) for hit previews. Null = no hit path is opened for a preview (fails closed).
+        TargetVolumeRuleDelegate? volumeRule = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -687,7 +691,8 @@ public static class ScanRunner
             // returned unmodified, with no ThumbnailFile key at all.
             stageClock.Restart();
             // Amended 2026-11-12: Medium+ hits, previews written to <output>/thumbs/ (uncapped); facts carry only the file reference.
-            allFacts = ThumbnailStage.Attach(allFacts, footprint, output, context.CapWorkers(Environment.ProcessorCount), cancellationToken, pdfRenderer, sidecar);
+            allFacts = ThumbnailStage.Attach(allFacts, footprint, output, context.CapWorkers(Environment.ProcessorCount), cancellationToken, pdfRenderer, sidecar,
+                volumeRule?.Invoke(target, context.HostOs));
             RecordStageTime(footprint, "Hit preview pass (ThumbnailStage)", allFacts.Count, stageClock);
 
             // Gateway #19 §4 Option C, layer 2 — noise CLASSIFICATION. Deliberately here and not as an

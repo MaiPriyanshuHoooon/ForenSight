@@ -31,13 +31,13 @@
           <DataTemplate x:DataType="vm:ScanTemplateCardViewModel">
             <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}" Padding="22,20" Cursor="Hand" Tapped="OnPresetTapped">
               <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,Auto">
-                <TextBlock Text="{Binding Title}" Classes="cardHeading" FontSize="17" />
+                <TextBlock Text="{Binding Title}" Classes="cardHeading" FontSize="{DynamicResource Fs17}" />
                 <Panel Grid.Column="1" Width="20" Height="20" VerticalAlignment="Top">
                   <Ellipse Stroke="{DynamicResource HairlineStrongBrush}" StrokeThickness="1.5" />
                   <Ellipse Width="20" Height="20" Fill="{DynamicResource AccentCyanBrush}" IsVisible="{Binding IsSelected}" />
                   <Ellipse Width="7" Height="7" Fill="White" IsVisible="{Binding IsSelected}" />
                 </Panel>
-                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Blurb}" Classes="caption" FontSize="14" LineHeight="20" TextWrapping="Wrap" Margin="0,8,0,16" />
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Blurb}" Classes="caption" FontSize="{DynamicResource Fs14}" LineHeight="20" TextWrapping="Wrap" Margin="0,8,0,16" />
                 <Border Grid.Row="2" Classes="tag" HorizontalAlignment="Left"><TextBlock Text="{Binding Chip}" Classes="caption" FontWeight="Medium" /></Border>
               </Grid>
             </Border>
@@ -75,7 +75,7 @@
                         Padding="14,12" Cursor="Hand" Tapped="OnPhoneCardTapped">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Grid.Column="0" Width="38" Height="38" CornerRadius="8" Background="{DynamicResource AccentWash15Brush}">
-                      <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" />
+                      <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Fs18}" />
                     </Border>
                     <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="2">
                       <TextBlock Text="{Binding Title}" Classes="cardHeading" />
@@ -169,7 +169,7 @@
               <local:LineIcon Icon="laptop" Width="22" Height="22" Foreground="{DynamicResource AccentCyanBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-              <SelectableTextBlock Text="{Binding MachineName}" Classes="cardHeading" FontSize="17" />
+              <SelectableTextBlock Text="{Binding MachineName}" Classes="cardHeading" FontSize="{DynamicResource Fs17}" />
               <SelectableTextBlock Text="Detected automatically, so only the modules that work here are offered." Classes="caption" TextWrapping="Wrap" />
             </StackPanel>
             <Border Grid.Column="2" Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource BorderHoverGlowBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">

@@ -31,7 +31,7 @@
                 </Border>
               </Grid>
               <StackPanel Spacing="2">
-                <SelectableTextBlock Text="{Binding TierShort}" FontSize="38" FontWeight="SemiBold" LetterSpacing="-1" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <SelectableTextBlock Text="{Binding TierShort}" FontSize="{DynamicResource Fs38}" FontWeight="SemiBold" LetterSpacing="-1" Foreground="{DynamicResource TextPrimaryBrush}" />
                 <SelectableTextBlock Text="{Binding Licensee, StringFormat='Licensed to {0}'}" Classes="body" IsVisible="{Binding HasLicensee}" />
               </StackPanel>
               <SelectableTextBlock Text="{Binding StatusLabel}" Classes="body" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="{Binding !IsActive}" />
@@ -160,7 +160,7 @@
                refusal (UI.md §1 rose token), never watered down into a tooltip or a grey hint line. -->
           <Border Classes="toast">
             <StackPanel Spacing="6">
-              <SelectableTextBlock Text="READ THIS BEFORE YOU SEND THE FILE" FontWeight="SemiBold" FontSize="13"
+              <SelectableTextBlock Text="READ THIS BEFORE YOU SEND THE FILE" FontWeight="SemiBold" FontSize="{DynamicResource Fs13}"
                          Foreground="{DynamicResource DangerBrush}" />
               <SelectableTextBlock Classes="body" TextWrapping="Wrap"
                          Text="Your licence will be locked to the storage medium named above, and to nothing else — the device this program is sitting on at this moment, not the computer you are using, not the case folder, not your account." />
