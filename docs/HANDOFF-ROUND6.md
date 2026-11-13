@@ -59,6 +59,10 @@ Full `dotnet test --blame-hang-timeout 5m` (known flakes: `SqliteHardeningTests.
 4. `.claude/skills/synced` (481) + `.agents/skills` (344) — exclude vs keep?
 5. Adopt §1c "investigator's chair" rule into CLAUDE.md (wording in §14.8)?
 
+## 4b. iPhone offline licence issuer (operator asked 2026-11-13)
+
+Operator holds the ceremony keys on their iPhone and wants to issue licences there without the dev env. **Never via the Claude app / any cloud** — uploading the seed = compromised key. Licence issuance was out of scope in `docs/gateways/licensing.md`, so this is a NEW high-risk gateway: gateway-researcher writing `docs/gateways/iphone-license-issuer.md` (options: native SwiftUI + CryptoKit + Keychain device-only; on-device Python; Shortcut). **Update:** operator WAIVED the gateway ("no gateway review, approval given") and then said stop — gateway agent stopped before writing anything; nothing built. When resumed: build directly. Facts: this Mac has only CommandLineTools (no full Xcode, no xcodegen) — an iOS app needs full Xcode installed; a shared Swift `LicenseCore` package (CryptoKit `Curve25519.Signing`) can be golden-tested on macOS against the C# verifier. Still unknown: in what form/app the seed sits on the iPhone, and Apple developer account (free Apple ID works for Xcode sideload, re-sign every 7 days). Meanwhile the safe route is `triage license issue` on a trusted Mac/laptop.
+
 ## 5. Queue (NOT started — operator said queue only)
 
 1. **Windows + Linux stricter noise rounds** with the investigator's-chair test, after the macOS round — re-walk every Windows and Linux artifact for stricter global rules, same playbook (`docs/NOISE-REDUCTION-PLAYBOOK.md`), Opus plans, measured on real VM sweeps.
