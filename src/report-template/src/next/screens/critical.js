@@ -4,6 +4,8 @@ import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
 import { inPlace } from "../shell/ui.js";
 import { thumbSrc } from "../views/ui.js";
+import { volumeLabel } from "../../modules/mac-volumes.js";
+let hostOs; // set by mount, read by the headline builder
 
 let lightbox = null;
 const baseName = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
@@ -63,7 +65,7 @@ function headParts(f) {
     case "Hash Match": return [`Known file${file ? `: ${file}` : ""}`, "", path ? ` in ${home(path)}` : ""];
     case "Crypto Address Watchlist Hit": return [`${F.chain ? `${F.chain} address ` : "Address "}`, pick(F, "address") && val(pick(F, "address")), " on a watchlist"];
     case "Privacy Grant Risk": return [`${baseName(pick(F, "client_app", "client")) || "An app"} can use ${pick(F, "capability_granted", "service").split(" — ")[0] || "a protected resource"}`, "", ""];
-    case "Active Full-Disk Encryption": return [`Full-disk encryption is active${F.volume ? ` on ${F.volume}` : ""}`, "", ""];
+    case "Active Full-Disk Encryption": return [`Full-disk encryption is active${F.volume ? ` on ${volumeLabel(F.volume, hostOs)}` : ""}`, "", ""];
     case "Correlated Finding": return [pick(F, "title", "label") || "Correlated finding", "", ""];
     case "Machine Posture": return [`Machine posture: ${pick(F, "verdict") || "flagged"}`, "", ""];
   }
@@ -76,6 +78,7 @@ const printing = () => !!document.documentElement.dataset.printMode || printNow;
 let printNow = false;
 
 export function mount(host, app) {
+  hostOs = app.meta?.HostOs;
   let alive = true, redraw = null, galView = null;
   // print shows every hit, not 5 per group
   let undo = null;

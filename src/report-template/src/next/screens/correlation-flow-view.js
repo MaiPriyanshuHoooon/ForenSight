@@ -1,13 +1,14 @@
 // Flow strip for one finding: module -> record -> the chain of items the records connect. Ported from main's renderFlow, drawn with theme tokens.
 import { S, SEV, tipShow, tipHide } from "./evkit.js";
 import { ICON_PATHS, itemRows, stepRows } from "../../modules/correlation-flow.js";
-import { leaf, clip } from "../../modules/correlation-ui.js";
+import { leaf, clip, ellipsize } from "../../modules/correlation-ui.js";
 import { reduced } from "./graph-calm.js";
 
 let seq = 0;
 const ROW = 20, mctx = document.createElement("canvas").getContext("2d");
 /** Ellipsise text to a pixel width at the given SVG font size, measured, so neighbouring labels cannot collide. */
-const fit = (t, px, size) => { mctx.font = `${size}px ${getComputedStyle(document.body).fontFamily}`; if (mctx.measureText(t).width <= px) return t; let n = t.length; while (n > 1 && mctx.measureText(t.slice(0, n) + "…").width > px) n--; return t.slice(0, n) + "…"; };
+let FAM = ""; // body font, read once per draw
+const fit = (t, px, size) => { mctx.font = `${size}px ${FAM}`; return ellipsize(mctx, t, px); };
 /** One small chevron per path, travelling slowly and steadily; none under reduced motion. */
 function chevron(svg, d, speed) {
   if (reduced()) return;
@@ -25,7 +26,8 @@ export const flowSize = (f) => ({ w: 400 + Math.max(1, f.chain.length - 1) * 120
 
 /** ctx: findings, moduleName(id), stepOn(s), isQuiet(s), openStep(f, s). Returns the svg (width/height/data-w/data-h set). */
 export function drawFlow(f, ctx, minH = 360) {
-  const n = f.steps.length, k = f.chain.length, { w: W } = flowSize(f), sp = 56, H = (n - 1) * sp + 60 + 44 + 16 + 30 + 10;
+  FAM = getComputedStyle(document.body).fontFamily;
+  const n = f.steps.length, k = f.chain.length, { w: W, h: H } = flowSize(f), sp = 56;
   const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Flow of ${f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
   const col = SEV[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60, x1 = W - 110, Y = 60 + ((n - 1) * sp) / 2, bandY = 60 + (n - 1) * sp + 44;
@@ -63,9 +65,11 @@ export function drawFlow(f, ctx, minH = 360) {
   const sg = S("g");
   for (let i = 0; i < k - 1; i++) {
     const d = `M${X[i] + r + 5} ${Y}L${X[i + 1] - r - 5} ${Y}`;
+    const vt = S("text", { x: (X[i] + X[i + 1]) / 2, y: Y - 8, fill: "var(--label-2)", "font-size": 10.5, "text-anchor": "middle" }, fit(f.chain[i + 1].verb, (x1 - x0) / Math.max(1, k - 1) - 14, 10.5));
+    vt.appendChild(S("title", {}, f.chain[i + 1].verb));
     sg.append(S("path", { d, stroke: "var(--tint)", "stroke-width": 9, "stroke-opacity": 0.14, "stroke-linecap": "round" }),
       S("path", { d, stroke: "var(--tint)", "stroke-width": 2, "stroke-dasharray": f.steps.find((s) => s.node === i + 1)?.dashed ? "5 4" : null }),
-      S("text", { x: (X[i] + X[i + 1]) / 2, y: Y - 8, fill: "var(--label-2)", "font-size": 10.5, "text-anchor": "middle" }, fit(f.chain[i + 1].verb, (x1 - x0) / Math.max(1, k - 1) - 14, 10.5)).appendChild(S("title", {}, f.chain[i + 1].verb)).parentNode);
+      vt);
     chevron(sg, d, 30);
   }
   svg.appendChild(sg);
@@ -79,7 +83,7 @@ export function drawFlow(f, ctx, minH = 360) {
     hit.addEventListener("pointerleave", tipHide);
     ng.appendChild(hit);
     // same-row neighbours are two spacings apart; the label may use that minus a gutter, and the row below never reaches it vertically
-    const full = leaf(f.chain[i].id), lt = S("text", { x, y: bandY + (i % 2) * ROW, fill: "var(--label-1)", "text-anchor": "middle", "font-size": 11 }, fit(full, k === 1 ? 420 : 2 * ((x1 - x0) / (k - 1)) - 16, 11));
+    const full = leaf(f.chain[i].id), lt = S("text", { x, y: bandY + (i % 2) * ROW, fill: "var(--label-1)", "text-anchor": "middle", "font-size": 11 }, fit(full, Math.min(k === 1 ? 420 : 2 * ((x1 - x0) / (k - 1)) - 16, 2 * (W - x) - 8), 11));
     lt.appendChild(S("title", {}, full)); ng.appendChild(lt);
     svg.appendChild(ng);
   });

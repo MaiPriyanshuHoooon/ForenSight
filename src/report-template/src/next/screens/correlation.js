@@ -194,7 +194,7 @@ function build(host, app, facts, routeId) {
     return el("button", { type: "button", class: "frow", "data-fid": f.id, "aria-expanded": "false", "aria-label": `${f.title}, ${TIER_LABEL[f.tier]}. Show how its records connect.`, onClick: (e) => toggle(f, e.currentTarget) }, [
       el("span", { class: "ftime" }, f.first ? [tm.at(-1), el("small", {}, `${day} ${tm.slice(0, -1).join(" ")}`)] : "No time"),
       el("span", { class: "gly" }, el("i", { class: `sevdot ${f.tier}`, title: TIER_LABEL[f.tier] })),
-      el("span", { style: "min-width:0" }, [el("span", { class: "ftitle", title: f.title }, niceTitle(f)), el("span", { class: "fchain", title: ch.join(" → ") }, [el("b", {}, chain), ` · ${plural(f.steps.length, "step")}, ${plural(sourcesOf(f), "source")}`])]),
+      el("span", { class: "ftxt", style: "min-width:0" }, [el("span", { class: "ftitle", title: f.title }, niceTitle(f)), el("span", { class: "fchain", title: ch.join(" → ") }, [el("b", {}, chain), ` · ${plural(f.steps.length, "step")}, ${plural(sourcesOf(f), "source")}`])]),
       el("span", { class: "fact", title: f.accounts.join(", ") }, acctText(f)),
       el("span", { class: "chev" }, ico("chev", 14))]);
   }

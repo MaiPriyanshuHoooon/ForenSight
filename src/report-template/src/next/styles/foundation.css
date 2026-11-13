@@ -183,7 +183,8 @@ svg { display: block; }
 .card { position: relative; border-radius: var(--r-card); background: var(--card-bg, linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.028))); box-shadow: var(--shadow-card), 0 0 0 1px var(--hairline) inset; padding: var(--s6); min-width: 0; }
 .card[aria-pressed="true"] { box-shadow: var(--shadow-card), 0 0 0 1px var(--hairline) inset; background: linear-gradient(180deg, var(--tint-fill), var(--tint-fill-weak)); }
 .card.flat { background: var(--fill-3); }
-.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s5); }
+.card-head { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s5); }
+.card-head > :first-child { flex: 1 1 240px; min-width: 0; } /* controls wrap under the title instead of squeezing it */
 .card-head h3 { margin: 0; font-size: var(--fs-headline); line-height: var(--lh-headline); letter-spacing: var(--tr-headline); font-weight: 620; }
 .card-head .sub { margin: 2px 0 0; color: var(--label-3); font-size: var(--fs-subhead); line-height: var(--lh-subhead); }
 
@@ -204,8 +205,7 @@ svg { display: block; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--s3); border-radius: var(--r-pop); background: var(--fill-2); box-shadow: 0 0 0 1px var(--hairline) inset; color: var(--label-2); font-size: var(--fs-subhead); font-weight: 500; white-space: nowrap; }
 .chip svg { width: 14px; height: 14px; }
 .chip[aria-pressed="true"] { background: var(--tint-fill); color: var(--tint-strong); box-shadow: 0 0 0 1px var(--hairline-strong) inset; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 var(--s4); border-radius: var(--r-pill); background: var(--fill-1); box-shadow: 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); font-weight: 560; transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
-.btn { white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 var(--s4); border-radius: var(--r-pill); background: var(--fill-1); box-shadow: 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); font-weight: 560; transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease); white-space: nowrap; }
 .btn svg { width: 15px; height: 15px; stroke-width: 1.8; }
 .btn:hover { background: rgba(255,255,255,.11); } .btn:active { transform: scale(.97); }
 .btn.primary { background: var(--tint); color: #06101f; box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 8px 18px -8px rgba(110,168,255,.8); }
@@ -352,6 +352,8 @@ h1, h2, h3, .t-title1, .t-title2, .t-title3 { text-wrap: balance; }
 .frow .fchain b { color: var(--label-2); font-weight: 500; }
 .frow .fact { font-size: var(--fs-subhead); color: var(--label-2); line-height: 20px; }
 .frow .chev { width: 14px; height: 14px; color: var(--label-4); margin-top: 3px; }
+/* narrow: time and actor drop under the title so the headline keeps the width */
+@media (max-width: 1100px) { .frow { grid-template-columns: 22px auto minmax(0, 1fr) 14px; grid-template-areas: "gly title title chev" ". time fact chev"; row-gap: var(--s2); } .frow > .gly { grid-area: gly; } .frow > .ftxt { grid-area: title; } .frow > .ftime { grid-area: time; } .frow > .fact { grid-area: fact; } .frow > .chev { grid-area: chev; } .frow .ftime small { display: inline; margin-left: var(--s2); } .frow .fact { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 .tag { font-size: var(--fs-footnote); font-weight: 500; color: var(--label-3); }
 .chip .x { margin-left: 2px; width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--fill-1); }
 .chip .x svg { width: 10px; height: 10px; }

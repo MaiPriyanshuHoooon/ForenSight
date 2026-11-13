@@ -1,4 +1,5 @@
 // Dashboard: verdict hero, order of work, the critical items, what the tool did, and a one-line footnote of counts.
+import { volumeLabel } from "../../modules/mac-volumes.js";
 import { el, fmtN, fmtDuration } from "../../modules/dom.js";
 import { buildStory, STAGES } from "../../modules/insight-story.js";
 import { icon } from "../shell/icons.js";
@@ -30,7 +31,7 @@ function criticalRows(app, facts, findings) {
   for (const f of facts) {
     if (f.Severity !== "CriticalFde" && f.Severity !== "CriticalIoc") continue;
     const fde = f.Severity === "CriticalFde";
-    const title = fde ? `Full-disk encryption is active${fieldOf(f, ["volume"]) ? ` on ${fieldOf(f, ["volume"])}` : ""}` : cleanText(f.SubArtifact);
+    const title = fde ? `Full-disk encryption is active${fieldOf(f, ["volume"]) ? ` on ${volumeLabel(fieldOf(f, ["volume"]), app.meta?.HostOs)}` : ""}` : cleanText(f.SubArtifact);
     const line = fde ? [fieldOf(f, ["os_provider"]), fieldOf(f, ["method"])].filter(Boolean).join(" · ") : cleanText(fieldOf(f, ["process_name", "remote_address", "path", "matchedValue", "signature", "note"])).slice(0, 140);
     rows.push({ pill: sevPill("critical", fde ? "fde" : "ioc"), title, line, act: fde ? "Open details" : "Open record", go: () => app.openRecord(f, { title: f.SubArtifact }) });
   }

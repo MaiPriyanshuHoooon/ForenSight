@@ -1,6 +1,7 @@
 // Scan integrity: the evidentiary page. Metadata, hashes, modules run, settings, the honest footprint log with its full count. Wording stays exhaustive.
 import { el, clear, S, ico, seg, vizCard, svgZoom, tipShow, tipHide, fmt } from "./evkit.js";
 import { fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName, hasDisplayZone, isUtcDisplayZone } from "../../modules/dom.js";
+import { foldFootprint } from "../../modules/mac-volumes.js";
 import { countFootprintByKind, footprintElapsedMinutes } from "../../modules/data.js";
 
 const KIND_LABEL = { CliChild: "CLI child process", Elevation: "Elevation used", TargetMount: "Target mount", Network: "Network egress", Other: "Other side effect" };
@@ -81,10 +82,20 @@ function charts(entries, meta) {
   return c;
 }
 
-function footprintLog(entries, total) {
+function footprintLog(entries, total, os) {
   if (!entries.length) return card("Footprint log", el("p", { class: "tone-good t-subhead" }, "No side effects were recorded for this scan."));
   const summary = el("p", { class: "t-subhead c-3", "aria-live": "polite", style: "margin:var(--s2) 0" }), tbody = el("tbody");
-  const rows = entries.map((e) => {
+  // Apple support-volume filler lines fold into one row whose cell lists every line verbatim
+  const grouped = (g) => {
+    const first = g.group[0], list = el("div", { class: "fp-grp", hidden: "" }, g.group.map((e) => el("div", {}, [el("span", { class: "mono num" }, fmtDateTimeUtc(e.TimestampUtc)), ` ${e.ModuleId}: ${e.Detail}`])));
+    const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(first.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(first.Kind)])), el("td", { class: "mono", style: "word-break:break-all" }, [...new Set(g.group.map((e) => e.ModuleId))].join(", ")), el("td", {}, [el("div", {}, `${g.mounts.length} Apple system volumes (no user data): ${g.group.length} scan log lines folded here. Select to list each one.`), list])]);
+    const toggle = () => { list.hidden = !list.hidden; tr.setAttribute("aria-expanded", String(!list.hidden)); };
+    tr.addEventListener("click", () => { if (!window.getSelection().toString()) toggle(); }); tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter") toggle(); });
+    tr._s = g.group.map((e) => [fmtDateTimeUtc(e.TimestampUtc), kindName(e.Kind), e.ModuleId, e.Detail].join(" ")).join(" ").toLowerCase() + " apple system volumes";
+    return tr;
+  };
+  const rows = foldFootprint(entries, os).map((x) => x.group ? grouped(x) : x.entry).map((e) => {
+    if (e instanceof Node) return e;
     const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(e.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(e.Kind)])), el("td", { class: "mono", style: "word-break:break-all" }, e.ModuleId), el("td", { class: "fp-d", title: String(e.Detail).length > 120 ? String(e.Detail).slice(0, 600) : null }, e.Detail)]); // full text in the DOM; CSS ellipsis on screen, wrapped in print
     let det = null;
     const toggle = () => { if (window.getSelection().toString()) return; if (det) { det.remove(); det = null; tr.setAttribute("aria-expanded", "false"); return; } det = el("tr", { class: "fp-detail" }, el("td", { colspan: 4 }, el("dl", { class: "dl", style: "grid-template-columns:140px 1fr" }, [["Timestamp (UTC)", fmtDateTimeUtc(e.TimestampUtc)], ["Kind", kindName(e.Kind)], ["Module", e.ModuleId], ["Detail", e.Detail]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v ?? "—")])))); tr.after(det); tr.setAttribute("aria-expanded", "true"); };
@@ -95,7 +106,7 @@ function footprintLog(entries, total) {
   const apply = (q) => {
     const hits = q ? rows.filter((r) => r._s.includes(q)) : rows;
     clear(tbody); tbody.append(...hits); // every entry is in the DOM, so print carries the whole log
-    summary.textContent = `Showing ${fmt(hits.length)} of ${fmt(rows.length)} ${q ? "matching " : ""}entries in this exhibit${total > entries.length ? `; footprint.json holds all ${fmt(total)}` : ""}.`;
+    summary.textContent = `Showing ${fmt(hits.length)} of ${fmt(rows.length)} ${q ? "matching " : ""}rows (${fmt(entries.length)} entries) in this exhibit${total > entries.length ? `; footprint.json holds all ${fmt(total)}` : ""}.`;
   };
   const search = el("input", { type: "search", class: "ev-input", style: "height:34px;font-size:var(--fs-subhead);max-width:380px", placeholder: "Search the footprint log", "aria-label": "Search the footprint log", onInput: (e) => { apply(e.target.value.trim().toLowerCase()); } });
   const out = card("Footprint log", [el("p", { class: "int-note" }, "Every unavoidable side effect the scan process itself caused on the host, recorded in the exact order it occurred, presented verbatim, unsorted and unfiltered, for court-defensibility. Select any row to read its full entry."), el("div", { class: "no-print", style: "margin-top:var(--s3)" }, search), summary,
@@ -121,7 +132,7 @@ export function mount(host, app) {
       card("Footprint entries by kind", el("div", { class: "int-grid" }, [el("div", {}, kinds.map(([k, n]) => kv(kindName(k), fmt(n)))), el("div", {}, [kv("Entries in this exhibit", fmt(entries.length)), kv("Entries this scan recorded", fmt(total))])])),
       tl.node,
       card("Honest footprint disclosure", para(`ForenSight never writes to, modifies, or deletes anything on the target system, and does not alter file access/modify/change timestamps of anything it reads. True zero-footprint is not always achievable, however: running this tool at all can leave OS-baseline traces outside its control, for example a Windows Prefetch entry or USBSTOR record from the media the tool ran from, or a spawned helper process's own PID lifespan. Rather than pretend those don't happen, every one is logged below (${countPhrase}) with a timestamp, the module responsible, and a plain-language explanation of exactly what occurred.`)),
-      footprintLog(entries, total),
+      footprintLog(entries, total, meta.HostOs),
     ]));
   requestAnimationFrame(() => tl.draw());
   let t; const onr = () => { clearTimeout(t); t = setTimeout(() => tl.draw(), 120); }; window.addEventListener("resize", onr);

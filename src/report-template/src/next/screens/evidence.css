@@ -173,3 +173,5 @@ mark.exp { background: var(--sev-medium-fill); color: inherit; border-radius: 3p
 .mw-group > summary b { color: var(--label-1); }
 
 .crow .mv { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: .92em; background: var(--fill-2); border-radius: 6px; padding: 1px 6px; color: var(--label-1); }
+.fp-grp { margin-top: var(--s2); } .fp-grp div { padding: 2px 0; word-break: break-word; } .fp-grp[hidden] { display: none; }
+@media print { .fp-grp[hidden] { display: block; } }

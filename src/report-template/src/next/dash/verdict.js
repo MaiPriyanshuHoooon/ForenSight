@@ -4,6 +4,7 @@ import { parseVerdict } from "../../modules/verdict-hero.js";
 import { icon, sv } from "../shell/icons.js";
 import { tip, sheet } from "../shell/kit.js";
 import { cleanText } from "../shell/text.js";
+import { volumeLabel } from "../../modules/mac-volumes.js";
 
 const CLASS_NAME = { H: "Match on a loaded list", A: "Linked act", P: "Present, no act linked", X: "Single signal" };
 const plural = (n, one, many = `${one}s`) => `${fmtN(n)} ${n === 1 ? one : many}`;
@@ -75,10 +76,10 @@ function shortLabel(t) {
 }
 
 /** The numbered actions: handling flags first (never power off), then every `act` action in the verdict's own order. */
-export function orderOfWork(V) {
+export function orderOfWork(V, hostOs) {
   const fde = V.handling?.fde_volumes ?? [], enc = V.handling?.running_encryptors ?? [], out = [];
   const acts = V.actions.filter((a) => a.level === "act");
-  if ((fde.length || enc.length) && !acts.some((a) => /power off/i.test(a.text))) out.push({ title: "Do not power off", why: fde.length ? `Full-disk encryption is active on ${fde.join(", ")}.` : `An encryption program is running: ${enc.join(", ")}.` });
+  if ((fde.length || enc.length) && !acts.some((a) => /power off/i.test(a.text))) out.push({ title: "Do not power off", why: fde.length ? `Full-disk encryption is active on ${[...new Set(fde.map((v) => volumeLabel(v, hostOs)))].join(", ")}.` : `An encryption program is running: ${enc.join(", ")}.` });
   for (const a of acts) out.push({ ...splitAction(a.text), reason: a.reason_id ? V.reasons.find((r) => r.reason_id === a.reason_id) : null });
   return out;
 }
@@ -119,7 +120,7 @@ function gauge(score, col, num) {
 /** counts: { critical, findings }. Returns { hero, order, V }, or hero only (with a plain note) when the verdict did not complete. */
 export function buildVerdict(app, fact, truncations, counts) {
   if (!fact) return { hero: el("div", { class: "card flat" }, el("p", { class: "t-subhead c-2" }, "The triage verdict did not complete, so there is no recommendation to show. Findings are still on the Correlation page.")) };
-  const V = parseVerdict(fact), col = tierVar(V), acts = orderOfWork(V);
+  const V = parseVerdict(fact), col = tierVar(V), acts = orderOfWork(V, app.meta?.HostOs);
   const trimmed = new Map();
   for (const t of truncations ?? []) if (t.Total > t.Carried) { const x = trimmed.get(t.SubArtifact) ?? trimmed.set(t.SubArtifact, { c: 0, n: 0 }).get(t.SubArtifact); x.c += t.Carried; x.n += t.Total; }
   const notExamined = [...V.notExamined, ...[...trimmed].map(([s, x]) => `${s} table trimmed in this report (${fmtN(x.c)} of ${fmtN(x.n)} rows; the rest are in facts.json)`)];

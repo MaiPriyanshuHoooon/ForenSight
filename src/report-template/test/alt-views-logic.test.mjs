@@ -223,7 +223,7 @@ test("calendar heatmap: no dated rows says so; spans over 36 months keep only th
 const { groupHits, valueOf } = await import(new URL("hits-in-context.js", D));
 const hit = (sub, F) => fact(sub, F);
 
-test("hits in context: grouped by sub-artifact and matched value, places = distinct records", () => {
+test("hits in context: grouped by sub-artifact and matched value, places sum each fact's pathCount (default 1)", () => {
   const g = groupHits([
     hit("Keyword Hit", { matchedValue: "alpha" }), hit("Keyword Hit", { matchedValue: "beta", occurrenceCount: "5" }), hit("Keyword Hit", { matchedValue: "alpha" }),
     hit("PII Hit", { matchedValue: "alpha", entityType: "Email" }), hit("YARA Hit", {}),
@@ -232,6 +232,11 @@ test("hits in context: grouped by sub-artifact and matched value, places = disti
   assert.equal(g[2].kind, "Email");
   assert.equal(g[1].kind, "Keyword Hit");
   assert.equal(valueOf(hit("Hash Match", { address: "a", sha256: "b" })), "a");
+});
+
+test("hits in context: places sums pathCount across facts", () => {
+  const g = groupHits([hit("Keyword Hit", { matchedValue: "a", pathCount: "3" }), hit("Keyword Hit", { matchedValue: "a", pathCount: "2" })]);
+  assert.equal(g[0].places, 5);
 });
 
 test("hits in context: the selected head lists all its places, matched value plain", () => {

@@ -263,6 +263,7 @@ internal static class MacSpotlightCollector
             catch (DirectoryNotFoundException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
+                    // Wording matched by report mac-volumes.js fillerMount — keep in sync.
                     $"{Sub}: '{storeV2}' not present — skipped.");
                 continue;
             }

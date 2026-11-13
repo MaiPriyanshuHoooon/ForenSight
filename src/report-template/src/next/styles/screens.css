@@ -64,7 +64,6 @@ button.kv { width: 100%; text-align: left; border-radius: var(--r-control); } bu
 .hero.tiered, .wash-warn { --wash: var(--hero-tier, var(--sev-medium)); background: radial-gradient(760px 420px at 0% 0%, color-mix(in srgb, var(--wash) 30%, transparent), transparent 72%), linear-gradient(180deg, color-mix(in srgb, var(--wash) 9%, transparent), color-mix(in srgb, var(--wash) 3%, transparent)), var(--card-bg, transparent); box-shadow: var(--shadow-card); }
 .hero.tiered.seize h2 { color: var(--sev-critical); }
 [data-theme="paper"] .hero.tiered, [data-theme="paper"] .wash-warn { background: radial-gradient(760px 420px at 0% 0%, color-mix(in srgb, var(--wash) 17%, transparent), transparent 72%), linear-gradient(180deg, color-mix(in srgb, var(--wash) 6%, transparent), color-mix(in srgb, var(--wash) 2%, transparent)), var(--card-bg, #fff); }
-.wash-warn { --hero-tier: var(--sev-medium); }
 @media print { .hero.tiered, .wash-warn { background: #fff !important; box-shadow: none !important; } }
 
 /* section jump nav: chip row below 1100px */

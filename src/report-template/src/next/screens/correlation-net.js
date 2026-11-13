@@ -1,7 +1,7 @@
 // Correlation chains: every finding's chain as one force graph, or one finding as a flow strip (switch in the card). Dragged nodes stay put; laid out once, then frozen.
 import ForceGraph from "force-graph";
 import { el, vizCard, tipShow, tipHide, rgbVar, TIER_LABEL, TIER_RANK, seg, svgZoom, clear } from "./evkit.js";
-import { leaf } from "../../modules/correlation-ui.js";
+import { leaf, ellipsize } from "../../modules/correlation-ui.js";
 import { ICON_PATHS, itemRows } from "../../modules/correlation-flow.js";
 import { calm, reduced } from "./graph-calm.js";
 import { drawFlow } from "./correlation-flow-view.js";
@@ -137,14 +137,15 @@ export function networkCard(cx, opts = {}) {
         g.globalAlpha = 1;
       });
     // label collision: below, above, right, left in turn, else ellipsise; recomputed only when a position, the selection or the zoom changed
-    let lkey = "";
+    let lkey = ""; document.fonts?.ready.then(() => { lkey = ""; }); // remeasure once Inter has loaded
     function placeLabels(g, s) {
-      const ns = G.graphData().nodes, key = `${sel()}|${hov?.id}|${s.toFixed(2)}|` + ns.map((n) => `${n.x | 0},${n.y | 0}`).join(";");
+      const ns = G.graphData().nodes, key = `${sel()}|${hov?.id}|${s.toFixed(2)}|` + ns.map((n) => `${n.x | 0},${n.y | 0},${vis(n) ? 1 : 0}`).join(";");
       if (key === lkey) return; lkey = key;
+      ns.forEach((n) => { n.__lb = null; });
       const r = 11, gap = 3 / s, box = [], px = 11 / s; g.font = `${px}px ${SANS}`;
       const pad = 3 / s, hit = (b) => box.some((o) => b.x0 - pad < o.x1 && b.x1 + pad > o.x0 && b.y0 - pad < o.y1 && b.y1 + pad > o.y0);
-      const fitTxt = (t, w) => { if (g.measureText(t).width <= w) return t; let k = t.length; while (k > 1 && g.measureText(t.slice(0, k) + "…").width > w) k--; return t.slice(0, k) + "…"; };
-      ns.forEach((n) => box.push({ x0: n.x - r, x1: n.x + r, y0: n.y - r, y1: n.y + r })); // the circles are obstacles too
+      const fitTxt = (t, w) => ellipsize(g, t, w);
+      ns.forEach((n) => { if (vis(n)) box.push({ x0: n.x - r, x1: n.x + r, y0: n.y - r, y1: n.y + r }); }); // the visible circles are obstacles too
       links.forEach((l) => { if (l.f === sel() && l.source.x != null) { const mx = (l.source.x + l.target.x) / 2, my = (l.source.y + l.target.y) / 2, hw = (g.measureText(l.verb).width + 6 / s) / 2; box.push({ x0: mx - hw, x1: mx + hw, y0: my - 14 / s, y1: my + 4 / s }); } }); // the selected edges' verb labels are obstacles too
       ns.filter((n) => vis(n) && (n.fs.has(sel()) || n === hov)).sort((a, b) => a.y - b.y).forEach((n) => {
         const h = px * 1.15, cand = [[0, r + gap, "center", "top"], [0, -(r + gap), "center", "bottom"], [r + gap, 0, "left", "middle"], [-(r + gap), 0, "right", "middle"]];

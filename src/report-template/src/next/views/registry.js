@@ -22,6 +22,7 @@ const ARCHES = [
   A("Timeline", ["Unified Logs", "Unified Logs (Lab)", "iPhone Unified Log Events", "Logon Events", "Account Changes", "Log Tampering", "Task Events", "Device Events", "Event Record", "Activation History", "Crash Logs", "Crash History", "Shutdown Delays", "Volume Shadow Copies", "Android Log Events"], () => import("./archetypes/event-timeline.js")),
   A("App shelf", ["Installed Applications", "Extensions", "Package History (dpkg/apt)", "Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "P2P Apps", "Messaging Apps", "Encryption & Anti-Forensics", "Virtual Machine Apps", "VPN Apps", "Gaming Apps", "Known Stalkerware Package"], () => import("./archetypes/app-shelf.js")),
   A("Chain", ["Download Provenance (Quarantine)", "Executable Download", "Downloads Without Source URL", "Correlated Finding"], () => import("./archetypes/evidence-chain.js")),
+  A("Capture manifest", ["RAM Capture Manifest"], () => import("./archetypes/ram-manifest.js")),
   A("Spec sheet", [], () => import("./archetypes/spec-sheet.js")),
 ];
 const SPEC = ARCHES[ARCHES.length - 1];
@@ -29,6 +30,7 @@ const SPEC = ARCHES[ARCHES.length - 1];
 /** archetypeFor(moduleId, sub, facts) -> Promise<{ label, mod } | null>; each view module's viable(facts) decides if it earns its place. */
 const APP_SUBS = new Set(["Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "P2P Apps", "Messaging Apps", "Encryption & Anti-Forensics", "Virtual Machine Apps", "VPN Apps", "Gaming Apps", "Known Stalkerware Package"]);
 export async function archetypeFor(moduleId, sub, facts) {
+  if (moduleId === "crossplatform.ramacquisition" && sub === "RAM Capture Manifest" && facts.length) return { label: "Capture manifest", mod: await ARCHES.find((x) => x.label === "Capture manifest").load() }; // its own card even for one record
   if (facts.length === 1) return { label: SPEC.label, mod: await SPEC.load() }; // one rule for every sub-artifact: a single record reads as a spec sheet, never a one-row table
   if (APP_SUBS.has(sub) && facts.length >= 1 && facts.length <= 2) return { label: SPEC.label, mod: await SPEC.load() }; // 1-2 app records read best as a spec sheet
   const cands = ARCHES.filter((x) => x.subs.has(sub));

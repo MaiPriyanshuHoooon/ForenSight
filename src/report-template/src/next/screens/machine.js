@@ -8,6 +8,7 @@ import { sheet, sevPill, sectionNav } from "../shell/kit.js";
 import { icon } from "../shell/icons.js";
 import { pageHead, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { subRoute } from "../shell/sidebar.js";
+import { volumeLabel, foldFootprint, supportInfo } from "../../modules/mac-volumes.js";
 
 const SYSTEM_NAME = /^(daemon|nobody|root|systemprofile|localservice|networkservice|_.*)$/i;
 const chev = () => icon("chevron", "chev");
@@ -45,13 +46,21 @@ export async function mount(host, app, { args = [] } = {}) {
   // ---- volumes and encryption ----
   const volRows = [], seen = new Set();
   const critical = subs("Active Full-Disk Encryption", "analyzers.encryption");
+  const hostOs = meta.HostOs;
   for (const f of subs("FDE Volume State")) {
-    const F = f.Fields, key = `${F.os_provider}|${F.volume}`;
+    const F = f.Fields, key = `${F.os_provider}|${F.volume}`, name = volumeLabel(F.volume, hostOs);
     if (seen.has(key)) continue; seen.add(key);
     const on = F.fde_active === "true", hot = on && critical.some((c) => (c.Fields.volume ?? "") === (F.volume ?? ""));
     const sub = !ABSENT(F.raw_status) ? F.raw_status : [F.conversion_status, F.protection_status, !ABSENT(F.encryption_method) && F.encryption_method !== "None" ? F.encryption_method : null].filter((x) => !ABSENT(x)).join(", ");
-    volRows.push(kvb(() => sheet.open({ title: `${F.os_provider ?? "Disk encryption"} on ${F.volume ?? "a volume"}`, sub: on ? "Full-disk encryption is active" : "Not encrypted", body: [critical[0] && hot ? el("div", { class: "sheet-meta" }, sevPill("critical", "fde")) : null, fields(F), hot && critical[0].Fields.note ? [h4("What this means"), el("p", { class: "t-subhead c-2" }, critical[0].Fields.note)] : null].flat().filter(Boolean), foot: openPage(f) }),
-      el("b", { class: "w6" }, F.volume ?? "Volume"), el("span", { class: "rowpill" }, [hot ? sevPill("critical", "fde") : null, el("span", { class: "c-2" }, `${F.os_provider ?? "Encryption"} ${on ? "on" : "off"}`)]), sub));
+    volRows.push(kvb(() => sheet.open({ title: `${F.os_provider ?? "Disk encryption"} on ${name ?? "a volume"}`, sub: on ? "Full-disk encryption is active" : "Not encrypted", body: [critical[0] && hot ? el("div", { class: "sheet-meta" }, sevPill("critical", "fde")) : null, fields(F), hot && critical[0].Fields.note ? [h4("What this means"), el("p", { class: "t-subhead c-2" }, critical[0].Fields.note)] : null].flat().filter(Boolean), foot: openPage(f) }),
+      el("b", { class: "w6" }, name ?? "Volume"), el("span", { class: "rowpill" }, [hot ? sevPill("critical", "fde") : null, el("span", { class: "c-2" }, `${F.os_provider ?? "Encryption"} ${on ? "on" : "off"}`)]), sub));
+  }
+  // Apple support volumes: one folded line, every volume and recorded line still listed in its sheet
+  const groups = foldFootprint(app.footprint ?? [], hostOs).filter((x) => x.group), mounts = [...new Set(groups.flatMap((g) => g.mounts))], lines = groups.flatMap((g) => g.group);
+  if (mounts.length) {
+    const line = (m) => `${supportInfo(m)[0]}  ${m}: ${supportInfo(m)[1]}`;
+    volRows.push(kvb(() => sheet.open({ title: plural(mounts.length, "Apple system volume"), sub: "No user data; listed for completeness", body: [preBox(mounts.map(line)), h4(`${plural(lines.length, "scan log line")} about these volumes`), preBox(lines.map((e) => e.Detail))] }),
+      `${mounts.length} Apple system volumes`, "no user data", "Boot, update, swap and Secure Enclave support. The swap volume can hold fragments of RAM."));
   }
   const cont = facts.filter((f) => f.ModuleId === "analyzers.encryption" && /^(Potential )?Encrypted Container/.test(f.SubArtifact));
   if (cont.length) {

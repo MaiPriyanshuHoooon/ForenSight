@@ -4,7 +4,7 @@ Branch `ui/apple-redesign`. Read `docs/HANDOFF-ROUND5.md` first (standing rules 
 
 > **START HERE (new chat, 2026-11-14):** resume §2a's "Next, in order" list. Nothing in §2a/§3/§4 moved since the stop — the 2026-11-13 follow-up session only did the iPhone issuer (§4b), which the operator has **PARKED for later**: don't touch it unless asked.
 
-> **2026-11-14 session:** r11 report-frontend relaunched with §6 brief; full `dotnet test` DONE: 6734 passed, 0 failed, 2 skipped (12m45s), log `/Volumes/exFAT/ForenSight-runs/2026-11-14-round6/dotnet-test.log`. If this chat dies, relaunch r11 if not finished.
+> **2026-11-14 session:** r11 report-frontend relaunched with §6 brief; full `dotnet test` DONE: 6734 passed, 0 failed, 2 skipped (12m45s), log `/Volumes/exFAT/ForenSight-runs/2026-11-14-round6/dotnet-test.log`. r11 DONE + committed `6d60767`; review+audit of it done (advisories forwarded). Real-host CLI: dedupe hit collapse OK, PDF page preview OK (Medium card-number fixture `2026-11-14-round6/preview-target`), App Usage 833 sessions OK. `._` AppleDouble skip in content extraction committed `9ec8792` (removes 708 rows on 12 Nov sweep). DONE: 900px squeeze, review items, Apple-volume fold (+B1-B3), parity ports (RAM Capture Manifest card in next shell; contract tests renamed to next equivalents). Captured-image RAM card verified on real Linux LiME (`p5/vmout/FINAL-20261023T174324Z/2026-CF-0042/report-next.html`). Full dotnet test 6735/0/2, npm 257/0. MERGED to main 2026-11-14. Next: §4a questions; operator option: rename Mac 'Live Memory' to say no image on Apple Silicon.
 
 ## 1. New standing operator rules (this session)
 

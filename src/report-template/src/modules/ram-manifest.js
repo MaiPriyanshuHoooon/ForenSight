@@ -17,7 +17,7 @@ export function isRamManifestSubArtifact(moduleId, subArtifact) {
   return moduleId === MODULE_ID && subArtifact === SUB_ARTIFACT;
 }
 
-function fmtBytes(byteCountStr) {
+export function fmtBytes(byteCountStr) {
   const n = Number(byteCountStr);
   if (!Number.isFinite(n) || n < 0) return null;
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
