@@ -136,7 +136,7 @@ export function buildVerdict(app, fact, truncations, counts) {
       el("div", { class: "meter", style: un ? "opacity:.45" : "" }, un ? null : el("i", { style: `width:${Math.min(100, l.score * 5)}%;${l.state === "partial" ? "opacity:.65" : ""}` }))]);
   }));
   tip.bind(lenses, ".lens", (t) => lensTip(V.lenses[+t.dataset.l]));
-  const hero = el("section", { class: `card hero${V.tier === "SEIZE" ? " seize" : ""}`, "aria-label": "Triage verdict", style: `--hero-glow: color-mix(in srgb, ${col} 22%, transparent)` }, el("div", { class: "hero-grid" }, [
+  const hero = el("section", { class: `card hero tiered${V.tier === "SEIZE" ? " seize" : ""}`, "aria-label": "Triage verdict", style: `--hero-tier:${col}` }, el("div", { class: "hero-grid" }, [
     el("div", { class: "hero-left" }, [
       el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: `color:${col}`, "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Triage verdict${counts.os ? ` for this ${counts.os} computer` : ""}`)]),
       el("div", { class: "verdict-row" }, [el("h2", { style: V.tier === "UNKNOWN" ? "font-size:44px" : V.tier === "REVIEW" ? "font-size:clamp(34px,4vw,48px)" : "" }, V.tier === "REVIEW" ? "Review" : TIER[V.tier]), dial.node]),

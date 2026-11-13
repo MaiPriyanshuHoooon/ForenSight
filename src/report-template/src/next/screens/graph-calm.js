@@ -25,7 +25,7 @@ export function calm(G, { warmup = 280, settle, live = false } = {}) {
     };
     G.onNodeDrag((n) => {
       if (!dragging) {
-        dragging = true; if (hot) cool(); hot = true; // a re-drag inside the 1.5 s tail restores the base forces first
+        dragging = true; if (hot) { lock(); cool(); } hot = true; // a re-drag inside the 1.5 s tail refreezes the earlier thaw and restores the base forces first
         const d = hops(n); nodes().forEach((m) => { m.__w = undefined; });
         // only the dragged node's two-hop neighbourhood thaws; everything else stays pinned, so unconnected nodes never move
         nodes().forEach((m) => { const h = d.get(m); if (m !== n && h && m.__auto) { m.fx = m.fy = undefined; m.__auto = false; m.__w = h === 1 ? 1 : 0.2; m.__x0 = m.x; m.__y0 = m.y; } });

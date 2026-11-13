@@ -60,9 +60,12 @@ button.kv { width: 100%; text-align: left; border-radius: var(--r-control); } bu
 .rowpill { display: flex; align-items: center; justify-content: flex-end; gap: var(--s3); }
 .sub-h { margin: var(--s5) 0 var(--s2); font-size: var(--fs-subhead); font-weight: 600; color: var(--label-2); }
 
-/* SEIZE: critical red with a red wash, identical in every theme */
-.hero.seize { background: radial-gradient(760px 420px at 0% 0%, color-mix(in srgb, var(--sev-critical) 30%, transparent), transparent 72%), linear-gradient(180deg, color-mix(in srgb, var(--sev-critical) 9%, transparent), color-mix(in srgb, var(--sev-critical) 3%, transparent)), var(--card-bg, transparent); box-shadow: var(--shadow-card), 0 0 0 1px var(--hairline) inset; }
-.hero.seize h2 { color: var(--sev-critical); }
+/* verdict tiers: a strong wash of the tier colour from the top-left fading to the canvas, fill only, no border or ring of any kind */
+.hero.tiered, .wash-warn { --wash: var(--hero-tier, var(--sev-medium)); background: radial-gradient(760px 420px at 0% 0%, color-mix(in srgb, var(--wash) 30%, transparent), transparent 72%), linear-gradient(180deg, color-mix(in srgb, var(--wash) 9%, transparent), color-mix(in srgb, var(--wash) 3%, transparent)), var(--card-bg, transparent); box-shadow: var(--shadow-card); }
+.hero.tiered.seize h2 { color: var(--sev-critical); }
+[data-theme="paper"] .hero.tiered, [data-theme="paper"] .wash-warn { background: radial-gradient(760px 420px at 0% 0%, color-mix(in srgb, var(--wash) 17%, transparent), transparent 72%), linear-gradient(180deg, color-mix(in srgb, var(--wash) 6%, transparent), color-mix(in srgb, var(--wash) 2%, transparent)), var(--card-bg, #fff); }
+.wash-warn { --hero-tier: var(--sev-medium); }
+@media print { .hero.tiered, .wash-warn { background: #fff !important; box-shadow: none !important; } }
 
 /* section jump nav: chip row below 1100px */
 @media (max-width: 1100px) {

@@ -4,6 +4,8 @@ Branch `ui/apple-redesign`. Read `docs/HANDOFF-ROUND5.md` first (standing rules 
 
 > **START HERE (new chat, 2026-11-14):** resume §2a's "Next, in order" list. Nothing in §2a/§3/§4 moved since the stop — the 2026-11-13 follow-up session only did the iPhone issuer (§4b), which the operator has **PARKED for later**: don't touch it unless asked.
 
+> **2026-11-14 session:** r11 report-frontend relaunched with §6 brief; full `dotnet test` DONE: 6734 passed, 0 failed, 2 skipped (12m45s), log `/Volumes/exFAT/ForenSight-runs/2026-11-14-round6/dotnet-test.log`. If this chat dies, relaunch r11 if not finished.
+
 ## 1. New standing operator rules (this session)
 
 | Rule | Detail |

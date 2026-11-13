@@ -63,7 +63,7 @@ export function mount(host, app) {
 
   // modules that ran incomplete or not at all are said first, never shown as clean runs
   const warn = app.shown.filter((m) => m.IncompleteReason);
-  const warnCard = warn.length ? el("div", { class: "card", style: "margin-bottom:20px" }, [el("h3", { class: "t-headline" }, `${warn.length} module${warn.length === 1 ? "" : "s"} did not finish cleanly`), ...warn.map((m) => el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, [el("b", {}, `${m.DisplayName}${m.NotRun ? " (not run)" : " (incomplete)"}: `), m.IncompleteReason]))]) : null;
+  const warnCard = warn.length ? el("div", { class: "card wash-warn", style: "margin-bottom:20px" }, [el("h3", { class: "t-headline" }, `${warn.length} module${warn.length === 1 ? "" : "s"} did not finish cleanly`), ...warn.map((m) => el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, [el("b", {}, `${m.DisplayName}${m.NotRun ? " (not run)" : " (incomplete)"}: `), m.IncompleteReason]))]) : null;
 
   if (app.isPhone) { body.append(...[warnCard, deviceCard(app), foot].filter(Boolean)); return {}; }
   body.append(el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the triage verdict.")));
