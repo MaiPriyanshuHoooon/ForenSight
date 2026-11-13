@@ -39,7 +39,10 @@ Recommendation: **do not hash every file in Live** — no extraction runs there,
 8. Docs: CLAUDE.md row + back-fill.
 9. Measure: synthetic, then the real-host Lab sweep vs `reports/lab-timing-3/TIMING.md`.
 
-## Open decisions
+## Decisions (operator, 2026-11-14) — ALL AS RECOMMENDED
+1. Live Triage: no walk-wide hashing. 2. Copy facts light (no text). 3. YES — add a SHA-256 correlation join so identical copies link in the graph. 4. Keep `source_doc_sha256`, relabel "File SHA-256". 5. Leader = first in sweep order.
+
+## Open decisions (original wording, now answered above)
 1. Live scope — no walk-wide hashing (recommended) or an opt-in?
 2. Copy facts light (no text, recommended) or full?
 3. Add a SHA-256 correlation join so identical copies link in the graph?

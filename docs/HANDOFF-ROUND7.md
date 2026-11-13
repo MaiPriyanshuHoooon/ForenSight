@@ -1,0 +1,71 @@
+# Handoff — round 7 (2026-11-14): build global dedupe + macOS noise round
+
+> **START HERE (new chat):** branch `feat/dedupe-mac-noise` (cut from `main` after the merge `15c5b1b`). Read CLAUDE.md (new §1c), then this file. Both plans are APPROVED; every decision is recorded in the plan files. Launch §3 briefs, run them in parallel (different files), then §4.
+
+## 1. State at handoff
+
+- `ui/apple-redesign` merged into `main` and pushed (`15c5b1b`): new report shell is the shipped `template.html`. Full `dotnet test` 6735/0/2, npm 257/0.
+- Earlier work: `._` AppleDouble skip in content extraction (`9ec8792`). Apple-volume fold in the report. RAM Capture Manifest card ported and verified on a real Linux LiME (`/Volumes/exFAT/ForenSight-runs/p5/vmout/FINAL-20261023T174324Z/2026-CF-0042/report-next.html`).
+- Operator kept the Mac name "Live Memory" for `crossplatform.ramacquisition`. No change.
+- Standing rules still apply: HANDOFF-ROUND6.md §1 and HANDOFF-ROUND5.md §1. Keep this file updated after every piece of work.
+
+## 2. Operator decisions (2026-11-14)
+
+**Global dedupe** (`docs/PLAN-CONTENT-IDENTITY.md` → Decisions): all as recommended.
+- No walk-wide hashing in Live Triage.
+- Copy facts are light (no text).
+- **Add a SHA-256 correlation join.**
+- Keep `source_doc_sha256`, labelled "File SHA-256".
+- Leader is the first copy in sweep order.
+
+**macOS noise round** (`docs/PLAN-SYSTEM-NOISE-FILTERING.md` §14 → Decisions):
+- S10 is interaction-gated (~50.7k rows).
+- **Unpathed Spotlight 14,592 rows are CLASSIFIED (operator override)**, gated on the S10 no-interaction attributes.
+- D1 removes only the 755 rows with no hit.
+- `.claude/skills/synced` and `.agents/skills` are excluded.
+- §1c is now in CLAUDE.md.
+
+## 3. Paste-ready briefs
+
+### 3a. collector-dev / core-backend — global content-identity dedupe
+Repo `/Users/priyanshu/Desktop/Forensic Tool/ForenSight`, branch `feat/dedupe-mac-noise`. Do NOT commit. One-line comments.
+
+Read first: CLAUDE.md, `docs/PLAN-CONTENT-IDENTITY.md` in full (Decisions section is binding) and `docs/HANDOFF-ROUND7.md`.
+
+Build the plan's "Build order", step by step, including:
+- the SHA-256 correlation join in `CorrelationTable.cs` with a `JoinKeys` normaliser;
+- the briefs and correlation tripwire for any new sub-artifact or field;
+- the footprint disclosure with counts;
+- the field relabel.
+
+Tests are xUnit on synthetic dirs. Run `dotnet test tests/ForenSight.Tests -c Release --filter <your areas>`. Wait-loop: `ps ax | grep -E "[d]otnet (build|test|publish)|[v]stest|[t]esthost"`.
+
+Real-host check: run from the REPO build, because the licence is bound to the Mac disk:
+
+```
+src/ForenSight.Cli/bin/Release/net8.0/forensight scan -m crossplatform.contentextraction --lab --content-extraction \
+  -t /Volumes/exFAT/ForenSight-runs/2026-11-13-round5/dedupe/target \
+  -o /Volumes/exFAT/ForenSight-runs/2026-11-14-round7/dedupe \
+  --case-number 2026-CF-1116 --license dev-license/license.forensight
+```
+
+`facts.json` is JSONL. Report: the diff with file:line, tests, and real-host counts against the plan's modelled numbers.
+
+### 3b. collector-dev — macOS FSEvents/Spotlight noise round
+Repo/branch/rules as above.
+
+Read first: CLAUDE.md (§1a, §1b, §1c, §2a), `docs/NOISE-REDUCTION-PLAYBOOK.md`, `docs/PLAN-SYSTEM-NOISE-FILTERING.md` §14 in full (Decisions binding, incl. the unpathed-Spotlight CLASSIFY override) and `docs/MODULE-INTELLIGENCE-PASS.md`.
+
+Build §14.6 B1..Bn, one logical step at a time, with survival-set asserts (§14.5) and the §14.7 footprint lines, per-rule counts included, zero-removal rules visible. Builders never run the elevated sweep; the main session does ONE final sweep (memory: one-final-sweep). You may run unelevated real-host spot checks of `macos.artifacts` / `macos.artifacts.lab`. Update the `MODULE-INTELLIGENCE-PASS.md` rows.
+
+Report: per step, the diff, tests and any premise that failed.
+
+## 4. Then (main session)
+1. ONE review + ONE audit over the whole branch diff.
+2. Fix what they find.
+3. ONE elevated Mac sweep: before→after counts against §14.4, and the survival set checked by name.
+4. Regenerate the report and show it to the operator.
+5. Commit, merge, push.
+
+## 5. Queue (unchanged from HANDOFF-ROUND6.md §5)
+Windows + Linux stricter noise rounds (investigator's chair), round-5 carry-overs, audit low items, knowledgeC person-act streams.

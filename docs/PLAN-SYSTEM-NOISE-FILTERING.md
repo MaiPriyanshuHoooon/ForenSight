@@ -3932,7 +3932,7 @@ user's yes (it would drive the host).
 | D1 | Document Content machinery globs | C | 1,400 (755 no hit) | PII hits stay as own facts |
 | V1 | §2c merge 2 rows per VM disk; collapse `-sNNN.vmdk` extents with `extent_count` | agg | 222 → ~10 | every extent named in `extents` |
 
-**Declined:** `.claude/worktrees|projects|sessions` (user intent); Trash interiors (deleted evidence); Dropbox `Mac/` mirror (what left the machine); unpathed Spotlight 14,592 (§1a deleted ancestor); any `owner_uid` rule (constant).
+**Declined:** `.claude/worktrees|projects|sessions` (user intent); Trash interiors (deleted evidence); Dropbox `Mac/` mirror (what left the machine); ~~unpathed Spotlight 14,592~~ (now CLASSIFIED, see Decisions 2); any `owner_uid` rule (constant).
 
 ### 14.3 Aggregation
 FSEvents: no further collapse (already per path). Spotlight: none. VS Code Local History (7,776 blobs) holds prior versions incl. deleted files — needs its own parser + gateway (forward pointer). VM disks: V1.
@@ -3952,7 +3952,14 @@ Per-rule counts for FSEvents OS state; cap line only when hit ("retained records
 ### 14.8 Proposed CLAUDE.md §1c — "Reason from the investigator's chair"
 Before any noise rule, state for the sub-artifact: (a) the examiner's on-scene questions; (b) rows that answer them (kept); (c) rows that never can, and why an examiner would skip them (removed); (d) the edge case where a boring row is key evidence (deleted traces, log clearing/timestomping, encrypted containers, removable media, cloud-sync of deleted files) and how the rule keeps it. A rule whose (d) is unanswered is not built. Data shape alone never justifies removal.
 
-### Open decisions
+### Decisions (operator, 2026-11-14)
+1. S10: interaction-gated scope (~50.7k) — as recommended.
+2. Unpathed Spotlight 14,592: **CLASSIFY, not keep** (operator overrode the recommendation: "who's gonna see 15,000 Spotlight rows for a chance of a deleted folder"). Mechanism is C (classify then drop), gated on the same S10 no-interaction attribute set, so an unpathed row WITH an interaction attribute, or any row an analyzer scores Medium+, still survives. Remove it from the Declined list above.
+3. D1: only the 755 machinery doc rows with no hit.
+4. `.claude/skills/synced` (481) + `.agents/skills` (344): exclude.
+5. §1c adopted into CLAUDE.md (2026-11-14).
+
+### Open decisions (original wording, answered above)
 1. S10 scope: interaction-gated `~/Library` + `/Library/{Audio,Application Support}` (~50.7k, recommended) vs per-vendor rules (~34k, rots).
 2. Unpathed Spotlight 14,592: keep (recommended) vs classify no-interaction ones.
 3. D1: all 1,400 machinery doc rows vs only the 755 with no hit.

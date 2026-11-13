@@ -204,6 +204,17 @@ that is unset *during* the very event you care about is a trap, not a signal.
 Both Linux auth giants therefore stay unfiltered by ownership, on measured evidence. That is a
 DECLINE, recorded as a result — not a gap waiting to be closed.
 
+### 1c. Reason from the investigator's chair (operator, 2026-11-14)
+
+Before any noise rule, state for the sub-artifact: (a) the examiner's on-scene questions; (b) rows
+that answer them (kept); (c) rows that never can, and why an examiner would skip them (removed);
+(d) the edge case where a boring row is key evidence (deleted traces, log clearing/timestomping,
+encrypted containers, removable media, cloud-sync of deleted files) and how the rule keeps it. A rule
+whose (d) is unanswered is not built. Data shape alone never justifies removal. Rule tables carry an
+"investigator's view" column. Practical value counts too: a large bucket kept only for a remote chance
+(14,592 unpathed Spotlight rows "in case of a deleted folder") is classified away, with the analyzer
+Medium+ safety net as its (d).
+
 ### 2. EXCLUDE — system operational noise (DO NOT PARSE)
 
 System-created operational files carry no direct triage value on-scene. Modules must actively skip:
