@@ -59,9 +59,15 @@ Full `dotnet test --blame-hang-timeout 5m` (known flakes: `SqliteHardeningTests.
 4. `.claude/skills/synced` (481) + `.agents/skills` (344) — exclude vs keep?
 5. Adopt §1c "investigator's chair" rule into CLAUDE.md (wording in §14.8)?
 
-## 4b. iPhone offline licence issuer (operator asked 2026-11-13)
+## 4b. iPhone offline licence issuer — PARTLY BUILT (2026-11-13, operator: "stop and commit")
 
-Operator holds the ceremony keys on their iPhone and wants to issue licences there without the dev env. **Never via the Claude app / any cloud** — uploading the seed = compromised key. Licence issuance was out of scope in `docs/gateways/licensing.md`, so this is a NEW high-risk gateway: gateway-researcher writing `docs/gateways/iphone-license-issuer.md` (options: native SwiftUI + CryptoKit + Keychain device-only; on-device Python; Shortcut). **Update:** operator WAIVED the gateway ("no gateway review, approval given") and then said stop — gateway agent stopped before writing anything; nothing built. When resumed: build directly. Facts: this Mac has only CommandLineTools (no full Xcode, no xcodegen) — an iOS app needs full Xcode installed; a shared Swift `LicenseCore` package (CryptoKit `Curve25519.Signing`) can be golden-tested on macOS against the C# verifier. Still unknown: in what form/app the seed sits on the iPhone, and Apple developer account (free Apple ID works for Xcode sideload, re-sign every 7 days). Meanwhile the safe route is `triage license issue` on a trusted Mac/laptop.
+Gateway waived by operator. Answers: seed is `dev-provisioning.json` in the iPhone Files app; **free Apple ID** (re-sign every 7 days); operator is installing full Xcode (not present at stop — only CommandLineTools).
+
+**Done + green:** `tools/ios-license-issuer/LicenseCore` (Swift package: request validation = `LicenseRequestCodec.TryParse`, issuance = `DevProvisioning.IssueLicense`, ledger row = `IssuanceLedger`, strict STJ-compatible JSON reader). 7 Swift tests pass; `IosIssuerGoldenTests` (xUnit) pass — the real `LicenseGate` accepts Swift-signed licences (incl. entitlement unwrap) and rejects them on another serial; Swift reproduces a C#-issued payload byte-for-byte. Fixtures: `tests/ForenSight.Tests/Resources/ios-issuer/` (DEV key only; regen with `FORENSIGHT_REGEN_IOS_GOLDEN=1`, C# first, then Swift). Run Swift tests with `swift test --scratch-path <dir without spaces>` — the Testing macro plugin flakes when the build dir path contains "Forensic Tool".
+
+Facts learned: CryptoKit Ed25519 signatures are randomised, so only the payload/envelope are byte-identical, never the signature (both verify). STJ escapes `+` in strings (`\u002B`, incl. base64) but writes DateTimeOffset unescaped. There is **no LE flag** in `LicensePayload` or the CLI — the app offers tier/days/licensee only; adding an LE flag is a licence-format change (C# verifier first).
+
+**Not done:** `tools/ios-license-issuer/ForenSightIssuer.swiftpm` (SwiftUI app: Keychain `WhenUnlockedThisDeviceOnly` + `.biometryAny`, import-then-offer-delete, request picker, confirm dialog, self-verify, share sheet/AirDrop out, append-only ledger + export) is WRITTEN BUT NEVER COMPILED — needs Xcode. Next: open the .swiftpm in Xcode, fix compile errors, set Signing team (free Apple ID), run on the phone; then write the install steps (README) and do review + audit. Note for the operator: iOS has no "network entitlement" to remove — the guarantee is that the app contains no networking code.
 
 ## 5. Queue (NOT started — operator said queue only)
 

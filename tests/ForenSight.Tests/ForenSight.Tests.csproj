@@ -25,6 +25,7 @@
   <ItemGroup>
     <None Include="Resources\dev-provisioning.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Resources\dev-release-provisioning.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Resources\ios-issuer\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Resources\nsrl-fixture.hashidx" CopyToOutputDirectory="PreserveNewest" />
     <!-- Synthetic Apple keychain (security create-keychain, password "TestPass123") holding one
          generic password "SuperSecretWifiKey!", plus a synthetic SystemKey UNLOCK_BLOB wrapping the
