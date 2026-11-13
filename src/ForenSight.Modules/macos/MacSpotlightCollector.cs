@@ -497,7 +497,9 @@ internal static class MacSpotlightCollector
                 "TYPE — what the indexed object IS — and deliberately NOT on its bundle id: every row in the " +
                 "per-user CoreSpotlight index carries a com.apple.* bundle id, so a bundle-id rule would also " +
                 "have removed the user's own contacts, calendar events and notes, which Apple daemons write. " +
-                "Contacts, calendar events, notes, reminders, shortcuts and window tabs are kept in full.");
+                "Contacts, calendar events, notes, reminders and window tabs are kept in full. Per content type " +
+                $"(zero shown): {string.Join("; ", OsCatalogueSkippedByType.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"))}. " +
+                "com.apple.help.topic (Apple Help articles) and com.apple.toolkit.tool (the stock Shortcuts/App Intents action list) were added 2026-11-14; neither carried an interaction attribute on the measured host.");
 
         if (NonHumanOwnedSkipped + discardNotes.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -649,7 +651,12 @@ internal static class MacSpotlightCollector
     {
         "com.apple.systempreference.prefpane",
         "public.item",
+        "com.apple.help.topic", // S11: Apple Help articles, 4,014 rows measured, none with an interaction attribute
+        "com.apple.toolkit.tool", // S11: the stock Shortcuts/App Intents action catalogue, 184 rows measured, all Apple-shipped ids
     };
+
+    /// <summary>S11 per-type counts of the last merge, so the footprint prints every type including zero.</summary>
+    internal static Dictionary<string, int> OsCatalogueSkippedByType { get; private set; } = new();
 
     internal static IReadOnlyList<Fact> MergeGenerationsIntoFacts(
         string moduleId, string spotlightRoot, string storeDir,
@@ -694,6 +701,7 @@ internal static class MacSpotlightCollector
 
         var nonHumanOwned = 0;
         var osCatalogue = 0;
+        var osCatalogueByType = OsCatalogueContentTypes.ToDictionary(t => t, _ => 0, StringComparer.Ordinal);
 
         foreach (var (itemId, entries) in byItemId)
         {
@@ -731,6 +739,7 @@ internal static class MacSpotlightCollector
                 && OsCatalogueContentTypes.Contains(catalogueType))
             {
                 osCatalogue++;
+                osCatalogueByType[catalogueType]++;
                 continue;
             }
 
@@ -892,6 +901,7 @@ internal static class MacSpotlightCollector
 
         NonHumanOwnedSkipped = nonHumanOwned;
         OsCatalogueSkipped = osCatalogue;
+        OsCatalogueSkippedByType = osCatalogueByType;
         return facts;
     }
 

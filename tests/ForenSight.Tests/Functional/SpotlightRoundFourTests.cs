@@ -331,7 +331,7 @@ public sealed class SpotlightRoundFourTests
 
     private static Fact Row(string path, string sub = "Spotlight Store", string? whereFroms = null)
     {
-        var fields = new Dictionary<string, string?> { ["reconstructed_path"] = path, ["file_name"] = Path.GetFileName(path) };
+        var fields = new Dictionary<string, string?> { ["reconstructed_path"] = path, ["file_name"] = Path.GetFileName(path), ["open_count"] = "1" /* isolates the path rules from S10 */ };
         if (whereFroms is not null) fields["where_froms"] = whereFroms;
         return new Fact("macos.artifacts.lab", sub, FactClassification.SystemContextMetric, fields);
     }
@@ -401,7 +401,7 @@ public sealed class SpotlightUnscopedRuleTests
             .Fields.ContainsKey(NoiseClassifier.NoiseClassField);
 
     private static Fact Spot(string path) => new("m", "Spotlight Store", FactClassification.SystemContextMetric,
-        new Dictionary<string, string?> { ["reconstructed_path"] = path });
+        new Dictionary<string, string?> { ["reconstructed_path"] = path, ["open_count"] = "1" });
 
     [Theory]
     [InlineData("/Users/u/Documents/Extensions/vendor/2026/contract.pdf")] // dev-vendor

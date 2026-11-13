@@ -488,6 +488,19 @@ Synthesized entries are ordinary `FootprintEntry` objects with the repeated grou
 them. Use `ScanMetadata.FootprintEntryTotalCount`, never `FootprintEntries.length`, whenever the
 UI states how many side effects the scan caused.
 
+## Content identity (2026-11-14, `docs/PLAN-CONTENT-IDENTITY.md`)
+
+Content Extraction hashes each candidate that shares a size with another once (SHA-256), and reads **one file per content**. Every other byte-identical file is reported as a light `Document Content` row, so the row count still equals the file count but the text appears once.
+
+- **Copy row fields:** `path`, `directory`, `format`, `source_doc_sha256`, `same_content_as` (the first copy found in sweep order, whose row carries the text), `extraction_method` = "identical to an earlier file, not re-read", `sensitive`, `source_root`. No `text_content`. Copy rows are never `Severity`-scored by the collector.
+- **Labels:** `source_doc_sha256` "File SHA-256", `sha256` "SHA-256", `same_content_as` "Same Content As". A copy shares its `source_doc_sha256` with its first copy; two paths with the same value hold identical bytes.
+- **Hits:** a keyword, regex or PII hit in the text is ONE finding. Its `pathCount` and `alsoFoundAt` list the first copy and every copy path (first 200, then "and N more"). A copy row has `entity_hits=yes` exactly when its first copy does, so noise handling treats the pair alike.
+- **Repeat after a failed first copy:** if the first copy's extraction timed out or threw, each copy reads its own body, so a copy row never inherits a transient failure.
+- **YARA:** one scan per distinct digest among the candidates; the verdict (and each hit) is repeated on every copy's own path.
+- **Correlation:** `File Hash` and `Document Content` rows join through the content-hash slot with the `JoinKeys.Sha256` normaliser (64 hex digits, lower case, never the all-zero digest). Identical copies at other paths therefore link in the graph. `Document Content` is a projected `FileSeen` row with no act time and `NoCount`, so it feeds chains but never the activity counts.
+- **Content index:** a copy row is indexed with its first copy's text appended, so a search finds the copy's path.
+- **Footprint:** one `Content Extraction: content identity` line per run: files hashed and seconds, distinct contents, copies not re-extracted (light rows, withheld, read in full), bytes not re-read, OCR runs avoided, unique-size files not pre-hashed.
+
 ## What the frontend deliberately does NOT ask for
 
 - No severity tier invented client-side beyond the `Severity` -> Classification fallback chain

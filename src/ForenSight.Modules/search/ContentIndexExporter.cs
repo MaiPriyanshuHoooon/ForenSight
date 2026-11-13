@@ -81,10 +81,14 @@ public sealed class ContentIndexExporter : IContentIndexExporter
                 var pSev = ins.CreateParameter(); pSev.ParameterName = "$sev"; ins.Parameters.Add(pSev);
 
                 var softCapWarned = false;
+                // A byte-identical copy carries no text of its own (Content Extraction read one file per content); its row indexes its first copy's text so a search still finds the copy's path.
+                var leaderText = ContentIndexModel.LeaderTexts(facts);
                 foreach (var f in facts)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var body = ContentIndexModel.BuildBody(f);
+                    if (f.Fields.GetValueOrDefault("same_content_as") is { Length: > 0 } leader && leaderText.TryGetValue(leader, out var text))
+                        body = body + '\n' + text;
                     if (string.IsNullOrEmpty(body))
                         continue; // an all-empty fact has nothing searchable — indexing it is pure noise
 

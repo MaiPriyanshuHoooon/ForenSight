@@ -180,7 +180,7 @@ public sealed class SpotlightFixPassTests
     public void Diagnostic_reports_survive_the_logs_rule_and_other_logs_do_not()
     {
         Fact Row(string p) => new("macos.artifacts.lab", "Spotlight Store", FactClassification.SystemContextMetric,
-            new Dictionary<string, string?> { ["reconstructed_path"] = p });
+            new Dictionary<string, string?> { ["reconstructed_path"] = p, ["open_count"] = "1" /* isolates the path rules from S10 */ });
         bool Noise(string p) => NoiseClassifier.Classify(new[] { Row(p) }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog())[0].Fields.ContainsKey(NoiseClassifier.NoiseClassField);
         Assert.False(Noise("/Users/u/Library/Logs/DiagnosticReports/app.crash"));
         Assert.True(Noise("/Users/u/Library/Logs/app/app.log"));

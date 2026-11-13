@@ -84,6 +84,20 @@ internal static class ContentIndexModel
         return string.Join('\n', parts);
     }
 
+    /// <summary>First-copy path -> its extracted text, for only the paths some copy row points at (empty when the scan had no copies).</summary>
+    public static Dictionary<string, string> LeaderTexts(IReadOnlyList<Fact> facts)
+    {
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var f in facts)
+            if (f.Fields.GetValueOrDefault("same_content_as") is { Length: > 0 } leader) wanted.Add(leader);
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (wanted.Count == 0) return texts;
+        foreach (var f in facts)
+            if (f.Fields.GetValueOrDefault("path") is { } path && wanted.Contains(path) && f.Fields.GetValueOrDefault("text_content") is { Length: > 0 } text)
+                texts.TryAdd(path, text);
+        return texts;
+    }
+
     /// <summary>Self-check the FTS5 extension is actually compiled into the linked <c>e_sqlite3</c>
     /// (docs/gateways/content-search-index.md §2 — it ships in <c>bundle_e_sqlite3</c>). Creates a
     /// throwaway in-memory FTS5 table + runs one MATCH. Throws a clear message if FTS5 is missing rather

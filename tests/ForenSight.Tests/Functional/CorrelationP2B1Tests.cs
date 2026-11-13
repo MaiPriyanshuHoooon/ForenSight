@@ -62,7 +62,7 @@ public sealed class CorrelationP2B1Tests
             Assert.All(kv.Value, p => { Assert.True(p.Corroborating); Assert.Equal(Sig.None, p.Sig); });
         Assert.Empty(CorrelationTable.Deferred);
         Assert.Equal(CorrelationTable.Coverage.NotAnAct, CorrelationTable.StatusOf("Spotlight Store"));
-        Assert.Equal(CorrelationTable.Coverage.NotAnAct, CorrelationTable.StatusOf("Document Content"));
+        Assert.Equal(CorrelationTable.Coverage.Projected, CorrelationTable.StatusOf("Document Content"));   // content identity: a path + SHA-256 join, not an act
     }
 
     // ---- positive ----

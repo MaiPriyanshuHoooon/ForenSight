@@ -12,7 +12,7 @@ public sealed class SpotlightSurvivalMatrixTests
 
     private static Fact Row(string path, Severity? severity = null, string sub = Sub) =>
         new("macos.artifacts.lab", sub, FactClassification.SystemContextMetric,
-            new Dictionary<string, string?> { ["reconstructed_path"] = path, ["file_name"] = Path.GetFileName(path) }) { Severity = severity };
+            new Dictionary<string, string?> { ["reconstructed_path"] = path, ["file_name"] = Path.GetFileName(path), ["open_count"] = "1" /* isolates the path rules from S10 */ }) { Severity = severity };
 
     private static bool IsNoise(Fact f) =>
         NoiseClassifier.Classify(new[] { f }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog())[0]

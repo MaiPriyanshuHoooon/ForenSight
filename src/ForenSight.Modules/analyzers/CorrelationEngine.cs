@@ -539,6 +539,7 @@ internal sealed class CorrelationEngine
                 Norm.VolPath => raw.StartsWith("Path unknown (", StringComparison.Ordinal) ? null : JoinKeys.VolPath(raw),   // an orphan placeholder names no path
                 Norm.CommandPath => JoinKeys.CommandPathKey(raw),
                 Norm.Sha1 => NormSha1(raw),
+                Norm.Sha256 => JoinKeys.Sha256(raw),   // shares the content-hash slot with SHA-1; the two lengths never collide
                 Norm.Vol => Memo(_memoVol, raw, 0),
                 Norm.Sid => Memo(_memoSid, raw, 1),
                 Norm.Name => Memo(_memoName, raw, 2),

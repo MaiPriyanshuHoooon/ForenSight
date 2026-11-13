@@ -23,10 +23,10 @@ internal enum Stage { Arrived, Ran, Persisted, Connected, Account, Hid, Opened }
 /// <summary>What a timestamp means. Only Exact, List and Range-start may order steps or count in the heatmap.</summary>
 internal enum TimeKind { Undated, Exact, List, Range, Bound }
 
-/// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value.</summary>
+/// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value. Sha1 is the content-hash slot: it also carries a file's SHA-256 (Norm.Sha256), and a 40-digit and a 64-digit digest never equal each other.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User, Code, Url, Payee }
 
-internal enum Norm { Path, CommandPath, Sha1, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId, Sender, AttachHash }
+internal enum Norm { Path, CommandPath, Sha1, Sha256, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId, Sender, AttachHash }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -851,8 +851,8 @@ internal static class CorrelationTable
         IsServiceAccount(account) || IsServiceAccount(sid) || IsServiceAccount(name is null ? null : "name:" + name)
         || name is "anonymous logon" || (name is not null && (name.StartsWith("dwm-", StringComparison.Ordinal) || name.StartsWith("umfd-", StringComparison.Ordinal)));
 
-    /// <summary>Only the Amcache projection carries a SHA-1 on a file-seen row.</summary>
-    private static bool HasHash(ActEvent e) => e.Sha1 is not null;
+    /// <summary>Only the Amcache projection carries a SHA-1 on a file-seen row; a 64-digit SHA-256 (File Hash, Document Content) joins copies but is not the Amcache record this step reads.</summary>
+    private static bool HasHash(ActEvent e) => e.Sha1 is { Length: 40 };
 
     /// <summary>A live process row: it has a pid and no act time.</summary>
     private static bool RunningNow(ActEvent e) => e.Pid is not null && !e.Orderable;
@@ -1051,9 +1051,13 @@ internal static class CorrelationTable
         Add(Cat, "Potential Encrypted Container", Cp(Triage.Hiding));
         Add(Cat, "Archive Contents", Cp(Triage.Removable) with { Tag = "archive" });
         Add(Cat, "Archive Encryption", Cp(Triage.Hiding) with { Tag = "archive" });
-        Add(new[] { "linux.containers.lab" }, "File Hash", Cp(Triage.Matches));
+        Projection WithSha(Projection p) => p with { Keys = Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Sha1, Norm.Sha256, "sha256")) };   // identical copies at other paths link through the digest
+        Add(new[] { "linux.containers.lab" }, "File Hash", WithSha(Cp(Triage.Matches)));
         Add(Cat, "EFS Encrypted File", Cp(Triage.Hiding));
-        Add(Cat, "File Hash", Cp(Triage.Matches));
+        Add(Cat, "File Hash", WithSha(Cp(Triage.Matches)));
+        Add(new[] { "crossplatform.contentextraction" }, "Document Content", new Projection(ActKind.FileSeen,   // a document read for its text (or an identical copy of one): no act time, joined by path and SHA-256
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Sha1, Norm.Sha256, "source_doc_sha256", "sha256")), When: f => !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("source_doc_sha256")),
+            Item: F("path"), Detail: F("Same content as|same_content_as"), Group: Triage.Matches, NoCount: true));
         Add(Enc, "Running Encryptor Process", new Projection(ActKind.Executed, Keys: Ks(K(JoinKind.Pid, Norm.Raw, "pid")),
             Item: F("process_name"), Process: F("process_name"), Group: Triage.Hiding, Sig: Sig.Analyzer));
 
@@ -1399,7 +1403,7 @@ internal static class CorrelationTable
     public static readonly IReadOnlyDictionary<string, string> NotAnAct = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["App Usage Day"] = "daily aggregate of App Usage sittings; the sittings are projected on their own",
-        ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk,
+        ["Spotlight Store"] = Bulk,
         ["Document Extraction"] = "a content match inside a file, not an act; the file's own acts are projected from file-system and activity sources",
         ["Files With No Findings"] = "coverage disclosure of files read without a hit; records no act",
         ["Event Record"] = "uncurated Lab catch-all bucket; curated event ids are projected under their own sub-artifacts",

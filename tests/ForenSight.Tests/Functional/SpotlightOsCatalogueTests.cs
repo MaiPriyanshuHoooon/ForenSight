@@ -23,6 +23,8 @@ public sealed class SpotlightOsCatalogueTests
     [Theory]
     [InlineData("com.apple.systempreference.prefpane")]  // the stock System Settings pane catalogue
     [InlineData("public.item")]                          // duetexpertd's menu-item suggestions
+    [InlineData("com.apple.help.topic")]                 // S11: Apple Help articles, 4,014 rows
+    [InlineData("com.apple.toolkit.tool")]               // S11: stock Shortcuts action catalogue, 184 rows, all Apple ids
     public void An_os_catalogue_content_type_is_excluded(string contentType)
     {
         Assert.Contains(contentType, MacSpotlightCollector.OsCatalogueContentTypes);
@@ -35,7 +37,6 @@ public sealed class SpotlightOsCatalogueTests
     [InlineData("public.contact", 353)]                        // the user's address book
     [InlineData("public.calendar-event", 204)]                 // the user's diary
     [InlineData("com.apple.notes.spotlightrecord", 17)]        // the user's notes
-    [InlineData("com.apple.toolkit.tool", 24)]                 // shortcuts
     [InlineData("com.apple.window-tab", 20)]                   // windows the user had open
     [InlineData("com.apple.shortcuts.contextual-action", 13)]
     [InlineData("com.apple.appintents.entity", 1)]
@@ -53,7 +54,7 @@ public sealed class SpotlightOsCatalogueTests
     [Fact]
     public void The_exclusion_set_stays_deliberately_small()
     {
-        Assert.Equal(2, MacSpotlightCollector.OsCatalogueContentTypes.Count);
+        Assert.Equal(4, MacSpotlightCollector.OsCatalogueContentTypes.Count);
     }
 
     // An absent content type must never be read as a match — guessing against the suspect is the one

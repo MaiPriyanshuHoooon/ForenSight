@@ -89,6 +89,9 @@ internal static class FsEventsCollector
         "private/var/root/", // root's own home — not suspect-writable without root already
         "System/Library/", // Apple-managed OS resources
         "opt/homebrew/", // package-manager runtime state, mirrors SystemPathExclusions.DependencyCacheFragments' own reasoning
+        "Library/Apple/", // F11: SIP-protected OS-update staging (InstallerSandboxes), the OS writing to itself
+        "Library/Developer/CommandLineTools/SDKs/", // F12: SDK stubs never executed; usr/bin stays
+        "private/var/containers/Data/ProtectedSystem/", // F13: SIP daemon containers
     };
 
     /// <summary>
@@ -104,6 +107,7 @@ internal static class FsEventsCollector
         SystemPathExclusions.DependencyCacheFragments
             .Where(f => f is "/.nuget/" or "/.dotnet/" or "/.npm/" or "/node_modules/")
             .Append("/.cache/")
+            .Append("/.gradle/") // F19: build cache; the shared list holds it but the four-name filter above dropped it
             .ToArray();
 
     /// <summary>
@@ -253,8 +257,14 @@ internal static class FsEventsCollector
     /// download passes through, never the download itself.
     /// </summary>
     private static readonly Regex AtomicWriteTempFile = new(
-        @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}\.[A-Za-z0-9]{6}$",
+        @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}(?:\.[^/]+)?\.[A-Za-z0-9]{6}$", // F10: target name may hold spaces
         RegexOptions.Compiled);
+
+    /// <summary>F18: <c>name.tmp.&lt;pid&gt;.&lt;hex&gt;</c> staging copy; the target file keeps its own row.</summary>
+    private static readonly Regex PidTempStagingFile = new(@"\.tmp\.\d+\.[0-9a-f]{8,}$", RegexOptions.Compiled);
+
+    private const string PreviousSystemPrefix = "Previous System/"; // F20: the pre-upgrade system copy, same OS-state rules apply beneath it
+
 
     /// <summary>The sibling convention for SQLite/NSFileManager staging on APFS — <c>.dat.nosync</c>
     /// plus a hex inode and a six-character suffix (985 rows measured). Same act, different
@@ -380,6 +390,9 @@ internal static class FsEventsCollector
 
     internal static string? HardExcludeRuleId(string rawPath, IReadOnlyDictionary<string, byte>? runScratchNames = null)
     {
+        if (rawPath.StartsWith(PreviousSystemPrefix, StringComparison.Ordinal))
+            return HardExcludeRuleId(rawPath[PreviousSystemPrefix.Length..], runScratchNames) is { } inner ? "previous-system:" + inner : null;
+
         foreach (var prefix in HardExcludedPathPrefixes)
             if (rawPath.StartsWith(prefix, StringComparison.Ordinal))
                 return "prefix:" + prefix;
@@ -407,6 +420,9 @@ internal static class FsEventsCollector
         if (AtomicWriteTempFile.IsMatch(rawPath) || NoSyncStagingFile.IsMatch(rawPath))
             return "atomic-write-temp-file";
 
+        if (PidTempStagingFile.IsMatch(rawPath))
+            return "pid-temp-staging-file";
+
         foreach (var (rule, pattern) in DaemonActivityOnUserData)
             if (pattern.IsMatch(rawPath))
                 return rule;
@@ -433,12 +449,16 @@ internal static class FsEventsCollector
         var hardExcludeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         int totalSkipped = 0;
         bool capHit = false;
-        int rawRecordsSeen = 0;
+        int retainedRecords = 0; // B1: the cap counts RETAINED records only, so excluded noise cannot spend the budget
+        int unreadFiles = 0;
 
         foreach (var fseventsDir in CandidateDirectories(moduleId, context))
         {
             if (capHit)
-                break;
+            {
+                unreadFiles += CountLogFiles(fseventsDir);
+                continue;
+            }
 
             var volume = Path.GetDirectoryName(fseventsDir) ?? fseventsDir;
 
@@ -452,10 +472,7 @@ internal static class FsEventsCollector
                     continue;
                 }
                 // Targeted: ONE known directory, top-level only — never a recursive/full-disk crawl.
-                files = Directory.EnumerateFiles(fseventsDir)
-                    .Where(f => LogFileName.IsMatch(Path.GetFileName(f)))
-                    .Take(MaxFilesPerDirectory)
-                    .ToList();
+                files = NewestFirst(Directory.EnumerateFiles(fseventsDir)).Take(MaxFilesPerDirectory).ToList();
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
@@ -465,11 +482,13 @@ internal static class FsEventsCollector
                 continue;
             }
 
-            foreach (var file in files)
+            for (var fi = 0; fi < files.Count; fi++)
             {
-                if (rawRecordsSeen >= FsEventsParser.MaxRecords)
+                var file = files[fi];
+                if (retainedRecords >= FsEventsParser.MaxRecords)
                 {
                     capHit = true;
+                    unreadFiles += files.Count - fi;
                     break;
                 }
 
@@ -495,12 +514,12 @@ internal static class FsEventsCollector
 
                     foreach (var r in records)
                     {
-                        if (rawRecordsSeen >= FsEventsParser.MaxRecords)
+                        if (retainedRecords >= FsEventsParser.MaxRecords)
                         {
                             capHit = true;
+                            unreadFiles += files.Count - fi - 1;
                             break;
                         }
-                        rawRecordsSeen++;
 
                         var excludeRuleId = HardExcludeRuleId(r.Path, context.ScratchNamesCreated);
                         if (excludeRuleId is not null)
@@ -509,6 +528,7 @@ internal static class FsEventsCollector
                             continue;
                         }
 
+                        retainedRecords++;
                         var key = (volume, r.Path);
                         if (!accumulators.TryGetValue(key, out var acc))
                         {
@@ -541,7 +561,9 @@ internal static class FsEventsCollector
                 "member that ended mid-record, neither of which is corruption of the records already read.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: hit the {FsEventsParser.MaxRecords:N0}-record cap for this run — the timeline is TRUNCATED.");
+                $"{Sub}: hit the {FsEventsParser.MaxRecords:N0}-record cap for this run — the timeline is TRUNCATED " +
+                $"(cap counts retained records only; logs read newest-first; {unreadFiles:N0} oldest log file(s) not read, " +
+                "plus the unread tail of the file the cap fell in).");
 
         if (hardExcludeCounts.Count > 0)
         {
@@ -591,6 +613,18 @@ internal static class FsEventsCollector
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    /// <summary>B1: log files named by a fixed-width hex starting event id, highest (newest) first, so a record cap cuts the OLDEST history and never an arbitrary slice.</summary>
+    internal static IEnumerable<string> NewestFirst(IEnumerable<string> files) =>
+        files.Where(f => LogFileName.IsMatch(Path.GetFileName(f)))
+            .OrderByDescending(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Log files in one .fseventsd directory, for the cap disclosure; 0 when unreadable.</summary>
+    private static int CountLogFiles(string dir)
+    {
+        try { return Directory.EnumerateFiles(dir).Count(f => LogFileName.IsMatch(Path.GetFileName(f))); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return 0; }
     }
 
     /// <summary>

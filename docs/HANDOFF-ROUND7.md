@@ -9,6 +9,10 @@
 - Operator kept the Mac name "Live Memory" for `crossplatform.ramacquisition`. No change.
 - Standing rules still apply: HANDOFF-ROUND6.md §1 and HANDOFF-ROUND5.md §1. Keep this file updated after every piece of work.
 
+- **2026-11-14 session:** §3a + §3b builders launched in parallel. Shipped `main` template reinjected into the 12 Nov sweep: `/Volumes/exFAT/ForenSight-runs/2026-11-12-mac-sweep/2026-CF-1112/report-main-2026-11-14.html` (shown to operator; pre-dedupe/pre-noise data).
+- **§3b DONE (uncommitted):** B1-B5, B7 built; 826 targeted tests green. B6 (VM-disk row merge) NOT built — needs live-publish change in FileCategoryEngine/ScanRunner; operator decision. S11 premise failed: all 184 `com.apple.toolkit.tool` rows are stock Shortcuts actions; type-keyed drop would also drop third-party App Intents rows — operator decision. D1 narrowed to tool-managed trees (777 rows) because `entity_hits=none` rows elsewhere are exempted BINARY/ENCRYPTED rows. Details: MODULE-INTELLIGENCE-PASS.md "round 7".
+- **§3a DONE:** content-identity dedupe built (`common/ContentIdentity.cs`), 2034 filtered tests green. Real host: 2-PDF target → leader + light copy row, `alsoFoundAt` pathCount=2. Scale (34% copies) unverified — needs the final sweep. Known-hash findings deliberately NOT folded (per-path evidence). Back-fill rows added. Next: operator answers on toolkit.tool + VM rows, then §4 review/audit.
+
 ## 2. Operator decisions (2026-11-14)
 
 **Global dedupe** (`docs/PLAN-CONTENT-IDENTITY.md` → Decisions): all as recommended.

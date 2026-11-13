@@ -1769,7 +1769,8 @@ public static class ScanRunner
             && !(f.Fields.TryGetValue(noiseClassField, out var cls) && cls == "merged-into-carve");   // a merged naming row must go: its carve row already carries it (one object, one row)
 
         bool ScoredByPath(Fact f) =>
-            f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);
+            (f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p))
+            || (f.Fields.TryGetValue("reconstructed_path", out var rp) && !string.IsNullOrWhiteSpace(rp) && scoredPaths.Contains(rp)); // Spotlight rows name their file here
 
         bool ScoredByHash(Fact f)
         {

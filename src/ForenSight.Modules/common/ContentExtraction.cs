@@ -117,6 +117,12 @@ internal static class ContentExtraction
         [".webp"] = "image",
     };
 
+    /// <summary>True when <see cref="ExtractAsync"/> would open this file's body (the size caps and --no-ocr decide it), so only such files are worth hashing.</summary>
+    public static bool WillBeOpened(string path, long size, bool ocrEnabled) =>
+        FormatFor(path) is { } f && size > 0 && size <= MaxInputBytes
+        && !(f == "image" && !ocrEnabled)
+        && !(f is "doc" or "xls" or "ppt" or "msg" && size > MaxWholeFileLoadBytes);
+
     public static string? FormatFor(string path) => FormatByExtension.GetValueOrDefault(Path.GetExtension(path));
 
     public static bool IsSupported(string? fileName) => !string.IsNullOrEmpty(fileName) && FormatFor(fileName) is not null;
@@ -241,27 +247,38 @@ internal static class ContentExtraction
             facts = Single(Degraded(moduleId, path, format, containerPath, depth, description));
         }
 
-        // Gateway #10 staleness ROOT-FIX (docs/gateways/content-search-index.md §6 Q8): stamp the
-        // source file's SHA-256 onto THIS path's fact(s), so the content-search index carries a
-        // baseline the re-open can compare current evidence against. We only reach here for a file we
-        // actually opened for extraction (size-capped files returned earlier WITHOUT a read), so this
-        // is a second sequential read of an already-accessed file — no NEW atime surface, mtime/ctime
-        // untouched, read-only. Attachment facts carry a DIFFERENT path and are stamped by their own
-        // recursive ExtractAsync call, so we match on the "path" field to avoid clobbering them.
-        // ponytail: a second full read pass per extracted file (content files are output-capped, Lab-
-        // Mode/HQ) — fold the hash into the extractor's own read if this ever proves I/O-bound.
-        var sourceDocSha256 = OcrSidecarRunner.TakeKnownSha256(context, path) ?? await TryHashSourceDocAsync(path, ct);
+        // Gateway #10 staleness ROOT-FIX (docs/gateways/content-search-index.md §6 Q8): stamp the source file's SHA-256 on THIS path's
+        // fact(s) as the content-search baseline. The digest comes from the scan-wide ContentIdentity, so a file the pre-pass or OCR
+        // already hashed is not read again. Attachment facts carry a different path and are stamped by their own recursive call.
+        var sourceDocSha256 = await ContentIdentity.For(context).Sha256Async(path, ct);
         return sourceDocSha256 is null ? facts : StampSourceDocSha256(facts, path, sourceDocSha256);
     }
 
-    /// <summary>SHA-256 of the source file, reusing the streaming <see cref="ImageHasher"/> (no new
-    /// hashing code). Read-only; returns null on any I/O failure so a hashing hiccup never costs the
-    /// extraction fact itself.</summary>
-    private static async Task<string?> TryHashSourceDocAsync(string path, CancellationToken ct)
-    {
-        try { return (await ImageHasher.HashFileAsync(path, ct)).Sha256Hex; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
+    /// <summary>The light fact for a byte-identical repeat of <paramref name="leaderPath"/>: where it is and which file carries its text.</summary>
+    public static Fact BuildCopyFact(string moduleId, string path, string format, string sha256, string leaderPath) =>
+        new(moduleId, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?>
+        {
+            ["path"] = path,
+            ["directory"] = Path.GetDirectoryName(path),
+            ["format"] = format,
+            ["source_doc_sha256"] = sha256,
+            ["same_content_as"] = leaderPath,
+            ["extraction_method"] = CopyExtractionMethod,
+            ["sensitive"] = "true",
+        });
+
+    public const string CopyExtractionMethod = "identical to an earlier file, not re-read";
+
+    /// <summary>True for a copy fact built by <see cref="BuildCopyFact"/>.</summary>
+    public static bool IsCopyFact(Fact f) => f.Fields.TryGetValue("same_content_as", out var v) && !string.IsNullOrEmpty(v);
+
+    /// <summary>True when an extraction error may clear on a second try (a timeout, an exception, a spent OCR budget), so a copy must not inherit it.</summary>
+    public static bool IsTransientError(string? error) =>
+        !string.IsNullOrWhiteSpace(error)
+        && (error.Contains("deadline", StringComparison.OrdinalIgnoreCase) || error.Contains("budget", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("timeout", StringComparison.OrdinalIgnoreCase) || error.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("Exception", StringComparison.Ordinal) || error.Contains("incompatible", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("cancel", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Adds <c>source_doc_sha256</c> to every fact whose <c>path</c> equals <paramref name="path"/>
     /// and doesn't already carry one. Rebuilds only the matched facts (records are immutable); returns
