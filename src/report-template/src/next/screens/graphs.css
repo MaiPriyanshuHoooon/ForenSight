@@ -20,7 +20,9 @@
 @keyframes gv-flow { to { stroke-dashoffset: -22; } }
 @media (prefers-reduced-motion: reduce) { .gv-edge.gv-hot, .gv-chev { animation: none; } .gv-chev { display: none; } }
 @media print { .gv-edge.gv-hot { animation: none; } .gv-chev { display: none; } .gv-host, .gv-flowwrap { height: auto; min-height: 320px; } }
-.fpanel { margin: 0 var(--s2) var(--s4); }
+.fpanel { margin: var(--s2) 0 var(--s4); }
+.fpanel .gv-host, .fpanel .gv-flowwrap { height: clamp(300px, 32vw, 400px); }
+.fpanel .ev-expanded .gv-host, .fpanel .ev-expanded .gv-flowwrap { height: calc(100vh - 230px); }
 .fpanel .viz, .fpanel > .card { box-shadow: none; }
 .fpanel-foot { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s3); }
 .fitem + .fitem { margin-top: 0; }

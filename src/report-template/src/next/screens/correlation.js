@@ -130,13 +130,13 @@ function build(host, app, facts, routeId) {
   const headHost = el("div", {});
   const renderHead = () => { clear(headHost); headHost.append(head(noFindings ? "No rule linked two or more records into one act on this scan. With no linked findings there is no chain to draw." : `${fmt(findings.length)} findings link two or more artifacts into one thing a person did. Select one to see how its records connect.`)); };
   host.append(headHost, filtersHost, mainHost, allHost, checksHost);
-  const cx = { state, findings, byId, visible, moduleName, openStep, isQuiet, stepOn: (s) => (!state.from && !state.to) || dayOk(s), select: () => {}, showFinding: () => {} };
+  const cx = { state, findings, byId, visible, moduleName, openStep, isQuiet, stepOn: (s) => (!state.from && !state.to) || dayOk(s), select: () => {}, showFinding: (id) => { const r = mainHost.querySelector(`[data-fid="${CSS.escape(id)}"]`); if (r) { expand(byId.get(id), r); r.scrollIntoView({ block: "center" }); } } };
   // one finding open at a time, in place under its row: flow strip first, graph on the switch
   let openId = null, openPanel = null;
   function collapse() { if (!openPanel) return; tipHide(); openPanel.node.remove(); openPanel.row?.setAttribute("aria-expanded", "false"); openPanel = null; openId = null; }
   function expand(f, rowEl) {
     collapse(); openId = f.id;
-    const one = { ...cx, findings: [f], byId: new Map([[f.id, f]]), visible: () => true, state: { sel: f.id } }, card = networkCard(one, { single: true });
+    const one = { ...cx, state: { sel: f.id } }, card = networkCard(one, { single: true, id: f.id });
     const node = el("div", { class: "fpanel" }, [card.node, el("div", { class: "fpanel-foot no-print" }, [el("button", { type: "button", class: "btn", onClick: () => openFinding(f) }, ["Open details", ico("chev", 14)]), el("span", { class: "t-footnote c-3" }, "Esc closes this.")])]);
     rowEl.closest(".fitem").appendChild(node); rowEl.setAttribute("aria-expanded", "true");
     openPanel = { node, row: rowEl, card }; requestAnimationFrame(() => card.show());
@@ -237,7 +237,7 @@ function build(host, app, facts, routeId) {
   if (!noFindings) {
     let all = null;
     const t = el("button", { type: "button", class: "btn ghost", "aria-expanded": "false", onClick: () => {
-      if (!all) { all = networkCard({ ...cx, select: () => {}, state: { sel: null } }, { graphOnly: true }); allHost.appendChild(all.node); all.show(); t.setAttribute("aria-expanded", "true"); t.firstChild.textContent = "Hide the graph of all chains"; return; }
+      if (!all) { const cxa = { ...cx, state: { sel: null }, select: (id) => { cxa.state.sel = id; all.refresh(); } }; all = networkCard(cxa, { graphOnly: true }); allHost.appendChild(all.node); all.show(); t.setAttribute("aria-expanded", "true"); t.firstChild.textContent = "Hide the graph of all chains"; return; }
       const open = all.node.hidden; all.node.hidden = !open; t.setAttribute("aria-expanded", String(open)); t.firstChild.textContent = open ? "Hide the graph of all chains" : "Show all chains in one graph"; if (open) all.show(); else all.hide();
     } }, ["Show all chains in one graph"]);
     allHost.append(el("div", { class: "no-print", style: "margin-top:var(--s5)" }, t));
