@@ -116,12 +116,12 @@ public sealed class ContentExtractionCliIntegrityTests : IClassFixture<ContentEx
         Assert.Equal("text_content", fields.GetProperty("fieldName").GetString());
         Assert.Equal("keyword", fields.GetProperty("matchKind").GetString());
         Assert.Contains(ContentExtractionCliIntegrityFixture.PlantedKeyword, fields.GetProperty("matchedValue").GetString());
-        Assert.Equal("Medium", hit.GetProperty("Severity").GetString());
+        Assert.Equal("Low", hit.GetProperty("Severity").GetString());   // the fixture file sits under the OS temp tree, not a user folder
         Assert.Equal("ThreatAnomaly", hit.GetProperty("Classification").GetString());
     }
 
     [Fact]
-    public void Enabled_mode_pii_hit_on_the_planted_test_card_is_promoted_to_high_via_luhn()
+    public void Enabled_mode_pii_hit_on_the_planted_test_card_is_Low_outside_a_user_file()
     {
         using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var hit = Assert.Single(facts.RootElement.EnumerateArray(),
@@ -131,8 +131,8 @@ public sealed class ContentExtractionCliIntegrityTests : IClassFixture<ContentEx
         var fields = hit.GetProperty("Fields");
         Assert.Equal("text_content", fields.GetProperty("fieldName").GetString());
         Assert.Equal("True", fields.GetProperty("checksumValid").GetString(), ignoreCase: true);
-        // Luhn-valid PII is promoted Medium -> High (KeywordHashAnalyzerModule.AnalyzeAsync).
-        Assert.Equal("High", hit.GetProperty("Severity").GetString());
+        // Luhn-valid but a documented test number outside a user file: Low on the evidence ladder.
+        Assert.Equal("Low", hit.GetProperty("Severity").GetString());
     }
 
     // ---- (c) ephemeral scratch is purged, both runs -------------------------------------------

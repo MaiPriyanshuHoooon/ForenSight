@@ -351,26 +351,120 @@ are named here only so a reader of those documents does not look for them in thi
 
 ### 2.8 Embedded fonts — OFL-1.1 requires the licence to travel with the font files
 
-The fonts actually embedded are **IBM Plex Sans** and **IBM Plex Mono** — *not* Inter and JetBrains
-Mono. `UI.md` §2 records the switch at design-system revision v2.1; `docs/manual/14-release-packaging.md`
-§7 had not been updated and named the superseded pair. **VERIFIED from the files, not the
-documentation:**
+One typeface family covers every surface, text and values alike (operator rule, 2026-11-13): **Inter** on Windows and
+Linux, bundled; **SF Pro** on macOS, taken from the system and **not bundled** (Apple's licence allows it on Apple
+platforms only). No IBM Plex, SF Mono or monospace face is used in the report.
 
-* Report (inlined as base64 `data:` URIs into `template.html` at build time):
-  `src/report-template/src/fonts/plex-sans-{400,500,600}.woff2`,
-  `plex-mono-{400,500,600}.woff2`, declared in `src/report-template/src/fonts.css`.
-* Desktop GUI (embedded resources): `src/ForenSight.Gui/Assets/Fonts/IBMPlexSans-{Regular,Medium,SemiBold}.ttf`,
-  `IBMPlexMono-{Regular,Medium,SemiBold}.ttf`.
+* Report (inlined as base64 `data:` URIs into `template.html` at build time): **Inter 5.3.0**, latin subset,
+  `src/report-template/src/fonts/inter-{400,500,600,700}.woff2`, declared in `src/report-template/src/fonts.css`.
+  Source: the `@fontsource/inter` 5.3.0 npm package (rsms/inter, SIL OFL-1.1, Copyright 2016 The Inter Project
+  Authors). The licence text is kept beside the files as `src/report-template/src/fonts/Inter-LICENSE.txt` and is
+  reproduced in full in §2.8.1 below.
+* Desktop GUI (embedded resources, Windows/Linux only; macOS uses the system font): **Inter 4.1** (rsms/inter, SIL OFL-1.1,
+  Copyright (c) The Inter Project Authors) as `src/ForenSight.Gui/Assets/Fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf`,
+  with `Inter-LICENSE.txt` beside them. The GUI no longer ships any IBM Plex file.
 
-IBM Plex is licensed under the **SIL Open Font License 1.1**. OFL-1.1 permits bundling with commercial
-software without fee, but **requires that the licence and copyright notice accompany the font files**
-in every distribution, and forbids selling the fonts on their own. The licence text is not currently in
-the bundle.
+OFL-1.1 permits bundling with commercial software without fee, but **requires that the licence and copyright notice
+accompany the font files** in every distribution, and forbids selling the fonts on their own. This file travels with the
+product and carries the licence text below.
 
-`src/report-template/src/fonts.css` records that the `.woff2` bytes were copied out of the
-`@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono` npm packages. Those packages are no longer
-present in `package.json` or `package-lock.json`, so the exact IBM Plex **version** shipped cannot be
-determined from this repository. **UNVERIFIED** — see §9.
+#### 2.8.1 Inter — SIL Open Font License 1.1 (verbatim from `@fontsource/inter` 5.3.0)
+
+```text
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
 
 ### 2.9 Data-set terms
 
@@ -660,6 +754,32 @@ exact bytes, which is what an examiner challenging an OCR-derived hit would ask 
 See §2.7. `avml` / `avml-aarch64` = **Microsoft AVML v0.20.0, MIT**. `forenram_x64.exe` /
 `forenram_arm64.exe` = first-party, built from `native/winram/`.
 
+### 5.7 PDF page render helper (Gateway #16 §A.1, built 2026-11-12)
+
+`sidecar/pdf-render/<os>-<arch>/` holds two files. ForenSight starts the helper as a child process, and it runs only after both digests match the signed acquirer manifest. pdfium is never loaded into ForenSight's own process.
+
+| Component | Version | Licence | Verification |
+|---|---|---|---|
+| `pdf-render` / `pdf-render.exe` | built from `tools/pdf-render/` | first-party | — |
+| `libpdfium.dylib` / `libpdfium.so` / `pdfium.dll` — PDFium, prebuilt by **bblanchon/pdfium-binaries** | release tag **`chromium/8125`** (PDFium 158.0.8125.0). Archive SHA-256s are pinned in `tools/pdf-render/build-sidecar.sh`: mac-arm64 `4939bd93…a9e`, mac-x64 `8a519353…b0`, linux-x64 `e1c3ce6e…659`, win-x64 `9a964261…b8b` | PDFium: **BSD-3-Clause** (The PDFium Authors). The binary distribution's build scripts: **MIT** (© 2014-2025 Benoît Blanchon). | **VERIFIED 2026-11-12**: all four archives downloaded, pins matched, and `LICENSE` + `licenses/pdfium.txt` read |
+
+PDFium statically links Chromium third-party code. Its licence texts ship in the archive's `licenses/`. `build-sidecar.sh` copies them, and the distribution's `LICENSE`, to `sidecar/pdf-render/<slot>/licenses/`. **They must travel with the binary.**
+
+| Bundled library | Licence (from the archive's own text) |
+|---|---|
+| abseil, highway, dragonbox | Apache-2.0 (dragonbox also Boost-1.0) |
+| FreeType | FreeType Licence (FTL), taken under its FTL option, which requires the credit line in §10 |
+| HarfBuzz | MIT ("Old MIT") |
+| ICU | Unicode-3.0 / ICU. Its GPL mentions cover autoconf build scripts carrying the Autoconf exception, not the shipped library. |
+| lcms2, fast_float, simdutf | MIT |
+| libjpeg-turbo | IJG + BSD-3-Clause + zlib |
+| libopenjpeg | BSD-2-Clause |
+| libpng, zlib | libpng / zlib |
+| agg 2.3 | BSD-style (agg23.txt) |
+| llvm-libc | Apache-2.0 WITH LLVM-exception |
+
+There is no GPL/LGPL code in effect, and it would not matter here anyway: this is a separate, unmodified-library process, not a link into ForenSight.
+
 ### 5.6 Phone triage tools (Gateways #26 / #27) — NOT YET ON THE SIDECAR
 
 Not shipped yet; listed so they are not forgotten when they are. **UNVERIFIED** until the binaries are
@@ -691,13 +811,10 @@ are no CDN references anywhere in the shipped product.
 | **chartjs-chart-treemap** | **4.2.0** | **MIT** | Copyright (c) 2019-2021 Jukka Kurkela | Version from `package-lock.json`; licence text read from `node_modules/chartjs-chart-treemap/LICENSE` — **VERIFIED** |
 | **@kurkle/color** (transitive dependency of Chart.js, ships) | **0.3.4** | **MIT** | Copyright (c) 2018-2024 Jukka Kurkela | Licence text read from `node_modules/@kurkle/color/LICENSE.md` — **VERIFIED** |
 | **Tailwind CSS** (compiled output only; the tool itself is build-time) | **4.3.2** | **MIT** | Tailwind Labs Inc. | `package-lock.json` `license` field — **VERIFIED** |
-| **IBM Plex Sans** — `plex-sans-{400,500,600}.woff2` | **unknown — see §2.8** | **SIL OFL-1.1** | Copyright © IBM Corp. | Files **VERIFIED** present and referenced from `src/fonts.css`; version and licence text **UNVERIFIED** |
-| **IBM Plex Mono** — `plex-mono-{400,500,600}.woff2` | **unknown — see §2.8** | **SIL OFL-1.1** | Copyright © IBM Corp. | as above |
+| **Inter** — `inter-{400,500,600,700}.woff2` (latin) | **5.3.0** (`@fontsource/inter`) | **SIL OFL-1.1** | Copyright 2016 The Inter Project Authors | Files and licence text **VERIFIED** (`src/fonts/Inter-LICENSE.txt`, reproduced in §2.8.1) |
 | `src/report-template/src/assets/forensight-mark.png` | — | First-party ForenSight artwork | — | — |
 
-The desktop GUI embeds the same two type families as TrueType:
-`src/ForenSight.Gui/Assets/Fonts/IBMPlex{Sans,Mono}-{Regular,Medium,SemiBold}.ttf`. Same OFL-1.1
-obligation; see §2.8.
+The desktop GUI embeds **Inter 4.1** instead (OFL-1.1, licence text shipped beside the TTFs); see §2.8.
 
 **Both Chart.js and chartjs-chart-treemap are confirmed to ship**, not merely to be declared:
 `src/report-template/src/main.js` imports from `"chart.js"` and
@@ -754,7 +871,7 @@ Each row states exactly what must be done and by whom, and what artefact closes 
 | 5 | **IEEE OUI registry terms** (§2.9) | IEEE RA's stated terms for redistributing `oui.csv` in a commercial product | Read the IEEE RA terms page and record them |
 | 6 | **NSRL RDS release version** (§2.9) | Which RDS release produced `nsrl-modern-minimal.hashidx`. It is recorded nowhere in the repository | Record the exact release (e.g. `RDS_2026.09.1_modern_minimal`) both here and in the release notes, per `docs/manual/14-release-packaging.md` §4. **This is an evidentiary requirement, not only a licensing one**: an examiner asked in court how they know a file was benign must be able to name the data set and its date |
 | 7 | **BIP-39 English wordlist** (§2.9) | Licence of `src/ForenSight.Modules/Resources/bip39-english.txt` | Establish the licence of the `bitcoin/bips` wordlist and record it, or regenerate the list from a source with clear terms |
-| 8 | **IBM Plex version** (§2.8) | Which release of IBM Plex the `.woff2` and `.ttf` files came from | Re-derive from the `@fontsource` package versions used, or re-provision from a pinned release and record it. Add the OFL-1.1 text to the bundle regardless |
+| 8 | **Inter version** (§2.8) | Which release of Inter the `.woff2` and `.ttf` files came from | Re-derive from the `@fontsource/inter` package version used, or re-provision from a pinned release and record it. Add the OFL-1.1 text to the bundle regardless |
 | 10 | **.NET 8 runtime pack licence and notices** (§3) | The licence and `THIRD-PARTY-NOTICES.TXT` of the runtime pack the publish actually embeds | Read `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` from the `Microsoft.NETCore.App.Runtime.<rid>` pack for the exact SDK used, and copy both into the bundle |
 | 11 | **`K4os.Compression.LZ4` 1.3.8** (§4.1) | Package declares only a URL, no SPDX expression | Read the repository `LICENSE` at the 1.3.8 tag and record the result |
 | 12 | **`RtfPipe` 2.0.7677.4303** (§4.2) | Package declares **no** licence information of any kind | Read the upstream repository's LICENSE at the matching version. If none can be established, replace or remove the dependency — it is reached only through MsgReader's RTF handling |
@@ -801,6 +918,9 @@ licenses/
   dotnet/THIRD-PARTY-NOTICES.TXT
   skiasharp/THIRD-PARTY-NOTICES.txt
   harfbuzzsharp/THIRD-PARTY-NOTICES.txt
+  pdfium/                       = sidecar/pdf-render/<slot>/licenses/ (§5.7), plus the FreeType credit:
+                                "Portions of this software are copyright © The FreeType Project
+                                (www.freetype.org). All rights reserved."
   WRITTEN-SOURCE-OFFER.txt      only if §9 item 2 forces it; §2.1 no longer does
 ```
 
@@ -824,7 +944,7 @@ Copyright (c) 2014-2024 Chart.js Contributors                       (Chart.js)
 Copyright (c) 2019-2021 Jukka Kurkela                               (chartjs-chart-treemap)
 Copyright (c) 2018-2024 Jukka Kurkela                               (@kurkle/color)
 Copyright (c) Tailwind Labs Inc.                                    (Tailwind CSS)
-Copyright (c) IBM Corp.                                             (IBM Plex Sans / Mono)
+Copyright (c) 2016 The Inter Project Authors                        (Inter — OFL-1.1)
 Copyright (c) Nissl LLC                                             (NPOI — Apache-2.0)
 Copyright © Six Labors                                              (ImageSharp, SixLabors.Fonts —
                                                                      Apache-2.0)

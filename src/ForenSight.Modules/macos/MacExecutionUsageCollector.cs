@@ -22,6 +22,8 @@ namespace ForenSight.Modules.MacOS;
 internal static class MacExecutionUsageCollector
 {
     private const string SubUsage = "App Usage";
+    private const string SubUsageDay = "App Usage Day";
+    private const string SubIntents = "App Intents";
     private const string SubQuarantine = "Download Provenance (Quarantine)";
     // Split panel, not a split artifact: the same LSQuarantineEvent table, separated by whether the
     // downloading application recorded a source URL. Kept apart because the URL-derived columns
@@ -30,11 +32,20 @@ internal static class MacExecutionUsageCollector
     // "not applicable". The counts and the reason are stated in the footprint.
     private const string SubQuarantineNoUrl = "Downloads Without Source URL";
     private const int RowCap = 100_000;
-    // Focus intervals closer together than this are the same continuous use of one app, not
-    // separate sessions. Deliberately conservative — segment_count discloses every merge.
-    private const int SessionGapSeconds = 60;
-    // Under this, a focus interval is a notification or background activation rather than use.
-    private const int BriefInteractionSeconds = 10;
+
+    // Excluded knowledgeC streams that record what a person did; named in the footprint as a follow-up.
+    private static readonly HashSet<string> PersonActStreams = new(StringComparer.Ordinal) { "/app/webUsage", "/media/nowPlaying", "/safari/history" };
+    // Same-app focus records this close are one sitting (PLAN round 5: screen stayed on in >=91% of gaps under 5 min, 9-76% above).
+    internal const int SittingGapSeconds = 300;
+    // A run with less time in front than this is a brief activation, not a listed sitting (PLAN: 343 of 1,170 runs, 0.22% of time).
+    internal const int BriefInteractionSeconds = 10;
+    // Display window for "after midnight" is 00:00-05:00 local, fixed, separate from the analyzer's data-driven quiet hours (operator, 2026-11-13).
+    internal const int AfterMidnightEndHour = 5;
+
+    private static readonly string[] AppRoots =
+    {
+        "/Applications", "/System/Applications", "/System/Applications/Utilities",
+    };
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
@@ -63,138 +74,329 @@ internal static class MacExecutionUsageCollector
     {
         var path = Path.Combine(home, "Library", "Application Support", "Knowledge", "knowledgeC.db");
         using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubUsage, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
-        return conn is null ? Array.Empty<Fact>() : await ReadKnowledgeCAsync(conn, moduleId, ct);
+        if (conn is null)
+            return Array.Empty<Fact>();
+        var roots = AppRoots.Append(Path.Combine(home, "Applications"));
+        return await ReadKnowledgeCAsync(conn, moduleId, ct, context.Footprint, DeclaredCategories(roots));
     }
 
-    /// <summary>One raw <c>ZOBJECT</c> row before sessionisation.</summary>
-    internal readonly record struct UsageRow(string Stream, string? Value, DateTimeOffset? Start, DateTimeOffset? End);
+    /// <summary>Bundle id to the app's own LSApplicationCategoryType, from Info.plist one level under each root (no child process).</summary>
+    internal static Dictionary<string, string?> DeclaredCategories(IEnumerable<string> roots)
+    {
+        var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in roots)
+        {
+            IEnumerable<string> apps;
+            try { apps = Directory.Exists(root) ? Directory.EnumerateDirectories(root, "*.app").ToList() : Array.Empty<string>(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var app in apps)
+            {
+                try
+                {
+                    var plist = Path.Combine(app, "Contents", "Info.plist");
+                    if (!File.Exists(plist))
+                        continue;
+                    using var fs = new FileStream(plist, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    if (PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(fs, 4 * 1024 * 1024)) is Dictionary<string, object?> d
+                        && d.GetValueOrDefault("CFBundleIdentifier") is string id && id.Length > 0)
+                        map.TryAdd(id, d.GetValueOrDefault("LSApplicationCategoryType") as string);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException) { }
+            }
+        }
+        return map;
+    }
+
+    /// <summary>One raw <c>ZOBJECT</c> row before sittings are built.</summary>
+    internal readonly record struct UsageRow(string Stream, string? Value, DateTimeOffset? Start, DateTimeOffset? End, int? OffsetSeconds = null, long? IntValue = null);
+
+    /// <summary>One merged run of a single app's focus records.</summary>
+    internal sealed record Run(string? Bundle, List<(DateTimeOffset Start, DateTimeOffset End)> Records, int OffsetMinutes)
+    {
+        public DateTimeOffset Start => Records[0].Start;
+        public DateTimeOffset End => Records.Max(r => r.End);
+        public double FocusedSeconds => Union.Sum(r => (r.End - r.Start).TotalSeconds);
+
+        /// <summary>The records merged where they overlap or nest, so time in front is counted once.</summary>
+        public List<(DateTimeOffset Start, DateTimeOffset End)> Union
+        {
+            get
+            {
+                var u = new List<(DateTimeOffset Start, DateTimeOffset End)>();
+                foreach (var (s, e) in Records.OrderBy(r => r.Start))
+                    if (u.Count > 0 && s <= u[^1].End) u[^1] = (u[^1].Start, e > u[^1].End ? e : u[^1].End);
+                    else u.Add((s, e));
+                return u;
+            }
+        }
+    }
+
+    private static int OffsetMinutesOf(UsageRow r) =>
+        r.OffsetSeconds is { } s ? s / 60 : (int)TimeZoneInfo.Local.GetUtcOffset(r.Start ?? DateTimeOffset.UtcNow).TotalMinutes;
+
+    // True when the screen went off in [from, to): a walk-away, so the next record is a new sitting.
+    private static bool ScreenOffBetween(List<DateTimeOffset> offStarts, DateTimeOffset from, DateTimeOffset to)
+    {
+        int lo = 0, hi = offStarts.Count;
+        while (lo < hi) { var mid = (lo + hi) / 2; if (offStarts[mid] < from) lo = mid + 1; else hi = mid; }
+        return lo < offStarts.Count && offStarts[lo] < to;
+    }
+
+    /// <summary>
+    /// Builds runs of one app's focus records: a record joins the open run when it starts within
+    /// <see cref="SittingGapSeconds"/> of the run's end and the screen did not go off in between.
+    /// Every record stays in its run, so nothing is discarded.
+    /// </summary>
+    internal static List<Run> BuildRuns(IEnumerable<UsageRow> usage, List<DateTimeOffset> offStarts)
+    {
+        var runs = new List<Run>();
+        var gap = TimeSpan.FromSeconds(SittingGapSeconds);
+        foreach (var group in usage.Where(r => r.Start is not null).GroupBy(r => r.Value))
+        {
+            Run? open = null;
+            foreach (var row in group.OrderBy(r => r.Start!.Value))
+            {
+                var start = row.Start!.Value;
+                var end = row.End is { } e && e >= start ? e : start;
+                if (open is not null)
+                {
+                    var openEnd = open.End;
+                    if (start - openEnd <= gap && (start <= openEnd || !ScreenOffBetween(offStarts, openEnd, start)))
+                    {
+                        open.Records.Add((start, end));
+                        continue;
+                    }
+                    runs.Add(open);
+                }
+                open = new Run(group.Key, new() { (start, end) }, OffsetMinutesOf(row));
+            }
+            if (open is not null)
+                runs.Add(open);
+        }
+        return runs;
+    }
+
+    private sealed class DayAcc
+    {
+        public readonly Dictionary<string, double[]> Hourly = new(StringComparer.Ordinal);
+        public readonly List<object> Brief = new();
+        public DateTimeOffset? First, Last;
+        public bool RanPastMidnight;
+        public int ScreenSessions;
+        public double Total;
+        public int Sittings, BriefCount;
+
+        public static DayAcc Of(IDictionary<string, DayAcc> days, string key) =>
+            days.TryGetValue(key, out var a) ? a : days[key] = new DayAcc();
+    }
+
+    private static string DayOf(DateTimeOffset utc, int offsetMinutes) => utc.AddMinutes(offsetMinutes).ToString("yyyy-MM-dd");
+
+    // Splits [start,end) across local hours; returns seconds in the after-midnight window and credits the day accumulators.
+    private static double Spread(IDictionary<string, DayAcc> days, string bundle, DateTimeOffset start, DateTimeOffset end, int offMin)
+    {
+        double afterMidnight = 0;
+        var cursor = start;
+        while (cursor < end)
+        {
+            var local = cursor.UtcDateTime.AddMinutes(offMin);
+            var hourEndLocal = new DateTime(local.Year, local.Month, local.Day, local.Hour, 0, 0, DateTimeKind.Unspecified).AddHours(1);
+            var pieceEnd = new DateTimeOffset(DateTime.SpecifyKind(hourEndLocal.AddMinutes(-offMin), DateTimeKind.Utc));
+            var crossesDay = hourEndLocal.Hour == 0 && pieceEnd < end;
+            if (pieceEnd > end) pieceEnd = end;
+            var secs = (pieceEnd - cursor).TotalSeconds;
+            var key = local.ToString("yyyy-MM-dd");
+            var acc = DayAcc.Of(days, key);
+            if (!acc.Hourly.TryGetValue(bundle, out var cells)) acc.Hourly[bundle] = cells = new double[24];
+            cells[local.Hour] += secs;
+            acc.Total += secs;
+            acc.First = acc.First is null || cursor < acc.First ? cursor : acc.First;
+            acc.Last = acc.Last is null || pieceEnd > acc.Last ? pieceEnd : acc.Last;
+            if (crossesDay) acc.RanPastMidnight = true;
+            if (local.Hour < AfterMidnightEndHour) afterMidnight += secs;
+            cursor = pieceEnd;
+        }
+        return afterMidnight;
+    }
 
     /// <summary>
     /// Pure query+column-mapping logic against an already-open connection — unit-testable against a
-    /// synthetic in-memory DB carrying the real <c>ZOBJECT</c> schema, no file/TCC/FDA plumbing.
+    /// synthetic in-memory DB carrying the real <c>ZOBJECT</c> schema.
     ///
-    /// Rows are SESSIONISED rather than emitted one-per-row. <c>/app/usage</c> is a focus-interval
-    /// stream: macOS closes the current interval and opens a new one every time focus moves, so a
-    /// reviewer alt-tabbing between two windows generates a row every few seconds. Verified on a
-    /// real host: 4,062 of 9,978 <c>/app/usage</c> rows are under five seconds long, and they are
-    /// contiguous — one row's end is the next row's start. Emitted raw, that is ten thousand report
-    /// rows describing perhaps a hundred things a person did, and it silently truncated against the
-    /// row cap, so the OLDEST activity was the part being dropped.
-    ///
-    /// <see cref="Sessionise"/> therefore merges consecutive intervals of the same stream+value
-    /// separated by less than <see cref="SessionGapSeconds"/> into one session, keeping the first
-    /// start, the last end, and the number of intervals merged. Nothing is discarded or invented:
-    /// the segment count states exactly how much merging happened, so a session can always be read
-    /// back as "this app held focus across N intervals spanning this window".
+    /// Only <c>/app/usage</c> becomes App Usage: one fact per SITTING (one app's focus records less
+    /// than <see cref="SittingGapSeconds"/> apart with the screen never off between them), with the
+    /// duration being time in front, not span. Runs under <see cref="BriefInteractionSeconds"/> are not
+    /// listed but still count in every total and travel verbatim on the per-day fact, so all raw
+    /// records survive. <c>/app/intents</c> is its own sub-artifact. Sync, Siri-signal and
+    /// notification streams are hard-excluded with per-stream counts in the footprint;
+    /// <c>/display/isBacklit</c> is read only to break sittings.
     /// </summary>
-    internal static async Task<IReadOnlyList<Fact>> ReadKnowledgeCAsync(SqliteConnection conn, string moduleId, CancellationToken ct)
+    internal static async Task<IReadOnlyList<Fact>> ReadKnowledgeCAsync(
+        SqliteConnection conn, string moduleId, CancellationToken ct,
+        FootprintLog? footprint = null, IReadOnlyDictionary<string, string?>? declaredCategories = null)
     {
-        var rows = new List<UsageRow>();
+        var usage = new List<UsageRow>();
+        var intents = new List<UsageRow>();
+        var offStarts = new List<DateTimeOffset>();
+        var excluded = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        int read = 0, noStart = 0;
         using var cmd = conn.CreateCommand();
+        // Only the used streams are read, so an excluded stream can never eat the row cap; the rest are only counted.
         cmd.CommandText =
             $"""
-            SELECT ZSTREAMNAME, ZVALUESTRING, ZSTARTDATE, ZENDDATE
+            SELECT ZSTREAMNAME, ZVALUESTRING, ZSTARTDATE, ZENDDATE, ZSECONDSFROMGMT, ZVALUEINTEGER
             FROM ZOBJECT
-            WHERE ZSTREAMNAME IS NOT NULL
+            WHERE ZSTREAMNAME IN ('/app/usage', '/app/intents', '/display/isBacklit')
             ORDER BY ZSTARTDATE DESC
             LIMIT {RowCap};
             """;
         using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
             while (await reader.ReadAsync(ct))
-                rows.Add(new UsageRow(
-                    reader.GetString(0),
-                    reader.IsDBNull(1) ? null : reader.GetString(1),
-                    reader.IsDBNull(2) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(2)),
-                    reader.IsDBNull(3) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(3))));
-        }
-
-        return Sessionise(rows)
-            .Select(s => new Fact(moduleId, SubUsage, FactClassification.SystemContextMetric, ToFields(s)))
-            .ToList();
-    }
-
-    /// <summary>A merged run of consecutive same-subject intervals.</summary>
-    internal readonly record struct UsageSession(
-        string Stream, string? Value, DateTimeOffset? Start, DateTimeOffset? End, int Segments);
-
-    /// <summary>Merges consecutive intervals of the same stream+value that are less than
-    /// <see cref="SessionGapSeconds"/> apart. Rows with no start time cannot be ordered or merged
-    /// and pass through untouched as single-segment sessions.</summary>
-    internal static List<UsageSession> Sessionise(IEnumerable<UsageRow> rows)
-    {
-        var sessions = new List<UsageSession>();
-        var gap = TimeSpan.FromSeconds(SessionGapSeconds);
-
-        foreach (var group in rows.GroupBy(r => (r.Stream, r.Value)))
-        {
-            UsageSession? open = null;
-            foreach (var row in group.OrderBy(r => r.Start ?? DateTimeOffset.MaxValue))
             {
-                if (row.Start is null)
+                read++;
+                var stream = reader.GetString(0);
+                var row = new UsageRow(stream, reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(2)),
+                    reader.IsDBNull(3) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(3)),
+                    reader.IsDBNull(4) ? null : (int)reader.GetDouble(4),
+                    reader.IsDBNull(5) ? null : reader.GetInt64(5));
+                switch (stream)
                 {
-                    sessions.Add(new UsageSession(row.Stream, row.Value, null, row.End, 1));
-                    continue;
+                    case "/app/usage" when row.Start is null: noStart++; break;
+                    case "/app/usage": usage.Add(row); break;
+                    case "/app/intents": intents.Add(row); break;
+                    case "/display/isBacklit":
+                        if (row.IntValue == 0 && row.Start is { } off) offStarts.Add(off);
+                        break;
                 }
-
-                var end = row.End ?? row.Start;
-                if (open is { } cur && cur.End is { } curEnd && row.Start.Value - curEnd <= gap)
-                {
-                    // Extend rather than overwrite: intervals can nest as well as abut.
-                    open = cur with { End = end > curEnd ? end : curEnd, Segments = cur.Segments + 1 };
-                    continue;
-                }
-
-                if (open is { } finished)
-                    sessions.Add(finished);
-                open = new UsageSession(row.Stream, row.Value, row.Start, end, 1);
             }
-            if (open is { } last)
-                sessions.Add(last);
+        }
+        cmd.CommandText = """
+            SELECT ZSTREAMNAME, COUNT(*) FROM ZOBJECT
+            WHERE ZSTREAMNAME IS NOT NULL AND ZSTREAMNAME NOT IN ('/app/usage', '/app/intents', '/display/isBacklit')
+            GROUP BY ZSTREAMNAME;
+            """;
+        using (var reader = await cmd.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct))
+            {
+                var stream = reader.GetString(0);
+                var name = stream.StartsWith("/knowledge-sync-", StringComparison.Ordinal) ? "/knowledge-sync-*" : stream;
+                excluded[name] = excluded.GetValueOrDefault(name) + reader.GetInt64(1);
+            }
+        var personActs = excluded.Keys.Where(PersonActStreams.Contains).ToList();
+        offStarts.Sort();
+
+        var days = new SortedDictionary<string, DayAcc>(StringComparer.Ordinal);
+        var facts = new List<Fact>();
+        var runs = BuildRuns(usage, offStarts);
+        var listed = new List<(Run Run, double After)>();
+        var briefRuns = 0;
+        foreach (var run in runs)
+        {
+            var bundle = run.Bundle ?? "(no bundle id)";
+            double after = 0;
+            foreach (var (s, e) in run.Union)   // one app's runs never overlap each other, so no hourly cell can pass 3,600 s
+                after += Spread(days, bundle, s, e, run.OffsetMinutes);
+            if (run.FocusedSeconds < BriefInteractionSeconds)
+            {
+                briefRuns++;
+                var d = DayAcc.Of(days, DayOf(run.Start, run.OffsetMinutes));
+                d.BriefCount++;
+                foreach (var (s, e) in run.Records)
+                    d.Brief.Add(new { bundle_id = bundle, start = s.ToString("O"), end = e.ToString("O") });
+            }
+            else
+            {
+                DayAcc.Of(days, DayOf(run.Start, run.OffsetMinutes)).Sittings++;
+                listed.Add((run, after));
+            }
         }
 
-        return sessions.OrderByDescending(s => s.Start ?? DateTimeOffset.MinValue).ToList();
-    }
-
-    private static Dictionary<string, string?> ToFields(UsageSession s)
-    {
-        // §10.9 schema cleanup: "stream" (constant "/app/usage" on 5,989/5,989 rows — §4C) and
-        // "value" (duplicates "app"'s own identity on every sampled row — the raw bundle id is kept
-        // verbatim there already) are dropped. s.Stream/s.Value themselves are untouched — Sessionise
-        // still groups on them and the FriendlyName/Vendor lookups below still read s.Value; only the
-        // redundant DISPLAY fields are gone.
-        var duration = s.Start is { } st && s.End is { } en && en >= st ? en - st : (TimeSpan?)null;
-        return new Dictionary<string, string?>
+        foreach (var (run, after) in listed.OrderByDescending(x => x.Run.Start))
         {
-            // Friendly name is a lookup over the raw identifier s.Value (kept internally, never
-            // displayed directly — see the note above). Unrecognised identifiers stay null rather
-            // than guessed.
-            ["app"] = BundleIdNames.FriendlyName(s.Value),
-            ["bundle_id"] = s.Value,   // the raw id, so an app outside the friendly-name table still names itself
-            ["vendor"] = BundleIdNames.Vendor(s.Value),
-            ["start_utc"] = s.Start?.ToString("O"),
-            ["end_utc"] = s.End?.ToString("O"),
-            // §10.9: keeps the sortable numeric form; the "10s"/"2m 30s" string (Humanise, now
-            // removed) was the same number twice (§4C). The report has no seconds->human-string
-            // formatter today, so this trades a friendlier label for a sortable column — a report-
-            // frontend formatter for this field is a fair follow-up, not something this schema
-            // cleanup does.
-            ["duration_seconds"] = duration is { } d ? ((long)d.TotalSeconds).ToString() : null,
-            // Local to the TARGET machine's own time zone: "unusual hours" is a statement about the
-            // person who used this Mac, and is meaningless expressed in UTC.
-            ["start_local_hour"] = s.Start is { } lh
-                ? TimeZoneInfo.ConvertTime(lh, TimeZoneInfo.Local).Hour.ToString("00")
-                : null,
-            ["segment_count"] = s.Segments.ToString(),
-            // A merged session can still be genuinely brief. macOS opens an interval whenever an app
-            // takes focus at all, including for a notification or a background activation, so a
-            // few-second session that is minutes away from any other use of the same app is real
-            // data but is not a person working. Labelled rather than dropped, so the report can
-            // filter it out while the underlying event stays in the evidence.
-            ["interaction"] = duration is { } i
-                ? (i.TotalSeconds < BriefInteractionSeconds ? "brief" : "sustained")
-                : null,
-        };
+            var (cat, src) = BundleIdNames.Category(run.Bundle, declaredCategories?.GetValueOrDefault(run.Bundle ?? ""));
+            var lastEnd = run.End;
+            facts.Add(new Fact(moduleId, SubUsage, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["app"] = BundleIdNames.FriendlyName(run.Bundle),
+                ["bundle_id"] = run.Bundle,   // raw id, so an app outside the friendly-name table still names itself
+                ["vendor"] = BundleIdNames.Vendor(run.Bundle),
+                ["category"] = cat,
+                ["category_source"] = src,
+                ["start_utc"] = run.Start.ToString("O"),
+                ["end_utc"] = lastEnd.ToString("O"),
+                ["focused_seconds"] = ((long)Math.Round(run.FocusedSeconds)).ToString(),
+                ["span_seconds"] = ((long)(lastEnd - run.Start).TotalSeconds).ToString(),
+                ["record_count"] = run.Records.Count.ToString(),
+                ["raw_records"] = System.Text.Json.JsonSerializer.Serialize(run.Records.Select(r => new[] { r.Start.ToString("O"), r.End.ToString("O") })),
+                ["local_day"] = DayOf(run.Start, run.OffsetMinutes),
+                ["utc_offset_minutes"] = run.OffsetMinutes.ToString(),
+                ["crosses_midnight"] = DayOf(run.Start, run.OffsetMinutes) != DayOf(lastEnd, run.OffsetMinutes) ? "yes" : "no",
+                ["after_midnight_seconds"] = ((long)Math.Round(after)).ToString(),
+                // Local to the record's OWN offset, not the host's zone: "unusual hours" is about the person who used this Mac.
+                ["start_local_hour"] = run.Start.UtcDateTime.AddMinutes(run.OffsetMinutes).Hour.ToString("00"),
+            }));
+        }
+
+        // Device-level screen sessions: any app's records chained by the same 5-minute / screen-off rule.
+        var screenSessions = 0;
+        DateTimeOffset? sessEnd = null;
+        foreach (var r in usage.Where(r => r.Start is not null).OrderBy(r => r.Start!.Value))
+        {
+            var s = r.Start!.Value;
+            var e = r.End is { } x && x >= s ? x : s;
+            if (sessEnd is null || (s > sessEnd.Value && (s - sessEnd.Value > TimeSpan.FromSeconds(SittingGapSeconds) || ScreenOffBetween(offStarts, sessEnd.Value, s))))
+            {
+                screenSessions++;
+                var key = DayOf(s, OffsetMinutesOf(r));
+                DayAcc.Of(days, key).ScreenSessions++;
+            }
+            if (sessEnd is null || e > sessEnd) sessEnd = e;
+        }
+
+        foreach (var (day, acc) in days.Reverse())
+            facts.Add(new Fact(moduleId, SubUsageDay, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["local_day"] = day,
+                ["first_use_utc"] = acc.First?.ToString("O"),
+                ["last_use_utc"] = acc.Last?.ToString("O"),
+                ["ran_past_midnight"] = acc.RanPastMidnight ? "yes" : "no",
+                ["total_seconds"] = ((long)Math.Round(acc.Total)).ToString(),
+                ["sitting_count"] = acc.Sittings.ToString(),
+                ["brief_activation_count"] = acc.BriefCount.ToString(),
+                ["screen_sessions"] = acc.ScreenSessions.ToString(),
+                ["hourly_seconds"] = System.Text.Json.JsonSerializer.Serialize(
+                    acc.Hourly.ToDictionary(kv => kv.Key, kv => kv.Value.Select(v => (long)Math.Round(v)).ToArray())),
+                ["brief_activations"] = System.Text.Json.JsonSerializer.Serialize(acc.Brief),
+            }));
+
+        foreach (var r in intents.Where(r => r.Start is not null).OrderByDescending(r => r.Start))
+        {
+            var off = OffsetMinutesOf(r);
+            facts.Add(new Fact(moduleId, SubIntents, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["intent"] = r.Value ?? "Unspecified",
+                ["time_utc"] = r.Start!.Value.ToString("O"),
+                ["local_day"] = DayOf(r.Start.Value, off),
+                ["utc_offset_minutes"] = off.ToString(),
+            }));
+        }
+
+        footprint?.Record(FootprintKind.Other, moduleId,
+            (read >= RowCap ? $"TRUNCATED: the {RowCap:N0}-row cap was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +
+            $"{SubUsage}: {usage.Count:N0} /app/usage focus record(s) with a start time " +
+            $"({noStart:N0} more dropped because they carry no start time and cannot be placed) became {runs.Count:N0} run(s): {listed.Count:N0} listed sitting(s) " +
+            $"(same-app records under {SittingGapSeconds}s apart, no screen-off between; duration is time in front, not span), " +
+            $"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds}s that are not listed but count in every total and sit verbatim on the '{SubUsageDay}' facts " +
+            $"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {SubIntents}: {intents.Count:N0} /app/intents row(s) reported separately. " +
+            $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read to break sittings, not emitted. " +
+            "Streams not read, never emitted (row counts, from a count query): " +
+            (excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Key} ({kv.Value:N0})"))) + ". " +
+            (personActs.Count == 0 ? "" : $"Of these, {string.Join(", ", personActs)} record a person's act (web use, media played, Safari visits), not machinery — " +
+                "they are not collected by this module yet and are a known follow-up, not a judgement that they are noise. ") +
+            "macOS keeps about four weeks of knowledgeC, so an empty earlier period is not evidence the Mac was unused.");
+        return facts;
     }
 
     // ---- QuarantineEventsV2 (LSQuarantineEvent, Core Data / same Mac-absolute epoch as above) -------

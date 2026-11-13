@@ -19,6 +19,7 @@ import {
 } from "chart.js";
 import { TreemapController, TreemapElement } from "chartjs-chart-treemap";
 import { readThemeColors, categoricalSeriesColors, categoricalColorFor, severityPalette } from "./theme.js";
+import { FONT_STACK } from "./font.js";
 
 Chart.register(
   BarController,
@@ -54,7 +55,7 @@ Chart.defaults.animations.y = false;
 Chart.defaults.transitions.active.animation.duration = 0;
 Chart.defaults.transitions.resize.animation.duration = 0;
 
-const FONT = "IBM Plex Sans";
+const FONT = FONT_STACK;
 
 // dataviz skill, marks-and-anatomy.md: "Bars → value at the tip." A tiny
 // custom plugin instead of pulling in chartjs-plugin-datalabels as a whole
@@ -65,7 +66,7 @@ const endValueLabelPlugin = {
     const { ctx } = chart;
     const colors = readThemeColors();
     ctx.save();
-    ctx.font = `500 11px ${FONT}, sans-serif`;
+    ctx.font = `500 11px ${FONT}`;
     ctx.fillStyle = colors.textSecondary;
     ctx.textBaseline = "middle";
     chart.data.datasets.forEach((dataset, di) => {

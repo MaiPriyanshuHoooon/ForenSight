@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ForenSight - Settings</title><link rel="stylesheet" href="../foundation.css"><link rel="stylesheet" href="../theme-blue.css"><link rel="stylesheet" href="gui.css"><script src="gui.js"></script>
+<style>
+.grp{padding:var(--s5) var(--s6) var(--s3)}
+.wk{display:flex;align-items:center;gap:var(--s4);margin-top:var(--s3)}.wk .slider{flex:1}.wk b{min-width:96px;text-align:right;font-size:var(--fs-headline);font-weight:640}
+.ticks{display:flex;justify-content:space-between;color:var(--label-4);font-size:11px;margin:2px 0 0;padding-right:112px}
+.path{display:grid;grid-template-columns:auto 1fr auto;gap:var(--s3);align-items:center;padding:var(--s3) 0}.path+.path{border-top:1px solid var(--hairline)}
+.path code{font-family:var(--font-mono);font-size:12px;color:var(--label-3);letter-spacing:0}
+.saved{color:var(--sev-low);font-size:var(--fs-footnote);opacity:0;transition:opacity var(--t-base) var(--ease)}.saved.on{opacity:1}
+</style></head>
+<body data-page="settings">
+<div class="win"><main class="main"><div class="scroll nofoot">
+<div class="head" style="display:flex;justify-content:space-between;align-items:flex-end;gap:var(--s6)"><div><h1>Settings</h1><p>Defaults for every new case. Settings are stored on this USB drive, never on the computer being examined.</p></div><span class="saved" id="saved">Saved to the drive</span></div>
+<div class="cols c2" style="align-items:start">
+ <div style="display:grid;gap:var(--s5)">
+  <div class="card grp"><h3 class="h3">Speed</h3><div class="sub">How many tasks run at once. More is faster on big machines; fewer keeps a slow laptop responsive.</div>
+   <div class="wk"><div class="slider" id="wsl" data-min="1" data-max="12" data-v="8"><div class="tr"></div><div class="fl"></div><div class="kn"></div></div><b id="wv">8 workers</b></div>
+   <div class="ticks"><span>1</span><span>4</span><span>8</span><span>12</span></div>
+   <div class="row" style="margin-top:var(--s3)"><div class="grow"><div class="t">Match this computer</div><div class="d" id="wauto">12 cores found. Uses 8, leaving room for the machine itself.</div></div><button class="sw" id="auto" aria-checked="true" aria-label="Match this computer"></button></div>
+  </div>
+  <div class="card grp"><h3 class="h3">Default scan</h3><div class="sub">What a new case starts with. You can change it per case.</div>
+   <div class="row"><div class="grow"><div class="t">Mode</div><div class="d">Live triage on-scene; Lab adds slow analysis for HQ.</div></div><div class="sg" role="group"><button aria-pressed="true" data-v="live">Live triage</button><button aria-pressed="false" data-v="lab">Lab</button></div></div>
+   <div class="row"><div class="grow"><div class="t">Recent activity window</div><div class="d">How far back activity is collected.</div></div><div class="sg" role="group"><button aria-pressed="false">30 days</button><button aria-pressed="true">90 days</button><button aria-pressed="false">All</button></div></div>
+   <div class="row"><div class="grow"><div class="t">Save a case database</div><div class="d">case.sqlite next to the report.</div></div><button class="sw" aria-checked="true" aria-label="Save case database"></button></div>
+  </div>
+  <div class="card grp"><h3 class="h3">Network</h3><div class="sub">A scan is offline. These are the only exceptions, and each is off until you turn it on.</div>
+   <div class="row"><div class="grow"><div class="t">External IP lookup <span class="tag cost" style="margin-left:6px">Uses the network</span></div><div class="d">One HTTPS request during live triage on macOS and Linux. Disclosed in the footprint log.</div></div><button class="sw" aria-checked="false" aria-label="External IP lookup"></button></div>
+  </div>
+ </div>
+ <div style="display:grid;gap:var(--s5)">
+  <div class="card grp"><h3 class="h3">Report</h3><div class="sub">How the HTML report looks when it opens.</div>
+   <div class="row"><div class="grow"><div class="t">Time zone shown</div><div class="d">Times are stored in UTC; this adds local time beside them.</div></div><span class="input" style="width:220px;height:34px"><i data-ic="clock"></i><input value="Kolkata, UTC+5:30"></span></div>
+   <div class="row"><div class="grow"><div class="t">Colour theme</div><div class="d">The report's own switch can change it later.</div></div><div class="sg" role="group"><button aria-pressed="false">Black</button><button aria-pressed="true">Blue</button><button aria-pressed="false">Case File</button></div></div>
+   <div class="row"><div class="grow"><div class="t">Mask personal data until clicked</div><div class="d">Card numbers, ID numbers and phone numbers start hidden.</div></div><button class="sw" aria-checked="true" aria-label="Mask personal data"></button></div>
+  </div>
+  <div class="card grp"><h3 class="h3">Your lists</h3><div class="sub">Files you supply on the drive. ForenSight reads them, never edits them.</div>
+   <div class="path"><span class="ico" style="width:32px;height:32px"><i data-ic="search"></i></span><div><div class="w6">Keywords</div><code>sidecar\keywords\ · 3 lists, 214 terms</code></div><button class="btn">Open</button></div>
+   <div class="path"><span class="ico" style="width:32px;height:32px"><i data-ic="db"></i></span><div><div class="w6">Known-bad hashes</div><code>sidecar\hashsets\ · 1.2 M hashes</code></div><button class="btn">Open</button></div>
+   <div class="path"><span class="ico" style="width:32px;height:32px"><i data-ic="doc"></i></span><div><div class="w6">YARA rules</div><code>sidecar\yara\ · 86 rules</code></div><button class="btn">Open</button></div>
+   <div class="path"><span class="ico" style="width:32px;height:32px"><i data-ic="memory"></i></span><div><div class="w6">Memory capture tools</div><code>sidecar\acquirers\ · signed, 3 tools</code></div><button class="btn">Open</button></div>
+  </div>
+  <button class="btn" id="reset" style="justify-self:start"><i data-ic="refresh"></i>Restore defaults</button>
+ </div>
+</div>
+</div></main></div>
+<script>
+function init(){
+ const sl=$('#wsl'),wv=$('#wv'),au=$('#auto'),s=$('#saved'),flash=()=>{s.classList.add('on');clearTimeout(flash.t);flash.t=setTimeout(()=>s.classList.remove('on'),1400);};
+ sl.addEventListener('val',e=>{wv.textContent=e.detail+(e.detail===1?' worker':' workers');if(e.isTrusted!==false&&au.getAttribute('aria-checked')==='true'&&e.detail!==8)au.setAttribute('aria-checked','false');flash();});
+ document.addEventListener('change',flash);document.addEventListener('pick',flash);
+ au.addEventListener('change',()=>{if(au.getAttribute('aria-checked')==='true'){sl.dataset.v=8;sl.dispatchEvent(new PointerEvent('pointerup'));}});
+}
+</script></body></html>

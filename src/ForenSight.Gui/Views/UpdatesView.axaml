@@ -5,9 +5,10 @@
              x:Class="ForenSight.Gui.Views.UpdatesView"
              x:DataType="vm:UpdatesViewModel">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="20" Margin="0,0,8,24">
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"
+    <StackPanel Spacing="20" Margin="0,8,8,24">
+      <StackPanel Spacing="10">
+        <SelectableTextBlock Text="Updates" Classes="pageHeading" />
+        <SelectableTextBlock Classes="lead" MaxWidth="760" HorizontalAlignment="Left"
                    Text="Offline only: a signed update arrives by hand as three files (.zip, .manifest, .manifest.sig). Nothing here uses the network, and nothing runs until you click." />
       </StackPanel>
 
@@ -18,13 +19,13 @@
 
       <StackPanel Spacing="20" IsEnabled="{Binding IsAvailable}">
 
-        <Border Classes="glassCard" Padding="20" IsVisible="{Binding RestartBanner, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+        <Border Classes="glassCard" Padding="26,22" IsVisible="{Binding RestartBanner, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                 BorderBrush="{DynamicResource AccentCyanBrush}">
           <SelectableTextBlock Text="{Binding RestartBanner}" Classes="cardHeading" Foreground="{DynamicResource AccentCyanBrush}" TextWrapping="Wrap" />
         </Border>
 
         <!-- Status -->
-        <Border Classes="glassCard" Padding="20">
+        <Border Classes="glassCard" Padding="26,22">
           <StackPanel Spacing="14">
             <Grid ColumnDefinitions="*,Auto">
               <SelectableTextBlock Grid.Column="0" Text="Status" Classes="cardHeading" VerticalAlignment="Center" />
@@ -61,13 +62,13 @@
             </StackPanel>
             <StackPanel Spacing="4" IsVisible="{Binding HasDisclosures}">
               <SelectableTextBlock Text="FORCED-ROLLBACK DISCLOSURES ON THIS MEDIUM" Classes="microLabel" />
-              <SelectableTextBlock Text="{Binding DisclosuresText}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource HighRoseBrush}" />
+              <SelectableTextBlock Text="{Binding DisclosuresText}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
             </StackPanel>
           </StackPanel>
         </Border>
 
         <!-- Install -->
-        <Border Classes="glassCard" Padding="20">
+        <Border Classes="glassCard" Padding="26,22">
           <StackPanel Spacing="14">
             <SelectableTextBlock Text="Install an update bundle" Classes="cardHeading" />
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -95,7 +96,7 @@
         </Border>
 
         <!-- Rollback -->
-        <Border Classes="glassCard" Padding="20">
+        <Border Classes="glassCard" Padding="26,22">
           <StackPanel Spacing="14">
             <SelectableTextBlock Text="Roll back" Classes="cardHeading" />
             <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
@@ -106,7 +107,7 @@
             <StackPanel Spacing="6" IsVisible="{Binding RollbackBelowFloor}">
               <CheckBox Content="Force rollback below the security floor" IsChecked="{Binding ForceRollback}" />
               <SelectableTextBlock Text="{x:Static vm:UpdatesViewModel.ForceWarning}" Classes="caption" TextWrapping="Wrap"
-                         Foreground="{DynamicResource HighRoseBrush}" />
+                         Foreground="{DynamicResource DangerBrush}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal">
               <Button Classes="cyanAction" Content="Roll back" Command="{Binding RollbackCommand}" />
@@ -115,14 +116,14 @@
         </Border>
 
         <!-- Result lines; the refusal is rose, the same refusal tone as elsewhere. -->
-        <Border Classes="glassCard" Padding="20" IsVisible="{Binding HasResult}">
+        <Border Classes="glassCard" Padding="26,22" IsVisible="{Binding HasResult}">
           <ItemsControl ItemsSource="{Binding ResultLines}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:UpdateLineViewModel">
                 <Panel>
                   <SelectableTextBlock Text="{Binding Text}" Classes="mono body" TextWrapping="Wrap" IsVisible="{Binding !IsRefusal}" />
                   <SelectableTextBlock Text="{Binding Text}" Classes="mono body" TextWrapping="Wrap" IsVisible="{Binding IsRefusal}"
-                             FontWeight="SemiBold" Foreground="{DynamicResource HighRoseBrush}" />
+                             FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" />
                 </Panel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>

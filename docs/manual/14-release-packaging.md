@@ -48,6 +48,7 @@ This is the table that actually prevents a bad stick.
 | **`ocr/tesseract`** | ❌ **per OS + arch** | See §3 — this is the one people miss |
 | **`yara/<binary>`** | ❌ **per OS + arch** | Static `yara-x` build per RID, manual |
 | **`acquirers/`** | ❌ **per OS** | Vendored RAM acquirers + re-signed manifest |
+| **`pdf-render/<os>-<arch>/`** | ❌ **per OS + arch** | `tools/pdf-render/build-sidecar.sh <sidecar> <rid>` on each OS — helper + pinned pdfium + `licenses/`. Runs only once its two digests are in the re-signed acquirer manifest (§5a) |
 | `templates/triage_profile.json` | ✅ | Author once |
 
 ---
@@ -134,6 +135,15 @@ failure mode is pin drift: regenerate the dev anchors, forget the pins, and the 
 forgeable anchor straight through. `ReleaseAnchorGuardPinTests` exists to catch exactly that; it must
 be green before you publish.
 
+### 5a. PDF page render helper — sign what you ship
+
+`sidecar/pdf-render/` gives PDF hits a page preview (Gateway #16 §A.1). Until its digests are in the
+signed `forensight-acquirers.manifest` it never executes, and every PDF hit stays a snippet card. That is
+safe, but it is a missing feature. Run the ceremony in `docs/gateways/critical-hits-thumbnails.md` §A.1.2
+after the four slots are built. It re-signs the manifest (production **and** dev) and changes two
+`Directory.Build.targets` pins: the manifest's `DevSha256`/`ReleaseSha256` and the `.sig`'s. Rebuilding
+the helper changes its digest, so re-run the ceremony and ship the exact bytes that were signed.
+
 ---
 
 ## 6. Build
@@ -173,6 +183,7 @@ carrying forward an assumption. The versions change; so do the terms.
 | tessdata language packs | | | |
 | yara-x | | | |
 | RAM acquirers (`DumpIt*`, `forenram*`, AVML) | | ⚠ check redistribution rights per vendor | |
+| PDFium (bblanchon/pdfium-binaries `chromium/8125`) + its bundled libs | 158.0.8125.0 | BSD-3-Clause; distribution MIT; bundled texts in `pdf-render/<slot>/licenses/` (FreeType credit line required) | 2026-11-12, see `THIRD-PARTY-NOTICES.md` §5.7 |
 | NSRL RDS | | US Government dataset — record the release | |
 | abuse.ch MalwareBazaar | | | |
 | IEEE OUI registry | | | |
@@ -216,6 +227,7 @@ ForenSight-<version>-<rid>/
 ├─ oui/
 ├─ ocr/tesseract(.exe)  ocr/tessdata/
 ├─ acquirers/            + signed manifest
+├─ pdf-render/<os>-<arch>/  pdf-render(.exe) + libpdfium/pdfium.dll + licenses/ — pinned in the same manifest
 ├─ ioc/  encryption/  templates/
 └─ manifest.json         written by the provisioner: every file + SHA-256
 ```
@@ -279,6 +291,7 @@ Then read `verify/PKG-VERIFY/footprint.json` and confirm **each** line is presen
 | **OCR** | tesseract binary disclosed by path + SHA-256, and the language list | **§3 not done for this OS** |
 | MAC vendor | OUI load entry | `oui/` not shipped |
 | RAM acquirer | Acquirer name + version | `acquirers/` or manifest signature |
+| PDF page previews | *"cleared to exec"* for both `pdf-render/<slot>/…` files and *"PDF page previews: N of N"* (needs a PDF hit) | *"helper not provisioned"* = slot missing; *"not in signed manifest"* = §5a not done |
 
 Then open `report.html` and confirm the test image produced text and the test document produced its
 entity hits. **An empty Document Text table is the exact symptom of a missing `ocr/tesseract`**, and

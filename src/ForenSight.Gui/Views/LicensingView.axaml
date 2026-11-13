@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:local="using:ForenSight.Gui.Views"
              x:Class="ForenSight.Gui.Views.LicensingView"
              x:DataType="vm:LicensingViewModel">
   <!-- ScrollViewer: the fingerprint rows wrap to several lines on a narrow window, which pushed
@@ -9,71 +10,125 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <!-- Right padding matches the gap the scrollbar occupies so the cards never sit flush against
          it, and the bottom padding keeps the last card off the window edge. -->
-    <StackPanel Spacing="20" Margin="0,0,8,24">
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Text="{Binding GateNotice}" Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left" />
+    <StackPanel Spacing="20" Margin="0,8,8,24">
+      <StackPanel Spacing="10">
+        <SelectableTextBlock Text="Licence" Classes="pageHeading" />
+        <SelectableTextBlock Text="ForenSight checks its licence offline, every time it starts and again before any scan writes a report." Classes="lead" TextWrapping="Wrap" />
       </StackPanel>
 
-      <Border Classes="glassCard" Padding="20">
-        <StackPanel Spacing="18">
-          <StackPanel Spacing="6">
-            <SelectableTextBlock Text="LICENCE FILE" Classes="microLabel" />
-            <Grid ColumnDefinitions="*,Auto">
-              <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
-                <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
-              </Border>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <Button Classes="cyanAction" Content="Import licence…" Click="OnImportLicenseClicked"
-                        ToolTip.Tip="Pick a vendor-issued licence from this computer or a USB drive; ForenSight copies it into its folder and re-checks status." />
+      <!-- Top: the licence itself on the left; what was checked and what it cannot protect on the right. Natural heights, balanced by content. -->
+      <Grid ColumnDefinitions="3*,2*" ColumnSpacing="16">
+        <StackPanel Spacing="16" VerticalAlignment="Top">
+          <Border Classes="glassCard" Padding="30,26">
+            <StackPanel Spacing="16">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="statusPill" Classes.active="{Binding IsActive}" Classes.inactive="{Binding !IsActive}" HorizontalAlignment="Left">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <local:LineIcon Icon="shield" Width="14" Height="14" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding IsActive}" VerticalAlignment="Center" />
+                    <TextBlock Text="Valid" FontWeight="SemiBold" Classes="pillOk" IsVisible="{Binding IsActive}" />
+                    <TextBlock Text="Not valid" FontWeight="SemiBold" Classes="pillBad" IsVisible="{Binding !IsActive}" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <StackPanel Spacing="2">
+                <SelectableTextBlock Text="{Binding TierShort}" FontSize="{DynamicResource Fs38}" FontWeight="SemiBold" LetterSpacing="-1" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <SelectableTextBlock Text="{Binding Licensee, StringFormat='Licensed to {0}'}" Classes="body" IsVisible="{Binding HasLicensee}" />
               </StackPanel>
-            </Grid>
-            <SelectableTextBlock Text="{Binding ImportStatusMessage}" Classes="caption" TextWrapping="Wrap"
-                       IsVisible="{Binding ImportStatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-          </StackPanel>
+              <SelectableTextBlock Text="{Binding StatusLabel}" Classes="body" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="{Binding !IsActive}" />
 
-          <!-- The pill tracks the real decision. It was previously pinned to the "inactive" class
-               with a rose foreground, so a perfectly valid licence still rendered as a red
-               failure badge. -->
-          <Border Classes="statusPill" CornerRadius="10" Classes.active="{Binding IsActive}" Classes.inactive="{Binding !IsActive}"
-                  HorizontalAlignment="Left">
-            <SelectableTextBlock Text="{Binding StatusLabel}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"
-                       Classes.pillOk="{Binding IsActive}" Classes.pillBad="{Binding !IsActive}" />
+              <StackPanel Spacing="8" IsVisible="{Binding IsActive}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="body"><Run Text="Issued " /><Run Text="{Binding IssuedShort}" /></TextBlock>
+                  <TextBlock Grid.Column="1" Classes="body"><Run Text="{Binding DaysRemaining}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" /><Run Text="  ·  expires " /><Run Text="{Binding ExpiryShort}" /></TextBlock>
+                </Grid>
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding LifeUsed}" Height="5" MinHeight="5" CornerRadius="3" Foreground="{DynamicResource AccentCyanBrush}" Background="{DynamicResource FillHoverBrush}" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12" Margin="0,6,0,0">
+                <TextBlock Text="Bound to" Classes="body" VerticalAlignment="Center" />
+                <SelectableTextBlock Grid.Column="1" Text="{Binding RequestMedium}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Grid.Row="1" Text="Drive fingerprint" Classes="body" VerticalAlignment="Center" />
+                <Border Grid.Row="1" Grid.Column="1" Classes="wash" Padding="10,6" HorizontalAlignment="Left">
+                  <SelectableTextBlock Text="{Binding BoundFingerprint}" Classes="mono caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding BoundFingerprint}" />
+                </Border>
+                <TextBlock Grid.Row="2" Text="Signed with" Classes="body" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="Ed25519, verified against the key built into this copy" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
+              </Grid>
+
+            </StackPanel>
           </Border>
 
-          <!-- Uniform row rhythm: each cell owns the same 4px label/value gap and the grid owns
-               the spacing BETWEEN rows, instead of every cell carrying its own bottom margin
-               (which is what made the vertical gaps inconsistent). -->
-          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="18">
-            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
-              <SelectableTextBlock Text="FEATURE TIER" Classes="microLabel" />
-              <SelectableTextBlock Text="{Binding Tier}" Classes="cardHeading" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
-              <SelectableTextBlock Text="EXPIRY" Classes="microLabel" />
-              <SelectableTextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
-              <SelectableTextBlock Text="DAYS REMAINING" Classes="microLabel" />
-              <SelectableTextBlock Text="{Binding DaysRemaining}" Classes="cardHeading" />
-            </StackPanel>
-            <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-              <SelectableTextBlock Text="THIS DEVICE FINGERPRINT" Classes="microLabel" />
-              <SelectableTextBlock Text="{Binding DeviceFingerprint}" Classes="mono body" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-              <SelectableTextBlock Text="LICENCE-BOUND FINGERPRINT" Classes="microLabel" />
-              <SelectableTextBlock Text="{Binding BoundFingerprint}" Classes="mono body" TextWrapping="Wrap" />
-            </StackPanel>
-          </Grid>
         </StackPanel>
-      </Border>
+
+        <StackPanel Grid.Column="1" Spacing="16" VerticalAlignment="Top">
+          <Border Classes="glassCard" Padding="26,22">
+            <StackPanel Spacing="4">
+              <TextBlock Text="CHECKED AT LAUNCH" Classes="microLabel" Margin="0,0,0,6" />
+              <Border Classes="row" Padding="0,12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                  <Panel Width="30" Height="30" VerticalAlignment="Center">
+                    <Ellipse Fill="{DynamicResource EmeraldWash18Brush}" IsVisible="{Binding IsActive}" />
+                    <Ellipse Fill="{DynamicResource RoseWash18Brush}" IsVisible="{Binding !IsActive}" />
+                    <local:LineIcon Icon="check" Width="15" Height="15" Foreground="{DynamicResource SuccessEmeraldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsActive}" />
+                    <local:LineIcon Icon="alert" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsActive}" />
+                  </Panel>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="Bound to this drive" Classes="cardHeading" />
+                    <TextBlock Text="The drive fingerprint matches the licence" Classes="caption" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <Border Classes="row" Padding="0,12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                  <Panel Width="30" Height="30" VerticalAlignment="Center">
+                    <Ellipse Fill="{DynamicResource EmeraldWash18Brush}" IsVisible="{Binding IsActive}" />
+                    <Ellipse Fill="{DynamicResource RoseWash18Brush}" IsVisible="{Binding !IsActive}" />
+                    <local:LineIcon Icon="check" Width="15" Height="15" Foreground="{DynamicResource SuccessEmeraldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsActive}" />
+                    <local:LineIcon Icon="alert" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsActive}" />
+                  </Panel>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="Signature valid" Classes="cardHeading" />
+                    <TextBlock Text="The licence file has not been edited" Classes="caption" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <Border Classes="row" Padding="0,12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                  <Panel Width="30" Height="30" VerticalAlignment="Center">
+                    <Ellipse Fill="{DynamicResource EmeraldWash18Brush}" IsVisible="{Binding ClockOk}" />
+                    <Ellipse Fill="{DynamicResource RoseWash18Brush}" IsVisible="{Binding !ClockOk}" />
+                    <local:LineIcon Icon="check" Width="15" Height="15" Foreground="{DynamicResource SuccessEmeraldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ClockOk}" />
+                    <local:LineIcon Icon="alert" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !ClockOk}" />
+                  </Panel>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="Clock looks right" Classes="cardHeading" />
+                    <TextBlock Text="No sign it was set back since the last run" Classes="caption" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
 
       <!-- ship plan §2.2 L1/L5 — a request always binds to THIS medium, right now. The wrong-medium
            warning below is the single largest support-ticket risk in the product (same plan, §2.1),
            so it stays permanently visible here, not behind a click, exactly as loud as the CLI's own
            `license request` banner. -->
-      <Border Classes="glassCard" Padding="20">
+      <Border Classes="glassCard" Padding="26,22">
         <StackPanel Spacing="14">
+          <Border Classes="row" Padding="0,0,0,16">
+            <StackPanel Spacing="8">
+              <TextBlock Text="LICENCE FILE" Classes="microLabel" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono caption" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="ghost" Content="Import licence…" Click="OnImportLicenseClicked"
+                        ToolTip.Tip="Pick a vendor-issued licence from this computer or a USB drive; ForenSight copies it into its folder and re-checks status." />
+              </Grid>
+              <SelectableTextBlock Text="{Binding ImportStatusMessage}" Classes="caption" TextWrapping="Wrap"
+                         IsVisible="{Binding ImportStatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+          </Border>
           <StackPanel Spacing="6">
             <SelectableTextBlock Text="Generate a licence request" Classes="cardHeading" />
             <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
@@ -105,8 +160,8 @@
                refusal (UI.md §1 rose token), never watered down into a tooltip or a grey hint line. -->
           <Border Classes="toast">
             <StackPanel Spacing="6">
-              <SelectableTextBlock Text="READ THIS BEFORE YOU SEND THE FILE" FontWeight="SemiBold" FontSize="13"
-                         Foreground="{DynamicResource HighRoseBrush}" />
+              <SelectableTextBlock Text="READ THIS BEFORE YOU SEND THE FILE" FontWeight="SemiBold" FontSize="{DynamicResource Fs13}"
+                         Foreground="{DynamicResource DangerBrush}" />
               <SelectableTextBlock Classes="body" TextWrapping="Wrap"
                          Text="Your licence will be locked to the storage medium named above, and to nothing else — the device this program is sitting on at this moment, not the computer you are using, not the case folder, not your account." />
               <SelectableTextBlock Classes="body" TextWrapping="Wrap"
@@ -131,16 +186,6 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="glassCard" Padding="20">
-        <StackPanel Spacing="12">
-          <SelectableTextBlock Text="Activate license" Classes="cardHeading" />
-          <SelectableTextBlock Text="Online activation is not part of this build — a licence is installed by placing the signed file on the tool media."
-                     Classes="caption" TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
-          <TextBox Watermark="License key" IsEnabled="False" MaxWidth="420" HorizontalAlignment="Left" />
-          <Button Classes="cyanAction" Content="Activate" IsEnabled="False" HorizontalAlignment="Left"
-                  ToolTip.Tip="{Binding GateNotice}" />
-        </StackPanel>
-      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

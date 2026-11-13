@@ -1,0 +1,30 @@
+/* Graph cards: network map, correlation chains, connection graph. Neutral surfaces only; severity colour is data on nodes and edges. */
+.gv-host { height: 560px; position: relative; overflow: hidden; border-radius: var(--r-row); background: var(--fill-3); }
+.gv-host canvas { display: block; }
+.gv-flowwrap { height: 520px; overflow: auto; position: relative; border-radius: var(--r-row); background: var(--fill-3); cursor: grab; }
+.gv-flowwrap.ev-panning { cursor: grabbing; }
+.gv-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--label-3); font-size: var(--fs-subhead); pointer-events: none; }
+.gv-empty[hidden] { display: none; }
+.ev-expanded .gv-host, .ev-expanded .gv-flowwrap { height: calc(100vh - 230px); }
+.gv-bar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.gv-flowsvg { display: block; }
+.gv-flowsvg text { font-family: var(--font); }
+.gv-flowsvg .mono { font-family: var(--font); font-variant-numeric: tabular-nums; }
+.gv-flowsvg [data-hit] { cursor: pointer; }
+.gv-flowsvg .gv-hot { stroke-width: 2.6; }
+.gv-flowsvg.gv-focus [data-k], .gv-flowsvg.gv-focus [data-n] { opacity: .35; }
+.gv-flowsvg.gv-focus .gv-hot { opacity: 1; }
+/* connection graph (SVG): curved edges; only the hovered edge flows, slowly and steadily */
+.gv-edge { fill: none; }
+.gv-edge.gv-hot { stroke-dasharray: 5 6; animation: gv-flow 1.8s linear infinite; }
+@keyframes gv-flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .gv-edge.gv-hot, .gv-chev { animation: none; } .gv-chev { display: none; } }
+@media print { .gv-edge.gv-hot { animation: none; } .gv-chev { display: none; } .gv-host, .gv-flowwrap { height: auto; min-height: 320px; } }
+.fpanel { margin: var(--s2) 0 var(--s4); }
+.fpanel .gv-host, .fpanel .gv-flowwrap { height: clamp(300px, 32vw, 400px); }
+.fpanel .ev-expanded .gv-host, .fpanel .ev-expanded .gv-flowwrap { height: calc(100vh - 230px); }
+.fpanel .viz, .fpanel > .card { box-shadow: none; }
+.fpanel-foot { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s3); }
+.fitem + .fitem { margin-top: 0; }
+.frow[aria-expanded="true"] { background: var(--fill-2); }
+.frow[aria-expanded="true"] .chev { transform: rotate(90deg); }

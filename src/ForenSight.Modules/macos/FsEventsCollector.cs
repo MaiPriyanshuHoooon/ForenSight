@@ -750,8 +750,12 @@ internal static class FsEventsCollector
         // Fixed only: excludes the Ram-backed /dev, Network auto-mounts (e.g. NFS home directories),
         // and transient AppTranslocation mounts DriveInfo also reports on macOS — none of those are
         // a real APFS volume that could hold an FSEvents store.
-        foreach (var d in drives.Where(d => d.DriveType == DriveType.Fixed).Take(MaxVolumes))
-            AddCandidate(Path.Combine(d.Name, ".fseventsd"));
+        // Exempt from the volume boundary (operator, 2026-11-13): a fixed-path, OS-kept record of acts made while a drive was attached; never a tree walk. Disclosed below.
+        var mountedFixed = drives.Where(d => d.DriveType == DriveType.Fixed).Take(MaxVolumes).Select(d => d.Name).ToList();
+        foreach (var root in mountedFixed)
+            AddCandidate(Path.Combine(root, ".fseventsd"));
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: read the fixed-path '.fseventsd' of {mountedFixed.Count:N0} mounted volume(s) ({string.Join(", ", mountedFixed)}) — an OS-maintained record of what was done while each was attached, not a scan of the drive; no other path on those volumes was opened.");
 
         return dirs;
     }

@@ -208,7 +208,7 @@ public sealed class ReportGeneratorTests
         Assert.Contains(ScanSettings.StateInert, template);
         Assert.Contains("Scan settings", template);
         Assert.Contains("Items processed", template);
-        Assert.Contains("Elapsed", template);
+        Assert.Contains("Duration", template); // the redesigned Scan integrity page labels the elapsed wall-clock time "Duration"
     }
 
     [Fact]
@@ -276,8 +276,9 @@ public sealed class ReportGeneratorTests
         Assert.False(System.Text.RegularExpressions.Regex.IsMatch("text_content", @"password|passphrase|secret|key\b"));
         // Exactly two mask sites, BOTH in export.js (CSV + JSON) — zero in facts-table.js, since
         // on-screen rendering no longer masks anything.
-        Assert.Equal(2, CountOccurrences(template, "repeat(8)"));
-        Assert.Equal(2, CountOccurrences(template, "•")); // U+2022 BULLET, the mask glyph
+        // The redesigned shell has three mask sites, all export-only: export.js CSV + JSON, and the table's doCsv/doJson `mask`.
+        Assert.Equal(3, CountOccurrences(template, "repeat(8)"));
+        Assert.Equal(4, CountOccurrences(template, "•")); // U+2022 BULLET: the three mask glyphs plus one decorative separator in the web-journey view
     }
 
     /// <summary>
@@ -339,14 +340,17 @@ public sealed class ReportGeneratorTests
     {
         var template = EmbeddedTemplate();
 
-        Assert.Contains("view-correlation", template);
-        Assert.Contains("view-machine-summary", template);
+        // The redesigned shell routes pages by hash instead of view-* section ids.
+        Assert.Contains("#/correlation", template);
+        Assert.Contains("#/machine", template);
+        Assert.Contains("#/story", template);
+        Assert.Contains("#/network", template);
         Assert.Contains("analyzers.correlation", template);
         foreach (var subArtifact in new[] { "Correlated Finding", "Activity Day", "Correlation Coverage" })
             Assert.Contains(subArtifact, template);
-        Assert.Contains("Machine Summary", template);
-        Assert.Contains("Storyline", template);
-        Assert.Contains("Network endpoints", template);
+        Assert.Contains("Machine summary", template); // sentence case in the redesigned shell
+        Assert.Contains("Story", template); // the storyline became the Story page (#/story)
+        Assert.Contains("Endpoints", template); // "Network endpoints" became the Endpoints section of the Network page
         Assert.Contains("Checks: ", template);
         Assert.Contains("Correlation records", template);
         Assert.Contains("not checked", template);
@@ -368,7 +372,8 @@ public sealed class ReportGeneratorTests
         var hits = System.Text.RegularExpressions.Regex.Matches(stripped, @"(https?|wss?)://[^\s""'`)]{0,60}").Select(m => m.Value).ToList();
         Assert.True(hits.Count == 0, "External URL(s) in template.html: " + string.Join(", ", hits));
 
-        var urls = System.Text.RegularExpressions.Regex.Matches(stripped, @"url\(\s*[""']?(?!data:)[^)]{0,60}").Select(m => m.Value).ToList();
+        // url(#id) is an in-document SVG fragment reference (hatch patterns), not a fetch; the atomic group stops the quote backtracking past a quoted url("data:…")
+        var urls = System.Text.RegularExpressions.Regex.Matches(stripped, @"url\(\s*(?>[""']?)(?!data:|#)[^)]{0,60}").Select(m => m.Value).ToList();
         Assert.True(urls.Count == 0, "CSS url() not inlined as data: in template.html: " + string.Join(", ", urls));
 
         // a protocol-relative //host.tld/ reference in a string, attribute or url()

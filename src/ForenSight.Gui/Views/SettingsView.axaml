@@ -2,19 +2,52 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:m="using:ForenSight.Gui.Models"
              x:Class="ForenSight.Gui.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="20" Margin="0,0,8,24">
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"
-                   Text="Nothing here is saved unless you save a preset. Every launch starts in Auto." />
+    <StackPanel Spacing="20" Margin="0,8,8,24">
+      <StackPanel Spacing="10">
+        <SelectableTextBlock Text="Settings" Classes="pageHeading" />
+        <SelectableTextBlock Classes="lead" MaxWidth="760" HorizontalAlignment="Left"
+                   Text="Performance stays Auto unless you save a preset. Presets and the colour theme are kept on the tool medium, never on the computer being examined." />
       </StackPanel>
 
-      <!-- This machine: read once at startup, no process spawn, no file write. -->
-      <Border Classes="glassCard" Padding="20">
+      <!-- Colour theme: five choices, applied at once and kept beside the presets. -->
+      <Border Classes="glassCard" Padding="26,22">
         <StackPanel Spacing="14">
-          <SelectableTextBlock Text="This machine" Classes="cardHeading" />
+          <StackPanel Spacing="3">
+            <SelectableTextBlock Text="Colour theme" Classes="sectionHeading" />
+            <SelectableTextBlock Text="How the app looks. The report has its own switch." Classes="caption" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Themes}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:ThemeOption">
+                <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}" Padding="14,10" Margin="0,0,10,10" Cursor="Hand"
+                        Tapped="OnThemeTapped" CornerRadius="14">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Ellipse Width="14" Height="14" Fill="{Binding Swatch}" Stroke="{DynamicResource HairlineStrongBrush}" StrokeThickness="1" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Label}" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Classes="toast" IsVisible="{Binding ThemeMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+            <SelectableTextBlock Text="{Binding ThemeMessage}" Classes="body" TextWrapping="Wrap" />
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- This machine: read once at startup, no process spawn, no file write. -->
+      <Border Classes="glassCard" Padding="26,22">
+        <StackPanel Spacing="14">
+          <SelectableTextBlock Text="This machine" Classes="sectionHeading" />
           <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="24">
             <StackPanel Grid.Column="0" Spacing="4">
               <SelectableTextBlock Text="LOGICAL CORES" Classes="microLabel" />
@@ -34,9 +67,9 @@
       </Border>
 
       <!-- Performance -->
-      <Border Classes="glassCard" Padding="20">
+      <Border Classes="glassCard" Padding="26,22">
         <StackPanel Spacing="14">
-          <SelectableTextBlock Text="Performance" Classes="cardHeading" />
+          <SelectableTextBlock Text="Performance" Classes="sectionHeading" />
 
           <StackPanel Spacing="6">
             <SelectableTextBlock Text="PRESET" Classes="microLabel" />
@@ -52,10 +85,14 @@
               <NumericUpDown Value="{Binding ModulesValue}" Minimum="1" Maximum="{Binding MaxModules}" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
                              AutomationProperties.Name="Modules at once" />
             </StackPanel>
-            <StackPanel Spacing="6">
+            <StackPanel Spacing="6" Width="420">
               <SelectableTextBlock Text="{Binding WorkersRangeLabel}" Classes="microLabel" />
-              <NumericUpDown Value="{Binding WorkersValue}" Minimum="1" Maximum="{Binding MaxWorkers}" Increment="1" FormatString="0" Width="160" Opacity="{Binding ValuesOpacity}"
-                             AutomationProperties.Name="Worker threads" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Opacity="{Binding ValuesOpacity}">
+                <Slider Minimum="1" Maximum="{Binding MaxWorkers}" Value="{Binding WorkersSlider}" TickFrequency="1" IsSnapToTickEnabled="True"
+                        AutomationProperties.Name="Worker threads" VerticalAlignment="Center" />
+                <SelectableTextBlock Grid.Column="1" Text="{Binding WorkersValue, StringFormat='{}{0} workers'}" FontSize="{DynamicResource Fs20}" FontWeight="Medium"
+                                     Foreground="{DynamicResource TextPrimaryBrush}" MinWidth="110" TextAlignment="Right" VerticalAlignment="Center" />
+              </Grid>
             </StackPanel>
           </StackPanel>
 
@@ -88,9 +125,9 @@
       </Border>
 
       <!-- Reference data (sidecar): the GUI version of the CLI sidecar option. -->
-      <Border Classes="glassCard" Padding="20">
+      <Border Classes="glassCard" Padding="26,22">
         <StackPanel Spacing="14">
-          <SelectableTextBlock Text="Reference data (sidecar)" Classes="cardHeading" />
+          <SelectableTextBlock Text="Reference data (sidecar)" Classes="sectionHeading" />
           <StackPanel Spacing="4">
             <SelectableTextBlock Text="FOLDER IN USE" Classes="microLabel" />
             <SelectableTextBlock Text="{Binding ResolvedSidecar}" Classes="mono body" TextWrapping="Wrap" />

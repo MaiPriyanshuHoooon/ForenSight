@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ForenSight - Report ready</title><link rel="stylesheet" href="../foundation.css"><link rel="stylesheet" href="../theme-blue.css"><link rel="stylesheet" href="gui.css"><script src="gui.js"></script>
+<style>
+.verdict{position:relative;overflow:hidden;padding:var(--s6) var(--s8);background:radial-gradient(640px 320px at 0% 0%,rgba(255,69,58,.16),transparent 70%),var(--card-bg)}
+.verdict .big{font-size:56px;line-height:58px;font-weight:720;letter-spacing:-.045em;margin:var(--s2) 0 var(--s3)}
+.verdict .why{color:var(--label-2);font-size:var(--fs-callout);line-height:var(--lh-callout);max-width:46ch}
+.score{display:flex;align-items:baseline;gap:6px;margin-top:var(--s5)}.score b{font-size:var(--fs-title2);font-weight:650;letter-spacing:-.02em}
+.crit{display:grid;grid-template-columns:auto 1fr;gap:var(--s3);align-items:start;padding:var(--s3) 0}.crit+.crit{border-top:1px solid var(--hairline)}
+.crit .k{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--sev-critical-fill);color:var(--sev-critical)}.crit .k .ic{width:16px;height:16px}
+.crit .t{font-weight:580}.crit .d{color:var(--label-3);font-size:var(--fs-subhead)}
+.step{display:flex;gap:var(--s3);padding:var(--s3) 0}.step+.step{border-top:1px solid var(--hairline)}.step .n{width:24px;height:24px;border-radius:50%;background:var(--fill-1);display:grid;place-items:center;font-size:12px;font-weight:650;flex:none}
+.file{display:grid;grid-template-columns:1fr auto;gap:var(--s3);align-items:baseline;padding:var(--s2) 0}.file+.file{border-top:1px solid var(--hairline)}
+.file .h{font-family:var(--font-mono);font-size:11.5px;color:var(--label-3);letter-spacing:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s4)}.stats b{display:block;font-size:var(--fs-title3);font-weight:650;letter-spacing:-.02em}.stats span{color:var(--label-3);font-size:var(--fs-footnote)}
+.copied{color:var(--sev-low);font-size:var(--fs-footnote);opacity:0;transition:opacity var(--t-base) var(--ease)}.copied.on{opacity:1}
+</style></head>
+<body data-page="done" data-back="scan.html" data-next="../top/dashboard.html?theme=blue" data-nextlabel="Open report" data-note="Opens offline in any browser. Close ForenSight before unplugging the drive.">
+<div class="win"><main class="main"><div class="scroll">
+<div class="head" style="display:flex;justify-content:space-between;align-items:flex-end;gap:var(--s6)"><div><h1>Report ready</h1><p>The verdict, what to do next, and exactly what was saved.</p></div><span class="pill ok"><i data-ic="check"></i>All 11 modules ran</span></div>
+<div class="cols c21" style="align-items:start">
+ <div style="display:grid;gap:var(--s5)">
+  <div class="card verdict">
+   <div class="t-subhead c-2" style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:var(--sev-critical)"></span>Triage verdict for DESKTOP-69AG4NE</div>
+   <div class="big">Seize</div>
+   <div class="why">Active disk encryption and two live indicators mean evidence can vanish at power-off. Capture memory before anything else.</div>
+   <div class="score"><b>85</b><span class="c-3">of 100 · 48,312 facts · 23 linked findings · 6 min 42 s, elevated</span></div>
+  </div>
+  <div class="card p5"><div class="eyebrow">Three critical items</div>
+   <div class="crit"><span class="k"><i data-ic="lock"></i></span><div><div class="t">Full-disk encryption is active on C:</div><div class="d">BitLocker, XTS-AES 128, unlocked right now. Recovery key was read and is in the report.</div></div></div>
+   <div class="crit"><span class="k"><i data-ic="bolt"></i></span><div><div class="t">A known-bad program is running</div><div class="d">syshelper.exe from AppData\Local\Temp, started 21 Oct 12:31 UTC.</div></div></div>
+   <div class="crit"><span class="k"><i data-ic="net"></i></span><div><div class="t">A live connection to a flagged address</div><div class="d">svchost-update.exe to 203.0.113.50:443, established.</div></div></div>
+  </div>
+ </div>
+ <div style="display:grid;gap:var(--s5)">
+  <div class="card p5"><div class="eyebrow">Order of work</div>
+   <div class="step"><span class="n">1</span><div><div class="w6">Capture memory now</div><div class="t-footnote c-3">Before shutdown. It may hold the BitLocker key and live sessions.</div></div></div>
+   <div class="step"><span class="n">2</span><div><div class="w6">Cut the network link</div><div class="t-footnote c-3">Stops the live connection without powering off.</div></div></div>
+   <div class="step"><span class="n">3</span><div><div class="w6">Image C: while unlocked</div><div class="t-footnote c-3">Or keep the recovery key from the report.</div></div></div>
+   <div class="step"><span class="n">4</span><div><div class="w6">Seize D: and the container</div><div class="t-footnote c-3">The VeraCrypt volume needs its key or passphrase.</div></div></div>
+  </div>
+  <div class="card p5"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="eyebrow">Saved to E:\…\2026-CF-0905</div><span><span class="copied" id="copied">Copied </span><button class="btn ghost" id="copyh" style="height:26px;padding:0 6px"><i data-ic="copy"></i>Copy hashes</button></span></div>
+   <div class="file"><div><div class="w6">report.html</div><div class="h">SHA-256 4be1 9c07 … a3f2</div></div><span class="t-footnote c-3">8.4 MB</span></div>
+   <div class="file"><div><div class="w6">facts.json</div><div class="h">SHA-256 77d0 e1aa … 0c19</div></div><span class="t-footnote c-3">61 MB</span></div>
+   <div class="file"><div><div class="w6">case.sqlite</div><div class="h">SHA-256 c2f8 5b6e … 91de</div></div><span class="t-footnote c-3">74 MB</span></div>
+   <div class="file"><div><div class="w6">footprint.log</div><div class="h">SHA-256 0a93 d4c1 … 6b20</div></div><span class="t-footnote c-3">212 KB</span></div>
+  </div>
+ </div>
+</div>
+</div></main></div>
+<script>
+function init(){ const b=$('#copyh'),c=$('#copied'); b.addEventListener('click',()=>{c.classList.add('on');setTimeout(()=>c.classList.remove('on'),1600);}); }
+</script></body></html>

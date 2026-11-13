@@ -42,6 +42,8 @@
     <!-- Gateway #19 noise-classification path rules. Data, not constants, and replaceable by a
          sidecar noise-rules.json — see NoiseClassifier. -->
     <EmbeddedResource Include="Resources\noise-rules.json" />
+    <!-- PII severity ladder: public token contracts, genesis addresses and test cards; operators add more under <sidecar>/pii-known-public/*.txt. -->
+    <EmbeddedResource Include="Resources\pii-known-public.txt" />
   </ItemGroup>
 
   <!-- A3 wallet-secret shape guard (JsonHelpers.LooksLikeSecret round-3 audit fix): the canonical

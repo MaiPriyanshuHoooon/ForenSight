@@ -21,6 +21,9 @@ public sealed record CollectionContext
     /// in which case a phone that already encrypts its backups is not backed up and that is disclosed.</summary>
     public RedactedSecret? IosBackupPassword { get; init; }
 
+    /// <summary>The phone data categories the operator chose (<see cref="PhoneDataCategories"/> ids). Null = every category.</summary>
+    public IReadOnlySet<string>? PhoneCategories { get; init; }
+
     /// <summary>What this run reads — <see cref="TargetKind.Computer"/> unless <see cref="Device"/> is set.</summary>
     public TargetKind TargetKind => Device?.Kind ?? TargetKind.Computer;
 

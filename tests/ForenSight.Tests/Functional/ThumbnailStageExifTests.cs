@@ -19,7 +19,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
             ? new Fact("test.module", "Files", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?> { ["path"] = path })
             : new Fact("test.module", "Hash Set Match", FactClassification.ThreatAnomaly,
-                new Dictionary<string, string?> { ["path"] = path, ["reason"] = "synthetic" }, severity);
+                new Dictionary<string, string?> { ["path"] = path, ["reason"] = "synthetic", ["sourceModuleId"] = "crossplatform.filecategory" }, severity);
 
     private static string WriteJpegWithExif(string dir, string name, Action<ExifProfile>? configureExif)
     {
@@ -46,7 +46,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
             profile.SetValue(ExifTag.SerialNumber, "F2LZK1ABCD");
         });
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
 
         Assert.Equal("Apple", result[0].Fields[ThumbnailStage.ExifMakeField]);
         Assert.Equal("iPhone 15 Pro", result[0].Fields[ThumbnailStage.ExifModelField]);
@@ -61,10 +61,10 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, "no-exif.jpg", configureExif: null);
 
         var ex = Record.Exception(() =>
-            ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None));
+            ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog()));
 
         Assert.Null(ex);
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
         Assert.DoesNotContain(ThumbnailStage.ExifMakeField, result[0].Fields.Keys);
         Assert.DoesNotContain(ThumbnailStage.ExifModelField, result[0].Fields.Keys);
         Assert.DoesNotContain(ThumbnailStage.ExifOwnerNameField, result[0].Fields.Keys);
@@ -77,7 +77,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         using var dir = new TempDirectory();
         var path = WriteJpegWithExif(dir.Path, "empty-exif.jpg", profile => { });
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
 
         Assert.DoesNotContain(ThumbnailStage.ExifMakeField, result[0].Fields.Keys);
         Assert.DoesNotContain(ThumbnailStage.ExifModelField, result[0].Fields.Keys);
@@ -93,7 +93,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, "long-owner.jpg", profile =>
             profile.SetValue(ExifTag.OwnerName, overLong));
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
 
         var owner = result[0].Fields[ThumbnailStage.ExifOwnerNameField];
         Assert.NotNull(owner);
@@ -109,7 +109,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, "exact-owner.jpg", profile =>
             profile.SetValue(ExifTag.OwnerName, exact));
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
 
         Assert.Equal(exact, result[0].Fields[ThumbnailStage.ExifOwnerNameField]);
     }
@@ -122,7 +122,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, "hostile-make.jpg", profile =>
             profile.SetValue(ExifTag.Make, hostile));
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
 
         var make = result[0].Fields[ThumbnailStage.ExifMakeField];
         Assert.NotNull(make);
@@ -139,7 +139,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, "blank-owner.jpg", profile =>
             profile.SetValue(ExifTag.OwnerName, "   "));
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
 
         Assert.DoesNotContain(ThumbnailStage.ExifOwnerNameField, result[0].Fields.Keys);
     }
@@ -174,7 +174,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
 
         List<Fact>? result = null;
         var ex = Record.Exception(() =>
-            result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None));
+            result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog()));
 
         Assert.Null(ex);
         Assert.NotNull(result);
@@ -182,7 +182,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
     }
 
     [Fact]
-    public void MediumSeverityFact_WithFullExifData_SurfacesNoExifFields()
+    public void MediumSeverityFact_WithFullExifData_SurfacesExifFields()
     {
         using var dir = new TempDirectory();
         var path = WriteJpegWithExif(dir.Path, "medium-severity.jpg", profile =>
@@ -191,10 +191,11 @@ public sealed class ThumbnailStageExifTests : IDisposable
             profile.SetValue(ExifTag.Model, "OnePlus Nord CE 2");
         });
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path, Severity.Medium) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path, Severity.Medium) }, new FootprintLog());
 
-        Assert.DoesNotContain(ThumbnailStage.ExifMakeField, result[0].Fields.Keys);
-        Assert.DoesNotContain(ThumbnailStage.ExifModelField, result[0].Fields.Keys);
+        // Amendment 2026-11-12: Medium hits on an image are in scope.
+        Assert.Equal("OnePlus", result[0].Fields[ThumbnailStage.ExifMakeField]);
+        Assert.Equal("OnePlus Nord CE 2", result[0].Fields[ThumbnailStage.ExifModelField]);
     }
 
     [Fact]
@@ -204,7 +205,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, "low-severity.jpg", profile =>
             profile.SetValue(ExifTag.Make, "Apple"));
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path, Severity.Low) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path, Severity.Low) }, new FootprintLog());
 
         Assert.DoesNotContain(ThumbnailStage.ExifMakeField, result[0].Fields.Keys);
     }
@@ -216,7 +217,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, "unscored.jpg", profile =>
             profile.SetValue(ExifTag.Make, "Apple"));
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path, severity: null) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path, severity: null) }, new FootprintLog());
 
         Assert.DoesNotContain(ThumbnailStage.ExifMakeField, result[0].Fields.Keys);
     }
@@ -231,7 +232,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         var path = WriteJpegWithExif(dir.Path, $"qualifying-{severity}.jpg", profile =>
             profile.SetValue(ExifTag.Make, "Apple"));
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path, severity) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path, severity) }, new FootprintLog());
 
         Assert.Equal("Apple", result[0].Fields[ThumbnailStage.ExifMakeField]);
     }
@@ -247,7 +248,7 @@ public sealed class ThumbnailStageExifTests : IDisposable
         });
         var before = FileStat.Capture(path);
 
-        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        var result = ThumbTestHarness.AttachAndInline(new[] { Flagged(path) }, new FootprintLog());
         Assert.Equal("Apple", result[0].Fields[ThumbnailStage.ExifMakeField]);
 
         var after = FileStat.Capture(path);

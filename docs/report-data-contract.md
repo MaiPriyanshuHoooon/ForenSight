@@ -286,15 +286,42 @@ Each `#forensight-data-mN` island is a bare array of these, all sharing that isl
   `Severity` when present and only falls back to the old Classification-based heuristic
   (`ThreatAnomaly` -> High, `SystemContextMetric` -> Low) for facts where `Severity` is
   null/absent -- i.e. every collector-only fact, and any older payload predating this field.
-- `Fields.ThumbnailBase64` / `Fields.ThumbnailMime` (Gateway #16, `src/ForenSight.Core/ThumbnailStage.cs`)
-  are an optional PAIR inside the ordinary `Fields` dictionary, not new top-level `Fact`
-  properties -- no `Fact.cs`/`ForenSightJsonContext` change was needed. `ThumbnailStage` runs
-  post-analyzer, pre-write and attaches them only to facts with `Severity` in
-  `{High, CriticalFde, CriticalIoc}` **and** a `Fields.path` that resolves to a decodable image
-  under its size/dimension caps. `ThumbnailBase64` is raw base64 (no `data:` prefix);
-  `ThumbnailMime` is `"image/jpeg"` or `"image/png"` and is always present together with it. Both
-  keys are **absent, not null**, on every non-qualifying or undecodable fact -- the frontend
-  (`critical-hits.js`) checks for presence before rendering an `<img>`, never sets a blind `src`.
+- **Hit previews** (Gateway #16, amended 2026-11-12; `src/ForenSight.Core/ThumbnailStage.cs`,
+  `ReportBudget.InlineThumbnails`). These are optional keys inside the ordinary `Fields` dictionary,
+  so no `Fact.cs`/`ForenSightJsonContext` change was needed. They apply only to facts with `Severity`
+  Medium, High, CriticalFde or CriticalIoc. Every key is **absent, never null**, when it does not
+  apply.
+  - `ThumbnailFile`: the preview's path relative to the report folder, always `thumbs/<20 hex>.jpg`
+    or `.png`. It is set on every fact whose file rendered: an image hit with a `path` (Medium only
+    when the file has an image extension), or a PDF hit whose page the signed `pdf-render` helper
+    rendered (Gateway #16 §A.1; one JPEG per PDF page). The value is in facts.json, case.sqlite and
+    report.html. Several facts on one file (or one PDF page) share one preview.
+  - `ThumbnailMime`: `image/jpeg` or `image/png`. Always present together with `ThumbnailFile`.
+  - `ThumbnailBase64`: raw base64, no `data:` prefix. It is in **report.html only**: at most 500
+    facts, most severe first, newest within a tier, also bound by a 64 MB budget. facts.json and
+    case.sqlite never carry it.
+  - `ThumbnailSourceWidth` / `ThumbnailSourceHeight`: the source image's pixel size, as integer
+    strings. For a PDF hit, the rendered page's pixel size (equal to the preview's).
+  - `matchRegion`: `x,y,w,h[;x,y,w,h…]` in source pixels. When it
+    is present the tile draws a box at `region / ThumbnailSourceWidth|Height` × the displayed size.
+    Produced today only for PDF hits (PdfPig letter boxes, one per text line, touching boxes merged);
+    absent on a scanned/OCR-only page or a rotated page. OCR image boxes are still open.
+  - `snippetMatchStart` / `snippetMatchLength`: UTF-16 offset and length of the match inside
+    `contextSnippet`, so `snippet.slice(start, start + length)` is the match. They are set on any
+    Medium+ hit with both `contextSnippet` and `matchedValue` when the match is found in the snippet.
+    `offset` (existing) indexes the full source text, not the snippet.
+
+  **Gallery rule (front-end):**
+  - If `ThumbnailBase64` is present, render `data:${ThumbnailMime};base64,…`.
+  - Otherwise, if `ThumbnailFile` is present **and starts with `thumbs/`**, render
+    `<img src="./${ThumbnailFile}">` with an `onerror` that falls back to the snippet card ("preview
+    not inline — open report.html beside its thumbs/ folder"), as carved pictures already do. Never
+    use any other value as a `src`: a report must not issue a request outside its folder.
+  - Otherwise draw the snippet card from `contextSnippet` + `snippetMatchStart`/`Length`. A PDF hit
+    lands here whenever the helper is not provisioned, not in the signed manifest, or could not
+    locate/render the page (the footprint says which).
+  - Hide `ThumbnailBase64`, `ThumbnailMime`, `ThumbnailFile`, `ThumbnailSource*` and `snippetMatch*`
+    from field lists, the same way the two thumbnail keys already are.
 
 ### Carving sub-artifacts (`crossplatform.carving`)
 
@@ -305,6 +332,18 @@ Rendered by `modules/carved-files.js`, not the generic table, for every `Recover
 - `Carving Summary` rows: per format `format`, `headers_found`, `failed_validation`, `not_relevant`, `duplicates`, `kept`, `why_dropped`; one surface row `surface_verdict`, `zero_percent`, `high_entropy_percent`, `swept_percent`, `stride_bytes`.
 - Pictures use `<img loading="lazy">` with an `onerror` fallback ("preview unavailable - report.html is not next to its carved/ folder"); 120 rows are drawn per "Show more".
 
+### macOS App Usage sub-artifacts (`macos.artifacts`, 2026-11-13 round 5)
+
+All values are strings. `Severity` is null on all three (collector facts).
+
+**`App Usage`** keeps only `/app/usage`: one fact per **sitting** (one app's focus records less than 300 s apart with the screen never off between them; runs under 10 s in front are not listed). New fields: `focused_seconds` (time in front, not span), `span_seconds`, `record_count`, `raw_records` (JSON `[[startIso,endIso],...]`, every merged record), `local_day` (`yyyy-MM-dd` in the record's own `ZSECONDSFROMGMT`), `utc_offset_minutes`, `crosses_midnight` (`yes`/`no`; listed once, on the day it started), `after_midnight_seconds` (focused seconds between 00:00 and 05:00 local), `category` (`Productivity`/`Developer`/`Browsers`/`Social`/`Entertainment`/`Other`), `category_source` (`app-declared` from the app's `LSApplicationCategoryType`, `ForenSight table`, or `none`). Kept: `app`, `bundle_id`, `vendor`, `start_utc`, `end_utc`, `start_local_hour` (now from the record's own offset, not the host zone). **Removed:** `duration_seconds`, `segment_count`, `interaction`. The Android `App Usage` rows are unchanged (they carry no `focused_seconds`).
+
+**`App Usage Day`** (new): one fact per local day. `local_day`; `first_use_utc` / `last_use_utc` (clipped to the day); `ran_past_midnight`; `total_seconds` (all time in front that day, brief runs included); `sitting_count`; `brief_activation_count` (runs under 10 s, one per run, not per record); `screen_sessions` (device-level, any app, 5 min gap or screen off); `hourly_seconds` (JSON `{bundleId:[24 ints]}`, seconds per local hour; a sitting crossing midnight is split into the hours and days it truly falls in); `brief_activations` (JSON `[{bundle_id,start,end}]`, every raw record of every sub-10 s run, verbatim). Listed in `CorrelationTable.NotAnAct`.
+
+**`App Intents`** (new): one fact per `/app/intents` row. `intent` (`Messages` / `Calls` / `Media` / `Unspecified`), `time_utc`, `local_day`, `utc_offset_minutes`. Projected in the correlation engine as a Communicated act, exact time. These rows never appear in `App Usage`.
+
+Streams read but not emitted, with per-stream row counts in the footprint: `/notification/usage`, `/discoverability/signals`, `/knowledge-sync-*`, and any other stream; `/display/isBacklit` is read only to break sittings.
+
 ### Phone plain-check findings (`analyzers.keywordhash`, on `mobile.*` source facts)
 
 Single-record signals. Severity is set by the analyzer only; collectors are untouched. Every one carries `sourceModuleId` (`mobile.android` / `mobile.ios`), `sourceSubArtifact`, `record_id` (the source row id) and a plain-language `summary`.
@@ -312,6 +351,7 @@ Single-record signals. Severity is set by the analyzer only; collectors are unto
 - `Hash Match` over a message attachment: `sourceSubArtifact` = `Messages`, `matchKind` = `hash`, `sha256` (the one matched attachment hash; the message's `;`-separated `attachment_sha256` is split and each part checked), `listOrSet`, `record_id`, `direction`, `counterpart`, `timestamp_utc`. `path` and `md5` are absent. Severity is the known-bad set's (High by default). Known-good sets suppress as for files.
 - `Phone Watchlist Hit` (High): `watchKind` (`phone number` / `UPI id` / `IMEI`), `matchedValue` (as written in the operator's list), `listName` (the entry label, else the file name), `fieldName` (the source field), `sourceSubArtifact`, `record_id`, `direction`, `counterpart`, `timestamp_utc`. Wording: "In contact with a watchlisted <kind>" when `fieldName` is `counterpart` / `phone_numbers` / `phone_number` / `identifier`; "A message mentions a watchlisted <kind>" when it is `body`; "This device carries a watchlisted IMEI" on `Device`. A number is also tried as every separator-delimited sub-run ("9876543210 15:30"), and a trunk-0 number is not assumed Indian. Only Bitcoin and Ethereum wallets can match; other wallet lines are counted as rejected in the footprint. IMEI entries are checked on iPhone `Device` only (the Android Device fact has no IMEI) and the footprint says so per platform. Wallets in the same file feed the existing `Crypto Address Watchlist Hit` (same two wordings), and never replace an entry already on a crypto-addresses list.
 - `Known Stalkerware Package` (High, `mobile.android` `Installed Applications` only): `package`, `application`, `stalkerwareName`, `listType`, `installer`, `installed_on`, `record_id`.
+- Aggregated hits (2026-11-13, `KeywordHashAnalyzerModule.Track` / `CoalesceHits`): `PII Hit`, `Keyword Hit` and `Regex Hit` are ONE fact per (file content, normalised value, kind, list, field, artifact), never one per occurrence or page. Email and UPI are lower-cased, phone / card / Aadhaar / IMEI / ICCID are digits only, IBAN is space-stripped and upper-cased, keyword and regex values are lower-cased; wallet addresses and keys stay case-exact. The fact carries, only when it applies: `occurrenceCount` (absent when 1), `pages` (compact, "1–3, 7"; PDF `text_content` only), `firstPage`, `occurrences` (JSON array `[{offset, page|null, snippet}]`, first 25 occurrences; `occurrenceCount` is the full number), and for byte-identical copies (same `source_doc_sha256`) `pathCount` plus `alsoFoundAt` ("; "-joined other paths, `path` is the copy the headline was built from). Severity is the strongest occurrence, never a sum, and the 3+ distinct list terms step-up counts distinct terms. PDF `text_content` now holds a form feed (U+000C) before each page, which is how pages are derived.
 - `PII Hit` `pii:SeedPhrase`: `matchedValue` and `contextSnippet` show first and last word only ("legal ... yellow (12 words, middle withheld)"); High with a valid BIP-39 checksum when the valid window is the whole run of wordlist words or seed/recovery/phrase context is near; Medium otherwise (a 4-bit checksum passes by chance 1 time in 16 per window). The hit also carries `offset`, `matchLength` (the ORIGINAL phrase length) and, on phone facts, `record_id`, so the Communications view re-marks the span in the message body. The message body (and the source Messages record everywhere) keeps the phrase VERBATIM in facts.json, case.sqlite and report.html - the footprint says so; only the finding itself is masked.
 
 Operator files (offline, SHA-256 and entry count in the footprint; absent or unreadable = "NOT RUN" line worded accordingly, only on a phone scan; the stalkerware line says Android packages only, iOS bundle ids are not checked): `<sidecar>/mobile/watchlist.txt` (typed lines `phone:`, `upi:`, `imei:`, `wallet:`, optional `,label`) and `<sidecar>/mobile/stalkerware-ioc.yaml` (the Echap `ioc.yaml`). Hashsets are the existing `hashsets/known-bad`.

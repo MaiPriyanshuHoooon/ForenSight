@@ -34,14 +34,14 @@ public sealed class AndroidPhoneModule : ICollectorModule
     private static readonly TimeSpan ContentQueryTimeout = TimeSpan.FromMinutes(30);
 
     /// <summary>Artifacts the ADB fallback can read when the app could not.</summary>
-    private static readonly string[] FallbackArtifacts = { "sms", "calls", "contacts", "calendar", "apps", "accounts", "bluetooth" };
+    internal static readonly string[] FallbackArtifacts = { "sms", "calls", "contacts", "calendar", "apps", "accounts", "bluetooth" };
 
     /// <summary>The app sees what Android shows an ordinary app: only the accounts visible to it (Android 8+), and no bonded
     /// devices while Bluetooth is off. dumpsys reads the system's own list, so it is read too and wins when it holds more.</summary>
     private static readonly string[] SystemViewArtifacts = { "accounts", "bluetooth" };
 
     /// <summary>Artifacts only the app can read.</summary>
-    private static readonly (string Artifact, string Name)[] AppOnly = { ("mms", "MMS messages"), ("usage", "App Usage"), ("media", "Media listing") };
+    internal static readonly (string Artifact, string Name)[] AppOnly = { ("mms", "MMS messages"), ("usage", "App Usage"), ("media", "Media listing") };
 
     public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
@@ -117,35 +117,56 @@ public sealed class AndroidPhoneModule : ICollectorModule
             Disclose(context, "Android Phone: WARNING — airplane mode is OFF. The phone can receive messages, calls and remote-wipe commands " +
                 "while it is being examined (Gateway #26 §8 recommends airplane mode; this is a warning, not a refusal).");
 
-        // 1. The Collector app.
+        var selection = context.PhoneCategories;
+        bool Wanted(string artifact) => PhoneDataCategories.Selected(selection, CategoryOf(artifact));
+        var os = PhoneDataCategories.Selected(selection, PhoneDataCategories.Os);
+        if (selection is not null)
+            Disclose(context, "Android Phone: " + PhoneDataCategories.Describe(TargetKind.AndroidDevice, selection));
+
+        // 1. The Collector app — not installed at all when no selected category needs it (one less change to the phone).
         var phoneFolder = Path.Combine(context.OutputDirectory, "phone");
-        progress.SetActivity("Android: running the Collector app");
         var session = new CollectorSession(adb, context, Id);
         var evidence = new PhoneEvidenceManifest(context.OutputDirectory);
         AgentStreamParser? agent = null;
-        try { agent = await session.RunAsync(phoneFolder, cancellationToken); }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        var appNeeded = selection is not { Count: 0 }; // every Android category has an artifact the app streams
+        if (!appNeeded)
+            Disclose(context, "Android Phone: the Collector app was NOT installed — no selected category needs it, so the install/uninstall changes listed above did not happen.");
+        else
         {
-            // Includes the session's own stream timeout (an OperationCanceledException from its linked token):
-            // that is an agent failure, so the ADB fallback below still runs.
-            Disclose(context, $"Android Phone: the Collector app failed — {ex.GetType().Name}: {ex.Message}.");
+            progress.SetActivity("Android: running the Collector app");
+            try { agent = await session.RunAsync(phoneFolder, cancellationToken); }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Includes the session's own stream timeout (an OperationCanceledException from its linked token):
+                // that is an agent failure, so the ADB fallback below still runs.
+                Disclose(context, $"Android Phone: the Collector app failed — {ex.GetType().Name}: {ex.Message}.");
+            }
         }
         if (session.ApkSha256 is { } apkSha)
             evidence.Add(session.ApkInstalled ? "forensight-collector.apk (installed on the phone by this scan)" : "forensight-collector.apk (refused or install not confirmed — NOT installed by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
         if (session.StreamSha256 is { } streamSha && session.StreamPath is { } streamPath)
             evidence.Add("Collector app stream (adb forward, loopback)", "raw bytes the Collector app sent, saved exactly as received", streamSha, session.StreamBytes, evidence.StoredAs(streamPath), "every artifact the Collector app delivered");
-        if (agent is null)
+        if (agent is null && appNeeded)
             Disclose(context, $"Android Phone: the Collector app did not run ({session.Refusal ?? "see above"}). Every artifact below falls back to ADB.");
-        else
+        else if (agent is not null)
             DiscloseAgent(context, agent);
 
+        // The app streams every artifact (PROTOCOL.md has no per-artifact request), so unselected ones are dropped here; the raw stream keeps them.
         var facts = new List<Fact>(agent?.Facts ?? new List<Fact>());
+        var unselectedFromApp = facts.RemoveAll(f => f.SubArtifact != PhoneFacts.Device && !PhoneDataCategories.SelectedFor(TargetKind.AndroidDevice, selection, f.SubArtifact));
+        if (unselectedFromApp > 0)
+            Disclose(context, $"Android Phone: {unselectedFromApp:N0} row(s) the Collector app streamed belong to categories not selected by the operator and were dropped (they remain in the saved raw stream).");
         var provenance = new List<string>();
 
         // 2. The ADB fallback, per artifact the app did not deliver.
         var fallback = AgentStreamParser.ForFallback(Id);
         foreach (var artifact in FallbackArtifacts)
         {
+            if (!Wanted(artifact))
+            {
+                provenance.Add($"{artifact}: not selected by the operator");
+                continue;
+            }
             if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
             {
                 if (SystemViewArtifacts.Contains(artifact))
@@ -177,7 +198,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
         }
         foreach (var (artifact, name) in AppOnly)
         {
-            if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
+            if (!Wanted(artifact))
+                provenance.Add($"{artifact}: not selected by the operator");
+            else if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
                 provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
             else if (facts.Count(f => ArtifactOf(f) == artifact) is var partial and > 0)
                 provenance.Add($"{artifact}: PARTIAL — {partial:N0} row(s) arrived before the Collector app stopped; {name} has no ADB fallback, " +
@@ -198,23 +221,13 @@ public sealed class AndroidPhoneModule : ICollectorModule
                     deviceFields[k] = v;
         }
         // Posture: props + the package list already collected + one read of the policy service.
-        var devicePackages = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList();
-        deviceFields["root_indicators"] = AdbSystemCollectors.RootIndicators(props, devicePackages.Count == 0 ? null : devicePackages);
-        var policyText = await TryShellAsync(context, adb, cancellationToken, "dumpsys", "device_policy");
-        var (deviceOwner, profileOwner) = AdbSystemCollectors.ParseDevicePolicy(policyText);
-        // Takeover access is not a granted permission: read the enabled-service settings and active admins instead (read-only; checked on the Galaxy M21).
-        var accessibility = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_accessibility_services"));
-        var listeners = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_notification_listeners"));
-        var admins = AdbSystemCollectors.ParseActiveAdmins(policyText);
-        for (var i = 0; i < facts.Count; i++)
-            if (facts[i].SubArtifact == PhoneFacts.InstalledApplications && AndroidApps.WithTakeover(facts[i].Fields, accessibility, listeners, admins) is var withTakeover && !ReferenceEquals(withTakeover, facts[i].Fields))
-                facts[i] = facts[i] with { Fields = withTakeover };
-        Disclose(context, $"Android Phone: takeover access (accessibility service, notification listener, device admin) is read from 'settings get secure enabled_accessibility_services', 'enabled_notification_listeners' and the active admins in 'dumpsys device_policy' — {accessibility.Count:N0}, {listeners.Count:N0} and {admins.Count:N0} package(s) found.");
-        deviceFields["device_owner"] = deviceOwner;
-        deviceFields["profile_owner"] = profileOwner;
-        if (deviceOwner is null)
-            Disclose(context, "Android Phone: 'dumpsys device_policy' was refused or unreadable, so device-owner / work-profile (MDM) status is unknown. " +
-                "That parser has read a real dump (Galaxy M21, no owner), but has not yet met a phone that HAS an owner.");
+        if (!os)
+            deviceFields["root_indicators"] = deviceFields["device_owner"] = deviceFields["profile_owner"] = "not selected by the operator (OS Artifacts)";
+        else
+        {
+            await ReadPostureAsync(context, adb, props, facts, deviceFields, cancellationToken);
+            await ReadWifiAsync(context, adb, facts, cancellationToken);
+        }
         deviceFields["connected_via"] = agent is null ? "USB (ADB)" : $"ADB + Collector app v{agent.AgentVersion ?? "?"}";
         deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
         facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));
@@ -237,6 +250,59 @@ public sealed class AndroidPhoneModule : ICollectorModule
             "Collector app included. Their absence here is a limit of the method, not evidence that they are empty.");
         progress.ReportItems(facts.Count);
         return facts;
+    }
+
+    /// <summary>Posture (OS Artifacts): root indicators, device-owner/MDM status and takeover access on the app rows.</summary>
+    private async Task ReadPostureAsync(CollectionContext context, AdbClient adb, IReadOnlyDictionary<string, string> props, List<Fact> facts, Dictionary<string, string?> deviceFields, CancellationToken cancellationToken)
+    {
+        var devicePackages = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList();
+        deviceFields["root_indicators"] = AdbSystemCollectors.RootIndicators(props, devicePackages.Count == 0 ? null : devicePackages);
+        var policyText = await TryShellAsync(context, adb, cancellationToken, "dumpsys", "device_policy");
+        var (deviceOwner, profileOwner) = AdbSystemCollectors.ParseDevicePolicy(policyText);
+        // Takeover access is not a granted permission: read the enabled-service settings and active admins instead (read-only; checked on the Galaxy M21).
+        var accessibility = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_accessibility_services"));
+        var listeners = AndroidApps.ServicePackages(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "secure", "enabled_notification_listeners"));
+        var admins = AdbSystemCollectors.ParseActiveAdmins(policyText);
+        for (var i = 0; i < facts.Count; i++)
+            if (facts[i].SubArtifact == PhoneFacts.InstalledApplications && AndroidApps.WithTakeover(facts[i].Fields, accessibility, listeners, admins) is var withTakeover && !ReferenceEquals(withTakeover, facts[i].Fields))
+                facts[i] = facts[i] with { Fields = withTakeover };
+        Disclose(context, $"Android Phone: takeover access (accessibility service, notification listener, device admin) is read from 'settings get secure enabled_accessibility_services', 'enabled_notification_listeners' and the active admins in 'dumpsys device_policy' — {accessibility.Count:N0}, {listeners.Count:N0} and {admins.Count:N0} package(s) found.");
+        deviceFields["device_owner"] = deviceOwner;
+        deviceFields["profile_owner"] = profileOwner;
+        if (deviceOwner is null)
+            Disclose(context, "Android Phone: 'dumpsys device_policy' was refused or unreadable, so device-owner / work-profile (MDM) status is unknown. " +
+                "That parser has read a real dump (Galaxy M21, no owner), but has not yet met a phone that HAS an owner.");
+    }
+
+    /// <summary>Saved Wi-Fi networks (OS Artifacts): one 'cmd wifi list-networks' and one 'dumpsys wifi', merged to one row per network.</summary>
+    private async Task ReadWifiAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    {
+        async Task<string?> Run(params string[] tokens)
+        {
+            try { return await adb.ShellAsync(AndroidWifi.SubArtifact, ct, tokens); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Disclose(context, $"Android Wi-Fi Networks: 'adb shell {string.Join(' ', tokens)}' failed — {ex.GetType().Name}: {ex.Message}.");
+                return null;
+            }
+        }
+        var list = await Run("cmd", "wifi", "list-networks");
+        var dump = await Run("dumpsys", "wifi");
+        var r = AndroidWifi.Parse(list, dump);
+        facts.AddRange(r.Networks.Select(n => AndroidWifi.ToFact(Id, n)));
+        Disclose(context, $"Android Wi-Fi Networks: {r.Networks.Count:N0} saved network(s), one row each — 'cmd wifi list-networks' listed {r.ListRows:N0} (Android 11+ only), the Configured networks section of 'dumpsys wifi' held {r.DumpRows:N0}; " +
+            $"a network both saw is one row naming both sources. {r.NotUsers:N0} Passpoint, carrier-provisioned, app-suggested or temporary network(s) were removed at collection — they are not networks the person joined. " +
+            $"Wi-Fi passwords are never recorded; {r.PasswordLinesRedacted:N0} line(s) in the phone's output exposed a password-like value and were left out." +
+            (list is null ? " 'cmd wifi list-networks' was refused or is not supported on this Android version." : "") + (dump is null ? " 'dumpsys wifi' was refused." : ""));
+        if (dump is not null && !r.DumpSection)
+            Disclose(context, "Android Wi-Fi Networks: the 'WifiConfigManager - Configured networks Begin/End' markers were missing or appeared more than once in 'dumpsys wifi', so no dumpsys row was read (a nearby access point's name can imitate a marker).");
+        if (r.DumpOnly > 0)
+            Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network(s) were not in the 'cmd wifi list-networks' answer and were NOT recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
+        if (r.Unrecognised is { } sample)
+            Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen (passwords masked) — {sample}.");
+        Disclose(context, "Android Wi-Fi Networks: UNVERIFIED ON HARDWARE — the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
+            "Only the Configured networks section of 'dumpsys wifi' is read, never its scan results. dumpsys prints 'last connected' as the phone's local clock without a zone (and, up to Android 14, without a year), so it is shown as that text and not converted to UTC; AOSP prints no creation time. " +
+            "Output is untrusted text: a SAVED network whose name contains line breaks could still imitate a dumpsys header line inside the configured section when list-networks is unavailable (Android 10).");
     }
 
     private async Task<string?> RunFallbackAsync(AdbClient adb, string artifact, AgentStreamParser fallback,
@@ -304,6 +370,15 @@ public sealed class AndroidPhoneModule : ICollectorModule
             return $"failed — {ex.GetType().Name}: {ex.Message}";
         }
     }
+
+    /// <summary>The data category (<see cref="PhoneDataCategories"/>) a PROTOCOL.md artifact belongs to.</summary>
+    internal static string CategoryOf(string artifact) => artifact switch
+    {
+        "sms" or "mms" or "calls" or "contacts" or "calendar" => PhoneDataCategories.Comms,
+        "media" => PhoneDataCategories.Photos,
+        "apps" or "accounts" or "bluetooth" or "usage" => PhoneDataCategories.Os,
+        _ => throw new ArgumentOutOfRangeException(nameof(artifact), artifact, "no data category"), // a new artifact must pick one
+    };
 
     /// <summary>The PROTOCOL.md artifact a fact came from (sms vs mms share the Messages sub-artifact).</summary>
     private static string? ArtifactOf(Fact f) => f.SubArtifact switch

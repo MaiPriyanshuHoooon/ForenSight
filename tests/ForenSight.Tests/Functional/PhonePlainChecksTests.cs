@@ -134,13 +134,13 @@ public sealed class PhonePlainChecksTests
     }
 
     [Fact]
-    public async Task Seed_phrase_without_a_valid_checksum_is_Medium()
+    public async Task Seed_phrase_without_a_valid_checksum_is_Low_format_only()
     {
         using var t = new TempDirectory();
         const string bad = "legal winner thank year wave sausage worth useful legal winner thank zoo";
         var (f, _) = await Run(t.Path, Phone("mobile.ios", "Messages", ("body", $"note: {bad}")));
         var hit = Assert.Single(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase");
-        Assert.Equal(Severity.Medium, hit.Severity);
+        Assert.Equal(Severity.Low, hit.Severity);
         Assert.Equal("False", hit.Fields["checksumValid"]);
     }
 

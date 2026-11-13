@@ -54,10 +54,13 @@ internal static class AcquirerManifest
     public static (bool Allowed, string Detail) VerifyDigest(string acquirerName, string actualSha256Hex, byte[]? publicKeyOverride = null)
     {
         var asm = Assembly.GetExecutingAssembly();
-        var manifestBytes = ReadResource(asm, ManifestResource);
-        var sigBytes = ReadResource(asm, SignatureResource);
-        var publicKey = publicKeyOverride ?? ReadResource(asm, LicenseAnchor.ReleasePublicKeyResource);
+        return VerifyDigest(acquirerName, actualSha256Hex, ReadResource(asm, ManifestResource), ReadResource(asm, SignatureResource),
+            publicKeyOverride ?? ReadResource(asm, LicenseAnchor.ReleasePublicKeyResource));
+    }
 
+    /// <summary>The same refuse-unless-proven check over an explicit manifest + signature + key (tests sign one with the committed DEV release seed).</summary>
+    internal static (bool Allowed, string Detail) VerifyDigest(string acquirerName, string actualSha256Hex, byte[]? manifestBytes, byte[]? sigBytes, byte[]? publicKey)
+    {
         if (manifestBytes is null || sigBytes is null)
             return (false, "no signed acquirer manifest embedded — refusing to exec an unverifiable acquirer.");
         if (publicKey is null)

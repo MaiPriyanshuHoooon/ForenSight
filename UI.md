@@ -107,12 +107,13 @@ Page chrome in light: the gradient becomes `#f1f5f9 → #ffffff → #f1f5f9`, an
 
 ---
 
-## 2. Typography (v2.1 — IBM Plex, larger scale)
+## 2. Typography (v2.8 — one family: SF Pro on macOS, Inter elsewhere)
 
-- **UI font:** **IBM Plex Sans** — **self-hosted** (replaces Inter as of v2.1; enterprise-tool typography benchmarked against tier-one DFIR products). Bundle the `.woff2` files as embedded resources and declare `@font-face` with a local path (CSS) / embedded `FontFamily` resource (Avalonia). Verify the font actually renders in Plex, not a system fallback — a declared-but-never-loaded font was a real bug in a prior build.
-- **Monospace font:** **IBM Plex Mono** — self-hosted the same way (replaces JetBrains Mono; keeps the family consistent). Used for hashes, file paths, IPs, and log/console output.
-- **Weights:** 400 regular, 500 medium, 600 semibold (600 reserved for hero/metric numbers and the top-bar brand only).
-- **Scale (v2.1 — enlarged; the v2 scale read too small on real reports):** page title 24px · section heading 18px · card heading 16px · body 14–15px · label/caption 12–13px. Hero metric numbers 32–36px/600. Data-table cells 14px (mono cells 13px). Nothing interactive below 12px.
+- **One typeface family for everything, text and values alike (operator rule, 2026-11-13).** Hashes, file paths, IPs, timestamps, counts, code and console output use the same family as the UI text. There is **no monospace face** anywhere in the report or the GUI: IBM Plex Sans, IBM Plex Mono, SF Mono and every `monospace` fallback are retired.
+- **Font stack (CSS `--font`):** `-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", sans-serif`. On macOS that resolves to **SF Pro**, which is the system font and is **not bundled** (Apple's licence permits it on Apple platforms only). On Windows and Linux it resolves to **Inter** — **self-hosted**, SIL OFL-1.1, bundled as inlined `.woff2` (400/500/600/700, latin subset; Avalonia: embedded `FontFamily` resource). Inter sits **before** any Segoe/`system-ui` fallback so Windows and Linux never fall to Segoe UI. Verify the font actually renders in Inter, not a system fallback (`document.fonts.check('16px Inter')`) — a declared-but-never-loaded font was a real bug in a prior build. Canvas, SVG and chart code read the same stack from `src/report-template/src/modules/font.js` (`FONT_STACK`); keep it equal to `--font`.
+- **Values and alignment:** where digits must line up (tables, counts, hashes, timestamps, `.mono`/`code`/`pre`/`kbd` cells) set `font-variant-numeric: tabular-nums` on the same family instead of switching to a monospace face. Long hashes and paths keep their wrapping / ellipsis rules (`overflow-wrap:anywhere`, `text-overflow:ellipsis`). Licence text for Inter lives in `THIRD-PARTY-NOTICES.md` §2.8.
+- **Weights:** 400 regular, 500 medium, 600 semibold, 700 bold (600–700 reserved for hero/metric numbers, titles and the top-bar brand).
+- **Scale (v2.1 — enlarged; the v2 scale read too small on real reports):** page title 24px · section heading 18px · card heading 16px · body 14–15px · label/caption 12–13px. Hero metric numbers 32–36px/600. Data-table cells 14px (value cells 13px, tabular figures). Nothing interactive below 12px.
 - **Case:** sentence case for headings/labels/buttons. ALL CAPS only for 12px metric micro-labels with `letter-spacing: 0.5px`.
 
 ---
@@ -224,6 +225,19 @@ The static HTML report may be printed or screenshotted into a case file or evide
 - Chart series color order: `--accent-cyan` → `--secondary-violet` → `--warning-amber` → `--success-emerald` → `--low-slate`. Severity-specific charts always use the fixed severity mapping from §1, not this general order.
 - Smooth enter/transition animations on chart load; hover tooltips styled as a small glass panel matching §3.
 
+**v2.7 — App Usage category colors (LOCKED, 2026-11-13).** The Screen Time view colors every bar and app tile by app category. Six fixed tokens, none sharing a hue with the four severity tiers, identical in every chart, tile and legend:
+
+| Category | Dark / blue themes | Paper (light) | Token |
+|---|---|---|---|
+| Productivity | `#6ea8ff` | `#2f64cf` | `--cat-prod` |
+| Developer | `#a78bfa` | `#7a52d6` | `--cat-dev` |
+| Browsers | `#3cc4d8` | `#0c8fa6` | `--cat-brow` |
+| Social | `#f07fb0` | `#c93f80` | `--cat-soc` |
+| Entertainment | `#c2b6ff` | `#9684dc` | `--cat-ent` |
+| Other | `#8da4cc` | `#5b6b86` | `--cat-oth` |
+
+Defined in `src/report-template/src/next/styles/foundation.css` (dark base) and `theme-paper.css`. Story reuses the same tokens for its act kinds (download, trash, install, USB, first use) and draws dated findings in their severity color. Never add a seventh category color or recolor one per component.
+
 **v2.2 — OpenCTI-style widget grid (the report's dashboard design language; reference: OpenCTI dashboard):**
 - Dashboard views (global + per-module) are a **dense multi-column grid** of widget cards (3–4 columns on desktop, CSS grid, cards of varying spans), not a few large sparse cards.
 - Every widget card is headed by a **small UPPERCASE muted label** (12px, `letter-spacing: 0.5px`, `--text-muted`) naming the widget — e.g. "FACTS PER SUB-ARTIFACT", "CONNECTION STATES" — with the widget's chart/content below.
@@ -254,7 +268,7 @@ The static HTML report may be printed or screenshotted into a case file or evide
 2. **OS + scope selection** — detected OS as a locked cyan-accented badge; drive/volume checklist with cyan checkmarks; "select all" master toggle.
 3. **Module selection** — toggle switches (on = cyan) per module, filtered by OS + license tier.
 4. **Live scan view** — indeterminate progress bar in cyan, live phase-status string, live counters, log stream panel below (solid fill, no blur — see §3 performance note).
-5. **Licensing tab** — status pill (active = emerald / expired = high-rose), feature tier, expiry, device fingerprint (monospace), activation input.
+5. **Licensing tab** — status pill (active = emerald / expired = high-rose), feature tier, expiry, device fingerprint (tabular figures), activation input.
 6. **Result handoff** — primary cyan "Open report" button with the signature hover-glow.
 
 ---

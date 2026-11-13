@@ -1064,6 +1064,8 @@ internal static class PiiEngine
     // the major schemes plus the two an India-facing deployment actually meets, RuPay and UnionPay.
     // Add a range here if a real scan ever shows a genuine miss; that is cheaper and far more precise
     // than going back to accepting anything a human happened to put spaces in.
+    internal static bool HasCardIin(string digits) => HasKnownCardIinPrefix(digits);
+
     private static bool HasKnownCardIinPrefix(ReadOnlySpan<char> digits)
     {
         var n = digits.Length;

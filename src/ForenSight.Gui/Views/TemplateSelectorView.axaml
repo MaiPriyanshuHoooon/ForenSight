@@ -1,88 +1,63 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:local="using:ForenSight.Gui.Views"
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.TemplateSelectorView"
              x:DataType="vm:TemplateSelectorViewModel">
-  <ScrollViewer>
-    <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
-    <StackPanel Spacing="20" Margin="0,0,0,24">
-      <StackPanel Spacing="4">
-        <SelectableTextBlock Text="Case setup" Classes="sectionHeading" />
-        <SelectableTextBlock Text="Record the case this scan belongs to, choose where the report is saved, and pick how deep the analysis goes." Classes="body" />
-      </StackPanel>
-
-      <!-- Case number is MANDATORY (TemplateSelectorViewModel.IsValid) — it is written into the
-           report and every export, so a scan can never be produced unattributed. -->
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Text="CASE NUMBER" Classes="microLabel" />
-        <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" Width="280" HorizontalAlignment="Left" />
-        <!-- Bound to ShowCaseNumberError, NOT HasCaseNumberError: the field is invalid the instant
-             the wizard opens, and greeting the operator with a red error on a field they have not
-             touched is noise. It appears only once they try to move on, and disappears the moment
-             the value becomes valid — which is itself the "you can proceed now" signal. -->
-        <SelectableTextBlock Text="{Binding CaseNumberError}" Classes="caption"
-                   Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap" MaxWidth="520"
-                   HorizontalAlignment="Left"
-                   IsVisible="{Binding ShowCaseNumberError}" />
-      </StackPanel>
-
-      <!-- Moved here from the volume screen: this is case setup, and at the bottom of a long
-           volume list it was easy to scroll straight past. -->
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Text="REPORT OUTPUT FOLDER" Classes="microLabel" />
-        <SelectableTextBlock Text="The only location this scan ever writes to." Classes="caption" />
-        <Grid ColumnDefinitions="*,Auto" MaxWidth="720" HorizontalAlignment="Left">
-          <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
-            <SelectableTextBlock Text="{Binding OutputDirectory}" Classes="mono body" TextWrapping="Wrap" />
-          </Border>
-          <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseClicked" VerticalAlignment="Center" />
-        </Grid>
-      </StackPanel>
-
-      <!-- Display only: the report opens in this zone with a UTC switch; facts and exports stay UTC. -->
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Text="TIME ZONE" Classes="microLabel" />
-        <SelectableTextBlock Text="The zone the report shows times in. Defaults to this machine's own zone; the report can switch to UTC at any time." Classes="caption" />
-        <AutoCompleteBox x:Name="TimeZoneBox" ItemsSource="{Binding TimeZoneOptions}" SelectedItem="{Binding SelectedTimeZone}" Text="{Binding TimeZoneText}"
-                         FilterMode="Contains" MinimumPrefixLength="0" MaxDropDownHeight="320"
-                         Watermark="Type to search, e.g. Kolkata or London" Width="420" HorizontalAlignment="Left" />
-        <SelectableTextBlock Text="{Binding TimeZoneError}" Classes="caption"
-                   Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap" MaxWidth="520"
-                   HorizontalAlignment="Left" IsVisible="{Binding HasTimeZoneError}" />
-      </StackPanel>
-
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Text="CASE DATABASE" Classes="microLabel" />
-        <CheckBox IsChecked="{Binding SaveCaseDatabase}" Content="Save case database (.sqlite) with the report" />
-      </StackPanel>
-
-      <!-- Mode-first flow: Live Triage vs Lab Mode is the FIRST scanning decision — the template
-           list and ModuleSelectionView's Lab-only opt-in flags both derive FROM this choice, never
-           the other way around. -->
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Text="MODE" Classes="microLabel" />
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding !IsLabMode}"
-                  Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLiveModeTapped">
-            <StackPanel Spacing="14">
-              <TextBlock Text="Live Triage" Classes="cardHeading" />
-              <TextBlock Text="Fast on-scene pass — hashes, file metadata and the folders evidence usually hides in." Classes="body" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsLabMode}"
-                  Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLabModeTapped">
-            <StackPanel Spacing="14">
-              <TextBlock Text="Lab Mode" Classes="cardHeading" />
-              <TextBlock Text="Slower, deeper pass — reads inside documents and images. Meant for back at the lab, not the scene." Classes="body" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
+  <!-- The case form as ONE card at its natural height; the shell balances the right column against it. -->
+  <Border Classes="glassCard" Padding="28" VerticalAlignment="Top">
+    <StackPanel Spacing="22">
+      <!-- Case number is MANDATORY (TemplateSelectorViewModel.IsValid): it is written into the report and every export. -->
+      <StackPanel Spacing="8">
+        <TextBlock Text="Case number" Classes="fieldLabel" />
+        <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" HorizontalAlignment="Stretch">
+          <TextBox.InnerLeftContent><local:LineIcon Icon="doc" Width="18" Height="18" Margin="12,0,0,0" Foreground="{DynamicResource TextMutedBrush}" /></TextBox.InnerLeftContent>
+        </TextBox>
+        <!-- ShowCaseNumberError, not HasCaseNumberError: no red on a field the operator has not touched yet. -->
+        <TextBlock Text="{Binding CaseNumberError}" Classes="caption" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="{Binding ShowCaseNumberError}" />
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !HasCaseNumberError}">
+          <local:LineIcon Icon="check" Width="14" Height="14" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="Valid case number." Classes="caption" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
         </StackPanel>
       </StackPanel>
 
-      <!-- No named-template cards here by design: mode IS the only choice on this screen, and the
-           investigator picks exactly which modules to run on the next step either way. The named
-           catalog still ships and is still resolvable headlessly via the CLI's template flag. -->
+      <!-- Display only: the report opens in this zone with a UTC switch; facts and exports stay UTC. -->
+      <StackPanel Spacing="8">
+        <TextBlock Text="Report time zone" Classes="fieldLabel" />
+        <Grid>
+          <ComboBox x:Name="TimeZoneBox" ItemsSource="{Binding TimeZoneOptions}" SelectedItem="{Binding SelectedTimeZone}"
+                    MaxDropDownHeight="360" HorizontalAlignment="Stretch" Padding="40,9,12,9" />
+          <local:LineIcon Icon="clock" Width="18" Height="18" Margin="12,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False" Foreground="{DynamicResource TextMutedBrush}" />
+        </Grid>
+        <TextBlock Text="{Binding TimeZoneError}" Classes="caption" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="{Binding HasTimeZoneError}" />
+        <TextBlock Text="Display only. Defaults to this computer's zone; timestamps stay in UTC on disk. Type a letter to jump." Classes="caption" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <StackPanel Spacing="8">
+        <TextBlock Text="Report folder" Classes="fieldLabel" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <Border Grid.Column="0" Classes="wash" Padding="14,11">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <local:LineIcon Icon="folder" Width="18" Height="18" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+              <SelectableTextBlock Grid.Column="1" Text="{Binding OutputDirectory}" Classes="mono body" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+          <Button Grid.Column="1" Classes="ghost" Content="Choose…" Click="OnBrowseClicked" VerticalAlignment="Center" />
+        </Grid>
+        <TextBlock Text="The only location this scan ever writes to." Classes="caption" />
+      </StackPanel>
+
+      <Border Classes="row" BorderThickness="0,1,0,0" Padding="0,18,0,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3">
+            <TextBlock Text="Save a case database with the report" Classes="fieldLabel" />
+            <TextBlock Text="Writes case.sqlite next to the report, the same facts as facts.json." Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveCaseDatabase}" OnContent="" OffContent="" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
     </StackPanel>
-  </ScrollViewer>
+  </Border>
 </UserControl>

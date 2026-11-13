@@ -119,10 +119,11 @@ internal static class ContentSanitizer
             var clean = new StringBuilder(line.Length);
             foreach (var c in line)
             {
-                if (c == '\t' || !(c < 0x20 || c == 0x7F))
+                if (c == '\t' || c == '\f' || !(c < 0x20 || c == 0x7F))   // form feed is the PDF page marker
                     clean.Append(c);
             }
             var trimmed = clean.ToString().TrimEnd();
+            if (trimmed.Length == 0 && clean.Length > 0 && clean[0] == '\f') trimmed = "\f";   // an empty page still keeps its marker
             if (trimmed.Length == 0)
             {
                 // One blank line separates paragraphs; more is the source document's own padding.

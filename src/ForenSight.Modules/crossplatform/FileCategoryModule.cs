@@ -104,7 +104,7 @@ public sealed class FileCategoryModule : ICollectorModule
 
             var highValue = sweepWide
                 ? HighValueHashTargets.Resolve(Id, context,
-                    FileCategoryEngine.ResolveRemovableRoots(context.HostOs).ToList())
+                    FileCategoryEngine.ResolveRemovableRoots(context.HostOs, context.TargetPath))
                 : Array.Empty<(string Path, long? SizeBytes)>();
 
             var walkCandidates = categoryMatches

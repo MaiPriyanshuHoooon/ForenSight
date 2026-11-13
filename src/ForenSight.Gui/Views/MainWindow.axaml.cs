@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Styling;
 using Avalonia.Input;
 using ForenSight.Gui.Models;
 using ForenSight.Gui.ViewModels;
@@ -13,8 +12,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Closing += OnWindowClosing;
-        ActualThemeVariantChanged += (_, _) => SyncThemeToggle();
-        Opened += (_, _) => SyncThemeToggle();
     }
 
     private void OnScanSectionTapped(object? sender, TappedEventArgs e)
@@ -29,12 +26,6 @@ public partial class MainWindow : Window
             vm.GoToLicensingCommand.Execute(null);
     }
 
-    private void OnSearchTapped(object? sender, TappedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel vm)
-            vm.GoToSearchCommand.Execute(null);
-    }
-
     private void OnUpdatesTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)
@@ -45,21 +36,6 @@ public partial class MainWindow : Window
     {
         if (DataContext is MainWindowViewModel vm)
             vm.GoToSettingsCommand.Execute(null);
-    }
-
-    // UI.md §1a: session-only theme choice, applied to the live Application and written nowhere.
-    private void OnThemeTapped(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string tag } || Application.Current is null) return;
-        Application.Current.RequestedThemeVariant = tag == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;
-        SyncThemeToggle();
-    }
-
-    // Highlights the variant actually in effect, so it stays right while following the OS.
-    private void SyncThemeToggle()
-    {
-        foreach (var b in ThemeToggle.Children)
-            b.Classes.Set("active", b is Button { Tag: string t } && t == ActualThemeVariant.Key.ToString());
     }
 
     // Sidebar step jump. The Tag carries the WizardStep name; the VM owns every rule about whether
@@ -75,8 +51,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // The search screen decrypts its index to off-target ephemeral scratch on open — wipe it on
-    // window close even if the operator never clicked "Close index".
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)

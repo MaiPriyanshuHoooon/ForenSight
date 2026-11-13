@@ -112,7 +112,7 @@ the live checklist — read it at the start of any session that touches a collec
 as modules are done.** Order: Linux → Windows → macOS.
 
 **`docs/NOISE-REDUCTION-PLAYBOOK.md` is the PROCEDURE** — how the Windows pass was actually run,
-and the one to follow for Linux and macOS. Fable 5 plans (a section appended to
+and the one to follow for Linux and macOS. Opus 5.5 plans (never Fable; a section appended to
 `docs/PLAN-SYSTEM-NOISE-FILTERING.md`, measured against a real sweep); Sonnet builds; the main
 session owns the VM sweep, the survival gate and the calls a subagent must not make alone. Read it
 before starting a new OS pass — it carries the rules each round cost a round to learn.
@@ -456,10 +456,10 @@ Single locked theme: **v2 "Dark Glass"** — cyan/blue accent, glassmorphic card
 `UI.md` is a locked token source — don't invent new colors, blur values, or hover timings ad hoc. Key rules that are easy to miss:
 
 - Severity has four fixed tiers (Low/Medium/High/Critical) with fixed colors, used identically everywhere (badges, chart segments, table flags) — never recolor per component, and never add a fifth. **Critical carries two separable finding classes on that one tier** — `CriticalFde` (active full-disk encryption or a running encryptor) and `CriticalIoc` (a live indicator: a known-bad image running, or an ESTABLISHED socket to a known-bad endpoint) — rendered in the same color but kept distinguishable in tables and charts.
-- Medium→High promotion is **always a checksum, never a heuristic** (Luhn, Base58Check/bech32, EIP-55). A shape match alone stays Medium.
+- Hit severity is two axes (2026-11-12, `docs/HIT-SEVERITY-RULES.md`, code `HitRater.cs`): confidence (points from validation checks: checksum, issuer range, placeholder and sequence vetoes, label context) gives Weak/Plausible/Validated/Confirmed; inherent sensitivity (secret > financial > national ID > contact > technical) picks the tier; a hit outside a user's own file drops one tier, a known-public value is Low, Critical is never used for hits. Each hit records `confidence` and `severity_basis`; case-linked High (watchlist/hash/YARA) is decided elsewhere.
 - `backdrop-filter`/blur is for **static chrome only** (sidebar, header, modals, non-live dashboard cards). Any surface that live-updates during a scan (log stream, running counters, progress panel) uses a solid-ish fill with no backdrop-filter, for performance.
 - Progress UI must stay genuinely indeterminate — no artificial delays, no hardcoded percentages, no implying a known total when item count is unknown up front.
-- Fonts (IBM Plex Sans / IBM Plex Mono) must be self-hosted `.woff2`/embedded resources with verified rendering — declaring a font without confirming it loads was a real bug in a prior build.
+- Fonts: ONE typeface for text and values alike — SF Pro (system, not bundled) on macOS, Inter (OFL, bundled `.woff2` in the report, embedded TTF in the GUI) on Windows/Linux. No monospace and no IBM Plex anywhere; align digits with `tabular-nums` (operator, 2026-11-13). The bundled font must have verified rendering — declaring a font without confirming it loads was a real bug in a prior build.
 - The HTML report needs a `@media print` fallback that flattens glass/blur/glow for clean evidence-document exports.
 
 ## Licensing model (Planning.md §15 — gateway approved, BUILT)

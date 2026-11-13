@@ -29,6 +29,11 @@ const FIELD_LABELS = {
   contextSnippet: "Context",
   offset: "Offset",
   occurrenceCount: "Occurrences",
+  pages: "Pages",
+  firstPage: "First Page",
+  occurrences: "Each Occurrence (offset, page, context)",
+  pathCount: "Copies (same content)",
+  alsoFoundAt: "Also Found At",
   is_directory: "Item Type",
   // §4A: raw field names never ship as headers. These two are also easy to read as duplicates —
   // they are not. One hashes the FILE on disk, the other the text/bytes this tool extracted out of

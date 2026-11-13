@@ -140,6 +140,12 @@ var iosBackupPasswordFileOption = new Option<string?>("--ios-backup-password-fil
                   "encrypts its backups. Read into memory only; never logged. Without it such a phone is not backed up " +
                   "(device info, apps and crash logs still run) and the report says a password is required.",
 };
+var phoneDataOption = new Option<string?>("--phone-data")
+{
+    Description = "Phone only: the data categories to collect, as a comma list — iPhone: os, browser, comms, whatsapp, photos, notes; " +
+                  "Android: os, comms, photos (the report's phone groups). Omitted = all; 'none' = the Device row only. The Device row is always collected. " +
+                  "iPhone: any category takes the encrypted backup.",
+};
 var deviceOption = new Option<string?>("--device")
 {
     Description = "Scan a phone connected over USB instead of this computer: android:<serial> or ios:<udid>, " +
@@ -528,6 +534,7 @@ scanCommand.Options.Add(moduleOption);
 scanCommand.Options.Add(templateOption);
 scanCommand.Options.Add(targetOption);
 scanCommand.Options.Add(deviceOption);
+scanCommand.Options.Add(phoneDataOption);
 scanCommand.Options.Add(iosBackupPasswordFileOption);
 scanCommand.Options.Add(outputOption);
 scanCommand.Options.Add(labOption);
@@ -709,6 +716,17 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             if (string.IsNullOrEmpty(iosBackupPassword))
             {
                 Console.Error.WriteLine("--ios-backup-password-file: the file's first line is empty.");
+                return 1;
+            }
+        }
+
+        IReadOnlySet<string>? phoneCategories = null;
+        if (parseResult.GetValue(phoneDataOption) is { } phoneData)
+        {
+            phoneCategories = PhoneDataCategories.Parse(targetKind, phoneData, out var phoneDataError);
+            if (phoneCategories is null)
+            {
+                Console.Error.WriteLine($"--phone-data: {phoneDataError}");
                 return 1;
             }
         }
@@ -981,6 +999,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             recoverMemorySwapFiles: recoverMemorySwapFiles,
             carveWholeDisk: carveWholeDisk, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
+            pdfRenderer: ForenSight.Modules.Common.PdfPageRender.Render,
+            volumeRule: ForenSight.Modules.Common.MountBoundary.PathRule,
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
             reportFactCap: reportFactCap,
             hashAll: hashAll,
@@ -1004,7 +1024,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             device: device,
             evidenceSource: evidenceSource,
             iosBackupPassword: iosBackupPassword,
-            ocr: !noOcr);
+            ocr: !noOcr,
+            phoneCategories: phoneCategories);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

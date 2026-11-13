@@ -24,13 +24,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public string WorkersRangeLabel => $"WORKER THREADS (1–{MaxWorkers})";
 
     private readonly string _presetsFile;
+    private readonly string _themeFile;
     private List<PerformancePreset> _presets = new();
     private bool _applying;
 
     // ---- This machine (read once, no process spawn, no write) ---------------------------------
     public int Cores { get; } = Environment.ProcessorCount;
     public string RamText { get; } = $"{GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.#} GB";
-    public string OsText { get; } = $"{HostOsDetector.Current} · {RuntimeInformation.OSArchitecture}";
+    public string OsText { get; } = $"{OsNames.Display(HostOsDetector.Current)} · {RuntimeInformation.OSArchitecture}";
     public string DiskNote => "Disk type is checked against the target when the scan starts — an HDD drops to 1 module and 2 workers automatically.";
 
     // ---- Performance ---------------------------------------------------------------------------
@@ -77,9 +78,26 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>Raised when anything a scan or another screen reads from here has changed.</summary>
     public event Action? EffectiveChanged;
 
+    // ---- Appearance (colour theme, kept on the tool medium like the presets) --------------------
+    public IReadOnlyList<ThemeOption> Themes { get; } = AppTheme.CreateAll();
+    [ObservableProperty] private string? _themeMessage;
+
+    [RelayCommand]
+    private void SelectTheme(ThemeOption option)
+    {
+        foreach (var t in Themes) t.IsSelected = t == option;
+        AppTheme.Apply(option);
+        ThemeMessage = ThemeStore.Save(_themeFile, option.Key);
+    }
+
     public SettingsViewModel(string? root = null)
     {
         _presetsFile = PresetStore.PathFor(root ?? ScanSession.LicenseHome);
+        _themeFile = ThemeStore.PathFor(root ?? ScanSession.LicenseHome);
+        var saved = ThemeStore.Load(_themeFile);
+        var current = Themes.FirstOrDefault(t => t.Key == saved) ?? Themes.First(t => t.Key == AppTheme.DefaultKey);
+        current.IsSelected = true;
+        AppTheme.Apply(current);
         var (presets, error) = PresetStore.Load(_presetsFile);
         _presets = presets;
         PresetsMessage = error;
@@ -101,7 +119,18 @@ public sealed partial class SettingsViewModel : ViewModelBase
     }
 
     partial void OnModulesValueChanged(decimal? value) => OnEdited();
-    partial void OnWorkersValueChanged(decimal? value) => OnEdited();
+    partial void OnWorkersValueChanged(decimal? value)
+    {
+        OnPropertyChanged(nameof(WorkersSlider));
+        OnEdited();
+    }
+
+    /// <summary>The same worker count as <see cref="WorkersValue"/>, as a double for the slider (editing it leaves Auto, like the number box did).</summary>
+    public double WorkersSlider
+    {
+        get => (double)(WorkersValue ?? AutoWorkers);
+        set => WorkersValue = (decimal)Math.Round(value);
+    }
 
     // Editing either number in Auto or a preset leaves that mode: the list gains "Custom" and selects it.
     private void OnEdited()

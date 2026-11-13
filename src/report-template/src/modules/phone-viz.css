@@ -25,8 +25,8 @@
 .pv .chip.ok{color:var(--emerald);border-color:var(--emerald);background:color-mix(in srgb,var(--emerald) 10%,transparent)}
 .pv .note{font-size:12px;color:var(--t3);margin:10px 0 0}
 .pv svg.ch{display:block;width:100%;height:auto;overflow:visible}
-.pv svg text{font-family:"IBM Plex Sans",sans-serif;font-size:11.5px;fill:var(--t3)}
-.pv svg .mono{font-family:"IBM Plex Mono",monospace;font-size:11px}
+.pv svg text{font-family:var(--font);font-size:11.5px;fill:var(--t3)}
+.pv svg .mono{font-family:var(--font);font-variant-numeric:tabular-nums;font-size:11px}
 .pv svg .lab{fill:var(--t2);font-size:12.5px;letter-spacing:0;text-transform:none}
 .pv svg .grd{stroke:var(--color-border-rest);stroke-width:1}
 .pv svg .ax{stroke:var(--t3);stroke-width:1;opacity:.6}
@@ -69,7 +69,7 @@
 .pv .strip .nm{font-size:15px;font-weight:600;max-width:260px}
 .pv .strip .cnts{display:flex;gap:10px;font-size:13px;color:var(--color-text-secondary);align-items:center}
 .pv .strip .cnts span{display:inline-flex;gap:4px;align-items:center}
-.pv .strip .rng{font-size:12px;color:var(--color-text-muted);font-family:var(--font-mono)}
+.pv .strip .rng{font-size:12px;color:var(--color-text-muted);font-family:var(--font); font-variant-numeric: tabular-nums}
 .pv .strip .push{margin-left:auto;display:flex;gap:6px;align-items:center}
 .pv .seg{display:inline-flex;border:1px solid var(--color-glass-border);border-radius:8px;overflow:hidden}
 .pv .seg button{font:inherit;font-size:12px;padding:3px 10px;background:none;border:0;color:var(--color-text-secondary);cursor:pointer}
@@ -85,11 +85,11 @@
 .pv .dh span{font-weight:400;color:var(--color-text-muted)}
 .pv .ev{display:grid;grid-template-columns:48px 20px 20px 1fr auto;gap:8px;align-items:center;padding:3px 14px;font-size:13px;min-height:26px;border-bottom:1px solid transparent}
 .pv .ev:hover{background:var(--nav-hover-bg)}
-.pv .ev .tm{font-family:var(--font-mono);font-size:12px;color:var(--color-text-muted)}
+.pv .ev .tm{font-family:var(--font); font-variant-numeric: tabular-nums;font-size:12px;color:var(--color-text-muted)}
 .pv .ev .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
 .pv .ev .tx.open{white-space:normal;overflow-wrap:anywhere;cursor:pointer}
 .pv .ev .tx.sms{cursor:pointer}
-.pv .ev .du{font-family:var(--font-mono);font-size:12px;color:var(--color-text-secondary);text-align:right;min-width:60px}
+.pv .ev .du{font-family:var(--font); font-variant-numeric: tabular-nums;font-size:12px;color:var(--color-text-secondary);text-align:right;min-width:60px}
 .pv .ev.miss .tx{color:var(--color-warning-amber)}
 .pv .ev .dbar{display:block;height:3px;border-radius:2px;margin-top:2px;background:currentColor;opacity:.7}
 .pv mark.hit{background:rgba(245,158,11,.22);color:inherit;border-bottom:2px solid var(--color-warning-amber);border-radius:2px;padding:0 2px}
@@ -202,7 +202,7 @@ dialog.cor-overlay-max .pv.cw.inmax{margin:0}
   .pv .panes{display:block;height:auto}.pv .scroll{overflow:visible!important}.pv .lst{display:none}
   .pv .zi{width:100%!important}
 }
-.pv .mono{font-family:var(--font-mono);font-size:13px}
+.pv .mono{font-family:var(--font); font-variant-numeric: tabular-nums;font-size:13px}
 .pv .lbl{font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:var(--color-text-muted)}
 .pv .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pv .badge{display:inline-block;font-size:11px;line-height:16px;padding:0 8px;border-radius:999px;border:1px solid var(--color-border-rest);color:var(--color-text-secondary);white-space:nowrap}

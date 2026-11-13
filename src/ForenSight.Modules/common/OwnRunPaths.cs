@@ -40,11 +40,15 @@ internal sealed class OwnRunPaths
     /// <summary>Files (or directories) under <paramref name="directory"/> per <paramref name="options"/>, never
     /// descending into an own directory. The root itself is the caller's to check with <see cref="IsOwn"/>.</summary>
     public IEnumerable<string> Enumerate(string directory, bool directories, EnumerationOptions options) =>
+        Enumerate(directory, directories, null, options);
+
+    /// <summary>As above, and when <paramref name="boundary"/> is given also never descending into a mount point it prunes (a volume the operator did not select).</summary>
+    public IEnumerable<string> Enumerate(string directory, bool directories, MountBoundary? boundary, EnumerationOptions options) =>
         new FileSystemEnumerable<string>(directory, (ref FileSystemEntry e) => e.ToFullPath(), options)
         {
             ShouldIncludePredicate = (ref FileSystemEntry e) =>
                 e.IsDirectory == directories && (!directories || !IsOwn(e.ToFullPath(), count: false)),
-            ShouldRecursePredicate = (ref FileSystemEntry e) => !IsOwn(e.ToFullPath()),
+            ShouldRecursePredicate = (ref FileSystemEntry e) => !IsOwn(e.ToFullPath()) && (boundary is null || !boundary.ShouldSkip(e.ToFullPath())),
         };
 
     /// <summary>One footprint line when anything was skipped — the count of pruned entries, never silent.</summary>

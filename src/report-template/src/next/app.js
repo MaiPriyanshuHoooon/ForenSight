@@ -1,0 +1,87 @@
+// The `app` object every next-UI screen receives (CONTRACT.md). Data plumbing ported from main.js: document-hit reshape, verdict transport, lazy islands.
+// Beyond the contract: rawIndex, shown (modules minus correlation records), summary, truncations, footprint, subs(moduleId) -> Map<sub, Fact[]> in view grouping,
+// subFacts(moduleId, sub), truncationOf(moduleId, sub), loadPayload(), theme/zone helpers live in shell/.
+import { setDisplayTimeZone } from "../modules/dom.js";
+import { readModuleFacts, moduleFactsNow, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "../modules/data.js";
+import { splitDocumentViews, splitPairIds, resolveTruncation } from "../modules/document-split.js";
+import { CORRELATION_MODULE } from "../modules/correlation.js";
+import { isPhoneReport } from "../modules/phone.js";
+
+// B owns views/drawer.js; load it on demand so a missing file cannot break the build.
+const drawerMods = import.meta.glob("./views/drawer.js");
+
+export async function createApp(shell, hooks = {}) {
+  const footprint = Array.isArray(shell.FootprintEntries) ? shell.FootprintEntries : [];
+  const meta = shell.ScanMetadata ?? {};
+  if (meta.DisplayTimeZone) setDisplayTimeZone(meta.DisplayTimeZone, meta.ScanStartUtc);
+  const truncations = Array.isArray(shell.Truncations) ? shell.Truncations : [];
+  const stats = Array.isArray(meta.SubArtifactStats) ? meta.SubArtifactStats : [];
+
+  // the reshape runs over exactly the modules that need each other; an unreadable island degrades to the un-regrouped shape
+  const pairIds = splitPairIds(stats);
+  const splitGroups = new Map();
+  if (pairIds.length > 0) {
+    try {
+      const pairFacts = (await Promise.all(pairIds.map(readModuleFacts))).flat();
+      const grouped = groupFacts(pairFacts);
+      splitDocumentViews(pairFacts, grouped);
+      for (const id of pairIds) splitGroups.set(id, grouped.get(id) ?? new Map());
+    } catch {
+      splitGroups.clear();
+    }
+  }
+
+  const rawIndex = indexFromStats(stats);
+  rawIndex.get(CORRELATION_MODULE)?.delete("Triage Verdict");
+  const index = new Map();
+  for (const [moduleId, subs] of rawIndex) index.set(moduleId, splitGroups.has(moduleId) ? indexFromFacts(splitGroups.get(moduleId)) : subs);
+  for (const [moduleId, subs] of index) if (subs.size === 0) index.delete(moduleId);
+
+  const modules = resolveModules(meta, rawIndex);
+  const shown = modules.filter((m) => m.Id !== CORRELATION_MODULE);
+  const summary = summarizeIndex(rawIndex, index, shown);
+
+  const grouping = new Map();
+  const loaded = new Map();
+  // a module's island decoded once; rejects (never a silent empty) when the island is corrupt
+  const load = (moduleId) => {
+    if (!loaded.has(moduleId)) loaded.set(moduleId, readModuleFacts(moduleId).then(() => {
+      if (splitGroups.has(moduleId)) return splitGroups.get(moduleId);
+      if (!grouping.has(moduleId)) grouping.set(moduleId, groupFacts(moduleFactsNow(moduleId) ?? []).get(moduleId) ?? new Map());
+      return grouping.get(moduleId);
+    }));
+    return loaded.get(moduleId);
+  };
+  let all, pics;
+  const app = {
+    shell, meta, modules, shown, index, rawIndex, summary, truncations, footprint,
+    isPhone: isPhoneReport(meta),
+    hooks,
+    // the module's facts in view grouping (post document split)
+    async facts(moduleId) { return [...(await load(moduleId)).values()].flat(); },
+    async subs(moduleId) { return load(moduleId); },
+    async subFacts(moduleId, sub) { return (await load(moduleId)).get(sub) ?? []; },
+    // every island, raw as collected, Triage Verdict excluded
+    allFacts() {
+      return (all ??= Promise.all(modules.map((m) => readModuleFacts(m.Id))).then((l) => l.flat().filter((f) => f.SubArtifact !== "Triage Verdict")));
+    },
+    // every picture that carries a matched value, merged per picture and value; memoized, shared by the Gallery screen and the sidebar entry
+    pictures() {
+      return (pics ??= app.allFacts().then(async (fs) => (await import("./screens/gallery-model.js")).galleryTiles(fs, (id) => modules.find((m) => m.Id === id)?.DisplayName ?? id)));
+    },
+    // verbatim like main's loadPayload: every island including the Triage Verdict
+    async verbatimFacts() { return (await Promise.all(modules.map((m) => readModuleFacts(m.Id)))).flat(); },
+    async verdict() {
+      if (!modules.some((m) => m.Id === CORRELATION_MODULE)) return null;
+      return (await readModuleFacts(CORRELATION_MODULE)).find((f) => f.SubArtifact === "Triage Verdict") ?? null;
+    },
+    truncationOf: (moduleId, sub) => resolveTruncation(moduleId, sub, truncations),
+    async loadPayload() { return { ScanMetadata: meta, Facts: await app.verbatimFacts(), FootprintEntries: footprint, Truncations: truncations }; },
+    go(route) { if (location.hash === route) window.dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = route; },
+    async openRecord(fact, opts) {
+      const m = drawerMods["./views/drawer.js"] && (await drawerMods["./views/drawer.js"]());
+      if (m?.openRecord) return m.openRecord(app, fact, opts);
+    },
+  };
+  return app;
+}

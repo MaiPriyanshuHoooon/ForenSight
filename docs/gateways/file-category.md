@@ -274,3 +274,34 @@ set for size-less sets **and** lifts the 500 MB per-file cap.
   suspect chose.
 - Every collector distinguishes "found nothing" from "did not look", because for this class of
   artifact those are opposite findings.
+
+---
+
+## Amendment 2026-11-13: no module may scan a drive the operator did not select
+
+**Operator decision (overrides §5 #2 and §7.1 of this review, which approved automatic removable/external-volume intake).**
+"No module may scan a drive I didn't select."
+
+- `crossplatform.filecategory` no longer walks mounted external, removable or network volumes (`/Volumes/*`, `/media`, `/mnt`,
+  `/run/media`, other Windows drive letters) on its own. A mounted volume is read only when it is the volume that holds `--target`.
+- The rule is the shared `MountBoundary` (`src/ForenSight.Modules/common/MountBoundary.cs`): the target's own mount is entered,
+  the host's system volume group is entered when the target is the system root, everything else is skipped whole. On Windows any
+  drive letter other than the target's is skipped. A `/Volumes` or `/media`-style path stays skipped even when the kernel mount
+  table cannot be read (fail closed).
+- Every skipped mount is named in the footprint with counts ("N mount point(s) NOT entered ...").
+- The same rule now applies to every other module that enumerated volumes: the `--hash-all` sweep, the Encryption/FDE raw
+  first-sector read, FSEvents and Spotlight store discovery, and per-volume Trash. USB device HISTORY (plug-in logs, registry,
+  bookmarks) is evidence about devices, not a scan of them, and is unchanged.
+- To scan an external drive, point `--target` at it. Nothing else in this review changes.
+
+**Refinement (operator, same day): the rule is "no module SCANS a drive the operator did not select"** — no tree walk,
+content enumeration, hashing or content extraction of a foreign volume. These reads are EXEMPT and stay, each a fixed path
+(never a walk of the drive), disclosed in the footprint:
+
+- (a) Trash `.Trashes/<uid>` on `/Volumes/*` (Finder merges them into the user's Trash);
+- (b) FSEvents `.fseventsd` on mounted volumes (the OS's own log of file acts made while the drive was attached);
+- (c) Spotlight index presence (`.Spotlight-V100`) on mounted volumes (macOS merges attached-volume indexes into the user's search);
+- (d) encryption-state detection of attached drives (device metadata, not content), and USB/device history.
+
+NOT exempt, routed through `MountBoundary`: File Types (`crossplatform.filecategory`), the File Hash high-value / `--hash-all`
+sweep, content extraction, and any carving, YARA or other tree walk.

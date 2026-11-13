@@ -1,4 +1,4 @@
-import { el, pick, tsOf, clock, dayOf, bdi, clickable, vlist, famChips, sevTone, facets } from "./util.js";
+import { el, pick, tsOf, clock, dayOf, bdi, clickable, vlist, sevTone, facets } from "./util.js";
 
 const SUBS = ["Browsing History", "Search Terms", "Downloads", "Bookmarks", "Top Sites", "Open Tabs / Sessions", "Executable Download", "Download Provenance (Quarantine)"];
 const GAP = 30 * 60 * 1000;
@@ -16,6 +16,7 @@ function toEvent(f) {
 }
 
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
+const PLURAL = { visit: "visits", search: "searches", download: "downloads", bookmark: "bookmarks", site: "top sites", tab: "open tabs" };
 const KIND_LABEL = { visit: "Visit", search: "Search", download: "Download", bookmark: "Bookmark", site: "Top site", tab: "Open tab" };
 
 export const view = {
@@ -25,8 +26,7 @@ export const view = {
   render(container, ctx) {
     const r = el("div", { class: "bc-root bs" });
     container.replaceChildren(r);
-    const fam = ctx.family(SUBS);
-    const ev = fam.rows.map(toEvent);
+    const ev = ctx.rows.map(toEvent); // only the open sub-artifact's rows, never its siblings
     const stat = el("div", { class: "bc-bar" });
     const fb = facets(ev, [["Browser", (e) => e.browser], ["Type", (e) => KIND_LABEL[e.kind]]], () => draw());
     const holder = el("div", { class: "bs-holder" });
@@ -54,11 +54,12 @@ export const view = {
         const d = dayOf(s.start);
         if (d !== day) { items.push({ day: d }); day = d; }
         const n = (k) => s.ev.filter((e) => e.kind === k).length;
-        items.push({ ses: s, text: `${clock(s.start, true)} to ${clock(s.end, true)}  ·  ${s.ev.length} item(s): ${n("visit")} visits, ${n("search")} searches, ${n("download")} downloads` });
+        const mix = Object.keys(PLURAL).filter((k) => n(k)).map((k) => `${n(k)} ${PLURAL[k]}`).join(", ");
+        items.push({ ses: s, text: `${clock(s.start, true)} to ${clock(s.end, true)}  ·  ${s.ev.length} item(s): ${mix}` });
         s.ev.forEach((e) => items.push(e));
       }
       if (undated.length) { items.push({ day: "No timestamp" }); undated.forEach((e) => items.push(e)); }
-      stat.replaceChildren(el("span", { class: "bc-chip" }, `${shown.length} events`), el("span", { class: "bc-chip" }, `${sessions.length} sessions (a 30 minute gap starts a new one)`), el("span", { class: "bc-chip" }, `${shown.filter((e) => e.exe).length} executable downloads`), ...famChips(fam, "bc-chip"));
+      stat.replaceChildren(el("span", { class: "bc-chip" }, `${shown.length} events`), el("span", { class: "bc-chip" }, `${sessions.length} sessions (a 30 minute gap starts a new one)`), el("span", { class: "bc-chip" }, `${shown.filter((e) => e.exe).length} executable downloads`));
       vlist(ctx, holder, items, (it) => {
         if (it.day) return el("div", { class: "bs-day" }, it.day);
         if (it.ses) return el("div", { class: "bs-ses" }, [el("b", {}, bdi(it.ses.b)), el("span", { class: "bc-muted" }, it.text)]);

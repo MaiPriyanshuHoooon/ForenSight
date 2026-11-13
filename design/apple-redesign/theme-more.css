@@ -1,0 +1,124 @@
+/* Extra themes for comparison. All share one dark base: neutral labels, Apple dark system severity, dark text on light buttons.
+   Severity hues never change between themes; only canvas, materials, light and the interactive tint do. */
+.theme-pick { height: 34px; padding: 0 30px 0 12px; border-radius: var(--r-control); background: var(--fill-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23999' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center; box-shadow: 0 0 0 1px var(--hairline) inset; color: var(--label-1); font: 500 var(--fs-subhead) var(--font); appearance: none; -webkit-appearance: none; border: 0; cursor: pointer; }
+.theme-pick option { color: #111; }
+
+:is([data-theme="inkroom"], [data-theme="bluecards"], [data-theme="horizon"], [data-theme="abyss"], [data-theme="obsidian"], [data-theme="spruce"], [data-theme="ember"], [data-theme="aubergine"]) {
+  --label-1: rgba(246, 248, 252, .95);
+  --label-2: rgba(224, 230, 242, .70);
+  --label-3: rgba(212, 220, 236, .66);
+  --label-4: rgba(212, 220, 236, .32);
+  --sev-low: #30d158; --sev-medium: #ffd60a; --sev-high: #ff9f0a; --sev-critical: #ff453a;
+  --sev-low-fill: rgba(48, 209, 88, .15); --sev-medium-fill: rgba(255, 214, 10, .14); --sev-high-fill: rgba(255, 159, 10, .16); --sev-critical-fill: rgba(255, 69, 58, .19);
+  --hatch-ioc: repeating-linear-gradient(135deg, var(--sev-critical) 0 3px, rgba(255, 69, 58, .35) 3px 6px);
+  --tint: #3d9bff; --tint-strong: #78b9ff; --tint-fill: rgba(61, 155, 255, .18); --tint-ring: rgba(80, 165, 255, .6); --tint-fill-weak: rgba(61, 155, 255, .08); --tint-edge: rgba(80, 165, 255, .36);
+}
+:is([data-theme="inkroom"], [data-theme="bluecards"], [data-theme="horizon"], [data-theme="abyss"], [data-theme="obsidian"], [data-theme="spruce"], [data-theme="ember"], [data-theme="aubergine"]) .btn.primary { color: #08101c; }
+:is([data-theme="inkroom"], [data-theme="bluecards"], [data-theme="horizon"], [data-theme="abyss"], [data-theme="obsidian"], [data-theme="spruce"], [data-theme="ember"], [data-theme="aubergine"]) .sev.critical.fde { color: #200403; }
+:is([data-theme="inkroom"], [data-theme="bluecards"], [data-theme="horizon"], [data-theme="abyss"], [data-theme="aubergine"]) .sb-mark { background: linear-gradient(145deg, #64d2ff, #0a84ff 60%, #5e5ce6); }
+
+/* Blue room, black cards: the ROOM is ForenSight blue; every surface you read sits on a solid black card floating in it */
+[data-theme="inkroom"] {
+  --canvas: #08142b; --canvas-raised: #050c1a;
+  --fill-1: rgba(255, 255, 255, .075); --fill-2: rgba(255, 255, 255, .045); --fill-3: rgba(255, 255, 255, .025);
+  --hairline: rgba(255, 255, 255, .08); --hairline-strong: rgba(255, 255, 255, .16); --edge-light: rgba(200, 220, 255, .16);
+  --data: #8fa6c8; --data-soft: rgba(143, 166, 200, .34);
+  --card-bg: linear-gradient(180deg, #0b0d12, #08090d);
+  --hero-base: linear-gradient(180deg, #0c0e14, #08090d); --hero-glow: rgba(10, 132, 255, .2);
+  --mat-chrome: rgba(6, 8, 12, .9); --mat-toolbar: rgba(8, 20, 43, .6); --mat-sheet: rgba(10, 12, 17, .98); --mat-pop: rgba(18, 22, 30, .96);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 18px 40px -18px rgba(0, 4, 16, .9);
+}
+[data-theme="inkroom"] body::before { background: radial-gradient(1000px 700px at 30% -10%, rgba(10, 132, 255, .32), transparent 70%), radial-gradient(900px 700px at 100% 110%, rgba(64, 90, 255, .2), transparent 70%); }
+
+/* Black room, blue cards: a black page; the content itself is set on navy glass, so blue means "evidence here" */
+[data-theme="bluecards"] {
+  --canvas: #040507; --canvas-raised: #0a0c10;
+  --fill-1: rgba(150, 195, 255, .09); --fill-2: rgba(150, 195, 255, .055); --fill-3: rgba(150, 195, 255, .03);
+  --hairline: rgba(140, 185, 255, .13); --hairline-strong: rgba(140, 185, 255, .22); --edge-light: rgba(180, 215, 255, .26);
+  --data: #7ea6dc; --data-soft: rgba(126, 166, 220, .34);
+  --card-bg: linear-gradient(180deg, rgba(30, 80, 170, .26), rgba(18, 50, 120, .16));
+  --hero-base: linear-gradient(160deg, rgba(20, 90, 220, .4), rgba(14, 40, 110, .2)); --hero-glow: rgba(100, 210, 255, .18);
+  --mat-chrome: rgba(10, 12, 16, .86); --mat-toolbar: rgba(4, 5, 7, .6); --mat-sheet: rgba(12, 26, 54, .98); --mat-pop: rgba(20, 38, 74, .95);
+  --shadow-card: 0 1px 0 rgba(160, 205, 255, .1) inset, 0 16px 36px -18px rgba(0, 0, 0, .8);
+}
+[data-theme="bluecards"] body::before { background: radial-gradient(700px 500px at 60% -10%, rgba(10, 132, 255, .08), transparent 70%); }
+
+/* Horizon: blue light at the top of every page falling to black — the eye starts in colour (the verdict) and reads on in neutral */
+[data-theme="horizon"] {
+  --canvas: #030407; --canvas-raised: #0a0c11;
+  --fill-1: rgba(255, 255, 255, .075); --fill-2: rgba(255, 255, 255, .045); --fill-3: rgba(255, 255, 255, .025);
+  --hairline: rgba(255, 255, 255, .085); --hairline-strong: rgba(255, 255, 255, .16); --edge-light: rgba(200, 220, 255, .24);
+  --data: #8fa6c8; --data-soft: rgba(143, 166, 200, .34);
+  --card-bg: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .025));
+  --hero-base: linear-gradient(180deg, rgba(120, 180, 255, .1), rgba(255, 255, 255, .03)); --hero-glow: rgba(10, 132, 255, .22);
+  --mat-chrome: rgba(10, 18, 36, .7); --mat-toolbar: rgba(6, 22, 52, .5); --mat-sheet: rgba(14, 20, 34, .97); --mat-pop: rgba(22, 32, 54, .94);
+}
+[data-theme="horizon"] body::before { background: linear-gradient(180deg, rgba(10, 100, 230, .42) 0, rgba(10, 70, 180, .16) 360px, transparent 760px), radial-gradient(1200px 500px at 50% -12%, rgba(100, 210, 255, .16), transparent 70%); }
+
+/* Abyss: ForenSight Blue taken one stop deeper — near-black navy, light pools half as bright */
+[data-theme="abyss"] {
+  --canvas: #02050c; --canvas-raised: #060c1a;
+  --fill-1: rgba(150, 195, 255, .075); --fill-2: rgba(150, 195, 255, .045); --fill-3: rgba(150, 195, 255, .022);
+  --hairline: rgba(140, 185, 255, .1); --hairline-strong: rgba(140, 185, 255, .18); --edge-light: rgba(180, 215, 255, .18);
+  --data: #6f93c8; --data-soft: rgba(111, 147, 200, .32);
+  --card-bg: linear-gradient(180deg, rgba(120, 170, 255, .045), rgba(120, 170, 255, .02));
+  --hero-base: linear-gradient(180deg, rgba(120, 170, 255, .05), rgba(120, 170, 255, .02)); --hero-glow: rgba(10, 132, 255, .14);
+  --mat-chrome: rgba(4, 10, 22, .86); --mat-toolbar: rgba(2, 5, 12, .62); --mat-sheet: rgba(8, 15, 32, .98); --mat-pop: rgba(14, 24, 46, .95);
+}
+[data-theme="abyss"] body::before { background: radial-gradient(900px 640px at 18% -8%, rgba(10, 132, 255, .14), transparent 70%), radial-gradient(800px 700px at 100% 108%, rgba(60, 90, 255, .08), transparent 70%); }
+
+/* Obsidian: true #000 for OLED panels and dark rooms — no ambient light at all, solid cards, separation by hairline only */
+[data-theme="obsidian"] {
+  --canvas: #000; --canvas-raised: #0a0a0b;
+  --fill-1: rgba(255, 255, 255, .08); --fill-2: rgba(255, 255, 255, .05); --fill-3: rgba(255, 255, 255, .03);
+  --hairline: rgba(255, 255, 255, .1); --hairline-strong: rgba(255, 255, 255, .18); --edge-light: rgba(255, 255, 255, .12);
+  --data: #8e8e93; --data-soft: rgba(142, 142, 147, .34);
+  --card-bg: #0c0c0e; --hero-base: #0e0e10; --hero-glow: transparent;
+  --mat-chrome: rgba(10, 10, 11, .96); --mat-toolbar: rgba(0, 0, 0, .7); --mat-sheet: rgba(18, 18, 20, .99); --mat-pop: rgba(28, 28, 30, .98);
+  --shadow-card: 0 0 0 0 transparent;
+}
+[data-theme="obsidian"] body::before { background: none; }
+[data-theme="obsidian"] .sb-mark { background: linear-gradient(145deg, #3a3a3c, #1c1c1e); }
+
+/* Spruce: deep forest green with a mint tint — mint is kept teal-leaning so it never reads as the Low severity green */
+[data-theme="spruce"] {
+  --canvas: #03100c; --canvas-raised: #071a14;
+  --fill-1: rgba(150, 255, 215, .075); --fill-2: rgba(150, 255, 215, .045); --fill-3: rgba(150, 255, 215, .025);
+  --hairline: rgba(140, 240, 205, .11); --hairline-strong: rgba(140, 240, 205, .2); --edge-light: rgba(180, 255, 230, .22);
+  --tint: #5ad8cc; --tint-strong: #8de8df; --tint-fill: rgba(90, 216, 204, .17); --tint-ring: rgba(90, 216, 204, .55); --tint-fill-weak: rgba(90, 216, 204, .07); --tint-edge: rgba(90, 216, 204, .34);
+  --data: #7fb8a8; --data-soft: rgba(127, 184, 168, .32);
+  --card-bg: linear-gradient(180deg, rgba(150, 255, 215, .05), rgba(150, 255, 215, .024));
+  --hero-base: linear-gradient(180deg, rgba(150, 255, 215, .06), rgba(150, 255, 215, .025)); --hero-glow: rgba(40, 200, 160, .2);
+  --mat-chrome: rgba(6, 24, 18, .84); --mat-toolbar: rgba(3, 16, 12, .6); --mat-sheet: rgba(10, 30, 24, .98); --mat-pop: rgba(16, 42, 34, .95);
+}
+[data-theme="spruce"] body::before { background: radial-gradient(900px 640px at 18% -8%, rgba(30, 190, 150, .2), transparent 70%), radial-gradient(800px 700px at 100% 108%, rgba(20, 120, 140, .14), transparent 70%); }
+[data-theme="spruce"] .sb-mark { background: linear-gradient(145deg, #8de8df, #2fb3a3 60%, #16685f); }
+
+/* Ember: warm smoked-brown room with copper light; the tint goes ivory so no control ever looks like High or Medium */
+[data-theme="ember"] {
+  --canvas: #0d0806; --canvas-raised: #170f0b;
+  --fill-1: rgba(255, 220, 190, .075); --fill-2: rgba(255, 220, 190, .045); --fill-3: rgba(255, 220, 190, .025);
+  --hairline: rgba(255, 210, 175, .1); --hairline-strong: rgba(255, 210, 175, .19); --edge-light: rgba(255, 225, 200, .22);
+  --tint: #f3dcc4; --tint-strong: #fff0e0; --tint-fill: rgba(243, 220, 196, .14); --tint-ring: rgba(243, 220, 196, .5); --tint-fill-weak: rgba(243, 220, 196, .06); --tint-edge: rgba(243, 220, 196, .3);
+  --data: #b9a08e; --data-soft: rgba(185, 160, 142, .32);
+  --card-bg: linear-gradient(180deg, rgba(255, 220, 190, .05), rgba(255, 220, 190, .022));
+  --hero-base: linear-gradient(180deg, rgba(255, 200, 160, .07), rgba(255, 220, 190, .025)); --hero-glow: rgba(230, 110, 50, .22);
+  --mat-chrome: rgba(26, 15, 10, .86); --mat-toolbar: rgba(13, 8, 6, .6); --mat-sheet: rgba(30, 19, 14, .98); --mat-pop: rgba(44, 29, 21, .95);
+}
+[data-theme="ember"] body::before { background: radial-gradient(900px 640px at 18% -8%, rgba(220, 100, 40, .22), transparent 70%), radial-gradient(800px 700px at 100% 108%, rgba(160, 60, 40, .16), transparent 70%); }
+[data-theme="ember"] .sb-mark { background: linear-gradient(145deg, #ffcf9e, #d9773a 60%, #8a3a1c); }
+[data-theme="ember"] .btn.primary { color: #2a1508; }
+
+/* Aubergine: deep violet-ink with Apple indigo light — calm, unlike anything in forensic tooling */
+[data-theme="aubergine"] {
+  --canvas: #0a0614; --canvas-raised: #120b22;
+  --fill-1: rgba(200, 180, 255, .08); --fill-2: rgba(200, 180, 255, .048); --fill-3: rgba(200, 180, 255, .026);
+  --hairline: rgba(190, 170, 255, .12); --hairline-strong: rgba(190, 170, 255, .21); --edge-light: rgba(215, 200, 255, .24);
+  --tint: #9d8cff; --tint-strong: #c2b7ff; --tint-fill: rgba(157, 140, 255, .18); --tint-ring: rgba(157, 140, 255, .58); --tint-fill-weak: rgba(157, 140, 255, .07); --tint-edge: rgba(157, 140, 255, .36);
+  --data: #a297c8; --data-soft: rgba(162, 151, 200, .32);
+  --card-bg: linear-gradient(180deg, rgba(200, 180, 255, .055), rgba(200, 180, 255, .025));
+  --hero-base: linear-gradient(180deg, rgba(200, 180, 255, .065), rgba(200, 180, 255, .028)); --hero-glow: rgba(94, 92, 230, .26);
+  --mat-chrome: rgba(18, 11, 34, .86); --mat-toolbar: rgba(10, 6, 20, .6); --mat-sheet: rgba(22, 14, 42, .98); --mat-pop: rgba(34, 22, 62, .95);
+}
+[data-theme="aubergine"] body::before { background: radial-gradient(900px 640px at 18% -8%, rgba(94, 92, 230, .3), transparent 70%), radial-gradient(800px 700px at 100% 108%, rgba(191, 90, 242, .14), transparent 70%); }
+[data-theme="aubergine"] .sb-mark { background: linear-gradient(145deg, #c2b7ff, #5e5ce6 60%, #3a2a9a); }

@@ -1,0 +1,3 @@
+<Project>
+  <!-- Stops MSBuild importing the repo-root Directory.Build.targets: its release guard pins ForenSight's trust anchors, which this helper does not embed. The helper's own trust is its digest in the signed acquirer manifest. -->
+</Project>

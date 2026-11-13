@@ -31,6 +31,14 @@ export const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-mot
 /** A fact value that carries nothing ("None"/"null" are how collectors write a missing value). */
 export const ABSENT = (v) => v == null || v === "" || v === "None" || v === "null";
 export const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+/** Ellipsise text to a pixel width with the 2d context's current font; binary search on a 512-char cap, so a hostile label cannot stall a draw. */
+export const ellipsize = (g, text, px) => {
+  const t = text.length > 512 ? text.slice(0, 512) : text;
+  if (t === text && g.measureText(t).width <= px) return t;
+  let lo = 1, hi = t.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (g.measureText(t.slice(0, m) + "…").width <= px) lo = m; else hi = m - 1; }
+  return t.slice(0, lo) + "…";
+};
 // loops, not Math.min(...xs): a spread of a Lab-sized array overflows the call stack
 export const minOf = (xs, floor = Infinity) => { let m = floor; for (const x of xs) if (x < m) m = x; return m; };
 export const maxOf = (xs, floor = -Infinity) => { let m = floor; for (const x of xs) if (x > m) m = x; return m; };

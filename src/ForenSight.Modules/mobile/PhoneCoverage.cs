@@ -43,10 +43,10 @@ internal static class PhoneCoverage
         "only what the system exposes was read: its SMS, call, contact and app lists, the Collector app's stream and logcat";
 
     /// <summary>The state of one iOS app: parsed / in the backup but unparsed (with its file count) / not in the backup.</summary>
-    public static string Ios(string bundleId, BackupInventory? backup)
+    public static string Ios(string bundleId, BackupInventory? backup, bool backupNotSelected = false)
     {
         if (backup is null)
-            return "backup not read — this app's data was not collected";
+            return backupNotSelected ? "not selected — the operator selected no data category, so the backup was not taken" : "backup not read — this app's data was not collected";
         if (backup.ParserResults.TryGetValue(bundleId, out var result))
             return result;
         if (backup.DomainFiles is null)
@@ -66,7 +66,7 @@ internal static class PhoneCoverage
             || d.Key == "AppDomainGroup-group." + bundleId || d.Key.StartsWith("AppDomainGroup-group." + bundleId + ".", StringComparison.Ordinal)).Sum(d => d.Value);
 
     /// <summary>Stamps <c>data_coverage</c> on every iOS Installed Applications row and returns the footprint line naming the chat apps found.</summary>
-    public static string ApplyIos(List<Fact> facts, BackupInventory? backup)
+    public static string ApplyIos(List<Fact> facts, BackupInventory? backup, bool backupNotSelected = false)
     {
         var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < facts.Count; i++)
@@ -75,14 +75,14 @@ internal static class PhoneCoverage
                 continue;
             var id = facts[i].Fields.GetValueOrDefault("package") ?? "";
             installed.Add(id);
-            facts[i] = facts[i] with { Fields = new Dictionary<string, string?>(facts[i].Fields) { [Field] = Ios(id, backup) } };
+            facts[i] = facts[i] with { Fields = new Dictionary<string, string?>(facts[i].Fields) { [Field] = Ios(id, backup, backupNotSelected) } };
         }
         var found = installed.Concat(backup?.BackedUpApplications ?? Array.Empty<string>()).Where(IosChatApps.ContainsKey)
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(id => IosChatApps[id], StringComparer.Ordinal).ToList();
         return found.Count == 0
             ? "iPhone chat apps: none of the known messengers is in the installed list or the backup's application list."
             : "iPhone chat apps found (installed list plus the backup's application list) — " +
-              string.Join("; ", found.Select(id => $"{IosChatApps[id]} ({id}): {Ios(id, backup)}")) +
+              string.Join("; ", found.Select(id => $"{IosChatApps[id]} ({id}): {Ios(id, backup, backupNotSelected)}")) +
               ". An app with no parser yet is a limit of this scan, not evidence that its chats are empty.";
     }
 

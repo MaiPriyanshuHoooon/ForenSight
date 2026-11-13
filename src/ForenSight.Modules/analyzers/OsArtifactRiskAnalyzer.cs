@@ -257,19 +257,19 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
     private IEnumerable<Fact> ScoreOffHoursUsage(AnalysisContext context, CancellationToken ct)
     {
         var sessions = context.Facts
-            .Where(f => f.SubArtifact == "App Usage" && f.Fields.GetValueOrDefault("stream") == "/app/usage")
+            .Where(f => f.SubArtifact == "App Usage" && f.ModuleId == "macos.artifacts")
             .Select(f => (
                 Hour: int.TryParse(f.Fields.GetValueOrDefault("start_local_hour"), out var h) ? h : -1,
-                Seconds: long.TryParse(f.Fields.GetValueOrDefault("duration_seconds"), out var d) ? d : 0,
-                App: f.Fields.GetValueOrDefault("app") ?? f.Fields.GetValueOrDefault("value") ?? "unknown application",
+                Seconds: long.TryParse(f.Fields.GetValueOrDefault("focused_seconds"), out var d) ? d : 0,
+                App: f.Fields.GetValueOrDefault("app") ?? f.Fields.GetValueOrDefault("bundle_id") ?? "unknown application",
                 Start: f.Fields.GetValueOrDefault("start_utc")))
             .Where(s => s.Hour >= 0)
             .ToList();
 
         if (sessions.Count < MinimumSessionsForBaseline)
         {
-            if (sessions.Count > 0)
-                context.Footprint.Record(FootprintKind.Other, Id,
+            // Zero is disclosed too: a silent zero is how this rule went dark when a field it filtered on was removed.
+            context.Footprint.Record(FootprintKind.Other, Id,
                     $"Off-hours activity: NOT assessed — only {sessions.Count} app-usage session(s) are available and " +
                     $"at least {MinimumSessionsForBaseline} are needed before this machine's own working hours can be " +
                     "characterised. Absence of a finding here is absence of a baseline, not evidence of normal hours.");

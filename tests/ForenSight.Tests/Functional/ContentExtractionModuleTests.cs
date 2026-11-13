@@ -415,6 +415,23 @@ public sealed class ContentExtractionModuleTests
         static IEnumerable<string> ThrowIoException(string path) => throw new IOException($"Invalid argument : '{path}'.");
     }
 
+    [Fact]
+    public void AppleDouble_twin_of_an_existing_file_is_skipped_but_an_orphan_is_kept()
+    {
+        using var dir = new TempDirectory();
+        foreach (var n in new[] { "a.pdf", "._a.pdf", "._b.pdf" })
+            File.WriteAllText(Path.Combine(dir.Path, n), "x");
+        var footprint = new FootprintLog();
+
+        var results = ContentExtractionModule.EnumerateCandidates(dir.Path, footprint, "test", HostOs.Linux)
+            .Select(Path.GetFileName).ToList();
+
+        Assert.Contains("a.pdf", results);
+        Assert.DoesNotContain("._a.pdf", results);
+        Assert.Contains("._b.pdf", results);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("skipped 1 macOS '._' AppleDouble"));
+    }
+
     /// <summary>There is no candidate cap, and there must not be one. The old flat 20,000 was reached
     /// on a real macOS sweep by application-support trees and plug-in artwork, so the operator's own
     /// Downloads and Desktop pictures were never enumerated — a scan that looks complete and is

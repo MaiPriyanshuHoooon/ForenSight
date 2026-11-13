@@ -1,0 +1,332 @@
+[
+  {
+    "Name": "valid",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "unknown field ignored",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022,\u0022nonce\u0022:\u0022abc\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "duplicate key last wins (bad)",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022,\u0022fingerprint\u0022:\u0022nothex\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "duplicate key last wins (good)",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u0022nothex\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "wrong schema",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/2\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "schema absent",
+    "Json": "{\u0022schema\u0022:null,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "uppercase fingerprint",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169BD4EBD54A1E7B605E49BD29BDE671B8C730F5F48AD2B94483F8959B00C32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "short fingerprint",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c3\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "fingerprint number",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:123,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium empty",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium whitespace",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022  \\u00a0 \u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium null",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:null,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium 256",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "medium 257",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium 255 \u002B emoji (257 units)",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\uD83D\uDE00\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium ansi escape",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022PSSD\\u001b[2J\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium rtl override",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022PSSD\\u202eT7\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium zero width joiner",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022PSSD\\u200dT7\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium C1 control",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022PSSD\\u0085T7\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium supplementary format char",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022PSSD\\udb40\\udc01T7\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "medium lone surrogate",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022PSSD\\ud800\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "medium unicode fine",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022\u00DCn\u00EF \uD83D\uDE00 PSSD\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "tool_version object",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:{},\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "requested missing",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022m\u0022,\u0022host_os\u0022:\u0022o\u0022,\u0022tool_version\u0022:\u0022v\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "requested null",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:null}",
+    "Ok": false
+  },
+  {
+    "Name": "requested default",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00220001-01-01T00:00:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "requested default via offset",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00220001-01-01T01:00:00\u002B01:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "case-sensitive names",
+    "Json": "{\u0022Schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "trailing comma",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022,}",
+    "Ok": false
+  },
+  {
+    "Name": "array",
+    "Json": "[1]",
+    "Ok": false
+  },
+  {
+    "Name": "null",
+    "Json": "null",
+    "Ok": false
+  },
+  {
+    "Name": "not json",
+    "Json": "hello",
+    "Ok": false
+  },
+  {
+    "Name": "comment",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B00:00\u0022} // x",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00Z\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22t10:14:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22t10:14:00Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22 10:14:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22 10:14:00Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\u002B05",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B05\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\u002B0530",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B0530\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\u002B05:30",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B05:30\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00.1234567890123456Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00.1234567890123456Z\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00.12345678901234567Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00.12345678901234567Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00.Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00.Z\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T24:00:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T24:00:00Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T23:59:60Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T23:59:60Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-02-29T00:00:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-02-29T00:00:00Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2024-02-29T00:00:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222024-02-29T00:00:00Z\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\u002B14:00",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B14:00\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\u002B14:01",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B14:01\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\u002B15:00",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B15:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 0001-01-01T00:00:00\u002B01:00",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00220001-01-01T00:00:00\u002B01:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 9999-12-31T23:59:59-01:00",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00229999-12-31T23:59:59-01:00\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-9-22",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-9-22\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date \u002B2026-09-22",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u0022\u002B2026-09-22\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T10Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T10:14Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14Z\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date  2026-09-22T10:14:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u0022 2026-09-22T10:14:00Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\\u005a",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\\u005a\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00-00:00",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00-00:00\u0022}",
+    "Ok": true
+  },
+  {
+    "Name": "date 2026-09-22T10:14:00\u002B05:3",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22T10:14:00\u002B05:3\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 0000-01-01T00:00:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00220000-01-01T00:00:00Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-13-01T00:00:00Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-13-01T00:00:00Z\u0022}",
+    "Ok": false
+  },
+  {
+    "Name": "date 2026-09-22Z",
+    "Json": "{\u0022schema\u0022:\u0022forensight-license-request/1\u0022,\u0022fingerprint\u0022:\u00223169bd4ebd54a1e7b605e49bd29bde671b8c730f5f48ad2b94483f8959b00c32\u0022,\u0022medium\u0022:\u0022Samsung PSSD T7, 500.11 GB, USB\u0022,\u0022host_os\u0022:\u0022Darwin 25.2.0 Arm64\u0022,\u0022tool_version\u0022:\u00220.9.0\u0022,\u0022requested_utc\u0022:\u00222026-09-22Z\u0022}",
+    "Ok": false
+  }
+]

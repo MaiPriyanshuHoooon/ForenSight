@@ -11,6 +11,7 @@ import { buildVerdict, renderVerdict } from "./correlation-verdict.js";
 import { mountPhoneCorrelation } from "./phone-correlation.js";
 import { isPhone } from "./correlation-verdict.js";
 import { renderCoverage, renderUnlinked, NOT_EVALUABLE, parseRules } from "./correlation-summary.js";
+import { FONT_STACK } from "./font.js";
 
 // The Correlation page (gateway correlation-engine.md §4 P4, ported from demo v3): findings list, Flow and Graph tabs,
 // storyline, activity calendar and heatmap, Programs, Endpoints and Coverage — one page-wide date and account filter.
@@ -342,7 +343,7 @@ export function renderCorrelation(container, { facts, modules, truncations, scan
     const H = top + Math.max(1, lanes.length) * LH + 30;
     const scroller = el("div", { class: "cor-scroll" });
     storyCard.appendChild(scroller);
-    const svg = add(scroller, "svg", { width: W, height: H, "font-family": "IBM Plex Sans", role: "img", "aria-label": "Storyline of findings over time" });
+    const svg = add(scroller, "svg", { width: W, height: H, "font-family": FONT_STACK, role: "img", "aria-label": "Storyline of findings over time" });
     const NB = 48, bins = activityBins(model, state.acct, T0, T1, NB), bmax = maxOf(bins, 1), bh = (T1 - T0) / NB / 36e5;
     add(svg, "text", { x: 0, y: 16, fill: "var(--color-text-secondary)", "font-size": 12 }, "Machine activity");
     add(svg, "text", { x: 0, y: 31, fill: "var(--color-text-muted)", "font-size": 10.5 }, `dated acts per ${bh < 24 ? `${Math.max(1, Math.round(bh))} h` : `${Math.round(bh / 24)} days`}`);

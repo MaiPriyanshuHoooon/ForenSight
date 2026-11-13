@@ -45,11 +45,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
-  <!-- Self-hosted IBM Plex Sans + IBM Plex Mono TTFs, vendored straight from the official
-       IBM/plex GitHub release zips (ibm-plex-sans@1.1.0 / ibm-plex-mono@1.1.0,
-       fonts/complete/ttf) — UI.md v2.1 §2/§10: no Google Fonts, no system-font fallback.
-       Network was only used at build/vendoring time; the shipped binary embeds these TTFs
-       and stays fully offline. Loaded via the avares:// asset protocol in App.axaml. -->
+  <!-- Inter 4.1 TTFs (rsms/inter release, OFL-1.1, Inter-LICENSE.txt beside them), embedded and loaded via avares:// on Windows/Linux only; macOS uses the system font (UiFont.cs). -->
   <ItemGroup>
     <AvaloniaResource Include="Assets\Fonts\*.ttf" />
     <!-- The finalised logo, embedded as an avares:// asset — the window icon and the splash

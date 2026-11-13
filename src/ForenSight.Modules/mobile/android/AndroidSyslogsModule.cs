@@ -31,6 +31,11 @@ public sealed class AndroidSyslogsModule : ICollectorModule
             Disclose(context, "Syslogs: this run's target is not an Android phone, so nothing was collected.");
             return Array.Empty<Fact>();
         }
+        if (!PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os))
+        {
+            Disclose(context, "Syslogs: not selected by the operator (OS Artifacts), so no bugreport was requested from the phone and nothing was collected.");
+            return Array.Empty<Fact>();
+        }
         Disclose(context, "Syslogs: VERIFIED ON HARDWARE on one Samsung Galaxy M21 (SM-M215F), Android 12 (2026-10-31; live bugreport, logcat and parsing). Other makers and Android versions have not been verified yet; treat an empty or partial result from them with that in mind. " +
             "Changes made to the phone (disclosed by design): 'adb bugreport' asks the phone's dumpstate service for a bugreport; it takes several minutes, shows a notification on the phone, " +
             "and writes the bugreport zip on the PHONE (under the shell app's bugreports folder) as well as copying it here. ForenSight does not delete that zip; Android removes old ones itself. " +

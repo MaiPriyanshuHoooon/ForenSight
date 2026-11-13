@@ -1238,8 +1238,9 @@ internal static class CorrelationTable
                 Item: F("event"), Detail: F("Log lines|record_count"), Group: Triage.Removable));
         Add(Ph, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Keys: Ks(K(JoinKind.Url, Norm.Url, "url")), Item: F("url"), Group: Triage.Internet, Tag: "visit"));
 
-        Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Exact, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Vendor|vendor", "Time used (s)|duration_seconds"),
+        Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Time in front|focused_seconds", "Focus records|record_count"),
             EndFields: F("end_utc")));
+        Add(Mac, "App Intents", new Projection(ActKind.Communicated, TimeKind.Exact, F("time_utc"), Item: F("intent"), Detail: F("Intent|intent")));
         Add(Mac, "Download Provenance (Quarantine)", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),   // the downloading app is an agent, not a person: no account
             Item: F("file_name"), Detail: F("Source|downloaded_from_url", "Downloaded by|responsible_app_name"), Group: Triage.Internet, Sig: Sig.Family));
         Add(Mac, "Downloads Without Source URL", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),
@@ -1397,7 +1398,11 @@ internal static class CorrelationTable
     /// <summary>Sub-artifacts that are not acts, each with the reason (tripwire-tested against the About-this-artifact registry).</summary>
     public static readonly IReadOnlyDictionary<string, string> NotAnAct = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk, ["Event Record"] = "uncurated Lab catch-all bucket; curated event ids are projected under their own sub-artifacts",
+        ["App Usage Day"] = "daily aggregate of App Usage sittings; the sittings are projected on their own",
+        ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk,
+        ["Document Extraction"] = "a content match inside a file, not an act; the file's own acts are projected from file-system and activity sources",
+        ["Files With No Findings"] = "coverage disclosure of files read without a hit; records no act",
+        ["Event Record"] = "uncurated Lab catch-all bucket; curated event ids are projected under their own sub-artifacts",
         ["APFS Snapshot (Deleted)"] = Bulk, ["ext4 Journal (Deleted)"] = Bulk, ["XFS Log (Deleted)"] = Bulk,
         ["Btrfs Backup Roots / Orphaned Leaves (Deleted)"] = Bulk, ["Podman Deleted File (Whiteout)"] = Bulk,
         ["Podman Upper Layer"] = Bulk, ["Podman Volume Content"] = Bulk, ["Podman Image Baseline"] = Bulk, ["Podman Container Changes"] = Bulk,
@@ -1431,6 +1436,7 @@ internal static class CorrelationTable
         ["WhatsApp Group Summary"] = "per-chat roll-up of the WhatsApp Group Events rows, which carry each notice's own time and actor; it counts them and records no act of its own",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
+        ["Android Wi-Fi Networks"] = "saved-network list; Android keeps one last-connected time that an automatic reconnect overwrites, and nothing separates a person joining from the phone rejoining on its own (the iPhone does keep that split), so it is not projected as an act",
         ["Shutdown Delays"] = "reboot record of the phone; updates and automatic restarts write it too, so a restart is not a person's act (the lingering-program fields are read by the indicator matcher)",
         ["Running Processes"] = State, ["Process Activity"] = "power-log telemetry of every program the phone ran; apps and the OS launch themselves, so it records no act by a person",
         ["Activation History"] = "activation-service bookkeeping; names no actor (an erase or re-activation is read from the row itself)",

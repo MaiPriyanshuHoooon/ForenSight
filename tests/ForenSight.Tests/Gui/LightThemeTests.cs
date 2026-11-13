@@ -88,13 +88,16 @@ public sealed class LightThemeTests
     }
 
     [Fact]
-    public void Theme_toggle_handler_does_no_file_io()
+    public void Theme_choice_is_saved_only_into_an_existing_tool_folder()
     {
-        var src = File.ReadAllText(Path.Combine(Gui, "Views", "MainWindow.axaml.cs"));
-        var start = src.IndexOf("void OnThemeTapped", StringComparison.Ordinal);
-        var body = src[start..src.IndexOf("\n    }\n", start, StringComparison.Ordinal)];
-        foreach (var banned in new[] { "File.", "Directory.", "Stream", "Path.", "Process", "Settings", "Preferences", "Registry", "WriteAll" })
-            Assert.DoesNotContain(banned, body);
+        using var dir = new TempDirectory();
+        var missing = ForenSight.Gui.Models.ThemeStore.PathFor(Path.Combine(dir.Path, "no-such-tool-folder"));
+        Assert.NotNull(ForenSight.Gui.Models.ThemeStore.Save(missing, "Spruce"));
+        Assert.False(Directory.Exists(Path.Combine(dir.Path, "no-such-tool-folder")));
+
+        var file = ForenSight.Gui.Models.ThemeStore.PathFor(dir.Path);
+        Assert.Null(ForenSight.Gui.Models.ThemeStore.Save(file, "Spruce"));
+        Assert.Equal("Spruce", ForenSight.Gui.Models.ThemeStore.Load(file));
     }
 
     private static void OnUi(Action a)

@@ -24,26 +24,26 @@ public sealed class PiiAadhaarSeverityTests
     private static async Task<IReadOnlyList<Fact>> AnalyzeAsync(string content, string? path = null)
     {
         var fields = new Dictionary<string, string?> { ["content"] = content };
-        if (path is not null) fields["path"] = path;
+        fields["path"] = path ?? "/Users/x/Documents/a.txt";   // a user file unless a test says otherwise
         var facts = new List<Fact> { new("crossplatform.filecategory", "Notes", FactClassification.SystemContextMetric, fields) };
         var context = new AnalysisContext { Facts = facts, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), SidecarBaseDirectory = Sidecar };
         return await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
     }
 
     [Fact]
-    public async Task Checksum_valid_Aadhaar_near_a_proximity_keyword_is_High()
+    public async Task Checksum_valid_Aadhaar_near_a_proximity_keyword_is_Medium_in_a_user_file()
     {
         var findings = await AnalyzeAsync($"Aadhaar number on file: {ValidAadhaar}");
         var hit = Assert.Single(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:IndianAadhaar");
-        Assert.Equal(Severity.High, hit.Severity);
+        Assert.Equal(Severity.Medium, hit.Severity);
     }
 
     [Fact]
-    public async Task Checksum_valid_Aadhaar_with_no_proximity_keyword_stays_Medium()
+    public async Task Checksum_valid_Aadhaar_with_no_proximity_keyword_is_only_Plausible_so_Low()
     {
         var findings = await AnalyzeAsync($"order reference {ValidAadhaar} confirmed");
         var hit = Assert.Single(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:IndianAadhaar");
-        Assert.Equal(Severity.Medium, hit.Severity);
+        Assert.Equal(Severity.Low, hit.Severity);   // Verhoeff alone passes 1 in 10 random numbers
     }
 
     [Fact]

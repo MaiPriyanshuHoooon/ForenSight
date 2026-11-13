@@ -16,8 +16,15 @@ public static class LicenseService
     // ForenRam replaced it, and its binaries were removed from the sidecar entirely on 2026-09-13,
     // so no third-party Windows acquirer is reachable, pinnable or shipped. An acquirer that is not
     // pinned here is refused at exec time (fail-closed), never trusted.
+    // The PDF page render helper + its pdfium (Gateway #16 §A.1) are pinned by their sidecar-relative path, one slot per shipped RID.
     private static readonly string[] AcquirerBinaryNames =
-        { "avml", "avml-aarch64", "forenram_x64.exe", "forenram_arm64.exe" };
+    {
+        "avml", "avml-aarch64", "forenram_x64.exe", "forenram_arm64.exe",
+        "pdf-render/macos-arm64/pdf-render", "pdf-render/macos-arm64/libpdfium.dylib",
+        "pdf-render/macos-x64/pdf-render", "pdf-render/macos-x64/libpdfium.dylib",
+        "pdf-render/linux-x64/pdf-render", "pdf-render/linux-x64/libpdfium.so",
+        "pdf-render/windows-x64/pdf-render.exe", "pdf-render/windows-x64/pdfium.dll",
+    };
 
     /// <summary>Start reading the tool medium's serial in the background so a scan's gate does not wait on it.</summary>
     public static void PrewarmMediumRead() => DeviceFingerprint.Prewarm();

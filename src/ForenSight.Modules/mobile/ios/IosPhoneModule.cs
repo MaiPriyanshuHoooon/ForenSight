@@ -77,13 +77,18 @@ public sealed class IosPhoneModule : ICollectorModule
         var deviceFact = DeviceFact(info, device);
         facts.Add(deviceFact);
         var posture = new Dictionary<string, string?>();
+        var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
+        if (context.PhoneCategories is { } chosen)
+            Disclose(context, "iPhone: " + PhoneDataCategories.Describe(TargetKind.IosDevice, chosen));
 
         // 4 starts now: crash reports come over their own service (crashreportcopymobile), so they copy while the apps list and the backup run.
         var crash = new CrashCopy();
-        var crashPull = StartCrashReports(context, idevice, phoneFolder, crash, cancellationToken);
+        var crashPull = os ? StartCrashReports(context, idevice, phoneFolder, crash, cancellationToken) : null;
 
         // 2. Installed (user) apps — Apple's own apps are not listed by installation_proxy's user list (§7).
-        if (idevice.Tool("ideviceinstaller") is not null)
+        if (!os)
+            Disclose(context, "iPhone: OS Artifacts not selected by the operator — installed apps, crash logs, accounts, Wi-Fi networks and device posture were not read.");
+        else if (idevice.Tool("ideviceinstaller") is not null)
         {
             progress.SetActivity("iPhone: listing apps");
             // 'list --user' is ideviceinstaller 1.2.0 (the pinned version); 1.1.x only knows '-l'.
@@ -105,19 +110,36 @@ public sealed class IosPhoneModule : ICollectorModule
         // A timeout, an over-long output or a tool that would not start costs only that step: identity and apps
         // already collected survive, and the crash reports are still copied.
         BackupInventory? backupInventory = null;
-        try
+        // Every category reads the backup (os: accounts, Wi-Fi, posture), so only an empty selection skips it.
+        var needBackup = context.PhoneCategories is not { Count: 0 };
+        if (!needBackup)
         {
-            var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, crash, cancellationToken);
-            facts.AddRange(parsed.Facts);
-            backupInventory = parsed.Inventory;
+            posture[BackupStatus] = BackupNotNeeded;
+            Disclose(context, "iPhone: NO BACKUP TAKEN — the operator selected no data category, so only the Device row was collected; " +
+                "backup encryption was never turned on and nothing on the phone was changed by a backup.");
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        else
         {
-            Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
+            if (context.PhoneCategories is { } picked && picked.Count < PhoneDataCategories.For(TargetKind.IosDevice).Count)
+                Disclose(context, "iPhone: the encrypted backup kept in the case folder still holds EVERY category, not only the selected ones — selection limits what is parsed into the report, not what the backup file contains (check the warrant's scope before sharing the folder).");
+            try
+            {
+                var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, crash, cancellationToken);
+                facts.AddRange(parsed.Facts);
+                backupInventory = parsed.Inventory;
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
+                posture[BackupStatus] = $"NOT COLLECTED — the backup step failed ({ex.GetType().Name})";
+            }
         }
+        posture.TryAdd(BackupStatus, "NOT COLLECTED — see the footprint log");
 
         // Posture comes from the backup only; without one the Device row says so instead of saying nothing.
-        if (posture.Count == 0)
+        if (!os)
+            posture["jailbreak_indicators"] = posture["mdm_profiles"] = "not selected by the operator (OS Artifacts)";
+        else if (!posture.ContainsKey("jailbreak_indicators"))
         {
             var apps = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "");
             posture["jailbreak_indicators"] = IosPosture.Jailbreak(apps) ?? "none of the known jailbreak apps found (installed-app list only; no backup was read)";
@@ -127,21 +149,35 @@ public sealed class IosPhoneModule : ICollectorModule
 
         // 4. Crash and diagnostic reports, copied with -k so they stay on the phone; the copy started before the backup.
         crash.Solo = true;
-        if (crash.Line.Length > 0 && !crashPull.IsCompleted)
-            progress.SetActivity(crash.Line);
-        try { facts.AddRange(await CrashReportsAsync(context, crashPull, phoneFolder, evidence)); }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        if (crashPull is not null)
         {
-            Disclose(context, $"iPhone: copying crash reports failed — {ex.GetType().Name}: {ex.Message}.");
+            if (crash.Line.Length > 0 && !crashPull.IsCompleted)
+                progress.SetActivity(crash.Line);
+            try { facts.AddRange(await CrashReportsAsync(context, crashPull, phoneFolder, evidence)); }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                Disclose(context, $"iPhone: copying crash reports failed — {ex.GetType().Name}: {ex.Message}.");
+            }
         }
 
+        // Safety net: nothing from an unselected category leaves the module; the Device row always does.
+        facts.RemoveAll(f => f.SubArtifact != PhoneFacts.Device && !PhoneDataCategories.SelectedFor(TargetKind.IosDevice, context.PhoneCategories, f.SubArtifact));
         evidence.Write(context, Id, phoneFolder);
-        Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory));
+        Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory, backupNotSelected: !needBackup));
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
         Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book.");
         progress.ReportItems(facts.Count);
         return facts;
     }
+
+    /// <summary>Device-row field saying whether the backup (messages, calls, WhatsApp, Safari, photos, notes) was read, so the report shows why those tabs are empty.</summary>
+    internal const string BackupStatus = "backup_status";
+
+    /// <summary><see cref="BackupStatus"/> when the operator's selection needs nothing from the backup.</summary>
+    internal const string BackupNotNeeded = "not taken — no selected category needs it";
+
+    /// <summary>Footprint/coverage text for a backup database whose category the operator did not select.</summary>
+    internal const string NotSelected = "not selected by the operator";
 
     private Fact DeviceFact(IReadOnlyDictionary<string, string> info, DeviceTarget device)
     {
@@ -172,6 +208,7 @@ public sealed class IosPhoneModule : ICollectorModule
         if (idevice.Tool("idevicebackup2") is null)
         {
             Disclose(context, "iPhone: " + MobileTools.Missing("idevicebackup2", MobileTools.LibimobiledeviceFolder) + " Messages, calls, contacts and Safari history were not collected.");
+            posture[BackupStatus] = "NOT COLLECTED — idevicebackup2 is missing from the sidecar";
             return new BackupParse(facts, inventory);
         }
 
@@ -181,6 +218,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: could not tell whether this iPhone already has a backup password ('ideviceinfo -q com.apple.mobile.backup " +
                 $"-k WillEncrypt' exited {weExit}: {MobileTools.Trim(weErr.Length > 0 ? weErr : willEncryptOut)}). No backup was taken, so " +
                 "messages, calls, contacts and Safari history were NOT collected; guessing \"no password\" could have set a temporary one over the owner's.");
+            posture[BackupStatus] = "NOT COLLECTED — could not tell whether the phone has a backup password";
             return new BackupParse(facts, inventory);
         }
         string password;
@@ -192,6 +230,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 Disclose(context, "iPhone: ENCRYPTED BACKUP, PASSWORD REQUIRED — this iPhone already protects its backups with the owner's " +
                     "password, which was not supplied (--ios-backup-password-file). No backup was taken, so messages, calls, contacts and " +
                     "Safari history were NOT collected. Device identity, apps and crash reports were.");
+                posture[BackupStatus] = "NOT COLLECTED — the phone's backups need the owner's password (--ios-backup-password-file)";
                 return new BackupParse(facts, inventory);
             }
             password = owner;
@@ -228,6 +267,7 @@ public sealed class IosPhoneModule : ICollectorModule
                     onRefused = true;
                     Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {MobileTools.Trim(onErr.Length > 0 ? onErr : onOut)}. " +
                         "An unencrypted backup lacks calls and Safari history, so no backup was taken. The phone may have asked for its passcode.");
+                    posture[BackupStatus] = "NOT COLLECTED — the phone refused to turn on backup encryption (passcode not entered?)";
                     return new BackupParse(facts, inventory);
                 }
                 Disclose(context, "Changes made to this iPhone (Gateway #27 §8): backup encryption was turned ON with the temporary password; " +
@@ -294,12 +334,21 @@ public sealed class IosPhoneModule : ICollectorModule
                 lock (lastLines)
                     said = string.Join(" | ", lastLines.Append(bErr.Trim()).Where(l => l.Length > 0));
                 Disclose(context, $"iPhone: the backup did not complete (exit {bExit}): {MobileTools.Trim(said)}. Messages, calls, contacts and Safari history were not collected.");
+                if (IsDiskFull(said))
+                {
+                    var why = await DiskFullTextAsync(idevice, backupRoot, ct);
+                    Disclose(context, "iPhone: BACKUP REFUSED, NOT ENOUGH FREE SPACE — " + why);
+                    posture[BackupStatus] = "NOT COLLECTED — not enough free space on the output drive. " + why;
+                }
+                else
+                    posture[BackupStatus] = $"NOT COLLECTED — the backup did not complete (exit {bExit}); see the footprint log";
                 return new BackupParse(facts, inventory);
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
             var parsed = ParseBackup(context, backupDir, password, posture, installedIds, evidence, ct);
             facts.AddRange(parsed.Facts);
             inventory = parsed.Inventory;
+            posture[BackupStatus] = inventory is null ? "NOT COLLECTED — the backup was taken but could not be opened; see the footprint log" : "collected (encrypted backup)";
         }
         finally
         {
@@ -382,6 +431,11 @@ public sealed class IosPhoneModule : ICollectorModule
         {
             var parser = registry[i];
             var name = parser.Name;
+            if (!PhoneDataCategories.SelectedFor(TargetKind.IosDevice, context.PhoneCategories, parser.SubArtifact))
+            {
+                counts[i] = coverage[i] = $"{name}: {NotSelected}";
+                return;
+            }
             SchemaGap? gap = null;
             try
             {
@@ -422,15 +476,21 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: {mergedCalls:N0} WhatsApp call(s) were in both the system call log and WhatsApp's own call history; each is one row (WhatsApp's, with record_count 2, both sources named and the system log's direction, counterpart and answered kept as system_* fields).");
         if (callConflicts > 0)
             Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call(s) matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
-        try
+        var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
+        if (!os)
+            Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artifacts).");
+        else
         {
-            var (wifi, line) = IosWifi.Read(backup, Id, ct);
-            facts.AddRange(wifi);
-            Disclose(context, line);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Disclose(context, $"iPhone Wi-Fi networks could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
+            try
+            {
+                var (wifi, line) = IosWifi.Read(backup, Id, ct);
+                facts.AddRange(wifi);
+                Disclose(context, line);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Disclose(context, $"iPhone Wi-Fi networks could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
+            }
         }
         var results = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < registry.Count; i++)
@@ -441,7 +501,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 continue;
             results[appId] = results.TryGetValue(appId, out var earlier) ? earlier + "; " + coverage[i] : coverage[i];
         }
-        if (posture is not null)
+        if (posture is not null && os)
         {
             try
             {
@@ -549,6 +609,28 @@ public sealed class IosPhoneModule : ICollectorModule
         "false" or "" => false,
         _ => null,
     };
+
+    /// <summary>idevicebackup2's MBErrorDomain 105: the PHONE checks the computer's free space before sending a byte and refuses.</summary>
+    internal static bool IsDiskFull(string said) => System.Text.RegularExpressions.Regex.IsMatch(said, @"MBErrorDomain/105\b|Error ?Code 105\b");
+
+    /// <summary>"The drive has X free; the phone holds Y of data" — both best effort, so a failed query only drops its half.</summary>
+    private static async Task<string> DiskFullTextAsync(IdeviceClient idevice, string backupRoot, CancellationToken ct)
+    {
+        string? free = null, used = null;
+        try { free = Gb(new DriveInfo(Path.GetFullPath(backupRoot)).AvailableFreeSpace); } catch (Exception) { /* unknown mount: left out */ }
+        try
+        {
+            var (exit, output, _) = await idevice.RunAsync("ideviceinfo", "Backup", new[] { "-q", "com.apple.disk_usage" }, ct);
+            var usage = IdeviceText.ParseInfo(output);
+            if (exit == 0 && long.TryParse(usage.GetValueOrDefault("TotalDataCapacity"), out var cap) && long.TryParse(usage.GetValueOrDefault("TotalDataAvailable"), out var avail))
+                used = Gb(cap - avail);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { /* phone gone: left out */ }
+        return $"the drive holding the case folder has {(free is null ? "an unknown amount of" : free)} free" + (used is null ? "" : $"; the phone holds about {used} of data, and a full backup needs room for most of it") +
+               ". Free up space or choose an output folder on a bigger drive, then scan again. Messages, calls, WhatsApp, Safari, photos and notes all come from this backup.";
+    }
+
+    private static string Gb(long bytes) => (bytes / 1e9).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
 
     /// <summary>Pinned by a test: <c>-k</c> must always be present.</summary>
     internal static string[] CrashReportArgs(string folder) => new[] { "-k", "-e", folder };

@@ -658,8 +658,12 @@ public sealed class ContentExtractionModule : ICollectorModule
         Func<string, IEnumerable<string>>? enumerateFiles = null,
         Func<string, IEnumerable<string>>? enumerateDirectories = null,
         IReadOnlyList<string>? excludedRoots = null,
-        OwnRunPaths? ownPaths = null)
+        OwnRunPaths? ownPaths = null,
+        IEnumerable<(string MountPoint, string FsType)>? mounts = null)
     {
+        // Never cross into a volume the operator did not select (seam: tests inject a synthetic mount table).
+        var boundary = mounts is null ? MountBoundary.For(targetPath, hostOs) : new MountBoundary(targetPath, hostOs, mounts);
+        var priorRuns = new List<string>();
         enumerateFiles ??= dir => Directory.EnumerateFiles(dir, "*", PerDirectoryEnumOptions);
         enumerateDirectories ??= dir => Directory.EnumerateDirectories(dir, "*", PerDirectoryEnumOptions);
         // D-C1: normalized so a trailing separator or relative segment doesn't defeat the comparison
@@ -670,6 +674,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         var results = new List<string>();
         var skippedSystem = 0;
         var skippedVendor = 0;
+        var skippedAppleDouble = 0;
         var prunedPseudoFs = new List<string>();
         var prunedSelfExclusion = new List<string>();
         var failedSubtrees = new List<(string Dir, string Reason)>();
@@ -685,6 +690,14 @@ public sealed class ContentExtractionModule : ICollectorModule
             return results;
 
         Walk(targetPath, depth: 0);
+
+        boundary.Disclose(footprint, moduleId, "Content Extraction", targetPath);
+        if (priorRuns.Count > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: {priorRuns.Count:N0} earlier ForenSight output folder(s) under '{targetPath}' were NOT " +
+                $"traversed — {string.Join(", ", priorRuns.Take(20))}{(priorRuns.Count > 20 ? $", and {priorRuns.Count - 20} more" : "")}. " +
+                "Each holds facts.json, footprint.json and SHA256SUMS.txt side by side: a report this tool wrote, so its " +
+                "contents are our own output, never evidence of the person whose machine this is.");
 
         if (skippedVendor > 0)
             footprint.Record(FootprintKind.Other, moduleId,
@@ -702,6 +715,10 @@ public sealed class ContentExtractionModule : ICollectorModule
                 "on Linux, where locally installed software is exactly where a planted binary blends in; " +
                 "and every user profile on every OS. A tree the operator names directly with --target is " +
                 "always walked, so pointing --target at one of these turns this off for that run.");
+
+        footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: skipped {skippedAppleDouble:N0} macOS '._' AppleDouble side file(s) whose real file was read " +
+            "(filesystem machinery macOS writes beside every file on exFAT/FAT/SMB; an orphan '._' with no sibling is kept).");
 
         if (skippedSystem > 0)
             footprint.Record(FootprintKind.Other, moduleId,
@@ -766,12 +783,25 @@ public sealed class ContentExtractionModule : ICollectorModule
                 return;
             }
 
+            if (boundary.ShouldSkip(dir))
+                return;
+            if (depth > 0 && SystemPathExclusions.IsForenSightRunFolder(dir))   // a run folder named directly as --target is still read
+            {
+                priorRuns.Add(dir);
+                return;
+            }
+
             try
             {
                 foreach (var entry in enumerateFiles(dir))
                 {
                     if (ContentExtraction.FormatFor(entry) is null)
                         continue;
+                    if (AppleDouble.IsTwinOfExistingFile(entry))
+                    {
+                        skippedAppleDouble++;
+                        continue;
+                    }
                     // CLAUDE.md §3.1 — stock OS trees are skipped before any read, so the cost is never
                     // paid rather than paid and then filtered. On the measured host this is what stopped
                     // 1,340 OCR runs against Ubuntu's icon theme.

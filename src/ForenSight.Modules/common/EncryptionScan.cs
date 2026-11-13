@@ -142,6 +142,7 @@ internal static class VolumeSignatureReader
             if (device is null)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
+                    // Wording matched by report mac-volumes.js fillerMount — keep in sync.
                     $"Encryption/FDE: could not resolve a raw block device for volume '{EncryptionScan.Sanitize(root)}' on " +
                     $"{context.HostOs} — first-sector signature read skipped; relying on the OS-state FDE " +
                     "query for this volume.");

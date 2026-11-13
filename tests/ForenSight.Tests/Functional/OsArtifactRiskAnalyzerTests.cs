@@ -97,9 +97,9 @@ public sealed class OsArtifactRiskAnalyzerTests
         new("macos.artifacts", "App Usage", FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
-                ["stream"] = "/app/usage", ["value"] = app, ["app"] = app,
+                ["bundle_id"] = app, ["app"] = app,
                 ["start_local_hour"] = localHour.ToString("00"),
-                ["duration_seconds"] = seconds.ToString(),
+                ["focused_seconds"] = seconds.ToString(),
                 ["start_utc"] = $"2026-08-01T{localHour:00}:00:00.0000000+00:00",
             });
 

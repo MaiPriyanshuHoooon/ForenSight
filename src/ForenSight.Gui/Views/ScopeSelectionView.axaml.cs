@@ -34,6 +34,20 @@ public partial class ScopeSelectionView : UserControl
     // checkbox doesn't respond"). Same guard ModuleSelectionView uses.
     private void OnCheckBoxTapped(object? sender, TappedEventArgs e) => e.Handled = true;
 
+    // Depth and preset live on the Case step's VM; Scope mirrors the mode for its own subtitle.
+    private void OnLiveTapped(object? sender, TappedEventArgs e) => SetMode(false);
+    private void OnLabTapped(object? sender, TappedEventArgs e) => SetMode(true);
+    private void SetMode(bool lab)
+    {
+        if (DataContext is ScopeSelectionViewModel { Presets: { } p } vm) { p.SetMode(lab); vm.IsLabMode = lab; }
+    }
+
+    private void OnPresetTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Border { DataContext: ScanTemplateCardViewModel t } && DataContext is ScopeSelectionViewModel { Presets: { } p })
+            p.Select(t);
+    }
+
     private void OnComputerTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is ScopeSelectionViewModel vm)

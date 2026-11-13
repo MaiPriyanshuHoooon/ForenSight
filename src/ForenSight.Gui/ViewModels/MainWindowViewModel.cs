@@ -30,7 +30,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>The "open a saved index and search it" application mode. Not a wizard step: it runs
     /// with NO scan in progress, so it's a standalone sidebar section beside Scan/Licensing.</summary>
-    public ContentSearchViewModel Search { get; } = new();
 
     /// <summary>Furthest wizard step the operator has actually reached this run. The sidebar only
     /// lets them jump BACK to a step they have already completed — never forward past one they
@@ -112,6 +111,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public MainWindowViewModel()
     {
         ModuleStep = new ModuleSelectionViewModel(_registry);
+        ScopeStep.Presets = TemplateStep;
         LiveScanStep = new LiveScanViewModel(_session);
         ResultStep = new ResultHandoffViewModel(_session);
         Licensing = new LicensingViewModel(_session);
@@ -231,6 +231,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             // Mode-first flow: Live/Lab is decided upstream on the Template step, never derived
             // from the selected template's own .Lab field — SetLabMode must run BEFORE ApplyTemplate
             // so ApplyTemplate's own Lab-only-flag clamp sees the right mode for this application.
+            ScopeStep.IsLabMode = TemplateStep.IsLabMode;
             ModuleStep.SetLabMode(TemplateStep.IsLabMode);
             ModuleStep.ApplyTemplate(TemplateStep.Selected.Template);
             ModuleStep.SetScanRoots(ScopeStep.SelectedRoots);
@@ -260,6 +261,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             };
             _session.IosBackupPassword = phoneTarget?.Target.Kind == TargetKind.IosDevice && ScopeStep.IosBackupPassword.Length > 0
                 ? ScopeStep.IosBackupPassword : null;
+            _session.PhoneCategories = phoneTarget is null ? null : ModuleStep.PhoneCategories;
             // The owner's password lives in exactly one place for exactly one scan: the Scope field is wiped as soon
             // as it is handed over, so it is not kept for the rest of the process or applied to the next iPhone.
             ScopeStep.IosBackupPassword = "";
@@ -333,7 +335,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     // directly without a converter per nav row.
     public bool IsScanSectionActive => CurrentSection == AppSection.Scan;
     public bool IsLicensingSectionActive => CurrentSection == AppSection.Licensing;
-    public bool IsSearchSectionActive => CurrentSection == AppSection.Search;
     public bool IsUpdatesSectionActive => CurrentSection == AppSection.Updates;
     public bool IsSettingsSectionActive => CurrentSection == AppSection.Settings;
     public bool IsTemplateStepActive => IsScanSectionActive && CurrentStep == WizardStep.Template;
@@ -346,7 +347,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(IsScanSectionActive));
         OnPropertyChanged(nameof(IsLicensingSectionActive));
-        OnPropertyChanged(nameof(IsSearchSectionActive));
         OnPropertyChanged(nameof(IsUpdatesSectionActive));
         OnPropertyChanged(nameof(IsSettingsSectionActive));
         OnPropertyChanged(nameof(ShowWizardNav));
@@ -360,11 +360,49 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanJumpToModules));
         OnPropertyChanged(nameof(CanJumpToLiveScan));
         OnPropertyChanged(nameof(CanJumpToResult));
+        OnPropertyChanged(nameof(IsTemplateStepDone));
+        OnPropertyChanged(nameof(IsScopeStepDone));
+        OnPropertyChanged(nameof(IsModulesStepDone));
+        OnPropertyChanged(nameof(IsLiveScanStepDone));
+        OnPropertyChanged(nameof(NextLabel));
+        OnPropertyChanged(nameof(FooterHint));
     }
+
+    // Presentation state for the stepper and the one primary action; no rules live here.
+    // Real host facts for the case card and context bar.
+    public string MachineName => Environment.MachineName;
+    public string HostLine => $"{ScopeStep.DetectedOsName}, this computer";
+    public string OsDescription { get; } = ShortOs(System.Runtime.InteropServices.RuntimeInformation.OSDescription);
+
+    // macOS reports "Darwin 27.0.0 Darwin Kernel Version …"; keep the readable head.
+    private static string ShortOs(string d) =>
+        OsNames.MacProductVersion() ?? (d.IndexOf(" Darwin Kernel", StringComparison.Ordinal) is var i and > 0 ? d[..i] : d);
+    public FullDiskAccessViewModel FullDiskAccess => FullDiskAccessViewModel.Instance;
+
+    public bool IsTemplateStepDone => CurrentStep > WizardStep.Template;
+    public bool IsScopeStepDone => CurrentStep > WizardStep.Scope;
+    public bool IsModulesStepDone => CurrentStep > WizardStep.Modules;
+    public bool IsLiveScanStepDone => CurrentStep > WizardStep.LiveScan;
+
+    public string NextLabel => CurrentStep switch
+    {
+        WizardStep.Template => "Continue to scope",
+        WizardStep.Scope => "Review modules",
+        WizardStep.Modules => "Start scan",
+        _ => "Next",
+    };
+
+    public string FooterHint => CurrentStep switch
+    {
+        WizardStep.Template => "Nothing is written to this computer except the report folder.",
+        WizardStep.Modules => "Analysis runs after collection, whatever you choose here.",
+        WizardStep.Result => "The report opens offline in your default browser.",
+        _ => "",
+    };
 
     partial void OnCurrentSectionChanged(AppSection value)
     {
-        // Same rule as OnCurrentStepChanged: switching to Licensing/Search must not carry a
+        // Same rule as OnCurrentStepChanged: switching to Licensing must not carry a
         // scan-wizard warning across with it.
         ClearNotice();
         RefreshSidebarState();
@@ -375,9 +413,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     [RelayCommand]
     private void GoToScan() => CurrentSection = AppSection.Scan;
-
-    [RelayCommand]
-    private void GoToSearch() => CurrentSection = AppSection.Search;
 
     [RelayCommand]
     private void GoToUpdates()
@@ -394,7 +429,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// live-scan facts store (Gateway #17) is disposed even if the operator closes mid-scan.</summary>
     public void Shutdown()
     {
-        Search.Shutdown();
         LiveScanStep.Shutdown();
     }
 
@@ -417,6 +451,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ClearNotice();
         ApplyForwardTransition(target);
         CurrentStep = target;
+    }
+
+    /// <summary>Case, then straight through Scope and Modules on their defaults (live-triage modules when none are ticked) into the scan; stops with the usual inline message at the first step that is not valid.</summary>
+    [RelayCommand]
+    private void ScanNowWithDefaults()
+    {
+        if (CurrentStep != WizardStep.Template) return;
+        while (CurrentStep < WizardStep.Modules)
+        {
+            if (!CanGoNext) { Next(); return; }
+            Next();
+        }
+        if (!ModuleStep.Modules.Any(m => m.IsEnabled))
+            foreach (var m in ModuleStep.Modules.Where(m => !m.LabOnly)) m.IsEnabled = true;
+        Next();
     }
 
     /// <summary>Ask the current step to show whatever it has been quietly holding back.</summary>

@@ -1,53 +1,66 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:local="using:ForenSight.Gui.Views"
              x:Class="ForenSight.Gui.Views.ScopeSelectionView"
              x:DataType="vm:ScopeSelectionViewModel">
   <!-- Padding leaves room for the 2px hover/selected lift and the card border. Without it the
        first card's top edge was clipped against the ScrollViewer bounds the moment it lifted,
        which read as the border vanishing under the card above. -->
-  <ScrollViewer Padding="2,6,8,6">
+  <ScrollViewer Padding="0,0,8,0">
     <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
-    <StackPanel Spacing="20" Margin="0,0,0,24">
-      <StackPanel Spacing="4">
-        <SelectableTextBlock Text="What are you examining?" Classes="sectionHeading" />
-        <SelectableTextBlock Text="{Binding Subtitle}" Classes="body" />
-      </StackPanel>
-
-      <!-- Evidence source (Gateways #26/#27, docs/mobile/mockup-gui-scope.png): this computer or a phone
-           on the USB cable. Same whole-card selection affordance as the Live/Lab mode cards. -->
-      <StackPanel Spacing="6">
-        <SelectableTextBlock Text="EVIDENCE SOURCE" Classes="microLabel" />
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsComputer}"
-                  Width="220" Padding="18,14" Cursor="Hand" Tapped="OnComputerTapped">
-            <StackPanel Spacing="4">
-              <TextBlock Text="💻  This computer" Classes="cardHeading" />
-              <TextBlock Text="Disks of the machine ForenSight runs on." Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsPhone}"
-                  Width="220" Padding="18,14" Cursor="Hand" Tapped="OnPhoneTapped">
-            <StackPanel Spacing="4">
-              <TextBlock Text="📱  Connected phone" Classes="cardHeading" />
-              <TextBlock Text="An unlocked Android or iPhone on USB." Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-          <Border Classes="glassCard" Width="220" Padding="18,14" Opacity="0.5">
-            <StackPanel Spacing="4">
-              <TextBlock Text="🗂  Imported extraction" Classes="cardHeading" />
-              <TextBlock Text="Later — needs its own gateway." Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
+    <StackPanel Spacing="24" Margin="0,8,0,24">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
+        <StackPanel Spacing="10">
+          <SelectableTextBlock Text="What are you examining?" Classes="pageHeading" />
+          <SelectableTextBlock Text="Pick a depth and a target. Live triage reads the high-value places fast, on scene. Lab mode runs heavy analysis later at HQ." Classes="lead" TextWrapping="Wrap" />
         </StackPanel>
-      </StackPanel>
+        <!-- Depth: the Live/Lab decision, now made here beside the presets it filters. -->
+        <Border Grid.Column="1" Classes="segmented" VerticalAlignment="Bottom" IsVisible="{Binding IsComputer}">
+          <StackPanel Orientation="Horizontal">
+            <Border Classes="seg" Classes.on="{Binding !Presets.IsLabMode}" Tapped="OnLiveTapped"><TextBlock Text="Live triage" /></Border>
+            <Border Classes="seg" Classes.on="{Binding Presets.IsLabMode}" Tapped="OnLabTapped"><TextBlock Text="Lab" /></Border>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Presets: the real scan-template catalog (the same ones the CLI template flag resolves), filtered by depth. -->
+      <ItemsControl ItemsSource="{Binding Presets.FilteredTemplates}" IsVisible="{Binding IsComputer}" Margin="0,0,8,0">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" ColumnSpacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ScanTemplateCardViewModel">
+            <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}" Padding="22,20" Cursor="Hand" Tapped="OnPresetTapped">
+              <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding Title}" Classes="cardHeading" FontSize="{DynamicResource Fs17}" />
+                <Panel Grid.Column="1" Width="20" Height="20" VerticalAlignment="Top">
+                  <Ellipse Stroke="{DynamicResource HairlineStrongBrush}" StrokeThickness="1.5" />
+                  <Ellipse Width="20" Height="20" Fill="{DynamicResource AccentCyanBrush}" IsVisible="{Binding IsSelected}" />
+                  <Ellipse Width="7" Height="7" Fill="White" IsVisible="{Binding IsSelected}" />
+                </Panel>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Blurb}" Classes="caption" FontSize="{DynamicResource Fs14}" LineHeight="20" TextWrapping="Wrap" Margin="0,8,0,16" />
+                <Border Grid.Row="2" Classes="tag" HorizontalAlignment="Left"><TextBlock Text="{Binding Chip}" Classes="caption" FontWeight="Medium" /></Border>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+        <SelectableTextBlock Text="Target" Classes="sectionHeading" VerticalAlignment="Center" />
+        <Border Grid.Column="1" Classes="segmented">
+          <StackPanel Orientation="Horizontal">
+            <Border Classes="seg" Classes.on="{Binding IsComputer}" Tapped="OnComputerTapped"><TextBlock Text="This computer" /></Border>
+            <Border Classes="seg" Classes.on="{Binding IsPhone}" Tapped="OnPhoneTapped"><TextBlock Text="Connected phone" /></Border>
+          </StackPanel>
+        </Border>
+      </Grid>
 
       <!-- ===================== Connected phone ===================== -->
       <StackPanel Spacing="16" IsVisible="{Binding IsPhone}">
         <StackPanel Spacing="8">
           <Grid ColumnDefinitions="*,Auto">
             <SelectableTextBlock Grid.Column="0" Text="{Binding PhonesHeading}" Classes="microLabel" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="ghost" Content="⟳ Refresh" Command="{Binding RefreshPhonesCommand}"
+            <Button Grid.Column="1" Classes="ghost" Content="Refresh" Command="{Binding RefreshPhonesCommand}"
                     IsEnabled="{Binding !IsRefreshingPhones}" />
           </Grid>
           <ItemsControl ItemsSource="{Binding Phones}">
@@ -62,7 +75,7 @@
                         Padding="14,12" Cursor="Hand" Tapped="OnPhoneCardTapped">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Grid.Column="0" Width="38" Height="38" CornerRadius="8" Background="{DynamicResource AccentWash15Brush}">
-                      <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" />
+                      <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Fs18}" />
                     </Border>
                     <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="2">
                       <TextBlock Text="{Binding Title}" Classes="cardHeading" />
@@ -148,57 +161,52 @@
         </StackPanel>
       </StackPanel>
 
-      <!-- ===================== This computer ===================== -->
-      <StackPanel Spacing="20" IsVisible="{Binding IsComputer}">
-      <!-- Detected OS: locked cyan badge, not editable (registry does the OS filtering). -->
-      <Border Classes="glassCard" Padding="16" HorizontalAlignment="Left">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <Border Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource AccentCyanBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6">
-            <SelectableTextBlock Text="{Binding DetectedOs}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="SemiBold" />
-          </Border>
-          <SelectableTextBlock Text="Detected automatically — cannot be overridden" Classes="caption" VerticalAlignment="Center" />
+      <!-- ===================== This computer: one card, the machine then its volumes ===================== -->
+      <Border Classes="glassCard" Padding="26,22" IsVisible="{Binding IsComputer}">
+        <StackPanel Spacing="16">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+            <Border Classes="wash" Width="46" Height="46" CornerRadius="12">
+              <local:LineIcon Icon="laptop" Width="22" Height="22" Foreground="{DynamicResource AccentCyanBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <SelectableTextBlock Text="{Binding MachineName}" Classes="cardHeading" FontSize="{DynamicResource Fs17}" />
+              <SelectableTextBlock Text="Detected automatically, so only the modules that work here are offered." Classes="caption" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="2" Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource BorderHoverGlowBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">
+              <SelectableTextBlock Text="{Binding DetectedOsName}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="Medium" />
+            </Border>
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+            <TextBlock Text="VOLUMES TO INCLUDE" Classes="microLabel" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="ghost" Content="Select all" Command="{Binding ToggleSelectAllCommand}" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding VisibleDrives}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="row" Background="Transparent" Padding="0,12" Cursor="Hand" Tapped="OnDriveCardTapped">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14">
+                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Tapped="OnCheckBoxTapped" />
+                    <Border Grid.Column="1" Classes="wash" Width="38" Height="38" CornerRadius="10">
+                      <local:LineIcon Icon="box" Width="18" Height="18" Foreground="{DynamicResource AccentCyanBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="{Binding Label}" Classes="fieldLabel" />
+                      <TextBlock Text="{Binding PathLabel}" Classes="mono caption" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="3" Text="{Binding SizeLabel}" Classes="caption" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- Only where the host has OS-internal mounts to reveal. -->
+          <Button Classes="ghost" Content="{Binding ShowAllVolumesLabel}" Command="{Binding ToggleShowAllVolumesCommand}"
+                  IsVisible="{Binding HasSecondaryVolumes}" HorizontalAlignment="Left" />
         </StackPanel>
       </Border>
-
-      <StackPanel Spacing="8">
-        <Grid ColumnDefinitions="*,Auto">
-          <SelectableTextBlock Grid.Column="0" Text="Disks to scan" Classes="cardHeading" VerticalAlignment="Center" />
-          <Button Grid.Column="1" Classes="ghost" Content="Select all" Command="{Binding ToggleSelectAllCommand}" />
-        </Grid>
-
-        <ItemsControl ItemsSource="{Binding VisibleDrives}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <StackPanel Spacing="8" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <!-- hoverGlow + whole-row tap: same affordance as the module and template cards, so
-                   selection behaves identically on every screen. -->
-              <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}"
-                      Padding="14,12" Cursor="Hand" Tapped="OnDriveCardTapped">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Tapped="OnCheckBoxTapped" />
-                  <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="{Binding Label}" Classes="body" />
-                    <TextBlock Text="{Binding PathLabel}" Classes="mono caption" />
-                  </StackPanel>
-                  <TextBlock Grid.Column="2" Text="{Binding SizeLabel}" Classes="caption" VerticalAlignment="Center" />
-                </Grid>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-
-        <!-- Only rendered where the host actually has OS-internal mounts to reveal (Windows
-             typically has none, so the toggle simply isn't there). -->
-        <Button Classes="ghost" Content="{Binding ShowAllVolumesLabel}"
-                Command="{Binding ToggleShowAllVolumesCommand}"
-                IsVisible="{Binding HasSecondaryVolumes}"
-                HorizontalAlignment="Left" />
-      </StackPanel>
-      </StackPanel>
 
     </StackPanel>
   </ScrollViewer>

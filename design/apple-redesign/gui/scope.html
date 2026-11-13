@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ForenSight - Scope</title><link rel="stylesheet" href="../foundation.css"><link rel="stylesheet" href="../theme-blue.css"><link rel="stylesheet" href="gui.css"><script src="gui.js"></script></head>
+<body data-page="scope" data-back="setup.html" data-next="modules.html" data-nextlabel="Review modules" data-skip="scan.html" data-skiplabel="Start scan" data-note="Standard triage: 8 modules, about the same load as a browser with a few tabs.">
+<div class="win"><main class="main"><div class="scroll">
+<div class="head" style="display:flex;justify-content:space-between;align-items:flex-end;gap:var(--s6)"><div><h1>What are you examining?</h1><p>Pick a depth and a target. Live triage reads the high-value places fast, on scene. Lab mode runs heavy analysis later at HQ.</p></div>
+ <div class="sg" id="mode"><button data-v="live" aria-pressed="true">Live triage</button><button data-v="lab" aria-pressed="false">Lab</button></div></div>
+
+<div class="cols" id="tpls" data-single style="grid-template-columns:repeat(4,1fr)"></div>
+
+<div class="sec"><h2>Target</h2><div class="sg" id="tgt"><button data-v="pc" aria-pressed="true">This computer</button><button data-v="and" aria-pressed="false">Android phone</button><button data-v="ios" aria-pressed="false">iPhone</button></div></div>
+
+<div class="card p5" id="pc">
+ <div style="display:flex;align-items:center;gap:var(--s4);margin-bottom:var(--s3)"><div class="ico"><i data-ic="laptop"></i></div><div class="grow" style="flex:1"><div class="t-headline">DESKTOP-69AG4NE</div><div class="sub">Detected automatically, so only the modules that work on Windows are offered.</div></div>
+  <span class="pill tint"><i data-ic="lock"></i>Windows 11 Pro 23H2</span></div>
+ <div class="eyebrow" style="margin-top:var(--s5)">Volumes to include</div>
+ <div class="row"><button class="chk" aria-checked="true" aria-label="C:"></button><div class="ico" style="width:32px;height:32px"><i data-ic="hdd"></i></div><div class="grow"><div class="t">C: Windows <span class="tag cyan" style="margin-left:6px">System</span> <span class="tag" style="margin-left:4px">BitLocker, unlocked</span></div><div class="d">NTFS, 476 GB, 61% used</div></div><span class="t-footnote c-3">Included by default</span></div>
+ <div class="row"><button class="chk" aria-checked="true" aria-label="D:"></button><div class="ico" style="width:32px;height:32px"><i data-ic="hdd"></i></div><div class="grow"><div class="t">D: Data <span class="tag" style="margin-left:6px">VeraCrypt container found</span></div><div class="d">NTFS, 931 GB, 38% used</div></div></div>
+ <div class="row"><button class="chk" aria-checked="false" aria-label="F:"></button><div class="ico" style="width:32px;height:32px"><i data-ic="usb"></i></div><div class="grow"><div class="t">F: Removable <span class="tag" style="margin-left:6px">USB</span></div><div class="d">exFAT, 64 GB. This looks like your tool drive, so it is left out.</div></div></div>
+ <button class="btn" style="margin-top:var(--s3)"><i data-ic="folder"></i>Add a folder…</button>
+</div>
+
+<div class="card p5" id="and" hidden>
+ <div style="display:flex;align-items:center;gap:var(--s4)"><div class="ico"><i data-ic="phone"></i></div><div style="flex:1"><div class="t-headline">Pixel 8, Android 15</div><div class="sub">USB, serial ending 4F2A. USB debugging is authorised. The collector app is installed and answering.</div></div><span class="pill ok"><i data-ic="check"></i>Ready</span></div>
+ <div class="eyebrow" style="margin-top:var(--s5)">Data to collect</div>
+ <div style="display:flex;flex-wrap:wrap;gap:var(--s2)"><button class="chip" aria-pressed="true">Messages</button><button class="chip" aria-pressed="true">Calls</button><button class="chip" aria-pressed="true">Contacts</button><button class="chip" aria-pressed="true">Installed apps</button><button class="chip" aria-pressed="true">Browser history</button><button class="chip" aria-pressed="true">Accounts</button><button class="chip" aria-pressed="false">Photos and media index</button><button class="chip" aria-pressed="false">App databases</button><button class="chip" aria-pressed="true">System logs</button></div>
+ <div class="hint" style="margin-top:var(--s4)"><i data-ic="info"></i>The phone stays connected over the USB cable only. The desktop reaches the app through a loopback port, and the app has no internet permission.</div>
+</div>
+
+<div class="card p5" id="ios" hidden>
+ <div style="display:flex;align-items:center;gap:var(--s4)"><div class="ico"><i data-ic="phone"></i></div><div style="flex:1"><div class="t-headline">No iPhone found</div><div class="sub">Connect it with a cable, unlock it, and tap Trust on the phone. It then appears here on its own.</div></div><button class="btn"><i data-ic="refresh"></i>Look again</button></div>
+ <div class="eyebrow" style="margin-top:var(--s5)">Data to collect once connected</div>
+ <div style="display:flex;flex-wrap:wrap;gap:var(--s2)"><button class="chip" aria-pressed="true">Messages</button><button class="chip" aria-pressed="true">Calls</button><button class="chip" aria-pressed="true">Contacts</button><button class="chip" aria-pressed="true">Installed apps</button><button class="chip" aria-pressed="true">Safari history</button><button class="chip" aria-pressed="false">Photos index</button><button class="chip" aria-pressed="true">Diagnostics (sysdiagnose)</button></div>
+</div>
+</div></main></div>
+<script>
+const T={live:[['quick','Quick triage','Browsers, recent activity and running processes. The first look on scene.','5 modules',0],['std','Standard triage','Quick triage plus event logs, deleted files and encryption. Recommended.','8 modules',1],['full','Full live','Everything a live machine can give up, including memory capture on request.','11 modules',0],['custom','Custom','Start empty and choose every module yourself.','Your choice',0]],
+ lab:[['labfull','Lab: full analysis','All collectors plus document text, OCR and carving.','13 modules',1],['labdoc','Lab: documents','Text and OCR across the chosen volumes.','3 modules',0],['labdeep','Lab: deleted and carved','Deleted-file recovery and raw carving.','4 modules',0],['custom','Custom','Start empty and choose every module yourself.','Your choice',0]]};
+function init(){
+ const g=$('#tpls');const draw=m=>{g.innerHTML=T[m].map(t=>`<button class="opt" data-v="${t[0]}" aria-pressed="${!!t[4]}"><span class="radio"></span><div class="t-headline" style="padding-right:28px">${t[1]}</div><div class="sub" style="margin:6px 0 12px;min-height:54px">${t[2]}</div><span class="tag ${t[4]?'cyan':''}">${t[3]}</span></button>`).join('');};
+ draw('live');$('#mode').addEventListener('pick',e=>draw(e.detail));
+ $('#tgt').addEventListener('pick',e=>{['pc','and','ios'].forEach(k=>$('#'+k).hidden=k!==e.detail);});
+}
+</script></body></html>

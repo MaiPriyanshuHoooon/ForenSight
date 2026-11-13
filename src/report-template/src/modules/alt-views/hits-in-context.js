@@ -17,7 +17,8 @@ export function groupHits(rows) {
     if (!g.has(k)) g.set(k, { key: k, value: valueOf(f), kind: kindOf(f), facts: [], places: 0, occurrences: 0 });
     const e = g.get(k);
     e.facts.push(f);
-    e.places = e.facts.length;
+    // ponytail: the same file can count twice when it has hits in two fields; dedupe by path if that matters
+    e.places += num(val(f, "pathCount")) || 1;
     e.occurrences += num(val(f, "occurrenceCount")) || 1;
   }
   return [...g.values()].sort((a, b) => b.places - a.places || b.occurrences - a.occurrences);

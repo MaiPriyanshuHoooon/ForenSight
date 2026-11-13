@@ -314,7 +314,7 @@ internal static class ContentExtraction
             {
                 ct.ThrowIfCancellationRequested();
                 var page = document.GetPage(i);
-                sb.Append(page.Text).Append('\n');
+                sb.Append('\f').Append(page.Text).Append('\n');   // form feed opens each page so hits can name their page
                 if (sb.Length >= MaxExtractedTextChars)
                 {
                     pageCapHit = true;

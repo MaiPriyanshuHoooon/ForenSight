@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:m="using:ForenSight.Gui.Models">
   <!--
     ForenSight "v2 Dark Glass" theme (UI.md — LOCKED). Every color/blur/timing value below is
     copied verbatim from UI.md §1/§3/§5; nothing here is invented ad hoc (UI.md is a locked
@@ -11,130 +12,329 @@
       <!-- Colour tokens live in ThemeDictionaries (Dark = UI.md §1, Light = UI.md §1a), switched at runtime via RequestedThemeVariant. -->
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <Color x:Key="BgBaseColor">#0f172a</Color>
-          <SolidColorBrush x:Key="BgBaseBrush" Color="#0f172a" />
-          <Color x:Key="BgSurfaceColor">#1e293b</Color>
-          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#1e293b" />
-          <Color x:Key="BgTertiaryColor">#334155</Color>
-          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#334155" />
-          <SolidColorBrush x:Key="GlassBgBrush" Color="rgba(30,41,59,0.5)" />
-          <SolidColorBrush x:Key="GlassBorderBrush" Color="rgba(100,116,139,0.2)" />
-          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="rgba(30,41,59,0.92)" />
-          <SolidColorBrush x:Key="BorderRestBrush" Color="rgba(100,116,139,0.15)" />
-          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="rgba(59,130,246,0.65)" />
-          <SolidColorBrush x:Key="AccentCyanBrush" Color="#06b6d4" />
-          <SolidColorBrush x:Key="GlowBlueBrush" Color="#3b82f6" />
-          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#60a5fa" />
-          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#93c5fd" />
-          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#a78bfa" />
-          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#10b981" />
-          <SolidColorBrush x:Key="WarningAmberBrush" Color="#f59e0b" />
-          <SolidColorBrush x:Key="HighRoseBrush" Color="#f43f5e" />
-          <SolidColorBrush x:Key="CriticalRedBrush" Color="#ef4444" />
-          <SolidColorBrush x:Key="LowSlateBrush" Color="#64748b" />
-          <SolidColorBrush x:Key="LowSlateFillBrush" Color="rgba(100,116,139,0.4)" />
-          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#f8fafc" />
-          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#cbd5e1" />
-          <SolidColorBrush x:Key="TextMutedBrush" Color="#64748b" />
-          <SolidColorBrush x:Key="OnAccentBrush" Color="#0f172a" />
-          <SolidColorBrush x:Key="AccentHoverBrush" Color="#22d3ee" />
-          <SolidColorBrush x:Key="AccentPressBrush" Color="#0891b2" />
-          <SolidColorBrush x:Key="PendingHoverBrush" Color="#3f4d61" />
-          <SolidColorBrush x:Key="AccentWash08Brush" Color="rgba(6,182,212,0.08)" />
-          <SolidColorBrush x:Key="AccentWash10Brush" Color="rgba(6,182,212,0.1)" />
-          <SolidColorBrush x:Key="AccentWash12Brush" Color="rgba(6,182,212,0.12)" />
-          <SolidColorBrush x:Key="AccentWash15Brush" Color="rgba(6,182,212,0.15)" />
-          <SolidColorBrush x:Key="AccentWash16Brush" Color="rgba(6,182,212,0.16)" />
-          <SolidColorBrush x:Key="AccentSelectionBrush" Color="rgba(6,182,212,0.35)" />
-          <SolidColorBrush x:Key="BlueWash10Brush" Color="rgba(59,130,246,0.1)" />
-          <SolidColorBrush x:Key="BlueWash14Brush" Color="rgba(59,130,246,0.14)" />
-          <SolidColorBrush x:Key="BlueWash18Brush" Color="rgba(59,130,246,0.18)" />
-          <SolidColorBrush x:Key="BlueWash30Brush" Color="rgba(59,130,246,0.3)" />
-          <SolidColorBrush x:Key="RoseWash10Brush" Color="rgba(244,63,94,0.1)" />
-          <SolidColorBrush x:Key="RoseWash12Brush" Color="rgba(244,63,94,0.12)" />
-          <SolidColorBrush x:Key="RoseWash18Brush" Color="rgba(244,63,94,0.18)" />
-          <SolidColorBrush x:Key="RoseBorder55Brush" Color="rgba(244,63,94,0.55)" />
-          <SolidColorBrush x:Key="AmberWash18Brush" Color="rgba(245,158,11,0.18)" />
-          <SolidColorBrush x:Key="RedWash25Brush" Color="rgba(239,68,68,0.25)" />
-          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="rgba(16,185,129,0.18)" />
-          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1A06B6D4" />
-          <BoxShadows x:Key="HoverGlowShadow">0 0 32 0 rgba(59,130,246,0.70)</BoxShadows>
-          <BoxShadows x:Key="AccentGlowShadow">0 0 18 0 rgba(6,182,212,0.20)</BoxShadows>
-          <LinearGradientBrush x:Key="PageGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Offset="0" Color="#0f172a" /><GradientStop Offset="0.5" Color="#1e293b" /><GradientStop Offset="1" Color="#0f172a" /></LinearGradientBrush>
-          <DrawingBrush x:Key="GridOverlayBrush" TileMode="Tile" Stretch="None" DestinationRect="0,0,60,60" SourceRect="0,0,60,60"><DrawingBrush.Drawing><GeometryDrawing Brush="rgba(255,255,255,0.03)"><GeometryDrawing.Geometry><EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1" /></GeometryDrawing.Geometry></GeometryDrawing></DrawingBrush.Drawing></DrawingBrush>
-          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0">
-            <GradientStop Offset="0.00" Color="#0006B6D4" />
-            <GradientStop Offset="0.06" Color="#0006B6D4" />
-            <GradientStop Offset="0.75" Color="#5906B6D4" />
-            <GradientStop Offset="1.00" Color="#FF06B6D4" />
-          </ConicGradientBrush>
-          <RadialGradientBrush x:Key="SpinnerGlowBrush">
-            <GradientStop Offset="0.0" Color="#4006B6D4" />
-            <GradientStop Offset="1.0" Color="#0006B6D4" />
-          </RadialGradientBrush>
+          <Color x:Key="BgBaseColor">#FF050A15</Color>
+          <SolidColorBrush x:Key="BgBaseBrush" Color="#FF050A15" />
+          <Color x:Key="BgSurfaceColor">#FF0A1325</Color>
+          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FF0A1325" />
+          <Color x:Key="BgTertiaryColor">#FF0A1325</Color>
+          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#FF0A1325" />
+          <SolidColorBrush x:Key="GlassBgBrush" Color="#0D96C3FF" />
+          <SolidColorBrush x:Key="GlassBorderBrush" Color="#1F8CB9FF" />
+          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="#FF0A1325" />
+          <SolidColorBrush x:Key="BorderRestBrush" Color="#1F8CB9FF" />
+          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="#803D9BFF" />
+          <SolidColorBrush x:Key="AccentCyanBrush" Color="#FF3D9BFF" />
+          <SolidColorBrush x:Key="GlowBlueBrush" Color="#FF3D9BFF" />
+          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#FF78B9FF" />
+          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#FF78B9FF" />
+          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#FFA78BFA" />
+          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="WarningAmberBrush" Color="#FFFFD60A" />
+          <SolidColorBrush x:Key="HighRoseBrush" Color="#FFFF9F0A" />
+          <SolidColorBrush x:Key="CriticalRedBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="LowSlateBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="LowSlateFillBrush" Color="#2930D158" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2F0F6FF" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#BDF0F6FF" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#9EF0F6FF" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#FF03101F" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF78B9FF" />
+          <SolidColorBrush x:Key="AccentPressBrush" Color="#FF307CCC" />
+          <SolidColorBrush x:Key="PendingHoverBrush" Color="#2196C3FF" />
+          <SolidColorBrush x:Key="AccentWash08Brush" Color="#143D9BFF" />
+          <SolidColorBrush x:Key="AccentWash10Brush" Color="#1A3D9BFF" />
+          <SolidColorBrush x:Key="AccentWash12Brush" Color="#1F3D9BFF" />
+          <SolidColorBrush x:Key="AccentWash15Brush" Color="#263D9BFF" />
+          <SolidColorBrush x:Key="AccentWash16Brush" Color="#293D9BFF" />
+          <SolidColorBrush x:Key="AccentSelectionBrush" Color="#593D9BFF" />
+          <SolidColorBrush x:Key="BlueWash10Brush" Color="#1A3D9BFF" />
+          <SolidColorBrush x:Key="BlueWash14Brush" Color="#243D9BFF" />
+          <SolidColorBrush x:Key="BlueWash18Brush" Color="#2E3D9BFF" />
+          <SolidColorBrush x:Key="BlueWash30Brush" Color="#4C3D9BFF" />
+          <SolidColorBrush x:Key="RoseWash10Brush" Color="#1AFF453A" />
+          <SolidColorBrush x:Key="RoseWash12Brush" Color="#1FFF453A" />
+          <SolidColorBrush x:Key="RoseWash18Brush" Color="#2EFF453A" />
+          <SolidColorBrush x:Key="RoseBorder55Brush" Color="#8CFF453A" />
+          <SolidColorBrush x:Key="AmberWash18Brush" Color="#29FFD60A" />
+          <SolidColorBrush x:Key="RedWash25Brush" Color="#33FF453A" />
+          <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
+          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
+          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F3D9BFF" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
+          <SolidColorBrush x:Key="FillHoverBrush" Color="#1896C3FF" />
+          <SolidColorBrush x:Key="FillRestBrush" Color="#0E96C3FF" />
+          <SolidColorBrush x:Key="HairlineStrongBrush" Color="#388CB9FF" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#5900040E" />
+          <SolidColorBrush x:Key="SidebarBgBrush" Color="#F00C1730" />
+          <BoxShadows x:Key="HoverGlowShadow">0 8 24 -12 #590A84FF</BoxShadows>
+          <BoxShadows x:Key="AccentGlowShadow">0 6 18 -8 #8C0A84FF</BoxShadows>
+          <RadialGradientBrush x:Key="PageGradientBrush" Center="15%,0%" GradientOrigin="15%,0%" RadiusX="85%" RadiusY="70%"><GradientStop Offset="0" Color="#FF062F5B" /><GradientStop Offset="1" Color="#FF050A15" /></RadialGradientBrush>
+          <SolidColorBrush x:Key="GridOverlayBrush" Color="#00000000" />
+          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0"><GradientStop Offset="0.00" Color="#003D9BFF" /><GradientStop Offset="0.06" Color="#003D9BFF" /><GradientStop Offset="0.75" Color="#593D9BFF" /><GradientStop Offset="1.00" Color="#FF3D9BFF" /></ConicGradientBrush>
+          <RadialGradientBrush x:Key="SpinnerGlowBrush"><GradientStop Offset="0.0" Color="#403D9BFF" /><GradientStop Offset="1.0" Color="#003D9BFF" /></RadialGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static m:AppThemeVariants.Horizon}">
+          <Color x:Key="BgBaseColor">#FF030407</Color>
+          <SolidColorBrush x:Key="BgBaseBrush" Color="#FF030407" />
+          <Color x:Key="BgSurfaceColor">#FF0A0C11</Color>
+          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FF0A0C11" />
+          <Color x:Key="BgTertiaryColor">#FF0A0C11</Color>
+          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#FF0A0C11" />
+          <SolidColorBrush x:Key="GlassBgBrush" Color="#0DFFFFFF" />
+          <SolidColorBrush x:Key="GlassBorderBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="#FF0A0C11" />
+          <SolidColorBrush x:Key="BorderRestBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="#803D9BFF" />
+          <SolidColorBrush x:Key="AccentCyanBrush" Color="#FF3D9BFF" />
+          <SolidColorBrush x:Key="GlowBlueBrush" Color="#FF3D9BFF" />
+          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#FF78B9FF" />
+          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#FF78B9FF" />
+          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#FFA78BFA" />
+          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="WarningAmberBrush" Color="#FFFFD60A" />
+          <SolidColorBrush x:Key="HighRoseBrush" Color="#FFFF9F0A" />
+          <SolidColorBrush x:Key="CriticalRedBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="LowSlateBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="LowSlateFillBrush" Color="#2930D158" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2F4F6FA" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#BDF4F6FA" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#9EF4F6FA" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#FF03101F" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF78B9FF" />
+          <SolidColorBrush x:Key="AccentPressBrush" Color="#FF307CCC" />
+          <SolidColorBrush x:Key="PendingHoverBrush" Color="#21FFFFFF" />
+          <SolidColorBrush x:Key="AccentWash08Brush" Color="#143D9BFF" />
+          <SolidColorBrush x:Key="AccentWash10Brush" Color="#1A3D9BFF" />
+          <SolidColorBrush x:Key="AccentWash12Brush" Color="#1F3D9BFF" />
+          <SolidColorBrush x:Key="AccentWash15Brush" Color="#263D9BFF" />
+          <SolidColorBrush x:Key="AccentWash16Brush" Color="#293D9BFF" />
+          <SolidColorBrush x:Key="AccentSelectionBrush" Color="#593D9BFF" />
+          <SolidColorBrush x:Key="BlueWash10Brush" Color="#1A3D9BFF" />
+          <SolidColorBrush x:Key="BlueWash14Brush" Color="#243D9BFF" />
+          <SolidColorBrush x:Key="BlueWash18Brush" Color="#2E3D9BFF" />
+          <SolidColorBrush x:Key="BlueWash30Brush" Color="#4C3D9BFF" />
+          <SolidColorBrush x:Key="RoseWash10Brush" Color="#1AFF453A" />
+          <SolidColorBrush x:Key="RoseWash12Brush" Color="#1FFF453A" />
+          <SolidColorBrush x:Key="RoseWash18Brush" Color="#2EFF453A" />
+          <SolidColorBrush x:Key="RoseBorder55Brush" Color="#8CFF453A" />
+          <SolidColorBrush x:Key="AmberWash18Brush" Color="#29FFD60A" />
+          <SolidColorBrush x:Key="RedWash25Brush" Color="#33FF453A" />
+          <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
+          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
+          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F3D9BFF" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
+          <SolidColorBrush x:Key="FillHoverBrush" Color="#18FFFFFF" />
+          <SolidColorBrush x:Key="FillRestBrush" Color="#0EFFFFFF" />
+          <SolidColorBrush x:Key="HairlineStrongBrush" Color="#38FFFFFF" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#5900040E" />
+          <SolidColorBrush x:Key="SidebarBgBrush" Color="#F00A1120" />
+          <BoxShadows x:Key="HoverGlowShadow">0 8 24 -12 #590A64E6</BoxShadows>
+          <BoxShadows x:Key="AccentGlowShadow">0 6 18 -8 #8C0A64E6</BoxShadows>
+          <LinearGradientBrush x:Key="PageGradientBrush" StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Offset="0" Color="#FF062F6B" /><GradientStop Offset="0.45" Color="#FF040D1F" /><GradientStop Offset="1" Color="#FF030407" /></LinearGradientBrush>
+          <SolidColorBrush x:Key="GridOverlayBrush" Color="#00000000" />
+          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0"><GradientStop Offset="0.00" Color="#003D9BFF" /><GradientStop Offset="0.06" Color="#003D9BFF" /><GradientStop Offset="0.75" Color="#593D9BFF" /><GradientStop Offset="1.00" Color="#FF3D9BFF" /></ConicGradientBrush>
+          <RadialGradientBrush x:Key="SpinnerGlowBrush"><GradientStop Offset="0.0" Color="#403D9BFF" /><GradientStop Offset="1.0" Color="#003D9BFF" /></RadialGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static m:AppThemeVariants.Spruce}">
+          <Color x:Key="BgBaseColor">#FF03100C</Color>
+          <SolidColorBrush x:Key="BgBaseBrush" Color="#FF03100C" />
+          <Color x:Key="BgSurfaceColor">#FF071A14</Color>
+          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FF071A14" />
+          <Color x:Key="BgTertiaryColor">#FF071A14</Color>
+          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#FF071A14" />
+          <SolidColorBrush x:Key="GlassBgBrush" Color="#0D96FFD7" />
+          <SolidColorBrush x:Key="GlassBorderBrush" Color="#1F8CF0CD" />
+          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="#FF071A14" />
+          <SolidColorBrush x:Key="BorderRestBrush" Color="#1F8CF0CD" />
+          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="#805AD8CC" />
+          <SolidColorBrush x:Key="AccentCyanBrush" Color="#FF5AD8CC" />
+          <SolidColorBrush x:Key="GlowBlueBrush" Color="#FF5AD8CC" />
+          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#FF8DE8DF" />
+          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#FF8DE8DF" />
+          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#FFA78BFA" />
+          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="WarningAmberBrush" Color="#FFFFD60A" />
+          <SolidColorBrush x:Key="HighRoseBrush" Color="#FFFF9F0A" />
+          <SolidColorBrush x:Key="CriticalRedBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="LowSlateBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="LowSlateFillBrush" Color="#2930D158" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2EEFCF7" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#BDEEFCF7" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#9EEEFCF7" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#FF02140F" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF8DE8DF" />
+          <SolidColorBrush x:Key="AccentPressBrush" Color="#FF48ACA3" />
+          <SolidColorBrush x:Key="PendingHoverBrush" Color="#2196FFD7" />
+          <SolidColorBrush x:Key="AccentWash08Brush" Color="#145AD8CC" />
+          <SolidColorBrush x:Key="AccentWash10Brush" Color="#1A5AD8CC" />
+          <SolidColorBrush x:Key="AccentWash12Brush" Color="#1F5AD8CC" />
+          <SolidColorBrush x:Key="AccentWash15Brush" Color="#265AD8CC" />
+          <SolidColorBrush x:Key="AccentWash16Brush" Color="#295AD8CC" />
+          <SolidColorBrush x:Key="AccentSelectionBrush" Color="#595AD8CC" />
+          <SolidColorBrush x:Key="BlueWash10Brush" Color="#1A5AD8CC" />
+          <SolidColorBrush x:Key="BlueWash14Brush" Color="#245AD8CC" />
+          <SolidColorBrush x:Key="BlueWash18Brush" Color="#2E5AD8CC" />
+          <SolidColorBrush x:Key="BlueWash30Brush" Color="#4C5AD8CC" />
+          <SolidColorBrush x:Key="RoseWash10Brush" Color="#1AFF453A" />
+          <SolidColorBrush x:Key="RoseWash12Brush" Color="#1FFF453A" />
+          <SolidColorBrush x:Key="RoseWash18Brush" Color="#2EFF453A" />
+          <SolidColorBrush x:Key="RoseBorder55Brush" Color="#8CFF453A" />
+          <SolidColorBrush x:Key="AmberWash18Brush" Color="#29FFD60A" />
+          <SolidColorBrush x:Key="RedWash25Brush" Color="#33FF453A" />
+          <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
+          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
+          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F5AD8CC" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
+          <SolidColorBrush x:Key="FillHoverBrush" Color="#1896FFD7" />
+          <SolidColorBrush x:Key="FillRestBrush" Color="#0E96FFD7" />
+          <SolidColorBrush x:Key="HairlineStrongBrush" Color="#388CF0CD" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#5900040E" />
+          <SolidColorBrush x:Key="SidebarBgBrush" Color="#F006201A" />
+          <BoxShadows x:Key="HoverGlowShadow">0 8 24 -12 #591EBE96</BoxShadows>
+          <BoxShadows x:Key="AccentGlowShadow">0 6 18 -8 #8C1EBE96</BoxShadows>
+          <RadialGradientBrush x:Key="PageGradientBrush" Center="15%,0%" GradientOrigin="15%,0%" RadiusX="85%" RadiusY="70%"><GradientStop Offset="0" Color="#FF0B4435" /><GradientStop Offset="1" Color="#FF03100C" /></RadialGradientBrush>
+          <SolidColorBrush x:Key="GridOverlayBrush" Color="#00000000" />
+          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0"><GradientStop Offset="0.00" Color="#005AD8CC" /><GradientStop Offset="0.06" Color="#005AD8CC" /><GradientStop Offset="0.75" Color="#595AD8CC" /><GradientStop Offset="1.00" Color="#FF5AD8CC" /></ConicGradientBrush>
+          <RadialGradientBrush x:Key="SpinnerGlowBrush"><GradientStop Offset="0.0" Color="#405AD8CC" /><GradientStop Offset="1.0" Color="#005AD8CC" /></RadialGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static m:AppThemeVariants.Ember}">
+          <Color x:Key="BgBaseColor">#FF0D0806</Color>
+          <SolidColorBrush x:Key="BgBaseBrush" Color="#FF0D0806" />
+          <Color x:Key="BgSurfaceColor">#FF170F0B</Color>
+          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FF170F0B" />
+          <Color x:Key="BgTertiaryColor">#FF170F0B</Color>
+          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#FF170F0B" />
+          <SolidColorBrush x:Key="GlassBgBrush" Color="#0DFFDCBE" />
+          <SolidColorBrush x:Key="GlassBorderBrush" Color="#1FFFD2AF" />
+          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="#FF170F0B" />
+          <SolidColorBrush x:Key="BorderRestBrush" Color="#1FFFD2AF" />
+          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="#80F3DCC4" />
+          <SolidColorBrush x:Key="AccentCyanBrush" Color="#FFF3DCC4" />
+          <SolidColorBrush x:Key="GlowBlueBrush" Color="#FFF3DCC4" />
+          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#FFFFF0E0" />
+          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#FFFFF0E0" />
+          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#FFA78BFA" />
+          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="WarningAmberBrush" Color="#FFFFD60A" />
+          <SolidColorBrush x:Key="HighRoseBrush" Color="#FFFF9F0A" />
+          <SolidColorBrush x:Key="CriticalRedBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FFFF453A" />
+          <SolidColorBrush x:Key="LowSlateBrush" Color="#FF30D158" />
+          <SolidColorBrush x:Key="LowSlateFillBrush" Color="#2930D158" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2FFF5EB" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#BDFFF5EB" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#9EFFF5EB" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#FF2A1508" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFFFF0E0" />
+          <SolidColorBrush x:Key="AccentPressBrush" Color="#FFC2B09C" />
+          <SolidColorBrush x:Key="PendingHoverBrush" Color="#21FFDCBE" />
+          <SolidColorBrush x:Key="AccentWash08Brush" Color="#14F3DCC4" />
+          <SolidColorBrush x:Key="AccentWash10Brush" Color="#1AF3DCC4" />
+          <SolidColorBrush x:Key="AccentWash12Brush" Color="#1FF3DCC4" />
+          <SolidColorBrush x:Key="AccentWash15Brush" Color="#26F3DCC4" />
+          <SolidColorBrush x:Key="AccentWash16Brush" Color="#29F3DCC4" />
+          <SolidColorBrush x:Key="AccentSelectionBrush" Color="#59F3DCC4" />
+          <SolidColorBrush x:Key="BlueWash10Brush" Color="#1AF3DCC4" />
+          <SolidColorBrush x:Key="BlueWash14Brush" Color="#24F3DCC4" />
+          <SolidColorBrush x:Key="BlueWash18Brush" Color="#2EF3DCC4" />
+          <SolidColorBrush x:Key="BlueWash30Brush" Color="#4CF3DCC4" />
+          <SolidColorBrush x:Key="RoseWash10Brush" Color="#1AFF453A" />
+          <SolidColorBrush x:Key="RoseWash12Brush" Color="#1FFF453A" />
+          <SolidColorBrush x:Key="RoseWash18Brush" Color="#2EFF453A" />
+          <SolidColorBrush x:Key="RoseBorder55Brush" Color="#8CFF453A" />
+          <SolidColorBrush x:Key="AmberWash18Brush" Color="#29FFD60A" />
+          <SolidColorBrush x:Key="RedWash25Brush" Color="#33FF453A" />
+          <SolidColorBrush x:Key="HighWash18Brush" Color="#29FF9F0A" />
+          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#2630D158" />
+          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1FF3DCC4" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FF453A" /><GradientStop Offset="0.6" Color="#0FFF453A" /><GradientStop Offset="1" Color="#00FF453A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#42FFD60A" /><GradientStop Offset="0.6" Color="#0FFFD60A" /><GradientStop Offset="1" Color="#00FFD60A" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#4230D158" /><GradientStop Offset="0.6" Color="#0F30D158" /><GradientStop Offset="1" Color="#0030D158" /></LinearGradientBrush>
+          <SolidColorBrush x:Key="FillHoverBrush" Color="#18FFDCBE" />
+          <SolidColorBrush x:Key="FillRestBrush" Color="#0EFFDCBE" />
+          <SolidColorBrush x:Key="HairlineStrongBrush" Color="#38FFD2AF" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#5900040E" />
+          <SolidColorBrush x:Key="SidebarBgBrush" Color="#F01A0F0A" />
+          <BoxShadows x:Key="HoverGlowShadow">0 8 24 -12 #59DC6428</BoxShadows>
+          <BoxShadows x:Key="AccentGlowShadow">0 6 18 -8 #8CDC6428</BoxShadows>
+          <RadialGradientBrush x:Key="PageGradientBrush" Center="15%,0%" GradientOrigin="15%,0%" RadiusX="85%" RadiusY="70%"><GradientStop Offset="0" Color="#FF4B2410" /><GradientStop Offset="1" Color="#FF0D0806" /></RadialGradientBrush>
+          <SolidColorBrush x:Key="GridOverlayBrush" Color="#00000000" />
+          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0"><GradientStop Offset="0.00" Color="#00F3DCC4" /><GradientStop Offset="0.06" Color="#00F3DCC4" /><GradientStop Offset="0.75" Color="#59F3DCC4" /><GradientStop Offset="1.00" Color="#FFF3DCC4" /></ConicGradientBrush>
+          <RadialGradientBrush x:Key="SpinnerGlowBrush"><GradientStop Offset="0.0" Color="#40F3DCC4" /><GradientStop Offset="1.0" Color="#00F3DCC4" /></RadialGradientBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-          <Color x:Key="BgBaseColor">#f1f5f9</Color>
-          <SolidColorBrush x:Key="BgBaseBrush" Color="#f1f5f9" />
-          <Color x:Key="BgSurfaceColor">#ffffff</Color>
-          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#ffffff" />
-          <Color x:Key="BgTertiaryColor">#e2e8f0</Color>
-          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#e2e8f0" />
-          <SolidColorBrush x:Key="GlassBgBrush" Color="rgba(255,255,255,0.6)" />
-          <SolidColorBrush x:Key="GlassBorderBrush" Color="rgba(100,116,139,0.25)" />
-          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="rgba(255,255,255,0.92)" />
-          <SolidColorBrush x:Key="BorderRestBrush" Color="rgba(100,116,139,0.2)" />
-          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="rgba(29,78,216,0.5)" />
-          <SolidColorBrush x:Key="AccentCyanBrush" Color="#0e7490" />
-          <SolidColorBrush x:Key="GlowBlueBrush" Color="#1d4ed8" />
-          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#2563eb" />
-          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#3b82f6" />
-          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#6d28d9" />
-          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#047857" />
-          <SolidColorBrush x:Key="WarningAmberBrush" Color="#b45309" />
-          <SolidColorBrush x:Key="HighRoseBrush" Color="#be123c" />
-          <SolidColorBrush x:Key="CriticalRedBrush" Color="#b91c1c" />
-          <SolidColorBrush x:Key="LowSlateBrush" Color="#475569" />
-          <SolidColorBrush x:Key="LowSlateFillBrush" Color="rgba(71,85,105,0.4)" />
-          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0f172a" />
-          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#334155" />
-          <SolidColorBrush x:Key="TextMutedBrush" Color="#475569" />
-          <SolidColorBrush x:Key="OnAccentBrush" Color="#ffffff" />
-          <SolidColorBrush x:Key="AccentHoverBrush" Color="#155e75" />
-          <SolidColorBrush x:Key="AccentPressBrush" Color="#164e63" />
-          <SolidColorBrush x:Key="PendingHoverBrush" Color="#cbd5e1" />
-          <SolidColorBrush x:Key="AccentWash08Brush" Color="rgba(6,182,212,0.08)" />
-          <SolidColorBrush x:Key="AccentWash10Brush" Color="rgba(6,182,212,0.1)" />
-          <SolidColorBrush x:Key="AccentWash12Brush" Color="rgba(6,182,212,0.12)" />
-          <SolidColorBrush x:Key="AccentWash15Brush" Color="rgba(6,182,212,0.15)" />
-          <SolidColorBrush x:Key="AccentWash16Brush" Color="rgba(6,182,212,0.16)" />
-          <SolidColorBrush x:Key="AccentSelectionBrush" Color="rgba(6,182,212,0.25)" />
-          <SolidColorBrush x:Key="BlueWash10Brush" Color="rgba(59,130,246,0.08)" />
-          <SolidColorBrush x:Key="BlueWash14Brush" Color="rgba(59,130,246,0.1)" />
-          <SolidColorBrush x:Key="BlueWash18Brush" Color="rgba(59,130,246,0.12)" />
-          <SolidColorBrush x:Key="BlueWash30Brush" Color="rgba(59,130,246,0.2)" />
-          <SolidColorBrush x:Key="RoseWash10Brush" Color="rgba(244,63,94,0.08)" />
-          <SolidColorBrush x:Key="RoseWash12Brush" Color="rgba(244,63,94,0.1)" />
-          <SolidColorBrush x:Key="RoseWash18Brush" Color="rgba(244,63,94,0.14)" />
-          <SolidColorBrush x:Key="RoseBorder55Brush" Color="rgba(244,63,94,0.55)" />
-          <SolidColorBrush x:Key="AmberWash18Brush" Color="rgba(180,83,9,0.14)" />
-          <SolidColorBrush x:Key="RedWash25Brush" Color="rgba(185,28,28,0.16)" />
-          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="rgba(4,120,87,0.14)" />
-          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1A0E7490" />
-          <BoxShadows x:Key="HoverGlowShadow">0 0 32 0 rgba(29,78,216,0.42)</BoxShadows>
-          <BoxShadows x:Key="AccentGlowShadow">0 0 18 0 rgba(14,116,144,0.12)</BoxShadows>
-          <LinearGradientBrush x:Key="PageGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Offset="0" Color="#f1f5f9" /><GradientStop Offset="0.5" Color="#ffffff" /><GradientStop Offset="1" Color="#f1f5f9" /></LinearGradientBrush>
-          <DrawingBrush x:Key="GridOverlayBrush" TileMode="Tile" Stretch="None" DestinationRect="0,0,60,60" SourceRect="0,0,60,60"><DrawingBrush.Drawing><GeometryDrawing Brush="rgba(15,23,42,0.04)"><GeometryDrawing.Geometry><EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1" /></GeometryDrawing.Geometry></GeometryDrawing></DrawingBrush.Drawing></DrawingBrush>
-          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0">
-            <GradientStop Offset="0.00" Color="#000E7490" />
-            <GradientStop Offset="0.06" Color="#000E7490" />
-            <GradientStop Offset="0.75" Color="#590E7490" />
-            <GradientStop Offset="1.00" Color="#FF0E7490" />
-          </ConicGradientBrush>
-          <RadialGradientBrush x:Key="SpinnerGlowBrush">
-            <GradientStop Offset="0.0" Color="#400E7490" />
-            <GradientStop Offset="1.0" Color="#000E7490" />
-          </RadialGradientBrush>
+          <Color x:Key="BgBaseColor">#FFF2EFE8</Color>
+          <SolidColorBrush x:Key="BgBaseBrush" Color="#FFF2EFE8" />
+          <Color x:Key="BgSurfaceColor">#FFFFFFFF</Color>
+          <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFFFF" />
+          <Color x:Key="BgTertiaryColor">#FFFFFDF9</Color>
+          <SolidColorBrush x:Key="BgTertiaryBrush" Color="#FFFFFDF9" />
+          <SolidColorBrush x:Key="GlassBgBrush" Color="#C7FFFDF9" />
+          <SolidColorBrush x:Key="GlassBorderBrush" Color="#1C28241C" />
+          <SolidColorBrush x:Key="LiveSurfaceBrush" Color="#FFFFFDF9" />
+          <SolidColorBrush x:Key="BorderRestBrush" Color="#1C28241C" />
+          <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="#802450C8" />
+          <SolidColorBrush x:Key="AccentCyanBrush" Color="#FF2450C8" />
+          <SolidColorBrush x:Key="GlowBlueBrush" Color="#FF2450C8" />
+          <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#FF1D43AD" />
+          <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#FF1D43AD" />
+          <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#FF6D28D9" />
+          <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#FF248A3D" />
+          <SolidColorBrush x:Key="WarningAmberBrush" Color="#FFA86A00" />
+          <SolidColorBrush x:Key="HighRoseBrush" Color="#FFC93400" />
+          <SolidColorBrush x:Key="CriticalRedBrush" Color="#FFD70015" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FFD70015" />
+          <SolidColorBrush x:Key="LowSlateBrush" Color="#FF248A3D" />
+          <SolidColorBrush x:Key="LowSlateFillBrush" Color="#29248A3D" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F014161C" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B214161C" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#9E14161C" />
+          <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF1D43AD" />
+          <SolidColorBrush x:Key="AccentPressBrush" Color="#FF1C40A0" />
+          <SolidColorBrush x:Key="PendingHoverBrush" Color="#1728241C" />
+          <SolidColorBrush x:Key="AccentWash08Brush" Color="#142450C8" />
+          <SolidColorBrush x:Key="AccentWash10Brush" Color="#1A2450C8" />
+          <SolidColorBrush x:Key="AccentWash12Brush" Color="#1F2450C8" />
+          <SolidColorBrush x:Key="AccentWash15Brush" Color="#262450C8" />
+          <SolidColorBrush x:Key="AccentWash16Brush" Color="#292450C8" />
+          <SolidColorBrush x:Key="AccentSelectionBrush" Color="#402450C8" />
+          <SolidColorBrush x:Key="BlueWash10Brush" Color="#142450C8" />
+          <SolidColorBrush x:Key="BlueWash14Brush" Color="#1D2450C8" />
+          <SolidColorBrush x:Key="BlueWash18Brush" Color="#252450C8" />
+          <SolidColorBrush x:Key="BlueWash30Brush" Color="#3D2450C8" />
+          <SolidColorBrush x:Key="RoseWash10Brush" Color="#1AD70015" />
+          <SolidColorBrush x:Key="RoseWash12Brush" Color="#1FD70015" />
+          <SolidColorBrush x:Key="RoseWash18Brush" Color="#2ED70015" />
+          <SolidColorBrush x:Key="RoseBorder55Brush" Color="#8CD70015" />
+          <SolidColorBrush x:Key="AmberWash18Brush" Color="#29A86A00" />
+          <SolidColorBrush x:Key="RedWash25Brush" Color="#33D70015" />
+          <SolidColorBrush x:Key="HighWash18Brush" Color="#29C93400" />
+          <SolidColorBrush x:Key="EmeraldWash18Brush" Color="#26248A3D" />
+          <SolidColorBrush x:Key="OptionPillWashBrush" Color="#1F2450C8" />
+          <LinearGradientBrush x:Key="VerdictWashSeizeBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#29D70015" /><GradientStop Offset="0.6" Color="#0FD70015" /><GradientStop Offset="1" Color="#00D70015" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashReviewBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#29A86A00" /><GradientStop Offset="0.6" Color="#0FA86A00" /><GradientStop Offset="1" Color="#00A86A00" /></LinearGradientBrush>
+          <LinearGradientBrush x:Key="VerdictWashLowBrush" StartPoint="0%,0%" EndPoint="70%,100%"><GradientStop Offset="0" Color="#29248A3D" /><GradientStop Offset="0.6" Color="#0F248A3D" /><GradientStop Offset="1" Color="#00248A3D" /></LinearGradientBrush>
+          <SolidColorBrush x:Key="FillHoverBrush" Color="#1328241C" />
+          <SolidColorBrush x:Key="FillRestBrush" Color="#0B28241C" />
+          <SolidColorBrush x:Key="HairlineStrongBrush" Color="#3328241C" />
+          <SolidColorBrush x:Key="InputBgBrush" Color="#B2FFFFFF" />
+          <SolidColorBrush x:Key="SidebarBgBrush" Color="#F0E7E2D7" />
+          <BoxShadows x:Key="HoverGlowShadow">0 8 24 -12 #592450C8</BoxShadows>
+          <BoxShadows x:Key="AccentGlowShadow">0 6 18 -8 #592450C8</BoxShadows>
+          <RadialGradientBrush x:Key="PageGradientBrush" Center="15%,0%" GradientOrigin="15%,0%" RadiusX="85%" RadiusY="70%"><GradientStop Offset="0" Color="#FFE6E5E6" /><GradientStop Offset="1" Color="#FFF2EFE8" /></RadialGradientBrush>
+          <SolidColorBrush x:Key="GridOverlayBrush" Color="#00000000" />
+          <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0"><GradientStop Offset="0.00" Color="#002450C8" /><GradientStop Offset="0.06" Color="#002450C8" /><GradientStop Offset="0.75" Color="#592450C8" /><GradientStop Offset="1.00" Color="#FF2450C8" /></ConicGradientBrush>
+          <RadialGradientBrush x:Key="SpinnerGlowBrush"><GradientStop Offset="0.0" Color="#402450C8" /><GradientStop Offset="1.0" Color="#002450C8" /></RadialGradientBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
@@ -144,45 +344,51 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- ==================== App-wide typography (UI.md v2.1 §2 — IBM Plex, larger scale) ==== -->
-  <!-- Self-hosted IBM Plex Sans/Mono TTFs loaded via avares:// — never a system fallback.
-       FontFamily is inherited (TextElement attached property), so setting it once on Window
-       covers every descendant TextBlock/Button/etc. unless locally overridden. -->
+  <!-- ==================== App-wide typography (platform system fonts) ==== -->
   <Style Selector="Window">
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Sans" />
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs14}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
+  <!-- SF in Skia renders at its tight display tracking and words run together; a touch of tracking restores the text-size spacing the mockup shows. -->
+  <Style Selector=":is(TextBlock)"><Setter Property="LetterSpacing" Value="0.4" /></Style>
+  <Style Selector="TextBox"><Setter Property="LetterSpacing" Value="0.4" /></Style>
+
   <Style Selector=":is(TextBlock).mono">
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
+    <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+    <Setter Property="FontFeatures" Value="+tnum" />
   </Style>
   <Style Selector="TextBox.mono">
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
+    <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+    <Setter Property="FontFeatures" Value="+tnum" />
   </Style>
 
   <!-- Page title 24px — reserved for the top-bar brand only (600 weight per §2 is reserved
        for hero metrics + the brand, never a general heading size). -->
   <Style Selector=":is(TextBlock).pageTitle">
-    <Setter Property="FontSize" Value="24" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs24}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).sectionHeading">
-    <Setter Property="FontSize" Value="18" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs20}" />
+    <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="LetterSpacing" Value="-0.3" />
   </Style>
 
   <Style Selector=":is(TextBlock).cardHeading">
-    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs16}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="LetterSpacing" Value="-0.2" />
   </Style>
 
   <Style Selector=":is(TextBlock).caption">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs13}" />
+    <Setter Property="LineHeight" Value="18" />
     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
 
@@ -194,14 +400,14 @@
   </Style>
 
   <Style Selector=":is(TextBlock).caption.offHostCost">
-    <Setter Property="Foreground" Value="{DynamicResource HighRoseBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
   </Style>
 
   <!-- The pill on a module row that has options, and the chevron that opens them. -->
   <Style Selector="Border.optionPill">
     <Setter Property="Background" Value="{DynamicResource OptionPillWashBrush}" />
     <Setter Property="CornerRadius" Value="999" />
-    <Setter Property="Padding" Value="9,2" />
+    <Setter Property="Padding" Value="10,3" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
@@ -213,20 +419,22 @@
   </Style>
 
   <Style Selector=":is(TextBlock).microLabel">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs12}" />
     <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="LetterSpacing" Value="0.5" />
+    <Setter Property="LetterSpacing" Value="1.1" />
     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).heroMetric">
-    <Setter Property="FontSize" Value="34" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs34}" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-1" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <Style Selector=":is(TextBlock).body">
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs15}" />
+    <Setter Property="LineHeight" Value="22" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
 
@@ -235,7 +443,7 @@
     <Setter Property="Background" Value="{DynamicResource GlassBgBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="22" />
   </Style>
 
   <!-- Backdrop-blur layer: a content-free Border stacked BEHIND the glass card's real
@@ -255,7 +463,7 @@
     <Setter Property="Background" Value="{DynamicResource LiveSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="18" />
   </Style>
 
   <!-- ==================== §5 Signature hover-glow (v2.1 — intensified) ==================== -->
@@ -264,26 +472,17 @@
   <Style Selector="Border.hoverGlow">
     <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="RenderTransform" Value="translateY(0)" />
-    <!-- PERFORMANCE (do not re-add a second BoxShadow layer): every frame of a BoxShadow
-         transition re-rasterizes the blur, and the module list renders a dozen-plus of these
-         cards at once — the old TWO-layer glow (32px + 56px) animating over 0.35s was visibly
-         janky on hover. One 32px layer at a higher opacity reads the same at rest, costs roughly
-         half per frame, and the shorter 0.18s ramp cuts the number of blurred frames again.
-         The 56px outer layer was the expensive half and contributed almost nothing visually. -->
+    <Setter Property="CornerRadius" Value="22" />
     <Setter Property="Transitions">
       <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
-        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
         <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Border.hoverGlow:pointerover">
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverGlowBrush}" />
-    <Setter Property="RenderTransform" Value="translateY(-2px)" />
-    <Setter Property="BoxShadow" Value="{DynamicResource HoverGlowShadow}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
   </Style>
 
   <!-- Active/selected =/= hovering: cyan accent, not the blue hover-glow (§5), PLUS the
@@ -291,8 +490,7 @@
        elsewhere. -->
   <Style Selector="Border.hoverGlow.selected">
     <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
-    <Setter Property="Background" Value="{DynamicResource AccentWash08Brush}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource AccentGlowShadow}" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash10Brush}" />
   </Style>
 
   <!-- Text selection. Every label in the product is a SelectableTextBlock (which derives from
@@ -318,7 +516,7 @@
   <Style Selector="Border.navHover">
     <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="16" />
     <Setter Property="Transitions">
       <Transitions>
         <BrushTransition Property="Background" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
@@ -326,7 +524,7 @@
     </Setter>
   </Style>
   <Style Selector="Border.navHover:pointerover">
-    <Setter Property="Background" Value="{DynamicResource BlueWash14Brush}" />
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
   </Style>
   <Style Selector="Border.navHover.selected">
     <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
@@ -352,26 +550,13 @@
     <Setter Property="Background" Value="{DynamicResource AccentCyanBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Padding" Value="18,10" />
-    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs15}" />
+    <Setter Property="Padding" Value="22,11" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Cursor" Value="Hand" />
-    <!-- BoxShadow is a Border-only property in Avalonia (MC3073 if set on Button) — no hover
-         BoxShadow setter here; the translateY(-2px) lift (the other half of the §5 spec) is
-         kept so cyanAction still participates in the identity motion. v2.1 §5 requires an
-         ambient rest glow on primary action buttons specifically — for the two screens where
-         cyanAction IS the primary CTA (wizard "Next", "Open report"), the call site wraps the
-         Button in a plain <Border Classes="ambientGlow"> instead of restyling Button itself;
-         the gated/disabled "Activate" button in LicensingView is intentionally left unwrapped
-         (a glowing affordance the user can't act on yet would be misleading). -->
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
-      </Transitions>
-    </Setter>
   </Style>
   <Style Selector="Button.cyanAction:pointerover">
-    <Setter Property="RenderTransform" Value="translateY(-2px)" />
   </Style>
   <!-- FluentTheme paints its hover/press fill on the button's INNER ContentPresenter, not on the
        Button itself, so the class's own Background setter above is still visible-but-covered on
@@ -422,33 +607,28 @@
     <Setter Property="Background" Value="{DynamicResource RoseWash12Brush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource RoseBorder55Brush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="14,8" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="{StaticResource HoverGlowEasing}" />
-      </Transitions>
-    </Setter>
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="14,9" />
   </Style>
 
   <Style Selector="Button.ghost">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Padding" Value="16,9" />
-    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.ghost:pointerover">
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverGlowBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <!-- Same ContentPresenter story as cyanAction above: a transparent ghost button picked up
        FluentTheme's grey hover fill through its inner part. Blue tint instead. -->
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource BlueWash18Brush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverGlowBrush}" />
+    <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <Style Selector="Button.ghost:pressed /template/ ContentPresenter#PART_ContentPresenter">
@@ -501,29 +681,146 @@
     <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
+  <!-- Redesign shell: inset sidebar card, page title, stepper dots, field label, tags, rows. -->
+  <Style Selector="Border.sidebarCard">
+    <Setter Property="Background" Value="{DynamicResource SidebarBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="28" />
+  </Style>
+  <Style Selector=":is(TextBlock).pageHeading">
+    <Setter Property="FontSize" Value="{DynamicResource Fs34}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-1" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector=":is(TextBlock).lead">
+    <Setter Property="FontSize" Value="{DynamicResource Fs16}" />
+    <Setter Property="LineHeight" Value="24" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector=":is(TextBlock).fieldLabel">
+    <Setter Property="FontSize" Value="{DynamicResource Fs15}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Border.stepDot">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+  </Style>
+  <Style Selector="Border.stepDot.done">
+    <Setter Property="Background" Value="{DynamicResource AccentWash15Brush}" />
+  </Style>
+  <Style Selector="Border.stepDot.on">
+    <Setter Property="Background" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+  <Style Selector="TextBlock.onDot">
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <!-- Compact info callouts: soft tint, no border. -->
+  <Style Selector="Border.callout">
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="16,8" />
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
+  </Style>
+  <Style Selector="Border.callout.warn"><Setter Property="Background" Value="{DynamicResource AmberWash18Brush}" /></Style>
+  <Style Selector="Border.callout.ok"><Setter Property="Background" Value="{DynamicResource EmeraldWash18Brush}" /></Style>
+  <!-- Plain text link button (View licence). -->
+  <Style Selector="Button.link"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" /></Style>
+  <Style Selector="Button.link /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" /></Style>
+  <Style Selector="ToggleButton.calloutLink">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="FontSize" Value="{DynamicResource Fs13}" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.calloutLink /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.calloutLink:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentWash15Brush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.calloutLink:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentWash10Brush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+  <!-- Segmented control: a pill track with one raised segment. -->
+  <Style Selector="Border.segmented">
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="Border.seg">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16,7" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.seg:pointerover"><Setter Property="Background" Value="{DynamicResource FillRestBrush}" /></Style>
+  <Style Selector="Border.seg.on"><Setter Property="Background" Value="{DynamicResource FillHoverBrush}" /></Style>
+  <Style Selector="Border.seg TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector="Border.seg.on TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style>
+
+  <Style Selector="Border.tag">
+    <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="9,3" />
+  </Style>
+  <Style Selector="Border.row">
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="0,12" />
+  </Style>
+  <Style Selector="Border.wash">
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="MinHeight" Value="42" />
+  </Style>
+  <Style Selector="ProgressBar.marquee">
+    <Setter Property="MinHeight" Value="4" />
+    <Setter Property="Height" Value="4" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+  </Style>
+
   <!-- ==================== Sidebar nav item ==================== -->
   <Style Selector="Border.navItem">
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="12,9" />
-    <Setter Property="BorderThickness" Value="0,0,0,0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="10,8" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Border.navItem:pointerover">
-    <Setter Property="Background" Value="{DynamicResource BlueWash10Brush}" />
+    <Setter Property="Background" Value="{DynamicResource FillRestBrush}" />
   </Style>
   <!-- Active parent/child: cyan left-border accent + tint (§4) — distinct from hover, plus
        the v2.1 ambient rest glow (§5). -->
   <Style Selector="Border.navItem.active">
-    <Setter Property="Background" Value="{DynamicResource AccentWash12Brush}" />
-    <Setter Property="BorderThickness" Value="2,0,0,0" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource AccentGlowShadow}" />
+    <Setter Property="Background" Value="{DynamicResource AccentWash15Brush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverGlowBrush}" />
   </Style>
   <!-- A step the operator cannot jump to yet (not reached, or a scan is running). Dimmed and
        arrow-cursored rather than removed — the wizard's shape must not shift under the pointer.
@@ -540,10 +837,8 @@
   <!-- ==================== §4 Top app bar (v2.1 shell) ==================== -->
   <!-- Full-width, static chrome — blur allowed. Sidebar + content partition BELOW this. -->
   <Style Selector="Border.topBar">
-    <Setter Property="Background" Value="{DynamicResource GlassBgBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderRestBrush}" />
-    <Setter Property="BorderThickness" Value="0,0,0,1" />
-    <Setter Property="Height" Value="60" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Height" Value="56" />
   </Style>
 
   <!-- Icon-only sidebar collapse affordance (§4/§10 — never a text "Collapse" button). -->
@@ -554,7 +849,7 @@
     <Setter Property="Padding" Value="6" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
+    <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
   </Style>
   <Style Selector="Button.iconChevron:pointerover">
     <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
@@ -563,7 +858,7 @@
   <!-- Sidebar width, collapsible to a slim icon-only rail (§4 v2.1) — animated with the same
        0.35s easing as the rest of the app's motion (§5). -->
   <Style Selector="Panel.sidebar">
-    <Setter Property="Width" Value="240" />
+    <Setter Property="Width" Value="270" />
     <Setter Property="Transitions">
       <Transitions>
         <DoubleTransition Property="Width" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
@@ -708,7 +1003,7 @@
     <Setter Property="Background" Value="{DynamicResource AmberWash18Brush}" />
   </Style>
   <Style Selector="Border.severity-high">
-    <Setter Property="Background" Value="{DynamicResource RoseWash18Brush}" />
+    <Setter Property="Background" Value="{DynamicResource HighWash18Brush}" />
   </Style>
   <Style Selector="Border.severity-critical">
     <Setter Property="Background" Value="{DynamicResource RedWash25Brush}" />
@@ -731,7 +1026,7 @@
     <Setter Property="Foreground" Value="{DynamicResource SuccessEmeraldBrush}" />
   </Style>
   <Style Selector=":is(TextBlock).pillBad">
-    <Setter Property="Foreground" Value="{DynamicResource HighRoseBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
   </Style>
   <!-- Waiting on the operator (a phone that needs "Allow"/"Trust"): an action, not a failure, so the
        amber cost tokens rather than rose. -->
@@ -766,4 +1061,12 @@
     <Setter Property="BorderThickness" Value="0" />
   </Style>
 
+
+  <!-- Verdict card wash and word colour: one rule per verdict, drawn from theme tokens, so SEIZE is the same critical red in every theme. -->
+  <Style Selector="Border.glassCard.verdict.seize"><Setter Property="Background" Value="{DynamicResource VerdictWashSeizeBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource RoseBorder55Brush}" /></Style>
+  <Style Selector="Border.glassCard.verdict.review"><Setter Property="Background" Value="{DynamicResource VerdictWashReviewBrush}" /></Style>
+  <Style Selector="Border.glassCard.verdict.low"><Setter Property="Background" Value="{DynamicResource VerdictWashLowBrush}" /></Style>
+  <Style Selector=":is(TextBlock).verdictWord.seize"><Setter Property="Foreground" Value="{DynamicResource CriticalRedBrush}" /></Style>
+  <Style Selector=":is(TextBlock).verdictWord.review"><Setter Property="Foreground" Value="{DynamicResource WarningAmberBrush}" /></Style>
+  <Style Selector=":is(TextBlock).verdictWord.low"><Setter Property="Foreground" Value="{DynamicResource SuccessEmeraldBrush}" /></Style>
 </Styles>

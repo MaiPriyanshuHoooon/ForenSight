@@ -285,6 +285,9 @@ public sealed class GuiInlineModuleOptionsTests
         deleted.IsEnabled = false;
         Assert.False(deleted.ShowFolders);
         deleted.IsEnabled = true;
+        Assert.False(deleted.ShowFolders); // folders sit behind the module's options disclosure
+        Assert.True(deleted.ShowOptionToggle);
+        deleted.IsExpanded = true;
         Assert.True(deleted.ShowFolders);
     }
 

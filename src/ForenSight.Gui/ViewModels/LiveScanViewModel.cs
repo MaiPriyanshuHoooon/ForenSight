@@ -323,7 +323,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private readonly Odometer _ramOdometer = new();
     private long _ramShown;
 
-    partial void OnIsRunningChanged(bool value) => FullDiskAccessViewModel.SetScanRunning(value);
 
     partial void OnDisplayedItemsProcessedChanged(long value) => OnPropertyChanged(nameof(RingValue));
 
@@ -468,6 +467,33 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// licence re-verification, module setup and the self-execution footprint all run first, and
     /// charging none of that to the scan reported it as quicker than the operator experienced.</summary>
     private DateTimeOffset _screenOpenedAt;
+
+    // Real elapsed time since the screen opened, ticked once a second while the scan runs (never an estimate of what is left).
+    [ObservableProperty] private string _elapsedText = "00:00";
+    private DispatcherTimer? _elapsedTimer;
+
+    private string FormatElapsed()
+    {
+        var t = DateTimeOffset.UtcNow - _screenOpenedAt;
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
+    }
+
+    partial void OnIsRunningChanged(bool value)
+    {
+        FullDiskAccessViewModel.SetScanRunning(value);
+        _elapsedTimer?.Stop();
+        _elapsedTimer = null;
+        if (_screenOpenedAt == default) return;
+        ElapsedText = FormatElapsed();
+        if (!value) return;
+        try
+        {
+            _elapsedTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _elapsedTimer.Tick += (_, _) => ElapsedText = FormatElapsed();
+            _elapsedTimer.Start();
+        }
+        catch (Exception) { _elapsedTimer = null; } // no dispatcher (unit tests): the text just stays at its last value
+    }
 
     public void Start()
     {
@@ -629,6 +655,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     // The same post-analysis pass the CLI runs. Omitting it here was a real defect: a
                     // GUI-run scan produced a report with no noise classification at all.
                     noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
+                    // Same PDF page renderer as the CLI (signed sidecar helper, snippet fallback).
+                    pdfRenderer: ForenSight.Modules.Common.PdfPageRender.Render,
+                    volumeRule: ForenSight.Modules.Common.MountBoundary.PathRule,
                     // Same media probe as the CLI: an HDD target collects one module at a time.
                     rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
                     // Same carve pre-flight as the CLI: refuse before --output exists if it sits on the carve surface.
@@ -660,7 +689,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     saveCaseDatabase: _session.SaveCaseDatabase,
                     device: _session.Device,
                     evidenceSource: _session.EvidenceSource,
-                    iosBackupPassword: _session.IosBackupPassword),
+                    iosBackupPassword: _session.IosBackupPassword,
+                    phoneCategories: _session.PhoneCategories),
                 token);
             _session.Result = result;
             if (result.HashManifestError is { } manifestError)

@@ -6,13 +6,63 @@
         x:Class="ForenSight.Gui.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="ForenSight"
-        Icon="/Assets/Brand/logo-512.png"
+        Icon="/Assets/Brand/forensight-256.png"
         Width="1180" Height="760" MinWidth="960" MinHeight="640"
         Background="{DynamicResource PageGradientBrush}">
 
   <Window.DataTemplates>
     <DataTemplate DataType="vm:TemplateSelectorViewModel">
-      <views:TemplateSelectorView />
+      <!-- Heading, then ONE grid: the form card on the left, licence and this computer stacked on the right, bottoms aligned. -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel Spacing="22" Margin="0,8,0,24">
+          <StackPanel Spacing="10">
+            <SelectableTextBlock Text="New case" Classes="pageHeading" />
+            <SelectableTextBlock Text="Name the case and choose where the report goes. Everything else has a sensible default, so you can start a scan from the next screen." Classes="lead" />
+          </StackPanel>
+          <Grid ColumnDefinitions="*,340" ColumnSpacing="16">
+            <views:TemplateSelectorView />
+            <StackPanel Grid.Column="1" Spacing="16" VerticalAlignment="Top" DataContext="{Binding $parent[Window].DataContext}">
+              <Border Classes="glassCard" Padding="24,20" x:DataType="vm:MainWindowViewModel">
+                <StackPanel Spacing="12">
+                  <TextBlock Text="LICENCE" Classes="microLabel" />
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border Classes="statusPill" Classes.active="{Binding Licensing.IsActive}" Classes.inactive="{Binding !Licensing.IsActive}" HorizontalAlignment="Left">
+                      <TextBlock Text="{Binding Licensing.StatusLabel}" FontWeight="Medium" Classes.pillOk="{Binding Licensing.IsActive}" Classes.pillBad="{Binding !Licensing.IsActive}" />
+                    </Border>
+                    <TextBlock Classes="body" VerticalAlignment="Center" ToolTip.Tip="{Binding Licensing.Tier}"><Run Text="{Binding Licensing.TierShort}" /><Run Text=" · " /><Run Text="{Binding Licensing.DaysRemaining}" /></TextBlock>
+                  </StackPanel>
+                  <StackPanel Spacing="6" Margin="0,4,0,0"><TextBlock Text="Bound to this drive" Classes="body" />
+                    <Border Classes="wash" Padding="10,8"><TextBlock Text="{Binding Licensing.BoundFingerprint}" Classes="mono caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Licensing.BoundFingerprint}" /></Border></StackPanel>
+                  <Button Classes="link" Content="View licence" Command="{Binding GoToLicensingCommand}" HorizontalAlignment="Left" Padding="0,2" />
+                </StackPanel>
+              </Border>
+              <Border Classes="glassCard" Padding="24,20" x:DataType="vm:MainWindowViewModel">
+                <StackPanel Spacing="12">
+                  <TextBlock Text="THIS COMPUTER" Classes="microLabel" />
+                  <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+                    <TextBlock Grid.Row="0" Text="Host" Classes="body" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding MachineName}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Row="1" Text="System" Classes="body" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding OsDescription}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OsDescription}" />
+                    <TextBlock Grid.Row="2" Text="Privileges" Classes="body" />
+                    <Panel Grid.Row="2" Grid.Column="1">
+                      <TextBlock Text="Administrator" Classes="body" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding ModuleStep.IsElevated}" />
+                      <TextBlock Text="Not elevated" Classes="body" Foreground="{DynamicResource WarningAmberBrush}" IsVisible="{Binding !ModuleStep.IsElevated}" />
+                    </Panel>
+                    <TextBlock Grid.Row="3" Text="Disk access" Classes="body" IsVisible="{Binding FullDiskAccess.IsKnown}" />
+                    <Panel Grid.Row="3" Grid.Column="1" IsVisible="{Binding FullDiskAccess.IsKnown}">
+                      <TextBlock Text="Full Disk Access granted" Classes="body" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding FullDiskAccess.IsGranted}" />
+                      <TextBlock Text="Not granted" Classes="body" Foreground="{DynamicResource WarningAmberBrush}" IsVisible="{Binding FullDiskAccess.IsDenied}" />
+                    </Panel>
+                    <TextBlock Grid.Row="4" Text="Resources" Classes="body" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}"><Run Text="{Binding Settings.Cores}" /><Run Text=" cores, " /><Run Text="{Binding Settings.RamText}" /></TextBlock>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
     </DataTemplate>
     <DataTemplate DataType="vm:ScopeSelectionViewModel">
       <views:ScopeSelectionView />
@@ -28,213 +78,209 @@
     </DataTemplate>
   </Window.DataTemplates>
 
-  <Panel>
-    <!-- §3 faint dotted grid overlay over the page gradient. -->
-    <Border Background="{DynamicResource GridOverlayBrush}" IsHitTestVisible="False" />
+  <Grid ColumnDefinitions="Auto,*">
 
-    <Grid RowDefinitions="Auto,*">
-
-      <!-- ==================== §4 Top app bar (v2.1 shell) — full width, static chrome ==== -->
-      <!-- Brand + tagline left, host-OS badge right. Sidebar/content partition BELOW this;
-           the sidebar never carries the brand and never spans past this bar. -->
-      <Panel Grid.Row="0">
-        <Border Classes="glassBlurLayer topBar" CornerRadius="0" />
-        <Border Classes="topBar" Background="Transparent" Padding="24,0">
-          <Grid ColumnDefinitions="*,Auto,Auto">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-              <!-- Full-bleed square mark, corner-clipped to match the glass cards' radius. Sized to
-                   very nearly fill the 60px top bar (Theme.axaml's Border.topBar) — the artwork is a
-                   detailed scene, so it needs the height to stay legible. -->
-              <Border Width="48" Height="48" CornerRadius="11" ClipToBounds="True" VerticalAlignment="Center">
-                <Image Source="/Assets/Brand/logo-512.png" Stretch="UniformToFill" />
-              </Border>
-              <SelectableTextBlock Text="ForenSight" Classes="pageTitle" VerticalAlignment="Center" />
-              <SelectableTextBlock Text="Digital Forensics on site triage tool" Classes="caption" VerticalAlignment="Center" Margin="0,3,0,0" />
+    <!-- ==================== Sidebar (STATIC chrome) ==================== -->
+    <Panel Grid.Column="0" Classes="sidebar" Classes.collapsed="{Binding IsSidebarCollapsed}" Margin="14,14,0,14">
+      <Border Classes="sidebarCard" />
+      <Grid RowDefinitions="*,Auto" Margin="14">
+        <StackPanel Grid.Row="0" Spacing="4" IsVisible="{Binding !IsSidebarCollapsed}">
+          <StackPanel Orientation="Horizontal" Spacing="12" Margin="6,6,0,14">
+            <Image Source="/Assets/Brand/forensight-256.png" Width="44" Height="44" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+            <StackPanel VerticalAlignment="Center">
+              <SelectableTextBlock Text="ForenSight" FontSize="{DynamicResource Fs18}" FontWeight="SemiBold" LetterSpacing="-0.3" Foreground="{DynamicResource TextPrimaryBrush}" />
+              <SelectableTextBlock Text="On-site triage" Classes="caption" />
             </StackPanel>
+          </StackPanel>
 
-            <!-- UI.md §1a theme toggle: session-only, never persisted (zero footprint). Icon buttons mirror the report's themeToggle. -->
-            <!-- Segmented pill like the report's Light | Dark control: one outline, a divider, the active half filled. -->
-            <Border Grid.Column="1" Classes="themePill" Margin="0,0,16,0" VerticalAlignment="Center">
-            <StackPanel x:Name="ThemeToggle" Orientation="Horizontal" Spacing="0"
-                        AutomationProperties.Name="Colour theme">
-              <Button Classes="themeBtn" Tag="Light" Click="OnThemeTapped" ToolTip.Tip="Light theme" AutomationProperties.Name="Light theme">
-                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24">
-                  <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
-                        Data="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4" />
-                </Canvas></Viewbox>
-              </Button>
-              <Rectangle Classes="themeDivider" />
-              <Button Classes="themeBtn" Tag="Dark" Click="OnThemeTapped" ToolTip.Tip="Dark theme" AutomationProperties.Name="Dark theme">
-                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24">
-                  <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
-                        Data="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-                </Canvas></Viewbox>
-              </Button>
+          <!-- The case in progress: what the operator typed, shown wherever they are. -->
+          <Border Classes="wash" Padding="14,10" Margin="0,0,0,14">
+            <StackPanel Spacing="2">
+              <TextBlock Text="Case" Classes="caption" />
+              <TextBlock Text="{Binding TemplateStep.CaseNumber}" FontSize="{DynamicResource Fs19}" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
+                         IsVisible="{Binding TemplateStep.CaseNumber, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock Text="Not named yet" FontSize="{DynamicResource Fs15}" Foreground="{DynamicResource TextMutedBrush}"
+                         IsVisible="{Binding TemplateStep.CaseNumber, Converter={x:Static conv:StringConverters.IsNullOrEmpty}}" />
+              <TextBlock Text="{Binding MachineName}" Classes="caption" TextTrimming="CharacterEllipsis" />
             </StackPanel>
-            </Border>
+          </Border>
 
-            <!-- Detected host OS — locked cyan badge (UI.md §9.2), promoted to the top bar
-                 in v2.1 rather than a sidebar footer card. -->
-            <Border Grid.Column="2" Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource AccentCyanBrush}"
-                    BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <SelectableTextBlock Text="HOST OS" Classes="microLabel" Foreground="{DynamicResource AccentCyanBrush}" VerticalAlignment="Center" />
-                <SelectableTextBlock Text="{Binding ScopeStep.DetectedOs}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
-              </StackPanel>
-            </Border>
-          </Grid>
-        </Border>
-      </Panel>
-
-      <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
-
-        <!-- ==================== Sidebar (STATIC chrome — blurred) ==================== -->
-        <Panel Grid.Column="0" Classes="sidebar" Classes.collapsed="{Binding IsSidebarCollapsed}">
-          <Border Classes="glassBlurLayer" CornerRadius="0" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,1,0" />
-          <Grid RowDefinitions="*,Auto" Margin="16">
-            <StackPanel Grid.Row="0" Spacing="4" IsVisible="{Binding !IsSidebarCollapsed}">
-              <SelectableTextBlock Text="SCAN" Classes="microLabel" Margin="12,12,0,4" />
-
-              <Border Classes="navItem" Classes.active="{Binding IsScanSectionActive}" Tapped="OnScanSectionTapped">
-                <TextBlock Text="New scan" Classes="cardHeading" />
+          <SelectableTextBlock Text="NEW SCAN" Classes="microLabel" Margin="8,4,0,6" />
+          <Border Classes="navItem" Classes.active="{Binding IsScanSectionActive}" Tapped="OnScanSectionTapped" IsVisible="{Binding !IsScanSectionActive}">
+            <TextBlock Text="Back to the scan" Classes="fieldLabel" FontWeight="Normal" />
+          </Border>
+          <!-- Step rows are jump targets: GoToStepCommand refuses forward jumps and everything mid-scan (with a spoken reason in the footer toast); rows dim rather than vanish. -->
+          <StackPanel Spacing="2" IsVisible="{Binding IsScanSectionActive}">
+              <Border Classes="navItem" Classes.active="{Binding IsTemplateStepActive}" Classes.disabled="{Binding !CanJumpToTemplate}"
+                      Tapped="OnStepTapped" Tag="Template" ToolTip.Tip="Case setup">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Border Classes="stepDot" Classes.on="{Binding IsTemplateStepActive}" Classes.done="{Binding IsTemplateStepDone}" VerticalAlignment="Center">
+                    <Panel>
+                      <TextBlock Text="1" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsTemplateStepDone}"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsTemplateStepActive}" />
+                      <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsTemplateStepDone}">
+                        <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
+                      </Viewbox>
+                    </Panel>
+                  </Border>
+                  <TextBlock Text="Case" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+                </StackPanel>
               </Border>
-
-            <!-- Step rows are jump targets, not just indicators: a scan that finishes in seconds
-                 used to strand the operator on the Result screen with no way back to the log.
-                 GoToStepCommand refuses forward jumps and refuses everything mid-scan (with a
-                 spoken reason, see the banner in the content pane below) — the row itself dims
-                 rather than disappearing, so the wizard's shape never changes under the pointer. -->
-              <StackPanel Margin="16,4,0,0" Spacing="2" IsVisible="{Binding IsScanSectionActive}">
-                <Border Classes="navItem" Classes.active="{Binding IsTemplateStepActive}"
-                        Classes.disabled="{Binding !CanJumpToTemplate}"
-                        Tapped="OnStepTapped" Tag="Template" ToolTip.Tip="Case setup">
-                  <TextBlock Text="1. Case setup" Classes="body" />
-                </Border>
-                <Border Classes="navItem" Classes.active="{Binding IsScopeStepActive}"
-                        Classes.disabled="{Binding !CanJumpToScope}"
-                        Tapped="OnStepTapped" Tag="Scope" ToolTip.Tip="OS &amp; scope">
-                  <TextBlock Text="2. OS &amp; scope" Classes="body" />
-                </Border>
-                <Border Classes="navItem" Classes.active="{Binding IsModulesStepActive}"
-                        Classes.disabled="{Binding !CanJumpToModules}"
-                        Tapped="OnStepTapped" Tag="Modules" ToolTip.Tip="Modules">
-                  <TextBlock Text="3. Modules" Classes="body" />
-                </Border>
-                <Border Classes="navItem" Classes.active="{Binding IsLiveScanStepActive}"
-                        Classes.disabled="{Binding !CanJumpToLiveScan}"
-                        Tapped="OnStepTapped" Tag="LiveScan" ToolTip.Tip="Scan log">
-                  <TextBlock Text="4. Scan" Classes="body" />
-                </Border>
-                <Border Classes="navItem" Classes.active="{Binding IsResultStepActive}"
-                        Classes.disabled="{Binding !CanJumpToResult}"
-                        Tapped="OnStepTapped" Tag="Result" ToolTip.Tip="Result">
-                  <TextBlock Text="5. Result" Classes="body" />
-                </Border>
-              </StackPanel>
-
-              <SelectableTextBlock Text="TOOLS" Classes="microLabel" Margin="12,20,0,4" />
-              <Border Classes="navItem" Classes.active="{Binding IsSearchSectionActive}" Tapped="OnSearchTapped">
-                <TextBlock Text="Search index" Classes="cardHeading" />
+              <Border Classes="navItem" Classes.active="{Binding IsScopeStepActive}" Classes.disabled="{Binding !CanJumpToScope}"
+                      Tapped="OnStepTapped" Tag="Scope" ToolTip.Tip="What to examine">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Border Classes="stepDot" Classes.on="{Binding IsScopeStepActive}" Classes.done="{Binding IsScopeStepDone}" VerticalAlignment="Center">
+                    <Panel>
+                      <TextBlock Text="2" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsScopeStepDone}"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsScopeStepActive}" />
+                      <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsScopeStepDone}">
+                        <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
+                      </Viewbox>
+                    </Panel>
+                  </Border>
+                  <TextBlock Text="Scope" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+                </StackPanel>
               </Border>
-
-              <SelectableTextBlock Text="ACCOUNT" Classes="microLabel" Margin="12,20,0,4" />
-              <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
-                <TextBlock Text="Licensing" Classes="cardHeading" />
+              <Border Classes="navItem" Classes.active="{Binding IsModulesStepActive}" Classes.disabled="{Binding !CanJumpToModules}"
+                      Tapped="OnStepTapped" Tag="Modules" ToolTip.Tip="What to collect">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Border Classes="stepDot" Classes.on="{Binding IsModulesStepActive}" Classes.done="{Binding IsModulesStepDone}" VerticalAlignment="Center">
+                    <Panel>
+                      <TextBlock Text="3" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsModulesStepDone}"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsModulesStepActive}" />
+                      <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsModulesStepDone}">
+                        <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
+                      </Viewbox>
+                    </Panel>
+                  </Border>
+                  <TextBlock Text="Modules" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+                </StackPanel>
               </Border>
+              <Border Classes="navItem" Classes.active="{Binding IsLiveScanStepActive}" Classes.disabled="{Binding !CanJumpToLiveScan}"
+                      Tapped="OnStepTapped" Tag="LiveScan" ToolTip.Tip="Scan log">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Border Classes="stepDot" Classes.on="{Binding IsLiveScanStepActive}" Classes.done="{Binding IsLiveScanStepDone}" VerticalAlignment="Center">
+                    <Panel>
+                      <TextBlock Text="4" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsLiveScanStepDone}"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsLiveScanStepActive}" />
+                      <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsLiveScanStepDone}">
+                        <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
+                      </Viewbox>
+                    </Panel>
+                  </Border>
+                  <TextBlock Text="Scan" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+                </StackPanel>
+              </Border>
+              <Border Classes="navItem" Classes.active="{Binding IsResultStepActive}" Classes.disabled="{Binding !CanJumpToResult}"
+                      Tapped="OnStepTapped" Tag="Result" ToolTip.Tip="Report">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Border Classes="stepDot" Classes.on="{Binding IsResultStepActive}" VerticalAlignment="Center">
+                    <Panel>
+                      <TextBlock Text="5" FontSize="{DynamicResource Fs12}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" 
+                                 Foreground="{DynamicResource TextSecondaryBrush}" Classes.onDot="{Binding IsResultStepActive}" />
+                      <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False">
+                        <Canvas Width="24" Height="24"><Path Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas>
+                      </Viewbox>
+                    </Panel>
+                  </Border>
+                  <TextBlock Text="Report" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+                </StackPanel>
+              </Border>
+          </StackPanel>
+
+          <Border Height="1" Background="{DynamicResource BorderRestBrush}" Margin="8,16,8,10" />
+          <SelectableTextBlock Text="APP" Classes="microLabel" Margin="8,4,0,6" />
+          <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <views:LineIcon Icon="key" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="Licence" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
             </StackPanel>
+          </Border>
+          <Border Classes="navItem" Classes.active="{Binding IsUpdatesSectionActive}" Tapped="OnUpdatesTapped">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <views:LineIcon Icon="download" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="Updates" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+          <Border Classes="navItem" Classes.active="{Binding IsSettingsSectionActive}" Tapped="OnSettingsTapped">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <views:LineIcon Icon="gear" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="Settings" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
 
-            <!-- Collapse affordance — icon-only chevron, never a text "Collapse" button
-                 (UI.md §4/§10, hard rule). -->
-            <!-- Updates + Settings pinned to the bottom, beside the chevron. Hidden with the rest of the nav when
-                 the rail is collapsed (the rail carries only the chevron, as before). -->
-            <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Bottom" IsVisible="{Binding !IsSidebarCollapsed}">
-                <Border Classes="navItem" Classes.active="{Binding IsUpdatesSectionActive}" Tapped="OnUpdatesTapped">
-                  <TextBlock Text="Updates" Classes="cardHeading" />
-                </Border>
-                <Border Classes="navItem" Classes.active="{Binding IsSettingsSectionActive}" Tapped="OnSettingsTapped">
-                  <TextBlock Text="Settings" Classes="cardHeading" />
-                </Border>
-              </StackPanel>
-              <Button Grid.Column="1" Classes="iconChevron" Content="{Binding SidebarToggleGlyph}"
-                      Command="{Binding ToggleSidebarCommand}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                      ToolTip.Tip="Collapse sidebar" />
-            </Grid>
-          </Grid>
-        </Panel>
-
-        <!-- ==================== Content ==================== -->
-        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="32,24,32,24">
-
-          <!-- Header (STATIC chrome — blurred) -->
-          <Panel Grid.Row="0" Margin="0,0,0,20">
-            <Border Classes="glassBlurLayer" CornerRadius="12" />
-            <Border Padding="20,14">
-              <SelectableTextBlock Classes="sectionHeading" Text="{Binding CurrentSection}" />
-            </Border>
-          </Panel>
-
-          <!-- Body: scan wizard step OR licensing -->
-          <Grid Grid.Row="1">
-            <ContentControl Content="{Binding CurrentStepViewModel}" IsVisible="{Binding IsScanSectionActive}" />
-            <!-- IsVisible lives on this outer Panel, not on LicensingView itself: LicensingView
-                 overrides its own DataContext to Licensing (LicensingViewModel), and a binding
-                 on the SAME element resolves against that new DataContext — so
-                 IsVisible="{Binding IsLicensingSectionActive}" directly on LicensingView silently
-                 fails (LicensingViewModel has no such property) and falls back to its default
-                 (true), leaving the licensing screen permanently rendered on top of every wizard
-                 step. Wrapping keeps IsVisible bound to MainWindowViewModel while the inner
-                 DataContext override still applies only to LicensingView's own bindings. -->
-            <Panel IsVisible="{Binding IsLicensingSectionActive}">
-              <views:LicensingView DataContext="{Binding Licensing}" />
-            </Panel>
-            <!-- Same wrapping reasoning as LicensingView above: ContentSearchView overrides its own
-                 DataContext to Search (ContentSearchViewModel), so IsVisible must stay bound to
-                 MainWindowViewModel via this outer Panel, not on ContentSearchView itself. -->
-            <Panel IsVisible="{Binding IsSearchSectionActive}">
-              <views:ContentSearchView DataContext="{Binding Search}" />
-            </Panel>
-            <!-- Same wrapping reasoning: both views override their DataContext. -->
-            <Panel IsVisible="{Binding IsUpdatesSectionActive}">
-              <views:UpdatesView DataContext="{Binding Updates}" />
-            </Panel>
-            <Panel IsVisible="{Binding IsSettingsSectionActive}">
-              <views:SettingsView DataContext="{Binding Settings}" />
-            </Panel>
-          </Grid>
-
-          <!-- Footer wizard nav.
-               BACK IS ANCHORED LEFT AND NEXT RIGHT — do not put them back in a shared
-               right-aligned stack. When they shared one stack, leaving the Live Scan step made
-               the Next button reappear and shove Back leftwards, so a second click at the same
-               spot landed on Next and re-ran the whole scan. Opposite anchors mean neither
-               button ever moves because the other one showed up. -->
-          <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Margin="0,20,0,0" IsVisible="{Binding ShowWizardNav}">
-            <Button Grid.Column="0" Classes="ghost" Content="← Back" Command="{Binding BackCommand}"
-                    IsEnabled="{Binding CanGoBack}" IsVisible="{Binding ShowBackButton}"
-                    HorizontalAlignment="Left" />
-
-            <!-- Toast: why the last navigation was refused. Auto-retires after a few seconds and
-                 on any navigation, so it never lingers or follows the operator to another screen. -->
-            <Border Grid.Column="1" Classes="toast" Margin="16,0" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    IsVisible="{Binding NavigationNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
-              <SelectableTextBlock Text="{Binding NavigationNotice}" Classes="caption"
-                         Foreground="{DynamicResource HighRoseBrush}" TextWrapping="Wrap" />
-            </Border>
-
-            <!-- Wrapped in a plain Border for the ambient rest glow — Button itself can't take a
-                 BoxShadow in Avalonia (MC3073), see Theme.axaml's cyanAction note. The glow is
-                 suppressed while the step is incomplete so the button doesn't advertise itself as
-                 ready. Next stays CLICKABLE throughout: clicking it while incomplete is what
-                 surfaces the step's inline validation. -->
-            <Border Grid.Column="2" Classes="ambientGlow" Classes.muted="{Binding !CanGoNext}"
-                    CornerRadius="8" IsVisible="{Binding ShowNextButton}" HorizontalAlignment="Right">
-              <Button Classes="cyanAction" Classes.pending="{Binding !CanGoNext}"
-                      Content="Next →" Command="{Binding NextCommand}" />
-            </Border>
-          </Grid>
+        <!-- Licence state pill + the icon-only collapse chevron (never a text button). -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+          <Border Grid.Column="0" Classes="statusPill" Classes.active="{Binding Licensing.IsActive}" Classes.inactive="{Binding !Licensing.IsActive}"
+                  Padding="12,9" CornerRadius="14" Cursor="Hand" Tapped="OnLicensingTapped" IsVisible="{Binding !IsSidebarCollapsed}">
+            <TextBlock Text="{Binding Licensing.StatusLabel}" HorizontalAlignment="Center" FontWeight="Medium" TextTrimming="CharacterEllipsis"
+                       Classes.pillOk="{Binding Licensing.IsActive}" Classes.pillBad="{Binding !Licensing.IsActive}" />
+          </Border>
+          <Button Grid.Column="1" Classes="iconChevron" Content="{Binding SidebarToggleGlyph}"
+                  Command="{Binding ToggleSidebarCommand}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  ToolTip.Tip="Collapse sidebar" />
         </Grid>
       </Grid>
+    </Panel>
+
+    <!-- ==================== Content ==================== -->
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="40,0,40,0">
+
+      <!-- Context bar: where this scan is pointed and with what rights. -->
+      <Grid Grid.Row="0" Classes="topBar" ColumnDefinitions="*,Auto" Height="56">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <views:LineIcon Icon="laptop" Width="18" Height="18" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding HostLine}" Classes="body" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding MachineName}" Classes="caption" VerticalAlignment="Center" Margin="10,0,0,0" />
+        </StackPanel>
+        <Border Grid.Column="1" Classes="statusPill" Classes.active="{Binding ModuleStep.IsElevated}" Classes.pending="{Binding !ModuleStep.IsElevated}"
+                VerticalAlignment="Center" ToolTip.Tip="{Binding ModuleStep.PrivilegeSummary}">
+          <Panel>
+            <TextBlock Text="Elevated" Classes="caption" FontWeight="Medium" Classes.pillOk="{Binding ModuleStep.IsElevated}" IsVisible="{Binding ModuleStep.IsElevated}" />
+            <TextBlock Text="Not elevated" Classes="caption" FontWeight="Medium" Classes.pillPending="True" IsVisible="{Binding !ModuleStep.IsElevated}" />
+          </Panel>
+        </Border>
+      </Grid>
+
+      <!-- Body: scan wizard step OR a section. Sections override their own DataContext, so IsVisible stays on these outer Panels bound to MainWindowViewModel. -->
+      <Grid Grid.Row="1">
+        <ContentControl Content="{Binding CurrentStepViewModel}" IsVisible="{Binding IsScanSectionActive}" />
+        <Panel IsVisible="{Binding IsLicensingSectionActive}">
+          <views:LicensingView DataContext="{Binding Licensing}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsUpdatesSectionActive}">
+          <views:UpdatesView DataContext="{Binding Updates}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsSettingsSectionActive}">
+          <views:SettingsView DataContext="{Binding Settings}" />
+        </Panel>
+      </Grid>
+
+      <!-- Footer: Back anchored LEFT, the one primary action anchored RIGHT, never in a shared stack (a shifting Back once let a double click re-run a scan). -->
+      <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Margin="0,16,0,22" IsVisible="{Binding ShowWizardNav}">
+        <Button Grid.Column="0" Classes="ghost" Content="← Back" Command="{Binding BackCommand}"
+                IsEnabled="{Binding CanGoBack}" IsVisible="{Binding ShowBackButton}" HorizontalAlignment="Left" />
+        <Grid Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
+          <TextBlock Text="{Binding FooterHint}" Classes="body" TextTrimming="CharacterEllipsis" />
+          <!-- Toast: why the last navigation was refused. Retires itself after a few seconds and on any navigation. -->
+          <Border Classes="toast" HorizontalAlignment="Left"
+                  IsVisible="{Binding NavigationNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+            <SelectableTextBlock Text="{Binding NavigationNotice}" Classes="caption" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
+          </Border>
+        </Grid>
+        <Border Grid.Column="2" Classes="ambientGlow" CornerRadius="14" IsVisible="{Binding IsResultStepActive}" HorizontalAlignment="Right">
+          <Button Classes="cyanAction" Content="Open report" Command="{Binding ResultStep.OpenReportCommand}" />
+        </Border>
+        <!-- Stays CLICKABLE while the step is incomplete: clicking is what surfaces its inline validation. -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" IsVisible="{Binding ShowNextButton}">
+          <Button Classes="ghost" Content="Scan now with defaults" Command="{Binding ScanNowWithDefaultsCommand}" IsVisible="{Binding IsTemplateStepActive}"
+                  ToolTip.Tip="Uses this computer's drives and the live-triage modules, then starts the scan." />
+          <Border Classes="ambientGlow" Classes.muted="{Binding !CanGoNext}" CornerRadius="14">
+            <Button Classes="cyanAction" Classes.pending="{Binding !CanGoNext}" Content="{Binding NextLabel}" Command="{Binding NextCommand}" />
+          </Border>
+        </StackPanel>
+      </Grid>
     </Grid>
-  </Panel>
+  </Grid>
 </Window>

@@ -7,6 +7,24 @@ using SixLabors.ImageSharp.Processing;
 
 namespace ForenSight.Core;
 
+/// <summary>One PDF hit to preview: the file, the value plus snippet that locate the match, and the 1-based page the analyzer already found it on (0 = unknown).</summary>
+public sealed record PdfRenderRequest(string PdfPath, string? MatchedValue, string? Snippet, int FirstPage = 0);
+
+/// <summary>The operator's volume rule for one file path (MountBoundary, in Modules), built once per scan for the --target. Injected like <see cref="PdfPageRenderDelegate"/>.</summary>
+public delegate Func<string, bool> TargetVolumeRuleDelegate(string targetPath, HostOs os);
+
+/// <summary>A PDF page preview written to <c>thumbs/</c> (RelativeFile, page pixel size, optional <c>matchRegion</c> in those pixels), or why not (FailReason).</summary>
+public sealed record PdfRenderResult(string? RelativeFile, int Width, int Height, string? MatchRegion, string? FailReason);
+
+/// <summary>
+/// Gateway #16 §A.1 Option A: the PDF page render path. It lives in Modules (PdfPig, the signed acquirer
+/// manifest and the sidecar helper all live there) and Core must not reference Modules, so it is injected
+/// like <see cref="NoiseClassifierDelegate"/>. One call per scan: returns one result per request, in order,
+/// writes only into <paramref name="thumbsDir"/> and its own purged work folder beside it, and never throws.
+/// </summary>
+public delegate IReadOnlyList<PdfRenderResult> PdfPageRenderDelegate(
+    IReadOnlyList<PdfRenderRequest> requests, string thumbsDir, string sidecarBaseDirectory, FootprintLog footprint, int workers, CancellationToken cancellationToken);
+
 /// <summary>
 /// Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1 LOCKED) — the
 /// post-analyzer, pre-write thumbnail pass. NOT a collector and NOT an analyzer: it runs once in
@@ -14,17 +32,16 @@ namespace ForenSight.Core;
 /// final) and before facts.json/report.html are serialized, and it scores nothing — it only attaches
 /// a rendered preview to facts an analyzer ALREADY flagged.
 ///
-/// Qualifying subset (§0.1, deliberately narrow): <see cref="Severity.High"/> /
-/// <see cref="Severity.CriticalFde"/> / <see cref="Severity.CriticalIoc"/> AND a <c>path</c> field
-/// pointing at a file that exists. Volume/process/socket-level Critical facts carry no <c>path</c>
-/// and are never touched — that is correct behavior, not a gap. Nothing outside that intersection is
-/// read, so this is NOT a "thumbnail every image on the target" pass.
+/// Qualifying subset (amended 2026-11-12): <see cref="Severity.Medium"/> and above AND a <c>path</c>
+/// field pointing at a file that exists — Medium only when the file has an image extension. PDFs (any
+/// Medium+ tier) go to the injected <see cref="PdfPageRenderDelegate"/>; without one, or when its helper is
+/// not in the signed manifest, they keep the snippet card. Volume/process/socket-level Critical facts carry
+/// no <c>path</c> and are never touched. This is NOT a "thumbnail every image on the target" pass.
 ///
-/// Output rides in the fact's existing <see cref="Fact.Fields"/> dictionary (the established
-/// per-fact extensibility point — same as <c>path</c>/<c>mechanism</c>), so no <see cref="Fact"/>
-/// property and no <see cref="ForenSightJsonContext"/> change is needed. On ANY failure the fact is
-/// returned untouched with NO <c>ThumbnailBase64</c> key at all (absent, not null), so a consumer's
-/// <c>Fields?.["ThumbnailBase64"]</c> lookup degrades cleanly to "no preview".
+/// Output: one preview file per distinct source under <c>&lt;output&gt;/thumbs/</c>, referenced by
+/// <see cref="FileField"/> in the fact's <see cref="Fact.Fields"/>. <see cref="ThumbnailField"/>
+/// (base64) is added later, to report.html's copy only, by <see cref="ReportBudget.InlineThumbnails"/>.
+/// On ANY failure the fact carries neither key (absent, not null).
 ///
 /// HOSTILE INPUT (§4.6): every byte decoded here is seized-media/attacker-controlled. Belts — a
 /// source-byte cap, a declared-pixel cap enforced from the header via <see cref="Image.Identify(Stream)"/>
@@ -68,8 +85,8 @@ public static class ThumbnailStage
     /// classic bomb (e.g. a few-KB PNG declaring 60000x60000 = 3.6 gigapixels, ~14GB decoded).</summary>
     private const long MaxSourcePixels = 40_000_000;
 
-    /// <summary>Longest edge of the emitted thumbnail (§6.1.3, LOCKED at ≤200px).</summary>
-    private const int MaxEdge = 200;
+    /// <summary>Longest edge of the emitted thumbnail (raised from 200 to 640px on 2026-11-11; JPEG uses the ImageSharp default, q75).</summary>
+    private const int MaxEdge = 640;
 
     /// <summary>
     /// Security-audit gate (Gateway #16 round 2, blocking finding #3): a <see cref="File.Exists"/> +
@@ -126,133 +143,321 @@ public static class ThumbnailStage
         return config;
     }
 
+    /// <summary>Field key: the preview's path relative to the output folder (<c>thumbs/&lt;id&gt;.jpg</c>), on every fact whose file rendered.</summary>
+    public const string FileField = "ThumbnailFile";
+
+    /// <summary>Field keys: the SOURCE image's pixel size, so a <c>matchRegion</c> in source pixels can be overlaid on the scaled preview.</summary>
+    public const string SourceWidthField = "ThumbnailSourceWidth";
+    public const string SourceHeightField = "ThumbnailSourceHeight";
+
+    /// <summary>Field keys: UTF-16 offset and length of the match inside <c>contextSnippet</c> (JS string indexing), for the snippet card.</summary>
+    public const string SnippetStartField = "snippetMatchStart";
+    public const string SnippetLengthField = "snippetMatchLength";
+
+    /// <summary>Folder under the operator's output folder that holds every rendered preview, uncapped.</summary>
+    public const string ThumbsFolder = "thumbs";
+
+    /// <summary>Field key: the match's box(es) on the preview, <c>x,y,w,h[;…]</c> in source pixels (for a PDF, the rendered page's pixels).</summary>
+    public const string MatchRegionField = "matchRegion";
+
+    /// <summary>The FailReason a <see cref="PdfPageRenderDelegate"/> returns when its helper's digest is not pinned in the signed acquirer manifest.</summary>
+    public const string PdfHelperUntrusted = "PDF render helper not in signed manifest";
+
+    // Extensions ImageSharp 2.1 decodes; a Medium hit is only opened when its file carries one (High+ keeps the any-extension probe for renamed images).
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".dib", ".tif", ".tiff", ".webp", ".tga", ".pbm", ".pgm", ".ppm" };
+
+    private static readonly System.Text.RegularExpressions.Regex WhitespaceRun = new(@"\s+");
+
     /// <summary>
-    /// Returns <paramref name="facts"/> with a thumbnail attached to every qualifying fact (up to the
-    /// aggregate <see cref="MaxTotalEmbeddedBytes"/> budget), and every other fact passed through by
-    /// reference. Runs in both Live Triage and Lab Mode (§6.1.6 — this is a report-render step, not a
-    /// target-facing collection pass, so <c>labMode</c> does not gate it).
+    /// Amendment 2026-11-12: renders a preview for every file behind a Medium/High/Critical hit,
+    /// writes each one ONCE (per distinct source path) to <c>&lt;outputDirectory&gt;/thumbs/</c> and
+    /// references it from every fact on that path via <see cref="FileField"/>. Nothing is embedded
+    /// here: <see cref="ReportBudget.InlineThumbnails"/> inlines the capped, most-severe subset into
+    /// report.html only, so facts.json and case.sqlite stay free of base64. Also stamps
+    /// <see cref="SnippetStartField"/>/<see cref="SnippetLengthField"/> on hits that carry a snippet.
+    /// Renders run in parallel (<paramref name="workers"/>); footprint lines are recorded afterwards
+    /// in input order so the log is deterministic. Runs in Live Triage and Lab Mode alike.
     /// </summary>
-    public static List<Fact> Attach(IReadOnlyList<Fact> facts, FootprintLog footprint, CancellationToken cancellationToken)
+    public static List<Fact> Attach(IReadOnlyList<Fact> facts, FootprintLog footprint, string outputDirectory, int workers, CancellationToken cancellationToken,
+        PdfPageRenderDelegate? pdfRenderer = null, string? sidecarBaseDirectory = null, Func<string, bool>? onTargetVolume = null)
     {
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(footprint);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
 
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var result = new List<Fact>(facts.Count);
-        long totalEmbeddedBytes = 0;
-        var budgetExhausted = false;
-        foreach (var fact in facts)
+        var byPath = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        // PDF hits keyed by (path, matched value): each value may sit on a different page, so each gets its own page and region.
+        var pdfGroups = new Dictionary<(string Path, string Value), List<int>>();
+        int pdfHits = 0, hits = 0;
+        var refusals = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < facts.Count; i++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (budgetExhausted)
+            var fact = facts[i];
+            if (!IsScoredHit(fact))
             {
                 result.Add(fact);
                 continue;
             }
-
-            var withThumbnail = WithThumbnail(fact, footprint);
-            if (withThumbnail is null)
+            hits++;
+            result.Add(WithSnippetOffsets(fact));
+            if (!fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
+                continue;
+            if (RefusePreview(fact, path, onTargetVolume) is { } refused)
             {
-                result.Add(fact);
+                refusals[refused] = refusals.GetValueOrDefault(refused) + 1;
                 continue;
             }
-
-            var base64Length = withThumbnail.Fields.TryGetValue(ThumbnailField, out var b64) ? b64?.Length ?? 0 : 0;
-            if (totalEmbeddedBytes + base64Length > MaxTotalEmbeddedBytes)
+            var ext = Path.GetExtension(path);
+            if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             {
-                budgetExhausted = true;
-                footprint.Record(FootprintKind.Other, ModuleId,
-                    $"Critical Hits thumbnail: total embedded-thumbnail budget ({MaxTotalEmbeddedBytes / (1024 * 1024)}MB " +
-                    "base64) reached — remaining qualifying facts in this scan will not get a thumbnail (badge-only " +
-                    "rows in the Critical Hits view), to bound report-file and browser memory on a target with many " +
-                    "flagged images.");
-                result.Add(fact); // unmodified — the render already ran (and was already footprint-disclosed) but its output is discarded to stay under budget
+                pdfHits++;
+                var key = (path, fact.Fields.GetValueOrDefault("matchedValue") ?? "");
+                if (!pdfGroups.TryGetValue(key, out var group))
+                    pdfGroups[key] = group = new List<int>();
+                group.Add(i);
                 continue;
             }
-
-            totalEmbeddedBytes += base64Length;
-            result.Add(withThumbnail);
+            if (fact.Severity == Severity.Medium && !ImageExtensions.Contains(ext))
+                continue; // a Medium text/doc hit has no image to preview: not opened at all
+            if (!byPath.TryGetValue(path, out var list))
+                byPath[path] = list = new List<int>();
+            list.Add(i);
         }
+
+        var paths = byPath.Keys.ToArray();
+        var outcomes = new RenderOutcome[paths.Length];
+        var thumbsDir = Path.Combine(Path.GetFullPath(outputDirectory), ThumbsFolder);
+        var degree = Math.Max(1, workers);
+        Parallel.For(0, paths.Length, new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = cancellationToken },
+            k => outcomes[k] = RenderToFile(paths[k], thumbsDir));
+
+        int written = 0, factsWithFile = 0;
+        var failures = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        for (var k = 0; k < paths.Length; k++)
+        {
+            var o = outcomes[k];
+            if (o.Disclose is { } line)
+                footprint.Record(FootprintKind.Other, ModuleId, line);
+            if (o.FailReason is { } reason)
+                failures[reason] = failures.GetValueOrDefault(reason) + 1;
+            if (o.RelativeFile is null && (o.ExifFields is null || o.ExifFields.Count == 0))
+                continue;
+            if (o.RelativeFile is not null)
+                written++;
+            foreach (var i in byPath[paths[k]])
+            {
+                var fields = new Dictionary<string, string?>(result[i].Fields);
+                if (o.RelativeFile is not null)
+                {
+                    fields[FileField] = o.RelativeFile;
+                    fields[MimeField] = o.Mime;
+                    fields[SourceWidthField] = o.Width.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    fields[SourceHeightField] = o.Height.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    factsWithFile++;
+                }
+                if (o.ExifFields is not null)
+                    foreach (var (key, value) in o.ExifFields)
+                        fields[key] = value;
+                result[i] = result[i] with { Fields = fields };
+            }
+        }
+
+        var pdfLine = AttachPdfPreviews(result, pdfGroups, pdfHits, thumbsDir, sidecarBaseDirectory, pdfRenderer, footprint, degree, cancellationToken);
+
+        footprint.Record(FootprintKind.Other, ModuleId,
+            $"Hit previews (Gateway #16, amended 2026-11-12): {hits:N0} Medium/High/Critical hit(s); {paths.Length:N0} distinct file(s) " +
+            $"qualified for an image preview and each was read at most once; {written:N0} preview(s) written to '{ThumbsFolder}/' inside " +
+            $"the operator's output folder (uncapped, never the target), referenced by {factsWithFile:N0} fact(s). Not rendered: " +
+            (failures.Count == 0 ? "none" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ". " +
+            pdfLine + " Medium hits in non-image, non-PDF files are not opened. " +
+            (refusals.Count == 0 ? "" : "Previews REFUSED without touching the path (a hit's path can be device data naming a share or another drive): " +
+                string.Join("; ", refusals.Select(r => $"{r.Value:N0} hit(s) {r.Key}")) + ". ") +
+            $"Took {clock.Elapsed.TotalSeconds:F1} s on up to {degree} worker thread(s).");
         return result;
     }
 
-    /// <summary>Null = this fact does not qualify, or nothing decodable/EXIF-bearing came back —
-    /// caller keeps the original fact unmodified (no key added).</summary>
-    private static Fact? WithThumbnail(Fact fact, FootprintLog footprint)
+    // §A.1 Option A: hands PDF hits to the injected renderer and stamps each fact; returns the footprint sentence.
+    private static string AttachPdfPreviews(List<Fact> result, Dictionary<(string Path, string Value), List<int>> groups, int pdfHits, string thumbsDir,
+        string? sidecar, PdfPageRenderDelegate? renderer, FootprintLog footprint, int workers, CancellationToken ct)
     {
-        if (fact.Severity is not (Severity.High or Severity.CriticalFde or Severity.CriticalIoc))
-            return null;
-        if (fact.Fields is null || !fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
-            return null;
+        if (pdfHits == 0)
+            return "No hit was inside a PDF.";
+        if (renderer is null || string.IsNullOrEmpty(sidecar))
+            return $"{pdfHits:N0} hit(s) inside PDFs were not rendered — no PDF render helper is wired into this run — and show as a text-snippet card.";
 
-        // Not an extra read — a stat. A path whose file is gone (deleted between collection and now,
-        // or a fact whose "path" is a logical/virtual location) is skipped silently: nothing was read,
-        // so there is nothing to disclose.
-        if (!File.Exists(path))
-            return null;
-
-        var (base64, mime, exifFields) = RenderWithWatchdog(path, footprint);
-        if (base64 is null && (exifFields is null || exifFields.Count == 0))
-            return null;
-
-        var fields = new Dictionary<string, string?>(fact.Fields);
-        if (base64 is not null)
+        var keys = groups.Keys.ToArray();
+        var requests = keys.Select(k => new PdfRenderRequest(k.Path, k.Value.Length == 0 ? null : k.Value,
+            result[groups[k][0]].Fields.GetValueOrDefault("contextSnippet"),
+            int.TryParse(result[groups[k][0]].Fields.GetValueOrDefault("firstPage"), System.Globalization.CultureInfo.InvariantCulture, out var fp) ? fp : 0)).ToArray();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        IReadOnlyList<PdfRenderResult> outcomes;
+        try { outcomes = renderer(requests, thumbsDir, sidecar, footprint, workers, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            fields[ThumbnailField] = base64;
-            fields[MimeField] = mime;
+            return $"{pdfHits:N0} hit(s) inside PDFs show as a text-snippet card: the PDF renderer failed as a whole ({ex.GetType().Name}).";
         }
-        if (exifFields is not null)
+
+        int rendered = 0;
+        var failures = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        for (var k = 0; k < keys.Length; k++)
         {
-            foreach (var (key, value) in exifFields)
-                fields[key] = value;
+            var o = k < outcomes.Count ? outcomes[k] : new PdfRenderResult(null, 0, 0, null, "no result returned");
+            if (o.RelativeFile is null || !o.RelativeFile.StartsWith(ThumbsFolder + "/", StringComparison.Ordinal))
+            {
+                var reason = o.FailReason ?? "not rendered";
+                failures[reason] = failures.GetValueOrDefault(reason) + groups[keys[k]].Count;
+                continue;
+            }
+            foreach (var i in groups[keys[k]])
+            {
+                var fields = new Dictionary<string, string?>(result[i].Fields)
+                {
+                    [FileField] = o.RelativeFile,
+                    [MimeField] = "image/jpeg",
+                    [SourceWidthField] = o.Width.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    [SourceHeightField] = o.Height.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                };
+                if (!string.IsNullOrEmpty(o.MatchRegion))
+                    fields[MatchRegionField] = o.MatchRegion;
+                result[i] = result[i] with { Fields = fields };
+                rendered++;
+            }
         }
+
+        if (failures.Count == 1 && failures.ContainsKey(PdfHelperUntrusted))
+            return $"{PdfHelperUntrusted}: {pdfHits:N0} PDF hits shown as snippets.";
+        return $"PDF page previews: {rendered:N0} of {pdfHits:N0} hit(s) inside PDFs got a page render ({keys.Length:N0} distinct file/value pair(s), " +
+               $"{clock.Elapsed.TotalSeconds:F1} s); the rest show as a text-snippet card — " +
+               (failures.Count == 0 ? "none failed" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ".";
+    }
+
+    // Modules that opened the file at this path themselves; any other source's "path" is untrusted record content (a cookie path, a URL).
+    private static readonly HashSet<string> FileReadingModules = new(StringComparer.Ordinal) { "crossplatform.contentextraction", "crossplatform.filecategory" };
+
+    /// <summary>Why a hit's path must not be opened for a preview (null = allowed): it must come from a module that read that file, be a local
+    /// fully-qualified path (no UNC, <c>//</c>, <c>\\?\UNC</c> or Windows network drive — opening one is a socket and an NTLM leak), and sit on the selected volume.</summary>
+    internal static string? RefusePreview(Fact fact, string path, Func<string, bool>? onTargetVolume)
+    {
+        if (!FileReadingModules.Contains(fact.Fields.GetValueOrDefault("sourceModuleId") ?? ""))
+            return "whose source module did not itself read that file";
+        if (!IsLocalFullyQualified(path))
+            return "whose path is not a local, fully-qualified path (relative, UNC or network)";
+        return onTargetVolume is not null && onTargetVolume(path) ? null : "whose path is not on the selected volume";
+    }
+
+    internal static bool IsLocalFullyQualified(string path)
+    {
+        if (!Path.IsPathFullyQualified(path))
+            return false;
+        var p = path.Replace('/', '\\');
+        var device = p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal);
+        if (device)
+            p = p[4..];   // only the drive-letter form of a device path is local; \\?\UNC\ is a share
+        else if (p.StartsWith(@"\\", StringComparison.Ordinal))
+            return false;
+        if (!OperatingSystem.IsWindows())
+            return !device && path.StartsWith('/');
+        if (p.Length < 3 || !char.IsAsciiLetter(p[0]) || p[1] != ':' || p[2] != '\\')
+            return false;
+        try { return new DriveInfo(p[..1]).DriveType is not (DriveType.Network or DriveType.NoRootDirectory); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    // An analyzer-scored finding at Medium or above — the amended scope.
+    private static bool IsScoredHit(Fact fact) =>
+        fact.Severity is Severity.Medium or Severity.High or Severity.CriticalFde or Severity.CriticalIoc && fact.Fields is not null;
+
+    /// <summary>Locates <c>matchedValue</c> inside <c>contextSnippet</c> (which is whitespace-collapsed and may lead with "…"),
+    /// taking the occurrence nearest where the analyzer centred it. Absent when it cannot be found.</summary>
+    internal static Fact WithSnippetOffsets(Fact fact)
+    {
+        if (!fact.Fields.TryGetValue("contextSnippet", out var snippet) || string.IsNullOrEmpty(snippet)
+            || !fact.Fields.TryGetValue("matchedValue", out var matched) || string.IsNullOrWhiteSpace(matched))
+            return fact;
+        var needle = WhitespaceRun.Replace(matched, " ").Trim().TrimEnd('…');
+        if (needle.Length == 0)
+            return fact;
+        var cmp = snippet.Contains(needle, StringComparison.Ordinal) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var expected = !snippet.StartsWith('…') && int.TryParse(fact.Fields.GetValueOrDefault("offset"), out var off)
+            ? off : (snippet.Length - needle.Length) / 2;
+        int best = -1;
+        for (var at = snippet.IndexOf(needle, cmp); at >= 0; at = snippet.IndexOf(needle, at + 1, cmp))
+            if (best < 0 || Math.Abs(at - expected) < Math.Abs(best - expected))
+                best = at;
+        if (best < 0)
+            return fact;
+        var fields = new Dictionary<string, string?>(fact.Fields)
+        {
+            [SnippetStartField] = best.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [SnippetLengthField] = needle.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
         return fact with { Fields = fields };
     }
 
-    /// <summary>One render attempt's result. <see cref="Opened"/> is true only once the
-    /// <see cref="FileStream"/> constructor actually succeeded — distinguishes "read the file, decode
-    /// failed" from "never got a handle at all" (security-audit gate, low finding #5: logging "opened…
-    /// READ-ONLY" for a file that was never actually opened asserts a target read that never
-    /// happened).</summary>
-    private readonly record struct RenderOutcome(string? Base64, string? Mime, bool Opened, string Detail, IReadOnlyDictionary<string, string?>? ExifFields);
+    /// <summary>One file's render: the written preview (relative path) or why not, plus the footprint line to record (null = nothing was read).</summary>
+    private readonly record struct RenderOutcome(string? RelativeFile, string? Mime, int Width, int Height, string? FailReason, string? Disclose, IReadOnlyDictionary<string, string?>? ExifFields);
 
-    /// <summary>Runs <see cref="Render"/> under the <see cref="RenderDeadline"/> watchdog (see that
-    /// field's doc comment) and performs the §4.5 footprint disclosure — one entry per file this stage
-    /// actually attempted, stating the real outcome. This read is an ADDITIONAL target touch beyond
-    /// whatever the emitting analyzer already did (neither EncryptionFileTriage — 4KB header only —
-    /// nor KeywordHashAnalyzerModule — streamed hash, buffer not retained — still holds these bytes by
-    /// the time this stage runs), so it is disclosed, never silent.</summary>
-    private static (string? Base64, string? Mime, IReadOnlyDictionary<string, string?>? ExifFields) RenderWithWatchdog(string path, FootprintLog footprint)
+    /// <summary>One decode attempt's result. <see cref="Opened"/> is true only once the
+    /// <see cref="FileStream"/> constructor actually succeeded — distinguishes "read the file, decode
+    /// failed" from "never got a handle at all" (security-audit gate, low finding #5).</summary>
+    private readonly record struct DecodeOutcome(byte[]? Bytes, string? Mime, int Width, int Height, bool Opened, string Detail, string? FailReason, IReadOnlyDictionary<string, string?>? ExifFields);
+
+    /// <summary>Decodes under the <see cref="RenderDeadline"/> watchdog, writes the preview into
+    /// <paramref name="thumbsDir"/> (the output folder, never the target), and builds the §4.5
+    /// disclosure — one line per file actually attempted. This read is an ADDITIONAL target touch
+    /// beyond whatever the emitting analyzer did, so it is disclosed, never silent.</summary>
+    private static RenderOutcome RenderToFile(string path, string thumbsDir)
     {
-        var task = Task.Run(() => Render(path));
+        // A stat, not a read: a path whose file is gone (or a logical location) is counted, not disclosed — nothing was opened.
+        if (!File.Exists(path))
+            return new RenderOutcome(null, null, 0, 0, "file not present at render time", null, null);
+
+        // LongRunning = a dedicated thread, so a parallel batch of watchdogged decodes never starves the pool into false timeouts.
+        var task = Task.Factory.StartNew(() => Decode(path), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         if (!task.Wait(RenderDeadline))
         {
-            footprint.Record(FootprintKind.Other, ModuleId,
+            _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+            return new RenderOutcome(null, null, 0, 0, "over the per-file time budget",
                 $"Critical Hits thumbnail: attempted to open '{Sanitize(path)}' — exceeded the " +
                 $"{RenderDeadline.TotalSeconds:0}s wall-clock time budget (a hung mount, a FIFO with no " +
                 "writer, or a crafted multi-frame/oversized image are the realistic causes; a blocking " +
                 "open(2)/decode has no cooperative-cancellation path once entered) — abandoned and " +
                 "skipped, no thumbnail. The abandoned attempt may continue running on its own worker " +
                 "thread until process exit (documented residual risk — same posture this codebase's " +
-                "other CFB-parse watchdog already takes for the identical unmitigable-hang shape).");
-            // Observe the eventual fault so it never surfaces as an unobserved-task-exception crash.
-            _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
-            return default;
+                "other CFB-parse watchdog already takes for the identical unmitigable-hang shape).", null);
         }
 
-        var outcome = task.Result;
-        // Honesty on BOTH axes (security-audit gate, blocking finding #2 + low finding #5): only claim
-        // "opened" when a handle actually existed, and never claim a timestamp guarantee this read path
-        // cannot make — a plain read has no O_NOATIME-equivalent on this codebase's FileStream usage, so
-        // atime MAY move depending on OS/mount policy (strictatime/relatime/noatime); mtime/ctime cannot
-        // move under a read-only handle and that part of the old claim was correct.
-        var verb = outcome.Opened ? "opened" : "attempted to open";
-        footprint.Record(FootprintKind.Other, ModuleId,
-            $"Critical Hits thumbnail: {verb} '{Sanitize(path)}' READ-ONLY for a bounded preview render " +
-            "(additional target read beyond the emitting analyzer's; may update the file's last-access " +
-            "time depending on OS/mount policy — no O_NOATIME-equivalent on this read path — mtime/ctime " +
-            $"unchanged) — {outcome.Detail}.");
-        return (outcome.Base64, outcome.Mime, outcome.ExifFields);
+        var d = task.Result;
+        string? relative = null, failReason = d.FailReason, detail = d.Detail;
+        if (d.Bytes is not null)
+        {
+            // Name = hash of the source path: stable, collision-safe, and carries no target-controlled characters into the output folder.
+            var name = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path)))[..20].ToLowerInvariant()
+                       + (d.Mime == "image/png" ? ".png" : ".jpg");
+            try
+            {
+                Directory.CreateDirectory(thumbsDir);
+                File.WriteAllBytes(Path.Combine(thumbsDir, name), d.Bytes);
+                relative = ThumbsFolder + "/" + name;
+                detail += $", written to {relative}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failReason = "preview could not be written to the output folder";
+                detail += $", but writing it to the output folder failed ({ex.GetType().Name}) — no preview";
+            }
+        }
+
+        // Honest on both axes: only claim "opened" when a handle existed, and atime MAY move (no O_NOATIME on this path); mtime/ctime cannot.
+        var verb = d.Opened ? "opened" : "attempted to open";
+        var line = $"Critical Hits thumbnail: {verb} '{Sanitize(path)}' READ-ONLY for a bounded preview render " +
+                   "(additional target read beyond the emitting analyzer's; may update the file's last-access " +
+                   "time depending on OS/mount policy — no O_NOATIME-equivalent on this read path — mtime/ctime " +
+                   $"unchanged) — {detail}.";
+        return new RenderOutcome(relative, d.Mime, d.Width, d.Height, failReason, line, d.ExifFields);
     }
 
     /// <summary>R3-9: writes a long-edge-capped copy of <paramref name="sourcePath"/> to
@@ -324,7 +529,7 @@ public static class ThumbnailStage
         }
     }
 
-    private static RenderOutcome Render(string path)
+    private static DecodeOutcome Decode(string path)
     {
         var opened = false;
         try
@@ -336,23 +541,23 @@ public static class ThumbnailStage
             opened = true;
 
             if (stream.Length == 0 || stream.Length > MaxSourceBytes)
-                return new RenderOutcome(null, null, opened,
+                return new DecodeOutcome(null, null, 0, 0, opened,
                     $"{stream.Length:N0} bytes is outside the 0 < n <= {MaxSourceBytes / (1024 * 1024)}MB " +
-                    "source-size window — not decoded, no thumbnail", null);
+                    "source-size window — not decoded, no thumbnail", "outside the source-size window", null);
 
             // Header-only sniff FIRST: format + declared (first-frame) dimensions without allocating
             // the full pixel buffer.
             var info = Image.Identify(FirstFrameOnly, stream, out var format);
             if (info is null)
-                return new RenderOutcome(null, null, opened, "no recognised image format in the header — no thumbnail", null);
+                return new DecodeOutcome(null, null, 0, 0, opened, "no recognised image format in the header — no thumbnail", "not an image format", null);
 
             var exifFields = ExtractExifFields(info.Metadata.ExifProfile);
 
             var declaredPixels = (long)info.Width * info.Height;
             if (declaredPixels > MaxSourcePixels)
-                return new RenderOutcome(null, null, opened,
+                return new DecodeOutcome(null, null, info.Width, info.Height, opened,
                     $"declared canvas {info.Width}x{info.Height} ({declaredPixels:N0}px) exceeds the " +
-                    $"{MaxSourcePixels:N0}px decode cap (decompression-bomb guard) — not decoded, no thumbnail", exifFields);
+                    $"{MaxSourcePixels:N0}px decode cap (decompression-bomb guard) — not decoded, no thumbnail", "over the decode pixel cap", exifFields);
 
             stream.Position = 0;
             // FirstFrameOnly (see that field's doc comment): forces the GIF/TIFF decoders to materialize
@@ -386,8 +591,8 @@ public static class ThumbnailStage
                 image.SaveAsJpeg(mem);
 
             var detail = $"{info.Width}x{info.Height} -> {image.Width}x{image.Height} " +
-                         $"{(hasAlpha ? "PNG" : "JPEG")} thumbnail embedded ({mem.Length:N0} bytes)";
-            return new RenderOutcome(Convert.ToBase64String(mem.GetBuffer(), 0, (int)mem.Length), hasAlpha ? "image/png" : "image/jpeg", opened, detail, exifFields);
+                         $"{(hasAlpha ? "PNG" : "JPEG")} thumbnail rendered ({mem.Length:N0} bytes)";
+            return new DecodeOutcome(mem.ToArray(), hasAlpha ? "image/png" : "image/jpeg", info.Width, info.Height, opened, detail, null, exifFields);
         }
         catch (Exception ex)
         {
@@ -395,7 +600,8 @@ public static class ThumbnailStage
             // with an image extension (§0.1 — expected, not an error), an unreadable/locked file, or an
             // ImageSharp decoder refusing the bytes. All degrade to "no thumbnail on this fact"; the
             // other facts' thumbnails and the report itself are unaffected.
-            return new RenderOutcome(null, null, opened, $"not decodable as an image ({ex.GetType().Name}) — no thumbnail", null);
+            return new DecodeOutcome(null, null, 0, 0, opened, $"not decodable as an image ({ex.GetType().Name}) — no thumbnail",
+                opened ? "not decodable" : "could not be opened", null);
         }
     }
 

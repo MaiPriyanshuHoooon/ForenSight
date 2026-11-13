@@ -118,14 +118,20 @@ public static class ScanRunner
         DeviceTarget? device = null,
         EvidenceSource? evidenceSource = null,
         string? iosBackupPassword = null,
-        bool ocr = true)
+        bool ocr = true,
+        // Phone data categories to collect (PhoneDataCategories ids). Null = all.
+        IReadOnlySet<string>? phoneCategories = null,
+        // Gateway #16 §A.1: the PDF page renderer (lives in Modules). Null = PDF hits keep the snippet card.
+        PdfPageRenderDelegate? pdfRenderer = null,
+        // The selected-volume rule (MountBoundary, in Modules) for hit previews. Null = no hit path is opened for a preview (fails closed).
+        TargetVolumeRuleDelegate? volumeRule = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -226,7 +232,13 @@ public static class ScanRunner
         EvidenceSource? evidenceSource = null,
         // An iPhone owner's existing backup password (memory only, never logged). Null = none known.
         string? iosBackupPassword = null,
-        bool ocr = true)
+        bool ocr = true,
+        // Phone data categories to collect (PhoneDataCategories ids). Null = all.
+        IReadOnlySet<string>? phoneCategories = null,
+        // Gateway #16 §A.1: the PDF page renderer (lives in Modules). Null = PDF hits keep the snippet card.
+        PdfPageRenderDelegate? pdfRenderer = null,
+        // The selected-volume rule (MountBoundary, in Modules) for hit previews. Null = no hit path is opened for a preview (fails closed).
+        TargetVolumeRuleDelegate? volumeRule = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -501,6 +513,7 @@ public static class ScanRunner
                 WorkerThreads = workers,
                 Device = device,
                 IosBackupPassword = iosBackupPassword is null ? null : new RedactedSecret(iosBackupPassword),
+                PhoneCategories = phoneCategories,
             };
 
             progress.SetPhase("Initialization");
@@ -670,16 +683,17 @@ public static class ScanRunner
 
             // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
             // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
-            // and BEFORE facts.json/report.html are serialized, so the embedded base64 previews ride the
-            // normal Fields dictionary into both. Deliberately placed AFTER the content-index export above:
-            // ContentIndexModel.BuildBody indexes every non-empty field VALUE, so an FTS index built from
-            // thumbnail-bearing facts would swallow megabytes of base64 as searchable "text". Runs in both
+            // and BEFORE facts.json is serialized, so the thumbs/ file reference rides the normal Fields
+            // dictionary into it; the capped base64 copy is added to report.html's facts only, after
+            // ReportBudget below. The index snapshot above is taken before this stage. Runs in both
             // Live Triage and Lab Mode (§6.1.6 — a report-render step, not a target-facing collection pass).
             // Fails per-file, never per-batch: a fact whose file is missing/oversized/undecodable is simply
-            // returned unmodified, with no ThumbnailBase64 key at all.
+            // returned unmodified, with no ThumbnailFile key at all.
             stageClock.Restart();
-            allFacts = ThumbnailStage.Attach(allFacts, footprint, cancellationToken);
-            RecordStageTime(footprint, "Critical Hits thumbnail pass (ThumbnailStage)", allFacts.Count, stageClock);
+            // Amended 2026-11-12: Medium+ hits, previews written to <output>/thumbs/ (uncapped); facts carry only the file reference.
+            allFacts = ThumbnailStage.Attach(allFacts, footprint, output, context.CapWorkers(Environment.ProcessorCount), cancellationToken, pdfRenderer, sidecar,
+                volumeRule?.Invoke(target, context.HostOs));
+            RecordStageTime(footprint, "Hit preview pass (ThumbnailStage)", allFacts.Count, stageClock);
 
             // Gateway #19 §4 Option C, layer 2 — noise CLASSIFICATION. Deliberately here and not as an
             // IAnalyzerModule: analyzers emit new facts and never mutate existing ones, and this has to
@@ -831,6 +845,10 @@ public static class ScanRunner
             RecordStageTime(footprint, "Report volume budget (ReportBudget), facts carried into report.html", reportFacts.Count, stageClock);
             footprint.Record(FootprintKind.Other, "report",
                 ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
+            // The inline subset of the hit previews: report.html's copy only, capped and most severe first.
+            stageClock.Restart();
+            footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, ReportBudget.InlineThumbnails(reportFacts, output));
+            RecordStageTime(footprint, "Hit preview inlining (ReportBudget.InlineThumbnails)", reportFacts.Count, stageClock);
 
             PurgeScratch(scratchRoot, footprint);
             footprint.Record(FootprintKind.Other, "report",

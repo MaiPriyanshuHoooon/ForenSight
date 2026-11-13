@@ -179,41 +179,6 @@ public sealed class MacArtifactsTests
 
     // ---- App Usage sessionisation / download provenance / TCC decode --------------------------
 
-    private static MacExecutionUsageCollector.UsageRow Row(string value, string start, int seconds) =>
-        new("/app/usage", value, DateTimeOffset.Parse(start), DateTimeOffset.Parse(start).AddSeconds(seconds));
-
-    [Fact]
-    public void Sessionise_merges_the_rapid_focus_flips_that_flooded_the_report()
-    {
-        // The real shape: macOS closes and reopens an interval on every focus change, so a user
-        // alt-tabbing produces a new row every few seconds.
-        var rows = new[]
-        {
-            Row("com.microsoft.VSCode", "2026-08-30T23:36:53Z", 3),
-            Row("com.microsoft.VSCode", "2026-08-30T23:36:59Z", 5),
-            Row("com.microsoft.VSCode", "2026-08-30T23:37:10Z", 20),
-        };
-
-        var session = Assert.Single(MacExecutionUsageCollector.Sessionise(rows));
-
-        Assert.Equal(3, session.Segments);
-        Assert.Equal(DateTimeOffset.Parse("2026-08-30T23:36:53Z"), session.Start);
-        Assert.Equal(DateTimeOffset.Parse("2026-08-30T23:37:30Z"), session.End);
-    }
-
-    [Fact]
-    public void Sessionise_keeps_a_real_gap_and_a_different_app_apart()
-    {
-        var rows = new[]
-        {
-            Row("com.microsoft.VSCode", "2026-08-30T10:00:00Z", 10),
-            Row("com.microsoft.VSCode", "2026-08-30T14:00:00Z", 10), // hours later — a separate session
-            Row("com.brave.Browser", "2026-08-30T10:00:05Z", 10),    // overlapping, but another app
-        };
-
-        Assert.Equal(3, MacExecutionUsageCollector.Sessionise(rows).Count);
-    }
-
     [Fact]
     public void FileNameFromUrl_takes_the_path_and_ignores_a_dotted_query_string()
     {
@@ -561,20 +526,20 @@ public sealed class MacArtifactsTests
     public async Task ReadKnowledgeCAsync_maps_ZOBJECT_rows_with_mac_absolute_epoch()
     {
         await using var conn = await OpenMemoryDbAsync(
-            "CREATE TABLE ZOBJECT (ZSTREAMNAME VARCHAR, ZVALUESTRING VARCHAR, ZSTARTDATE TIMESTAMP, ZENDDATE TIMESTAMP);");
+            "CREATE TABLE ZOBJECT (ZSTREAMNAME VARCHAR, ZVALUESTRING VARCHAR, ZSTARTDATE TIMESTAMP, ZENDDATE TIMESTAMP, ZSECONDSFROMGMT INTEGER, ZVALUEINTEGER INTEGER);");
         using (var ins = conn.CreateCommand())
         {
             // Fractional seconds (.5) so SQLite's NUMERIC column affinity cannot losslessly coerce
             // these literals to INTEGER storage — unambiguously exercises the REAL/GetDouble path
             // ZSTARTDATE/ZENDDATE actually use in practice (Core Data timestamps carry fractional
             // seconds), rather than relying on incidental whole-number storage-class behavior.
-            ins.CommandText = "INSERT INTO ZOBJECT VALUES ('/app/usage', 'com.apple.finder', 700000000.5, 700000060.5);";
+            ins.CommandText = "INSERT INTO ZOBJECT VALUES ('/app/usage', 'com.apple.finder', 700000000.5, 700000060.5, 0, NULL);";
             await ins.ExecuteNonQueryAsync();
         }
 
         var facts = await MacExecutionUsageCollector.ReadKnowledgeCAsync(conn, "test.mac", CancellationToken.None);
 
-        var f = Assert.Single(facts);
+        var f = Assert.Single(facts, x => x.SubArtifact == "App Usage");
         // §10.9: stream ("/app/usage", constant on every row) and value (raw bundle id, duplicating
         // app's own identity) are pruned — app/vendor are the promoted, deduplicated replacement.
         Assert.False(f.Fields.ContainsKey("stream"));
@@ -582,9 +547,8 @@ public sealed class MacArtifactsTests
         Assert.Equal("Finder", f.Fields["app"]);
         Assert.Equal(BrowserSqliteAcquisition.FromMacAbsoluteTime(700000000.5)!.Value.ToString("O"), f.Fields["start_utc"]);
         Assert.Equal(BrowserSqliteAcquisition.FromMacAbsoluteTime(700000060.5)!.Value.ToString("O"), f.Fields["end_utc"]);
-        // §10.9: duration_seconds kept (sortable numeric); duration (the "60s" string) dropped.
-        Assert.Equal("60", f.Fields["duration_seconds"]);
-        Assert.False(f.Fields.ContainsKey("duration"));
+        Assert.Equal("60", f.Fields["focused_seconds"]);
+        Assert.False(f.Fields.ContainsKey("duration_seconds"));
     }
 
     [Fact]

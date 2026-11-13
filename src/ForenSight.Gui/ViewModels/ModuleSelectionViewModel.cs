@@ -9,12 +9,32 @@ namespace ForenSight.Gui.ViewModels;
 /// <summary>One module toggle (UI.md §9.3 — cyan = on). The list itself comes straight from
 /// <see cref="ModuleRegistry.ForHost"/>; this VM never hardcodes an OS or license check —
 /// that filtering already happened in the registry before this VM ever sees the list.</summary>
+/// <summary>One card on the Modules screen: a titled category, or a single module when Title is empty.</summary>
+public sealed record ModuleCard(string Title, string Subtitle, IReadOnlyList<ModuleToggleItem> Items)
+{
+    public bool HasTitle => Title.Length > 0;
+}
+
+/// <summary>A titled block of cards split into two columns balanced by content, so column bottoms end level without stretching any card.</summary>
+public sealed record ModuleSection(string? Heading, IReadOnlyList<ModuleCard> Left, IReadOnlyList<ModuleCard> Right)
+{
+    public bool HasHeading => Heading is not null;
+    public bool IsWide => Right.Count == 0 && Left.Count == 1;
+    public bool IsSplit => !IsWide;
+}
+
 public sealed partial class ModuleToggleItem : ObservableObject
 {
+    public ModuleInfo Info => ModulePresentation.For(Id, LabOnly);
+    public string IconName => Info.Icon;
+    public string Description => Info.Description;
+    public bool HasDescription => Info.Description.Length > 0;
+    public string RowTooltip => Id;
+
     public required ICollectorModule Module { get; init; }
     public string Id => Module.Id;
     public string DisplayName => Module.DisplayName;
-    public string SupportedOsLabel => string.Join(" · ", Module.SupportedOs);
+    public string SupportedOsLabel => string.Join(" · ", Module.SupportedOs.Select(OsNames.Display));
 
     /// <summary>Host-OS line is meaningless for a phone module.</summary>
     public bool ShowSupportedOs => Module.TargetKind == TargetKind.Computer;
@@ -23,13 +43,17 @@ public sealed partial class ModuleToggleItem : ObservableObject
     public bool LabOnly => Module.LabOnly;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowFolders))]
+    [NotifyPropertyChangedFor(nameof(ShowFolders), nameof(ShowOptionToggle), nameof(ShowOptionList))]
     private bool _isEnabled;
+
+    /// <summary>The one-line options disclosure under an enabled module.</summary>
+    public bool ShowOptionToggle => IsEnabled && (HasOptions || Folders is not null);
+    public bool ShowOptionList => IsEnabled && IsExpanded;
 
     /// <summary>This module's own "search in" folder dropdown, for the big folder-walking modules only.</summary>
     public FolderScope? Folders { get; init; }
 
-    public bool ShowFolders => Folders is not null && IsEnabled;
+    public bool ShowFolders => Folders is not null && IsEnabled && IsExpanded;
 
     /// <summary>This module's own scan options, shown in a drawer under the row rather than as a
     /// separate screen or a global list at the bottom. Every option in the product already belongs
@@ -39,15 +63,33 @@ public sealed partial class ModuleToggleItem : ObservableObject
 
     public bool HasOptions => Options.Count > 0;
 
+    /// <summary>One checkbox per report category on a phone's main module; empty on every other row.</summary>
+    public ObservableCollection<PhoneCategoryItem> Categories { get; } = new();
+
+    /// <summary>Plain-language note on what ticking decides (backup, Collector app, phone untouched).</summary>
+    public string? CategoryHint { get; init; }
+
+    public bool HasCategories => Categories.Count > 0;
+
     /// <summary>One control, one affordance: the count and the disclosure are the same button.</summary>
     public string OptionToggleLabel => IsExpanded
         ? "Hide options"
-        : Options.Count == 1 ? "1 option" : $"{Options.Count} options";
+        : (Options.Count == 0 ? "Choose folders" : Options.Count == 1 ? "1 option" : $"{Options.Count} options") + (Folders is not null && Options.Count > 0 ? " · folders" : "") + OptionCostNote;
+
+    // Collapsed, the line still says what a cost-bearing option would do, so nothing with a cost hides behind the disclosure.
+    private string OptionCostNote
+    {
+        get
+        {
+            var net = Options.Count(o => o.IsOffHost);
+            return net > 0 ? $" · {net} {(net == 1 ? "uses" : "use")} the network" : "";
+        }
+    }
 
     /// <summary>Collapsed by default, so the common path — pick modules, go — looks exactly as it
     /// did before. A module with no options never shows a chevron.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OptionToggleLabel))]
+    [NotifyPropertyChangedFor(nameof(OptionToggleLabel), nameof(ShowOptionList), nameof(ShowFolders))]
     private bool _isExpanded;
 
     /// <summary>Why this module is on, when it is on because a capability above needs it rather
@@ -61,6 +103,17 @@ public sealed partial class ModuleToggleItem : ObservableObject
     private string? _requiredByNote;
 
     public bool HasRequiredByNote => !string.IsNullOrEmpty(RequiredByNote);
+}
+
+/// <summary>One phone data category checkbox (catalog id + report label); ticked by default.</summary>
+public sealed partial class PhoneCategoryItem : ObservableObject
+{
+    public PhoneCategoryItem(string id, string label) { Id = id; Label = label; }
+    public string Id { get; }
+    public string Label { get; }
+
+    [ObservableProperty]
+    private bool _isOn = true;
 }
 
 /// <summary>How loud an option's cost line should read.</summary>
@@ -118,6 +171,9 @@ public sealed partial class ModuleOptionItem : ObservableObject
     /// <summary>Extra amber line shown only while the option is ticked.</summary>
     public string? Warning { get; }
     public bool ShowWarning => Warning is not null && IsOn;
+    /// <summary>The cost chip shown beside the name ("Uses the network", "Reads account secrets", "Slow").</summary>
+    public string? Tag => ModulePresentation.OptionTag(Flag, Tone == OptionTone.Slow);
+    public bool HasTag => Tag is not null;
     public bool IsSlow => Tone == OptionTone.Slow;
     public bool IsOffHost => Tone == OptionTone.OffHost;
 
@@ -184,8 +240,31 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// the second of two sections in Lab Mode.</summary>
     public string LiveSectionHeading => ShowLabSection ? "Live triage modules" : "Modules to run";
 
+    /// <summary>The card grid: each section's cards go to whichever column is shorter so far (by rough row weight).</summary>
+    public IReadOnlyList<ModuleSection> CardSections
+    {
+        get
+        {
+            static double Weight(ModuleCard c) => (c.HasTitle ? 1.3 : 0.4) + c.Items.Sum(m => 1.0 + (m.Description.Length > 90 ? 0.35 : 0) + (m.HasOptions ? 0.35 : 0));
+            static ModuleSection Balance(string? heading, IEnumerable<ModuleCard> cards)
+            {
+                var list = cards.ToList();
+                if (list.Count == 1) return new(heading, list, Array.Empty<ModuleCard>());
+                var (l, r) = (new List<ModuleCard>(), new List<ModuleCard>()); double wl = 0, wr = 0;
+                foreach (var c in list) if (wl <= wr) { l.Add(c); wl += Weight(c) + 0.3; } else { r.Add(c); wr += Weight(c) + 0.3; }
+                return new(heading, l, r);
+            }
+            var sections = new List<ModuleSection>();
+            var lab = LabModules.ToList();
+            sections.Add(Balance(lab.Count > 0 ? "Live triage" : null, LiveModules.Select(m => new ModuleCard("", "", new[] { m }))));
+            if (lab.Count > 0) sections.Add(Balance("Lab — deeper, slower analysis for HQ", lab.Select(m => new ModuleCard("", "", new[] { m }))));
+            return sections;
+        }
+    }
+
     private void RefreshGrouping()
     {
+        OnPropertyChanged(nameof(CardSections));
         OnPropertyChanged(nameof(LabModules));
         OnPropertyChanged(nameof(LiveModules));
         OnPropertyChanged(nameof(ShowLabSection));
@@ -620,6 +699,19 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public IReadOnlyList<ICollectorModule> SelectedModules =>
         Modules.Where(m => m.IsEnabled).Select(m => m.Module).ToList();
 
+    /// <summary>The phone category ids to collect, or null for all (the default path). Nothing ticked is an empty set: the Device row only,
+    /// kept valid on purpose so the scan still records which phone was examined.</summary>
+    public IReadOnlySet<string>? PhoneCategories
+    {
+        get
+        {
+            var phone = Modules.FirstOrDefault(m => m.IsEnabled && m.HasCategories);
+            if (phone is null || phone.Categories.All(c => c.IsOn))
+                return null;
+            return phone.Categories.Where(c => c.IsOn).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        }
+    }
+
     /// <summary>Guards <see cref="ApplyTemplate"/> against re-stomping manual toggle tweaks on repeat
     /// navigation to this step with the same template still selected. Cleared by
     /// <see cref="ResetForNewScan"/>.</summary>
@@ -663,6 +755,12 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         var item = new ModuleToggleItem
         {
             Module = module,
+            CategoryHint = module.Id switch
+            {
+                "mobile.ios" => "Every category is read from one encrypted backup of the phone, which briefly turns on backup encryption; untick everything to read only the phone's identity.",
+                "mobile.android" => "OS Artifacts, Messages & Calls and Photos install the ForenSight Collector app on the phone; nothing else is installed.",
+                _ => null,
+            },
             Folders = module.Id switch
             {
                 "crossplatform.contentextraction" => DocumentScope,
@@ -672,12 +770,20 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         };
         foreach (var option in OptionsFor(module.Id))
             item.Options.Add(option);
+        if (module.Id is "mobile.ios" or "mobile.android")
+            foreach (var c in PhoneDataCategories.For(module.TargetKind))
+            {
+                var cat = new PhoneCategoryItem(c.Id, c.Label);
+                cat.PropertyChanged += (_, _) => OnPropertyChanged(nameof(PhoneCategories));
+                item.Categories.Add(cat);
+            }
         item.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(ModuleToggleItem.IsEnabled))
                 return;
             OnPropertyChanged(nameof(IsValid));
             OnPropertyChanged(nameof(SelectedModules));
+            OnPropertyChanged(nameof(PhoneCategories));
             OnPropertyChanged(nameof(AllVisibleSelected));
             OnPropertyChanged(nameof(SelectAllLabel));
         };
@@ -944,6 +1050,9 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         ReportFactCap = "";
         Screenshot = ActiveNetworkSweep = ReverseDns = ExternalIp = false;
         MalwareDetection = false;
+        foreach (var m in _itemsByKind.Values.SelectMany(l => l))
+            foreach (var c in m.Categories)
+                c.IsOn = true;
         foreach (var m in Modules)
             m.IsExpanded = false;
         RefreshOptions();

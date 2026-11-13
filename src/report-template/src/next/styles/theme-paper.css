@@ -1,0 +1,69 @@
+/* Case File: warm-paper light theme, ink-blue tint. The report as an evidence document — reads in daylight on-scene and prints as itself.
+   Apple light-mode discipline: layered paper surfaces instead of glass glow, accessible (darker) system severity hues, shadows not hairlines. */
+[data-theme="paper"] {
+  color-scheme: light;
+  --canvas: #f2efe8;
+  --canvas-raised: #e9e5dc;
+  --label-1: rgba(20, 22, 28, .94);
+  --label-2: rgba(20, 22, 28, .70);
+  --label-3: rgba(20, 22, 28, .62);
+  --label-4: rgba(20, 22, 28, .30);
+  --fill-1: rgba(40, 36, 28, .075);
+  --fill-2: rgba(40, 36, 28, .045);
+  --fill-3: rgba(255, 255, 255, .6);
+  --hairline: rgba(40, 36, 28, .11);
+  --hairline-strong: rgba(40, 36, 28, .2);
+  --edge-light: rgba(255, 255, 255, .9);
+
+  --tint: #2450c8;                             /* fountain-pen ink, not screen blue */
+  --tint-strong: #1d43ad;
+  --tint-fill: rgba(36, 80, 200, .12);
+  --tint-ring: rgba(36, 80, 200, .45);
+  --tint-fill-weak: rgba(36, 80, 200, .06);
+  --tint-edge: rgba(36, 80, 200, .3);
+  --data: #5b6b86;
+  --cat-prod: #2f64cf; --cat-dev: #7a52d6; --cat-brow: #0c8fa6; --cat-soc: #c93f80; --cat-ent: #9684dc; --cat-oth: #5b6b86;
+  --data-soft: rgba(91, 107, 134, .28);
+  --hero-glow: rgba(36, 80, 200, .09);
+  --hero-base: linear-gradient(180deg, #fffdf8, #fbf8f1);
+  --card-bg: linear-gradient(180deg, #fffdf9, #fcfaf4);
+  --hatch-ioc: repeating-linear-gradient(135deg, var(--sev-critical) 0 3px, rgba(215, 0, 21, .25) 3px 6px);
+
+  --sev-low: #248a3d;                          /* Apple accessible light variants: legible as text on paper */
+  --sev-medium: #a86a00;
+  --sev-high: #c93400;
+  --sev-critical: #d70015;
+  --sev-low-fill: rgba(36, 138, 61, .11);
+  --sev-medium-fill: rgba(200, 140, 0, .14);
+  --sev-high-fill: rgba(201, 52, 0, .1);
+  --sev-critical-fill: rgba(215, 0, 21, .1);
+
+  --mat-chrome: rgba(231, 226, 215, .9);       /* sidebar: a darker sheet of the same paper */
+  --mat-toolbar: rgba(242, 239, 232, .75);
+  --mat-sheet: rgba(255, 253, 248, .98);
+  --mat-pop: rgba(255, 254, 251, .97);
+  --shadow-card: 0 1px 0 #fff inset, 0 1px 2px rgba(60, 48, 25, .06), 0 14px 32px -18px rgba(60, 48, 25, .22);
+  --shadow-sheet: 0 1px 0 #fff inset, 0 40px 90px -24px rgba(50, 40, 20, .35), 0 12px 28px -12px rgba(50, 40, 20, .2);
+  --shadow-pop: 0 1px 0 #fff inset, 0 0 0 1px rgba(40, 36, 28, .08), 0 18px 40px -12px rgba(50, 40, 20, .3);
+}
+[data-theme="paper"] body { color: var(--label-1); }
+/* daylight through a window: faint ink-blue top-left, warm bottom-right */
+[data-theme="paper"] body::before {
+  background:
+    radial-gradient(900px 600px at 12% -10%, rgba(36, 80, 200, .08), transparent 70%),
+    radial-gradient(800px 640px at 100% 110%, rgba(214, 160, 70, .1), transparent 70%);
+}
+[data-theme="paper"] .sidebar { box-shadow: 0 1px 0 #fff inset, 0 0 0 1px rgba(40, 36, 28, .08), 0 24px 50px -30px rgba(50, 40, 20, .35); }
+[data-theme="paper"] .sb-mark { background: linear-gradient(145deg, #3b6ee8, #2450c8 60%, #1a3a96); box-shadow: 0 1px 0 rgba(255,255,255,.45) inset, 0 6px 14px -6px rgba(36,80,200,.6); }
+[data-theme="paper"] .seg button[aria-pressed="true"] { background: #fff; box-shadow: 0 0 0 1px rgba(40,36,28,.08), 0 2px 6px rgba(60,48,25,.12); }
+[data-theme="paper"] .btn:hover { background: rgba(40, 36, 28, .09); }
+[data-theme="paper"] .btn.primary { color: #fff; box-shadow: 0 1px 0 rgba(255,255,255,.3) inset, 0 8px 18px -8px rgba(36,80,200,.6); }
+[data-theme="paper"] .sev.critical.fde { color: #fff; }
+[data-theme="paper"] .chart .grid-line { stroke: rgba(40, 36, 28, .08); }
+[data-theme="paper"] .chart .axis-line { stroke: rgba(40, 36, 28, .2); }
+[data-theme="paper"] .scrim { background: rgba(40, 32, 18, .22); }
+[data-theme="paper"] .sheet .inset { background: rgba(40, 36, 28, .05); }
+[data-theme="paper"] ::selection { background: rgba(36, 80, 200, .2); }
+@media (prefers-reduced-transparency: reduce) { [data-theme="paper"] .sidebar { background: #e7e2d7; } [data-theme="paper"] .sheet { background: #fffdf8; } }
+/* maker wells hard-code a dark inset; on paper they become a faint ink wash */
+[data-theme="paper"] :is(.rawbox, .raw, .linkc, .linked, .dos .big div, .srcg, .hist, .hcompare div, .bcard .run) { background: rgba(40, 36, 28, .05); }

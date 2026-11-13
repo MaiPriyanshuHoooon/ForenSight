@@ -794,6 +794,12 @@ Not started. `crossplatform.browserartifacts`, `crossplatform.filecategory`,
   but is a real directory on Linux/macOS. Renaming is a cross-platform schema change — measure all
   three before touching it.
 
+### Content extraction: volume boundary + prior-run folders (round 5, 2026-11-13)
+
+| Module | Sub-artifact | Change | Real host |
+|---|---|---|---|
+| `crossplatform.contentextraction` | Document Content (and every hit raised on it) | The walk no longer crosses into a volume the operator did not select (`MountBoundary`, shared by every `EnumerateCandidates` call). **Rule:** a mount point is entered only when it is the target's own mount, or the target is on the host's system root and the mount is a system volume — macOS: APFS under `/System/Volumes/*` (the Data volume's user data is reached via its firmlinks); Linux: a local disk/tmpfs mount outside `/media`, `/mnt`, `/run/media` (a separate `/home`, `/var`, `/boot` stays in). Pruned: `/Volumes/*`, disk images, removable media, network/FUSE/overlay/squashfs/autofs/devfs. Windows needs no table (C:\ cannot reach D:\; mounted folders are reparse points, already skipped). Kernel mount table only (getmntinfo, `/proc/self/mountinfo`), no child process. Every pruned and every entered mount is disclosed in one footprint line. Earlier ForenSight output folders (`facts.json` + `footprint.json` + `SHA256SUMS.txt`) are pruned whole and disclosed with count; a run folder named as `--target` is still read. Hit label: a hit in a path under no home folder now reads `file outside a home folder`, never `user document` (severity unchanged — a suspect USB named as the target is still evidence). Fixed alongside: `UserFilePaths` split Windows paths with `Split('/', '\\', opts)`, which binds `'\\'` to the int count overload, so `C:\Windows\…` was never recognised as a system folder. | Mac 2026-11-13, `-m crossplatform.contentextraction -t / --lab --content-extraction --no-ocr`, UNELEVATED, Release osx-arm64: 9 mounts pruned (`/Volumes/exFAT`, `/Volumes/Sample`, `/Volumes/Recovery`, 2 VeraCrypt DMGs, `/dev`, autofs home, a nullfs AppTranslocation, a leftover test APFS mount), 7 `/System/Volumes/*` APFS mounts entered. Document Content rows under `/Volumes`: **1,246 (2026-11-12 sweep) → 1** (an e-mail attachment materialised in this run's own scratch, pre-existing). First real run caught a second route: `/System/Volumes/Data/Volumes/exFAT` is the same mount reached through the Data volume root (39 old run folders walked there); fixed by mapping that alias, re-run shows 0. Walk time 351 s → 224 s. 4 prior run folders under the repo pruned. Unverified: elevated run (other users' homes, `/private/var/root`), Linux and Windows hosts. |
+
 ### KFF / NSRL known-good hash suppression — code built, data not provisioned
 
 `HashMatcher` already implements FTK's Ignore-then-Alert discipline end to end: known-good is checked
@@ -830,6 +836,7 @@ discloses every rule's count per scan, so the first real sweep will show any rul
 | ◐ | Installed Applications | ios | installation_proxy's user list only — Apple's own apps never appear. Bound. |
 | ◐ | App Usage | android | Foreground slices of the firmware's own launcher, keyboard and System UI removed — exact package list AND the package manager says SYSTEM, never a name match (a sideloaded look-alike stays). The Collector app's own slices removed. |
 | ◐ | Accounts, Bluetooth Devices | android | Unfiltered inventory (not acts). |
+| ◐ | Android Wi-Fi Networks | android | 2026-11-09, UNVERIFIED ON HARDWARE (no phone available; synthetic fixtures of Android 10 and 14 output). One `cmd wifi list-networks` and one `dumpsys wifi`, merged to one row per SSID+security (§2c, `sources` and `record_count`). **Kept:** every network the person saved (each is a place the phone joined). **Removed at collection, counted in the footprint:** Passpoint (real FQDN), carrier-provisioned (`carrierId` > 0), app-suggested and ephemeral networks — the person did not join them. Passwords never emitted; exposing lines are counted. Correlation: listed as not-an-act (one last-connected time that an auto-reconnect overwrites; no manual/automatic split as on the iPhone). **To do on the real phone run:** confirm both formats parse, that `cname`/`creationTime`/`lastConnected` exist on that Android version, and that the drop rule removes nothing the owner added. |
 | ◐ | Media | android | Listing only (Phase 1). Unfiltered; hashing is Phase 3. |
 | ◐ | Browsing History | ios | Safari: one row per visit, each with its own time, then the shared `BrowsingHistoryGrouping` (same as the Mac) folds one title on one host into one row; every visit time survives in `other_visits_utc` (§2c). |
 | ◐ | Crash Logs | ios | Not an act. Time from the report header with its zone; a file-name date is `timestamp_local`, never UTC. |
@@ -1093,3 +1100,22 @@ MacUnifiedLogCollector, JournaldCollector, LinuxDeletedCollector, LinuxPodmanLab
 KeywordHashAnalyzer PII pass. Left on purpose: NoiseClassifier and EphemeralFactStore (Core, no
 context), ImageHasher (fixed pair). Any new module with an inner parallel loop must use the context —
 a bare constant or raw `Environment.ProcessorCount` is a defect. Real-host timing: pending the final sweep.
+
+### macOS App Usage — sittings, day facts, intents split (round 5, 2026-11-13)
+
+Plan: `/Volumes/exFAT/ForenSight-runs/2026-11-13-round5/mockups/PLAN.md`. Collector `MacExecutionUsageCollector`; analyzer fix in `OsArtifactRiskAnalyzer.ScoreOffHoursUsage`.
+
+| Sub-artifact | Before | After | Rule |
+|---|---|---|---|
+| App Usage | 3,844 rows, all streams mixed; duration = span | 823 sittings, 136.4 h in front | `/app/usage` only; same-app records <=300 s apart and no screen-off between = one sitting; runs <10 s in front not listed (348 runs, 495 raw records, still in totals and on the day fact); local day/hour from each record's own `ZSECONDSFROMGMT`; category from the app's `LSApplicationCategoryType`, then a browser/terminal table |
+| App Usage Day | none | 30 days | hourly seconds per app, brief activations verbatim, screen sessions (366), first/last use |
+| App Intents | inside App Usage (1,617) | 6,526 rows, own sub-artifact | `/app/intents` split (Messages / Calls / Media) |
+| (excluded) | 95 sync, 127 Siri signals, 160 notification, 47 bluetooth, 6 media/web | 0 | hard-excluded, per-stream counts in the footprint |
+
+Real-host result vs the plan's 2026-11-12 numbers (store rolled a day): 823 vs 827 sittings, 136.4 vs 135 h, 1,171 vs 1,170 runs; VeraCrypt still one sitting (5 records, 387 s). **Analyzer regression found and fixed:** the off-hours rule filtered the removed `stream` field and ran on zero sessions on every Mac since the §10.9 cleanup; it now evaluates 823 sittings and flags 2 groups, and writes a footprint line when it has 0 sessions.
+
+Back-fill: Android `App Usage` still carries `duration_seconds` and the old shape; it needs the same sittings pass before the report's screen-time view can take it.
+
+### Volume boundary across modules (2026-11-13, operator rule "no module may scan a drive I didn't select")
+
+Amendment in `docs/gateways/file-category.md`. Shared rule: `MountBoundary` (target's own volume only; host system group when target is `/`; Windows other drive letters skipped; `/Volumes`, `/media`, `/mnt`, `/run/media` skipped even if the mount table is unreadable). Rule refined: no module SCANS an unselected drive. Routed through MountBoundary: File Types removable intake, File Hash (`--hash-all` Windows drives + Unix mount pruning), content extraction. EXEMPT fixed-path OS-kept records, read on mounted volumes and disclosed: Trash `.Trashes/<uid>`, FSEvents `.fseventsd`, Spotlight `.Spotlight-V100`, encryption state of attached drives, USB/device history (list: `docs/gateways/file-category.md` amendment). Tripwire: `NoUnselectedVolumeTests` (exempt files listed there).
