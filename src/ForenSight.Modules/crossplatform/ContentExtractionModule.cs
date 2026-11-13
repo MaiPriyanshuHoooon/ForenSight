@@ -674,6 +674,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         var results = new List<string>();
         var skippedSystem = 0;
         var skippedVendor = 0;
+        var skippedAppleDouble = 0;
         var prunedPseudoFs = new List<string>();
         var prunedSelfExclusion = new List<string>();
         var failedSubtrees = new List<(string Dir, string Reason)>();
@@ -714,6 +715,10 @@ public sealed class ContentExtractionModule : ICollectorModule
                 "on Linux, where locally installed software is exactly where a planted binary blends in; " +
                 "and every user profile on every OS. A tree the operator names directly with --target is " +
                 "always walked, so pointing --target at one of these turns this off for that run.");
+
+        footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: skipped {skippedAppleDouble:N0} macOS '._' AppleDouble side file(s) whose real file was read " +
+            "(filesystem machinery macOS writes beside every file on exFAT/FAT/SMB; an orphan '._' with no sibling is kept).");
 
         if (skippedSystem > 0)
             footprint.Record(FootprintKind.Other, moduleId,
@@ -792,6 +797,11 @@ public sealed class ContentExtractionModule : ICollectorModule
                 {
                     if (ContentExtraction.FormatFor(entry) is null)
                         continue;
+                    if (AppleDouble.IsTwinOfExistingFile(entry))
+                    {
+                        skippedAppleDouble++;
+                        continue;
+                    }
                     // CLAUDE.md §3.1 — stock OS trees are skipped before any read, so the cost is never
                     // paid rather than paid and then filtered. On the measured host this is what stopped
                     // 1,340 OCR runs against Ubuntu's icon theme.
