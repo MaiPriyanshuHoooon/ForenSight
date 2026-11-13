@@ -360,6 +360,7 @@ public static class ScanRunner
 
         var runIdentity = RunIdentity.Current(output);
         if (runIdentity is not null) footprint.Record(FootprintKind.Other, "scan", runIdentity.Describe());
+        if (DatalessMaterialization.Process.Disable() is { } dataless) footprint.Record(FootprintKind.Other, "scan", dataless);   // before any module reads a byte
 
         // B3: a carve whose --output sits on its own surface would overwrite the free space being recovered, and
         // modules that run before it (RAM image, content extraction) would already have written onto the evidence

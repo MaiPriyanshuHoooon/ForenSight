@@ -328,4 +328,73 @@ public sealed class ContentIdentityTests
         }
         Assert.Equal(CorrelationTable.Coverage.Projected, CorrelationTable.StatusOf("Document Content"));
     }
+
+    // ---- a read that never returns (the 2026-11-14 freeze) ----
+
+    private static string MakeFifo(string dir, string name)
+    {
+        var fifo = Path.Combine(dir, name);
+        var psi = new System.Diagnostics.ProcessStartInfo("mkfifo") { UseShellExecute = false };
+        psi.ArgumentList.Add(fifo);
+        using (var mk = System.Diagnostics.Process.Start(psi)!) mk.WaitForExit();
+        return fifo;
+    }
+
+    // Releases a reader parked in open(2) on the FIFO, so the test leaves no blocked thread behind.
+    private static void Unblock(string fifo) =>
+        Task.Run(() => { try { using var w = File.OpenHandle(fifo, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); } catch (IOException) { } }).Wait(TimeSpan.FromSeconds(5));
+
+    [Fact]
+    public async Task A_hash_whose_read_never_returns_is_bounded_and_the_file_is_treated_as_unique()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var a = MakeFifo(dir.Path, "a.txt");
+        var b = MakeFifo(dir.Path, "b.txt");   // same size (0) as a, so both are pre-hashed, and opening either blocks until a writer appears
+        var identity = new ContentIdentity { Deadline = TimeSpan.FromSeconds(1) };
+        try
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var plan = await identity.PlanAsync(new[] { a, b }, (_, _) => true, workers: 2, CancellationToken.None);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"PlanAsync took {watch.Elapsed}");
+            Assert.Empty(plan.LeaderOf);   // neither is a copy: each goes to the extractor as unique
+            Assert.Empty(plan.ShaOf);
+            Assert.Equal(2, identity.Counters().TimedOut);
+            watch.Restart();
+            Assert.Null(await identity.Sha256Async(a, CancellationToken.None));   // the next caller is not parked behind the blocked read
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"second caller waited {watch.Elapsed}");
+        }
+        finally { Unblock(a); Unblock(b); }
+    }
+
+    [Fact]
+    public void A_fifo_candidate_is_never_read_and_the_skip_is_disclosed()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var doc = Path.Combine(dir.Path, "doc.txt");
+        File.WriteAllText(doc, "words");
+        var fifo = MakeFifo(dir.Path, "pipe.txt");
+        var footprint = new FootprintLog();
+        var kept = ContentExtractionModule.ReadableCandidates(new List<string> { fifo, doc }, footprint, "crossplatform.contentextraction", workers: 2);
+        Assert.Equal(new[] { doc }, kept);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Content Extraction: 1 candidate(s) not read because they are not regular files", StringComparison.Ordinal));
+        if (OperatingSystem.IsMacOS())
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Content Extraction: 0 cloud-only (dataless) file(s) not read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Dataless_detection_reads_st_flags_and_a_local_file_is_not_cloud_only()
+    {
+        using var dir = new TempDirectory();
+        var local = Path.Combine(dir.Path, "local.pdf");
+        File.WriteAllBytes(local, new byte[4096]);
+        Assert.False(HostFileStat.IsDataless(local));
+        Assert.False(HostFileStat.IsDataless(Path.Combine(dir.Path, "missing.pdf")));
+        Assert.True(ContentExtraction.WillBeOpened(local, 4096, ocrEnabled: false));   // the dataless gate does not shut out a local document
+        if (OperatingSystem.IsMacOS())
+            Assert.True(HostFileStat.TryGetDarwinFlags(local, out _, out var size) && size == 4096);
+        else
+            Assert.False(HostFileStat.TryGetDarwinFlags(local, out _, out _));   // no st_flags off macOS: never reported dataless
+    }
 }

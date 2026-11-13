@@ -117,11 +117,12 @@ internal static class ContentExtraction
         [".webp"] = "image",
     };
 
-    /// <summary>True when <see cref="ExtractAsync"/> would open this file's body (the size caps and --no-ocr decide it), so only such files are worth hashing.</summary>
+    /// <summary>True when <see cref="ExtractAsync"/> would open this file's body (the size caps, --no-ocr and a cloud-only file decide it), so only such files are worth hashing.</summary>
     public static bool WillBeOpened(string path, long size, bool ocrEnabled) =>
         FormatFor(path) is { } f && size > 0 && size <= MaxInputBytes
         && !(f == "image" && !ocrEnabled)
-        && !(f is "doc" or "xls" or "ppt" or "msg" && size > MaxWholeFileLoadBytes);
+        && !(f is "doc" or "xls" or "ppt" or "msg" && size > MaxWholeFileLoadBytes)
+        && !HostFileStat.IsDataless(path);   // a cloud-only file is never read: reading it downloads it
 
     public static string? FormatFor(string path) => FormatByExtension.GetValueOrDefault(Path.GetExtension(path));
 

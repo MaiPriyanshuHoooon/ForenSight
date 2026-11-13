@@ -65,7 +65,7 @@ public sealed class AuditFixTests
         var path = Path.Combine(directory.Path, "sized.bin");
         File.WriteAllBytes(path, new byte[7919]);
 
-        Assert.True(CloudSyncCollector.TryGetDarwinFlags(path, out var flags, out var size));
+        Assert.True(HostFileStat.TryGetDarwinFlags(path, out var flags, out var size));
         Assert.Equal(7919, size);
         Assert.Equal(0u, flags & 0x4000_0000u);
     }

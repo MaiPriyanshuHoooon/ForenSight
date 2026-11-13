@@ -182,6 +182,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                 foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, excludedRoots: excludedRoots, ownPaths: ownPaths))
                     if (seen.Add(candidate))
                         candidates.Add(candidate);
+            candidates = ReadableCandidates(candidates, context.Footprint, Id, context.Workers);
 
             // Per-file, on the file actually being read — a Lab sweep opens tens of thousands of
             // documents and OCRs the images among them, and "Content Extraction" on its own for two
@@ -201,6 +202,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             // in sweep order is its leader, and a byte-identical repeat becomes a light row instead of a second extraction.
             var identity = ContentIdentity.For(context);
             var workers = context.CapWorkers(Math.Max(1, Environment.ProcessorCount - 1));
+            context.Progress.SetActivity($"Fingerprinting {candidates.Count:N0} candidate(s) for byte-identical copies");
             var plan = await identity.PlanAsync(candidates, (p, size) => ContentExtraction.WillBeOpened(p, size, context.OcrEnabled), workers, cancellationToken,
                 preferLeader: p => IsUserDocumentRoot(DocumentRoots.LabelFor(p, sweepRoots)));   // the user's own copy carries the text, so the headline hit is rated there
             var leadersWithCopies = plan.LeaderOf.Values.ToHashSet(StringComparer.Ordinal);
@@ -532,9 +534,29 @@ public sealed class ContentExtractionModule : ICollectorModule
             $"{plan.Distinct:N0} distinct content(s) among the {plan.Hashed:N0} file(s) that shared a size with another candidate; " +
             $"{plan.LeaderOf.Count:N0} byte-identical copy file(s) were not re-extracted ({copyRows:N0} reported as a light row naming the first copy found in sweep order, a copy under a user document folder preferred, " +
             $"{copiesDropped:N0} withheld because that first copy held no readable text, {copyFallbacks.Values.Sum():N0} read in full instead{(copyFallbacks.Count == 0 ? "" : " (" + string.Join(", ", copyFallbacks.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}: {kv.Value:N0}")) + ")")}); " +
-            $"{c.BytesNotReread:N0} bytes not re-read; {c.OcrAvoided:N0} OCR run(s) avoided; {c.UniqueSizeSkipped:N0} file(s) with a size no other candidate has were not pre-hashed (they cannot be a copy). " +
+            $"{c.BytesNotReread:N0} bytes not re-read; {c.OcrAvoided:N0} OCR run(s) avoided; {c.UniqueSizeSkipped:N0} file(s) with a size no other candidate has were not pre-hashed (they cannot be a copy); " +
+            $"{c.TimedOut:N0} file(s) not fingerprinted: read exceeded {identity.Deadline.TotalSeconds:0}s (each treated as unique and left to the extractor's own per-file deadline; a blocked read's thread cannot be killed and stays parked until the read returns or the process exits). " +
             "A copy is an exact SHA-256 match only, never a name or size guess. Each copy keeps its own path, folder, source folder and noise classification; its text is not repeated, " +
             "so a keyword, PII or YARA hit on the content is reported once with every copy path listed on it.");
+    }
+
+    /// <summary>Drops every candidate that must never be read: a macOS cloud-only (dataless) file, whose read makes iCloud download it
+    /// (network egress and a change on the target), and anything not a regular file (a FIFO open blocks until a writer appears). Disclosed with counts.</summary>
+    internal static List<string> ReadableCandidates(List<string> candidates, FootprintLog footprint, string moduleId, int workers)
+    {
+        var verdict = new byte[candidates.Count];   // 0 read, 1 dataless, 2 not a regular file
+        Parallel.For(0, candidates.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, workers) }, i =>
+            verdict[i] = HostFileStat.IsRegularFile(candidates[i]) == false ? (byte)2 : HostFileStat.IsDataless(candidates[i]) ? (byte)1 : (byte)0);
+        var kept = candidates.Where((_, i) => verdict[i] == 0).ToList();
+        var dataless = verdict.Count(v => v == 1);
+        var special = verdict.Count(v => v == 2);
+        if (OperatingSystem.IsMacOS())
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: {dataless:N0} cloud-only (dataless) file(s) not read — reading would trigger an iCloud download " +
+                "(network egress and a change to the target's local cache). Each still appears in the file-metadata artifacts; its content is in the cloud account, not on this disk.");
+        footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: {special:N0} candidate(s) not read because they are not regular files (FIFO, socket or device) — opening one can block forever and it holds no document.");
+        return kept;
     }
 
     /// <summary>A source_root that is one of the user's own document folders, rather than the

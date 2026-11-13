@@ -46,7 +46,7 @@ public sealed class CloudSyncCollectorTests
         var payload = new byte[7919]; // a distinctive, non-round length
         File.WriteAllBytes(path, payload);
 
-        Assert.True(CloudSyncCollector.TryGetDarwinFlags(path, out var flags, out var size),
+        Assert.True(HostFileStat.TryGetDarwinFlags(path, out var flags, out var size),
             "stat() failed on a file that exists — the P/Invoke itself is broken.");
         Assert.Equal(payload.Length, size);
         // A freshly written local file must NOT carry the cloud-only bit.
@@ -58,7 +58,7 @@ public sealed class CloudSyncCollectorTests
     {
         if (!OperatingSystem.IsMacOS())
             return;
-        Assert.False(CloudSyncCollector.TryGetDarwinFlags("/definitely/not/here/xyzzy", out _, out _));
+        Assert.False(HostFileStat.TryGetDarwinFlags("/definitely/not/here/xyzzy", out _, out _));
     }
 
     [Fact]

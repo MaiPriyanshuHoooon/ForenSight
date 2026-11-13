@@ -18,7 +18,11 @@ internal sealed class ContentIdentity
     private sealed record Entry(Stamp Stamp, string? Sha256);
 
     private readonly ConcurrentDictionary<string, Lazy<Task<Entry>>> _byPath = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _timedOut = new(StringComparer.Ordinal);
     private long _hashed, _hashTicks, _bytesHashed, _bytesNotReread, _uniqueSizeSkipped, _ocrAvoided;
+
+    /// <summary>Per-file wall-clock bound on every wait for a hash, the same 120s the extractor gives one file.</summary>
+    internal TimeSpan Deadline { get; init; } = TimeSpan.FromSeconds(120);
 
     public static ContentIdentity For(CollectionContext context) =>
         (ContentIdentity)context.ScanMemo.GetOrAdd(nameof(ContentIdentity), _ => new Lazy<object>(() => new ContentIdentity())).Value;
@@ -34,9 +38,10 @@ internal sealed class ContentIdentity
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>SHA-256 (lower-case hex) of <paramref name="path"/>, hashed at most once per (size, mtime); null when unreadable.</summary>
+    /// <summary>SHA-256 (lower-case hex) of <paramref name="path"/>, hashed at most once per (size, mtime); null when unreadable or its read exceeded <see cref="Deadline"/>.</summary>
     public async Task<string?> Sha256Async(string path, CancellationToken ct)
     {
+        if (_timedOut.ContainsKey(path)) return null;   // a read that already blocked is never waited on again this scan
         var now = StampOf(path);
         if (now is null) return null;
         while (true)
@@ -44,7 +49,14 @@ internal sealed class ContentIdentity
             // The shared hash never takes one caller's token, so a cancelled caller cannot leave a cancelled task cached for the next.
             var lazy = _byPath.GetOrAdd(path, p => new Lazy<Task<Entry>>(() => HashAsync(p, now.Value, CancellationToken.None)));
             Entry entry;
-            try { entry = await lazy.Value.WaitAsync(ct); }
+            try { entry = await lazy.Value.WaitAsync(Deadline, ct); }
+            catch (TimeoutException)
+            {
+                // ponytail: a blocked synchronous read cannot be killed; its thread stays parked until the read returns or the process exits.
+                _timedOut.TryAdd(path, 0);
+                _byPath.TryRemove(new KeyValuePair<string, Lazy<Task<Entry>>>(path, lazy));   // never left cached as in-flight
+                return null;
+            }
             catch when (lazy.Value.IsFaulted || lazy.Value.IsCanceled)
             {
                 _byPath.TryRemove(new KeyValuePair<string, Lazy<Task<Entry>>>(path, lazy));   // a failed hash is retried next call, never served
@@ -143,8 +155,9 @@ internal sealed class ContentIdentity
     /// <summary>A copy's body was not opened for extraction: its size counts as bytes not re-read.</summary>
     public void NoteCopySkipped(long size) => Interlocked.Add(ref _bytesNotReread, size);
 
-    /// <summary>Counters for the one footprint line: files hashed, bytes not re-read, OCR runs avoided, unique sizes skipped, hash seconds.</summary>
-    public (long Hashed, long BytesNotReread, long OcrAvoided, long UniqueSizeSkipped, double HashSeconds, long BytesHashed) Counters() =>
+    /// <summary>Counters for the one footprint line: files hashed, bytes not re-read, OCR runs avoided, unique sizes skipped, hash seconds, reads that exceeded the deadline.</summary>
+    public (long Hashed, long BytesNotReread, long OcrAvoided, long UniqueSizeSkipped, double HashSeconds, long BytesHashed, int TimedOut) Counters() =>
         (Interlocked.Read(ref _hashed), Interlocked.Read(ref _bytesNotReread), Interlocked.Read(ref _ocrAvoided),
-         Interlocked.Read(ref _uniqueSizeSkipped), (double)Interlocked.Read(ref _hashTicks) / System.Diagnostics.Stopwatch.Frequency, Interlocked.Read(ref _bytesHashed));
+         Interlocked.Read(ref _uniqueSizeSkipped), (double)Interlocked.Read(ref _hashTicks) / System.Diagnostics.Stopwatch.Frequency, Interlocked.Read(ref _bytesHashed),
+         _timedOut.Count);
 }
