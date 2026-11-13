@@ -84,19 +84,24 @@ internal static class ContentIndexModel
         return string.Join('\n', parts);
     }
 
-    /// <summary>First-copy path -> its extracted text, for only the paths some copy row points at (empty when the scan had no copies).</summary>
-    public static Dictionary<string, string> LeaderTexts(IReadOnlyList<Fact> facts)
+    /// <summary>(first-copy path, digest) -> its extracted text, for only the leaders some copy row points at with the same digest (empty when the scan had no copies).</summary>
+    public static Dictionary<(string Path, string Sha256), string> LeaderTexts(IReadOnlyList<Fact> facts)
     {
-        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        var wanted = new HashSet<(string, string)>();
         foreach (var f in facts)
-            if (f.Fields.GetValueOrDefault("same_content_as") is { Length: > 0 } leader) wanted.Add(leader);
-        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (CopyKey(f) is { } key) wanted.Add(key);
+        var texts = new Dictionary<(string, string), string>();
         if (wanted.Count == 0) return texts;
         foreach (var f in facts)
-            if (f.Fields.GetValueOrDefault("path") is { } path && wanted.Contains(path) && f.Fields.GetValueOrDefault("text_content") is { Length: > 0 } text)
-                texts.TryAdd(path, text);
+            if (f.Fields.GetValueOrDefault("path") is { } path && f.Fields.GetValueOrDefault("source_doc_sha256") is { } sha && wanted.Contains((path, sha))
+                && f.Fields.GetValueOrDefault("text_content") is { Length: > 0 } text)
+                texts.TryAdd((path, sha), text);
         return texts;
     }
+
+    /// <summary>A copy row's lookup key into <see cref="LeaderTexts"/>: (its first copy's path, its own digest); null for any other row.</summary>
+    public static (string Path, string Sha256)? CopyKey(Fact f) =>
+        f.Fields.GetValueOrDefault("same_content_as") is { Length: > 0 } leader && f.Fields.GetValueOrDefault("source_doc_sha256") is { Length: > 0 } sha ? (leader, sha) : null;
 
     /// <summary>Self-check the FTS5 extension is actually compiled into the linked <c>e_sqlite3</c>
     /// (docs/gateways/content-search-index.md §2 — it ships in <c>bundle_e_sqlite3</c>). Creates a

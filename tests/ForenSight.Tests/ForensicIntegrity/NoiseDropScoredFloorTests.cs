@@ -323,4 +323,22 @@ public sealed class NoiseDropScoredFloorTests
 
         Assert.Empty(ScanRunner.DropSystemNoise(new[] { row }, new FootprintLog()));
     }
+
+    /// <summary>A byte-identical copy in a classified bucket is rescued by the Medium+ hit on its content: through alsoFoundAt, and past its cap through same_content_as.</summary>
+    [Fact]
+    public void A_copy_named_by_a_medium_hit_is_rescued()
+    {
+        var listed = StampedRow("Document Content", "/Users/x/Library/Caches/a.txt");
+        var pastCap = StampedRow("Document Content", "/Users/x/.cache/a.txt") is var r
+            ? r with { Fields = new Dictionary<string, string?>(r.Fields) { ["same_content_as"] = "/Users/x/Documents/a.txt" } } : r;
+        var unrelated = StampedRow("Document Content", "/Users/x/.cache/b.txt");
+        var hit = new Fact("analyzers.keywordhash", "PII Hit", FactClassification.ThreatAnomaly, new Dictionary<string, string?>
+            { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email", ["alsoFoundAt"] = "/Users/x/Library/Caches/a.txt; and 200 more" }) { Severity = Severity.Medium };
+
+        var kept = ScanRunner.DropSystemNoise(new[] { listed, pastCap, unrelated, hit }, new FootprintLog());
+
+        Assert.Contains(kept, f => f.Fields.GetValueOrDefault("path") == "/Users/x/Library/Caches/a.txt");
+        Assert.Contains(kept, f => f.Fields.GetValueOrDefault("path") == "/Users/x/.cache/a.txt");
+        Assert.DoesNotContain(kept, f => f.Fields.GetValueOrDefault("path") == "/Users/x/.cache/b.txt");
+    }
 }

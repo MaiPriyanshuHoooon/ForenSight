@@ -73,7 +73,7 @@ public sealed class ContentIdentityTests
         Assert.Equal(c, plan.LeaderOf[b]);
         Assert.False(plan.LeaderOf.ContainsKey(c));
         Assert.False(plan.LeaderOf.ContainsKey(differentSameSize));   // same size, different bytes: not a copy
-        Assert.Equal(1, plan.UniqueSizeSkipped);
+        Assert.Equal(1, identity.Counters().UniqueSizeSkipped);
         Assert.Equal(4, identity.Counters().Hashed);   // the unique-size file was never read
     }
 
@@ -126,7 +126,7 @@ public sealed class ContentIdentityTests
         var facts = await new ContentExtractionModule().CollectAsync(context, CancellationToken.None);
         Assert.DoesNotContain(facts, ContentExtraction.IsCopyFact);
         Assert.Equal(2, facts.Count(f => f.Fields.GetValueOrDefault("extraction_error") is { Length: > 0 }));   // each read its own body
-        Assert.Contains("1 read in full because the first copy's extraction did not complete cleanly", Assert.Single(context.Footprint.Snapshot(), e => e.Detail.Contains("content identity")).Detail);
+        Assert.Contains("1 read in full instead (first copy did not extract cleanly: 1)", Assert.Single(context.Footprint.Snapshot(), e => e.Detail.Contains("content identity")).Detail);
     }
 
     [Fact]
@@ -159,13 +159,149 @@ public sealed class ContentIdentityTests
     public void A_copy_row_is_noise_only_when_its_first_copy_had_no_hit()
     {
         const string module = "crossplatform.contentextraction";
-        Fact Leader(string path) => new(module, "Document Content", FactClassification.SystemContextMetric,
-            new Dictionary<string, string?> { ["path"] = path, ["format"] = "text", ["text_content"] = "plain prose with nothing to match" });
+        Fact Leader(string path, string sha) => new(module, "Document Content", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["path"] = path, ["format"] = "text", ["text_content"] = "plain prose with nothing to match", ["source_doc_sha256"] = sha });
         var hit = new Fact("analyzers.keywordhash", "PII Hit", FactClassification.ThreatAnomaly, new Dictionary<string, string?> { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email" });
-        var withHit = NoiseClassifier.Classify(new[] { Leader("/Users/x/Documents/a.txt"), ContentExtraction.BuildCopyFact(module, "/Users/x/Desktop/a.txt", "text", new string('a', 64), "/Users/x/Documents/a.txt"), hit }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
+        var withHit = NoiseClassifier.Classify(new[] { Leader("/Users/x/Documents/a.txt", new string('a', 64)), ContentExtraction.BuildCopyFact(module, "/Users/x/Desktop/a.txt", "text", new string('a', 64), "/Users/x/Documents/a.txt"), hit }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
         Assert.All(withHit.Where(f => f.SubArtifact == "Document Content"), f => Assert.Equal("yes", f.Fields[NoiseClassifier.EntityHitsField]));
-        var noHit = NoiseClassifier.Classify(new[] { Leader("/Users/x/Documents/b.txt"), ContentExtraction.BuildCopyFact(module, "/Users/x/Desktop/b.txt", "text", new string('b', 64), "/Users/x/Documents/b.txt") }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
+        var noHit = NoiseClassifier.Classify(new[] { Leader("/Users/x/Documents/b.txt", new string('b', 64)), ContentExtraction.BuildCopyFact(module, "/Users/x/Desktop/b.txt", "text", new string('b', 64), "/Users/x/Documents/b.txt") }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
         Assert.All(noHit, f => Assert.Equal(NoiseClassifier.ClassSystemNoise, f.Fields[NoiseClassifier.NoiseClassField]));
+    }
+
+    // ---- review fixes (round 7) ----
+
+    [Fact]
+    public void A_copy_carries_its_leaders_concealment_signals_and_is_never_no_signal()
+    {
+        const string module = "crossplatform.contentextraction";
+        var sha = new string('e', 64);
+        var leader = new Fact(module, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            { ["path"] = "/Users/x/Documents/vault.pdf", ["format"] = "pdf", ["extraction_error"] = "password-protected", ["content_class"] = "BINARY / ENCRYPTED_BLOB", ["content_class_reason"] = "high entropy", ["source_doc_sha256"] = sha });
+        var copy = ContentExtraction.BuildCopyFact(module, "/Users/x/Desktop/vault.pdf", "pdf", sha, "/Users/x/Documents/vault.pdf", leader);
+        Assert.Equal("password-protected", copy.Fields["extraction_error"]);
+        Assert.Equal("BINARY / ENCRYPTED_BLOB", copy.Fields["content_class"]);
+        Assert.Equal("high entropy", copy.Fields["content_class_reason"]);
+        var classified = NoiseClassifier.Classify(new[] { leader, copy }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
+        Assert.All(classified, f => Assert.False(f.Fields.ContainsKey(NoiseClassifier.NoiseClassField)));
+    }
+
+    [Fact]
+    public async Task A_copy_of_a_ciphertext_file_keeps_the_content_class_through_the_module()
+    {
+        using var dir = new TempDirectory();
+        var blob = new byte[4096];
+        new Random(11).NextBytes(blob);
+        File.WriteAllBytes(Path.Combine(dir.Path, "a.txt"), blob);
+        File.WriteAllBytes(Path.Combine(dir.Path, "b.txt"), blob);
+        var facts = await new ContentExtractionModule().CollectAsync(NewContext(dir.Path), CancellationToken.None);
+        var copy = Assert.Single(facts, ContentExtraction.IsCopyFact);
+        Assert.Equal("BINARY / ENCRYPTED_BLOB", copy.Fields.GetValueOrDefault("content_class"));
+    }
+
+    [Theory]
+    [InlineData(null, "p", "p", "unreadable at copy time")]
+    [InlineData("p", "p", null, "first copy did not extract cleanly")]
+    [InlineData("q", "p", "q", "copy changed since the identity pass")]
+    [InlineData("p", "p", "q", "first copy's emitted digest differs")]
+    [InlineData("p", "p", "p", null)]
+    public void A_copy_borrows_its_leaders_result_only_when_every_digest_agrees(string? current, string planned, string? leaderSha, string? expected)
+    {
+        var outcome = leaderSha is null ? null : new ContentExtractionModule.LeaderOutcome(ContentExtractionModule.LeaderOutcomeKind.Kept, false, null, null, leaderSha);
+        Assert.Equal(expected, ContentExtractionModule.CopyFallbackReason(current, planned, outcome));
+    }
+
+    [Fact]
+    public void A_leader_that_produced_no_rows_is_transient_so_its_copies_extract_themselves()
+    {
+        var outcome = ContentExtractionModule.LeaderOutcome.Of("/x/a.txt", Array.Empty<Fact>(), Array.Empty<Fact>());
+        Assert.Equal(ContentExtractionModule.LeaderOutcomeKind.Transient, outcome.Kind);
+        Assert.Equal("first copy did not extract cleanly", ContentExtractionModule.CopyFallbackReason("p", "p", outcome));
+    }
+
+    [Fact]
+    public void A_copy_whose_digest_differs_from_its_leaders_inherits_neither_its_hit_nor_its_text()
+    {
+        const string module = "crossplatform.contentextraction";
+        var leader = new Fact(module, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            { ["path"] = "/Users/x/Documents/a.txt", ["format"] = "text", ["text_content"] = "owner@example-corp.com", ["source_doc_sha256"] = new string('a', 64) });
+        var stale = ContentExtraction.BuildCopyFact(module, "/Users/x/Desktop/a.txt", "text", new string('b', 64), "/Users/x/Documents/a.txt");
+        var hit = new Fact("analyzers.keywordhash", "PII Hit", FactClassification.ThreatAnomaly, new Dictionary<string, string?> { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email" });
+        var classified = NoiseClassifier.Classify(new[] { leader, stale, hit }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
+        Assert.Equal("none", classified.Single(f => f.Fields.GetValueOrDefault("path") == "/Users/x/Desktop/a.txt" && f.SubArtifact == "Document Content").Fields[NoiseClassifier.EntityHitsField]);
+        Assert.Empty(ForenSight.Modules.Search.ContentIndexModel.LeaderTexts(new[] { leader, stale }));
+        var good = ContentExtraction.BuildCopyFact(module, "/Users/x/Downloads/a.txt", "text", new string('a', 64), "/Users/x/Documents/a.txt");
+        var texts = ForenSight.Modules.Search.ContentIndexModel.LeaderTexts(new[] { leader, good });
+        Assert.Equal("owner@example-corp.com", texts[ForenSight.Modules.Search.ContentIndexModel.CopyKey(good)!.Value]);
+    }
+
+    [Fact]
+    public void A_copy_listed_in_alsoFoundAt_counts_as_a_path_with_a_finding()
+    {
+        const string module = "crossplatform.contentextraction";
+        var row = new Fact(module, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            { ["path"] = "/Users/x/Desktop/copy-a.txt", ["format"] = "text", ["text_content"] = "nothing to see" });
+        var hit = new Fact("analyzers.keywordhash", "PII Hit", FactClassification.ThreatAnomaly, new Dictionary<string, string?>
+            { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email", ["alsoFoundAt"] = "/Users/x/Desktop/copy-a.txt; and 3 more" });
+        var classified = NoiseClassifier.Classify(new[] { row, hit }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog());
+        Assert.Equal("yes", classified.Single(f => f.SubArtifact == "Document Content").Fields[NoiseClassifier.EntityHitsField]);
+        Assert.Equal(new[] { "/a", "/b" }, ScanRunner.AlsoFoundAtPaths("/a; /b; and 2 more"));   // the trailing count is not a path
+    }
+
+    [Fact]
+    public async Task A_cancelled_caller_does_not_leave_a_cancelled_hash_cached()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "a.txt");
+        File.WriteAllText(path, "bytes");
+        var identity = ContentIdentity.For(NewContext(dir.Path));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => identity.Sha256Async(path, cancelled.Token));
+        Assert.Equal(64, (await identity.Sha256Async(path, CancellationToken.None))!.Length);
+    }
+
+    [Fact]
+    public async Task The_leader_prefers_a_copy_under_a_user_document_root()
+    {
+        using var dir = new TempDirectory();
+        string Make(string name) { var p = Path.Combine(dir.Path, name); File.WriteAllText(p, "twin-body"); return p; }
+        var cache = Make("cache.txt");
+        var user = Make("user.txt");
+        var later = Make("later.txt");
+        var plan = await ContentIdentity.For(NewContext(dir.Path)).PlanAsync(new[] { cache, user, later }, (_, _) => true, 2, CancellationToken.None, preferLeader: p => p != cache);
+        Assert.Equal(user, plan.LeaderOf[cache]);
+        Assert.Equal(user, plan.LeaderOf[later]);   // first preferred in candidate order, not the last
+        Assert.Equal(plan.ShaOf[cache], plan.ShaOf[user]);
+    }
+
+    [Fact]
+    public void File_hash_records_only_files_content_extraction_will_open()
+    {
+        using var dir = new TempDirectory();
+        var image = Path.Combine(dir.Path, "a.png");
+        var text = Path.Combine(dir.Path, "a.txt");
+        File.WriteAllBytes(image, new byte[] { 0, 0xFE, 1, 2, 3, 4, 5 });   // not the format's own header, so File Hash does not skip it as inert
+        File.WriteAllBytes(text, new byte[] { 0, 0xFE, 1, 2, 3, 4, 5, 6 });
+        var context = NewContext(dir.Path);   // OcrEnabled = false: Content Extraction never opens the image
+        FileHashProvider.ComputeHashFacts("test.filehash", new (string, long?)[] { (image, null), (text, null) }, sizeIndex: null, context);
+        var identity = ContentIdentity.For(context);
+        var before = identity.Counters().Hashed;
+        _ = identity.Sha256Async(text, CancellationToken.None).Result;
+        Assert.Equal(before, identity.Counters().Hashed);      // served from the memo
+        _ = identity.Sha256Async(image, CancellationToken.None).Result;
+        Assert.Equal(before + 1, identity.Counters().Hashed);  // never recorded, so hashed now
+    }
+
+    [Fact]
+    public void Yara_folds_only_on_the_facts_sha256_never_on_md5()
+    {
+        var sha = new string('a', 64);
+        var leaders = KeywordHashAnalyzerModule.YaraLeaderOf(new (string, string, HashAlgoKind, string?)[]
+        {
+            ("/a", "m1", HashAlgoKind.Md5, null), ("/b", "m1", HashAlgoKind.Md5, null),   // same MD5, no SHA-256: scanned separately
+            ("/c", sha, HashAlgoKind.Sha256, sha), ("/d", "m2", HashAlgoKind.Md5, sha.ToUpperInvariant()),
+        });
+        Assert.Equal(new Dictionary<string, string> { ["/d"] = "/c" }, leaders);
     }
 
     // ---- correlation join ----

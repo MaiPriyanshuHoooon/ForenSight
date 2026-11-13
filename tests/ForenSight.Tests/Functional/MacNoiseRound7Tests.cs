@@ -233,7 +233,7 @@ public sealed class MacNoiseRound7Tests
     [Fact]
     public void D1_machinery_doc_with_no_hit_is_classified_and_with_a_hit_is_kept()
     {
-        var noHit = Doc("/Users/p/Library/Application Support/Code/User/state.vscdb", "none");
+        var noHit = Doc("/Users/p/Library/Application Support/Code/User/state.vscdb", "none", ("content_class", ""));   // a readable no-hit body; a ciphertext one is exempt (below)
         var withHit = Doc("/Users/p/Library/Application Support/Code/User/settings.json", "yes");
         var hit = new Fact("analyzers.keywordhash", "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?> { ["path"] = "/Users/p/Library/Application Support/Code/User/settings.json", ["matchKind"] = "pii" }, Severity.Low);
@@ -251,6 +251,80 @@ public sealed class MacNoiseRound7Tests
     [InlineData("/Users/p/.ssh/id_rsa")]
     public void D1_user_data_and_comms_stores_are_never_matched(string path) =>
         Assert.Null(ClassifyDocs(Doc(path, "none"))[0].Fields.GetValueOrDefault(NoiseClassifier.NoiseClassField));
+
+    // ---- review fixes ----
+    [Theory]
+    [InlineData("extraction_error", "password-protected")]
+    [InlineData("content_class", "BINARY / ENCRYPTED_BLOB")]
+    public void D1_never_matches_a_concealment_signal_in_a_hiding_place(string field, string value)
+    {
+        foreach (var path in new[] { "/Users/p/.cache/x/vault.pdf", "/Users/p/Library/Logs/x/secret.txt" })
+            Assert.Null(ClassifyDocs(Doc(path, "none", (field, value)))[0].Fields.GetValueOrDefault(NoiseClassifier.NoiseClassField));
+    }
+
+    [Theory]
+    [InlineData("/Users/p/Library/Application Support/X/backup.7z", "backup.7z")]
+    [InlineData("/Users/p/Library/Application Support/X/a.tar.gz", "a.tar.gz")]
+    [InlineData("/Users/p/Library/Application Support/X/db.kdbx", "db.kdbx")]
+    [InlineData("/Users/p/Library/Application Support/X/id.pem", "id.pem")]
+    [InlineData("/Users/p/Library/Application Support/X/c.p12", "c.p12")]
+    [InlineData("/Users/p/Library/Application Support/X/work.ovpn", "work.ovpn")]
+    [InlineData("/Users/p/Library/Application Support/X/k.asc", "k.asc")]
+    [InlineData("/Users/p/Library/Application Support/Bitcoin/wallet.dat", "wallet.dat")]
+    [InlineData("/Users/p/Library/Application Support/Skype/x/main.png", "main.png")]
+    [InlineData("/Users/p/Library/Application Support/Microsoft/Teams/x/a.png", "a.png")]
+    [InlineData("/Users/p/Library/Application Support/zoom.us/data/a.png", "a.png")]
+    [InlineData("/Users/p/Library/Application Support/Telegram Desktop/tdata/a.png", "a.png")]
+    [InlineData("/Users/p/Library/Application Support/Signal/attachments.noindex/a.png", "a.png")]
+    [InlineData("/Users/p/Library/Application Support/WhatsApp/a.png", "a.png")]
+    [InlineData("/Users/p/Library/Application Support/discord/Cache/a.png", "a.png")]
+    [InlineData("/Users/p/Library/Application Support/Slack/a.png", "a.png")]
+    public void S10_archives_keys_wallets_and_chat_stores_are_kept(string path, string name) => Assert.Null(Noise(SpPath(path, name)));
+
+    [Fact]
+    public void S10_a_plain_dat_file_is_still_app_state() =>
+        Assert.Equal(SpotlightAppStateNoise.ClassName, Noise(SpPath("/Users/p/Library/Application Support/X/cache.dat", "cache.dat")));
+
+    [Theory]
+    [InlineData("Users/p/Documents/.a.b.c.Plans for June.pdf.hidden", null)]   // a user-named hidden file: single-case suffix, kept
+    [InlineData("Users/p/Library/Application Support/BraveSoftware/Brave-Browser/.com.brave.Browser.Local State.LaTpHa", "atomic-write-temp-file-named")]
+    [InlineData("Users/p/Library/Application Support/BraveSoftware/Brave-Browser/.com.brave.Browser.Local State.x0qzrb", "atomic-write-temp-file-named")]
+    [InlineData("Users/p/Library/.com.brave.Browser.xO3RdG", "atomic-write-temp-file")]
+    public void F10_needs_a_digit_or_mixed_case_suffix_and_has_its_own_id(string path, string? id) =>
+        Assert.Equal(id, FsEventsCollector.HardExcludeRuleId(path));
+
+    [Fact]
+    public void Fsevents_hard_exclude_line_lists_every_static_rule_even_at_zero()
+    {
+        var line = FsEventsCollector.DescribeHardExcludes(new Dictionary<string, int> { ["atomic-write-temp-file"] = 5, ["previous-system:prefix:System/Library/"] = 3 });
+        Assert.Contains("atomic-write-temp-file=5", line);
+        Assert.Contains("zero-match: ", line);
+        Assert.Contains("atomic-write-temp-file-named=0", line);
+        Assert.Contains("pid-temp-staging-file=0", line);
+        Assert.Contains("prefix:System/Library/=0", line);
+        Assert.Contains("media-library-machinery=0", line);
+        Assert.Contains("Previous System (the pre-upgrade system copy, same rules beneath it): 3 record(s)", line);
+        Assert.DoesNotContain("not shown", line);
+        Assert.All(FsEventsCollector.StaticHardExcludeRuleIds(), id => Assert.Contains(id + "=", line));
+    }
+
+    [Fact]
+    public void Fsevents_logs_order_by_mtime_because_ids_restart_after_a_store_reset()
+    {
+        using var dir = new TempDirectory();
+        string W(string name, int daysAgo) { var p = Path.Combine(dir.Path, name); File.WriteAllBytes(p, new byte[1]); File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddDays(-daysAgo)); return p; }
+        var oldHighId = W("00000000000FFFFF", 30);
+        var newLowId = W("0000000000000010", 1);   // written after the reset, so its id is small
+        Assert.Equal(new[] { newLowId, oldHighId }, FsEventsCollector.NewestFirst(new[] { oldHighId, newLowId }).ToArray());
+    }
+
+    [Fact]
+    public void Fsevents_unread_count_is_clamped_to_the_files_a_read_would_reach()
+    {
+        using var dir = new TempDirectory();
+        for (var i = 0; i < 1_005; i++) File.WriteAllBytes(Path.Combine(dir.Path, i.ToString("X16")), Array.Empty<byte>());
+        Assert.Equal(1_000, FsEventsCollector.CountLogFiles(dir.Path));
+    }
 
     // ---- replay against a real facts list, gated ----
     [Fact]

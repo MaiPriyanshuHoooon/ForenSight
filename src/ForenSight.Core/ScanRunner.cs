@@ -61,6 +61,11 @@ public static class ScanRunner
     /// <summary>Field a finding sets to "module|sub|process_name" to keep the stamped row it names through DropSystemNoise.</summary>
     public const string RescueKeyField = "rescue_key";
 
+    /// <summary>The copy paths a coalesced hit lists in <c>alsoFoundAt</c> ("a; b; and N more"), without the trailing count.</summary>
+    public static IEnumerable<string> AlsoFoundAtPaths(string? alsoFoundAt) =>
+        string.IsNullOrWhiteSpace(alsoFoundAt) ? Array.Empty<string>()
+            : alsoFoundAt.Split("; ", StringSplitOptions.RemoveEmptyEntries).Where(p => !(p.StartsWith("and ", StringComparison.Ordinal) && p.EndsWith(" more", StringComparison.Ordinal)));
+
     /// <summary>Single-collector convenience overload — a thin wrapper over the multi-collector
     /// path so existing single-module callers (GUI, tests) are unchanged.</summary>
     public static Task<ScanRunResult> RunAsync(
@@ -1739,6 +1744,8 @@ public static class ScanRunner
                 scoredKeys.Add(rk);
             if (fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
                 scoredPaths.Add(p);
+            foreach (var copy in AlsoFoundAtPaths(fact.Fields.GetValueOrDefault("alsoFoundAt")))   // a byte-identical copy's row is rescued by the hit on its content
+                scoredPaths.Add(copy);
             foreach (var key in new[] { "sha256", "md5" })
                 if (fact.Fields.TryGetValue(key, out var h) && !string.IsNullOrWhiteSpace(h))
                     scoredHashes.Add(h);
@@ -1770,7 +1777,8 @@ public static class ScanRunner
 
         bool ScoredByPath(Fact f) =>
             (f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p))
-            || (f.Fields.TryGetValue("reconstructed_path", out var rp) && !string.IsNullOrWhiteSpace(rp) && scoredPaths.Contains(rp)); // Spotlight rows name their file here
+            || (f.Fields.TryGetValue("reconstructed_path", out var rp) && !string.IsNullOrWhiteSpace(rp) && scoredPaths.Contains(rp)) // Spotlight rows name their file here
+            || (f.Fields.TryGetValue("same_content_as", out var lead) && !string.IsNullOrWhiteSpace(lead) && scoredPaths.Contains(lead)); // a digest-verified copy past the alsoFoundAt cap
 
         bool ScoredByHash(Fact f)
         {

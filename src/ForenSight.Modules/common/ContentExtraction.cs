@@ -254,9 +254,11 @@ internal static class ContentExtraction
         return sourceDocSha256 is null ? facts : StampSourceDocSha256(facts, path, sourceDocSha256);
     }
 
-    /// <summary>The light fact for a byte-identical repeat of <paramref name="leaderPath"/>: where it is and which file carries its text.</summary>
-    public static Fact BuildCopyFact(string moduleId, string path, string format, string sha256, string leaderPath) =>
-        new(moduleId, "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?>
+    /// <summary>The light fact for a byte-identical repeat of <paramref name="leaderPath"/>: where it is and which file carries its text.
+    /// The leader's concealment signals (password protection, ciphertext class) are content properties, so the copy carries them too.</summary>
+    public static Fact BuildCopyFact(string moduleId, string path, string format, string sha256, string leaderPath, Fact? leaderRow = null)
+    {
+        var fields = new Dictionary<string, string?>
         {
             ["path"] = path,
             ["directory"] = Path.GetDirectoryName(path),
@@ -265,7 +267,13 @@ internal static class ContentExtraction
             ["same_content_as"] = leaderPath,
             ["extraction_method"] = CopyExtractionMethod,
             ["sensitive"] = "true",
-        });
+        };
+        foreach (var key in CopiedContentSignals)
+            if (leaderRow?.Fields.GetValueOrDefault(key) is { Length: > 0 } v) fields[key] = v;
+        return new(moduleId, "Document Content", FactClassification.SystemContextMetric, fields);
+    }
+
+    private static readonly string[] CopiedContentSignals = { "extraction_error", "content_class", "content_class_reason" };
 
     public const string CopyExtractionMethod = "identical to an earlier file, not re-read";
 

@@ -257,7 +257,13 @@ internal static class FsEventsCollector
     /// download passes through, never the download itself.
     /// </summary>
     private static readonly Regex AtomicWriteTempFile = new(
-        @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}(?:\.[^/]+)?\.[A-Za-z0-9]{6}$", // F10: target name may hold spaces
+        @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}\.[A-Za-z0-9]{6}$",
+        RegexOptions.Compiled);
+
+    /// <summary>F10: the same staging shape whose target name holds spaces (<c>.com.brave.Browser.Local State.Xy3QzA</c>). The random suffix must
+    /// carry a digit or mixed case, as every measured one does, so a hidden user file like <c>.a.b.c.Plans for June.pdf.hidden</c> is kept.</summary>
+    private static readonly Regex AtomicWriteTempFileNamed = new(
+        @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}\.[^/]+\.(?=[A-Za-z0-9]{6}$)(?:(?=[^/]*\d)|(?=[^/]*[a-z])(?=[^/]*[A-Z]))[A-Za-z0-9]{6}$",
         RegexOptions.Compiled);
 
     /// <summary>F18: <c>name.tmp.&lt;pid&gt;.&lt;hex&gt;</c> staging copy; the target file keeps its own row.</summary>
@@ -420,6 +426,9 @@ internal static class FsEventsCollector
         if (AtomicWriteTempFile.IsMatch(rawPath) || NoSyncStagingFile.IsMatch(rawPath))
             return "atomic-write-temp-file";
 
+        if (AtomicWriteTempFileNamed.IsMatch(rawPath))
+            return "atomic-write-temp-file-named";
+
         if (PidTempStagingFile.IsMatch(rawPath))
             return "pid-temp-staging-file";
 
@@ -537,6 +546,7 @@ internal static class FsEventsCollector
                         }
                         acc.Add(r, file);
                     }
+                    if (capHit) break;   // the cap fell mid-file: the files after it are already counted unread
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
@@ -565,18 +575,7 @@ internal static class FsEventsCollector
                 $"(cap counts retained records only; logs read newest-first; {unreadFiles:N0} oldest log file(s) not read, " +
                 "plus the unread tail of the file the cap fell in).");
 
-        if (hardExcludeCounts.Count > 0)
-        {
-            var totalExcluded = hardExcludeCounts.Values.Sum();
-            var perRule = string.Join("; ", hardExcludeCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalExcluded:N0} raw record(s) were hard-excluded at collection (never aggregated, never " +
-                $"in facts.json) — root-owned OS state, Apple's own metadata bookkeeping already parsed properly by " +
-                "another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
-                $"Per-rule counts: {perRule}. A rule with count=0 here on a real host is not shown; if a rule you " +
-                "expect to fire never appears, investigate before shipping — that is exactly what a leading-slash " +
-                "prefix bug looks like.");
-        }
+        context.Footprint.Record(FootprintKind.Other, moduleId, DescribeHardExcludes(hardExcludeCounts));
 
         var sweepRoots = ResolveSweepRoots(moduleId, context);
         var loggedOutputDirs = OutputDirectoriesNamedByTheLog(accumulators.Keys);
@@ -615,16 +614,44 @@ internal static class FsEventsCollector
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
     }
 
-    /// <summary>B1: log files named by a fixed-width hex starting event id, highest (newest) first, so a record cap cuts the OLDEST history and never an arbitrary slice.</summary>
+    /// <summary>B1: log files newest first by mtime (a stat), filename breaking ties, so a record cap cuts the OLDEST history.
+    /// Not by name alone: the hex event id restarts after a store reset, so a post-reset log can sort below older ones.</summary>
     internal static IEnumerable<string> NewestFirst(IEnumerable<string> files) =>
         files.Where(f => LogFileName.IsMatch(Path.GetFileName(f)))
-            .OrderByDescending(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase);
+            .OrderByDescending(f => { try { return File.GetLastWriteTimeUtc(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return DateTime.MinValue; } })
+            .ThenByDescending(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Log files in one .fseventsd directory, for the cap disclosure; 0 when unreadable.</summary>
-    private static int CountLogFiles(string dir)
+    /// <summary>Log files in one .fseventsd directory that a read would reach (capped like the read), for the cap disclosure; 0 when unreadable.</summary>
+    internal static int CountLogFiles(string dir)
     {
-        try { return Directory.EnumerateFiles(dir).Count(f => LogFileName.IsMatch(Path.GetFileName(f))); }
+        try { return Math.Min(MaxFilesPerDirectory, Directory.EnumerateFiles(dir).Count(f => LogFileName.IsMatch(Path.GetFileName(f)))); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return 0; }
+    }
+
+    /// <summary>Every static hard-exclude rule id, so a rule that removed nothing is printed at zero (§2a), never silently absent.</summary>
+    internal static IEnumerable<string> StaticHardExcludeRuleIds() =>
+        HardExcludedPathPrefixes.Select(p => "prefix:" + p)
+            .Concat(HomeRelativeExcludedPrefixes.Select(p => "home-prefix:" + p))
+            .Concat(DependencyCacheContainsFragments.Select(f => "dependency-cache:" + f))
+            .Concat(new[] { "app-bundle-interior", "forensight-own-scratch", "developer-toolchain-state", "atomic-write-temp-file", "atomic-write-temp-file-named", "pid-temp-staging-file" })
+            .Concat(DaemonActivityOnUserData.Select(d => d.Rule))
+            .Concat(BrowserStorageFragments.Select(f => "browser-storage:" + f))
+            .Append("apple-bundle-container")
+            .Distinct(StringComparer.Ordinal);
+
+    /// <summary>The per-rule hard-exclude disclosure: matched rules by count, then every static rule that matched nothing as id=0, the Previous System total apart.</summary>
+    internal static string DescribeHardExcludes(IReadOnlyDictionary<string, int> counts)
+    {
+        var previous = counts.Where(kv => kv.Key.StartsWith("previous-system:", StringComparison.Ordinal)).Sum(kv => kv.Value);
+        var matched = counts.Where(kv => !kv.Key.StartsWith("previous-system:", StringComparison.Ordinal)).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+        var zero = StaticHardExcludeRuleIds().Where(id => !counts.ContainsKey(id)).ToList();
+        var perRule = (matched.Count == 0 ? "none matched" : string.Join("; ", matched.Select(kv => $"{kv.Key}={kv.Value}")))
+            + (zero.Count == 0 ? "" : "; zero-match: " + string.Join(", ", zero.Select(id => $"{id}=0")));
+        return $"{Sub}: {counts.Values.Sum():N0} raw record(s) were hard-excluded at collection (never aggregated, never " +
+            "in facts.json) — root-owned OS state, Apple's own metadata bookkeeping already parsed properly by " +
+            "another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
+            $"Per-rule counts: {perRule}. Previous System (the pre-upgrade system copy, same rules beneath it): {previous:N0} record(s) in total, " +
+            "listed above under their 'previous-system:' ids. A rule at zero on a real host is worth checking: that is what a leading-slash prefix bug looks like.";
     }
 
     /// <summary>

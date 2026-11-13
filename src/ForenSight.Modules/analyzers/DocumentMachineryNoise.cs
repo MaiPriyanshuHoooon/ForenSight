@@ -31,9 +31,12 @@ internal static class DocumentMachineryNoise
             return null;
         if (fact.Fields.GetValueOrDefault(NoiseClassifier.EntityHitsField) != "none")
             return null;
+        // A password-protected or ciphertext body is a concealment signal (§1c(d)), and ~/.cache or ~/Library/Logs is a suspect-writable hiding place.
+        if (!string.IsNullOrWhiteSpace(fact.Fields.GetValueOrDefault("extraction_error")) || !string.IsNullOrWhiteSpace(fact.Fields.GetValueOrDefault("content_class")))
+            return null;
         var path = fact.Fields.GetValueOrDefault("path")?.Replace('\\', '/');
         if (string.IsNullOrEmpty(path) || !Machinery.IsMatch(path))
             return null;
-        return (Code_, "[doc-machinery-no-hit] A document body inside a tool-managed tree (editor or browser profile internals, tool home, OS identity daemon state, application bundle interior, user logs) that yielded no entity, PII, keyword or regex hit. A row with a hit is never matched, and a row an analyzer scored Medium or above is kept.");
+        return (Code_, "[doc-machinery-no-hit] A document body inside a tool-managed tree (editor or browser profile internals, tool home, OS identity daemon state, application bundle interior, user logs) that yielded no entity, PII, keyword or regex hit. A password-protected or ciphertext body, or a row with a hit, is never matched, and a row an analyzer scored Medium or above is kept.");
     }
 }

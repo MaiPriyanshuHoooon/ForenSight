@@ -201,10 +201,11 @@ public sealed class ContentExtractionModule : ICollectorModule
             // in sweep order is its leader, and a byte-identical repeat becomes a light row instead of a second extraction.
             var identity = ContentIdentity.For(context);
             var workers = context.CapWorkers(Math.Max(1, Environment.ProcessorCount - 1));
-            var plan = await identity.PlanAsync(candidates, (p, size) => ContentExtraction.WillBeOpened(p, size, context.OcrEnabled), workers, cancellationToken);
+            var plan = await identity.PlanAsync(candidates, (p, size) => ContentExtraction.WillBeOpened(p, size, context.OcrEnabled), workers, cancellationToken,
+                preferLeader: p => IsUserDocumentRoot(DocumentRoots.LabelFor(p, sweepRoots)));   // the user's own copy carries the text, so the headline hit is rated there
             var leadersWithCopies = plan.LeaderOf.Values.ToHashSet(StringComparer.Ordinal);
             var outcomes = new ConcurrentDictionary<string, LeaderOutcome>(StringComparer.Ordinal);
-            var copyFallbacks = 0;
+            var copyFallbacks = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
             var copyRows = 0;
             var copiesDropped = 0;
             var leaders = candidates.Where(c => !plan.LeaderOf.ContainsKey(c)).ToList();
@@ -236,7 +237,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                             .Select(f => windowsRules is null ? f : windowsRules.Classify(f))
                             .ToList();
                         if (leadersWithCopies.Contains(path))
-                            outcomes[path] = LeaderOutcome.Of(rooted, stamped);
+                            outcomes[path] = LeaderOutcome.Of(path, rooted, stamped);
                         foreach (var fact in stamped)
                             facts.Add(fact);
                         if (stamped.Count > 0)
@@ -279,9 +280,10 @@ public sealed class ContentExtractionModule : ICollectorModule
                 var leader = plan.LeaderOf[path];
                 var format = ContentExtraction.FormatFor(path)!;
                 var sha = await identity.Sha256Async(path, ct);
-                if (sha is null || !outcomes.TryGetValue(leader, out var outcome) || outcome.Kind == LeaderOutcomeKind.Transient)
+                outcomes.TryGetValue(leader, out var outcome);
+                if (CopyFallbackReason(sha, plan.ShaOf.GetValueOrDefault(path), outcome) is { } fallback)
                 {
-                    Interlocked.Increment(ref copyFallbacks);   // the leader did not extract cleanly: this copy reads its own body
+                    copyFallbacks.AddOrUpdate(fallback, 1, (_, n) => n + 1);   // this copy reads its own body
                     await ExtractOneAsync(path, ct);
                     return;
                 }
@@ -296,7 +298,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                         textless.Keep(WithSourceRoot(template with { Fields = new Dictionary<string, string?>(template.Fields) { ["path"] = path, ["directory"] = Path.GetDirectoryName(path) } }, sweepRoots));
                     return;
                 }
-                var copy = WithSourceRoot(ContentExtraction.BuildCopyFact(Id, path, format, sha, leader), sweepRoots);
+                var copy = WithSourceRoot(ContentExtraction.BuildCopyFact(Id, path, format, sha, leader, outcome.Kept), sweepRoots);
                 if (!textless.Keep(copy)) return;
                 var row = windowsRules is null ? copy : windowsRules.Classify(copy);
                 facts.Add(row);
@@ -497,28 +499,39 @@ public sealed class ContentExtractionModule : ICollectorModule
         }
     }
 
-    private enum LeaderOutcomeKind { Kept, Dropped, Transient }
+    internal enum LeaderOutcomeKind { Kept, Dropped, Transient }
 
-    /// <summary>What the first copy of a content produced, so its repeats can mirror it: kept rows, rows all withheld as textless, or a result that may clear on retry.</summary>
-    private sealed record LeaderOutcome(LeaderOutcomeKind Kind, bool UsedOcr, Fact? Template)
+    /// <summary>Why a copy must read its own body, or null when it may borrow its leader's result: all three digests (planned, current, leader's emitted) must agree.</summary>
+    internal static string? CopyFallbackReason(string? currentSha, string? plannedSha, LeaderOutcome? outcome) =>
+        currentSha is null ? "unreadable at copy time"
+        : outcome is null || outcome.Kind == LeaderOutcomeKind.Transient ? "first copy did not extract cleanly"
+        : currentSha != plannedSha ? "copy changed since the identity pass"
+        : currentSha != outcome.Sha256 ? "first copy's emitted digest differs"
+        : null;
+
+    /// <summary>What the first copy of a content produced, so its repeats can mirror it: kept rows, rows all withheld as textless, or a result that may clear on retry.
+    /// Carries the leader's own kept row (its concealment signals pass to the copy) and the digest it emitted (the copy must match it).</summary>
+    internal sealed record LeaderOutcome(LeaderOutcomeKind Kind, bool UsedOcr, Fact? Template, Fact? Kept, string? Sha256)
     {
-        public static LeaderOutcome Of(IReadOnlyList<Fact> raw, IReadOnlyList<Fact> kept)
+        public static LeaderOutcome Of(string path, IReadOnlyList<Fact> raw, IReadOnlyList<Fact> kept)
         {
-            var transient = raw.Any(f => ContentExtraction.IsTransientError(f.Fields.GetValueOrDefault("extraction_error")));
+            var transient = raw.Count == 0 || raw.Any(f => ContentExtraction.IsTransientError(f.Fields.GetValueOrDefault("extraction_error")));   // no rows at all: let each copy try itself
             var ocr = raw.Any(f => f.Fields.GetValueOrDefault("extraction_method") is { } m && m.Contains("ocr", StringComparison.OrdinalIgnoreCase));
-            return new LeaderOutcome(transient ? LeaderOutcomeKind.Transient : kept.Count > 0 ? LeaderOutcomeKind.Kept : LeaderOutcomeKind.Dropped, ocr, raw.FirstOrDefault());
+            var own = raw.FirstOrDefault(f => f.Fields.GetValueOrDefault("path") == path);
+            return new LeaderOutcome(transient ? LeaderOutcomeKind.Transient : kept.Count > 0 ? LeaderOutcomeKind.Kept : LeaderOutcomeKind.Dropped, ocr, raw.FirstOrDefault(),
+                kept.FirstOrDefault(f => f.Fields.GetValueOrDefault("path") == path), own?.Fields.GetValueOrDefault("source_doc_sha256"));
         }
     }
 
     /// <summary>The one disclosure line for the identity pass: what was hashed, what was not re-read, and what a repeat still costs.</summary>
-    private static void RecordIdentity(CollectionContext context, string moduleId, ContentIdentity identity, ContentIdentity.Plan plan, int copyRows, int copiesDropped, int copyFallbacks)
+    private static void RecordIdentity(CollectionContext context, string moduleId, ContentIdentity identity, ContentIdentity.Plan plan, int copyRows, int copiesDropped, IReadOnlyDictionary<string, int> copyFallbacks)
     {
         var c = identity.Counters();
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Content Extraction: content identity — {c.Hashed:N0} file(s) SHA-256-hashed ({c.BytesHashed:N0} bytes, {c.HashSeconds:0.0}s summed across cores); " +
             $"{plan.Distinct:N0} distinct content(s) among the {plan.Hashed:N0} file(s) that shared a size with another candidate; " +
-            $"{plan.LeaderOf.Count:N0} byte-identical copy file(s) were not re-extracted ({copyRows:N0} reported as a light row naming the first copy found in sweep order, " +
-            $"{copiesDropped:N0} withheld because that first copy held no readable text, {copyFallbacks:N0} read in full because the first copy's extraction did not complete cleanly); " +
+            $"{plan.LeaderOf.Count:N0} byte-identical copy file(s) were not re-extracted ({copyRows:N0} reported as a light row naming the first copy found in sweep order, a copy under a user document folder preferred, " +
+            $"{copiesDropped:N0} withheld because that first copy held no readable text, {copyFallbacks.Values.Sum():N0} read in full instead{(copyFallbacks.Count == 0 ? "" : " (" + string.Join(", ", copyFallbacks.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}: {kv.Value:N0}")) + ")")}); " +
             $"{c.BytesNotReread:N0} bytes not re-read; {c.OcrAvoided:N0} OCR run(s) avoided; {c.UniqueSizeSkipped:N0} file(s) with a size no other candidate has were not pre-hashed (they cannot be a copy). " +
             "A copy is an exact SHA-256 match only, never a name or size guess. Each copy keeps its own path, folder, source folder and noise classification; its text is not repeated, " +
             "so a keyword, PII or YARA hit on the content is reported once with every copy path listed on it.");

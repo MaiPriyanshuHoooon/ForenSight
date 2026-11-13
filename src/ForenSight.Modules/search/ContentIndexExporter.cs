@@ -87,7 +87,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var body = ContentIndexModel.BuildBody(f);
-                    if (f.Fields.GetValueOrDefault("same_content_as") is { Length: > 0 } leader && leaderText.TryGetValue(leader, out var text))
+                    if (ContentIndexModel.CopyKey(f) is { } copyKey && leaderText.TryGetValue(copyKey, out var text))
                         body = body + '\n' + text;
                     if (string.IsNullOrEmpty(body))
                         continue; // an all-empty fact has nothing searchable — indexing it is pure noise

@@ -198,7 +198,7 @@ internal static class FileHashProvider
             var result = (
                 Md5: Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
                 Sha256: Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant());
-            if (stat is { } st && ContentExtraction.FormatFor(path) is not null) ContentIdentity.For(context).Record(path, result.Sha256, st.Size, st.MtimeTicks);   // only formats Content Extraction reads, so a --hash-all sweep never grows the memo past its own use
+            if (stat is { } st && ContentExtraction.WillBeOpened(path, st.Size, context.OcrEnabled)) ContentIdentity.For(context).Record(path, result.Sha256, st.Size, st.MtimeTicks);   // only files Content Extraction will open, so the memo holds what it can reuse and nothing else
             return result;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

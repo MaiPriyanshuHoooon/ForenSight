@@ -313,7 +313,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
             var suppressedCount = 0;
             var deletedNotYara = 0; // deleted-file rows kept out of path-based YARA candidacy
-            var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
+            var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo, string? Sha256)>();
             // Extension/content-mismatch files that became YARA candidates — every one of these gets
             // its own "YARA Scan Result" fact after the tier runs, so a spoofed file's row shows a
             // verdict instead of silence (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment).
@@ -554,7 +554,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         if (verdict.Algo is not null && isCandidateClass && withinSizeCap)
                         {
                             var hashField = verdict.Algo == HashAlgoKind.Sha256 ? fact.Fields["sha256"]! : fact.Fields["md5"]!;
-                            yaraCandidates.Add((path, hashField, verdict.Algo.Value));
+                            yaraCandidates.Add((path, hashField, verdict.Algo.Value, fact.Fields.GetValueOrDefault("sha256")));
                             if (isMismatch)
                                 mismatchCandidates[path] = fact.Fields.GetValueOrDefault("sha256");
                         }
@@ -824,12 +824,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     var yaraBinary = ResolveYaraBinary(context);
                     var rulesFile = ResolveYaraRules(context);
                     var allCandidatePaths = yaraCandidates.Select(c => c.Path).Distinct().ToList();
-                    // Byte-identical files (same digest) give the same verdict: scan the first path of each content, fan the result out to its copies.
-                    var yaraLeaderOf = new Dictionary<string, string>(StringComparer.Ordinal);
-                    var yaraFirst = new Dictionary<(HashAlgoKind, string), string>();
-                    foreach (var c in yaraCandidates)
-                        if (!yaraFirst.TryAdd((c.Algo, c.Md5OrSha256), c.Path) && yaraFirst[(c.Algo, c.Md5OrSha256)] != c.Path)
-                            yaraLeaderOf[c.Path] = yaraFirst[(c.Algo, c.Md5OrSha256)];
+                    var yaraLeaderOf = YaraLeaderOf(yaraCandidates);
                     var distinctCandidatePaths = allCandidatePaths.Where(p => !yaraLeaderOf.ContainsKey(p)).ToList();
 
                     if (context.ScratchDirectory is null && yaraBinary is not null && rulesFile is not null)
@@ -1097,6 +1092,17 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         if (page > 0) g.Pages.Add(page);
         if (g.Occ.Count < MaxOccurrences) g.Occ.Add((offset, page, ContextSnippet(text, offset, length), path));
         return g;
+    }
+
+    /// <summary>Copy path -> first path of the same SHA-256 (byte-identical, so one YARA verdict serves both); MD5-only candidates are never folded, MD5 collides.</summary>
+    internal static Dictionary<string, string> YaraLeaderOf(IEnumerable<(string Path, string Md5OrSha256, HashAlgoKind Algo, string? Sha256)> candidates)
+    {
+        var leaderOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        var first = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var c in candidates)
+            if (JoinKeys.Sha256(c.Sha256) is { } sha && !first.TryAdd(sha, c.Path) && first[sha] != c.Path)
+                leaderOf[c.Path] = first[sha];
+        return leaderOf;
     }
 
     /// <summary>SHA-256 -> paths of the byte-identical copies Content Extraction did not re-read (its light rows), in fact order.</summary>

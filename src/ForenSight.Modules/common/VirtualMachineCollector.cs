@@ -195,13 +195,13 @@ internal static class VirtualMachineCollector
         var result = new List<Fact>();
         var files = 0;
         var rows = 0;
-        foreach (var group in walkRows.GroupBy(f => LogicalDiskKey(f.Fields["path"]!), StringComparer.OrdinalIgnoreCase))
+        foreach (var group in walkRows.GroupBy(f => LogicalDiskKey(f.Fields["path"]!), StringComparer.Ordinal))   // Ordinal like the absorb set: on a case-sensitive volume Disk.vmdk and disk.vmdk are two disks
         {
             var pieces = group.DistinctBy(f => f.Fields["path"], StringComparer.Ordinal)
                 .OrderBy(f => Path.GetFileName(f.Fields["path"]!), StringComparer.Ordinal).ToList();
             files += pieces.Count;
             // The descriptor is the disk's own name; without one the first extent stands in.
-            var lead = pieces.FirstOrDefault(f => string.Equals(f.Fields["path"], group.Key, StringComparison.OrdinalIgnoreCase)) ?? pieces[0];
+            var lead = pieces.FirstOrDefault(f => string.Equals(f.Fields["path"], group.Key, StringComparison.Ordinal)) ?? pieces[0];
             var path = lead.Fields["path"]!;
 
             var headers = pieces.Select(f => ReadHeader(moduleId, f.Fields["path"]!, context)).ToList();

@@ -3959,6 +3959,8 @@ Before any noise rule, state for the sub-artifact: (a) the examiner's on-scene q
 4. `.claude/skills/synced` (481) + `.agents/skills` (344): exclude.
 5. §1c adopted into CLAUDE.md (2026-11-14).
 
+**Implementation note, D1 (review fix, 2026-11-14).** D1 runs after the content rule, which already classifies every no-hit row with readable text (`no-signal`). So in practice D1 only ever reached the rows the content rule deliberately exempts: a password-protected body (`extraction_error`) or a ciphertext blob (`content_class`). Measured on the 12 Nov sweep, all 777 no-hit machinery rows were of that kind: 776 `BINARY / ENCRYPTED_BLOB` and 1 extraction error. They sat in `~/Library` (489), `~/Downloads/*.app/Contents` (195), `~/.vscode` (61) and similar trees. Paths like `~/.cache` and `~/Library/Logs` are suspect-writable, and an encrypted container there is exactly the §1c(d) edge case. D1 now exempts any row with `extraction_error` or `content_class`. **Its real count on that sweep falls from 777 to 0, and it is now unreachable.** Only Content Extraction rows carry the `entity_hits` marker D1 keys on, and every such row with readable text and no hit is already `no-signal`. The rule stays in place and is disclosed at zero. Deleting it is the operator's call.
+
 ### Open decisions (original wording, answered above)
 1. S10 scope: interaction-gated `~/Library` + `/Library/{Audio,Application Support}` (~50.7k, recommended) vs per-vendor rules (~34k, rots).
 2. Unpathed Spotlight 14,592: keep (recommended) vs classify no-interaction ones.

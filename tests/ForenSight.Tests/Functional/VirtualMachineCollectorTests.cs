@@ -225,6 +225,20 @@ public sealed class VirtualMachineCollectorTests
     }
 
     [Fact]
+    public void Disks_differing_only_by_case_stay_two_disks_and_each_names_its_own_piece()
+    {
+        using var directory = new TempDirectory();
+        Fact Row(string name) => new("test.module", "Virtual Machine Disk Files", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["category"] = "Virtual Machine Disk Files", ["path"] = Path.Combine(directory.Path, name), ["size_bytes"] = "1" });
+        var walk = new[] { Row("Disk.vmdk"), Row("disk.vmdk") };   // two files on a case-sensitive volume; never opened here
+
+        var (facts, _) = Run(_ => { }, walk);
+        Assert.Equal(2, facts.Count);
+        Assert.Equal(walk.Select(f => f.Fields["path"]!).Order(StringComparer.Ordinal),
+            facts.SelectMany(VirtualMachineCollector.PiecePaths).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void A_disk_whose_header_cannot_be_read_still_gets_its_row_from_the_walk()
     {
         using var directory = new TempDirectory();

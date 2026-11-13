@@ -41,6 +41,17 @@ internal static class SpotlightAppStateNoise
         ".app", ".dylib", ".dmg", ".pkg", ".zip", ".plist", ".sh", ".command", ".py", ".pl", ".rb", ".scpt",
         ".applescript", ".workflow", ".kext",
         ".sparsebundle", ".sparseimage", ".hc", ".vc", ".tc", ".iso", ".img", // disk containers, incl. encrypted ones
+        ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", // archives a payload hides in
+        ".kdbx", ".kdb", ".pem", ".p12", ".pfx", ".key", ".ovpn", ".asc", ".gpg", ".pgp", ".wallet", // vaults, keys, VPN profiles, wallets
+    };
+
+    // Exact file names that are a secret store whatever their extension says.
+    private static readonly HashSet<string> KeepFileNames = new(StringComparer.OrdinalIgnoreCase) { "wallet.dat" };
+
+    // Chat stores directly under Application Support (D1 keeps their document rows too): a person's conversations, never app machinery.
+    private static readonly HashSet<string> ChatStores = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Skype", "Microsoft Teams", "Teams", "zoom.us", "Telegram", "Telegram Desktop", "Signal", "WhatsApp", "discord", "Slack",
     };
 
     // Directories that hold what a person received, kept or ran, wherever they sit under Library.
@@ -70,7 +81,7 @@ internal static class SpotlightAppStateNoise
         if (f.GetValueOrDefault("content_type") is { Length: > 0 } ct && KeepContentTypes.Contains(ct))
             return null;
         var dot = fileName.LastIndexOf('.');
-        if (dot >= 0 && KeepExtensions.Contains(fileName[dot..]))
+        if (KeepFileNames.Contains(fileName) || (dot >= 0 && KeepExtensions.Contains(fileName[dot..])))
             return null;
 
         var path = f.GetValueOrDefault("reconstructed_path");
@@ -80,8 +91,8 @@ internal static class SpotlightAppStateNoise
     }
 
     internal static string Reason(string code) => code == UnpathedCode
-        ? "[unpathed-no-interaction] The indexer holds a record for this file but its parent chain did not resolve, and nothing on the row shows a person acted on it (no open, download, tag, comment, share, Finder flag or deletion). Not an executable, script, archive, disk container, plist or dot-file. Kept if an analyzer scored a finding on it. Operator decision 2026-11-14."
-        : "[app-state-no-interaction] An app-private file under a user or system Library tree that the indexer recorded with no sign a person acted on it (no open, download, tag, comment, share, Finder flag or deletion). Not an executable, script, archive, disk container, plist or dot-file, and not in a mail, message, cloud, container-document, script, font or keychain folder. Kept if an analyzer scored a finding on it.";
+        ? "[unpathed-no-interaction] The indexer holds a record for this file but its parent chain did not resolve, and nothing on the row shows a person acted on it (no open, download, tag, comment, share, Finder flag or deletion). Not an executable, script, archive, disk container, key or vault file, wallet, plist or dot-file. Kept if an analyzer scored a finding on it. Operator decision 2026-11-14."
+        : "[app-state-no-interaction] An app-private file under a user or system Library tree that the indexer recorded with no sign a person acted on it (no open, download, tag, comment, share, Finder flag or deletion). Not an executable, script, archive, disk container, key or vault file, wallet, plist or dot-file, and not in a mail, message, chat-app, cloud, container-document, script, font or keychain folder. Kept if an analyzer scored a finding on it.";
 
     private static bool InScope(string path)
     {
@@ -96,6 +107,9 @@ internal static class SpotlightAppStateNoise
         for (var i = lib + 1; i < s.Length; i++)
         {
             if (CarveOutDirectories.Contains(s[i]))
+                return false;
+            if (s[i - 1].Equals("Application Support", StringComparison.OrdinalIgnoreCase)
+                && (ChatStores.Contains(s[i]) || (s[i].Equals("Microsoft", StringComparison.OrdinalIgnoreCase) && i + 1 < s.Length && s[i + 1].Equals("Teams", StringComparison.OrdinalIgnoreCase))))
                 return false;
             if (s[i].Equals("Containers", StringComparison.OrdinalIgnoreCase) && i + 3 < s.Length
                 && s[i + 2].Equals("Data", StringComparison.OrdinalIgnoreCase)
