@@ -1,5 +1,6 @@
 import { el, clear, displayZoneName, isZoneTimeDisplay, fmtN } from "./dom.js";
 import { add, hover, showTip, heat, SEV_VAR, TIER_RANK, DAY, WD, toLocal, dayIndex, hourOf, dayLabel, dayLabelY, monthOf, weekdayOf, cardHead, maxOf, onAccount, dateRangeInputs } from "./correlation-ui.js";
+import { FONT_STACK } from "./font.js";
 
 // Activity (gateway correlation-engine.md §3.9): the calendar and hour heatmap, built from the engine's Activity Day facts —
 // one per (account, UTC day), 96 quarter-hour counts of projected acts. Zone conversion happens here, in the browser.
@@ -146,7 +147,7 @@ export function renderActivity(card, ctx) {
     calEnd < model.maxDay ? el("button", { type: "button", class: "filter-chip", onClick: () => ctx.setCalEnd(calEnd + 364) }, "Later year ›") : null,
   ]);
   card.appendChild(nav);
-  const cal = add(card, "svg", { width: W, height: 7 * step + 22, "font-family": "IBM Plex Sans", role: "img", "aria-label": "Calendar of daily activity" });
+  const cal = add(card, "svg", { width: W, height: 7 * step + 22, "font-family": FONT_STACK, role: "img", "aria-label": "Calendar of daily activity" });
   [1, 3, 5].forEach((r) => add(cal, "text", { x: 0, y: 18 + r * step + cs - 2, fill: "var(--color-text-muted)", "font-size": 10 }, WD[r]));
   let maxd = 1;
   for (let d = calStart; d <= calEnd; d++) maxd = Math.max(maxd, dayTotal.get(d) ?? 0);
@@ -173,7 +174,7 @@ export function renderActivity(card, ctx) {
   else for (let k = 1; k <= 7; k++) { const dw = k % 7, days = []; for (let d = state.r0; d <= state.r1; d++) if (weekdayOf(d) === dw) days.push(d); rows.push({ label: WD[dw], days }); }
   card.appendChild(el("p", { class: "text-[13px] text-text-muted mb-2" }, [el("b", { class: "text-text-primary font-semibold" }, `${dayLabel(state.r0)} – ${dayLabelY(state.r1)}`), ` · ${span} day${span > 1 ? "s" : ""} · ${perDay ? "one row per day" : "average per weekday"} · hours in ${zone}`]));
   const L = 78, cw = (W - L) / 24, ch = 24;
-  const hm = add(card, "svg", { width: W, height: rows.length * ch + 22, "font-family": "IBM Plex Sans", role: "img", "aria-label": "Activity by hour of day" });
+  const hm = add(card, "svg", { width: W, height: rows.length * ch + 22, "font-family": FONT_STACK, role: "img", "aria-label": "Activity by hour of day" });
   let vmax = 1;
   const cellVals = rows.map((row) => Array.from({ length: 24 }, (_, h) => row.days.reduce((s, d) => s + (byDay.get(d)?.[h] ?? 0), 0) / Math.max(1, row.days.length)));
   cellVals.forEach((r) => r.forEach((v) => { vmax = Math.max(vmax, v); }));

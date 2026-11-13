@@ -90,7 +90,7 @@
 .vw-row.sev-high::before, .vw-row.sev-critical::before, .vw-row.sev-medium::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; }
 .vw-row.sev-medium::before { background: var(--sev-medium); } .vw-row.sev-high::before { background: var(--sev-high); } .vw-row.sev-critical::before { background: var(--sev-critical); }
 .vw-td { flex: none; padding: 0 var(--s3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-subhead); color: var(--label-1); }
-.vw-td.mono { font-family: var(--font-mono); font-size: 12.5px; color: var(--label-2); }
+.vw-td.mono { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--label-2); }
 .vw-td.dim { color: var(--label-4); }
 .vw-td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .vw-td mark { background: var(--tint-fill); color: var(--label-1); border-radius: 3px; padding: 0 1px; }
@@ -131,8 +131,8 @@
 .vw-field:last-child { border-bottom: 0; }
 .vw-field dt { color: var(--label-3); font-size: var(--fs-footnote); padding-top: 2px; }
 .vw-field dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.vw-field dd .raw { display: block; margin-top: 2px; color: var(--label-4); font-family: var(--font-mono); font-size: 11.5px; }
-.vw-field dd.mono, .vw-pre { font-family: var(--font-mono); font-size: 12.5px; }
+.vw-field dd .raw { display: block; margin-top: 2px; color: var(--label-4); font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.vw-field dd.mono, .vw-pre { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 12.5px; }
 .vw-pre { margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r-row); background: transparent; box-shadow: 0 0 0 1px var(--hairline) inset; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; color: var(--label-1); }
 .vw-dl { margin: 0; }
 
@@ -169,7 +169,7 @@
 .vw-kv-i { background: var(--fill-3); padding: var(--s3) var(--s4); min-width: 0; }
 .vw-kv-i dt { color: var(--label-3); font-size: var(--fs-footnote); margin-bottom: 2px; }
 .vw-kv-i dd { margin: 0; font-size: var(--fs-subhead); overflow-wrap: anywhere; }
-.vw-kv-i dd.mono { font-family: var(--font-mono); font-size: 12.5px; }
+.vw-kv-i dd.mono { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 12.5px; }
 
 /* table search, noise toggle, "Cited by" */
 .vw-noise { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-footnote); color: var(--label-2); cursor: pointer; }
@@ -193,7 +193,7 @@
 .vw-table:has(.vw-foot:not([hidden])).more-x::after { bottom: 52px; }
 
 /* main's structured content viewer ships Tailwind utility classes; the next build has no Tailwind, so the few it uses are mapped to tokens here, wrapping so the drawer never scrolls sideways */
-.vw-sheet .mono { font-family: var(--font-mono); }
+.vw-sheet .mono { font-family: var(--font); font-variant-numeric: tabular-nums; }
 .vw-sheet [class~="rounded-md"] { border-radius: var(--r-row); box-shadow: 0 0 0 1px var(--hairline) inset; overflow: hidden; margin-bottom: var(--s3); }
 .vw-sheet [class~="space-y-3"] { margin-bottom: var(--s3); }
 .vw-sheet [class~="flex-wrap"][class~="items-center"] { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--hairline); }
@@ -214,7 +214,7 @@
 .vw-sheet [class~="bg-high-rose/10"] { background: var(--sev-high-fill); border-radius: 4px; padding: 0 4px; }
 .vw-sheet img, .vw-preview { max-width: 100%; height: auto; }
 .vw-sheet-head h2, .vw-sheet-head .sub, .vw-field dt { overflow-wrap: anywhere; }
-.ss-prose.mono { font-family: var(--font-mono); font-size: 12.5px; }
+.ss-prose.mono { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 12.5px; }
 .vw-tools:not(.vw-head-r .vw-tools) { margin-bottom: var(--s4); }
 .vw-search[hidden], .vw-status[hidden] { display: none; }
 

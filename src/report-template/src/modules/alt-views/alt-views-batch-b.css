@@ -1,7 +1,7 @@
 /* Batch B alternate views: scoped .abb-* classes, existing UI.md variables only, no backdrop-filter. */
 .abb { color: var(--color-text-secondary); font-size: 13px; min-width: 0; }
 .abb * { box-sizing: border-box; }
-.abb .abb-mono { font-family: var(--font-mono); }
+.abb .abb-mono { font-family: var(--font); font-variant-numeric: tabular-nums; }
 .abb .abb-muted { color: var(--color-text-muted); }
 .abb .abb-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--color-border-rest); }
 .abb input.abb-q { background: var(--color-bg-base); border: 1px solid var(--color-border-rest); border-radius: 9px; padding: 6px 10px; color: var(--color-text-primary); font: inherit; min-width: 180px; }
@@ -103,7 +103,7 @@
 .abb-hc-panel .abb-hc-list { flex: 1; height: auto; }
 .abb-hc-phead { padding: 8px 14px; border-bottom: 1px solid var(--color-border-rest); display: flex; flex-direction: column; gap: 2px; }
 .abb-hc-phead:empty { display: none; }
-.abb-hc-phead .abb-v, .abb-hc-head .abb-v { color: var(--color-text-primary); font-family: var(--font-mono); font-weight: 600; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.abb-hc-phead .abb-v, .abb-hc-head .abb-v { color: var(--color-text-primary); font-family: var(--font); font-variant-numeric: tabular-nums; font-weight: 600; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .abb-hc-head { height: 64px; padding: 8px 14px; border-bottom: 1px solid var(--color-border-rest); border-left: 3px solid transparent; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .abb-hc-head.on { border-left-color: var(--color-accent-cyan); }
 .abb-hc-head.on .abb-v { color: var(--color-accent-cyan); }

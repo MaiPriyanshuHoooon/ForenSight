@@ -6,6 +6,7 @@ import { el, vizCard, tipShow, tipHide, rgbVar, TIER_RANK, plural, seg, chip } f
 import { clip } from "../../modules/correlation-ui.js";
 import { calm, reduced, flowOffset } from "./graph-calm.js";
 import "./graphs.css";
+import { FONT_STACK } from "../../modules/font.js";
 
 const portOf = (a) => String(a ?? "").split(":").pop();
 const LW = 190, RW = 240, GAP = 90, PAD = 24, COLG = 40, RH = 30, GROUP_GAP = 16, PH = 22;
@@ -100,16 +101,16 @@ export function networkMap(E, flagOf, open) {
     g.beginPath(); if (g.roundRect) g.roundRect(x, y, n.w, PH, PH / 2); else g.rect(x, y, n.w, PH);
     g.fillStyle = C.fill; g.fill();
     g.lineWidth = (col ? 1.6 : 1) / Math.min(Math.max(s, 0.8), 2); g.strokeStyle = col ?? C.line; g.setLineDash(n.kind === "listen" ? [4, 3] : []); g.stroke(); g.setLineDash([]);
-    g.textBaseline = "middle"; g.textAlign = "left"; g.font = `${n.kind === "listen" ? "italic " : ""}11.5px ui-monospace, Menlo, monospace`; g.fillStyle = col ?? (n.kind === "listen" ? C.l2 : C.l1);
+    g.textBaseline = "middle"; g.textAlign = "left"; g.font = `${n.kind === "listen" ? "italic " : ""}11.5px ${FONT_STACK}`; g.fillStyle = col ?? (n.kind === "listen" ? C.l2 : C.l1);
     // the label is trimmed to the pill, leaving room for the place note and the count
     let subW = 0;
-    if (n.sub) { g.save(); g.font = "10.5px sans-serif"; subW = g.measureText(`  ${n.sub}`).width; g.restore(); }
+    if (n.sub) { g.save(); g.font = `10.5px ${FONT_STACK}`; subW = g.measureText(`  ${n.sub}`).width; g.restore(); }
     const room = n.w - 22 - subW - (n.kind === "prog" ? 24 : 0);
     let lab = n.label;
     while (lab.length > 2 && g.measureText(lab).width > room) lab = `${lab.slice(0, -2)}…`;
     g.fillText(lab, x + 11, n.y + 0.5);
-    if (n.sub) { const w = g.measureText(lab).width; g.font = "10.5px sans-serif"; g.fillStyle = C.l3; g.fillText(`  ${n.sub}`, x + 11 + w, n.y + 0.5); }
-    if (n.kind === "prog") { g.textAlign = "right"; g.font = "10.5px sans-serif"; g.fillStyle = C.l3; g.fillText(String(n.fs.length), x + n.w - 11, n.y + 0.5); }
+    if (n.sub) { const w = g.measureText(lab).width; g.font = `10.5px ${FONT_STACK}`; g.fillStyle = C.l3; g.fillText(`  ${n.sub}`, x + 11 + w, n.y + 0.5); }
+    if (n.kind === "prog") { g.textAlign = "right"; g.font = `10.5px ${FONT_STACK}`; g.fillStyle = C.l3; g.fillText(String(n.fs.length), x + n.w - 11, n.y + 0.5); }
     g.globalAlpha = 1;
   };
   const curve = (l) => { const a = l.source, b = l.target, sx = a.x + a.w / 2, ex = b.x - b.w / 2, dx = (ex - sx) * 0.5; return [sx, a.y, sx + dx, a.y, ex - dx, b.y, ex, b.y]; };

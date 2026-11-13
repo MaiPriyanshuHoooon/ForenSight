@@ -6,6 +6,7 @@ import { ICON_PATHS, itemRows } from "../../modules/correlation-flow.js";
 import { calm, reduced } from "./graph-calm.js";
 import { drawFlow } from "./correlation-flow-view.js";
 import "./graphs.css";
+import { FONT_STACK } from "../../modules/font.js";
 
 const cssv = rgbVar;
 
@@ -35,7 +36,7 @@ export function networkCard(cx, opts = {}) {
   nodes.forEach((n) => { n.x = n.hx ?? 0; n.y = n.hy ?? 0; });
 
   const host = el("div", { class: "gv-host cor-graph" }), flowWrap = el("div", { class: "gv-flowwrap", hidden: "", tabindex: "0", "aria-label": "Flow of the chosen finding; Ctrl or Cmd with the wheel zooms, drag to pan" });
-  const PAD = 70, MONO = `"IBM Plex Mono", ${getComputedStyle(document.body).getPropertyValue("--font-mono") || "monospace"}`, SANS = `"IBM Plex Sans", ${getComputedStyle(document.body).getPropertyValue("--font") || "sans-serif"}`;
+  const PAD = 70, MONO = FONT_STACK, SANS = FONT_STACK;
   const caption = el("p", { class: "cor-note", style: "margin:var(--s3) 0 0" });
   let G = null, cal = null, hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, C = {}, mode = opts.single ? "flow" : "graph", fz = null, flowId = opts.single ? opts.id : null, animating = false;
   const pick = el("select", { class: "ev-select", "aria-label": "Finding shown in the flow strip", hidden: "", onChange: (e) => { flowId = e.target.value; cx.select(flowId); } });
@@ -138,13 +139,13 @@ export function networkCard(cx, opts = {}) {
     host.__fg = G; // test hook: the drag check reads node positions
     G.d3Force("charge").strength(-90); G.d3Force("link").distance(60).strength(0.3);
     let ns = [];
-    const home = (a) => ns.forEach((n) => { if (n.fx != null) return; n.vx += ((n.hx ?? 0) - n.x) * a * 0.25; n.vy += ((n.hy ?? 0) - n.y) * a * 0.25; });
+    const home = (a) => ns.forEach((n) => { if (n.fx != null || cal?.hot) return; n.vx += ((n.hx ?? 0) - n.x) * a * 0.25; n.vy += ((n.hy ?? 0) - n.y) * a * 0.25; });
     home.initialize = (n) => { ns = n; };
     G.d3Force("home", home);
     // ponytail: O(n^2) spacing pass, fine for a few hundred nodes; swap for d3.forceCollide if graphs grow
     G.d3Force("collide", () => { for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) { const a = ns[i], b = ns[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1; if (d >= 80) continue; const k = ((80 - d) / d) * 0.5; if (a.fx == null) { a.x -= dx * k; a.y -= dy * k; } if (b.fx == null) { b.x += dx * k; b.y += dy * k; } } });
     host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); G.zoom(Math.max(0.2, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });
-    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; opts.single ? fitSel() : G.zoomToFit(400, PAD); } animate(); } });
+    cal = calm(G, { live: true, settle: () => { if (!fitted) { fitted = true; opts.single ? fitSel() : G.zoomToFit(400, PAD); } animate(); } });
     new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }).observe(host);
     size();
     G.graphData({ nodes: [...nodes.values()], links });

@@ -42,7 +42,7 @@
 .st-q .note { font-size: var(--fs-footnote); color: var(--label-3); margin-top: var(--s2); }
 .st-apph { display: flex; gap: var(--s4); align-items: center; margin-bottom: var(--s2); } .st-apph .st-ic { width: 56px; height: 56px; border-radius: 14px; font-size: 24px; }
 .st-name { margin: 0; font-size: var(--fs-title1); line-height: var(--lh-title1); letter-spacing: var(--tr-title1); font-weight: 700; }
-.st-apph .mono { font-family: var(--font-mono); font-size: var(--fs-footnote); color: var(--label-3); }
+.st-apph .mono { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: var(--fs-footnote); color: var(--label-3); }
 .st-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: var(--s4); border-radius: 18px; background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; overflow: hidden; }
 .st-stats > div { padding: var(--s3) var(--s5); min-width: 0; box-shadow: -1px 0 0 var(--hairline) inset, 0 -1px 0 var(--hairline) inset; }
 .st-stats .v { font-size: var(--fs-headline); font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; } .st-stats .n { font-size: var(--fs-footnote); color: var(--label-3); margin-top: 2px; }

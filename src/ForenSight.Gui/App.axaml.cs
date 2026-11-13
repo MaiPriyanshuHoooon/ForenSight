@@ -15,7 +15,12 @@ public partial class App : Application
     /// See the comment at its use site.</summary>
     private static readonly TimeSpan MinimumSplashDuration = TimeSpan.FromSeconds(5);
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        // One family for text and values; MonoFontFamily is kept only as an alias of it.
+        Resources["UiFontFamily"] = Resources["MonoFontFamily"] = UiFont.ForHost();
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {

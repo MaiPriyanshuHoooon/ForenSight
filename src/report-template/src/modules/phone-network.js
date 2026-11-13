@@ -4,6 +4,7 @@
 import { h, Card, stats, tip, openPerson, chName, chCanvas, dur, N, clip, theme, sum, personRows } from "./phone-viz-kit.js";
 import { showTip, hideTip, onPinch, reducedMotion } from "./correlation-ui.js";
 import { onThemeChange } from "./theme.js";
+import { FONT_STACK } from "./font.js";
 
 const st = { mode: "flow", min: 1, q: "", sel: null, hov: null, pins: { flow: new Map(), ego: new Map() } };
 let G = null, host, hdrs, card, F, M, ds, nodes = [], links = [], cols = [], fitted = false, lastEv = { clientX: 0, clientY: 0 }, lastClick = { n: null, t: 0 }, loading = false;
@@ -140,7 +141,7 @@ async function ensureGraph() {
       const TC = theme(), z = Math.min(s, 2.5);
       if (n.hub) {
         g.save(); g.shadowColor = TC.accentCyan; g.shadowBlur = 22; g.beginPath(); g.arc(n.x, n.y, 18, 0, 7); g.fillStyle = TC.accentCyan; g.fill(); g.restore();
-        g.fillStyle = TC.bgBase; g.font = '600 11px "IBM Plex Sans"'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Owner", n.x, n.y); return;
+        g.fillStyle = TC.bgBase; g.font = `600 11px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Owner", n.x, n.y); return;
       }
       if (n.ch != null) {
         const act = n.id === activeId(), a = activeId(); let dim = false;
@@ -148,8 +149,8 @@ async function ensureGraph() {
         g.globalAlpha = dim ? 0.25 : 1;
         if (act) { g.save(); g.shadowColor = TC.accentCyan; g.shadowBlur = 14; g.beginPath(); g.arc(n.x, n.y, n.r + 4, 0, 7); g.strokeStyle = TC.accentCyan; g.lineWidth = 2 / z; g.stroke(); g.restore(); }
         g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = TC.bgBase; g.fill(); g.lineWidth = 4 / z; g.strokeStyle = chCanvas(n.ch); g.stroke();
-        g.fillStyle = TC.textPrimary; g.font = `600 ${11 / z}px "IBM Plex Sans"`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(N(n.tot), n.x, n.y);
-        g.textBaseline = "top"; g.font = `600 ${12 / z}px "IBM Plex Sans"`; g.lineWidth = 3 / z; g.strokeStyle = TC.bgBase; g.lineJoin = "round";
+        g.fillStyle = TC.textPrimary; g.font = `600 ${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(N(n.tot), n.x, n.y);
+        g.textBaseline = "top"; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.lineWidth = 3 / z; g.strokeStyle = TC.bgBase; g.lineJoin = "round";
         g.strokeText(chName(n.ch), n.x, n.y + n.r + 4 / z); g.fillStyle = chCanvas(n.ch); g.fillText(chName(n.ch), n.x, n.y + n.r + 4 / z); g.globalAlpha = 1; return;
       }
       const p = ds.PP[n.p], r = n.r, act = n.id === activeId(), m = st.q && (p.l + p.raw).toLowerCase().includes(st.q), dim = st.q && !m;
@@ -162,7 +163,7 @@ async function ensureGraph() {
       if (n.pinned && performance.now() - n.pinned < 2000) { g.beginPath(); g.arc(n.x + r * 0.75, n.y - r * 0.75, 3 / z + 1, 0, 7); g.fillStyle = TC.accentCyan; g.fill(); }
       const Kk = n.lr == null ? 1 : Math.max(1, Math.ceil(16 / (n.rh * s)));
       if ((st.mode === "flow" ? n.lab && n.lr % Kk === 0 : n.lab && s > 0.55) || act || m || (s > 2.4 && n.o.t >= 3)) {
-        const fs = 12 / z; g.font = `${fs}px "IBM Plex Sans"`; g.textBaseline = "middle"; const t = clip(p.l, 24); g.lineWidth = 3 / z; g.strokeStyle = TC.bgBase; g.lineJoin = "round";
+        const fs = 12 / z; g.font = `${fs}px ${FONT_STACK}`; g.textBaseline = "middle"; const t = clip(p.l, 24); g.lineWidth = 3 / z; g.strokeStyle = TC.bgBase; g.lineJoin = "round";
         if (st.mode === "flow") { g.textAlign = "left"; g.strokeText(t, n.x + r + 8 / z, n.y); g.fillStyle = act || m ? TC.textPrimary : TC.textSecondary; g.fillText(t, n.x + r + 8 / z, n.y); }
         else { g.textAlign = "center"; g.textBaseline = "top"; g.strokeText(t, n.x, n.y + r + 3 / z); g.fillStyle = act || m ? TC.textPrimary : TC.textSecondary; g.fillText(t, n.x, n.y + r + 3 / z); }
       }

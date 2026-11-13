@@ -23,9 +23,7 @@
 
   <Application.Resources>
     <ResourceDictionary>
-      <!-- Platform system fonts; the mockup uses the same stacks. -->
-      <FontFamily x:Key="UiFontFamily">System Font, SF Pro Text, Segoe UI Variable Text, Segoe UI Variable, Segoe UI, Cantarell, Ubuntu, Noto Sans, DejaVu Sans</FontFamily>
-      <FontFamily x:Key="MonoFontFamily">SF Mono, Cascadia Mono, Menlo, Consolas, DejaVu Sans Mono, Liberation Mono</FontFamily>
+      <!-- UiFontFamily / MonoFontFamily are set in App.Initialize per OS (UiFont.cs): one family, text and values. -->
 
       <!-- ================= Hover/press states: blue, never grey =================
            FluentTheme's stock interaction states are neutral greys, which read as "disabled" against

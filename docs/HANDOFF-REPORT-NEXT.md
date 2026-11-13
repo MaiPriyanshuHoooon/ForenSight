@@ -1,5 +1,7 @@
 # Handoff — report "next" redesign, round 4 (updated 2026-11-12 after the fresh Mac sweep)
 
+> **Newer: round 5 (2026-11-13) is in `docs/HANDOFF-ROUND5.md` — read that first.**
+
 Branch `ui/apple-redesign`, everything pushed, the working tree is clean apart from the operator's untracked `docs/HANDOFF-RELEASE.md`. The new report shell is `src/report-template/src/next/`. Build it with `cd src/report-template && npm run build:next`, which writes `dist-next/template.html`. It is **not** copied into `src/ForenSight.Core/Resources/template.html` yet. Do that only when the operator approves the merge.
 
 Commits, oldest first:

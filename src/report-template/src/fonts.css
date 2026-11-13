@@ -1,56 +1,39 @@
-/* Self-hosted fonts (UI.md v2.1 §2 / §10 — no Google Fonts <link>, ever).
-   IBM Plex Sans / IBM Plex Mono replace Inter / JetBrains Mono as of v2.1.
-   woff2 files are copied from @fontsource/ibm-plex-sans + @fontsource/ibm-plex-mono
-   into ./fonts (see src/report-template/package.json) — NOT imported at
-   runtime as an npm package, just the source of the raw font bytes. Vite
-   inlines these woff2 files as base64 data: URIs at build time
-   (vite-plugin-singlefile forces assetsInlineLimit on), so the shipped
-   template.html carries the font bytes itself — zero network requests. */
+/* Self-hosted font (UI.md section 2 and 10: no Google Fonts <link>, ever).
+   One family for everything: Inter (SIL OFL 1.1, see THIRD-PARTY-NOTICES.md) on Windows and Linux; macOS uses SF Pro from the system, which is not bundled.
+   The woff2 files come from @fontsource/inter 5.3.0 (latin subset), inlined as base64 by vite-plugin-singlefile, so the report makes no font request. */
 
 @font-face {
-  font-family: "IBM Plex Sans";
-  src: url("./fonts/plex-sans-400.woff2") format("woff2");
+  font-family: "Inter";
+  font-style: normal;
   font-weight: 400;
-  font-style: normal;
   font-display: swap;
+  src: url("./fonts/inter-400.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
 @font-face {
-  font-family: "IBM Plex Sans";
-  src: url("./fonts/plex-sans-500.woff2") format("woff2");
+  font-family: "Inter";
+  font-style: normal;
   font-weight: 500;
-  font-style: normal;
   font-display: swap;
+  src: url("./fonts/inter-500.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
 @font-face {
-  font-family: "IBM Plex Sans";
-  src: url("./fonts/plex-sans-600.woff2") format("woff2");
+  font-family: "Inter";
+  font-style: normal;
   font-weight: 600;
-  font-style: normal;
   font-display: swap;
+  src: url("./fonts/inter-600.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
 @font-face {
-  font-family: "IBM Plex Mono";
-  src: url("./fonts/plex-mono-400.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Inter";
   font-style: normal;
+  font-weight: 700;
   font-display: swap;
-}
-
-@font-face {
-  font-family: "IBM Plex Mono";
-  src: url("./fonts/plex-mono-500.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "IBM Plex Mono";
-  src: url("./fonts/plex-mono-600.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
+  src: url("./fonts/inter-700.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }

@@ -2,6 +2,7 @@ import ForceGraph from "force-graph";
 import { readThemeColors, severityColor } from "./theme.js";
 import { showTip, hideTip, leaf, onPinch, reducedMotion, minOf } from "./correlation-ui.js";
 import { ICON_PATHS, itemRows } from "./correlation-flow.js";
+import { FONT_STACK } from "./font.js";
 
 // Graph tab: every finding's chain in one network (vendored force-graph 1.51.4, bundled by Vite; nothing is fetched).
 // Each finding gets its own spoke out from the most common account; dragged nodes stay where they are dropped.
@@ -87,7 +88,7 @@ export function createGraph(host, ctx) {
         chev(ex, ey, 6 / s);
         const t = still ? 0 : performance.now() / 1000;
         for (let k = 0; k < 2; k++) { const d = (((t * 26) / L + k / 2) % 1) * (L - 8); chev(sx + ux * d, sy + uy * d, 3.5 / s); }
-        g.font = `${10 / s}px "IBM Plex Sans"`; g.fillStyle = c.textSecondary; g.textAlign = "center";
+        g.font = `${10 / s}px ${FONT_STACK}`; g.fillStyle = c.textSecondary; g.textAlign = "center";
         g.fillText(l.verb, (a.x + b.x) / 2, (a.y + b.y) / 2 - 5 / s);
       }
       g.globalAlpha = 1;
@@ -100,7 +101,7 @@ export function createGraph(host, ctx) {
       const pinAge = n.fx != null && n.pinnedAt != null ? (performance.now() - n.pinnedAt) / 2000 : 1;
       if (pinAge < 1) { g.save(); g.globalAlpha *= 1 - pinAge; g.beginPath(); g.arc(n.x + r * 0.75, n.y - r * 0.75, 2.5 / s + 1, 0, 2 * Math.PI); g.fillStyle = c.accentCyan; g.fill(); g.restore(); } // the pinned dot fades over ~2 s
       g.save(); g.translate(n.x - 6.5, n.y - 6.5); g.scale(13 / 24, 13 / 24); g.strokeStyle = col; g.lineWidth = 2.6; g.lineCap = g.lineJoin = "round"; g.stroke(ICON2D[n.kind] ?? ICON2D.file); g.restore();
-      g.fillStyle = on ? c.textPrimary : c.textSecondary; g.font = `${11 / s}px "IBM Plex Mono"`; g.textAlign = "center"; g.textBaseline = "top"; // labels keep one screen size at every zoom
+      g.fillStyle = on ? c.textPrimary : c.textSecondary; g.font = `${11 / s}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "top"; // labels keep one screen size at every zoom
       if (on || hot || n === hov) { g.fillText(n.label, n.x, n.y + r + 3); labels++; } // only the selected finding's nodes carry names; others on hover
       g.globalAlpha = 1;
     });

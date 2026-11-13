@@ -7,6 +7,7 @@ import { indicatorCheck } from "../../modules/phone.js";
 import { toLocal } from "../../modules/correlation-ui.js";
 import { fmtInstant } from "../../modules/dom.js";
 import { calm } from "./graph-calm.js";
+import { FONT_STACK } from "../../modules/font.js";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], WDN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], pad = (n) => String(n).padStart(2, "0");
 const DAYS = 86400, sum = (a) => a.reduce((s, x) => s + x, 0), clip = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
@@ -190,13 +191,13 @@ function networkTab(host, app, ds) {
       .linkCanvasObject((l, g, s) => { const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh; g.beginPath(); g.moveTo(l.source.x, l.source.y); g.lineTo(l.target.x, l.target.y); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "mc" ? 0.55 : 0.3; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1; })
       .nodeCanvasObject((n, g, s) => {
         const z = Math.min(s, 2.5);
-        if (n.hub) { g.beginPath(); g.arc(n.x, n.y, 18, 0, 7); g.fillStyle = C.tint; g.fill(); g.fillStyle = C.bg; g.font = '600 11px sans-serif'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Owner", n.x, n.y); return; }
-        if (n.ch != null) { g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = C.bg; g.fill(); g.lineWidth = 4 / z; g.strokeStyle = chCol(n.ch); g.stroke(); g.fillStyle = C.l1; g.font = `600 ${11 / z}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(fmt(n.tot), n.x, n.y); g.textBaseline = "top"; g.font = `600 ${12 / z}px sans-serif`; g.fillStyle = chCol(n.ch); g.fillText(chName(n.ch), n.x, n.y + n.r + 4 / z); return; }
+        if (n.hub) { g.beginPath(); g.arc(n.x, n.y, 18, 0, 7); g.fillStyle = C.tint; g.fill(); g.fillStyle = C.bg; g.font = `600 11px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Owner", n.x, n.y); return; }
+        if (n.ch != null) { g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = C.bg; g.fill(); g.lineWidth = 4 / z; g.strokeStyle = chCol(n.ch); g.stroke(); g.fillStyle = C.l1; g.font = `600 ${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(fmt(n.tot), n.x, n.y); g.textBaseline = "top"; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.fillStyle = chCol(n.ch); g.fillText(chName(n.ch), n.x, n.y + n.r + 4 / z); return; }
         const p = ds.PP[n.p], r = n.r, act = n.id === active(), m = st.q && (p.l + p.raw).toLowerCase().includes(st.q);
         g.globalAlpha = st.q && !m ? 0.15 : 1; g.lineWidth = 1.6 / z;
         if (act || m) { g.beginPath(); g.arc(n.x, n.y, r + 4, 0, 7); g.strokeStyle = C.tint; g.lineWidth = 2 / z; g.stroke(); g.lineWidth = 1.6 / z; }
         g.beginPath(); g.arc(n.x, n.y, r, 0, 7); if (p.saved) { g.fillStyle = C.l1; g.fill(); } else { g.fillStyle = C.bg; g.fill(); g.strokeStyle = C.l2; g.stroke(); }
-        if ((n.lab && s > 0.55) || act || m || (s > 2.4 && n.o.t >= 3)) { g.font = `${12 / z}px sans-serif`; g.textAlign = "center"; g.textBaseline = "top"; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; const t = clip(p.l, 24); g.strokeText(t, n.x, n.y + r + 3 / z); g.fillStyle = act || m ? C.l1 : C.l2; g.fillText(t, n.x, n.y + r + 3 / z); }
+        if ((n.lab && s > 0.55) || act || m || (s > 2.4 && n.o.t >= 3)) { g.font = `${12 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "top"; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; const t = clip(p.l, 24); g.strokeText(t, n.x, n.y + r + 3 / z); g.fillStyle = act || m ? C.l1 : C.l2; g.fillText(t, n.x, n.y + r + 3 / z); }
         g.globalAlpha = 1;
       })
       .nodePointerAreaPaint((n, c, g) => { g.fillStyle = c; g.beginPath(); g.arc(n.x, n.y, Math.max(n.r || 8, 7) + 2, 0, 7); g.fill(); })

@@ -34,7 +34,8 @@ export function snippetNodes(x) {
 /** One gallery entry for a hit fact: its fields, tier, kind, matched value, file and whether it carries a picture. */
 export function hitItem(f) {
   const x = f.Fields ?? {}, tier = severityTier(f), path = x.path ?? x.file_path ?? "";
-  return { f, x, tier, kind: kindOf(f), value: valueOf(x), file: path ? basename(path) : "", src: x.sourceSubArtifact ?? "", img: thumbSrc(x) != null, hay: `${kindOf(f)} ${valueOf(x)} ${path} ${x.contextSnippet ?? ""}`.toLowerCase() };
+  const n = Number(x.occurrenceCount) || 1, rep = x.pages ? `on page${/[–,]/.test(x.pages) ? "s" : ""} ${x.pages}` : n > 1 ? `${fmtN(n)} times` : "";   // aggregated hit: "on pages 1–50"
+  return { f, x, tier, rep, kind: kindOf(f), value: valueOf(x), file: path ? basename(path) : "", src: x.sourceSubArtifact ?? "", img: thumbSrc(x) != null, hay: `${kindOf(f)} ${valueOf(x)} ${path} ${x.contextSnippet ?? ""}`.toLowerCase() };
 }
 
 /** Observes snippet boxes so only whole lines show; one observer per gallery, disconnected on destroy. */
@@ -53,7 +54,7 @@ export function hitTile(i, list, { open, clampRO, onClick }) {
   const im = i.img ? previewEl(i.x, { onFail: fallback }) : null;
   if (im) pv.append(el("div", { class: "hg-pvc" }, im), badge()); else pv.append(snippetCard(), badge());
   const b = el("button", { type: "button", class: "ct-tile hg-tile", title: i.title ?? `${i.kind}${i.value ? `: ${i.value}` : ""}${i.file ? ` in ${i.file}` : ""}` }, [pv, el("div", { class: "ct-cap" }, [
-    el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, i.note ?? (i.file || (i.src ? `from ${i.src}` : "No file")))])]);
+    el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, i.note ?? ((i.file || (i.src ? `from ${i.src}` : "No file")) + (i.rep ? ` · ${i.rep}` : "")))])]);
   b.addEventListener("click", onClick ?? (() => open(i.f, list.map((z) => z.f), { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.src || i.kind })));
   const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note: i.value ? `${i.kind}: ${i.value}` : i.kind })) : null]);
   return cell;

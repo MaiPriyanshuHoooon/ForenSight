@@ -1,4 +1,5 @@
 import { add, hover, showTip, SEV_VAR, TIER_LABEL, reducedMotion, leaf, fullWhen, shortWhen, clip } from "./correlation-ui.js";
+import { FONT_STACK } from "./font.js";
 
 // Flow tab: module → record → the chain of items the records connect, for the selected finding (ported from demo v3).
 
@@ -118,7 +119,7 @@ export function renderFlow(svg, W, f, fi, ctx, minH = 440) {
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("width", W);
   svg.setAttribute("height", H);
-  svg.setAttribute("font-family", "IBM Plex Sans");
+  svg.setAttribute("font-family", FONT_STACK);
   const col = SEV_VAR[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60;
   [["MODULE", 16], ["RECORD", recX], ["HOW IT CONNECTS", x0 - 20]].forEach(([t, x]) => add(svg, "text", { x, y: 28, fill: "var(--color-text-muted)", "font-size": 10, "letter-spacing": 1 }, t));
   const Y = H / 2 + 6, recY = f.steps.map((_, i) => Y - ((n - 1) * sp) / 2 + i * sp);
@@ -167,7 +168,7 @@ export function renderFlow(svg, W, f, fi, ctx, minH = 440) {
     add(ng, "circle", { cx: x, cy: Y, r, fill: "var(--color-bg-base)", stroke: col, "stroke-width": 2.4 });
     icon(ng, f.chain[i].kind, x, Y, col, 17);
     hover(add(ng, "circle", { cx: x, cy: Y, r: r + 4, fill: "transparent" }), (e) => showTip(e, leaf(f.chain[i].id), itemRows(ctx.findings, f.chain[i].id), col));
-    add(ng, "text", { x, y: i % 2 ? Y + r + 22 : Y - r - 26, fill: "var(--color-text-primary)", "text-anchor": "middle", "font-size": 11, "font-family": "IBM Plex Mono" }, clip(leaf(f.chain[i].id), labelMax));
+    add(ng, "text", { x, y: i % 2 ? Y + r + 22 : Y - r - 26, fill: "var(--color-text-primary)", "text-anchor": "middle", "font-size": 11, "font-family": FONT_STACK }, clip(leaf(f.chain[i].id), labelMax));
   });
 }
 

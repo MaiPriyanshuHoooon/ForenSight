@@ -329,8 +329,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var vendorAddressesSkipped = 0;
             // One PII finding per distinct VALUE per place it was found, carrying how many times it
             // occurred there — see CoalescePiiFindings for why. index into `findings`, plus the count.
-            var piiFirstIndex = new Dictionary<PiiOccurrence, int>();
-            var piiOccurrences = new Dictionary<PiiOccurrence, int>();
+            var hitGroups = new Dictionary<HitKey, HitAgg>();   // keyword, regex and PII hits alike: one fact per (file content, value, kind)
 
             // The matching itself is pure and was most of the analysis phase run serially, so it runs in
             // parallel first; everything order-dependent (dedupe, counters, findings) stays in the serial
@@ -432,9 +431,16 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             {
                                 var typed = fact.SubArtifact == "Search Terms" && fieldName == "term";   // what the person typed counts as their own act
                                 var r = HitRater.RateList(false, list.Severity, list.WholeWord, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || typed, 0, outsideHome);
-                                if (!kwGroups.TryGetValue((SourcePath(fact) ?? "", list.Name), out var grp)) kwGroups[(SourcePath(fact) ?? "", list.Name)] = grp = new();
-                                grp.Add((findings.Count, hit.MatchedValue.ToLowerInvariant(), userFile || typed, list.Severity, r.Conf));
-                                findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence));
+                                var agg = Track(hitGroups, findings, new HitKey("keyword", hit.MatchedValue.ToLowerInvariant(), fact.ModuleId, fact.SubArtifact, WhereKey(fact), fieldName, list.Name),
+                                    fact, fieldName, value, hit.Offset, hit.MatchedValue.Length, r.Severity, r.Conf,
+                                    () => BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence), out var firstSeen);
+                                if (firstSeen)
+                                {
+                                    if (!kwGroups.TryGetValue((SourcePath(fact) ?? "", list.Name), out var grp)) kwGroups[(SourcePath(fact) ?? "", list.Name)] = grp = new();
+                                    var pos = grp.Count;
+                                    grp.Add((agg.Index, hit.MatchedValue.ToLowerInvariant(), userFile || typed, list.Severity, r.Conf));
+                                    agg.Rebest = c => { var e = grp[pos]; grp[pos] = (e.Index, e.Term, e.User, e.ListSev, c); };   // the group's step-up reads the strongest occurrence
+                                }
                             }
                     }
 
@@ -444,7 +450,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         foreach (var hit in regexHits[l])
                             {
                                 var r = HitRater.RateList(true, list.Severity, false, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || (fact.SubArtifact == "Search Terms" && fieldName == "term"), 0, outsideHome);
-                                findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence));
+                                Track(hitGroups, findings, new HitKey("regex", hit.MatchedValue.ToLowerInvariant(), fact.ModuleId, fact.SubArtifact, WhereKey(fact), fieldName, list.Name),
+                                    fact, fieldName, value, hit.Offset, hit.MatchedValue.Length, r.Severity, r.Conf,
+                                    () => BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence), out _);
                             }
                     }
 
@@ -473,21 +481,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             }
                             var rating = HitRater.RatePii(hit, value, fieldName, SourcePath(fact), userFile, knownPublic.Contains(hit.MatchedValue), outsideHome);
                             var (severity, basis) = (rating.Severity, rating.Basis);
-                            var occurrence = new PiiOccurrence(
-                                $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
-                                SourcePath(fact), fieldName);
-                            if (piiFirstIndex.TryGetValue(occurrence, out var already))
-                            {
-                                piiOccurrences[occurrence]++;
-                                // Not a finding of its own: the same value, in the same field of the same
-                                // artifact at the same path. The count on the first one carries it.
-                            }
-                            else
-                            {
-                                piiFirstIndex[occurrence] = findings.Count;
-                                piiOccurrences[occurrence] = 1;
-                                findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity, basis, rating.Confidence));
-                            }
+                            Track(hitGroups, findings, new HitKey($"pii:{hit.Kind}", NormValue(hit.Kind, hit.MatchedValue), fact.ModuleId, fact.SubArtifact, WhereKey(fact), fieldName, ""),
+                                fact, fieldName, value, hit.Offset, hit.MatchedValue.Length, severity, rating.Conf,
+                                () => BuildPiiFinding(fact, fieldName, hit, value, severity, basis, rating.Confidence), out _);
 
                             // A detected wallet address says a wallet exists. Whether it is one we are
                             // looking for is a different question, and only a watchlist answers it.
@@ -594,7 +590,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
             timings.Add($"serial loop {phase.Elapsed.TotalSeconds:0.00}s");
             phase.Restart();
-            CoalescePiiFindings(findings, piiFirstIndex, piiOccurrences, context);
+            CoalesceHits(findings, hitGroups, context);
             foreach (var g in kwGroups.Values)   // 3+ distinct terms of one list in one user file: a whole-word hit steps up a tier (docs/HIT-SEVERITY-RULES.md R-L3)
             {
                 var distinct = g.Select(x => x.Term).Distinct().Count();
@@ -1025,60 +1021,108 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         _ => CryptoWatchlist.ChainOf(hit.Kind, hit.MatchedValue),
     };
 
-    /// <summary>One PII value in one place: the same value, kind, field, artifact and path. Two hits
-    /// sharing this are the same finding seen twice, not two findings.</summary>
-    private readonly record struct PiiOccurrence(
-        string MatchKind, string MatchedValue, string ModuleId, string SubArtifact, string? Path, string FieldName);
+    /// <summary>One hit value in one place: the same normalised value, kind, list, field and artifact, in
+    /// one file's content (SHA-256 when the extractor stamped it, so byte-identical copies at several
+    /// paths are one place). Two hits sharing this are the same finding seen twice (CLAUDE.md 2c).</summary>
+    private readonly record struct HitKey(
+        string Kind, string Value, string ModuleId, string SubArtifact, string Where, string FieldName, string List);
 
-    /// <summary>Stamp each PII finding with how many times its value actually occurred where it was
-    /// found, and disclose the collapse.
-    ///
-    /// WHY THIS EXISTS, measured on a real Ubuntu host 2026-09-02: 5,905 of the scan's 5,914 PII
-    /// findings were <c>pii:IpAddress</c>, and 5,889 of those were the SAME address —
-    /// 172.16.247.1, the examiner's own SSH client — recurring once per sshd/sudo/logind journal
-    /// record. Five distinct IP values produced 5,905 Medium-severity findings. PII findings carry
-    /// Medium/High severity and ThreatAnomaly classification, which makes them EXEMPT from the
-    /// report cap by design (Gateway #19 §4 Option C layer 3: a finding can never be trimmed out of
-    /// the exhibit) — so those 5,905 rows could not be trimmed by any downstream control, and they
-    /// bury the genuine hit, the exact harm the gateway's false-positive discipline exists to prevent.
-    ///
-    /// This is NOT a dismissal rule and meets no §6.3 test, because nothing is dismissed: every
-    /// distinct value, in every field of every artifact at every path where it was seen, still
-    /// produces its own finding. Only the repetitions of an identical value in an identical place
-    /// collapse, and the collapse is stated on the finding itself as <c>occurrenceCount</c>. An
-    /// examiner reading "172.16.247.1, 4,057 occurrences in System Journal (journald)" learns
-    /// strictly more than one reading 4,057 identical rows.
-    ///
-    /// The count is left OFF a finding that occurred once, so its presence always means "this
-    /// repeated" rather than being read as a tally that happens to be 1.</summary>
-    private void CoalescePiiFindings(
-        List<Fact> findings, Dictionary<PiiOccurrence, int> firstIndex,
-        Dictionary<PiiOccurrence, int> occurrences, AnalysisContext context)
+    private sealed class HitAgg
     {
-        var collapsed = 0;
-        foreach (var (occurrence, index) in firstIndex)
+        public int Index, Count;
+        public Severity Sev;
+        public HitConf Conf;
+        public string? Shown;   // path of the copy the surviving finding was built from
+        public readonly List<string> Paths = new();
+        public readonly SortedSet<int> Pages = new();
+        public readonly List<(int Offset, int Page, string? Snippet, string? Path)> Occ = new();
+        public Action<HitConf>? Rebest;
+    }
+
+    private const int MaxOccurrences = 25, MaxAlsoPaths = 200;
+
+    private static string WhereKey(Fact f) =>
+        f.Fields.TryGetValue("source_doc_sha256", out var sha) && !string.IsNullOrEmpty(sha) ? "sha:" + sha : SourcePath(f) ?? "";
+
+    private static string NormValue(PiiKind kind, string v) => kind switch
+    {
+        PiiKind.Email or PiiKind.UpiId => v.ToLowerInvariant(),
+        PiiKind.Phone or PiiKind.CreditCard or PiiKind.IndianAadhaar or PiiKind.Imei or PiiKind.SimIccid => new string(v.Where(char.IsDigit).ToArray()),
+        PiiKind.Iban => new string(v.Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant(),
+        _ => v,   // wallet addresses and keys are case-significant
+    };
+
+    /// <summary>1-based PDF page of an offset in extracted text_content (ContentExtraction puts a form feed before each page); 0 when unknown.</summary>
+    private static int PageOf(Fact f, string fieldName, string text, int offset)
+    {
+        if (fieldName != "text_content" || offset < 0 || f.Fields.GetValueOrDefault("format") != "pdf") return 0;
+        var n = 0; var end = Math.Min(offset, text.Length);
+        for (var i = text.IndexOf('\f'); i >= 0 && i < end; i = text.IndexOf('\f', i + 1)) n++;
+        return n;
+    }
+
+    /// <summary>Record one occurrence. The first makes the finding; a later one only counts, unless it is stronger, in which case it becomes the finding's headline (the group's severity is its strongest occurrence, never a sum).</summary>
+    private static HitAgg Track(Dictionary<HitKey, HitAgg> groups, List<Fact> findings, HitKey key, Fact src, string fieldName, string text,
+        int offset, int length, Severity sev, HitConf conf, Func<Fact> build, out bool first)
+    {
+        var path = SourcePath(src);
+        first = !groups.TryGetValue(key, out var g);
+        if (first)
         {
-            var count = occurrences[occurrence];
-            if (count <= 1)
-                continue;
-            collapsed += count - 1;
-            var fields = new Dictionary<string, string?>(findings[index].Fields)
-            {
-                ["occurrenceCount"] = count.ToString(CultureInfo.InvariantCulture),
-            };
-            findings[index] = findings[index] with { Fields = fields };
+            groups[key] = g = new HitAgg { Index = findings.Count, Sev = sev, Conf = conf, Shown = path };
+            findings.Add(build());
+        }
+        else if (sev > g.Sev || (sev == g.Sev && conf > g.Conf))
+        {
+            g.Sev = sev; g.Conf = conf; g.Shown = path;
+            findings[g.Index] = build();
+            g.Rebest?.Invoke(conf);
+        }
+        if (path is not null && g.Paths.Count < MaxAlsoPaths && !g.Paths.Contains(path)) g.Paths.Add(path);
+        if (!first && path != g.Paths.FirstOrDefault() && path is not null) return g;   // a byte-identical copy elsewhere: its path is listed, its occurrences are the same ones
+        g.Count++;
+        var page = PageOf(src, fieldName, text, offset);
+        if (page > 0) g.Pages.Add(page);
+        if (g.Occ.Count < MaxOccurrences) g.Occ.Add((offset, page, ContextSnippet(text, offset, length), path));
+        return g;
+    }
+
+    /// <summary>Compact page list: 1,2,3,7 becomes "1–3, 7".</summary>
+    internal static string CompactPages(IEnumerable<int> pages)
+    {
+        var parts = new List<string>(); int? a = null, b = null;
+        void Flush() { if (a is { } x) parts.Add(x == b ? $"{x}" : $"{x}–{b}"); }
+        foreach (var p in pages) { if (b is { } y && p == y + 1) b = p; else { Flush(); a = b = p; } }
+        Flush();
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>Stamp each aggregated hit with occurrenceCount, pages, firstPage, the capped per-occurrence record (occurrences, JSON) and the other paths of byte-identical copies, then disclose the collapse.
+    ///
+    /// Why: one value recurring (an email watermarked on every PDF page, an IP once per journald record, the same document saved in three folders) used to be one row per occurrence, and hits are cap-exempt so nothing downstream could trim them.
+    /// Nothing is dismissed: the count and the first 25 occurrences (offset, page, snippet) stay on the one finding, and every distinct value or place still has its own finding.
+    /// occurrenceCount is left off a hit that occurred once, so its presence always means "this repeated".</summary>
+    private void CoalesceHits(List<Fact> findings, Dictionary<HitKey, HitAgg> groups, AnalysisContext context)
+    {
+        var collapsed = 0; var copies = 0;
+        foreach (var (key, g) in groups)
+        {
+            var others = g.Paths.Where(p => p != g.Shown).ToList();
+            if (g.Count <= 1 && g.Pages.Count == 0 && others.Count == 0) continue;
+            collapsed += g.Count - 1; copies += others.Count;
+            var fields = new Dictionary<string, string?>(findings[g.Index].Fields);
+            if (g.Count > 1) fields["occurrenceCount"] = g.Count.ToString(CultureInfo.InvariantCulture);
+            if (g.Pages.Count > 0) { fields["pages"] = CompactPages(g.Pages); fields["firstPage"] = g.Pages.Min.ToString(CultureInfo.InvariantCulture); }
+            if (g.Count > 1)
+                fields["occurrences"] = System.Text.Json.JsonSerializer.Serialize(g.Occ.Select(o => new { offset = o.Offset, page = o.Page > 0 ? o.Page : (int?)null, snippet = o.Snippet }));
+            if (others.Count > 0) { fields["pathCount"] = (others.Count + 1).ToString(CultureInfo.InvariantCulture); fields["alsoFoundAt"] = string.Join("; ", others); }
+            findings[g.Index] = findings[g.Index] with { Fields = fields };
         }
 
-        if (collapsed > 0)
+        if (collapsed > 0 || copies > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"PII Hit: {firstIndex.Count:N0} finding(s) reported for {firstIndex.Count + collapsed:N0} " +
-                $"total match(es) — {collapsed:N0} were REPEAT occurrences of a value already reported for the " +
-                "same field, artifact and path, and are carried as an 'occurrenceCount' on that one finding " +
-                "rather than as rows of their own. Nothing is dismissed: every distinct value, and every " +
-                "distinct place it was found, still has its own finding. Measured cause on a real host: a " +
-                "single source IP recurring once per journald authentication record produced thousands of " +
-                "identical Medium-severity findings, which are cap-exempt and so could not be trimmed " +
-                "downstream.");
+                $"Keyword, Regex and PII hits: {groups.Count:N0} finding(s) reported — {collapsed:N0} repeat occurrence(s) of a value already reported for the same file content, field and artifact are carried as 'occurrenceCount' (with pages and the first {MaxOccurrences} occurrences) on that one finding, and {copies:N0} byte-identical copy path(s) are listed on it as 'alsoFoundAt'. " +
+                "Nothing is dismissed: every distinct value, and every distinct file content it was found in, still has its own finding, and the strongest occurrence sets the severity.");
     }
 
     // A seed phrase is a spendable secret: show first and last word only, in the value and in the snippet.

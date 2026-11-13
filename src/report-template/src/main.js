@@ -58,8 +58,8 @@ function renderTemplatePreviewState(root) {
           swatch("Critical", "bg-critical-red"),
         ]),
         el("div", { class: "pt-3 border-t border-border-rest space-y-1" }, [
-          el("p", { class: "font-sans text-[15px] text-text-primary" }, "IBM Plex Sans — the quick brown fox jumps over 0123456789"),
-          el("p", { class: "mono text-[13px] text-text-secondary" }, "IBM Plex Mono — SHA256 a3f9…c02e · 192.168.1.1 · 0O1lI"),
+          el("p", { class: "font-sans text-[15px] text-text-primary" }, "Inter — the quick brown fox jumps over 0123456789"),
+          el("p", { class: "mono text-[13px] text-text-secondary" }, "Inter, tabular figures — SHA256 a3f9…c02e · 192.168.1.1 · 0O1lI"),
         ]),
       ]),
     ])

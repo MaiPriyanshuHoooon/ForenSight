@@ -1,4 +1,5 @@
 // Entry for the redesigned report: decode the shell island, build `app`, mount the shell and router.
+import "../fonts.css";
 import "./styles/foundation.css";
 import "./styles/theme-blue.css";
 import "./styles/theme-more.css";

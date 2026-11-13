@@ -26,7 +26,7 @@
 .cor-stage .ev-body { max-height: 460px; }
 .cor-flowsvg { display: block; }
 .cor-flowsvg text { font-family: var(--font); }
-.cor-flowsvg .mono { font-family: var(--font-mono); }
+.cor-flowsvg .mono { font-family: var(--font); font-variant-numeric: tabular-nums; }
 .cor-flowsvg [data-hit] { cursor: pointer; }
 .cor-flowsvg .hot { stroke-width: 2.6; }
 .cor-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin-top: var(--s3); color: var(--label-3); font-size: var(--fs-footnote); }
@@ -46,7 +46,7 @@
 .cor-tbl th { text-align: left; font-weight: 500; color: var(--label-3); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--hairline); font-size: var(--fs-footnote); position: sticky; top: 0; background: var(--canvas-raised); }
 .cor-tbl td { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--hairline); vertical-align: top; word-break: break-word; }
 .cor-tbl tr.click { cursor: pointer; } .cor-tbl tr.click:hover td { background: var(--fill-2); }
-.cor-tbl code { font-family: var(--font-mono); font-size: .92em; color: var(--label-2); }
+.cor-tbl code { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: .92em; color: var(--label-2); }
 .cor-stats { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin-bottom: var(--s3); }
 .cor-stats div { display: flex; flex-direction: column; font-size: var(--fs-footnote); color: var(--label-3); }
 .cor-stats b { font-size: var(--fs-headline); color: var(--label-1); font-variant-numeric: tabular-nums; font-weight: 620; }
@@ -104,7 +104,7 @@
 .sr-card { padding: var(--s4) var(--s5); }
 .sr-fields { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 2px var(--s4); margin-top: var(--s3); font-size: var(--fs-subhead); }
 .sr-fields span:nth-child(odd) { color: var(--label-3); overflow: hidden; text-overflow: ellipsis; }
-.sr-fields span:nth-child(even) { font-family: var(--font-mono); font-size: 12.5px; word-break: break-all; color: var(--label-1); }
+.sr-fields span:nth-child(even) { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 12.5px; word-break: break-all; color: var(--label-1); }
 mark.lit { background: var(--tint-fill); color: inherit; border-radius: 3px; padding: 0 2px; }
 mark.exp { background: var(--sev-medium-fill); color: inherit; border-radius: 3px; padding: 0 2px; }
 
@@ -114,14 +114,14 @@ mark.exp { background: var(--sev-medium-fill); color: inherit; border-radius: 3p
 .dev-ic svg { width: 34px; height: 34px; }
 .dev-ver { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s5); margin-top: var(--s5); }
 .dev-ver small { display: block; color: var(--label-3); font-size: var(--fs-footnote); }
-.dev-ver div > span { font-family: var(--font-mono); font-size: var(--fs-subhead); word-break: break-all; }
+.dev-ver div > span { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: var(--fs-subhead); word-break: break-all; }
 .dev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: var(--s5); }
 .ev-chd { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin-bottom: var(--s3); }
 .ev-chd div { display: flex; flex-direction: column; color: var(--label-3); font-size: var(--fs-footnote); }
 .ev-chd b { font-size: var(--fs-headline); color: var(--label-1); font-weight: 620; font-variant-numeric: tabular-nums; }
 .ev-chart text { font: 400 11px var(--font); fill: var(--label-3); }
 .ev-chart text.lab { fill: var(--label-2); font-size: 12px; }
-.ev-chart text.val { fill: var(--label-1); font-family: var(--font-mono); font-size: 11.5px; }
+.ev-chart text.val { fill: var(--label-1); font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 11.5px; }
 .ev-chart .grd { stroke: var(--hairline); }
 .ev-chart [data-hit] { cursor: pointer; }
 .ev-tb { width: 100%; border-collapse: collapse; font-size: var(--fs-subhead); }
@@ -172,4 +172,4 @@ mark.exp { background: var(--sev-medium-fill); color: inherit; border-radius: 3p
 .mw-group > summary { cursor: pointer; padding: var(--s3) var(--s4); font-size: var(--fs-subhead); color: var(--label-2); }
 .mw-group > summary b { color: var(--label-1); }
 
-.crow .mv { font-family: var(--font-mono); font-size: .92em; background: var(--fill-2); border-radius: 6px; padding: 1px 6px; color: var(--label-1); }
+.crow .mv { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: .92em; background: var(--fill-2); border-radius: 6px; padding: 1px 6px; color: var(--label-1); }

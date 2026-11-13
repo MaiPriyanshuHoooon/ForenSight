@@ -2,6 +2,7 @@ import { el, clear } from "./dom.js";
 import { severityTier, severityBadge } from "./theme.js";
 import { add, hover, showTip, SEV_VAR, TIER_RANK, TIER_LABEL, ABSENT, clip, cardHead, expandButton, pager, zoomable, resizableTable } from "./correlation-ui.js";
 import { truncationsFor, truncationNote } from "./correlation-summary.js";
+import { FONT_STACK } from "./font.js";
 
 // Network endpoints (gateway correlation-engine.md §3.10): a program → remote connection map, then every connection fact
 // as a sortable, filterable, paged table. Read from the live connection table only; nothing is ever contacted.
@@ -96,15 +97,15 @@ function drawMap(svg, endpoints, findingById, openRecord, cols = 1) {
   svg.dataset.w = W;
   svg.dataset.h = H;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("font-family", "IBM Plex Sans");
+  svg.setAttribute("font-family", FONT_STACK);
   const flagOf = (addr) => endpoints.flags.get(addr) ?? null;
   const tierOfFacts = (fs) => fs.map((f) => matchOf(f, endpoints.flags, findingById)).filter(Boolean).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0];
   const tipRows = (fs) => [["Sockets", fs.length], ["States", [...new Set(fs.map((f) => f.Fields.state ?? "—"))].join(", ")], ["PIDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Threat", tierOfFacts(fs)?.text]];
   const pill = (x, y, w, label, sub, col, dashed, fs, title) => {
     const g = add(svg, "g", { "data-opens-step": "", tabindex: "0", role: "button", "aria-label": `${title}. Open record` });
     add(g, "rect", { x, y: y - 12, width: w, height: 24, rx: 12, fill: "var(--color-bg-surface)", stroke: col ?? "var(--color-border-rest)", "stroke-width": col ? 1.6 : 1, "stroke-dasharray": dashed ? "4 3" : null });
-    const t = add(g, "text", { x: x + 12, y: y + 4, fill: col ?? "var(--color-text-primary)", "font-size": 12, "font-family": "IBM Plex Mono" }, label);
-    if (sub) add(t, "tspan", { fill: "var(--color-text-muted)", "font-family": "IBM Plex Sans", "font-size": 11 }, `  ${sub}`);
+    const t = add(g, "text", { x: x + 12, y: y + 4, fill: col ?? "var(--color-text-primary)", "font-size": 12, "font-family": FONT_STACK }, label);
+    if (sub) add(t, "tspan", { fill: "var(--color-text-muted)", "font-family": FONT_STACK, "font-size": 11 }, `  ${sub}`);
     hover(g, (e) => showTip(e, title, tipRows(fs), col));
     g.addEventListener("click", () => openRecord(fs[0]));
     g.addEventListener("keydown", (e) => { if (e.key === "Enter") openRecord(fs[0]); });
