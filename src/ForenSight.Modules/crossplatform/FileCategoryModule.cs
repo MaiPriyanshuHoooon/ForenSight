@@ -43,7 +43,9 @@ public sealed class FileCategoryModule : ICollectorModule
             ? new System.Collections.Concurrent.ConcurrentBag<string>()
             : null;
 
-        var facts = await FileCategoryEngine.ScanAsync(Id, context, cancellationToken, residueSink);
+        // VM disk walk rows are held back from live publish: the VM stage folds them into one row per logical disk (§2c), and a published row cannot be withdrawn.
+        var walkContext = context with { PublishFacts = b => context.PublishFacts(b.Where(f => f.SubArtifact != VirtualMachineCollector.DiskSubArtifact).ToList()) };
+        var facts = await FileCategoryEngine.ScanAsync(Id, walkContext, cancellationToken, residueSink);
 
         var categoryMatches = facts.Where(f => f.Fields.ContainsKey("category")).ToList();
 
@@ -191,6 +193,12 @@ public sealed class FileCategoryModule : ICollectorModule
 
         var intelligenceFacts = await CategoryIntelligence.RunAsync(Id, facts, context, cancellationToken);
         var walletDeepParseFacts = await RunWalletDeepParseAsync(facts, context, cancellationToken);
+
+        // Drop only the walk rows a consolidated disk names; if the VM stage failed, every walk row survives.
+        var absorbed = intelligenceFacts.Where(f => f.SubArtifact == VirtualMachineCollector.DiskSubArtifact && f.Fields.ContainsKey("extents"))
+            .SelectMany(VirtualMachineCollector.PiecePaths).ToHashSet(StringComparer.Ordinal);
+        if (absorbed.Count > 0)
+            facts = facts.Where(f => f.SubArtifact != VirtualMachineCollector.DiskSubArtifact || !absorbed.Contains(f.Fields.GetValueOrDefault("path") ?? "")).ToList();
 
         var result = facts.Concat(encryptionFacts).Concat(hashFacts).Concat(intelligenceFacts).Concat(walletDeepParseFacts).ToList();
 

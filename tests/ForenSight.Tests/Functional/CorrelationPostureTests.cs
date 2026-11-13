@@ -155,7 +155,7 @@ public sealed class CorrelationPostureTests
             Mod(Cat, "Virtual Machine Apps", ("record_type", "vm inventory"), ("vm_name", "here"), ("config_path", "/home/a/v.vbox"), ("config_present", "True")),
             Mod(Cat, "Encryption & Anti-Forensics", ("record_type", "container history"), ("volume_path", "/home/a/c.hc"), ("currently_present", "True")),
             Mod(Cat, "Cloud-Sync", ("record_type", "cloud-only file census"), ("cloud_root", "/home/a/Dropbox"), ("cloud_only_files", "0"), ("files_sampled", "9")),
-            Mod(Cat, "Virtual Machine Disk Files", ("record_type", "virtual disk header"), ("path", "/home/a/d.vdi")),
+            Mod(Cat, "Virtual Machine Disk Files", ("record_type", "virtual disk"), ("path", "/home/a/d.vdi")),
         });
         Assert.Empty(OffHost(o));
         var away = Run(new[] { Mod(Cat, "Virtual Machine Apps", ("record_type", "vm inventory"), ("vm_name", "gone"), ("config_path", "D:\\v.vmx"), ("config_present", "False")) });

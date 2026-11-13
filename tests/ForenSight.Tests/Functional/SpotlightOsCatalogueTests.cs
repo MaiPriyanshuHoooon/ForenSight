@@ -24,7 +24,6 @@ public sealed class SpotlightOsCatalogueTests
     [InlineData("com.apple.systempreference.prefpane")]  // the stock System Settings pane catalogue
     [InlineData("public.item")]                          // duetexpertd's menu-item suggestions
     [InlineData("com.apple.help.topic")]                 // S11: Apple Help articles, 4,014 rows
-    [InlineData("com.apple.toolkit.tool")]               // S11: stock Shortcuts action catalogue, 184 rows, all Apple ids
     public void An_os_catalogue_content_type_is_excluded(string contentType)
     {
         Assert.Contains(contentType, MacSpotlightCollector.OsCatalogueContentTypes);
@@ -54,7 +53,7 @@ public sealed class SpotlightOsCatalogueTests
     [Fact]
     public void The_exclusion_set_stays_deliberately_small()
     {
-        Assert.Equal(4, MacSpotlightCollector.OsCatalogueContentTypes.Count);
+        Assert.Equal(3, MacSpotlightCollector.OsCatalogueContentTypes.Count);
     }
 
     // An absent content type must never be read as a match — guessing against the suspect is the one
@@ -66,5 +65,43 @@ public sealed class SpotlightOsCatalogueTests
     public void An_unknown_or_absent_content_type_is_kept(string contentType)
     {
         Assert.DoesNotContain(contentType, MacSpotlightCollector.OsCatalogueContentTypes);
+    }
+
+    private static IReadOnlyList<ForenSight.Core.Fact> MergeTool(params (string Key, string Value)[] props)
+    {
+        var all = props.Append(("kMDItemContentType", MacSpotlightCollector.ToolkitToolType)).ToDictionary(p => p.Item1, p => p.Item2);
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { new SpotlightStoreParser.SpotlightRecord(0x200, 0, 0, null, all) }),
+        };
+        return MacSpotlightCollector.MergeGenerationsIntoFacts("t", "/", "/s", generations);
+    }
+
+    // Counters are process-static and other classes merge in parallel, so these assert the output rows only.
+    // S11 narrowed (operator 2026-11-14): Apple's stock action ids drop, measured 105 com.apple. + 79 is.workflow.
+    [Theory]
+    [InlineData("kMDItemIdentifier", "is.workflow.actions.splitpdf")]
+    [InlineData("kMDItemIdentifier", "com.apple.reminders.CreateGroupAppIntent")]
+    [InlineData("_kMDItemExternalID", "com.apple.shortcuts.SearchShortcutsAction")]
+    public void A_stock_shortcuts_action_is_excluded(string key, string id)
+    {
+        Assert.Empty(MergeTool((key, id), ("_kMDItemBundleID", "com.apple.shortcuts")));
+    }
+
+    // A third-party app's App Intents row has the same type and the same Apple writer; only the id tells them apart.
+    [Theory]
+    [InlineData("com.example.app.SomeIntent")]
+    [InlineData("com.applet.Fake")]  // prefix match is on "com.apple." with the dot
+    public void A_third_party_app_intent_survives(string id)
+    {
+        var f = Assert.Single(MergeTool(("kMDItemIdentifier", id), ("_kMDItemBundleID", "com.apple.shortcuts")));
+        Assert.Equal(MacSpotlightCollector.ToolkitToolType, f.Fields["content_type"]);
+    }
+
+    // No id at all is not evidence of Apple: kept.
+    [Fact]
+    public void A_toolkit_tool_without_an_id_is_kept()
+    {
+        Assert.Single(MergeTool(("kMDItemDisplayName", "Mystery")));
     }
 }

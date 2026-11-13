@@ -67,14 +67,7 @@ internal static class VirtualMachineCollector
                 "That is 'no disk found at a catalog location', NOT 'no virtual disk exists' — an image outside the " +
                 "catalog's directories, or on media not attached, is not visible to this stage.");
 
-        foreach (var fact in walkFacts.Where(f =>
-                     f.Fields.GetValueOrDefault("category") == "Virtual Machine Disk Files" &&
-                     f.Fields.GetValueOrDefault("path") is not null))
-        {
-            var disk = DiskHeader(moduleId, fact.Fields["path"]!, context);
-            if (disk is not null)
-                facts.Add(disk);
-        }
+        facts.AddRange(ConsolidateDisks(moduleId, diskCandidates, context));
 
         return facts;
     }
@@ -183,7 +176,94 @@ internal static class VirtualMachineCollector
 
     // ---- virtual disk headers ----
 
-    private static Fact? DiskHeader(string moduleId, string path, CollectionContext context)
+    // VMware split/flat extents (-s001, -f001, -flat) are pieces of the disk their descriptor names.
+    private static readonly System.Text.RegularExpressions.Regex ExtentSuffix =
+        new(@"-(?:s\d{3}|f\d{3}|flat)(\.vmdk)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>The logical disk a file belongs to: same folder, extent suffix stripped (Virtual Disk-000002-s003.vmdk → Virtual Disk-000002.vmdk).</summary>
+    internal static string LogicalDiskKey(string path) =>
+        Path.Combine(Path.GetDirectoryName(path) ?? "", ExtentSuffix.Replace(Path.GetFileName(path), "$1"));
+
+    /// <summary>Full paths a consolidated disk row stands for, so the walk can drop exactly the rows it absorbed.</summary>
+    internal static IEnumerable<string> PiecePaths(Fact disk) =>
+        (disk.Fields.GetValueOrDefault("extents") ?? "").Split(" | ", StringSplitOptions.RemoveEmptyEntries)
+            .Select(n => Path.Combine(Path.GetDirectoryName(disk.Fields["path"]!) ?? "", n));
+
+    /// <summary>CLAUDE.md §2c: one row per logical disk. Folds each file's walk row and header read, and every extent of a split disk, into one row that names every piece.</summary>
+    internal static IReadOnlyList<Fact> ConsolidateDisks(string moduleId, IReadOnlyList<Fact> walkRows, CollectionContext context)
+    {
+        var result = new List<Fact>();
+        var files = 0;
+        var rows = 0;
+        foreach (var group in walkRows.GroupBy(f => LogicalDiskKey(f.Fields["path"]!), StringComparer.OrdinalIgnoreCase))
+        {
+            var pieces = group.DistinctBy(f => f.Fields["path"], StringComparer.Ordinal)
+                .OrderBy(f => Path.GetFileName(f.Fields["path"]!), StringComparer.Ordinal).ToList();
+            files += pieces.Count;
+            // The descriptor is the disk's own name; without one the first extent stands in.
+            var lead = pieces.FirstOrDefault(f => string.Equals(f.Fields["path"], group.Key, StringComparison.OrdinalIgnoreCase)) ?? pieces[0];
+            var path = lead.Fields["path"]!;
+
+            var headers = pieces.Select(f => ReadHeader(moduleId, f.Fields["path"]!, context)).ToList();
+            var read = headers.Where(h => h is not null).Select(h => h!.Value).ToList();
+            var leadIndex = pieces.IndexOf(lead);
+            var others = headers.Where((_, i) => i != leadIndex).ToList();
+            static long? Sum(IEnumerable<long?> v) { long t = 0; foreach (var x in v) { if (x is null) return null; t += x.Value; } return t; }
+            // A descriptor carries no capacity; a split sparse disk's capacity is the sum of its extents' declared capacities (null if any is unknown).
+            var capacity = headers[leadIndex]?.VirtualSize ?? (others.Count > 0 ? Sum(others.Select(h => h?.VirtualSize)) : null);
+            var size = Sum(pieces.Select((f, i) => long.TryParse(f.Fields.GetValueOrDefault("size_bytes"), out var b) ? b : headers[i]?.Size));
+            string? Pick(string field, bool earliest)
+            {
+                var v = pieces.Select(f => f.Fields.GetValueOrDefault(field)).Where(x => DateTimeOffset.TryParse(x, out _)).ToList();
+                return v.Count == 0 ? null : (earliest ? v.MinBy(x => DateTimeOffset.Parse(x!)) : v.MaxBy(x => DateTimeOffset.Parse(x!)));
+            }
+            var verified = pieces.Select(f => f.Fields.GetValueOrDefault("signatureVerified")).ToList();
+
+            var fields = new Dictionary<string, string?>(lead.Fields)
+            {
+                ["record_type"] = "virtual disk",
+                ["path"] = path,
+                ["matched_name"] = Path.GetFileName(path),
+                ["disk_format"] = read.Count == 0 ? null : string.Join(" + ", read.Select(h => h.Format).Distinct()),
+                ["virtual_capacity_bytes"] = capacity?.ToString(),
+                ["size_bytes"] = size?.ToString(),
+                // Sparse allocation is normal, but a large gap also means most of the virtual surface has never been written.
+                ["sparse"] = capacity is { } c && size is { } z && c > z ? "True" : null,
+                ["created_utc"] = Pick("created_utc", true),
+                ["modified_utc"] = Pick("modified_utc", false),
+                ["accessed_utc"] = Pick("accessed_utc", false),
+                ["signatureVerified"] = verified.Contains("False") ? "False" : verified.FirstOrDefault(v => v is not null),
+                ["extent_count"] = pieces.Count.ToString(),
+                ["extents"] = string.Join(" | ", pieces.Select(f => Path.GetFileName(f.Fields["path"]!))),
+                ["record_count"] = (pieces.Count + read.Count).ToString(),
+                ["contents_examined"] = "False",
+                ["examination_note"] = "HEADER ONLY. This virtual disk contains a filesystem that was NOT scanned. " +
+                                       "No finding in this report — and no ABSENCE of a finding — applies to its " +
+                                       "contents. Attach and scan it separately.",
+            };
+
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{DiskSubArtifact}: '{path}' — {fields["disk_format"] ?? "header not read"}, {pieces.Count} piece file(s), {size?.ToString("N0") ?? "unknown"} bytes allocated on disk" +
+                (capacity is { } vs ? $", {vs:N0} bytes virtual capacity" : "") +
+                ". Only the HEADER of each piece was read. Its CONTENTS WERE NOT EXAMINED: a virtual disk holds a complete " +
+                "filesystem that this scan did not enter, so nothing in this report says anything about what is inside " +
+                "it. Absence of findings for this machine is NOT evidence the disk is clean — it must be attached and " +
+                "scanned separately.");
+            rows += pieces.Count + read.Count;
+            result.Add(new Fact(moduleId, DiskSubArtifact, FactClassification.SystemContextMetric, fields));
+        }
+
+        if (files > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{DiskSubArtifact}: {rows:N0} file rows consolidated into {result.Count:N0} disks ({files - result.Count:N0} extents collapsed). " +
+                "Each disk file used to carry two rows (the catalog walk's and the header read's) and a split VMware disk one pair per " +
+                "extent; every piece is still named in that disk's Piece Files column, with sizes summed and the earliest created / latest modified time kept.");
+        return result;
+    }
+
+    private readonly record struct DiskHeaderRead(string Format, long? VirtualSize, long Size);
+
+    private static DiskHeaderRead? ReadHeader(string moduleId, string path, CollectionContext context)
     {
         byte[] header;
         long fileSize;
@@ -204,37 +284,12 @@ internal static class VirtualMachineCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{DiskSubArtifact}: '{path}' header not read — {ex.GetType().Name}: {ex.Message}.");
+                $"{DiskSubArtifact}: '{path}' header not read — {ex.GetType().Name}: {ex.Message}. The file still appears from the catalog walk.");
             return null;
         }
 
         var (format, virtualSize) = Identify(header, path);
-
-        context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{DiskSubArtifact}: '{path}' — {format}, {fileSize:N0} bytes allocated on disk" +
-            (virtualSize is { } vs ? $", {vs:N0} bytes virtual capacity" : "") +
-            ". Only this disk's HEADER was read. Its CONTENTS WERE NOT EXAMINED: a virtual disk holds a complete " +
-            "filesystem that this scan did not enter, so nothing in this report says anything about what is inside " +
-            "it. Absence of findings for this machine is NOT evidence the disk is clean — it must be attached and " +
-            "scanned separately.");
-
-        return new Fact(moduleId, DiskSubArtifact, FactClassification.SystemContextMetric,
-            new Dictionary<string, string?>
-            {
-                ["record_type"] = "virtual disk header",
-                ["path"] = path,
-                ["disk_format"] = format,
-                ["allocated_bytes"] = fileSize.ToString(),
-                ["virtual_capacity_bytes"] = virtualSize?.ToString(),
-                // Sparse allocation is normal, but a large gap also means most of the virtual
-                // surface has never been written — useful when planning lab time.
-                ["sparse"] = virtualSize is { } v && v > fileSize ? "True" : null,
-                ["contents_examined"] = "False",
-                ["examination_note"] = "HEADER ONLY. This virtual disk contains a filesystem that was NOT scanned. " +
-                                       "No finding in this report — and no ABSENCE of a finding — applies to its " +
-                                       "contents. Attach and scan it separately.",
-                ["modified_utc"] = FileTimestamps.LastWriteUtc(path),
-            });
+        return new DiskHeaderRead(format, virtualSize, fileSize);
     }
 
     /// <summary>Format and declared virtual capacity from the header alone.</summary>

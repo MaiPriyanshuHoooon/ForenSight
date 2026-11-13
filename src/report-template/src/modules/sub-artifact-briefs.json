@@ -841,8 +841,8 @@
   "Virtual Machine Disk Files": {
     "summary": "Disk files belonging to virtual computers run inside this machine.",
     "shows": [
-      "The disk file location",
-      "Its size and dates"
+      "One row per virtual disk, at its main disk file",
+      "Every piece file a split disk is stored in, with their combined size and dates"
     ],
     "matters": "Each disk file is effectively another computer that may hold evidence of its own."
   },

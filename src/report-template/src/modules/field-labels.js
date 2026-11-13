@@ -59,6 +59,8 @@ const FIELD_LABELS = {
   path: "File Path",
   size_bytes: "File Size",
   allocated_bytes: "Allocated Size",
+  extent_count: "Pieces",
+  extents: "Piece Files",
   record_number: "Record #",
   parent_record: "Parent Record #",
   parent_record_number: "Parent Record #",

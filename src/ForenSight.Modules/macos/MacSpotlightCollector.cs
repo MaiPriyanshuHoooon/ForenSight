@@ -487,7 +487,7 @@ internal static class MacSpotlightCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: where_froms is download provenance decoded from the Spotlight metadata store. It is recorded by the OS " +
                 "at index time; it is not proof the user performed the download, and the store is a cache whose entries are evicted over time.");
-        if (OsCatalogueSkipped > 0)
+        if (OsCatalogueSkipped + ThirdPartyToolkitToolsKept > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {OsCatalogueSkipped:N0} record(s) were hard-excluded as OS CATALOGUE — the indexed " +
                 "object is one the operating system lists for itself rather than anything a person did: a " +
@@ -499,7 +499,9 @@ internal static class MacSpotlightCollector
                 "have removed the user's own contacts, calendar events and notes, which Apple daemons write. " +
                 "Contacts, calendar events, notes, reminders and window tabs are kept in full. Per content type " +
                 $"(zero shown): {string.Join("; ", OsCatalogueSkippedByType.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"))}. " +
-                "com.apple.help.topic (Apple Help articles) and com.apple.toolkit.tool (the stock Shortcuts/App Intents action list) were added 2026-11-14; neither carried an interaction attribute on the measured host.");
+                "com.apple.help.topic (Apple Help articles) and com.apple.toolkit.tool (the stock Shortcuts/App Intents action list) were added 2026-11-14; neither carried an interaction attribute on the measured host. " +
+                "com.apple.toolkit.tool is dropped ONLY when its action id (kMDItemIdentifier, else _kMDItemExternalID) starts with com.apple. or is.workflow.; " +
+                $"a third-party app's App Intents action of the same type is kept ({ThirdPartyToolkitToolsKept:N0} kept this run).");
 
         if (NonHumanOwnedSkipped + discardNotes.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -652,8 +654,20 @@ internal static class MacSpotlightCollector
         "com.apple.systempreference.prefpane",
         "public.item",
         "com.apple.help.topic", // S11: Apple Help articles, 4,014 rows measured, none with an interaction attribute
-        "com.apple.toolkit.tool", // S11: the stock Shortcuts/App Intents action catalogue, 184 rows measured, all Apple-shipped ids
     };
+
+    // S11: toolkit.tool is gated on the action id (the OBJECT), not the type: only Apple's stock catalogue drops.
+    internal const string ToolkitToolType = "com.apple.toolkit.tool";
+
+    // Stock Shortcuts/App Intents action: kMDItemIdentifier (fallback _kMDItemExternalID) under com.apple. or is.workflow.; absent id = keep.
+    internal static bool IsStockToolkitTool(IReadOnlyDictionary<string, string> props)
+    {
+        if (!props.TryGetValue("kMDItemIdentifier", out var id) || id.Length == 0) props.TryGetValue("_kMDItemExternalID", out id);
+        return id is { Length: > 0 } && (id.StartsWith("com.apple.", StringComparison.Ordinal) || id.StartsWith("is.workflow.", StringComparison.Ordinal));
+    }
+
+    /// <summary>S11 count of toolkit.tool rows kept because their action id is not Apple's (third-party App Intents).</summary>
+    internal static int ThirdPartyToolkitToolsKept { get; private set; }
 
     /// <summary>S11 per-type counts of the last merge, so the footprint prints every type including zero.</summary>
     internal static Dictionary<string, int> OsCatalogueSkippedByType { get; private set; } = new();
@@ -701,7 +715,8 @@ internal static class MacSpotlightCollector
 
         var nonHumanOwned = 0;
         var osCatalogue = 0;
-        var osCatalogueByType = OsCatalogueContentTypes.ToDictionary(t => t, _ => 0, StringComparer.Ordinal);
+        var osCatalogueByType = OsCatalogueContentTypes.Append(ToolkitToolType).ToDictionary(t => t, _ => 0, StringComparer.Ordinal);
+        var thirdPartyTools = 0;
 
         foreach (var (itemId, entries) in byItemId)
         {
@@ -741,6 +756,11 @@ internal static class MacSpotlightCollector
                 osCatalogue++;
                 osCatalogueByType[catalogueType]++;
                 continue;
+            }
+            if (catalogueType == ToolkitToolType)
+            {
+                if (IsStockToolkitTool(canonical.Properties)) { osCatalogue++; osCatalogueByType[ToolkitToolType]++; continue; }
+                thirdPartyTools++;
             }
 
             var sourceGenerations = entries.Select(e => e.Generation).Distinct().OrderBy(GenerationRank);
@@ -902,6 +922,7 @@ internal static class MacSpotlightCollector
         NonHumanOwnedSkipped = nonHumanOwned;
         OsCatalogueSkipped = osCatalogue;
         OsCatalogueSkippedByType = osCatalogueByType;
+        ThirdPartyToolkitToolsKept = thirdPartyTools;
         return facts;
     }
 

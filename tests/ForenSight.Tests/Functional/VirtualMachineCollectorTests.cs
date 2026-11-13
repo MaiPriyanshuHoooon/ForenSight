@@ -160,4 +160,95 @@ public sealed class VirtualMachineCollectorTests
         Assert.Equal(new byte[] { 0x7F, 0x10, 0xDA, 0xBE }, header[64..68]);
         Assert.Equal(0xBEDA107Fu, BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(64, 4)));
     }
+
+    // ---- V1 (CLAUDE.md §2c): one row per logical disk ----
+
+    private static Fact WalkRow(string path, string created, string modified, string verified = "True") =>
+        new("test.module", "Virtual Machine Disk Files", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["category"] = "Virtual Machine Disk Files", ["path"] = path, ["matched_name"] = Path.GetFileName(path),
+                ["size_bytes"] = new FileInfo(path).Length.ToString(), ["created_utc"] = created, ["modified_utc"] = modified,
+                ["accessed_utc"] = modified, ["signatureVerified"] = verified, ["onRemovableMedia"] = "False", ["record_type"] = "installed item",
+            });
+
+    [Fact]
+    public void A_split_vmware_disk_and_its_snapshot_chain_become_one_row_each_with_every_piece_named()
+    {
+        using var directory = new TempDirectory();
+        var vm = Path.Combine(directory.Path, "Win.vmwarevm");
+        Directory.CreateDirectory(vm);
+        string W(string name, byte[] bytes) { var p = Path.Combine(vm, name); File.WriteAllBytes(p, bytes); return p; }
+        var descriptor = "# Disk DescriptorFile\nversion=1\n"u8.ToArray();
+        var walk = new List<Fact>
+        {
+            WalkRow(W("Virtual Disk.vmdk", descriptor), "2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z"),
+            WalkRow(W("Virtual Disk-s001.vmdk", VmdkSparse(1L << 30)), "2026-01-01T00:00:00Z", "2026-03-01T00:00:00Z"),
+            WalkRow(W("Virtual Disk-s002.vmdk", VmdkSparse(1L << 30)), "2026-01-03T00:00:00Z", "2026-02-01T00:00:00Z", "False"),
+            WalkRow(W("Virtual Disk-s003.vmdk", VmdkSparse(1L << 30)), "2026-01-03T00:00:00Z", "2026-02-01T00:00:00Z"),
+            WalkRow(W("Virtual Disk-000002.vmdk", descriptor), "2026-04-01T00:00:00Z", "2026-04-01T00:00:00Z"),
+            WalkRow(W("Virtual Disk-000002-s001.vmdk", VmdkSparse(1L << 30)), "2026-04-01T00:00:00Z", "2026-05-01T00:00:00Z"),
+            WalkRow(W("Virtual Disk-000002-s002.vmdk", VmdkSparse(1L << 30)), "2026-04-01T00:00:00Z", "2026-05-02T00:00:00Z"),
+        };
+        var lone = Path.Combine(directory.Path, "lone.qcow2");
+        File.WriteAllBytes(lone, Qcow2(1L << 34));
+        walk.Add(WalkRow(lone, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"));
+        var junk = Path.Combine(directory.Path, "broken.vdi");
+        File.WriteAllBytes(junk, new byte[100]);
+        walk.Add(WalkRow(junk, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "False"));
+
+        var (facts, footprint) = Run(_ => { }, walk);
+        var disks = facts.Where(f => f.SubArtifact == "Virtual Machine Disk Files").ToDictionary(f => Path.GetFileName(f.Fields["path"]!));
+        Assert.Equal(new[] { "Virtual Disk-000002.vmdk", "Virtual Disk.vmdk", "broken.vdi", "lone.qcow2" }, disks.Keys.Order(StringComparer.Ordinal));
+
+        var main = disks["Virtual Disk.vmdk"].Fields;
+        Assert.Equal("4", main["extent_count"]);
+        Assert.Equal("Virtual Disk-s001.vmdk | Virtual Disk-s002.vmdk | Virtual Disk-s003.vmdk | Virtual Disk.vmdk", main["extents"]);
+        Assert.Equal("8", main["record_count"]);
+        Assert.Equal((3L << 30).ToString(), main["virtual_capacity_bytes"]); // descriptor carries none; summed over extents
+        Assert.Equal("2026-01-01T00:00:00Z", main["created_utc"]);
+        Assert.Equal("2026-03-01T00:00:00Z", main["modified_utc"]);
+        Assert.Equal("False", main["signatureVerified"]);
+        Assert.Equal("virtual disk", main["record_type"]);
+        Assert.Contains("HEADER ONLY", main["examination_note"]!);
+        Assert.Equal(walk.Take(4).Sum(f => long.Parse(f.Fields["size_bytes"]!)).ToString(), main["size_bytes"]);
+        Assert.Equal("3", disks["Virtual Disk-000002.vmdk"].Fields["extent_count"]);
+        Assert.Equal("1", disks["lone.qcow2"].Fields["extent_count"]);
+        Assert.Equal("QCOW3", disks["lone.qcow2"].Fields["disk_format"]);
+        // An unrecognised image still appears, saying its magic was not matched.
+        Assert.Contains("magic not matched", disks["broken.vdi"].Fields["disk_format"]!);
+
+        // Every walk row's file is named by exactly one disk row: the module drops only those.
+        var covered = disks.Values.SelectMany(VirtualMachineCollector.PiecePaths).ToList();
+        Assert.Equal(walk.Select(f => f.Fields["path"]!).Order(StringComparer.Ordinal), covered.Order(StringComparer.Ordinal));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("18 file rows consolidated into 4 disks (5 extents collapsed)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_disk_whose_header_cannot_be_read_still_gets_its_row_from_the_walk()
+    {
+        using var directory = new TempDirectory();
+        var gone = Path.Combine(directory.Path, "vanished.vdi");
+        var row = new Fact("test.module", "Virtual Machine Disk Files", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["category"] = "Virtual Machine Disk Files", ["path"] = gone, ["size_bytes"] = "42" });
+
+        var (facts, _) = Run(_ => { }, new[] { row });
+        var fact = Assert.Single(facts);
+        Assert.Equal(gone, fact.Fields["path"]);
+        Assert.Equal("42", fact.Fields["size_bytes"]);
+        Assert.Null(fact.Fields["disk_format"]);
+        Assert.Equal("1", fact.Fields["record_count"]);
+    }
+
+    [Theory]
+    [InlineData("/v/Virtual Disk-s001.vmdk", "/v/Virtual Disk.vmdk")]
+    [InlineData("/v/Virtual Disk-000002-s017.vmdk", "/v/Virtual Disk-000002.vmdk")]
+    [InlineData("/v/disk-flat.vmdk", "/v/disk.vmdk")]
+    [InlineData("/v/win7-work.qcow2", "/v/win7-work.qcow2")]
+    [InlineData("/v/my-s001.vdi", "/v/my-s001.vdi")] // only VMDK extents fold
+    public void Extent_files_map_to_their_descriptor(string path, string key)
+    {
+        if (OperatingSystem.IsWindows()) return; // Path.Combine separators differ
+        Assert.Equal(key, VirtualMachineCollector.LogicalDiskKey(path));
+    }
 }
