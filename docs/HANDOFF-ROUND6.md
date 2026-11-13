@@ -2,6 +2,8 @@
 
 Branch `ui/apple-redesign`. Read `docs/HANDOFF-ROUND5.md` first (standing rules §1, briefs §5 still apply), then this file. **Keep this file updated after every piece of work.**
 
+> **START HERE (new chat, 2026-11-14):** resume §2a's "Next, in order" list. Nothing in §2a/§3/§4 moved since the stop — the 2026-11-13 follow-up session only did the iPhone issuer (§4b), which the operator has **PARKED for later**: don't touch it unless asked.
+
 ## 1. New standing operator rules (this session)
 
 | Rule | Detail |
@@ -59,7 +61,7 @@ Full `dotnet test --blame-hang-timeout 5m` (known flakes: `SqliteHardeningTests.
 4. `.claude/skills/synced` (481) + `.agents/skills` (344) — exclude vs keep?
 5. Adopt §1c "investigator's chair" rule into CLAUDE.md (wording in §14.8)?
 
-## 4b. iPhone offline licence issuer — PARTLY BUILT (2026-11-13, operator: "stop and commit")
+## 4b. iPhone offline licence issuer — PARKED, partly built (commit aa55637; operator: "we will do this later")
 
 Gateway waived by operator. Answers: seed is `dev-provisioning.json` in the iPhone Files app; **free Apple ID** (re-sign every 7 days); operator is installing full Xcode (not present at stop — only CommandLineTools).
 
