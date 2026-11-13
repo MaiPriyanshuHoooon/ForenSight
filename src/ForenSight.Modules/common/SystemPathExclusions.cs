@@ -123,6 +123,16 @@ public static class SystemPathExclusions
     /// the same parent thousands of times and each test is two File.Exists calls.</summary>
     private static readonly Dictionary<string, bool> OutputDirCache = new(StringComparer.Ordinal);
 
+    /// <summary>The three files every completed ForenSight run writes side by side into its output folder.</summary>
+    private static readonly string[] RunFolderMarkers = { "facts.json", "footprint.json", "SHA256SUMS.txt" };
+
+    /// <summary>True when <paramref name="dir"/> is an earlier ForenSight run's output folder — our own report, never evidence of the suspect.</summary>
+    public static bool IsForenSightRunFolder(string dir)
+    {
+        try { return RunFolderMarkers.All(m => File.Exists(Path.Combine(dir, m))); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
     /// <summary>True when <paramref name="path"/> sits inside a directory this tool previously wrote
     /// a report into. Walks the ancestor chain, because the carved files sit a level or two below
     /// the folder carrying the markers.</summary>

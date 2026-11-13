@@ -11,6 +11,9 @@ internal static class UserFilePaths
     private static readonly string[] ProjectToolDirs = { ".git", ".tox", ".venv" };   // tool bookkeeping wherever a project sits
     private static readonly string[] AppDataVendors = { "Temp", "Packages", "Microsoft", "Google", "Mozilla", "Programs", "Adobe", "npm", "Code", "pip", "JetBrains", "Apple", "Apple Computer", "Discord", "Slack", "Zoom", "Dropbox", "Spotify", "Nuitka", "NuGet", "Docker", "Postman", "Opera Software", "BraveSoftware", "Comms", "ConnectedDevices", "CrashDumps", "D3DSCache", "VirtualStore" };
 
+    // An array, not Split('/', '\\', opts): that binds '\\' to the int COUNT overload and never splits a Windows path.
+    private static readonly char[] PathSeparators = { '/', '\\' };
+
     internal const string SystemFolder = "system folder", ToolCache = "tool cache", AppData = "app data", NoiseRule = "system-noise rule";
 
     /// <summary>Why a hit path is not a person's document (a system tree, a tool cache or app-data folder directly under a home, a noise rule), or null when it is one. Cloud-sync folders, trash and user-named hidden folders (~/.private, C:\stash, UNC shares, %APPDATA%\stash) DO count: they are where files get hidden.
@@ -18,7 +21,7 @@ internal static class UserFilePaths
     internal static string? NotUserFileReason(string? path, Func<string, bool> noise)
     {
         if (string.IsNullOrEmpty(path)) return null;
-        var parts = path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
+        var parts = path.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length > 3 && parts[0] == "System" && parts[1] == "Volumes" && parts[2] == "Data") parts = parts[3..];   // macOS Data volume
         if (parts.Length > 0 && SystemRoots.Contains(parts[0], StringComparer.Ordinal)) return SystemFolder;
         if (parts.Length > 1 && parts[0].EndsWith(':') && WinSystemDirs.Contains(parts[1], StringComparer.OrdinalIgnoreCase)) return SystemFolder;
@@ -33,6 +36,15 @@ internal static class UserFilePaths
         }
         if (parts.Any(p => ProjectToolDirs.Contains(p, StringComparer.OrdinalIgnoreCase))) return ToolCache;
         return noise(path) ? NoiseRule : null;
+    }
+
+    /// <summary>True for a rooted path under no home folder (/Volumes/USB/x, /mnt/x, C:\stash\x, a UNC share): it may still be the user's file, but it is never labelled a user document.</summary>
+    internal static bool IsOutsideHome(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !(path[0] is '/' or '\\' || path.Length > 1 && path[1] == ':')) return false;
+        var parts = path.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 3 && parts[0] == "System" && parts[1] == "Volumes" && parts[2] == "Data") parts = parts[3..];   // macOS Data volume
+        return HomeChildIndex(parts) < 0;
     }
 
     /// <summary>Index of the first segment inside a home folder (/Users/x, /home/x, /root, C:\Users\x), or -1 when the path is not under one.</summary>

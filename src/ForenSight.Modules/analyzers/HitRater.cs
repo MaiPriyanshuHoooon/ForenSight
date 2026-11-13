@@ -37,7 +37,7 @@ internal static class HitRater
     }
 
     private static string Label(HitSens s) => s switch { HitSens.Secret => "secret", HitSens.Financial => "financial identifier", HitSens.NationalId => "national ID", HitSens.Contact => "contact detail", _ => "technical identifier" };
-    private static string Where(bool userFile) => userFile ? "user document" : "not in a user file";
+    private static string Where(bool userFile, bool outsideHome = false) => !userFile ? "not in a user file" : outsideHome ? "file outside a home folder" : "user document";   // a path outside every home is never called a user document
 
     private sealed class Pts
     {
@@ -46,12 +46,12 @@ internal static class HitRater
         public void Fail(string why) { if (!Veto) { Veto = true; Failed = why; } }
     }
 
-    private static HitRating Finish(HitSens sens, Pts p, bool userFile, Severity cap = Severity.High)
+    private static HitRating Finish(HitSens sens, Pts p, bool userFile, Severity cap = Severity.High, bool outsideHome = false)
     {
         var conf = p.Veto ? HitConf.Weak : (HitConf)Math.Min(3, p.N);
         var tier = Tier(sens, conf, userFile, cap);
         var text = p.Veto ? $"weak: failed {p.Failed}" : conf == HitConf.Weak ? "weak: shape only" : $"{conf.ToString().ToLowerInvariant()}: {string.Join(" + ", p.Passed)}";
-        var basis = p.Veto ? $"{Label(sens)} · failed check · {Where(userFile)}" : $"{Label(sens)} · {conf.ToString().ToLowerInvariant()} · {Where(userFile)}";
+        var basis = p.Veto ? $"{Label(sens)} · failed check · {Where(userFile, outsideHome)}" : $"{Label(sens)} · {conf.ToString().ToLowerInvariant()} · {Where(userFile, outsideHome)}";
         return new(tier, conf, text, basis);
     }
 
@@ -118,7 +118,7 @@ internal static class HitRater
         HasWord(window, (KeywordHashAnalyzerModule.ProximityKeywords.TryGetValue(k, out var a) ? a : Array.Empty<string>()).Concat(Extra.TryGetValue(k, out var b) ? b : Array.Empty<string>()));
 
     /// <summary>Rate one PII hit. <paramref name="text"/> is the field value the hit came from and <paramref name="path"/> the source file, both only for context checks.</summary>
-    internal static HitRating RatePii(PiiHit hit, string text, string? fieldName, string? path, bool userFile, bool knownPublic)
+    internal static HitRating RatePii(PiiHit hit, string text, string? fieldName, string? path, bool userFile, bool knownPublic, bool outsideHome = false)
     {
         var sens = SensOf(hit.Kind);
         if (knownPublic) return new(Severity.Low, HitConf.Weak, "weak: known public value (token contract, test card, example)", "known public value");
@@ -210,7 +210,7 @@ internal static class HitRater
             case PiiKind.Jwt: Jwt(v, lab, p); break;
             default: Secret(hit, v, text, win, lab, path, fieldName, p); break;
         }
-        return Finish(sens, p, userFile, CapOf(hit.Kind));
+        return Finish(sens, p, userFile, CapOf(hit.Kind), outsideHome);
     }
 
     private static string Digits(string v) => new(v.Where(char.IsAsciiDigit).ToArray());
@@ -445,7 +445,7 @@ internal static class HitRater
     private static readonly Regex LabelBefore = new(@"(?:no\.?|number|#|id|reg(?:istration)?|licen[cs]e|plate|handle|profile|username|user|follow|account)\W{0,3}$", RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     /// <summary>Rate a keyword or regex list hit. The list's own severity is the sensitivity ceiling; confidence steps it down, and 3+ distinct co-occurring terms in a user file step a keyword list up one tier.</summary>
-    internal static HitRating RateList(bool regex, Severity listSev, bool wholeWord, string matched, string text, int offset, string? path, bool userFile, int coTerms)
+    internal static HitRating RateList(bool regex, Severity listSev, bool wholeWord, string matched, string text, int offset, string? path, bool userFile, int coTerms, bool outsideHome = false)
     {
         if (listSev == Severity.Low) return new(Severity.Low, HitConf.Plausible, "plausible: operator list match", "operator list · low");
         var p = new Pts();
@@ -465,7 +465,7 @@ internal static class HitRater
             }
             var conf = p.Veto ? HitConf.Weak : (HitConf)Math.Min(3, p.N);
             var sev = (Severity)Math.Min((int)Tier(HitSens.Secret, conf, userFile), (int)listSev);
-            return new(sev, conf, p.Veto ? $"weak: failed {p.Failed}" : $"{conf.ToString().ToLowerInvariant()}: {string.Join(" + ", p.Passed)}", $"secret · {(p.Veto ? "failed check" : conf.ToString().ToLowerInvariant())} · {Where(userFile)}");
+            return new(sev, conf, p.Veto ? $"weak: failed {p.Failed}" : $"{conf.ToString().ToLowerInvariant()}: {string.Join(" + ", p.Passed)}", $"secret · {(p.Veto ? "failed check" : conf.ToString().ToLowerInvariant())} · {Where(userFile, outsideHome)}");
         }
         if (regex) { p.Ok("operator pattern matched"); if (LabelBefore.IsMatch(text[Math.Max(0, offset - 40)..Math.Min(text.Length, Math.Max(0, offset))])) p.Ok("label before the value"); }
         else { p.Ok(wholeWord ? "whole-word term match" : "substring term match", wholeWord ? 2 : 1); if (coTerms >= 3) p.Ok($"{coTerms} distinct list terms in the same file"); }
@@ -474,7 +474,7 @@ internal static class HitRater
         if (c == HitConf.Confirmed && !regex && userFile) s = (Severity)Math.Min((int)Severity.High, (int)s + 1);
         else s = (Severity)Math.Max(0, (int)s - Math.Max(0, 2 - (int)c));
         if (!userFile && s > Severity.Low) s--;
-        return new(s, c, $"{c.ToString().ToLowerInvariant()}: {string.Join(" + ", p.Passed)}", $"operator list · {c.ToString().ToLowerInvariant()} · {Where(userFile)}");
+        return new(s, c, $"{c.ToString().ToLowerInvariant()}: {string.Join(" + ", p.Passed)}", $"operator list · {c.ToString().ToLowerInvariant()} · {Where(userFile, outsideHome)}");
     }
 
     /// <summary>The co-occurrence step-up: a whole-word (Validated) list hit in a user file, with 3+ distinct terms of that list in the same file, goes up one tier (never above High). Null when it does not apply.</summary>

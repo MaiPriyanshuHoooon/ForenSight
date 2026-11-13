@@ -1397,7 +1397,10 @@ internal static class CorrelationTable
     /// <summary>Sub-artifacts that are not acts, each with the reason (tripwire-tested against the About-this-artifact registry).</summary>
     public static readonly IReadOnlyDictionary<string, string> NotAnAct = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk, ["Event Record"] = "uncurated Lab catch-all bucket; curated event ids are projected under their own sub-artifacts",
+        ["Spotlight Store"] = Bulk, ["Document Content"] = Bulk,
+        ["Document Extraction"] = "a content match inside a file, not an act; the file's own acts are projected from file-system and activity sources",
+        ["Files With No Findings"] = "coverage disclosure of files read without a hit; records no act",
+        ["Event Record"] = "uncurated Lab catch-all bucket; curated event ids are projected under their own sub-artifacts",
         ["APFS Snapshot (Deleted)"] = Bulk, ["ext4 Journal (Deleted)"] = Bulk, ["XFS Log (Deleted)"] = Bulk,
         ["Btrfs Backup Roots / Orphaned Leaves (Deleted)"] = Bulk, ["Podman Deleted File (Whiteout)"] = Bulk,
         ["Podman Upper Layer"] = Bulk, ["Podman Volume Content"] = Bulk, ["Podman Image Baseline"] = Bulk, ["Podman Container Changes"] = Bulk,

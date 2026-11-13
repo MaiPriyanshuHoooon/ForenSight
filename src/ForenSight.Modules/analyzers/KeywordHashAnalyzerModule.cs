@@ -419,6 +419,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 cancellationToken.ThrowIfCancellationRequested();
                 var findingsBefore = findings.Count;
                 var userFile = fieldMatches[factIndex].Length > 0 && UserFilePaths.IsUserFile(fact, docNoise);   // one path test per fact, only when it has hits
+                var outsideHome = userFile && !fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) && UserFilePaths.IsOutsideHome(SourcePath(fact));   // labelled, never called a user document
 
                 // ---- keyword/regex/PII text matching over every string field this fact carries ----
                 foreach (var fm in fieldMatches[factIndex])
@@ -430,7 +431,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         foreach (var hit in keywordHits[l])
                             {
                                 var typed = fact.SubArtifact == "Search Terms" && fieldName == "term";   // what the person typed counts as their own act
-                                var r = HitRater.RateList(false, list.Severity, list.WholeWord, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || typed, 0);
+                                var r = HitRater.RateList(false, list.Severity, list.WholeWord, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || typed, 0, outsideHome);
                                 if (!kwGroups.TryGetValue((SourcePath(fact) ?? "", list.Name), out var grp)) kwGroups[(SourcePath(fact) ?? "", list.Name)] = grp = new();
                                 grp.Add((findings.Count, hit.MatchedValue.ToLowerInvariant(), userFile || typed, list.Severity, r.Conf));
                                 findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence));
@@ -442,7 +443,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         var list = regexLists[l];
                         foreach (var hit in regexHits[l])
                             {
-                                var r = HitRater.RateList(true, list.Severity, false, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || (fact.SubArtifact == "Search Terms" && fieldName == "term"), 0);
+                                var r = HitRater.RateList(true, list.Severity, false, hit.MatchedValue, value, hit.Offset, SourcePath(fact), userFile || (fact.SubArtifact == "Search Terms" && fieldName == "term"), 0, outsideHome);
                                 findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, r.Severity, list.Seize, r.Basis, r.Confidence));
                             }
                     }
@@ -470,7 +471,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                                 phoneIdentifierSkipped.AddOrUpdate((fact.SubArtifact, fieldName), 1, (_, n) => n + 1);
                                 continue;
                             }
-                            var rating = HitRater.RatePii(hit, value, fieldName, SourcePath(fact), userFile, knownPublic.Contains(hit.MatchedValue));
+                            var rating = HitRater.RatePii(hit, value, fieldName, SourcePath(fact), userFile, knownPublic.Contains(hit.MatchedValue), outsideHome);
                             var (severity, basis) = (rating.Severity, rating.Basis);
                             var occurrence = new PiiOccurrence(
                                 $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
@@ -603,7 +604,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     if (HitRater.CoOccurrenceTier(conf, user, listSev, distinct) is not { } up) continue;
                     var f = findings[idx]; var fields = new Dictionary<string, string?>(f.Fields);
                     fields["confidence"] = $"confirmed: whole-word term match + {distinct} distinct list terms in the same file";
-                    fields["severity_basis"] = "operator list · confirmed · user document";
+                    fields["severity_basis"] = "operator list · confirmed · " + (f.Fields.TryGetValue("severity_basis", out var was) && was?.LastIndexOf(" · ", StringComparison.Ordinal) is int at and >= 0 ? was[(at + 3)..] : "user document");   // keeps the hit's own location label
                     findings[idx] = f with { Fields = fields, Severity = up };
                 }
             }
