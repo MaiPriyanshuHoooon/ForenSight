@@ -1116,6 +1116,21 @@ Real-host result vs the plan's 2026-11-12 numbers (store rolled a day): 823 vs 8
 
 Back-fill: Android `App Usage` still carries `duration_seconds` and the old shape; it needs the same sittings pass before the report's screen-time view can take it.
 
+### macOS App Intents — bursts, incoming dropped (round 8, 2026-11-14)
+
+Collector `MacExecutionUsageCollector.AddIntentBursts`. Measured on the round-7 sweep (6,526 rows, one field: intent label) and a copy of the live knowledgeC (6,826 rows: source app, `INTENTCLASS`, `DIRECTION`, `DONATEDBYSIRI`).
+
+| Question | Answer |
+|---|---|
+| (a) On-scene | Which app did the person message or call from, when, how heavily, on which days; did they ask Siri; what alarm/media actions. |
+| (b) Kept | Direction 1 (outgoing: WhatsApp 4,887 + 41 calls, Instagram 728, Snapchat 20, Messages 5, Calls 50) and direction 0 (Music 122, alarms 75): a person's act. Missing direction field: kept (fail open). |
+| (c) Removed | Direction 2 (incoming): 897 rows (Gmail 210, Snapchat 292, WhatsApp 156, Telegram 83, Messages 86, InCallService 65, other 5). Someone else's act; the row holds no sender, text or number, and would exist with the person asleep. Per-app counts in the footprint. |
+| (d) Edge | A received message as the only trace: the row proves only "app X got something at T" and the app's own store holds the rest; removed with counts disclosed. Unknown direction and Siri-donated rows stay. |
+| §1b | `DIRECTION` describes the interaction (the act), safe to filter on. The source bundle id is the writer, so it names the app (a column) but never decides. Direction 0 is "not directional", not "machinery": kept. |
+| §2c | Same app + intent + direction under 300 s apart = one burst row: `time_utc` first, `last_time_utc`, `record_count`, `raw_times` (all kept). |
+
+Real host (unelevated, own account): 6,826 donations -> 638 burst rows (5,929 donations kept, 897 incoming dropped, 6,826 = 5,929 + 897). Per app/intent: WhatsApp messages 357, Music 72, Instagram 69, alarms 56, calls 68, Snapchat 10. Correlation: now `Range` with `bundle_id` join key. Brief updated (template.html not rebuilt: round-8 owner).
+
 ### Volume boundary across modules (2026-11-13, operator rule "no module may scan a drive I didn't select")
 
 Amendment in `docs/gateways/file-category.md`. Shared rule: `MountBoundary` (target's own volume only; host system group when target is `/`; Windows other drive letters skipped; `/Volumes`, `/media`, `/mnt`, `/run/media` skipped even if the mount table is unreadable). Rule refined: no module SCANS an unselected drive. Routed through MountBoundary: File Types removable intake, File Hash (`--hash-all` Windows drives + Unix mount pruning), content extraction. EXEMPT fixed-path OS-kept records, read on mounted volumes and disclosed: Trash `.Trashes/<uid>`, FSEvents `.fseventsd`, Spotlight `.Spotlight-V100`, encryption state of attached drives, USB/device history (list: `docs/gateways/file-category.md` amendment). Tripwire: `NoUnselectedVolumeTests` (exempt files listed there).

@@ -107,6 +107,89 @@ internal static class MacExecutionUsageCollector
         return map;
     }
 
+    /// <summary>One <c>/app/intents</c> donation with its source app and the interaction's own fields (null when the schema lacks them).</summary>
+    internal readonly record struct IntentRow(string? Value, DateTimeOffset Start, int OffsetMinutes, string? Bundle, string? Class, string? Verb, long? Direction, long? Siri);
+
+    /// <summary>Joins the intent rows to their source app and structured metadata; an older or synthetic schema falls back to the bare rows.</summary>
+    private static async Task<List<IntentRow>> ReadIntentRowsAsync(SqliteConnection conn, List<UsageRow> bare, CancellationToken ct)
+    {
+        if (bare.Count == 0) return new();
+        try
+        {
+            using var c = conn.CreateCommand();
+            c.CommandText =
+                $"""
+                SELECT o.ZVALUESTRING, o.ZSTARTDATE, o.ZSECONDSFROMGMT, s.ZBUNDLEID,
+                       m.Z_DKINTENTMETADATAKEY__INTENTCLASS, m.Z_DKINTENTMETADATAKEY__INTENTVERB,
+                       m.Z_DKINTENTMETADATAKEY__DIRECTION, m.Z_DKINTENTMETADATAKEY__DONATEDBYSIRI
+                FROM ZOBJECT o LEFT JOIN ZSOURCE s ON s.Z_PK = o.ZSOURCE LEFT JOIN ZSTRUCTUREDMETADATA m ON m.Z_PK = o.ZSTRUCTUREDMETADATA
+                WHERE o.ZSTREAMNAME = '/app/intents' AND o.ZSTARTDATE IS NOT NULL
+                ORDER BY o.ZSTARTDATE DESC LIMIT {RowCap};
+                """;
+            var rows = new List<IntentRow>();
+            using var r = await c.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                rows.Add(new IntentRow(r.IsDBNull(0) ? null : r.GetString(0), BrowserSqliteAcquisition.FromMacAbsoluteTime(r.GetDouble(1))!.Value,
+                    r.IsDBNull(2) ? 0 : (int)r.GetDouble(2) / 60, r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4),
+                    r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetInt64(6), r.IsDBNull(7) ? null : r.GetInt64(7)));
+            return rows;
+        }
+        catch (SqliteException)
+        {
+            return bare.Where(b => b.Start is not null).Select(b => new IntentRow(b.Value, b.Start!.Value, (b.OffsetSeconds ?? 0) / 60, null, null, null, null, null)).ToList();
+        }
+    }
+
+    private static readonly string[] AlarmClasses = { "MTUpdateAlarmIntent", "MTCreateAlarmIntent", "CreateAlarmIntent" };
+
+    /// <summary>
+    /// One person's burst of the same act in one app is one row (donations under <see cref="SittingGapSeconds"/> apart merge, every
+    /// time kept in <c>raw_times</c>). Incoming donations (interaction direction 2) are another party's act and are dropped, counted per app.
+    /// Direction is read from the interaction (the act), never from the writing app; a missing direction is kept.
+    /// </summary>
+    internal static string AddIntentBursts(List<Fact> facts, string moduleId, List<IntentRow> rows)
+    {
+        if (rows.Count == 0) return $"{SubIntents}: 0 /app/intents row(s).";
+        var incoming = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        var kept = new List<IntentRow>();
+        foreach (var r in rows)
+        {
+            if (r.Direction == 2) incoming[r.Bundle ?? "(no app)"] = incoming.GetValueOrDefault(r.Bundle ?? "(no app)") + 1;
+            else kept.Add(r);
+        }
+        var bursts = new List<(IntentRow First, List<DateTimeOffset> Times)>();
+        foreach (var g in kept.GroupBy(r => (r.Bundle, r.Class ?? r.Value, r.Direction)))
+        {
+            (IntentRow First, List<DateTimeOffset> Times)? cur = null;
+            foreach (var r in g.OrderBy(x => x.Start))
+            {
+                if (cur is { } c && (r.Start - c.Times[^1]).TotalSeconds <= SittingGapSeconds) c.Times.Add(r.Start);
+                else { if (cur is { } done) bursts.Add(done); cur = (r, new List<DateTimeOffset> { r.Start }); }
+            }
+            if (cur is { } last) bursts.Add(last);
+        }
+        foreach (var (f, times) in bursts.OrderByDescending(b => b.Times[0]))
+            facts.Add(new Fact(moduleId, SubIntents, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["intent"] = f.Class is not null && AlarmClasses.Contains(f.Class) ? "Alarm" : f.Value ?? "Unspecified",
+                ["action"] = f.Verb,
+                ["app"] = BundleIdNames.FriendlyName(f.Bundle),
+                ["bundle_id"] = f.Bundle,
+                ["direction"] = f.Direction switch { 1 => "Outgoing (the person acted)", 0 => "Not directional", _ => null },
+                ["time_utc"] = times[0].ToString("O"),
+                ["last_time_utc"] = times[^1].ToString("O"),
+                ["record_count"] = times.Count.ToString(),
+                ["raw_times"] = System.Text.Json.JsonSerializer.Serialize(times.Select(t => t.ToString("O"))),
+                ["local_day"] = DayOf(times[0], f.OffsetMinutes),
+                ["utc_offset_minutes"] = f.OffsetMinutes.ToString(),
+            }));
+        var inc = incoming.Count == 0 ? "none" : string.Join(", ", incoming.Select(kv => $"{kv.Key} ({kv.Value:N0})"));
+        return $"{SubIntents}: {rows.Count:N0} /app/intents donation(s) became {bursts.Count:N0} burst row(s) " +
+               $"(same app, intent and direction under {SittingGapSeconds}s apart merge; every time kept in raw_times); " +
+               $"{incoming.Values.Sum():N0} incoming donation(s) dropped as another party's act (interaction direction 2, per app: {inc}); " +
+               "donations with no direction field are kept.";
+    }
+
     /// <summary>One raw <c>ZOBJECT</c> row before sittings are built.</summary>
     internal readonly record struct UsageRow(string Stream, string? Value, DateTimeOffset? Start, DateTimeOffset? End, int? OffsetSeconds = null, long? IntValue = null);
 
@@ -272,6 +355,7 @@ internal static class MacExecutionUsageCollector
                 }
             }
         }
+        var intentRows = await ReadIntentRowsAsync(conn, intents, ct);
         cmd.CommandText = """
             SELECT ZSTREAMNAME, COUNT(*) FROM ZOBJECT
             WHERE ZSTREAMNAME IS NOT NULL AND ZSTREAMNAME NOT IN ('/app/usage', '/app/intents', '/display/isBacklit')
@@ -371,17 +455,7 @@ internal static class MacExecutionUsageCollector
                 ["brief_activations"] = System.Text.Json.JsonSerializer.Serialize(acc.Brief),
             }));
 
-        foreach (var r in intents.Where(r => r.Start is not null).OrderByDescending(r => r.Start))
-        {
-            var off = OffsetMinutesOf(r);
-            facts.Add(new Fact(moduleId, SubIntents, FactClassification.SystemContextMetric, new Dictionary<string, string?>
-            {
-                ["intent"] = r.Value ?? "Unspecified",
-                ["time_utc"] = r.Start!.Value.ToString("O"),
-                ["local_day"] = DayOf(r.Start.Value, off),
-                ["utc_offset_minutes"] = off.ToString(),
-            }));
-        }
+        var intentLine = AddIntentBursts(facts, moduleId, intentRows);
 
         footprint?.Record(FootprintKind.Other, moduleId,
             (read >= RowCap ? $"TRUNCATED: the {RowCap:N0}-row cap was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +
@@ -389,7 +463,7 @@ internal static class MacExecutionUsageCollector
             $"({noStart:N0} more dropped because they carry no start time and cannot be placed) became {runs.Count:N0} run(s): {listed.Count:N0} listed sitting(s) " +
             $"(same-app records under {SittingGapSeconds}s apart, no screen-off between; duration is time in front, not span), " +
             $"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds}s that are not listed but count in every total and sit verbatim on the '{SubUsageDay}' facts " +
-            $"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {SubIntents}: {intents.Count:N0} /app/intents row(s) reported separately. " +
+            $"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {intentLine} " +
             $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read to break sittings, not emitted. " +
             "Streams not read, never emitted (row counts, from a count query): " +
             (excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Key} ({kv.Value:N0})"))) + ". " +

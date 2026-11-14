@@ -150,6 +150,54 @@ public sealed class MacAppUsageTests
         Assert.All(f, x => Assert.Null(x.Severity));
     }
 
+    private static async Task<SqliteConnection> IntentDb(params (string App, string Cls, string Verb, long Dir, long Siri, DateTimeOffset At)[] rows)
+    {
+        var conn = await Db(Array.Empty<R>());
+        using var c = conn.CreateCommand();
+        c.CommandText = "CREATE TABLE ZSOURCE (Z_PK INTEGER PRIMARY KEY, ZBUNDLEID VARCHAR); CREATE TABLE ZSTRUCTUREDMETADATA (Z_PK INTEGER PRIMARY KEY, Z_DKINTENTMETADATAKEY__INTENTCLASS VARCHAR, Z_DKINTENTMETADATAKEY__INTENTVERB VARCHAR, Z_DKINTENTMETADATAKEY__DIRECTION INTEGER, Z_DKINTENTMETADATAKEY__DONATEDBYSIRI INTEGER); ALTER TABLE ZOBJECT ADD COLUMN ZSOURCE INTEGER; ALTER TABLE ZOBJECT ADD COLUMN ZSTRUCTUREDMETADATA INTEGER;";
+        await c.ExecuteNonQueryAsync();
+        var i = 0;
+        foreach (var (app, cls, verb, dir, siri, at) in rows)
+        {
+            i++;
+            c.CommandText = "INSERT INTO ZSOURCE VALUES ($i,$a); INSERT INTO ZSTRUCTUREDMETADATA VALUES ($i,$c,$v,$d,$s); INSERT INTO ZOBJECT (ZSTREAMNAME,ZVALUESTRING,ZSTARTDATE,ZENDDATE,ZSECONDSFROMGMT,ZSOURCE,ZSTRUCTUREDMETADATA) VALUES ('/app/intents',$l,$t,$t,0,$i,$i)";
+            c.Parameters.Clear();
+            c.Parameters.AddWithValue("$i", i); c.Parameters.AddWithValue("$a", app); c.Parameters.AddWithValue("$c", cls); c.Parameters.AddWithValue("$v", verb);
+            c.Parameters.AddWithValue("$d", dir); c.Parameters.AddWithValue("$s", siri); c.Parameters.AddWithValue("$t", Core(at));
+            c.Parameters.AddWithValue("$l", cls == "INSendMessageIntent" ? "Messages" : cls == "INStartCallIntent" ? "Calls" : "Media");
+            await c.ExecuteNonQueryAsync();
+        }
+        return conn;
+    }
+
+    [Fact]
+    public async Task Intent_bursts_merge_per_app_keep_every_time_and_drop_only_incoming()
+    {
+        const string Wa = "net.whatsapp.WhatsApp", Ig = "com.burbn.instagram";
+        await using var conn = await IntentDb(
+            (Wa, "INSendMessageIntent", "SendMessage", 1, 0, T0), (Wa, "INSendMessageIntent", "SendMessage", 1, 0, T0),
+            (Wa, "INSendMessageIntent", "SendMessage", 1, 0, T0.AddSeconds(299)), (Wa, "INSendMessageIntent", "SendMessage", 1, 0, T0.AddSeconds(299 + 301)),
+            (Ig, "INSendMessageIntent", "SendMessage", 1, 0, T0),                       // same second, other app: its own row
+            (Wa, "INSendMessageIntent", "SendMessage", 2, 0, T0.AddSeconds(5)),         // incoming: dropped
+            (Wa, "INStartCallIntent", "StartCall", 1, 0, T0),                           // different intent: its own row
+            ("com.apple.Music", "INPlayMediaIntent", "PlayMedia", 0, 1, T0),            // no direction: kept
+            ("com.apple.mobiletimer", "MTUpdateAlarmIntent", "", 0, 0, T0));
+        var log = new FootprintLog();
+        var f = (await MacExecutionUsageCollector.ReadKnowledgeCAsync(conn, "macos.artifacts", CancellationToken.None, log)).ToList();
+        var rows = Sub(f, "App Intents");
+        Assert.Equal(6, rows.Count);
+        var burst = Assert.Single(rows, r => r.Fields["bundle_id"] == Wa && r.Fields["intent"] == "Messages" && r.Fields["record_count"] == "3");
+        using (var times = System.Text.Json.JsonDocument.Parse(burst.Fields["raw_times"]!)) Assert.Equal(3, times.RootElement.GetArrayLength());
+        Assert.Equal(T0.AddSeconds(299).ToString("O"), burst.Fields["last_time_utc"]);
+        Assert.Single(rows, r => r.Fields["bundle_id"] == Wa && r.Fields["intent"] == "Messages" && r.Fields["record_count"] == "1");
+        Assert.Equal(9 - 1, rows.Sum(r => int.Parse(r.Fields["record_count"]!)));   // every non-incoming donation survives in a row
+        Assert.Contains(rows, r => r.Fields["intent"] == "Alarm");
+        Assert.Contains(rows, r => r.Fields["intent"] == "Media" && r.Fields["direction"] == "Not directional");
+        var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("incoming donation(s) dropped")).Detail;
+        Assert.Contains($"1 incoming donation(s) dropped", line);
+        Assert.Contains($"{Wa} (1)", line);
+    }
+
     [Fact]
     public async Task Overlapping_and_nested_records_count_once_and_no_hourly_cell_passes_an_hour()
     {

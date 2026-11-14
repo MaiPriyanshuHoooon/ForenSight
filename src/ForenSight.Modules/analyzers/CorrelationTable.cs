@@ -1244,7 +1244,8 @@ internal static class CorrelationTable
 
         Add(Mac, "App Usage", new Projection(ActKind.Executed, TimeKind.Range, F("start_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id"), K(JoinKind.Name, Norm.ToolName, "app")), Item: F("app", "bundle_id"), Detail: F("Time in front|focused_seconds", "Focus records|record_count"),
             EndFields: F("end_utc")));
-        Add(Mac, "App Intents", new Projection(ActKind.Communicated, TimeKind.Exact, F("time_utc"), Item: F("intent"), Detail: F("Intent|intent")));
+        Add(Mac, "App Intents", new Projection(ActKind.Communicated, TimeKind.Range, F("time_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "bundle_id")), Item: F("app", "intent"), Detail: F("Intent|intent", "Donations|record_count"),
+            EndFields: F("last_time_utc")));
         Add(Mac, "Download Provenance (Quarantine)", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),   // the downloading app is an agent, not a person: no account
             Item: F("file_name"), Detail: F("Source|downloaded_from_url", "Downloaded by|responsible_app_name"), Group: Triage.Internet, Sig: Sig.Family));
         Add(Mac, "Downloads Without Source URL", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),

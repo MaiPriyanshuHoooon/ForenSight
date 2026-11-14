@@ -102,3 +102,8 @@ Build the rule with survival asserts, footprint counts (zero-match rules visible
 - ContentIdentity back-fill rows OPEN in MODULE-INTELLIGENCE-PASS: filecategory, thumbnails, liveioc (record), linux.containers.lab (record), `ContentSanitizer.HashAndPreview` (plain FileStream, Linux atime).
 - Shortcuts gate trusts the app-declared action id (audit F6, low).
 - Windows + Linux stricter noise rounds (investigator's chair), round-5 carry-overs, knowledgeC person-act streams.
+
+## 6. Progress log
+
+- **3b DONE (uncommitted).** App Intents: incoming (direction 2) dropped with per-app footprint counts; outgoing + no-direction kept; same app/intent/direction donations <300 s merged into burst rows (`record_count`, `raw_times`). Real host unelevated (case 2026-CF-1118): 6,826 donations → 638 rows (5,929 kept in bursts + 897 incoming dropped). Targeted tests 1271/0/1. Correlation moved to `Range` with `bundle_id` join key. Output `/Volumes/exFAT/ForenSight-runs/2026-11-14-round8/intents/`.
+- **3a:** plan in progress (Opus planner) → `docs/PLAN-HIT-VALUE-AGGREGATION.md`, awaits operator approval.
