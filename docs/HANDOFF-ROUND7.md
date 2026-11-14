@@ -1,6 +1,6 @@
 # Handoff — round 7 (2026-11-14): build global dedupe + macOS noise round
 
-> **START HERE (new chat):** branch `feat/dedupe-mac-noise` (cut from `main` after the merge `15c5b1b`). Read CLAUDE.md (new §1c), then this file. Both plans are APPROVED; every decision is recorded in the plan files. Launch §3 briefs, run them in parallel (different files), then §4.
+> **DONE + MERGED 2026-11-14. Next chat: read `docs/HANDOFF-ROUND8.md`.**
 
 ## 1. State at handoff
 
