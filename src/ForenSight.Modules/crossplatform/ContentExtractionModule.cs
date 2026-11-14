@@ -182,6 +182,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                 foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, excludedRoots: excludedRoots, ownPaths: ownPaths))
                     if (seen.Add(candidate))
                         candidates.Add(candidate);
+            candidates = ReadableCandidates(candidates, context.Footprint, Id, context.Workers);
 
             // Per-file, on the file actually being read — a Lab sweep opens tens of thousands of
             // documents and OCRs the images among them, and "Content Extraction" on its own for two
@@ -197,16 +198,23 @@ public sealed class ContentExtractionModule : ICollectorModule
             // Resolved once here, applied per file below, disclosed once after the walk.
             var textless = new TextlessFilter();
             var windowsRules = DocumentContentWindowsRules.CreateIfWindows(context, Id, cancellationToken);
-            await Parallel.ForEachAsync(candidates,
-                // One core left free, deliberately. This module runs IN-PROCESS with the GUI, and it
-                // is the only collector that also spawns a child process per image (tesseract, via
-                // OcrSidecarRunner). Saturating every core starved the UI thread of scheduling and
-                // the operator saw the live spinner and counter stutter — while Activity Monitor
-                // showed the app itself using little CPU and under 500MB, because the load was in
-                // the tesseract CHILDREN, not in this process. Costs a fraction of throughput on a
-                // multi-core host and buys a responsive scan screen.
-                new ParallelOptions { MaxDegreeOfParallelism = context.CapWorkers(Math.Max(1, Environment.ProcessorCount - 1)), CancellationToken = cancellationToken },
-                async (path, ct) =>
+            // Content identity (docs/PLAN-CONTENT-IDENTITY.md): files sharing a size are SHA-256-hashed once, the first of each content
+            // in sweep order is its leader, and a byte-identical repeat becomes a light row instead of a second extraction.
+            var identity = ContentIdentity.For(context);
+            var workers = context.CapWorkers(Math.Max(1, Environment.ProcessorCount - 1));
+            context.Progress.SetActivity($"Fingerprinting {candidates.Count:N0} candidate(s) for byte-identical copies");
+            var plan = await identity.PlanAsync(candidates, (p, size) => ContentExtraction.WillBeOpened(p, size, context.OcrEnabled), workers, cancellationToken,
+                preferLeader: p => IsUserDocumentRoot(DocumentRoots.LabelFor(p, sweepRoots)));   // the user's own copy carries the text, so the headline hit is rated there
+            var leadersWithCopies = plan.LeaderOf.Values.ToHashSet(StringComparer.Ordinal);
+            var outcomes = new ConcurrentDictionary<string, LeaderOutcome>(StringComparer.Ordinal);
+            var copyFallbacks = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+            var copyRows = 0;
+            var copiesDropped = 0;
+            var leaders = candidates.Where(c => !plan.LeaderOf.ContainsKey(c)).ToList();
+            var copies = candidates.Where(plan.LeaderOf.ContainsKey).ToList();
+
+            // One per-file unit, shared by the leader pass and by a copy whose leader did not extract cleanly.
+            async ValueTask ExtractOneAsync(string path, CancellationToken ct)
                 {
                     // Per-file containment (task requirement): a hostile/corrupt document must
                     // never lose the facts already gathered from every other candidate. Extract.cs
@@ -225,11 +233,13 @@ public sealed class ContentExtractionModule : ICollectorModule
                         // Rewritten BEFORE publishing, never after: ScanRunner de-duplicates published
                         // facts by reference, so publishing the original and later returning a rewritten
                         // copy would store both.
-                        var stamped = fileFacts
-                            .Select(f => WithSourceRoot(f, sweepRoots))
+                        var rooted = fileFacts.Select(f => WithSourceRoot(f, sweepRoots)).ToList();
+                        var stamped = rooted
                             .Where(textless.Keep)
                             .Select(f => windowsRules is null ? f : windowsRules.Classify(f))
                             .ToList();
+                        if (leadersWithCopies.Contains(path))
+                            outcomes[path] = LeaderOutcome.Of(path, rooted, stamped);
                         foreach (var fact in stamped)
                             facts.Add(fact);
                         if (stamped.Count > 0)
@@ -259,7 +269,46 @@ public sealed class ContentExtractionModule : ICollectorModule
                         context.Footprint.Record(FootprintKind.Other, Id,
                             $"Content Extraction: '{path}' skipped after an unhandled extractor failure — {ex.GetType().Name}: {ex.Message}.");
                     }
-                });
+                }
+
+            // One core left free, deliberately: this module runs in-process with the GUI and spawns a tesseract child per image, so saturating
+            // every core stalled the UI thread (the load was in the children, not this process).
+            var ordered = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellationToken };
+            await Parallel.ForEachAsync(leaders, ordered, ExtractOneAsync);
+
+            // Phase 2: the repeats. Each one's leader has finished, so a clean leader means a light row, no body read.
+            await Parallel.ForEachAsync(copies, ordered, async (path, ct) =>
+            {
+                var leader = plan.LeaderOf[path];
+                var format = ContentExtraction.FormatFor(path)!;
+                var sha = await identity.Sha256Async(path, ct);
+                outcomes.TryGetValue(leader, out var outcome);
+                if (CopyFallbackReason(sha, plan.ShaOf.GetValueOrDefault(path), outcome) is { } fallback)
+                {
+                    copyFallbacks.AddOrUpdate(fallback, 1, (_, n) => n + 1);   // this copy reads its own body
+                    await ExtractOneAsync(path, ct);
+                    return;
+                }
+                context.Progress.SetActivity($"{Path.GetFileName(path)} ({Interlocked.Increment(ref extracted):N0} of {candidates.Count:N0})");
+                try { identity.NoteCopySkipped(new FileInfo(path).Length); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                if (outcome.UsedOcr) identity.NoteOcrAvoided();
+                if (outcome.Kind == LeaderOutcomeKind.Dropped)
+                {
+                    // The leader's rows were all withheld (no readable text); the copy is withheld and tallied the same way.
+                    Interlocked.Increment(ref copiesDropped);
+                    if (outcome.Template is { } template)
+                        textless.Keep(WithSourceRoot(template with { Fields = new Dictionary<string, string?>(template.Fields) { ["path"] = path, ["directory"] = Path.GetDirectoryName(path) } }, sweepRoots));
+                    return;
+                }
+                var copy = WithSourceRoot(ContentExtraction.BuildCopyFact(Id, path, format, sha, leader, outcome.Kept), sweepRoots);
+                if (!textless.Keep(copy)) return;
+                var row = windowsRules is null ? copy : windowsRules.Classify(copy);
+                facts.Add(row);
+                Interlocked.Increment(ref copyRows);
+                context.PublishFacts(new[] { row });
+                context.Progress.ReportItems(1);
+            });
+            RecordIdentity(context, Id, identity, plan, copyRows, copiesDropped, copyFallbacks);
 
             // Both filters already ran, per file, before publication. All that is left is the
             // aggregate disclosure and the summary rows the textless filter stands up in place of
@@ -409,6 +458,8 @@ public sealed class ContentExtractionModule : ICollectorModule
 
         public bool Keep(Fact fact)
         {
+            if (ContentExtraction.IsCopyFact(fact))   // a repeat of a file whose rows were kept: it carries no text by design
+                return true;
             var hasText = fact.Fields.TryGetValue("text_content", out var text) && !string.IsNullOrWhiteSpace(text);
             var hasFailure = fact.Fields.TryGetValue("extraction_error", out var error) && !string.IsNullOrWhiteSpace(error);
 
@@ -448,6 +499,64 @@ public sealed class ContentExtractionModule : ICollectorModule
             kept.AddRange(EmitUserRootSummaries(context, moduleId, _droppedByUserRoot));
             return kept;
         }
+    }
+
+    internal enum LeaderOutcomeKind { Kept, Dropped, Transient }
+
+    /// <summary>Why a copy must read its own body, or null when it may borrow its leader's result: all three digests (planned, current, leader's emitted) must agree.</summary>
+    internal static string? CopyFallbackReason(string? currentSha, string? plannedSha, LeaderOutcome? outcome) =>
+        currentSha is null ? "unreadable at copy time"
+        : outcome is null || outcome.Kind == LeaderOutcomeKind.Transient ? "first copy did not extract cleanly"
+        : currentSha != plannedSha ? "copy changed since the identity pass"
+        : currentSha != outcome.Sha256 ? "first copy's emitted digest differs"
+        : null;
+
+    /// <summary>What the first copy of a content produced, so its repeats can mirror it: kept rows, rows all withheld as textless, or a result that may clear on retry.
+    /// Carries the leader's own kept row (its concealment signals pass to the copy) and the digest it emitted (the copy must match it).</summary>
+    internal sealed record LeaderOutcome(LeaderOutcomeKind Kind, bool UsedOcr, Fact? Template, Fact? Kept, string? Sha256)
+    {
+        public static LeaderOutcome Of(string path, IReadOnlyList<Fact> raw, IReadOnlyList<Fact> kept)
+        {
+            var transient = raw.Count == 0 || raw.Any(f => ContentExtraction.IsTransientError(f.Fields.GetValueOrDefault("extraction_error")));   // no rows at all: let each copy try itself
+            var ocr = raw.Any(f => f.Fields.GetValueOrDefault("extraction_method") is { } m && m.Contains("ocr", StringComparison.OrdinalIgnoreCase));
+            var own = raw.FirstOrDefault(f => f.Fields.GetValueOrDefault("path") == path);
+            return new LeaderOutcome(transient ? LeaderOutcomeKind.Transient : kept.Count > 0 ? LeaderOutcomeKind.Kept : LeaderOutcomeKind.Dropped, ocr, raw.FirstOrDefault(),
+                kept.FirstOrDefault(f => f.Fields.GetValueOrDefault("path") == path), own?.Fields.GetValueOrDefault("source_doc_sha256"));
+        }
+    }
+
+    /// <summary>The one disclosure line for the identity pass: what was hashed, what was not re-read, and what a repeat still costs.</summary>
+    private static void RecordIdentity(CollectionContext context, string moduleId, ContentIdentity identity, ContentIdentity.Plan plan, int copyRows, int copiesDropped, IReadOnlyDictionary<string, int> copyFallbacks)
+    {
+        var c = identity.Counters();
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: content identity — {c.Hashed:N0} file(s) SHA-256-hashed ({c.BytesHashed:N0} bytes, {c.HashSeconds:0.0}s summed across cores); " +
+            $"{plan.Distinct:N0} distinct content(s) among the {plan.Hashed:N0} file(s) that shared a size with another candidate; " +
+            $"{plan.LeaderOf.Count:N0} byte-identical copy file(s) were not re-extracted ({copyRows:N0} reported as a light row naming the first copy found in sweep order, a copy under a user document folder preferred, " +
+            $"{copiesDropped:N0} withheld because that first copy held no readable text, {copyFallbacks.Values.Sum():N0} read in full instead{(copyFallbacks.Count == 0 ? "" : " (" + string.Join(", ", copyFallbacks.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}: {kv.Value:N0}")) + ")")}); " +
+            $"{c.BytesNotReread:N0} bytes not re-read; {c.OcrAvoided:N0} OCR run(s) avoided; {c.UniqueSizeSkipped:N0} file(s) with a size no other candidate has were not pre-hashed (they cannot be a copy); " +
+            $"{c.TimedOut:N0} file(s) not fingerprinted: read exceeded {identity.Deadline.TotalSeconds:0}s (each treated as unique and left to the extractor's own per-file deadline; a blocked read's thread cannot be killed and stays parked until the read returns or the process exits). " +
+            "A copy is an exact SHA-256 match only, never a name or size guess. Each copy keeps its own path, folder, source folder and noise classification; its text is not repeated, " +
+            "so a keyword, PII or YARA hit on the content is reported once with every copy path listed on it.");
+    }
+
+    /// <summary>Drops every candidate that must never be read: a macOS cloud-only (dataless) file, whose read makes iCloud download it
+    /// (network egress and a change on the target), and anything not a regular file (a FIFO open blocks until a writer appears). Disclosed with counts.</summary>
+    internal static List<string> ReadableCandidates(List<string> candidates, FootprintLog footprint, string moduleId, int workers)
+    {
+        var verdict = new byte[candidates.Count];   // 0 read, 1 dataless, 2 not a regular file
+        Parallel.For(0, candidates.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, workers) }, i =>
+            verdict[i] = HostFileStat.IsRegularFile(candidates[i]) == false ? (byte)2 : HostFileStat.IsDataless(candidates[i]) ? (byte)1 : (byte)0);
+        var kept = candidates.Where((_, i) => verdict[i] == 0).ToList();
+        var dataless = verdict.Count(v => v == 1);
+        var special = verdict.Count(v => v == 2);
+        if (OperatingSystem.IsMacOS())
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: {dataless:N0} cloud-only (dataless) file(s) not read — reading would trigger an iCloud download " +
+                "(network egress and a change to the target's local cache). Each still appears in the file-metadata artifacts; its content is in the cloud account, not on this disk.");
+        footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: {special:N0} candidate(s) not read because they are not regular files (FIFO, socket or device) — opening one can block forever and it holds no document.");
+        return kept;
     }
 
     /// <summary>A source_root that is one of the user's own document folders, rather than the

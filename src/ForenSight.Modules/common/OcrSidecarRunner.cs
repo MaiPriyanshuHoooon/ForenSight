@@ -179,7 +179,6 @@ internal static class OcrSidecarRunner
     private sealed class OcrStats
     {
         public long ScreenSpawns, FullSpawns, ScreenTicks, FullTicks, StdinScreens, FileScreens, Reused, Hashed, HashTicks;
-        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ShaByPath = new(StringComparer.Ordinal);
         public volatile bool StdinBroken;
         public readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Path, OcrResult Result)> BySha256 = new();
     }
@@ -189,10 +188,6 @@ internal static class OcrSidecarRunner
     private static double Secs(long ticks) => (double)ticks / System.Diagnostics.Stopwatch.Frequency;
 
     private const int MaxListedReuses = 50;
-
-    /// <summary>The SHA-256 this scan already computed for <paramref name="path"/> before OCR (taken once), or null.</summary>
-    public static string? TakeKnownSha256(CollectionContext context, string path) =>
-        StatsFor(context).ShaByPath.TryRemove(path, out var sha) ? sha : null;
 
     /// <summary>ONE aggregate line for the whole scan (not per spawn): screen vs full spawn counts and summed wall seconds, so the
     /// OMP_THREAD_LIMIT=1 fix and the stdin/reuse savings are measurable from a single footprint entry. Counters reset after emitting.</summary>
@@ -252,16 +247,15 @@ internal static class OcrSidecarRunner
         // ponytail: two identical files OCR'd at the same instant both spawn (completed results only); add in-flight sharing if duplicates prove common.
         string? sha = null;
         var hashStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { sha = (await ImageHasher.HashFileAsync(imagePath, ct)).Sha256Hex; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        sha = await ContentIdentity.For(context).Sha256Async(imagePath, ct);   // the scan-wide digest: ContentExtraction stamps source_doc_sha256 from the same one
         Interlocked.Add(ref st.HashTicks, System.Diagnostics.Stopwatch.GetTimestamp() - hashStart);
         if (sha is not null)
         {
-            st.ShaByPath[imagePath] = sha;   // handed to ContentExtraction so it does not re-read the file for source_doc_sha256
             Interlocked.Increment(ref st.Hashed);
             if (st.BySha256.TryGetValue(sha, out var prior))
             {
                 // Only the first MaxListedReuses reuses get their own line; the summary carries the full count.
+                ContentIdentity.For(context).NoteOcrAvoided();
                 if (Interlocked.Increment(ref st.Reused) <= MaxListedReuses)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Content Extraction: OCR reused from identical file '{prior.Path}' for '{imagePath}' (same SHA-256 {sha}) — no tesseract spawn; the transcription is byte-for-byte what OCR of this file would produce.");

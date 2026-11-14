@@ -75,6 +75,7 @@ Forensic Relevance pass or measured against the parallel scheduler.
 | Noise reduction | Apply the Forensic Relevance Standard below, §1 to §4, per sub-artifact. Record it as a row in `docs/MODULE-INTELLIGENCE-PASS.md`. | `docs/NOISE-REDUCTION-PLAYBOOK.md` |
 | "About this artifact" brief | Every sub-artifact name the module emits needs an entry (`summary` / `shows` / `matters`, in plain language). Then rebuild `template.html`. | `src/report-template/src/modules/sub-artifact-briefs.json` |
 | Correlation projection | Every sub-artifact the module emits is either projected in `CorrelationTable.cs` (event kind, the person's act time, its time kind `exact`/`list`/`range`/`bound`, join keys with their `JoinKeys` normaliser) or listed there as not-an-act with a reason. The tripwire test fails on any `sub-artifact-briefs.json` key that is neither. | `docs/gateways/correlation-engine.md` §3.2, §3.8 |
+| Content identity | A module that reads, extracts, OCRs or YARA-scans file bodies takes the digest from `ContentIdentity` (`common/ContentIdentity.cs`, SHA-256 once per scan, `ReadOnlyOpen`) and reads one file per content; a byte-identical repeat is a light row, never a second extraction. Live Triage never hashes the walk. | `docs/PLAN-CONTENT-IDENTITY.md` |
 | Real-host verification | The gate below. | — |
 
 **When a new cross-cutting improvement lands:**
@@ -203,6 +204,17 @@ that is unset *during* the very event you care about is a trap, not a signal.
 
 Both Linux auth giants therefore stay unfiltered by ownership, on measured evidence. That is a
 DECLINE, recorded as a result — not a gap waiting to be closed.
+
+### 1c. Reason from the investigator's chair (operator, 2026-11-14)
+
+Before any noise rule, state for the sub-artifact: (a) the examiner's on-scene questions; (b) rows
+that answer them (kept); (c) rows that never can, and why an examiner would skip them (removed);
+(d) the edge case where a boring row is key evidence (deleted traces, log clearing/timestomping,
+encrypted containers, removable media, cloud-sync of deleted files) and how the rule keeps it. A rule
+whose (d) is unanswered is not built. Data shape alone never justifies removal. Rule tables carry an
+"investigator's view" column. Practical value counts too: a large bucket kept only for a remote chance
+(14,592 unpathed Spotlight rows "in case of a deleted folder") is classified away, with the analyzer
+Medium+ safety net as its (d).
 
 ### 2. EXCLUDE — system operational noise (DO NOT PARSE)
 

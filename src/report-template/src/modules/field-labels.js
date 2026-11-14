@@ -35,11 +35,11 @@ const FIELD_LABELS = {
   pathCount: "Copies (same content)",
   alsoFoundAt: "Also Found At",
   is_directory: "Item Type",
-  // §4A: raw field names never ship as headers. These two are also easy to read as duplicates —
-  // they are not. One hashes the FILE on disk, the other the text/bytes this tool extracted out of
-  // it, and an examiner needs to know which is which before quoting either in a report.
-  sha256: "Extracted Content SHA-256",
-  source_doc_sha256: "Source File SHA-256",
+  // §4A: raw field names never ship as headers. sha256 is the digest of the one file a row names; source_doc_sha256 is the same
+  // kind of digest, stamped on every row extracted from a file, and the value that proves two paths hold identical contents.
+  sha256: "SHA-256",
+  source_doc_sha256: "File SHA-256",
+  same_content_as: "Same Content As",
   md5: "MD5",
   file_modified_utc: "Key File Last Changed",
   fingerprint_sha256: "Key Fingerprint (SHA-256)",
@@ -59,6 +59,8 @@ const FIELD_LABELS = {
   path: "File Path",
   size_bytes: "File Size",
   allocated_bytes: "Allocated Size",
+  extent_count: "Pieces",
+  extents: "Piece Files",
   record_number: "Record #",
   parent_record: "Parent Record #",
   parent_record_number: "Parent Record #",

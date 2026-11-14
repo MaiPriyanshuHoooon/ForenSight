@@ -89,6 +89,9 @@ internal static class FsEventsCollector
         "private/var/root/", // root's own home — not suspect-writable without root already
         "System/Library/", // Apple-managed OS resources
         "opt/homebrew/", // package-manager runtime state, mirrors SystemPathExclusions.DependencyCacheFragments' own reasoning
+        "Library/Apple/", // F11: SIP-protected OS-update staging (InstallerSandboxes), the OS writing to itself
+        "Library/Developer/CommandLineTools/SDKs/", // F12: SDK stubs never executed; usr/bin stays
+        "private/var/containers/Data/ProtectedSystem/", // F13: SIP daemon containers
     };
 
     /// <summary>
@@ -104,6 +107,7 @@ internal static class FsEventsCollector
         SystemPathExclusions.DependencyCacheFragments
             .Where(f => f is "/.nuget/" or "/.dotnet/" or "/.npm/" or "/node_modules/")
             .Append("/.cache/")
+            .Append("/.gradle/") // F19: build cache; the shared list holds it but the four-name filter above dropped it
             .ToArray();
 
     /// <summary>
@@ -256,6 +260,18 @@ internal static class FsEventsCollector
         @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}\.[A-Za-z0-9]{6}$",
         RegexOptions.Compiled);
 
+    /// <summary>F10: the same staging shape whose target name holds spaces (<c>.com.brave.Browser.Local State.Xy3QzA</c>). The random suffix must
+    /// carry a digit or mixed case, as every measured one does, so a hidden user file like <c>.a.b.c.Plans for June.pdf.hidden</c> is kept.</summary>
+    private static readonly Regex AtomicWriteTempFileNamed = new(
+        @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}\.[^/]+\.(?=[A-Za-z0-9]{6}$)(?:(?=[^/]*\d)|(?=[^/]*[a-z])(?=[^/]*[A-Z]))[A-Za-z0-9]{6}$",
+        RegexOptions.Compiled);
+
+    /// <summary>F18: <c>name.tmp.&lt;pid&gt;.&lt;hex&gt;</c> staging copy; the target file keeps its own row.</summary>
+    private static readonly Regex PidTempStagingFile = new(@"\.tmp\.\d+\.[0-9a-f]{8,}$", RegexOptions.Compiled);
+
+    private const string PreviousSystemPrefix = "Previous System/"; // F20: the pre-upgrade system copy, same OS-state rules apply beneath it
+
+
     /// <summary>The sibling convention for SQLite/NSFileManager staging on APFS — <c>.dat.nosync</c>
     /// plus a hex inode and a six-character suffix (985 rows measured). Same act, different
     /// writer.</summary>
@@ -380,6 +396,9 @@ internal static class FsEventsCollector
 
     internal static string? HardExcludeRuleId(string rawPath, IReadOnlyDictionary<string, byte>? runScratchNames = null)
     {
+        if (rawPath.StartsWith(PreviousSystemPrefix, StringComparison.Ordinal))
+            return HardExcludeRuleId(rawPath[PreviousSystemPrefix.Length..], runScratchNames) is { } inner ? "previous-system:" + inner : null;
+
         foreach (var prefix in HardExcludedPathPrefixes)
             if (rawPath.StartsWith(prefix, StringComparison.Ordinal))
                 return "prefix:" + prefix;
@@ -407,6 +426,12 @@ internal static class FsEventsCollector
         if (AtomicWriteTempFile.IsMatch(rawPath) || NoSyncStagingFile.IsMatch(rawPath))
             return "atomic-write-temp-file";
 
+        if (AtomicWriteTempFileNamed.IsMatch(rawPath))
+            return "atomic-write-temp-file-named";
+
+        if (PidTempStagingFile.IsMatch(rawPath))
+            return "pid-temp-staging-file";
+
         foreach (var (rule, pattern) in DaemonActivityOnUserData)
             if (pattern.IsMatch(rawPath))
                 return rule;
@@ -433,12 +458,16 @@ internal static class FsEventsCollector
         var hardExcludeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         int totalSkipped = 0;
         bool capHit = false;
-        int rawRecordsSeen = 0;
+        int retainedRecords = 0; // B1: the cap counts RETAINED records only, so excluded noise cannot spend the budget
+        int unreadFiles = 0;
 
         foreach (var fseventsDir in CandidateDirectories(moduleId, context))
         {
             if (capHit)
-                break;
+            {
+                unreadFiles += CountLogFiles(fseventsDir);
+                continue;
+            }
 
             var volume = Path.GetDirectoryName(fseventsDir) ?? fseventsDir;
 
@@ -452,10 +481,7 @@ internal static class FsEventsCollector
                     continue;
                 }
                 // Targeted: ONE known directory, top-level only — never a recursive/full-disk crawl.
-                files = Directory.EnumerateFiles(fseventsDir)
-                    .Where(f => LogFileName.IsMatch(Path.GetFileName(f)))
-                    .Take(MaxFilesPerDirectory)
-                    .ToList();
+                files = NewestFirst(Directory.EnumerateFiles(fseventsDir)).Take(MaxFilesPerDirectory).ToList();
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
@@ -465,11 +491,13 @@ internal static class FsEventsCollector
                 continue;
             }
 
-            foreach (var file in files)
+            for (var fi = 0; fi < files.Count; fi++)
             {
-                if (rawRecordsSeen >= FsEventsParser.MaxRecords)
+                var file = files[fi];
+                if (retainedRecords >= FsEventsParser.MaxRecords)
                 {
                     capHit = true;
+                    unreadFiles += files.Count - fi;
                     break;
                 }
 
@@ -495,12 +523,12 @@ internal static class FsEventsCollector
 
                     foreach (var r in records)
                     {
-                        if (rawRecordsSeen >= FsEventsParser.MaxRecords)
+                        if (retainedRecords >= FsEventsParser.MaxRecords)
                         {
                             capHit = true;
+                            unreadFiles += files.Count - fi - 1;
                             break;
                         }
-                        rawRecordsSeen++;
 
                         var excludeRuleId = HardExcludeRuleId(r.Path, context.ScratchNamesCreated);
                         if (excludeRuleId is not null)
@@ -509,6 +537,7 @@ internal static class FsEventsCollector
                             continue;
                         }
 
+                        retainedRecords++;
                         var key = (volume, r.Path);
                         if (!accumulators.TryGetValue(key, out var acc))
                         {
@@ -517,6 +546,7 @@ internal static class FsEventsCollector
                         }
                         acc.Add(r, file);
                     }
+                    if (capHit) break;   // the cap fell mid-file: the files after it are already counted unread
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
@@ -541,20 +571,11 @@ internal static class FsEventsCollector
                 "member that ended mid-record, neither of which is corruption of the records already read.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: hit the {FsEventsParser.MaxRecords:N0}-record cap for this run — the timeline is TRUNCATED.");
+                $"{Sub}: hit the {FsEventsParser.MaxRecords:N0}-record cap for this run — the timeline is TRUNCATED " +
+                $"(cap counts retained records only; logs read newest-first; {unreadFiles:N0} oldest log file(s) not read, " +
+                "plus the unread tail of the file the cap fell in).");
 
-        if (hardExcludeCounts.Count > 0)
-        {
-            var totalExcluded = hardExcludeCounts.Values.Sum();
-            var perRule = string.Join("; ", hardExcludeCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalExcluded:N0} raw record(s) were hard-excluded at collection (never aggregated, never " +
-                $"in facts.json) — root-owned OS state, Apple's own metadata bookkeeping already parsed properly by " +
-                "another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
-                $"Per-rule counts: {perRule}. A rule with count=0 here on a real host is not shown; if a rule you " +
-                "expect to fire never appears, investigate before shipping — that is exactly what a leading-slash " +
-                "prefix bug looks like.");
-        }
+        context.Footprint.Record(FootprintKind.Other, moduleId, DescribeHardExcludes(hardExcludeCounts));
 
         var sweepRoots = ResolveSweepRoots(moduleId, context);
         var loggedOutputDirs = OutputDirectoriesNamedByTheLog(accumulators.Keys);
@@ -591,6 +612,46 @@ internal static class FsEventsCollector
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    /// <summary>B1: log files newest first by mtime (a stat), filename breaking ties, so a record cap cuts the OLDEST history.
+    /// Not by name alone: the hex event id restarts after a store reset, so a post-reset log can sort below older ones.</summary>
+    internal static IEnumerable<string> NewestFirst(IEnumerable<string> files) =>
+        files.Where(f => LogFileName.IsMatch(Path.GetFileName(f)))
+            .OrderByDescending(f => { try { return File.GetLastWriteTimeUtc(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return DateTime.MinValue; } })
+            .ThenByDescending(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Log files in one .fseventsd directory that a read would reach (capped like the read), for the cap disclosure; 0 when unreadable.</summary>
+    internal static int CountLogFiles(string dir)
+    {
+        try { return Math.Min(MaxFilesPerDirectory, Directory.EnumerateFiles(dir).Count(f => LogFileName.IsMatch(Path.GetFileName(f)))); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return 0; }
+    }
+
+    /// <summary>Every static hard-exclude rule id, so a rule that removed nothing is printed at zero (§2a), never silently absent.</summary>
+    internal static IEnumerable<string> StaticHardExcludeRuleIds() =>
+        HardExcludedPathPrefixes.Select(p => "prefix:" + p)
+            .Concat(HomeRelativeExcludedPrefixes.Select(p => "home-prefix:" + p))
+            .Concat(DependencyCacheContainsFragments.Select(f => "dependency-cache:" + f))
+            .Concat(new[] { "app-bundle-interior", "forensight-own-scratch", "developer-toolchain-state", "atomic-write-temp-file", "atomic-write-temp-file-named", "pid-temp-staging-file" })
+            .Concat(DaemonActivityOnUserData.Select(d => d.Rule))
+            .Concat(BrowserStorageFragments.Select(f => "browser-storage:" + f))
+            .Append("apple-bundle-container")
+            .Distinct(StringComparer.Ordinal);
+
+    /// <summary>The per-rule hard-exclude disclosure: matched rules by count, then every static rule that matched nothing as id=0, the Previous System total apart.</summary>
+    internal static string DescribeHardExcludes(IReadOnlyDictionary<string, int> counts)
+    {
+        var previous = counts.Where(kv => kv.Key.StartsWith("previous-system:", StringComparison.Ordinal)).Sum(kv => kv.Value);
+        var matched = counts.Where(kv => !kv.Key.StartsWith("previous-system:", StringComparison.Ordinal)).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+        var zero = StaticHardExcludeRuleIds().Where(id => !counts.ContainsKey(id)).ToList();
+        var perRule = (matched.Count == 0 ? "none matched" : string.Join("; ", matched.Select(kv => $"{kv.Key}={kv.Value}")))
+            + (zero.Count == 0 ? "" : "; zero-match: " + string.Join(", ", zero.Select(id => $"{id}=0")));
+        return $"{Sub}: {counts.Values.Sum():N0} raw record(s) were hard-excluded at collection (never aggregated, never " +
+            "in facts.json) — root-owned OS state, Apple's own metadata bookkeeping already parsed properly by " +
+            "another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
+            $"Per-rule counts: {perRule}. Previous System (the pre-upgrade system copy, same rules beneath it): {previous:N0} record(s) in total, " +
+            "listed above under their 'previous-system:' ids. A rule at zero on a real host is worth checking: that is what a leading-slash prefix bug looks like.";
     }
 
     /// <summary>

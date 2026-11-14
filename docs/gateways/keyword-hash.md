@@ -245,4 +245,10 @@ Measured on real Mac lab data: 3,763 PII hits were High, 2,065 of them public to
 
 ---
 
+## Amendment 2026-11-14 — content identity (operator-approved, no new gateway)
+
+A hit in a document's text is reported once, with every byte-identical copy path in `alsoFoundAt` (Content Extraction no longer re-reads copies; `docs/PLAN-CONTENT-IDENTITY.md`). YARA scans one path per distinct digest and repeats the verdict on each copy's own path. Known-hash matching is unchanged: every path with a known-bad digest keeps its own finding, because each location is evidence and the correlation engine joins on the path.
+
+---
+
 Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.

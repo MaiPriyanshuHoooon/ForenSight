@@ -152,6 +152,7 @@ public static class NoiseClassifier
         var phoneDaemonCount = 0;
         var phoneStockCount = 0;
         var staleCount = 0;
+        var spotlightAppStateCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
         // Each fact's verdict is a pure function of the fact, so verdicts are computed in parallel and
         // tallied below in fact order — identical output to a one-at-a-time loop, on every core.
@@ -173,9 +174,18 @@ public static class NoiseClassifier
                 case NoiseKind.PhoneStock: phoneStockCount++; break;
                 case NoiseKind.Content: contentNoiseCounts[key!] = contentNoiseCounts.GetValueOrDefault(key!) + 1; break;
                 case NoiseKind.Stale: staleCount++; break;
+                case NoiseKind.SpotlightAppState: spotlightAppStateCounts[key!] = spotlightAppStateCounts.GetValueOrDefault(key!) + 1; break;
             }
         }
 
+        // Only when the classifier saw Spotlight rows (zero counts stay visible then); a scan without them says nothing.
+        if (spotlightAppStateCounts.Count > 0 || facts.Any(f => f.SubArtifact == "Spotlight Store"))
+            footprint.Record(FootprintKind.Other, "analyzers",
+                $"Noise classification, Spotlight Store: {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.PathedCode)} row(s) '{SpotlightAppStateNoise.PathedCode}' " +
+                $"(app-private file under ~/Library, /Library/Audio or /Library/Application Support with no interaction attribute), {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.UnpathedCode)} row(s) '{SpotlightAppStateNoise.UnpathedCode}' " +
+                "(parent chain unresolved, same gate; operator decision 2026-11-14). Interaction attributes that keep a row: last opened, open count, opened dates, where-from, downloaded, tags, comment, shared, Finder flags, Finder label, risk indicator, indexed-but-deleted. " +
+                "Keep-lists named: executables, scripts, app bundles, dylibs, plists, zip/dmg/pkg/7z/rar/tar/gz/bz2/xz archives and disk containers, key and vault files (kdbx, kdb, pem, p12, pfx, key, ovpn, asc, gpg, pgp, wallet, wallet.dat), dot-files; carve-out folders: Mobile Documents, Messages, Mail, CloudStorage, Group Containers, Containers/*/Data/{Documents,Downloads,Desktop}, MobileSync, ScreenRecordings, Scripts, Services, Fonts, Keychains, LaunchAgents, non-Apple Application Scripts, chatSessions, and the chat stores under Application Support (Skype, Microsoft Teams, zoom.us, Telegram, Signal, WhatsApp, discord, Slack). " +
+                "CoreSpotlight rows (contacts, calls, messages, calendar) carry no path field and are never classified. A row an analyzer scored Medium or above is kept.");
         if (phoneDaemonCount > 0)
             footprint.Record(FootprintKind.Other, "analyzers",
                 $"Noise classification: {phoneDaemonCount} iPhone Process Activity row(s) classified '{ClassPhoneDaemon}' - powerlog processes whose name also ran from a sealed stock path at capture (runs_at_stock_path=true) are OS daemons, not user acts. " +
@@ -184,11 +194,15 @@ public static class NoiseClassifier
             footprint.Record(FootprintKind.Other, "analyzers",
                 $"Noise classification: {phoneStockCount} iPhone Running Processes row(s) classified '{ClassPhoneStock}' - the binary sits on Apple's Signed System Volume. " +
                 "They are removed unless an analyzer scored a finding on the same process; third-party, unusual-path, no-path and jailbreak rows are never classified this way.");
-        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, stockServiceCount, stockScheduledTaskCount, staleCount, staleBefore, facts.Count);
+        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, stockServiceCount, stockScheduledTaskCount, staleCount, staleBefore, facts.Count,
+            applicable.Where(r => r.Rule.Id.StartsWith(ZeroDisclosedPrefix, StringComparison.Ordinal)).Select(r => r.Rule.Id).ToList());
         return result;
     }
 
-    private enum NoiseKind { None, Churn, Principal, Directory, Lifecycle, StockService, StockTask, PhoneDaemon, PhoneStock, Content, Stale }
+    private enum NoiseKind { None, Churn, Principal, Directory, Lifecycle, StockService, StockTask, PhoneDaemon, PhoneStock, Content, Stale, SpotlightAppState }
+
+    /// <summary>Rules whose id starts with this are listed in the footprint even at zero matches, so a dead rule is visible (round-7 §14.7).</summary>
+    private const string ZeroDisclosedPrefix = "mac-fsevents-";
 
     /// <summary>One fact's classification, first matching class wins. Pure: reads only its arguments.</summary>
     private static (Fact, NoiseKind, string?) Decide(
@@ -206,6 +220,8 @@ public static class NoiseClassifier
             return (WithNoise(fact, ClassServicePrincipal, principalReason), NoiseKind.Principal, null);
         if (DirectoryRecordNoiseReason(fact) is { } directoryReason)
             return (WithNoise(fact, ClassDirectoryRecord, directoryReason), NoiseKind.Directory, null);
+        if (SpotlightAppStateNoise.Code(fact) is { } spotlightCode)
+            return (WithNoise(fact, SpotlightAppStateNoise.ClassName, SpotlightAppStateNoise.Reason(spotlightCode)), NoiseKind.SpotlightAppState, spotlightCode);
         if (EngineLifecycleNoiseReason(fact) is { } lifecycleReason)
             return (WithNoise(fact, ClassEngineLifecycle, lifecycleReason), NoiseKind.Lifecycle, null);
         if (PersistenceServiceNoiseReason(fact) is { } stockServiceReason)
@@ -296,7 +312,20 @@ public static class NoiseClassifier
                 continue;
             if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrWhiteSpace(path))
                 paths.Add(path);
+            foreach (var copy in ScanRunner.AlsoFoundAtPaths(fact.Fields.GetValueOrDefault("alsoFoundAt")))
+                paths.Add(copy);
         }
+        // A byte-identical copy (a light row with no text of its own) has a hit exactly when its first copy, with the SAME digest, does.
+        var leaderSha = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fact in facts)
+            if (fact.ModuleId == ContentExtractionModuleId && !Common.ContentExtraction.IsCopyFact(fact)
+                && fact.Fields.GetValueOrDefault("path") is { Length: > 0 } p && paths.Contains(p) && fact.Fields.GetValueOrDefault("source_doc_sha256") is { Length: > 0 } sha)
+                leaderSha.TryAdd(p, sha);
+        foreach (var fact in facts)
+            if (fact.Fields.TryGetValue("same_content_as", out var first) && !string.IsNullOrEmpty(first) && leaderSha.TryGetValue(first, out var sha)
+                && string.Equals(sha, fact.Fields.GetValueOrDefault("source_doc_sha256"), StringComparison.OrdinalIgnoreCase)
+                && fact.Fields.TryGetValue("path", out var copyPath) && !string.IsNullOrWhiteSpace(copyPath))
+                paths.Add(copyPath);
         return paths;
     }
 
@@ -828,12 +857,15 @@ public static class NoiseClassifier
         Dictionary<string, int> churnCounts, Dictionary<string, int> contentNoiseCounts,
         int principalCount, int directoryCount, int lifecycleCount,
         int stockServiceCount, int stockScheduledTaskCount,
-        int staleCount, DateTimeOffset? staleBefore, int totalFacts)
+        int staleCount, DateTimeOffset? staleBefore, int totalFacts, IReadOnlyList<string> zeroDisclosed)
     {
         var churnTotal = churnCounts.Values.Sum();
         var perRule = churnCounts.Count == 0
             ? "none matched"
             : string.Join("; ", churnCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
+        var zeroRules = zeroDisclosed.Where(id => !churnCounts.ContainsKey(id)).ToList();
+        if (zeroRules.Count > 0)
+            perRule += "; zero-match: " + string.Join(", ", zeroRules.Select(id => $"{id}=0"));
 
         footprint.Record(FootprintKind.Other, "analyzers",
             $"Noise classification (Gateway #19): {ruleCount} path rule(s) active from {source}. " +

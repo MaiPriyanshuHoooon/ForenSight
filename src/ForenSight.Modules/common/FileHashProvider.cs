@@ -105,7 +105,7 @@ internal static class FileHashProvider
             var hashed = new (string Md5, string Sha256)?[pending.Count];
             Parallel.For(0, pending.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Workers }, i =>
             {
-                try { hashed[i] = TryHashFile(pending[i].Path, ct); }
+                try { hashed[i] = TryHashFile(pending[i].Path, context, ct); }
                 catch (OperationCanceledException) { } // rethrown once, below, not wrapped in an AggregateException
             });
             ct.ThrowIfCancellationRequested();
@@ -175,8 +175,9 @@ internal static class FileHashProvider
         }
     }
 
-    private static (string Md5, string Sha256)? TryHashFile(string path, CancellationToken ct)
+    private static (string Md5, string Sha256)? TryHashFile(string path, CollectionContext context, CancellationToken ct)
     {
+        var stat = ContentIdentity.StatBeforeHash(path);   // stamped before the read, so a file that changes mid-hash is never served stale
         try
         {
             using var stream = ReadOnlyOpen.Open(path);
@@ -194,9 +195,11 @@ internal static class FileHashProvider
                 sha256.AppendData(buffer[..read]);
             }
 
-            return (
-                Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
-                Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant());
+            var result = (
+                Md5: Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
+                Sha256: Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant());
+            if (stat is { } st && ContentExtraction.WillBeOpened(path, st.Size, context.OcrEnabled)) ContentIdentity.For(context).Record(path, result.Sha256, st.Size, st.MtimeTicks);   // only files Content Extraction will open, so the memo holds what it can reuse and nothing else
+            return result;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

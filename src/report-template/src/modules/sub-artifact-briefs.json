@@ -667,9 +667,11 @@
     "summary": "Text extracted from documents found on the machine so they can be searched.",
     "shows": [
       "The document location",
-      "The extracted text"
+      "The extracted text",
+      "The file's SHA-256, the same on every copy",
+      "For an identical copy, the first copy whose text stands for it"
     ],
-    "matters": "Lets investigators search inside documents for names, terms and other information."
+    "matters": "Lets investigators search inside documents for names, terms and other information. A copy is listed at its own path but its text is read once, so two paths with the same SHA-256 hold byte-identical contents."
   },
   "NTFS $MFT (Deleted)": {
     "summary": "Deleted files listed in the Windows disk's master file index (Master File Table).",
@@ -783,7 +785,8 @@
     "summary": "Unique digital fingerprints (hashes) calculated for files of interest.",
     "shows": [
       "The file location",
-      "Its fingerprint values"
+      "Its fingerprint values",
+      "Its SHA-256: the same value on two paths means identical contents"
     ],
     "matters": "Fingerprints let files be matched against known lists and prove a file has not changed."
   },
@@ -838,8 +841,8 @@
   "Virtual Machine Disk Files": {
     "summary": "Disk files belonging to virtual computers run inside this machine.",
     "shows": [
-      "The disk file location",
-      "Its size and dates"
+      "One row per virtual disk, at its main disk file",
+      "Every piece file a split disk is stored in, with their combined size and dates"
     ],
     "matters": "Each disk file is effectively another computer that may hold evidence of its own."
   },

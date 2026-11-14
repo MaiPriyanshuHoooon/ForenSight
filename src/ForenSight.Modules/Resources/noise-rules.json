@@ -1529,6 +1529,76 @@
         "sub": "Spotlight Store",
         "glob": "**/[Content_Types].xml",
         "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: the content-type manifest of an unpacked OOXML template; the 2026-10-09 real-host replay counted 1 hit, inside a Desktop dev project. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+    },
+    {
+        "id": "mac-fsevents-headless-scoped-dir-interior",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "**/*-headless/scoped_dir*/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F14: the interior of a Chromium headless-profile scoped_dir (a throwaway profile a tool launches and deletes) is browser plumbing. The scoped_dir row itself has no trailing separator, so it is NOT matched and stays as the evidence a headless profile was created."
+    },
+    {
+        "id": "mac-fsevents-browser-component-version",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "**/Library/Application Support/*/*/????????????????????????????????/*/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: the interior of a Chromium component updater's <32-char id>/<version>/ directory (filter lists, models, manifests the browser downloads for itself). The id row and the version row stay; the Extensions collector reads installed extensions."
+    },
+    {
+        "id": "mac-fsevents-browser-extension-version",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "**/Library/Application Support/*/*/*/Extensions/*/*/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: the interior of an installed extension's version directory. The extension id and version rows stay, and the Extensions collector reports what is installed."
+    },
+    {
+        "id": "mac-fsevents-screen-ai",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "**/screen_ai/*/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: the Chromium screen-reader model component's version interior, downloaded by the browser on its own. The screen_ai and version rows stay."
+    },
+    {
+        "id": "mac-fsevents-greaselion",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "**/Greaselion/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: Brave's Greaselion script-injection component cache, vendor data the browser updates for itself."
+    },
+    {
+        "id": "mac-fsevents-http-cache-data",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "**/Cache_Data/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F16: a Chromium/Electron HTTP cache block store, rewritten on every page load. History, cookies and downloads are separate artifacts and untouched."
+    },
+    {
+        "id": "mac-fsevents-partition-cache",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "**/Partitions/*/Cache/**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F16: an Electron partition's HTTP cache. Cookies and storage under the same partition are not matched."
+    },
+    {
+        "id": "mac-fsevents-msbuild-marker",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "private/tmp/MSBuild*",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F17: MSBuild's numbered node scratch directory in the system temp folder, a fixed-shape tool marker. Other /tmp content is untouched."
+    },
+    {
+        "id": "mac-fsevents-claude-cwd-marker",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "private/tmp/claude-*-cwd",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F17: the per-session working-directory marker file an AI coding assistant leaves in the system temp folder. Fixed shape; the assistant's transcripts under ~/.claude/projects are user intent and untouched."
+    },
+    {
+        "id": "mac-fsevents-nuget-scratch",
+        "os": "MacOS",
+        "sub": "macOS FSEvents",
+        "glob": "private/tmp/NuGetScratch**",
+        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F17: NuGet's lock/scratch directory in the system temp folder, fixed-name tool state."
     }
   ]
 }

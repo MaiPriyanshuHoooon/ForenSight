@@ -230,7 +230,7 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
             // their sub-artifact — an explicit discriminator, where this used to key off the mere
             // ABSENCE of record_type and so silently changed meaning when that label was added.
             f.GetProperty("Fields").TryGetProperty("record_type", out var rt) &&
-            rt.GetString() == "installed item" &&
+            rt.GetString() is "installed item" or "virtual disk" &&   // round 7 V1: the walk row is folded into one consolidated disk row
             f.GetProperty("Fields").TryGetProperty("path", out var p) &&
             p.GetString() == _f.SeededVmdk);
 

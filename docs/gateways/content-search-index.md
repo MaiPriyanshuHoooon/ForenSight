@@ -188,4 +188,9 @@ Recommended **Option A (SQLite FTS5, single-file `.db` in `--output`)** approved
 - **Q10 — Size caps:** disclosed **soft cap** on total indexed text bytes / `.db` size with a footprint-log warning on exceed (mirrors Gateway #9's bounded-output discipline). Tunable. No hard cap in v1.
 - **Q11 — Query-surface scope:** **BOTH in v1** — the `triage search --index <db> [--module …] [--passphrase … | --license …] "<query>"` CLI verb (re-open + query a persisted index headlessly, no scan running) **and** the Avalonia GUI search screen (thin shell over the same read-only-`.db` query core, no divergent logic). This is the largest work item — a new "open a saved index and search it with no scan running" application mode.
 
+## Amendment 2026-11-14 — content identity (operator-approved, no new gateway)
+
+`docs/PLAN-CONTENT-IDENTITY.md`. Content Extraction reads one file per SHA-256; a byte-identical copy is a light `Document Content` row (`same_content_as`, no text). On export, a copy row is indexed with its first copy's text appended, so a search still lands on every path. `source_doc_sha256` stays the staleness baseline, per path.
+
+
 **Build ownership (per orchestration note):** core plumbing (FTS5 index builder, `--export-index` export path, `search` CLI verb, envelope crypto reuse) → `core-backend`; GUI search screen → `desktop-gui`; then the three gates (`test-engineer` → `code-reviewer` → `security-auditor`, Opus, no Fable fallback) before user commit. `security-auditor` weight is highest on the sensitive-at-rest artifact + untrusted-re-open path.

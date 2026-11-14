@@ -1119,3 +1119,37 @@ Back-fill: Android `App Usage` still carries `duration_seconds` and the old shap
 ### Volume boundary across modules (2026-11-13, operator rule "no module may scan a drive I didn't select")
 
 Amendment in `docs/gateways/file-category.md`. Shared rule: `MountBoundary` (target's own volume only; host system group when target is `/`; Windows other drive letters skipped; `/Volumes`, `/media`, `/mnt`, `/run/media` skipped even if the mount table is unreadable). Rule refined: no module SCANS an unselected drive. Routed through MountBoundary: File Types removable intake, File Hash (`--hash-all` Windows drives + Unix mount pruning), content extraction. EXEMPT fixed-path OS-kept records, read on mounted volumes and disclosed: Trash `.Trashes/<uid>`, FSEvents `.fseventsd`, Spotlight `.Spotlight-V100`, encryption state of attached drives, USB/device history (list: `docs/gateways/file-category.md` amendment). Tripwire: `NoUnselectedVolumeTests` (exempt files listed there).
+
+### macOS FSEvents + Spotlight + Document Content — round 7 (2026-11-14, plan `PLAN-SYSTEM-NOISE-FILTERING.md` §14)
+
+Built from the 2026-11-12 sweep replay (213,014 facts). The elevated sweep that measures the real after-numbers is the main session's; per-rule counts below are replays over the baseline facts, not a new sweep. Operator decisions: S10 interaction-gated; unpathed Spotlight CLASSIFIED on the S10 gate; D1 no-hit rows only; `.claude/skills/synced` and `.agents/skills` excluded.
+
+| Step | Artifact | Rule | Mechanism | Replay on baseline |
+|---|---|---|---|---|
+| B1 | FSEvents | record cap counts RETAINED records; logs read newest-first (`NewestFirst`); footprint names the cut ("k oldest log file(s) not read") | defect fix | not measurable without the elevated sweep: the baseline hit the cap |
+| B2 | FSEvents | F10 atomic-write temp (target segment any non-`/`), F11 `Library/Apple/`, F12 `CommandLineTools/SDKs/`, F13 `ProtectedSystem/`, F18 `.tmp.<pid>.<hex>`, F19 `/.gradle/`, F20 `Previous System/` stripped then rules re-applied | hard-exclude (`HardExcludeRuleId`) | per-rule counts print in the existing hard-exclude footprint line; `Previous System/private/var/{audit,log}` and `/private/tmp` survive |
+| B3 | FSEvents | F14 headless `scoped_dir*/**`, F15 component/extension/screen_ai/Greaselion version interiors, F16 `Cache_Data`, `Partitions/*/Cache`, F17 `MSBuild*`, `claude-*-cwd`, `NuGetScratch**` | classify then drop, 10 `mac-fsevents-*` rules in `noise-rules.json` | F14 2,162 · F15 1,420 (plan 1,413) · F16 1,679 · F17 3,752 (MSBuild 1,001 incl. 2 `MSBuildTemp*`, cwd 2,727, NuGet 24); `scoped_dir` and id/version rows stay; zero-match rules print `=0` |
+| B4 | Spotlight | S10 `SpotlightAppStateNoise` (pathed + unpathed share one gate), S11 `com.apple.help.topic` + `com.apple.toolkit.tool` into `OsCatalogueContentTypes` | classify (S10), hard-exclude (S11) | S10 pathed 50,225 (plan 50,709) · unpathed 13,580 of 14,591 (plan 14,592) · S11 4,198 (4,014 + 184) |
+| B5 | Document Content | **DELETED 2026-11-14 (operator)**: matched 0 after the review fix — every candidate was encrypted/password-protected (kept as evidence) and plain no-hit bodies are already `no-signal`. Was: D1 `DocumentMachineryNoise`: editor/Chromium profile internals, tool homes, IdentityServices, app-bundle interiors, user logs, only when `entity_hits=none` | classify | 1,418 machinery rows, 777 no-hit classified (plan 1,400 / 755) |
+| B6 | VM Disk Files | V1 (operator 2026-11-14): one row per logical disk. `-sNNN`/`-fNNN`/`-flat` extents fold into their descriptor in the same folder; walk row + header read fold into one `record_type: virtual disk` row with `extent_count`, `extents` (every piece file), summed `size_bytes`, earliest created / latest modified+accessed, capacity from the descriptor or summed over extents, `record_count` | aggregate (§2c): walk rows held back from live publish in `FileCategoryModule`, folded in `VirtualMachineCollector.ConsolidateDisks`, absorbed walk rows dropped by path only after the VM stage returns (a failed VM stage leaves every walk row) | real host 2026-11-14: `/Volumes/APFS` 222 → 7 (104 extents collapsed, 111 pieces named; Ubuntu capacity = descriptor RW sum); `/` 6 → 3 |
+| B7 | all | `Noise classification, Spotlight Store` footprint line (pathed, unpathed, D1 counts, keep-lists, carve-outs), per-type S11 counts, `=0` for zero-match FSEvents rules | disclosure | |
+
+**Premises that failed.** (1) The existing test claimed `com.apple.toolkit.tool` was 24 user shortcuts; on the baseline all 184 are the stock Shortcuts/App Intents action list (`is.workflow.actions.*`, `com.apple.*`), none with an interaction attribute. Test updated. Ceiling closed (operator 2026-11-14): toolkit.tool now drops only when `kMDItemIdentifier` (else `_kMDItemExternalID`) starts `com.apple.`/`is.workflow.` (baseline: 105 + 79 = all 184); a third-party App Intents row is kept and counted in the footprint. (2) "1,400 machinery doc rows, 755 no hit": every `entity_hits=none` Document Content row on the baseline is a `BINARY / ENCRYPTED_BLOB` or an extraction error, i.e. exactly the rows `ContentNoiseReason` exempts on purpose; D1 therefore matches only tool-managed trees and leaves Skype/Microsoft/Dropbox/Notion/Adobe app data. (3) V1: the two rows per disk come from different stages (`CategoryIntelligence` walk row, live-published by reference, and `VirtualMachineCollector` header row), and `EnsureConsistentRecordTypePerSubArtifact` documents "never drops or merges a fact". Resolved in B6 above without touching the engine or ScanRunner: the module withholds VM-disk walk rows from live publish, so nothing has to be withdrawn.
+
+**Safety-net fix.** `ScanRunner.DropSystemNoise` rescued by `path` only, so a Spotlight row (which names its file in `reconstructed_path`) could never be rescued by a Medium+ finding. `ScoredByPath` now also checks `reconstructed_path`.
+
+**Survival set** is asserted in `tests/ForenSight.Tests/Functional/MacNoiseRound7Tests.cs` (every interaction attribute, keep-list entry and carve-out; `scoped_dir`/id/version rows; `Previous System` audit/log/tmp; Downloads, Trash, Keychains, LaunchAgents; CoreSpotlight rows). Final sweep to check by name: the §14.5 list. Not exercisable here: removable-media FSEvents, malware in `~/Library` (unit tests only).
+
+### Content identity back-fill (2026-11-14, standard added in round 7, `PLAN-CONTENT-IDENTITY.md`)
+
+| Module | Status |
+|---|---|
+| crossplatform.contentextraction | DONE — leaders/copies, light copy rows, footprint counts |
+| crossplatform.filecategory | OPEN — take digest from `ContentIdentity` |
+| crossplatform.keywordhash | DONE — copy paths folded into hit groups; YARA one scan per digest |
+| thumbnails | OPEN |
+| crossplatform.liveioc | OPEN — record only |
+| linux.containers.lab | OPEN — record only |
+| crossplatform.carving | DONE (already reads once) |
+| deleted, mobile, wallet | N/A |
+| `ContentSanitizer.HashAndPreview` | OPEN (low) — binary bodies still re-hash |

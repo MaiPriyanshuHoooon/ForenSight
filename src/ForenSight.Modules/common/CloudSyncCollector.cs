@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using ForenSight.Core;
 
@@ -30,9 +29,6 @@ internal static class CloudSyncCollector
     // Placeholder sampling is bounded: the answer an investigator needs is "much of this is not
     // here", which a sample establishes. An exhaustive walk of a large synced tree is a Lab job.
     private const int MaxSampledPerRoot = 2000;
-
-    // macOS marks a file whose bytes live in the cloud with SF_DATALESS in st_flags.
-    private const uint SF_DATALESS = 0x4000_0000;
 
     // Windows marks the same condition with these two attribute bits.
     private const FileAttributes RecallOnDataAccess = (FileAttributes)0x0040_0000;
@@ -420,69 +416,15 @@ internal static class CloudSyncCollector
             if (!OperatingSystem.IsMacOS())
                 return false; // no equivalent kernel flag on Linux; disclosed in the fact's `detection` field
 
-            if (!TryGetDarwinFlags(path, out var flags, out var fileSize) || (flags & SF_DATALESS) == 0)
+            if (!HostFileStat.IsDataless(path))
                 return false;
-            size = fileSize;
+            size = new FileInfo(path).Length;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false; // vanished or denied between enumerate and stat — never a throw
         }
-    }
-
-    // macOS `struct stat` is a fixed 144-byte layout with 64-bit inodes: st_size at 96,
-    // st_flags at 116. That layout is the ONLY one on arm64, but x86_64 libSystem still exports a
-    // legacy pre-10.6 `stat` with 32-bit ino_t (st_size at 72, st_flags at 92, 120 bytes) beside
-    // the modern `stat$INODE64`. Binding plain "stat" on x64 silently resolves to the legacy one,
-    // whereupon offset 116 lands in padding the kernel never wrote, flags read 0, and EVERY file
-    // reports as present on disk — a confident false negative on the exact question this module
-    // exists to answer. The original verification was done on Apple Silicon only, which is why
-    // that went unnoticed; osx-x64 is a shipped RID.
-    private const int DarwinStatSize = 144;
-    private const int DarwinStSizeOffset = 96;
-    private const int DarwinStFlagsOffset = 116;
-
-    [DllImport("libc", EntryPoint = "stat", SetLastError = true)]
-    private static extern int DarwinStatArm(string path, byte[] buffer);
-
-    [DllImport("libc", EntryPoint = "stat$INODE64", SetLastError = true)]
-    private static extern int DarwinStatX64(string path, byte[] buffer);
-
-    private static int DarwinStat(string path, byte[] buffer) =>
-        RuntimeInformation.ProcessArchitecture == Architecture.X64
-            ? DarwinStatX64(path, buffer)
-            : DarwinStatArm(path, buffer);
-
-    internal static bool TryGetDarwinFlags(string path, out uint flags, out long size)
-    {
-        flags = 0;
-        size = 0;
-        var buffer = new byte[DarwinStatSize];
-        if (DarwinStat(path, buffer) != 0)
-            return false;
-
-        size = BitConverter.ToInt64(buffer, DarwinStSizeOffset);
-        flags = BitConverter.ToUInt32(buffer, DarwinStFlagsOffset);
-
-        // Self-check, free: on the legacy layout offset 96 is st_blocks, not st_size. Comparing
-        // the value we just decoded against the size the runtime reports turns a mis-bound symbol
-        // or a drifted offset into a loud failure instead of a clean-looking zero.
-        try
-        {
-            if (size != new FileInfo(path).Length)
-            {
-                flags = 0;
-                size = 0;
-                return false;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-
-        return true;
     }
 
     private static IEnumerable<string> SafeDirectories(string root, string moduleId, CollectionContext context)

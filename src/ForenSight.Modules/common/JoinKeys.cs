@@ -16,6 +16,13 @@ internal static class JoinKeys
 
     public static string? PathKey(ReadOnlySpan<char> path) => PathKeyCore(path);
 
+    /// <summary>A file's SHA-256 as a join key: 64 hex digits, lower case; null for anything else and for the all-zero digest, which names no content.</summary>
+    public static string? Sha256(string? digest)
+    {
+        var t = digest?.Trim();
+        return t is { Length: 64 } && t.All(char.IsAsciiHexDigit) && !t.All(c => c == '0') ? t.ToLowerInvariant() : null;
+    }
+
     /// <summary>The other party of a message or call (docs/schema/common-fields.md <c>counterpart</c>): an e-mail folded
     /// to lower case, or the last ten digits of a phone number, so "+91 98765 44102" and "09876544102" are one
     /// person. Null for a short code ("VK-HDFCBK") or anything with fewer than six digits — not an identity — and

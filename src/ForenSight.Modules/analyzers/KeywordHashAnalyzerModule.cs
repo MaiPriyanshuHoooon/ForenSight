@@ -313,7 +313,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
             var suppressedCount = 0;
             var deletedNotYara = 0; // deleted-file rows kept out of path-based YARA candidacy
-            var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
+            var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo, string? Sha256)>();
             // Extension/content-mismatch files that became YARA candidates — every one of these gets
             // its own "YARA Scan Result" fact after the tier runs, so a spoofed file's row shows a
             // verdict instead of silence (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment).
@@ -358,7 +358,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 {
                     foreach (var (fieldName, value) in facts[i].Fields)
                     {
-                        if (string.IsNullOrEmpty(value))
+                        if (string.IsNullOrEmpty(value) || fieldName == "same_content_as")   // a copy's pointer to its first copy: that path is matched on its own row
                             continue;
                         itemFact.Add(i);
                         itemField.Add(fieldName);
@@ -554,7 +554,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         if (verdict.Algo is not null && isCandidateClass && withinSizeCap)
                         {
                             var hashField = verdict.Algo == HashAlgoKind.Sha256 ? fact.Fields["sha256"]! : fact.Fields["md5"]!;
-                            yaraCandidates.Add((path, hashField, verdict.Algo.Value));
+                            yaraCandidates.Add((path, hashField, verdict.Algo.Value, fact.Fields.GetValueOrDefault("sha256")));
                             if (isMismatch)
                                 mismatchCandidates[path] = fact.Fields.GetValueOrDefault("sha256");
                         }
@@ -582,7 +582,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
             timings.Add($"serial loop {phase.Elapsed.TotalSeconds:0.00}s");
             phase.Restart();
-            CoalesceHits(findings, hitGroups, context);
+            CoalesceHits(findings, hitGroups, CopyPathsBySha(context.Facts), context);
             var listSeverity = keywordLists.GroupBy(l => l.Name).ToDictionary(g => g.Key, g => g.First().Severity);
             // 3+ distinct terms of one list in one place: a whole-word hit steps up a tier (docs/HIT-SEVERITY-RULES.md R-L3); reads each group's final headline.
             foreach (var place in hitGroups.Where(kv => kv.Key.Kind == "keyword").GroupBy(kv => (kv.Key.Where, kv.Key.List)))
@@ -823,7 +823,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 {
                     var yaraBinary = ResolveYaraBinary(context);
                     var rulesFile = ResolveYaraRules(context);
-                    var distinctCandidatePaths = yaraCandidates.Select(c => c.Path).Distinct().ToList();
+                    var allCandidatePaths = yaraCandidates.Select(c => c.Path).Distinct().ToList();
+                    var yaraLeaderOf = YaraLeaderOf(yaraCandidates);
+                    var distinctCandidatePaths = allCandidatePaths.Where(p => !yaraLeaderOf.ContainsKey(p)).ToList();
 
                     if (context.ScratchDirectory is null && yaraBinary is not null && rulesFile is not null)
                     {
@@ -851,20 +853,29 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         var scanResult = await YaraRunner.ScanCompiledAsync(
                             yaraBinary, rulesFile, prep.Compiled, distinctCandidatePaths, Id, context.Footprint, cancellationToken, context.ScratchDirectory, useScanList: true, lanes: context.Workers);
                         var postClock = System.Diagnostics.Stopwatch.StartNew();
-                        var hitsByPath = scanResult.Hits.ToLookup(h => h.FilePath);
-                        var matchedPaths = new HashSet<string>(scanResult.Hits.Select(h => h.FilePath));
-                        foreach (var hit in scanResult.Hits)
+                        var leaderHits = scanResult.Hits.ToLookup(h => h.FilePath);
+                        var allHits = scanResult.Hits.ToList();
+                        var scannedPaths = new HashSet<string>(scanResult.ScannedPaths, StringComparer.Ordinal);
+                        foreach (var (copyPath, leaderPath) in yaraLeaderOf)
+                        {
+                            if (!scanResult.ScannedPaths.Contains(leaderPath)) continue;
+                            scannedPaths.Add(copyPath);
+                            foreach (var h in leaderHits[leaderPath]) allHits.Add(h with { FilePath = copyPath });
+                        }
+                        var hitsByPath = allHits.ToLookup(h => h.FilePath);
+                        var matchedPaths = new HashSet<string>(allHits.Select(h => h.FilePath));
+                        foreach (var hit in allHits)
                         {
                             findings.Add(BuildYaraFinding(hit));
                             context.Progress.ReportHits(1);
                         }
 
-                        var scannedCount = scanResult.ScannedPaths.Count;
+                        var scannedCount = scannedPaths.Count;
                         var matchedCount = matchedPaths.Count;
                         var noMatchCount = scannedCount - matchedCount;
-                        var errorCount = distinctCandidatePaths.Count - scannedCount;
+                        var errorCount = allCandidatePaths.Count - scannedCount;
                         context.Footprint.Record(FootprintKind.Other, Id,
-                            $"YARA: {distinctCandidatePaths.Count} candidate(s), {scannedCount} scanned, " +
+                            $"YARA: {allCandidatePaths.Count} candidate(s){(yaraLeaderOf.Count == 0 ? "" : $" ({yaraLeaderOf.Count:N0} byte-identical to another candidate: scanned once through it, the verdict applied to each copy's own path)")}, {scannedCount} scanned, " +
                             $"{matchedCount} matched, {noMatchCount} scanned with no rule matched, {errorCount} " +
                             "not scanned (invocation did not complete for that file) — against " +
                             $"{ruleCount} loaded rule(s).");
@@ -879,7 +890,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                                 var rules = string.Join(", ", hitsByPath[path].Select(h => h.RuleName).Distinct());
                                 findings.Add(BuildYaraOutcomeFinding(path, sha256, $"Matched: {rules}", Severity.High, rulesetSha256));
                             }
-                            else if (scanResult.ScannedPaths.Contains(path))
+                            else if (scannedPaths.Contains(path))
                             {
                                 findings.Add(BuildYaraOutcomeFinding(path, sha256,
                                     $"Scanned — no rule matched ({ruleCount} rule(s))", Severity.Medium, rulesetSha256));
@@ -902,8 +913,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         // The unconditional counts line (§8.3 of the plan doc) — written even in this
                         // "binary absent" shape, so "0 scanned" always has a stated reason beside it.
                         context.Footprint.Record(FootprintKind.Other, Id,
-                            $"YARA: {distinctCandidatePaths.Count} candidate(s), 0 scanned, 0 matched, " +
-                            $"0 scanned with no rule matched, {distinctCandidatePaths.Count} not scanned " +
+                            $"YARA: {allCandidatePaths.Count} candidate(s), 0 scanned, 0 matched, " +
+                            $"0 scanned with no rule matched, {allCandidatePaths.Count} not scanned " +
                             "(no yara binary/rules on the sidecar).");
 
                         foreach (var (path, sha256) in mismatchCandidates)
@@ -1083,6 +1094,31 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         return g;
     }
 
+    /// <summary>Copy path -> first path of the same SHA-256 (byte-identical, so one YARA verdict serves both); MD5-only candidates are never folded, MD5 collides.</summary>
+    internal static Dictionary<string, string> YaraLeaderOf(IEnumerable<(string Path, string Md5OrSha256, HashAlgoKind Algo, string? Sha256)> candidates)
+    {
+        var leaderOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        var first = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var c in candidates)
+            if (JoinKeys.Sha256(c.Sha256) is { } sha && !first.TryAdd(sha, c.Path) && first[sha] != c.Path)
+                leaderOf[c.Path] = first[sha];
+        return leaderOf;
+    }
+
+    /// <summary>SHA-256 -> paths of the byte-identical copies Content Extraction did not re-read (its light rows), in fact order.</summary>
+    private static Dictionary<string, List<string>> CopyPathsBySha(IReadOnlyList<Fact> facts)
+    {
+        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var f in facts)
+        {
+            if (f.SubArtifact != "Document Content" || !f.Fields.ContainsKey("same_content_as")) continue;
+            if (f.Fields.GetValueOrDefault("source_doc_sha256") is not { Length: > 0 } sha || SourcePath(f) is not { } path) continue;
+            if (!map.TryGetValue(sha, out var list)) map[sha] = list = new List<string>();
+            list.Add(path);
+        }
+        return map;
+    }
+
     /// <summary>Compact page list: 1,2,3,7 becomes "1–3, 7".</summary>
     internal static string CompactPages(IEnumerable<int> pages)
     {
@@ -1098,11 +1134,15 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     /// Why: one value recurring (an email watermarked on every PDF page, an IP once per journald record, the same document saved in three folders) used to be one row per occurrence, and hits are cap-exempt so nothing downstream could trim them.
     /// Nothing is dismissed: the count and the first 25 occurrences (offset, page, snippet) stay on the one finding, and every distinct value or place still has its own finding.
     /// occurrenceCount is left off a hit that occurred once, so its presence always means "this repeated".</summary>
-    private void CoalesceHits(List<Fact> findings, Dictionary<HitKey, HitAgg> groups, AnalysisContext context)
+    private void CoalesceHits(List<Fact> findings, Dictionary<HitKey, HitAgg> groups, Dictionary<string, List<string>> copyPaths, AnalysisContext context)
     {
         var collapsed = 0; var copies = 0;
         foreach (var (key, g) in groups)
         {
+            // Content Extraction reads one file per content: its copies carry no text, so a hit in that text is also a hit at each copy's path.
+            if (key.FieldName == "text_content" && key.Where.StartsWith("sha:", StringComparison.Ordinal) && copyPaths.TryGetValue(key.Where[4..], out var copyList))
+                foreach (var copyPath in copyList)
+                    if (g.Seen.Add(copyPath) && g.Paths.Count < MaxAlsoPaths) g.Paths.Add(copyPath);
             var others = g.Paths.Where(p => p != g.Shown).ToList();
             var otherTotal = g.Seen.Count - (g.Shown is not null && g.Seen.Contains(g.Shown) ? 1 : 0);
             if (g.Count <= 1 && g.Pages.Count == 0 && otherTotal == 0) continue;
