@@ -247,6 +247,14 @@ public sealed class CorrelationVerdictTests
         Assert.Equal("LOW", v.Fields["verdict"]);
     }
 
+    [Fact]
+    public void A_path_field_headline_with_a_user_text_path_still_scores_the_keyword_row()
+    {
+        Fact Hit(params (string, string)[] extra) => Finding(KH, "Keyword Hit", Severity.Medium, new[] { ("sourceModuleId", "crossplatform.contentextraction"), ("sourceSubArtifact", "Document Content"), ("fieldName", "path"), ("listName", "terms"), ("matchedValue", "t"), ("path", "C:/Users/a/Documents/n.txt") }.Concat(extra).ToArray());
+        Assert.True(Has(Verdict(Benign(), Hit(("userTextPath", "C:/Users/a/Documents/n.txt"))), "keyword"));
+        Assert.False(Has(Verdict(Benign(), Hit()), "keyword"));   // a file name alone is not what the person wrote
+    }
+
     // ---- loaders: the flag comes from the file name, in any token position ----------------------------------
 
     private static AnalysisContext Ctx(string sidecar, FootprintLog? fp = null, IReadOnlyList<Fact>? facts = null) =>

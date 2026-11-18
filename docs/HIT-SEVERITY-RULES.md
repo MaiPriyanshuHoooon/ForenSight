@@ -74,6 +74,7 @@ Caps: JWT, GSTIN, EIN, VAT and TIN never exceed Medium (short-lived token, publi
 - **User's own file** (`UserFilePaths.IsUserFile`, phone content, or a typed search term): the table as written.
 - **Not in a user file** (browser store, app data, system or vendor file): one tier down, floor Low.
 - **Known public value** (token contract, genesis address, documented test card, embedded or sidecar list): Low, Weak.
+- **One value, many places:** a value seen in several files, records or fields is one hit per (value, kind, list, module, sub-artifact). Each occurrence is rated on its own (its own user-file flag); the strongest sets the headline (severity, then confidence, then a user file over a non-user one), and every place stays on it (`alsoFoundAt`, `records`, `occurrences`, `scoredAt`).
 - **Case-linked** findings are decided elsewhere and unchanged: watchlist, hash set, YARA, operator `.high` list floors. This layer only records `confidence` and `severity_basis` on them.
 
 ## 4. Operator lists (keyword and regex)

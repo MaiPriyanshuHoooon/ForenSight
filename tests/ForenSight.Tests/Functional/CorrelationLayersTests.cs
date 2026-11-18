@@ -183,6 +183,27 @@ public sealed class CorrelationLayersTests
         Assert.DoesNotContain(found, f => f.Fields["evidence"].Contains("lone_a.exe") && f.Fields["evidence"].Contains("lone_b.exe"));
     }
 
+    [Fact]
+    public void A_value_hit_joins_the_flagged_file_chains_of_every_path_in_alsoFoundAt()
+    {
+        const string helper = @"C:\Users\raj\Desktop\helper_y.exe";
+        int Mentions(Fact hit) => Findings(Run(Scenario().Where(f => f.SubArtifact != "Persistence Path Evasion").Append(hit))).Count(f => f.Fields.GetValueOrDefault("evidence", "").Contains("helper_y.exe"));
+        var alone = Finding("analyzers.keywordhash", "Keyword Hit", Severity.Medium, ("path", helper), ("matchedValue", "alpha"));
+        var listed = Finding("analyzers.keywordhash", "Keyword Hit", Severity.Medium, ("path", @"C:\Users\raj\Documents\other.txt"), ("matchedValue", "alpha"), ("alsoFoundAt", helper));
+        Assert.True(Mentions(alone) > 0);
+        Assert.Equal(Mentions(alone), Mentions(listed));   // one hit naming the file in alsoFoundAt chains exactly as the per-file hit did
+    }
+
+    [Fact]
+    public void An_alsoFoundAt_path_carries_its_own_severity_not_the_headlines()
+    {
+        const string helper = @"C:\Users\raj\Desktop\helper_y.exe";
+        Severity? Top(Fact hit) => Findings(Run(Scenario().Where(f => f.SubArtifact != "Persistence Path Evasion").Append(hit))).Where(f => f.Fields.GetValueOrDefault("evidence", "").Contains("helper_y.exe")).Max(f => f.Severity);
+        var lowAlone = Finding("analyzers.keywordhash", "Keyword Hit", Severity.Low, ("path", helper), ("matchedValue", "alpha"));
+        var highHead = Finding("analyzers.keywordhash", "Keyword Hit", Severity.High, ("path", @"C:\Users\raj\Documents\other.txt"), ("matchedValue", "alpha"), ("alsoFoundAt", helper), ("alsoFoundSev", "Low"));
+        Assert.Equal(Top(lowAlone), Top(highHead));   // the Low place must not inherit the High headline
+    }
+
     // ---- L5: nothing dropped ----------------------------------------------------------------------
 
     [Fact]

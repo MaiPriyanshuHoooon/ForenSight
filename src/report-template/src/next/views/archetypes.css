@@ -224,3 +224,14 @@
 @media print { .ec-list, .ex-list, .tl-stage { max-height: none; overflow: visible; } }
 .dr-text { max-height: min(560px, 62vh); overflow: auto; overscroll-behavior: contain; max-width: none; margin-top: 0; padding: var(--s4); border-radius: var(--r-row); background: var(--fill-2); scrollbar-width: thin; }
 @media print { .dr-text { max-height: none; overflow: visible; } }
+
+/* gallery value card: equal-height cells, a strip of the pictures the value was seen in */
+.gl-grid .ct-row { align-items: stretch; }
+.gl-grid .hg-cell { display: flex; flex-direction: column; gap: var(--s2); }
+.gl-grid .hg-cell > .hg-tile { flex: 1 1 auto; }
+.hg-strip { display: flex; gap: 4px; align-items: center; min-height: 32px; }
+.hg-sth { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--fill-2); cursor: zoom-in; position: relative; }
+.hg-sth .vw-pv { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hg-sth .vw-pvimg { width: 100%; height: 100%; object-fit: cover; }
+.hg-sth .vw-region { display: none; }
+.hg-more { font-size: var(--fs-caption); color: var(--label-3); font-variant-numeric: tabular-nums; }

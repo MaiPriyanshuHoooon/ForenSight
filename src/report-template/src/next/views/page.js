@@ -6,6 +6,7 @@ import { fmtN } from "../../modules/dom.js";
 import { highestSeverityTier } from "../../modules/theme.js";
 import briefs from "../../modules/sub-artifact-briefs.json";
 import { mountTable } from "./table.js";
+import { MERGED_HIT_SUBS } from "../screens/gallery-model.js";
 import { archetypeFor } from "./registry.js";
 import { withToc } from "./toc.js";
 import { HIT_SUBS, hitsOf, imageFactsOf, mountHitsGallery } from "./archetypes/hits-gallery.js";
@@ -57,7 +58,8 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     const right = head.querySelector(".vw-head-r");
     right.append(tools);
     const count = right.querySelector(".vw-count");
-    count.textContent = `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
+    const mergedSub = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);   // merged rows: one per value, the raw hit count is shown beside it
+    count.textContent = mergedSub ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} hits` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
     if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
     const b = brief(subArtifact);
     if (b) page.appendChild(b);

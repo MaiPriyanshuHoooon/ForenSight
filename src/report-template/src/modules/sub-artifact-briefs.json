@@ -17,11 +17,11 @@
     "matters": "Can reveal files that were deleted after the snapshot was taken, including ones a user may have tried to remove."
   },
   "App Intents": {
-    "summary": "The Mac's record of messages sent or received, calls and media actions handed to an app through the system's intents service.",
+    "summary": "Messages the person sent, calls they placed and media or alarm actions they took on this Mac, as the system's intents service recorded them. Incoming messages and calls are not listed.",
     "shows": [
-      "Which kind of intent it was (Messages, Calls or Media)",
-      "The time it was recorded, in UTC and as a local day",
-      "One row per intent; it does not hold message text or the other person"
+      "The app used (for example WhatsApp or Messages) and the kind of action",
+      "When a burst of the same action started and ended, and how many donations it holds",
+      "Every individual time, kept in the row; it does not hold message text or the other person"
     ],
     "matters": "Shows when the person was communicating on this Mac, even when the app's own store is gone. Macs keep only about four weeks."
   },

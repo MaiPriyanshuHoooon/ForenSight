@@ -108,6 +108,19 @@ public sealed class NoiseDropScoredFloorTests
     }
 
     [Fact]
+    public async Task A_path_only_in_alsoFoundAt_stays_dropped_but_scoredAt_rescues_it()
+    {
+        const string listed = "/Users/x/Library/Caches/a/log.txt", scored = "/Users/x/Library/Caches/b/log.txt";
+        var finding = ScoredFinding("/Users/x/Documents/head.pdf") with
+        {
+            Fields = new Dictionary<string, string?> { ["path"] = "/Users/x/Documents/head.pdf", ["alsoFoundAt"] = listed + "; " + scored, ["scoredAt"] = scored },
+        };
+        var facts = await RunAsync(new[] { StampedRow("Files", listed), StampedRow("Files", scored) }, new[] { finding });
+        Assert.DoesNotContain(facts, f => f.ModuleId == "crossplatform.osmetrics" && f.Fields.GetValueOrDefault("path") == listed);
+        Assert.Contains(facts, f => f.ModuleId == "crossplatform.osmetrics" && f.Fields.GetValueOrDefault("path") == scored);
+    }
+
+    [Fact]
     public async Task A_stamped_row_survives_when_a_scored_finding_names_the_same_path()
     {
         const string bad = @"C:\Users\x\AppData\Local\Temp\dropper.exe";
@@ -333,7 +346,7 @@ public sealed class NoiseDropScoredFloorTests
             ? r with { Fields = new Dictionary<string, string?>(r.Fields) { ["same_content_as"] = "/Users/x/Documents/a.txt" } } : r;
         var unrelated = StampedRow("Document Content", "/Users/x/.cache/b.txt");
         var hit = new Fact("analyzers.keywordhash", "PII Hit", FactClassification.ThreatAnomaly, new Dictionary<string, string?>
-            { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email", ["alsoFoundAt"] = "/Users/x/Library/Caches/a.txt; and 200 more" }) { Severity = Severity.Medium };
+            { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email", ["alsoFoundAt"] = "/Users/x/Library/Caches/a.txt", ["scoredAt"] = "/Users/x/Library/Caches/a.txt" }) { Severity = Severity.Medium };
 
         var kept = ScanRunner.DropSystemNoise(new[] { listed, pastCap, unrelated, hit }, new FootprintLog());
 

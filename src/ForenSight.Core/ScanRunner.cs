@@ -1745,7 +1745,7 @@ public static class ScanRunner
                 scoredKeys.Add(rk);
             if (fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
                 scoredPaths.Add(p);
-            foreach (var copy in AlsoFoundAtPaths(fact.Fields.GetValueOrDefault("alsoFoundAt")))   // a byte-identical copy's row is rescued by the hit on its content
+            foreach (var copy in AlsoFoundAtPaths(fact.Fields.GetValueOrDefault("scoredAt")))   // a path whose own occurrence was Medium+ (or a copy of such a place) is rescued by the hit
                 scoredPaths.Add(copy);
             foreach (var key in new[] { "sha256", "md5" })
                 if (fact.Fields.TryGetValue(key, out var h) && !string.IsNullOrWhiteSpace(h))

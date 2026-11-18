@@ -9,7 +9,7 @@ const ENT = (f) => f.Fields.entityType ?? f.Fields.listName ?? f.Fields.matchKin
 export function mount(host, app, ctx) {
   const open = opener(app);
   const groups = new Map();
-  for (const f of ctx.facts) { const x = f.Fields, k = x.path || `(${x.sourceSubArtifact ?? "no file"})`; if (!groups.has(k)) groups.set(k, { key: k, hits: [], bySev: 0 }); const g = groups.get(k); g.hits.push(f); if (isScored(f) && f.Severity !== "Low") g.bySev++; }
+  for (const f of ctx.facts) { const x = f.Fields, ps = [x.path, ...String(x.alsoFoundAt ?? "").split("; ")].filter(Boolean); if (!ps.length) ps.push(`(${x.sourceSubArtifact ?? "no file"})`); for (const k of new Set(ps)) { if (!groups.has(k)) groups.set(k, { key: k, hits: [], bySev: 0 }); const g = groups.get(k); g.hits.push(f); if (isScored(f) && f.Severity !== "Low") g.bySev++; } }   // a value hit appears under every file it was seen in
   const st = { kind: new Set(), ent: new Set(), valid: false, q: "", sel: null, more: 80, gmore: 150 };
   const ents = new Map(); ctx.facts.forEach((f) => ents.set(ENT(f), (ents.get(ENT(f)) ?? 0) + 1));
   const nValid = ctx.facts.filter((f) => f.Fields.checksumValid === "True" || f.Fields.checksumValid === true).length;

@@ -75,6 +75,59 @@ public sealed class HitPreviewTests : IDisposable
     }
 
     [Fact]
+    public void A_value_hit_gets_a_strip_of_its_other_image_paths_and_skips_non_images()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var head = Jpeg(target.Path, "head.jpg"); var b = Jpeg(target.Path, "b.jpg"); var c = Jpeg(target.Path, "c.jpg");
+        var hit = Hit(head, Severity.Medium, new() { ["alsoFoundAt"] = string.Join("; ", b, c, Path.Combine(target.Path, "notes.txt")) });
+
+        var result = ThumbnailStage.Attach(new[] { hit }, new FootprintLog(), output.Path, 2, CancellationToken.None, onTargetVolume: _ => true);
+
+        using var strip = System.Text.Json.JsonDocument.Parse(result[0].Fields[ThumbnailStage.StripField]!);
+        Assert.Equal(2, strip.RootElement.GetArrayLength());   // the .txt is not a picture
+        Assert.All(strip.RootElement.EnumerateArray(), e => Assert.StartsWith("thumbs/", e.GetProperty("file").GetString()));
+    }
+
+    [Fact]
+    public void Strip_json_shape_is_path_file_w_h_in_that_order()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var head = Jpeg(target.Path, "head.jpg"); var b = Jpeg(target.Path, "b.jpg");
+        var hit = Hit(head, Severity.Medium, new() { ["alsoFoundAt"] = b });
+
+        var result = ThumbnailStage.Attach(new[] { hit }, new FootprintLog(), output.Path, 2, CancellationToken.None, onTargetVolume: _ => true);
+
+        var json = result[0].Fields[ThumbnailStage.StripField]!;
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var e = Assert.Single(doc.RootElement.EnumerateArray());
+        Assert.Equal(new[] { "path", "file", "w", "h" }, e.EnumerateObject().Select(x => x.Name).ToArray());
+        Assert.Equal(b, e.GetProperty("path").GetString());   // path = the source picture's path
+        Assert.StartsWith("thumbs/", e.GetProperty("file").GetString());   // file = thumbs/-relative
+        Assert.Equal(16, e.GetProperty("w").GetInt32());
+        Assert.Equal(16, e.GetProperty("h").GetInt32());
+        Assert.Equal($"[{{\"path\":{System.Text.Json.JsonSerializer.Serialize(b)},\"file\":{System.Text.Json.JsonSerializer.Serialize(e.GetProperty("file").GetString())},\"w\":16,\"h\":16}}]", json);
+    }
+
+    [Fact]
+    public void Strip_paths_off_the_volume_or_from_a_non_file_reading_module_are_refused_and_counted()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var head = Jpeg(target.Path, "head.jpg"); var b = Jpeg(target.Path, "b.jpg");
+        var off = new FootprintLog();
+        var r1 = ThumbnailStage.Attach(new[] { Hit(head, Severity.Medium, new() { ["alsoFoundAt"] = b }) }, off, output.Path, 2, CancellationToken.None, onTargetVolume: _ => false);
+        Assert.False(r1[0].Fields.ContainsKey(ThumbnailStage.StripField));
+        Assert.Contains(off.Snapshot(), e => e.Detail.Contains("strip path(s) refused (whose path is not on the selected volume)"));
+
+        var other = new FootprintLog();
+        var r2 = ThumbnailStage.Attach(new[] { Hit(head, Severity.Medium, new() { ["alsoFoundAt"] = b, ["sourceModuleId"] = "browser.history" }) }, other, output.Path, 2, CancellationToken.None, onTargetVolume: _ => true);
+        Assert.False(r2[0].Fields.ContainsKey(ThumbnailStage.StripField));
+        Assert.Contains(other.Snapshot(), e => e.Detail.Contains("strip path(s) refused (whose source module did not itself read that file)"));
+    }
+
+    [Fact]
     public void One_source_shared_by_several_hits_is_decoded_and_written_once()
     {
         using var target = new TempDirectory();
