@@ -46,6 +46,14 @@ const M = await import("../src/next/screens/constellation-model.js");
 const { PATHS } = await import("../src/next/shell/icons.js");
 const { readFileSync } = await import("node:fs");
 
+test("layout gives each investigator group its own separated cluster", () => {
+  const b3 = (c) => ({ count: c, low: 0, medium: 0, high: 0, critical: 0 });
+  const m = layout(buildModel({ shown: ["macos.persistence", "analyzers.keywordhash", "crossplatform.browser"].map((Id) => ({ Id, DisplayName: Id })), index: new Map([["macos.persistence", new Map([["Launch Agents", b3(5)]])], ["analyzers.keywordhash", new Map([["PII Hit", b3(3)]])], ["crossplatform.browser", new Map([["Browsing History", b3(9)]])]]) }), 1.5);
+  assert.ok(m.hubs.length >= 2);
+  for (const h of m.hubs) for (const x of h.modules) assert.ok(Math.hypot(x.x - h.cx, x.y - h.cy) < 420);
+  for (let i = 0; i < m.hubs.length; i++) for (let j = i + 1; j < m.hubs.length; j++) assert.ok(Math.hypot(m.hubs[i].cx - m.hubs[j].cx, m.hubs[i].cy - m.hubs[j].cy) > 600);
+});
+
 test("every module icon exists in the icon set and maps by id or name, group as fallback", () => {
   for (const [id, name] of [["crossplatform.browser", "Browser"], ["macos.persistence", "Persistence"], ["mobile.ios", "iOS"], ["x.unknown", "Zzz"], ["crossplatform.encryption", "Encryption"], ["linux.containers", "Containers"]]) assert.ok(PATHS[M.iconForModule(id, name, "system")], id);
   assert.equal(M.iconForModule("crossplatform.browser", "Browser"), "globe");
@@ -119,7 +127,7 @@ test("first use is the earliest plausible install or account date, with its sour
   assert.equal(t.pre.total, 1); assert.equal(sumRange(t.total, 0, t.nW), 2); assert.equal(new Date(Date.UTC(1995, 0, 2) + t.w0 * 604800000).getUTCFullYear(), 2021);
 });
 
-test("the sim keeps nodes near home, holds a dropped node, and its children follow", async () => {
+test("the sim keeps nodes near home, holds a dropped node, its children follow, and it stops ticking once settled", async () => {
   const { createSim } = await import("../src/next/screens/constellation-sim.js");
   const b2 = (c) => ({ count: c, low: 0, medium: 0, high: 0, critical: 0 });
   const m = layout(buildModel({ shown: [{ Id: "a", DisplayName: "A" }, { Id: "b", DisplayName: "B" }], index: new Map([["a", new Map([["S1", b2(5)], ["S2", b2(4)]])], ["b", new Map([["S3", b2(3)]])]]) }), 1.5);
@@ -129,4 +137,5 @@ test("the sim keeps nodes near home, holds a dropped node, and its children foll
   const mod = m.modules[0], o = mod.orbs[0], d0 = Math.hypot(o.x - mod.x, o.y - mod.y);
   sim.pin(mod, mod.x + 250, mod.y); sim.boost(); for (let i = 0; i < 300; i++) sim.step(16);
   assert.equal(mod.fx, mod.x); assert.ok(Math.abs(Math.hypot(o.x - mod.x, o.y - mod.y) - d0) < d0 * 0.6);
+  for (let i = 0; i < 900; i++) sim.step(); assert.equal(sim.step(), false); assert.equal(sim.active, false);   // settled: it stops ticking
 });

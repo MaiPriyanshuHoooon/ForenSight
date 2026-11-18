@@ -77,24 +77,17 @@ function relax(mods, min, core, iters) {
 
 /** World x/y for every module (the primary hubs, clustered by investigator group), its sub-artifact orbs and satellites, and the group links; the device sits at 0,0. `aspect` is the usable screen width over height, so the ring spreads to fill it. */
 export function layout(model, aspect = 1.4) {
-  const mods = model.hubs.flatMap((h) => h.modules), n = mods.length || 1, rnd = rng(7 + n);
-  let a0 = -Math.PI / 2, gap = 0.2;
-  const span = (2 * Math.PI - gap * model.hubs.length) / n;
+  const mods = model.hubs.flatMap((h) => h.modules), nH = model.hubs.length || 1;
+  // one separated cluster per investigator group: cluster centres on a squarish ring stretched to the screen, each group's modules in a small ring of their own
+  const sx = clampN(aspect, 0.8, 2.2) * 0.85, sy = 0.92, Rg = 780;
   model.hubs.forEach((h, hi) => {
-    h.a0 = a0;
-    h.modules.forEach((m, j) => {
-      const a = a0 + (j + 0.5) * span + (rnd() - 0.5) * span * 0.35, R = 340 + (j % 3) * 90 + (hi % 2) * 30 + rnd() * 50;
-      m.hub = h; m.a = a; m.r = nodeR(m.total, 22, 36); m.x = Math.cos(a) * R; m.y = Math.sin(a) * R;
-    });
-    a0 += h.modules.length * span + gap;
+    const ang = -Math.PI / 2 + ((hi + 0.5) / nH) * 2 * Math.PI, q = 1 / Math.cbrt(Math.abs(Math.cos(ang)) ** 3 + Math.abs(Math.sin(ang)) ** 3), n = h.modules.length, rr = n === 1 ? 0 : 110 + 30 * n;
+    h.cx = Math.cos(ang) * Rg * q * sx; h.cy = Math.sin(ang) * Rg * q * sy; h.ang = ang;
+    h.modules.forEach((m, j) => { const a = ang + Math.PI + (j / n) * 2 * Math.PI; m.hub = h; m.a = a; m.r = nodeR(m.total, 22, 36); m.x = h.cx + Math.cos(a) * rr; m.y = h.cy + Math.sin(a) * rr; });
   });
-  relax(mods, 300, 290, 90);
-  // squarer ring (superellipse) stretched to the screen's shape, then a short second relax
-  const sx = clampN(aspect, 0.8, 2.2) * 0.8, sy = 0.82;
-  for (const m of mods) { const c = Math.abs(Math.cos(Math.atan2(m.y, m.x))), t = Math.abs(Math.sin(Math.atan2(m.y, m.x))), q = 1 / Math.cbrt(c ** 3 + t ** 3); m.x *= q * sx; m.y *= q * sy; }
-  relax(mods, 250, 250, 40);
+  relax(mods, 250, 0, 40);
   for (const m of mods) {
-    const r2 = rng(m.id.length * 977 + m.total), out = Math.atan2(m.y, m.x), orbs = [], sats = [];
+    const r2 = rng(m.id.length * 977 + m.total), out = m.hub.modules.length > 1 ? Math.atan2(m.y - m.hub.cy, m.x - m.hub.cx) : Math.atan2(m.y, m.x), orbs = [], sats = [];
     const no = Math.min(m.subs.length, 5), ns = Math.min(Math.max(0, m.subs.length - no), 11);
     for (let i = 0; i < no; i++) {
       const s = m.subs[i], th = out + (i - (no - 1) / 2) * 0.82 + (r2() - 0.5) * 0.4, d = m.r + 58 + r2() * 30;

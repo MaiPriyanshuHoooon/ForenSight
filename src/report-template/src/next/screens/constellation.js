@@ -15,7 +15,6 @@ import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, icon
 import { thumbSrc } from "../views/ui.js";
 import { factStory, humanWhen, rowLabel, photoBlock, factPictures } from "./constellation-detail.js";
 import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, yearRows, findFirstUse } from "./constellation-time.js";
-import { monthYear } from "./first-use.js";
 import { createSim } from "./constellation-sim.js";
 import "./constellation.css";
 
@@ -32,8 +31,14 @@ const compact = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Ma
 const cap1 = (t) => t[0].toUpperCase() + t.slice(1);
 const RAIL = 256, SIDE = 296;
 
+// state kept across mounts, keyed by the payload: model, layout, time index, sim, camera and filters, so returning restores the screen instantly
+const CACHE = new WeakMap();
+const layoutAspect = (w, h) => (w - SIDE - RAIL - 40) / Math.max(1, h - 274);
+
 export function mount(host, app) {
-  const model = buildModel(app); layout(model);
+  const C = CACHE.get(app) ?? (CACHE.set(app, {}), CACHE.get(app));
+  const model = (C.model ??= buildModel(app));
+  if (!C.laid) { C.aspect = layoutAspect(innerWidth, innerHeight); layout(model, C.aspect); C.laid = true; }
   const root = el("div", { class: "cn", "data-scene": "overview" });
   const cv = el("canvas", { class: "cn-cv", "aria-hidden": "true" });
   const ov = el("div", { class: "cn-ov" });
@@ -42,6 +47,7 @@ export function mount(host, app) {
   document.body.append(root); document.documentElement.classList.add("cn-on");
   const ctx = cv.getContext("2d");
   let W = 1, H = 1, dpr = 1, alive = true, V = null;
+  let viewRestored = false, dirty = true; const wake = () => { dirty = true; };
   const tweens = new Set(); let sceneTw = [];
   const tween = (delay, dur, fn, ease = outCubic, scene = false) => { const t = reduced() ? { t0: 0, dur: 1, fn, ease: (x) => x } : { t0: performance.now() + delay, dur, fn, ease }; tweens.add(t); if (scene) sceneTw.push(t); return t; };
   const killScene = () => { sceneTw.forEach((t) => tweens.delete(t)); sceneTw = []; };
@@ -52,10 +58,11 @@ export function mount(host, app) {
   const tok = (name) => getComputedStyle(root).getPropertyValue(name).trim();
   const rgbOf = (c) => { let v = rgbCache.get(c); if (v) return v; const css = c.startsWith("--") ? tok(c) : c; pctx.clearRect(0, 0, 1, 1); pctx.fillStyle = "transparent"; try { pctx.fillStyle = css; } catch { /* keep black */ } pctx.fillRect(0, 0, 1, 1); const d = pctx.getImageData(0, 0, 1, 1).data; v = [d[0], d[1], d[2], d[3] / 255]; rgbCache.set(c, v); return v; };
   const cc = (c, a = 1) => { const [r, g, b, al] = rgbOf(c); return `rgba(${r},${g},${b},${+(al * a).toFixed(3)})`; };
-  function readPal() { rgbCache = new Map(); light = getTheme() === "paper"; }
+  let themeVer = 0;
+  function readPal() { rgbCache = new Map(); light = getTheme() === "paper"; themeVer++; FONT = getComputedStyle(root).fontFamily; }
 
   // ---- geometry shared by chrome, camera and scenes
-  let railOn = false, scene = "overview", groupFocus = null, peek = null;
+  let railOn = false, scene = "overview", groupFocus = C.groupFocus ?? null, peek = null, grpK = C.view?.grpK ?? 0;
   const railW = () => (railOn && scene === "overview" ? RAIL : 0);
   const panelW = () => clamp(W * 0.3, 340, 480);
   const rightW = () => (scene === "overview" ? SIDE : panelW());
@@ -69,10 +76,10 @@ export function mount(host, app) {
   // ---- camera: critically damped spring toward a target, interruptible, velocity-inheriting
   const cam = { x: 0, y: 0, k: 0.8, vx: 0, vy: 0, vk: 0 }, tgt = { x: 0, y: 0, k: 0.8 };
   let fitK = 0.8;
-  function boundsOf(mods) {
+  function boundsOf(mods, subs = true) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     const add = (x, y, m) => { x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); y0 = Math.min(y0, y - m); y1 = Math.max(y1, y + m); };
-    for (const m of mods) { add(m.x, m.y, 34); for (const o of [...m.orbs, ...m.sats]) add(o.x, o.y, 12); }
+    for (const m of mods) { add(m.x, m.y, 34); if (subs) for (const o of [...m.orbs, ...m.sats]) add(o.x, o.y, 12); }
     return { x0, x1, y0, y1 };
   }
   function aim(b, maxK) {
@@ -83,23 +90,35 @@ export function mount(host, app) {
   }
   function fit(instant) {
     if (!model.modules.length) return;
-    const b = boundsOf(model.modules); b.x0 = Math.min(b.x0, -80); b.x1 = Math.max(b.x1, 80); b.y0 = Math.min(b.y0, -80); b.y1 = Math.max(b.y1, 80);
+    const b = boundsOf(model.modules, false); b.x0 = Math.min(b.x0, -80); b.x1 = Math.max(b.x1, 80); b.y0 = Math.min(b.y0, -80); b.y1 = Math.max(b.y1, 80);
     fitK = aim(b, 1.6);
     if (instant) Object.assign(cam, tgt, { vx: 0, vy: 0, vk: 0 });
+    wake();
   }
-  function relayout(instant) { const A = areaRect(); layout(model, (A.r - A.l) / Math.max(1, A.b - A.t)); rebuildSubs(); sim = createSim(model); refreshDim(); if (scene === "overview") { groupFocus ? aim(boundsOf(groupFocus.modules), fitK * 2.6) : fit(instant); } else fit(true); }
+  // layout is computed once per payload and shape; a resize only re-lays-out when the screen's shape really changed, and the sim and sub badges live with it
+  function relayout(instant) {
+    const asp = layoutAspect(W, H), fresh = Math.abs(asp / (C.aspect || asp) - 1) > 0.15;
+    if (fresh) { layout(model, asp); C.aspect = asp; rebuildSubs(); C.sim = sim = createSim(model); } else { if (!subNodes.length) rebuildSubs(); sim = C.sim ??= createSim(model); }
+    refreshDim();
+    if (scene !== "overview") { fit(true); return; }
+    if (C.view && !fresh && !viewRestored) { viewRestored = true; Object.assign(cam, C.view.cam); Object.assign(tgt, C.view.tgt); fitK = C.view.fitK; grpK = C.view.grpK; wake(); return; }
+    groupFocus ? (grpK = aim(boundsOf(groupFocus.modules, true), 1.6)) : fit(instant);
+  }
   const toScreen = (wx, wy) => [(wx - cam.x) * cam.k + W / 2, (wy - cam.y) * cam.k + H / 2];
   function stepCam(dt) {
-    if (reduced()) { Object.assign(cam, tgt, { vx: 0, vy: 0, vk: 0 }); return; }
+    const moving = () => Math.abs(cam.x - tgt.x) > 0.05 || Math.abs(cam.y - tgt.y) > 0.05 || Math.abs(Math.log(cam.k / tgt.k)) > 0.0004 || Math.abs(cam.vx) > 0.05 || Math.abs(cam.vy) > 0.05 || Math.abs(cam.vk) > 0.0004;
+    if (reduced()) { const mv = moving(); Object.assign(cam, tgt, { vx: 0, vy: 0, vk: 0 }); return mv; }
+    if (!moving()) { Object.assign(cam, tgt, { vx: 0, vy: 0, vk: 0 }); return false; }
     const w = 8.5;
     const sp = (x, v, t, lg) => { const xx = lg ? Math.log(x) : x, tt = lg ? Math.log(t) : t, a = -w * w * (xx - tt) - 2 * w * v; v += a * dt; const nx = xx + v * dt; return [lg ? Math.exp(nx) : nx, v]; };
     [cam.x, cam.vx] = sp(cam.x, cam.vx, tgt.x, false); [cam.y, cam.vy] = sp(cam.y, cam.vy, tgt.y, false); [cam.k, cam.vk] = sp(cam.k, cam.vk, tgt.k, true);
+    return true;
   }
 
   // ---- severity filter and time period: one state shared by every level
-  const sevFilter = { min: 0 };
-  let T = null, period = null;
-  const subCount = (m, x) => { const k = SERIES_KEY[sevFilter.min], key = keyOf(m.id, x.sub); if (period && T) { const a = T.series.get(key), p = T.pre.series.get(key); if (period.pre) { if (p) return p[k]; if (a) return 0; } else if (a) return sumRange(a[k], period.a, period.b); else if (p) return 0; } return atLeast(x.bucket, sevFilter.min); };   // a sub-artifact with no dated rows has no time evidence: it stays, undimmed
+  const sevFilter = { min: C.min ?? 0 };
+  let T = C.T ?? null, period = C.period ?? null;
+  const subCount = (m, x) => { const k = SERIES_KEY[sevFilter.min], key = keyOf(m.id, x.sub); if (period && T) { const a = T.series.get(key); if (a) return sumRange(a[k], period.a, period.b); if (T.pre.series.has(key)) return 0; } return atLeast(x.bucket, sevFilter.min); };   // a sub-artifact with no dated rows has no time evidence: it stays, undimmed
   const modCount = (m) => (period || sevFilter.min ? m.subs.reduce((n, x) => n + subCount(m, x), 0) : m.total);
   let hitMods = null;
   const undatedMod = (m) => !!T && !(T.mod.get(m.id)?.some((v) => v > 0)) && !T.pre.mod.get(m.id);
@@ -116,7 +135,7 @@ export function mount(host, app) {
     m.ic = iconForModule(m.id, m.name, m.group); m.cnt = m.total;
     const btn = el("button", { type: "button", class: "cn-node mod", "aria-label": `${m.name}, ${m.hub?.name ?? "module"}: ${fmtN(m.total)} facts${m.worst ? `, strongest finding ${m.worst}` : ""}. Open`, onClick: (e) => { if (e.detail === 0) openModule(m); } }, [el("span", { class: "orb" }, [icon(m.ic), m.worst ? el("i", { class: `sv ${m.worst}`, "aria-hidden": "true" }) : null])]);
     const n = { d: m, btn }; nodes.push(n); ov.append(btn); btn.addEventListener("pointerdown", (e) => startNodeDrag(e, m, () => openModule(m)));
-    const on = () => { hovered = n; if (scene === "overview" && peek !== m) { peek = m; renderSide(); } }, off = () => { if (hovered === n) hovered = null; };
+    const on = () => { hovered = n; wake(); if (scene === "overview" && peek !== m) { peek = m; renderSide(); } }, off = () => { if (hovered === n) hovered = null; wake(); };
     btn.addEventListener("pointerenter", on); btn.addEventListener("focus", on); btn.addEventListener("pointerleave", off); btn.addEventListener("blur", off);
   });
   // sub-artifact badges: a small icon badge per orb or satellite, rebuilt whenever the layout is
@@ -128,7 +147,7 @@ export function mount(host, app) {
       o.ic = iconForSub(o.sub, m.ic);
       const btn = el("button", { type: "button", class: `cn-node sub ${kind}`, "aria-label": `${o.sub}, ${m.name}: ${fmtN(o.count)} rows. Open`, onClick: (e) => { if (e.detail === 0) flyTo(m, o.sub); } }, [el("span", { class: "orb" }, [icon(o.ic), o.worst && o.worst !== "low" ? el("i", { class: `sv ${o.worst}`, "aria-hidden": "true" }) : null])]);
       btn.addEventListener("pointerdown", (e) => startNodeDrag(e, o, () => flyTo(m, o.sub)));
-      btn.addEventListener("pointerenter", () => { hoverOrb = { o, m }; }); btn.addEventListener("pointerleave", () => { if (hoverOrb?.o === o) hoverOrb = null; });
+      btn.addEventListener("pointerenter", () => { hoverOrb = { o, m }; wake(); }); btn.addEventListener("pointerleave", () => { if (hoverOrb?.o === o) hoverOrb = null; wake(); });
       subNodes.push({ o, m, s: m.subs.find((x) => x.sub === o.sub) ?? { bucket: o.bucket, sub: o.sub }, btn, kind, r: kind === "orb" ? 14 : 10 }); ov.append(btn);
     }
     refreshSubDim();
@@ -172,7 +191,7 @@ export function mount(host, app) {
     }
     side.replaceChildren(first, legend);
   }
-  function focusGroup(h) { groupFocus = h; peek = null; renderSide(); refreshDim(); aim(boundsOf(h.modules), fitK * 2.6); crumbRender(); }
+  function focusGroup(h) { groupFocus = h; peek = null; renderSide(); refreshDim(); grpK = aim(boundsOf(h.modules, true), 1.6); crumbRender(); wake(); }
 
   // ---- dock: KPIs, search, shortcuts
   const S = app.summary;
@@ -198,33 +217,26 @@ export function mount(host, app) {
   const rAll = el("button", { type: "button", class: "cn-pill sm", "aria-pressed": "true", onClick: () => resetTime() }, "All time");
   const rSel = el("div", { class: "rsel" }, ""), rFoot = el("div", { class: "rf" }, "");
   const ruler = el("aside", { class: "cn-glass cn-ruler", "aria-label": "Timeline", hidden: "" }, [el("div", { class: "rh" }, [el("b", {}, "Timeline"), rAll]), rSel, rList, rFoot]);
-  let tRows = [], openYr = null, anchorRow = null, preRow = null;
-  const sameRange = (p, r) => !!p && !p.pre && p.a === r.a && p.b === r.b;
+  let tRows = [], openYr = C.openYr ?? null, anchorRow = null;
+  const sameRange = (p, r) => !!p && p.a === r.a && p.b === r.b;
   const rowLabelOf = (r) => (r.kind === "month" ? `${r.label} ${r.yr}` : r.label);
   const periodText = () => {
-    if (!period) return "All time"; if (period.pre) return preRow?.label ?? "Before first use";
+    if (!period) return "All time";
     for (const y of tRows) { if (y.kind === "year" && sameRange(period, y)) return y.label; for (const m of y.months ?? []) if (sameRange(period, m)) return rowLabelOf(m); }
     return periodLabel(period.a, period.b);
   };
-  function buildPreRow() {
-    if (!T) return null;
-    if (T.firstUse != null) return T.pre.total > 0 ? { kind: "pre", pre: true, a: -1, b: -1, label: `Before first use (${monthYear(T.firstUse)})`, tot: T.pre.total, med: T.pre.med, high: T.pre.high, crit: T.pre.crit, note: `First use taken from the ${firstUse?.source}. Facts dated earlier are shown here, never dropped: copied-in files, build dates or altered timestamps.` } : null;
-    const n = sumRange(T.total, 0, T.w0 - 1); if (!n) return null;
-    return { kind: "pre", a: 0, b: T.w0 - 1, label: `Before ${monthYear(weekMs(T.w0))}`, tot: n, med: sumRange(T.sev.med, 0, T.w0 - 1), high: sumRange(T.sev.high, 0, T.w0 - 1), crit: sumRange(T.sev.crit, 0, T.w0 - 1), note: "No install date was found, so this starts at the earliest dated activity. Facts dated earlier are listed here." };
-  }
   function renderRuler() {
     if (!T) return;
-    const keep = rList.scrollTop; tRows = yearRows(T); preRow = buildPreRow();
-    const yMax = Math.max(1, ...tRows.map((y) => y.tot), preRow?.tot ?? 0);
+    const keep = rList.scrollTop; tRows = yearRows(T);
+    const yMax = Math.max(1, ...tRows.map((y) => y.tot));
     const bar = (r, max) => el("span", { class: "bar" }, [["n", r.tot], ["m", r.med], ["h", r.high], ["c", r.crit]].map(([k, v]) => (v ? el("i", { class: `l ${k}`, style: `width:${Math.max(3, Math.sqrt(v / max) * 100).toFixed(1)}%` }) : null)));
-    const on = (r) => !!period && (r.pre ? !!period.pre : !period.pre && r.a >= period.a && r.b <= period.b), part = (r) => !!period && !on(r) && !r.pre && !period.pre && r.a <= period.b && r.b >= period.a;
+    const on = (r) => !!period && r.a >= period.a && r.b <= period.b, part = (r) => !!period && !on(r) && r.a <= period.b && r.b >= period.a;
     const mk = (r, max, cls) => el("button", { type: "button", role: "listitem", class: `ry ${cls}${on(r) ? " on" : part(r) ? " part" : ""}${r.tot ? "" : " zero"}`, "aria-pressed": String(on(r)), ...(r.kind === "year" ? { "aria-expanded": String(openYr === r.yr) } : {}), title: r.note ?? "", disabled: r.kind === "month" && !r.tot, onClick: (e) => pickRow(r, e.shiftKey) }, [el("span", { class: "yl" }, r.label), bar(r, max), el("b", { class: "num" }, compact(r.tot))]);
     const kids = [];
     for (const y of tRows) {
       kids.push(mk(y, yMax, "year"));
       if (openYr === y.yr) { const mMax = Math.max(1, ...y.months.map((m) => m.tot)); for (const m of y.months) kids.push(mk(m, mMax, "month")); }
     }
-    if (preRow) kids.push(mk(preRow, yMax, "pre"));
     rList.replaceChildren(...kids); rList.scrollTop = keep;
     rAll.setAttribute("aria-pressed", String(!period));
     rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} rows, undated modules included` : `${fmtN(T.dated)} dated rows`));
@@ -232,25 +244,26 @@ export function mount(host, app) {
   }
   function pickRow(r, shift) {
     const span = (x) => ({ a: x.a, b: x.b });
-    if (r.pre) { anchorRow = r; setPeriod(period?.pre ? null : r.a === -1 ? { pre: true, a: -1, b: -1 } : span(r), false); return; }
-    if (shift && anchorRow && !anchorRow.pre) { setPeriod({ a: Math.min(anchorRow.a, r.a), b: Math.max(anchorRow.b, r.b) }, false); return; }
+    if (shift && anchorRow) { setPeriod({ a: Math.min(anchorRow.a, r.a), b: Math.max(anchorRow.b, r.b) }, false); return; }
     if (r.kind === "year") { if (openYr === r.yr) { openYr = null; renderRuler(); return; } openYr = r.yr; anchorRow = r; setPeriod(span(r), false); return; }
     anchorRow = r; const yr = tRows.find((y) => y.yr === r.yr); setPeriod(sameRange(period, r) && yr ? span(yr) : span(r), false);
   }
   function resetTime() { openYr = null; anchorRow = null; setPeriod(null); }
   function setPeriod(p, live) {
-    if (!live && p && !p.pre && T && p.a <= T.w0 && p.b >= T.w1) p = null;   // covering the whole extent is All time
+    if (!live && p && T && p.a <= T.w0 && p.b >= T.w1) p = null;   // covering the whole extent is All time
     period = p; refreshDim();
     kpiFacts.textContent = fmtN(p ? model.modules.reduce((a, m) => a + m.cnt, 0) : S.totalFacts); kpiFacts.nextSibling.textContent = p ? "in period, undated included" : "records";
     renderRuler();
     if (!live) reapply(); else if (tlOpen) drawTl(1);
   }
   let firstUse = null;
-  app.allFacts().then((fs) => { firstUse = findFirstUse(fs); return buildTimeIndex(fs, { firstUse: firstUse?.ms ?? null }); }).then((t) => {
-    if (!alive) return; T = t;
-    if (t.dated > 0) { railOn = true; ruler.hidden = scene !== "overview"; chrome(); relayout(false); renderRuler(); refreshDim(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; }
+  const onTime = (t) => {
+    if (!alive) return; T = t; firstUse = C.firstUse;
+    if (t.dated > 0) { railOn = true; ruler.hidden = scene !== "overview"; chrome(); renderRuler(); refreshDim(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; if (scene === "overview" && !groupFocus && !viewRestored) fit(); }
     if (scene === "module") showPanel("module");
-  }).catch(() => {});
+  };
+  C.tp ??= app.allFacts().then((fs) => { C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null })); }).then((t) => (C.T = t));
+  if (C.T) { T = C.T; firstUse = C.firstUse; railOn = T.dated > 0; if (railOn) { ruler.hidden = false; renderRuler(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; } } else C.tp.then(onTime).catch(() => {});
 
   // ---- search: groups, sizes, severities and intents on focus; typeahead over names and plain-language briefs; records below
   let sTok = 0, st;
@@ -325,7 +338,7 @@ export function mount(host, app) {
     findings = fs.map(parseFinding).filter((f) => f.rule !== "COR-UNLINKED-01");
     const ids = new Set(model.modules.map((m) => m.id)), by = new Map();
     for (const f of findings) { const ms = [...new Set(f.steps.map((x) => x.module).filter((x) => ids.has(x)))]; for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) { const k = ms[i] < ms[j] ? `${ms[i]}\u0001${ms[j]}` : `${ms[j]}\u0001${ms[i]}`, o = by.get(k) ?? { a: ms[i], b: ms[j], n: 0, tier: null }; o.n++; o.tier = (RANK[f.tier] ?? 0) > (RANK[o.tier] ?? 0) ? f.tier : o.tier; by.set(k, o); } }
-    const mm = new Map(model.modules.map((m) => [m.id, m])); cross = [...by.values()].map((o) => ({ ...o, a: mm.get(o.a), b: mm.get(o.b) }));
+    const mm = new Map(model.modules.map((m) => [m.id, m])); cross = [...by.values()].map((o) => ({ ...o, a: mm.get(o.a), b: mm.get(o.b) })); wake();
   }).catch(() => {});
 
   root.append(tl, topw, tr, crumb, side, panel, ruler, dockw, menu, focusBtn);
@@ -333,16 +346,17 @@ export function mount(host, app) {
   // ---- scene state and navigation
   let cur = null, selSub = null, tlOpen = false;
   function setScene(s) {
-    scene = s; root.dataset.scene = s; chrome(); crumbRender(); side.hidden = s !== "overview"; ruler.hidden = s !== "overview" || !railOn;
+    wake(); scene = s; root.dataset.scene = s; chrome(); crumbRender(); side.hidden = s !== "overview"; ruler.hidden = s !== "overview" || !railOn;
   }
   function setFocus(on, quiet) {
-    if (focusMode === on) return; focusMode = on; root.classList.toggle("focus", on); focusBtn.setAttribute("aria-pressed", String(on)); focusBtn.setAttribute("aria-label", on ? "Leave focus: show the controls again" : "Focus on the graph: hide everything else"); focusBtn.title = on ? "Leave focus (Esc)" : "Focus on the graph"; focusBtn.replaceChildren(icon(on ? "collapse" : "expand"));
+    if (focusMode === on) return; focusMode = on; wake(); root.classList.toggle("focus", on); focusBtn.setAttribute("aria-pressed", String(on)); focusBtn.setAttribute("aria-label", on ? "Leave focus: show the controls again" : "Focus on the graph: hide everything else"); focusBtn.title = on ? "Leave focus (Esc)" : "Focus on the graph"; focusBtn.replaceChildren(icon(on ? "collapse" : "expand"));
     if (scene === "overview" && !quiet) { groupFocus ? aim(boundsOf(groupFocus.modules), fitK * 2.6) : fit(); }
   }
-  function zoomBy(f) { if (scene !== "overview") return; tgt.k = clamp(tgt.k * f, fitK * 0.5, 6); }
+  function zoomBy(f) { if (scene !== "overview") return; if (groupFocus && f < 1 && tgt.k * f < grpK * 0.8) { toOverview(); return; } tgt.k = clamp(tgt.k * f, fitK * 0.5, 6); wake(); }
   function refreshDim() {
     for (const m of model.modules) m.cnt = modCount(m);
-    for (const n of nodes) { const on = modOk(n.d); n.dim = !on; n.btn.classList.toggle("dim", !on); n.btn.tabIndex = on ? 0 : -1; }
+    for (const n of nodes) { const on = modOk(n.d); n.dim = !on; n.btn.classList.toggle("dim", !on); n.btn.classList.toggle("off", !!groupFocus && n.d.hub !== groupFocus); n.btn.tabIndex = on ? 0 : -1; }
+    wake();
     refreshSubDim(); if (scene === "overview" && peek) renderSide();
   }
   function setMin(v) {
@@ -354,7 +368,9 @@ export function mount(host, app) {
     if (cur && scene !== "overview") { const keep = selSub, was = tlOpen; buildModule(cur, true); if (keep) selectSub(keep); else if (was) openTimeline(true); }
     else if (tlOpen) drawTl(1);
   }
-  function goHome() { closeResults(); if (aOpen) toggleAnalysis(false); menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); toOverview(); }
+  function goHome() { closeResults(); if (aOpen) toggleAnalysis(false); menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); toAll(); }
+  // back to the category-free overview from any depth: clear the category, then refit (animated)
+  function toAll() { groupFocus = null; peek = null; saved = null; if (scene === "overview") { renderSide(); refreshDim(); fit(); crumbRender(); } else toOverview(); }
   function toOverview() {
     if (scene === "overview") { if (groupFocus || peek) { groupFocus = null; peek = null; renderSide(); refreshDim(); fit(); crumbRender(); } return; }
     clearFan(); tlOpen = false; tlCard?.remove(); tlCard = null; tlG = null; killScene();
@@ -388,8 +404,10 @@ export function mount(host, app) {
     const cur1 = (t) => el("span", { "aria-current": "page" }, t);
     crumb.hidden = scene === "overview" && !groupFocus; backBtn.disabled = scene === "overview" && !groupFocus && !peek;
     if (crumb.hidden) return;
-    if (scene === "overview") { crumb.replaceChildren(seg("Device", () => toOverview(), "home"), sep(), cur1(groupFocus.name)); return; }
-    crumb.replaceChildren(seg("Device", () => toOverview(), "home"), sep(), ...(selSub ? [seg(cur?.name ?? "", () => (tlOpen ? closeTimeline() : selectSub(null))), sep(), cur1(selSub)] : [cur1(cur?.name ?? "")]));
+    const home = seg("Overview", () => toAll(), "home");
+    if (scene === "overview") { crumb.replaceChildren(home, sep(), cur1(groupFocus.name)); return; }
+    const hub = cur?.hub, cat = hub ? [seg(hub.short ?? hub.name, () => { groupFocus = null; saved = null; if (scene !== "overview") toOverview(); focusGroup(hub); }), sep()] : [];
+    crumb.replaceChildren(home, sep(), ...cat, ...(selSub ? [seg(cur?.name ?? "", () => (tlOpen ? closeTimeline() : selectSub(null))), sep(), cur1(selSub)] : [cur1(cur?.name ?? "")]));
   }
 
   // ---- stacked activity timeline for the zoomed module: weekly bars stacked by sub-artifact
@@ -399,7 +417,6 @@ export function mount(host, app) {
     const m = cur, rows = m.subs.map((x) => ({ x, ser: T.series.get(keyOf(m.id, x.sub)) })).filter((o) => o.ser);
     let a = T.w1 + 1, b = T.w0 - 1;
     for (const { ser } of rows) for (let k = T.w0; k <= T.w1; k++) if (ser.all[k]) { a = Math.min(a, k); b = Math.max(b, k); }
-    if (period?.pre) return null;
     if (period) { a = Math.max(a, period.a); b = Math.min(b, period.b); if (a > b) { a = period.a; b = period.b; } }
     if (a > b) return null;
     const tot = new Map(rows.map((o) => [o, sumRange(o.ser.all, a, b)])); rows.sort((p, q) => tot.get(q) - tot.get(p));
@@ -531,7 +548,7 @@ export function mount(host, app) {
     let facts;
     try { facts = await app.subFacts(cur.id, sub); } catch (e) { if (selSub === my) showPanel("error", String(e?.message ?? e)); return; }
     if (selSub !== my || !alive) return;
-    const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) : NaN; if (period.pre) return t < T.firstUse; return t >= weekMs(period.a) && t < weekMs(period.b + 1); };
+    const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) : NaN; return t >= weekMs(period.a) && t < weekMs(period.b + 1); };
     facts = facts.filter((f) => passesMin(f, sevFilter.min) && inP(f));
     const ranked = rankByTime(facts), N = ranked.length;
     if (!N) { showPanel("sub", { sub, facts, empty: true }); return; }
@@ -540,7 +557,7 @@ export function mount(host, app) {
     fanSvg = svg("svg", { class: "cn-links fan", width: W, height: H }); mod.append(fanSvg);
     const slots = 2 * VIS + 3, paths = [];
     for (let j = 0; j < slots; j++) {
-      const it = el("button", { type: "button", class: "cn-item", style: `width:${itemW}px;height:${rowH}px`, onClick: () => { if (!fan.moved) goTo(+it.dataset.i); } }, [el("span", { class: "rth" }), el("span", { class: "t" }), el("small", {}), el("i", { class: "sevdot" })]);
+      const it = el("button", { type: "button", class: "cn-item", style: `width:${itemW}px;height:${rowH}px`, onClick: () => { if (!fan.moved) { goTo(+it.dataset.i); selectAt(+it.dataset.i); } } }, [el("span", { class: "rth" }), el("span", { class: "t" }), el("small", {}), el("i", { class: "sevdot" })]);
       it.hidden = true; mod.append(it); items.push({ el: it });
       it.addEventListener("pointerenter", () => hoverRow(+it.dataset.i)); it.addEventListener("pointerleave", () => unhover()); it.addEventListener("focus", () => hoverRow(+it.dataset.i));
       const ln = svg("path", { class: "lnk thin" }); fanSvg.append(ln); paths.push(ln);
@@ -634,7 +651,8 @@ export function mount(host, app) {
     if (scene === "rows" && fan) { e.preventDefault(); fan.scroll(e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.9); return; }
     if (scene !== "overview") return;
     e.preventDefault();
-    const k0 = tgt.k, k1 = clamp(k0 * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), fitK * 0.5, 6), wx = tgt.x + (e.clientX - W / 2) / k0, wy = tgt.y + (e.clientY - H / 2) / k0;
+    const k0 = tgt.k, k1 = clamp(k0 * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), fitK * 0.5, 6); if (groupFocus && k1 < k0 && k1 < grpK * 0.8) { toOverview(); return; }
+    const wx = tgt.x + (e.clientX - W / 2) / k0, wy = tgt.y + (e.clientY - H / 2) / k0;
     tgt.k = k1; tgt.x = wx - (e.clientX - W / 2) / k1; tgt.y = wy - (e.clientY - H / 2) / k1;
   }, { passive: false });
   cv.addEventListener("pointerdown", pdown); ov.addEventListener("pointerdown", pdown);
@@ -643,7 +661,7 @@ export function mount(host, app) {
   const toWorld = (px, py) => [(px - W / 2) / cam.k + cam.x, (py - H / 2) / cam.k + cam.y];
   function startNodeDrag(e, n, open) {
     if (e.button || scene !== "overview") return; e.stopPropagation();
-    const [wx, wy] = toWorld(e.clientX, e.clientY); nd = { n, ox: n.x - wx, oy: n.y - wy, sx: e.clientX, sy: e.clientY, moved: false, open };
+    wake(); const [wx, wy] = toWorld(e.clientX, e.clientY); nd = { n, ox: n.x - wx, oy: n.y - wy, sx: e.clientX, sy: e.clientY, moved: false, open };
   }
   function pmove(e) {
     if (nd) {
@@ -651,6 +669,7 @@ export function mount(host, app) {
       if (nd.moved && sim) { const [wx, wy] = toWorld(e.clientX, e.clientY); sim.pin(nd.n, wx + nd.ox, wy + nd.oy, reduced()); }
       return;
     }
+    if (!nd && !drag && scene === "overview") { const r = e.target === cv ? regionAt(e.clientX, e.clientY) : null, h = r && r.h !== groupFocus ? r.h : null; if (h !== regionHover) { regionHover = h; cv.style.cursor = h ? "pointer" : ""; wake(); } }
     if (drag) {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!moved && Math.hypot(dx, dy) > 5) { moved = true; root.classList.add("grab"); }
@@ -666,15 +685,35 @@ export function mount(host, app) {
   }
   cv.addEventListener("click", (e) => {
     if (moved || scene !== "overview") return;
-    if (peek || groupFocus) toOverview();
+    const r = regionAt(e.clientX, e.clientY);
+    if (r && r.h !== groupFocus) { focusGroup(r.h); return; }
+    if (!r && (peek || groupFocus)) toOverview();
   });
   document.addEventListener("pointerdown", (e) => { if (!dockw.contains(e.target)) closeResults(); if (!menu.contains(e.target) && !menuBtn.contains(e.target)) { menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); } });
 
-  // ---- canvas drawing: v2's glow (beams, glowing links, spheres) in the theme's own colours; light themes get soft tinted lines instead of additive glow
-  const stars = Array.from({ length: 260 }, (_, i) => { let s = i * 7919 + 13; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); return { x: (r() - 0.5) * 2600, y: (r() - 0.5) * 1800, z: 0.15 + r() * 0.6, r: 0.5 + r() * 1.1, p: r() * 6.28 }; });
+  // ---- canvas drawing: the cached background, group regions, links with glow, label placement with hysteresis; all colours come from the theme's tokens (cached on fs-theme only)
+  const stars = Array.from({ length: 220 }, (_, i) => { let s = i * 7919 + 13; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); return { x: (r() - 0.5) * 2600, y: (r() - 0.5) * 1800, z: 0.15 + r() * 0.6, r: 0.5 + r() * 1.1 }; });
+  let bgCv = null, bgKey = "", FONT = "sans-serif", regions = [], regionHover = null, satsOn = false;
+  const labelOn = new Map();
   const wcache = new Map();
   const tw = (font, text) => { const k = `${font}|${text}`; let w = wcache.get(k); if (w == null) { ctx.font = font; w = ctx.measureText(text).width; wcache.set(k, w); } return w; };
   function glowDot(x, y, r, c, a) { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, cc(c, a)); g.addColorStop(1, cc(c, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+  // the page behind everything, painted once per size and theme: Horizon keeps its horizon band falling from the top edge, every other theme a wide aurora rising from the bottom
+  function bgImage() {
+    const key = `${W}x${H}@${dpr}/${getTheme()}/${themeVer}`; if (bgCv && bgKey === key) return bgCv;
+    bgCv = document.createElement("canvas"); bgCv.width = Math.round(W * dpr); bgCv.height = Math.round(H * dpr); bgKey = key;
+    const g = bgCv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const blob = (x, y, rx, ry, c, a) => { g.save(); g.translate(x, y); g.scale(rx, ry); const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1); gr.addColorStop(0, cc(c, a)); gr.addColorStop(0.4, cc(c, a * 0.45)); gr.addColorStop(0.75, cc(c, a * 0.12)); gr.addColorStop(1, cc(c, 0)); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); g.restore(); };
+    const th = getTheme(), lk = light ? 1.6 : 1;
+    if (th === "horizon") {
+      const band = g.createLinearGradient(0, 0, 0, Math.min(760, H)); band.addColorStop(0, cc("--hero-glow", 1.9)); band.addColorStop(0.47, cc("--hero-glow", 0.72)); band.addColorStop(1, cc("--hero-glow", 0)); g.fillStyle = band; g.fillRect(0, 0, W, H);
+      blob(W * 0.5, -H * 0.1, W * 0.6, H * 0.5, "--cat-3", 0.16);
+    } else {
+      const hues = th === "blue" ? ["--hero-glow", "--tint", "--cat-3", "--cat-1"] : ["--hero-glow", "--tint", "--cat-2", "--cat-4"];
+      blob(W * 0.12, H * 1.02, W * 0.52, H * 0.56, hues[0], 1.5 * lk); blob(W * 0.38, H * 1.02, W * 0.5, H * 0.6, hues[1], 0.15 * lk); blob(W * 0.64, H * 1.02, W * 0.5, H * 0.6, hues[2], 0.14 * lk); blob(W * 0.9, H * 1.02, W * 0.45, H * 0.5, hues[3], 0.1 * lk);
+    }
+    return bgCv;
+  }
   // a light cone from the core to a module (v2's beam); light themes draw one soft tinted band
   function beam(x0, y0, x1, y1, w0, w1, c, a, ray) {
     const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy, ny = ux, ex = x1 + ux * ray, ey = y1 + uy * ray;
@@ -686,29 +725,35 @@ export function mount(host, app) {
   function drawCore(cx, cy, r, tm) {
     let g = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r * 6); g.addColorStop(0, cc("--tint", light ? 0.3 : 0.5)); g.addColorStop(0.35, cc("--tint", light ? 0.1 : 0.16)); g.addColorStop(1, cc("--tint", 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r * 6, 0, 7); ctx.fill();
     const N = 220; ctx.lineWidth = Math.max(0.6, r * 0.014); ctx.strokeStyle = cc("--tint-strong", 0.75); ctx.beginPath();
-    for (let i = 0; i < N; i++) { const a = (i / N) * 6.283 + tm * 0.00003, n = 0.5 + 0.5 * Math.sin(i * 12.9898 + Math.sin(i * 3.1) * 4 + tm * 0.0005), l = r * (1.06 + 0.26 * n * n); ctx.moveTo(cx + Math.cos(a) * r * 0.96, cy + Math.sin(a) * r * 0.96); ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); }
+    for (let i = 0; i < N; i++) { const a = (i / N) * 6.283, n = 0.5 + 0.5 * Math.sin(i * 12.9898 + Math.sin(i * 3.1) * 4), l = r * (1.06 + 0.26 * n * n); ctx.moveTo(cx + Math.cos(a) * r * 0.96, cy + Math.sin(a) * r * 0.96); ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); }
     ctx.stroke();
     ctx.strokeStyle = cc("--tint-strong", 0.3); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r * 1.62, 0, 7); ctx.stroke();
     g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.36, r * 0.04, cx, cy, r); g.addColorStop(0, cc(light ? "--canvas" : "--label-1", 0.9)); g.addColorStop(0.22, cc("--tint-strong")); g.addColorStop(0.7, cc("--tint")); g.addColorStop(1, light ? cc("--tint-strong") : cc("--canvas"));
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
   }
-  function draw(tm) {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    // aurora horizon: one wide, diffuse, multi-hue glow rising from the bottom, gone by mid-screen; hues come from the theme's tokens
-    const aur = (x, rx, ry, c, a) => { ctx.save(); ctx.translate(x, H * 1.02); ctx.scale(rx, ry); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, cc(c, a)); g.addColorStop(0.4, cc(c, a * 0.45)); g.addColorStop(0.75, cc(c, a * 0.12)); g.addColorStop(1, cc(c, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 7); ctx.fill(); ctx.restore(); };
-    const lk = light ? 1.6 : 1;
-    aur(W * 0.12, W * 0.52, H * 0.56, "--hero-glow", 1.5 * lk); aur(W * 0.38, W * 0.5, H * 0.6, "--tint", 0.15 * lk); aur(W * 0.64, W * 0.5, H * 0.6, "--cat-2", 0.14 * lk); aur(W * 0.9, W * 0.45, H * 0.5, "--cat-4", 0.1 * lk);
+  const inFocus = (m) => !!groupFocus && m.hub === groupFocus;
+  function regionAt(px, py) {
+    const r = cv.getBoundingClientRect(), x = px - r.left, y = py - r.top; let best = null;
+    for (const g of regions) { const d = Math.hypot(g.gx - x, g.gy - y); if (d <= g.rad && (!best || g.rad < best.rad)) best = g; }
+    return best;
+  }
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(bgImage(), 0, 0, W, H);
     const A = ovA; if (A <= 0.01) return; ctx.globalAlpha = A;
-    const kk = cam.k, [cx, cy] = toScreen(0, 0), ff = getComputedStyle(root).fontFamily, ar = areaRect(), placed = [];
-    for (const s of stars) { const x = (s.x - cam.x * s.z) * kk * 0.55 + W / 2, y = (s.y - cam.y * s.z) * kk * 0.55 + H / 2; if (x < 0 || y < 0 || x > W || y > H) continue; ctx.fillStyle = cc("--label-2", 0.1 + 0.28 * (0.5 + 0.5 * Math.sin(tm * 0.0012 + s.p)) * (light ? 0.5 : 1)); ctx.fillRect(x, y, s.r, s.r); }
-    ctx.strokeStyle = cc("--hairline", 0.8); ctx.lineWidth = 1;
-    for (const R of [300, 480, 700]) { ctx.beginPath(); ctx.ellipse(cx, cy, R * kk, R * kk * 0.84, 0, 0, 7); ctx.stroke(); }
+    const kk = cam.k, [cx, cy] = toScreen(0, 0), ff = FONT, ar = areaRect(), placed = [];
+    ctx.fillStyle = cc("--label-2", light ? 0.1 : 0.2);
+    for (const s of stars) { const x = (s.x - cam.x * s.z) * kk * 0.55 + W / 2, y = (s.y - cam.y * s.z) * kk * 0.55 + H / 2; if (x < 0 || y < 0 || x > W || y > H) continue; ctx.fillRect(x, y, s.r, s.r); }
     const dimA = (m) => (modOk(m) ? 1 : 0.14), hv = hovered?.d ?? peek ?? null, P = new Map(model.modules.map((m) => [m, toScreen(m.x, m.y)]));
     const rs = (m) => clamp(m.r * kk, 19, 34), mx = Math.max(...model.modules.map((m) => Math.log10(1 + m.total)), 1);
-    const gcent = [];
+    if (groupFocus) { const base = grpK || fitK; if (!satsOn && kk >= base * 1.55) satsOn = true; else if (satsOn && kk < base * 1.35) satsOn = false; } else satsOn = false;
+    // group regions: one clearly separated area per investigator category, named at its top
+    regions = [];
     for (const h of model.hubs) {
-      const pts = h.modules.map((m) => P.get(m)), gx = pts.reduce((a, p) => a + p[0], 0) / pts.length, gy = pts.reduce((a, p) => a + p[1], 0) / pts.length, rad = Math.max(...pts.map((p) => Math.hypot(p[0] - gx, p[1] - gy))) + 70 * Math.max(0.6, kk);
-      glowDot(gx, gy, rad, "--tint", (light ? 0.08 : 0.07) * (groupFocus ? (groupFocus === h ? 1.5 : 0.3) : 1)); gcent.push({ h, gx, gy, rad });
+      const pts = h.modules.flatMap((m) => [P.get(m), ...(inFocus(m) ? m.orbs.map((o) => toScreen(o.x, o.y)) : [])]), gx = pts.reduce((a, p) => a + p[0], 0) / pts.length, gy = pts.reduce((a, p) => a + p[1], 0) / pts.length, rad = Math.max(...pts.map((p) => Math.hypot(p[0] - gx, p[1] - gy))) + 58 + 40 * Math.min(1, kk);
+      const ga = groupFocus ? (groupFocus === h ? 1 : 0.25) : 1, hot = regionHover === h && groupFocus !== h;
+      ctx.fillStyle = cc("--tint", (hot ? 0.11 : 0.05) * (light ? 1.3 : 1) * ga); ctx.beginPath(); ctx.arc(gx, gy, rad, 0, 7); ctx.fill();
+      ctx.strokeStyle = cc("--hairline-strong", (hot ? 1 : 0.7) * ga); ctx.lineWidth = 1; ctx.stroke();
+      regions.push({ h, gx, gy, rad, ga });
     }
     // group links: modules answering the same investigator question
     ctx.lineWidth = Math.max(0.7, 0.9 * kk);
@@ -719,44 +764,40 @@ export function mount(host, app) {
     for (const m of model.modules) {
       const [hx, hy] = P.get(m), a = dimA(m), w = (2.2 + 6 * Math.log10(1 + m.total) / mx) * kk * 0.6, em = hv ? (hv === m ? 1.25 : 0.6) : 1;
       beam(cx, cy, hx, hy, w * 1.2, w * 0.4, "--tint", (m.worst === "low" ? 0.6 : m.worst ? 0.9 : 0.5) * a * em * (light ? 0.7 : 1), 230 * kk);
-      ctx.lineWidth = 0.9; ctx.setLineDash([2, 5]);
-      for (const s of m.sats) { const [sx, sy] = toScreen(s.x, s.y), o = s.to >= 0 ? m.orbs[s.to] : null, [px, py] = o ? toScreen(o.x, o.y) : [hx, hy]; ctx.strokeStyle = cc("--label-2", 0.3 * a); ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(sx, sy); ctx.stroke(); }
-      ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, 1.1 * kk);
-      for (const o of m.orbs) { const [ox, oy] = toScreen(o.x, o.y); ctx.strokeStyle = cc("--tint", 0.42 * a); ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ox, oy); ctx.stroke(); }
     }
     ctx.globalCompositeOperation = "source-over";
-    // sub-artifacts are DOM icon badges; here only their links and their label candidates
-    const cand = [], showSats = kk >= fitK * 1.9;
+    // sub-artifacts show only inside the zoomed category: links here, badges are DOM
+    const cand = [];
     for (const m of model.modules) {
-      const a = dimA(m), [hx, hy] = P.get(m);
-      for (const n of subNodes) if (n.m === m && n.kind === "sat" && showSats) { const [sx, sy] = toScreen(n.o.x, n.o.y), o = n.o.to >= 0 ? m.orbs[n.o.to] : null, [px, py] = o ? toScreen(o.x, o.y) : [hx, hy]; ctx.strokeStyle = cc("--label-2", 0.3 * a); ctx.setLineDash([2, 5]); ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(sx, sy); ctx.stroke(); ctx.setLineDash([]); }
+      const a = dimA(m), [hx, hy] = P.get(m), r = rs(m); placed.push({ x: hx - r - 3, y: hy - r - 3, w: 2 * r + 6, h: 2 * r + 6 });
+      if (!inFocus(m)) continue;
       ctx.lineWidth = Math.max(0.8, 1.1 * kk);
       for (const o of m.orbs) { const [ox, oy] = toScreen(o.x, o.y); ctx.strokeStyle = cc("--tint", 0.42 * a); ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ox, oy); ctx.stroke(); }
-      const r = rs(m); placed.push({ x: hx - r - 3, y: hy - r - 3, w: 2 * r + 6, h: 2 * r + 6 });
+      if (satsOn) { ctx.setLineDash([2, 5]); ctx.lineWidth = 0.9; ctx.strokeStyle = cc("--label-2", 0.3 * a); for (const s of m.sats) { const [sx, sy] = toScreen(s.x, s.y), o = s.to >= 0 ? m.orbs[s.to] : null, [px, py] = o ? toScreen(o.x, o.y) : [hx, hy]; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(sx, sy); ctx.stroke(); } ctx.setLineDash([]); }
     }
     for (const n of subNodes) {
-      if (n.kind === "sat" && !showSats) continue;
+      if (!inFocus(n.m) || (n.kind === "sat" && !satsOn)) continue;
       const [sx, sy] = toScreen(n.o.x, n.o.y), al = dimA(n.m) * (n.btn.classList.contains("dim") ? 0.2 : 1), isH = hoverOrb?.o === n.o;
       placed.push({ x: sx - n.r, y: sy - n.r, w: 2 * n.r, h: 2 * n.r });
-      if (n.kind === "orb") cand.push({ text: n.o.sub, sub: compact(subCount(n.m, n.s)), x: sx, y: sy, r: n.r + 3, a: al, pri: 40 + Math.log10(1 + n.o.count) + (isH ? 100 : 0), fs: 12.5, w: 500, col: "--label-2", force: isH });
-      else if (kk >= fitK * 2.2 || isH) cand.push({ text: n.o.sub, sub: "", x: sx, y: sy, r: n.r + 3, a: al, pri: 10 + (isH ? 100 : 0), fs: 12, w: 400, col: "--label-3", force: isH });
+      if (n.kind === "orb") cand.push({ key: `s:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: compact(subCount(n.m, n.s)), x: sx, y: sy, r: n.r + 3, a: al, pri: 40 + Math.log10(1 + n.o.count) + (isH ? 100 : 0), fs: 12.5, w: 500, col: "--label-2", force: isH });
+      else if (isH || kk >= (grpK || fitK) * 2.2) cand.push({ key: `t:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: "", x: sx, y: sy, r: n.r + 3, a: al, pri: 10 + (isH ? 100 : 0), fs: 12, w: 400, col: "--label-3", force: isH });
     }
-    const cr = clamp(46 * kk, 34, 62); drawCore(cx, cy, cr, tm); placed.push({ x: cx - cr - 4, y: cy - cr - 4, w: 2 * cr + 8, h: 2 * cr + 8 });
-    // labels: group names first, then modules, then sub-artifacts; each tries below, right, left, above and is skipped on collision
+    const cr = clamp(46 * kk, 34, 62); drawCore(cx, cy, cr, 0); placed.push({ x: cx - cr - 4, y: cy - cr - 4, w: 2 * cr + 8, h: 2 * cr + 8 });
+    // labels: group names first, then modules, then sub-artifacts; a label that was shown stays unless it truly collides, a hidden one needs clearance to appear (no flicker)
     const lx0 = ar.l + 4, lx1 = focusMode ? W - 24 : W - SIDE - 24, ly0 = focusMode ? 20 : 72, ly1 = focusMode ? H - 20 : H - 196, free = (x, y, w, h) => x >= lx0 && x + w <= lx1 && y >= ly0 && y + h <= ly1 && !placed.some((q) => x < q.x + q.w && x + w > q.x && y < q.y + q.h && y + h > q.y);
     ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
     const text = (t, x, y, font, col, al, halo) => { ctx.font = font; ctx.textAlign = "left"; if (halo) { ctx.strokeStyle = cc("--canvas", 0.85 * al); ctx.lineWidth = 4; ctx.strokeText(t, x, y); } ctx.fillStyle = cc(col, al); ctx.fillText(t, x, y); };
-    for (const g of gcent) {
-      const ux = g.gx - cx, uy = g.gy - cy, L = Math.hypot(ux, uy) || 1, name = g.h.short ?? g.h.name, font = `600 12px ${ff}`, w = tw(font, name.toUpperCase()) + name.length * 1.1;
-      const x = clamp(g.gx + (ux / L) * g.rad * 0.55 - w / 2, lx0, lx1 - w), y = clamp(g.gy + (uy / L) * g.rad * 0.78, ly0 + 12, ly1 - 4);
-      ctx.save(); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.1px"; text(name.toUpperCase(), x, y, font, "--label-3", (groupFocus && groupFocus !== g.h ? 0.35 : 1) * A, true); ctx.restore(); placed.push({ x: x - 2, y: y - 13, w: w + 4, h: 18 });
+    for (const g of regions) {
+      const name = (g.h.short ?? g.h.name).toUpperCase(), font = `600 12.5px ${ff}`, w = tw(font, name) + name.length * 1.1, x = clamp(g.gx - w / 2, lx0, lx1 - w), y = clamp(g.gy - g.rad + 26, ly0 + 12, ly1 - 4);
+      ctx.save(); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.1px"; text(name, x, y, font, groupFocus === g.h ? "--label-2" : "--label-1", g.ga * A, true); ctx.restore(); placed.push({ x: x - 2, y: y - 14, w: w + 4, h: 20 });
     }
-    for (const m of model.modules) cand.push({ text: m.name, sub: `${compact(m.cnt)} facts`, x: P.get(m)[0], y: P.get(m)[1], r: rs(m) + 2, a: dimA(m), pri: 200 + Math.log10(1 + m.total) + (hv === m ? 100 : 0), fs: 13, w: 600, col: "--label-1", force: hv === m, mod: true });
+    for (const m of model.modules) cand.push({ key: `m:${m.id}`, text: m.name, sub: `${compact(m.cnt)} facts`, x: P.get(m)[0], y: P.get(m)[1], r: rs(m) + 2, a: dimA(m), pri: 200 + Math.log10(1 + m.total) + (hv === m ? 100 : 0), fs: 13, w: 600, col: "--label-1", force: hv === m, mod: true });
     cand.sort((p, q) => q.pri - p.pri);
     for (const c of cand) {
-      const t = clip(c.text, c.mod ? 26 : 30), f1 = `${c.w} ${c.fs}px ${ff}`, f2 = `400 12px ${ff}`, w1 = tw(f1, t), w2 = c.sub ? tw(f2, c.sub) : 0, w = Math.max(w1, w2) + 6, h = c.sub ? c.fs + 16 : c.fs + 6;
+      const t = clip(c.text, c.mod ? 26 : 30), f1 = `${c.w} ${c.fs}px ${ff}`, f2 = `400 12px ${ff}`, w1 = tw(f1, t), w2 = c.sub ? tw(f2, c.sub) : 0, w = Math.max(w1, w2) + 6, h = c.sub ? c.fs + 16 : c.fs + 6, pad = labelOn.get(c.key) ? 0 : 10;
       const spots = [[c.x - w / 2, c.y + c.r + 4], [c.x + c.r + 5, c.y - h / 2], [c.x - c.r - 5 - w, c.y - h / 2], [c.x - w / 2, c.y - c.r - 4 - h]];
-      let at = spots.find(([x, y]) => free(x, y, w, h)); if (!at && c.force) at = spots[0]; if (!at) continue;
+      let at = spots.find(([x, y]) => free(x - pad, y - pad, w + 2 * pad, h + 2 * pad)); if (!at && c.force) at = spots[0];
+      labelOn.set(c.key, !!at); if (!at) continue;
       const [x, y] = at, centered = at === spots[0] || at === spots[3], tx = centered ? x + (w - w1) / 2 : x + (at === spots[2] ? w - w1 - 3 : 3);
       text(t, tx, y + c.fs, f1, c.col, c.a * A, true); if (c.sub) text(c.sub, centered ? x + (w - w2) / 2 : x + (at === spots[2] ? w - w2 - 3 : 3), y + c.fs + 14, f2, "--label-3", c.a * A, true);
       placed.push({ x, y, w, h });
@@ -764,43 +805,54 @@ export function mount(host, app) {
     ctx.globalAlpha = 1;
   }
 
-  // ---- frame loop: camera, tweens, DOM positions
+  // ---- frame loop: it renders only while something moves (camera, tweens, the settling sim, a drag, a scene fade) or something asked for a repaint; otherwise it idles
   let last = performance.now(), ovA = 1;
+  const setT = (b, tx) => { if (b._t !== tx) { b._t = tx; b.style.transform = tx; } };
+  const setRs = (b, v) => { if (b._rs !== v) { b._rs = v; b.style.setProperty("--rs", `${v}px`); } };
   function frame(tm) {
     if (!alive) return;
     const dt = clamp((tm - last) / 1000, 1 / 120, 0.05); last = tm;
+    const hadTw = tweens.size > 0;
     for (const t of [...tweens]) { const p = (tm - t.t0) / t.dur; if (p < 0) continue; if (p >= 1) { t.fn(1); tweens.delete(t); } else t.fn(t.ease(p)); }
-    stepCam(dt); fan?.step(dt);
-    if (scene === "overview" && sim && !reduced() && ovA > 0.05 && !document.hidden) sim.step(dt * 1000);
-    const goOv = scene === "overview" ? 1 : 0;
-    ovA += (goOv - ovA) * (reduced() ? 1 : Math.min(1, dt * (goOv ? 7 : 9)));
-    if (Math.abs(goOv - ovA) < 0.005) ovA = goOv;
-    ov.style.opacity = ovA; ov.style.visibility = ovA < 0.01 ? "hidden" : "visible";
-    draw(tm);
+    const camMoving = stepCam(dt), fanBusy = !!fan && (fan.dirty || Math.abs(fan.tpos - fan.pos) > 0.0005);
+    fan?.step(dt);
+    const goOv = scene === "overview" ? 1 : 0, ovMoving = Math.abs(goOv - ovA) > 0.005;
+    if (ovMoving) { ovA += (goOv - ovA) * (reduced() ? 1 : Math.min(1, dt * (goOv ? 7 : 9))); if (Math.abs(goOv - ovA) < 0.005) ovA = goOv; ov.style.opacity = ovA; ov.style.visibility = ovA < 0.01 ? "hidden" : "visible"; }
+    const simOn = scene === "overview" && !!sim && !reduced() && ovA > 0.05 && !document.hidden && sim.step();
+    if (!(dirty || hadTw || camMoving || simOn || ovMoving || fanBusy || nd || drag)) { requestAnimationFrame(frame); return; }
+    dirty = false;
+    draw();
     if (ovA > 0.01) {
-      const k = cam.k, [cx, cy] = toScreen(0, 0), cr = clamp(46 * k, 34, 62);
-      coreBtn.style.transform = `translate(${cx}px,${cy}px)`; coreBtn.firstChild.style.width = coreBtn.firstChild.style.height = `${2 * cr}px`; coreLabel.style.top = `${cr + 14}px`;
-      for (const n of nodes) { const d = n.d, [x, y] = toScreen(d.x, d.y), r = clamp(d.r * k, 19, 34); n.btn.style.transform = `translate(${x}px,${y}px)`; n.btn.style.setProperty("--rs", `${r}px`); }
-      const showS = k >= fitK * 1.9;
-      for (const n of subNodes) { const vis = n.kind === "orb" || showS; if (n.vis !== vis) { n.vis = vis; n.btn.style.display = vis ? "" : "none"; } if (!vis) continue; const [x, y] = toScreen(n.o.x, n.o.y); n.r = n.kind === "orb" ? clamp(n.o.r * k * 1.25, 13, 18) : clamp(n.o.r * k * 1.7, 9, 12); n.btn.style.transform = `translate(${x}px,${y}px)`; n.btn.style.setProperty("--rs", `${n.r}px`); }
+      const k = cam.k, [cx, cy] = toScreen(0, 0), cr = clamp(46 * k, 34, 62), tcore = `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px)`;
+      setT(coreBtn, tcore); if (coreBtn._cr !== cr) { coreBtn._cr = cr; coreBtn.firstChild.style.width = coreBtn.firstChild.style.height = `${2 * cr}px`; coreLabel.style.top = `${cr + 14}px`; }
+      for (const n of nodes) { const d = n.d, [x, y] = toScreen(d.x, d.y); setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, Math.round(clamp(d.r * k, 19, 34))); }
+      for (const n of subNodes) {
+        const vis = inFocus(n.m) && (n.kind === "orb" || satsOn);
+        if (n.vis !== vis) { n.vis = vis; n.btn.classList.toggle("show", vis); }
+        if (!vis) continue;
+        const [x, y] = toScreen(n.o.x, n.o.y); n.r = n.kind === "orb" ? Math.round(clamp(n.o.r * k * 1.25, 13, 18)) : Math.round(clamp(n.o.r * k * 1.7, 9, 12)); setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, n.r);
+      }
     }
     requestAnimationFrame(frame);
   }
 
   function resize() {
-    const r = root.getBoundingClientRect(); W = Math.max(320, r.width); H = Math.max(360, r.height); dpr = Math.min(2, window.devicePixelRatio || 1);
+    const r = root.getBoundingClientRect(), w = Math.max(320, r.width), h = Math.max(360, r.height);
+    if (w === W && h === H && cv.width) return;
+    W = w; H = h; dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
     chrome(); relayout(true);
     if (scene !== "overview" && cur) { const m = cur, s = selSub; buildModule(m, true); if (s) selectSub(s); }
+    wake();
   }
   const ro = new ResizeObserver(() => { if (alive) { clearTimeout(ro.t); ro.t = setTimeout(resize, 60); } }); ro.observe(root);
-  const onTheme = () => { readPal(); if (tlG) drawTl(1); };
+  const onTheme = () => { readPal(); if (tlG) drawTl(1); wake(); };
   window.addEventListener("fs-theme", onTheme); readPal();
-  const r0 = root.getBoundingClientRect(); W = r0.width || innerWidth; H = r0.height || innerHeight; resize(); refreshDim(); renderSide(); crumbRender();
+  const r0 = root.getBoundingClientRect(); W = 0; H = 0; resize(); refreshDim(); renderSide(); crumbRender();
   requestAnimationFrame(frame);
 
   return {
-    unmount() { alive = false; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); root.remove(); document.documentElement.classList.remove("cn-on"); },
+    unmount() { alive = false; C.view = { cam: { ...cam }, tgt: { ...tgt }, fitK, grpK }; C.groupFocus = groupFocus; C.period = period; C.min = sevFilter.min; C.openYr = openYr; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); root.remove(); document.documentElement.classList.remove("cn-on"); },
     redraw: onTheme,
   };
 }
