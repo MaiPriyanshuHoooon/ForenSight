@@ -69,13 +69,13 @@ The operator approved the merge after clicking through the demos. **No review, a
 
 ### Merge resolution
 - **`device.js`:** taken onto `pickChip`. The branch's interim `single()` helper was deleted.
-- **`Resources/template.html`:** took the constellation side. **It is stale.** It lacks the merged pick changes in `device.js` and every `feat/filter-single-select` chip change.
+- **`Resources/template.html`:** took the constellation side, then **rebuilt from merged `main`** with `npm run build:next`. It is current.
 - **Report tests** on the merged tree: 302 / 0.
 
 ## 2. Open items, in order
 
 1. **Verify the merge.** The operator deferred this to the new chat.
-   - (a) Rebuild the template: `cd src/report-template && npm run build:next && cp dist-next/template.html ../ForenSight.Core/Resources/template.html`. Commit the result.
+   - (a) ~~Rebuild the template~~: **done** (see the commit after `f3f711e`).
    - (b) Run one full `dotnet test` plus `npm test`. Run the CI filter on Windows and Linux before any tag (memory: pre-tag cross-OS suite).
    - (c) Do one code-review and one security-audit pass over `65891f8..HEAD` (report front-end only, plus `package.json`).
    - (d) Regenerate the iPhone report once through `ZzRegenReport` (`FS_REGEN=1`, next folder `-regen19`) and the Mac report, then open them for the operator.
