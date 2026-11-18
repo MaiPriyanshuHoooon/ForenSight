@@ -237,9 +237,9 @@ export function mount(host, app) {
   function sparkOf(bins) {
     const n = bins.length, mx = Math.max(1, ...bins.map((b) => b.tot)), pts = bins.map((b, i) => [((i + 0.5) / Math.max(1, n)) * 100, 94 - Math.sqrt(b.tot / mx) * 74]);
     if (pts.length === 1) pts.push([pts[0][0] + 0.01, pts[0][1]]);
-    const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))]; let d = `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
-    for (let i = 0; i < pts.length - 1; i++) { const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), y = (v) => clamp(v, 2, 96).toFixed(2); d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(2)} ${y(p1[1] + (p2[1] - p0[1]) / 6)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(2)} ${y(p2[1] - (p3[1] - p1[1]) / 6)} ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`; }
-    const sv = svg("svg", { class: "spark", viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" }); sv.append(svg("path", { class: "sl", d }));
+    let d = `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;   // straight segments with sharp vertices, a flat line where nothing happened
+    for (let i = 1; i < pts.length; i++) d += ` L${pts[i][0].toFixed(2)} ${pts[i][1].toFixed(2)}`;
+    const sv = svg("svg", { class: "act", viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" }); sv.append(svg("path", { class: "sl", d }));
     const marks = bins.map((b, i) => ({ b, i })).filter((x) => x.b.med).sort((p, q) => (q.b.crit - p.b.crit) || (q.b.high - p.b.high) || (q.b.med - p.b.med)).slice(0, 14).map(({ b, i }) => el("i", { class: `mk ${b.crit ? "s4" : b.high ? "s3" : "s2"}`, style: `left:${pts[i][0].toFixed(1)}%;top:${pts[i][1].toFixed(1)}%` }));
     return [sv, ...marks];
   }

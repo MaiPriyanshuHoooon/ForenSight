@@ -1,6 +1,7 @@
 // Filter search: one term across every collected fact (metadata only), smart match with disclosed expansions, module scope, suggestions.
 import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, SEV, TIER_LABEL } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
+import { icon } from "../shell/icons.js";
 import "./dossier.css";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "../../modules/smart-match.js";
 
@@ -61,7 +62,7 @@ export function warmSearch(app) {
 
 export function mount(host, app, opts = {}) {
   let pendingTerm = opts.args?.[0] || null; // #/search/<term> is a literal hand-off (e.g. a finding id)
-  let alive = true, scope = null, smart = true;
+  let alive = true, scope = null, smart = true; const onUnmount = [];
   clear(host);
   if (!W.facts) host.appendChild(el("div", { class: "card empty" }, "Preparing the search index…"));
   Promise.resolve(W.facts ?? app.allFacts()).then((all) => { W.facts ??= all; if (alive) build(all); });
@@ -74,14 +75,15 @@ export function mount(host, app, opts = {}) {
     const input = el("input", { type: "search", class: "ev-input", placeholder: "Search every collected record", "aria-label": "Search every collected record", autocomplete: "off" });
     const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart match", onChange: () => run() });
     const disclosure = el("p", { class: "t-footnote tone-warn", style: "min-height:16px;margin:0 0 var(--s2)" }), summary = el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)", "aria-live": "polite" });
-    const sugg = el("div", {}), caseSugg = el("div", {}), results = el("div", {});
+    const sugg = el("div", {}), caseSugg = el("div", {}), results = el("div", { class: "dz-pane dz-scroll sr-scroll", style: "max-height:none" });   // the result cards scroll inside this one card, not the page
     const scopeRow = el("div", { class: "filters no-print", style: "margin:var(--s3) 0" });
     const btns = [];
     const setScope = (id) => { scope = id; btns.forEach(([b, v]) => b.setAttribute("aria-pressed", String(v === id))); run(); };
     const mkScope = (label, id, n) => { const b = chip(label, scope === id, () => setScope(scope === id ? null : id), n); btns.push([b, id]); return b; };
     if (counts.size > 1) { scopeRow.appendChild(mkScope("All modules", null, facts.length)); for (const [id, n] of [...counts].sort((a, b) => b[1] - a[1])) scopeRow.appendChild(mkScope(names.get(id) ?? id, id, n)); }
     const side = el("aside", { class: "dz-pane", "aria-label": "Result insights" });
-    const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart match"])]);
+    const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear the search", title: "Clear the search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
+    const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart match"])])]);
     host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Filter Search"), el("p", {}, `Every collected record mentioning a term, across all modules: filenames, paths, URLs, values, hit descriptions. Case-insensitive; several words must all match. Metadata only; document interiors stay in the Lab content index. ${fmt(facts.length)} records searched.`)])]),
       el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, el("div", { class: "dz-split two" }, [el("div", { style: "min-width:0" }, [summary, caseSugg, sugg, results]), side])]));
     const pool = () => poolOf(facts, scope);
@@ -137,6 +139,9 @@ export function mount(host, app, opts = {}) {
       })();
       for (const [label, list] of caseTop) caseSugg.append(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map(([k, n]) => el("button", { type: "button", class: "chip", onClick: () => { input.value = k; run(); input.focus(); } }, [k, el("span", { class: "n c-3" }, fmt(n))]))));
     }
+    // the results card and the module pane fill the screen down to 20 px from the bottom and scroll on their own
+    const fit = () => { const top = results.getBoundingClientRect().top, h = Math.max(260, Math.round(innerHeight - top - 20)); results.style.height = `${h}px`; side.style.maxHeight = `${Math.max(260, Math.round(innerHeight - side.getBoundingClientRect().top - 20))}px`; side.style.overflowY = "auto"; };
+    window.addEventListener("resize", fit); onUnmount.push(() => window.removeEventListener("resize", fit));
     let runTok = 0, io = null, view = null;   // view: the current result set, grouped by module, ready to be drawn a page at a time
     const stopIO = () => { io?.disconnect(); io = null; };
     function setCardScope(id) {
@@ -145,7 +150,7 @@ export function mount(host, app, opts = {}) {
     }
     // every match is listed: a page of cards now, the next page when the sentinel at the bottom scrolls near the screen
     function renderCards() {
-      stopIO(); clear(results); if (!view) return;
+      stopIO(); clear(results); results.scrollTop = 0; if (!view) { fit(); return; }
       const list = cardScope ? view.groups.get(cardScope) ?? [] : view.flat; let n = 0;
       const wrap = el("div", { class: "stack gap3" }), foot = el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0", "aria-live": "polite" }), sentinel = el("div", { "aria-hidden": "true", style: "height:1px" });
       const moreBtn = el("button", { type: "button", class: "chip", onClick: () => { for (let i = 0; i < 4; i++) more(); } }, `Show ${PAGE * 4} more`);
@@ -157,15 +162,16 @@ export function mount(host, app, opts = {}) {
         wrap.appendChild(frag); foot.textContent = n < list.length ? `Showing ${fmt(n)} of ${fmt(list.length)}.${io ? " More load as you scroll." : ""}` : `All ${fmt(list.length)} shown.`;
         if (n >= list.length) { stopIO(); sentinel.remove(); moreBtn.remove(); } else if (io) { io.unobserve(sentinel); io.observe(sentinel); }
       }
-      if (list.length > PAGE && "IntersectionObserver" in window) io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { rootMargin: "1200px 0px" });
+      if (list.length > PAGE && "IntersectionObserver" in window) io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { root: results, rootMargin: "0px 0px 1200px 0px" });
       more();
       if (n < list.length) { if (io) io.observe(sentinel); else foot.after(moreBtn); }
+      fit();
     }
     async function run() {
-      smart = smartBox.checked;
+      smart = smartBox.checked; clearBtn.hidden = !input.value;
       const tok = ++runTok, tokens = input.value.trim().split(/\s+/).filter(Boolean), p = pool(), scopeName = scope ? names.get(scope) ?? scope : null;
       stopIO(); view = null; clear(results); clear(disclosure); caseSuggestions();
-      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} records). Type a term, or pick a suggestion.` : "Type a term, or pick a suggestion."; sugg.hidden = false; suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); return; }
+      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} records). Type a term, or pick a suggestion.` : "Type a term, or pick a suggestion."; sugg.hidden = false; suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); fit(); return; }
       sugg.hidden = true; sgTok++;
       const sets = tokens.map((t) => (smart ? expand(t) : { substring: [t.toLowerCase()], boundary: [] })), lit = tokens.map((t) => t.toLowerCase());
       if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s2) => s2 !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart match also matches: ${lines.join("  ·  ")}`; }
@@ -176,7 +182,7 @@ export function mount(host, app, opts = {}) {
       else hits = p.filter((f) => matchBlob(blobFor(f), sets));
       if (tok !== runTok || !alive) return;
       const within = scopeName ? ` in ${scopeName}` : "";
-      if (!hits.length) { summary.textContent = `No records${within} match "${input.value.trim()}"${smart ? " (smart match)" : ""}.`; insights([], "No matches"); return; }
+      if (!hits.length) { summary.textContent = `No records${within} match "${input.value.trim()}"${smart ? " (smart match)" : ""}.`; insights([], "No matches"); fit(); return; }
       summary.textContent = `${fmt(hits.length)} of ${fmt(p.length)} records${within} match.`;
       insights(hits, "Result set");
       const order = { critical: 3, high: 2, medium: 1, low: 0 }, groups = new Map();
@@ -191,5 +197,5 @@ export function mount(host, app, opts = {}) {
     if (pendingTerm != null) { input.value = pendingTerm; smartBox.checked = false; pendingTerm = null; }
     run(); input.focus();
   }
-  return { unmount() { alive = false; runTok++; } };
+  return { unmount() { alive = false; onUnmount.forEach((f) => f()); } };
 }
