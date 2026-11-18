@@ -46,8 +46,7 @@ public sealed class HitSeverityReplayTests
                     var typed = G("sourceSubArtifact") == "Search Terms" && G("fieldName") == "term";
                     var list = G("listName") ?? ""; var sev = list.StartsWith("credentials") ? Severity.High : Severity.Medium;
                     var distinct = groups.TryGetValue((path ?? "", list), out var gg) ? gg.Count : 0;
-                    r = HitRater.RateList(f.SubArtifact == "Regex Hit", sev, true, val, snippet, off, path, user || typed, 0);
-                    if (f.SubArtifact == "Keyword Hit" && HitRater.CoOccurrenceTier(r.Value.Conf, user || typed, sev, distinct) is { } up) r = r.Value with { Severity = up, Conf = HitConf.Confirmed };
+                    r = HitRater.RateList(f.SubArtifact == "Regex Hit", sev, true, val, snippet, off, path, user || typed, f.SubArtifact == "Keyword Hit" ? distinct : 0);   // the co-occurrence lift lives in RateList
                 }
                 if (r is { } rr)
                 {

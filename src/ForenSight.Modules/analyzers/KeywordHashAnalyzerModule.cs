@@ -1044,6 +1044,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         public readonly List<string> Scored = new();   // paths whose own occurrence was Medium+ (feeds the noise rescue)
         public readonly HashSet<string> ScoredSet = new(StringComparer.Ordinal);
         public bool User;   // the headline occurrence was the person's own file or typed term
+        public bool HeadText;   // the headline occurrence was in the document's text, not its file name
+        public string? UserTextPath;   // first user file whose own text held the value (the verdict reads this, not the headline)
+        public readonly Dictionary<string, Severity> PathSev = new(StringComparer.Ordinal);   // strongest severity per path
     }
 
     private const int MaxOccurrences = 25;   // per place
@@ -1085,18 +1088,20 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         first = !groups.TryGetValue(key, out var g);
         if (first)
         {
-            groups[key] = g = new HitAgg { Index = findings.Count, Sev = sev, Conf = conf, Shown = path, ShownWhere = where, User = user };
+            groups[key] = g = new HitAgg { Index = findings.Count, Sev = sev, Conf = conf, Shown = path, ShownWhere = where, User = user, HeadText = fieldName == "text_content" };
             findings.Add(build());
         }
-        else if (sev > g.Sev || (sev == g.Sev && (conf > g.Conf || (conf == g.Conf && user && !g.User))))
+        else if (sev > g.Sev || (sev == g.Sev && (conf > g.Conf || (conf == g.Conf && ((user && !g.User) || (user == g.User && fieldName == "text_content" && !g.HeadText))))))
         {
-            g.Sev = sev; g.Conf = conf; g.Shown = path; g.ShownWhere = where; g.User = user;
+            g.Sev = sev; g.Conf = conf; g.Shown = path; g.ShownWhere = where; g.User = user; g.HeadText = fieldName == "text_content";
             findings[g.Index] = build();
         }
         if (path is not null)
         {
             if (g.Seen.Add(path)) g.Paths.Add(path);
             if (sev >= Severity.Medium && g.ScoredSet.Add(path)) g.Scored.Add(path);
+            if (!g.PathSev.TryGetValue(path, out var ps) || sev > ps) g.PathSev[path] = sev;
+            if (user && g.UserTextPath is null && fieldName == "text_content" && src.SubArtifact == "Document Content") g.UserTextPath = path;
         }
         if (!g.Places.TryGetValue(where, out var place))
             g.Places[where] = place = new Place { Path = path, Record = path is null ? RecordRef(src) : null };
@@ -1162,10 +1167,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         {
                             if (g.Seen.Add(copyPath)) g.Paths.Add(copyPath);
                             if (place.Sev >= Severity.Medium && g.ScoredSet.Add(copyPath)) g.Scored.Add(copyPath);
+                            if (!g.PathSev.TryGetValue(copyPath, out var cs) || place.Sev > cs) g.PathSev[copyPath] = place.Sev;
                         }
             var others = g.Paths.Where(p => p != g.Shown).ToList();
             var records = g.Places.Values.Where(p => p.Path is null).ToList();
-            if (g.Count <= 1 && others.Count == 0 && (g.ShownWhere is null || g.Places[g.ShownWhere].Pages.Count == 0)) continue;
+            if (g.Count <= 1 && others.Count == 0 && g.UserTextPath is null && (g.ShownWhere is null || g.Places[g.ShownWhere].Pages.Count == 0)) continue;
             collapsed += g.Count - 1; copies += others.Count;
             var fields = new Dictionary<string, string?>(findings[g.Index].Fields);
             if (g.Count > 1) fields["occurrenceCount"] = g.Count.ToString(CultureInfo.InvariantCulture);
@@ -1176,7 +1182,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             {
                 fields["pathCount"] = g.Seen.Count.ToString(CultureInfo.InvariantCulture);
                 fields["alsoFoundAt"] = string.Join("; ", others);
+                fields["alsoFoundSev"] = string.Join(",", others.Select(p => g.PathSev.GetValueOrDefault(p, Severity.Low)));   // parallel to alsoFoundAt: each path's own strongest severity
             }
+            if (g.UserTextPath is not null) fields["userTextPath"] = g.UserTextPath;
             if (g.Scored.Where(p => p != g.Shown).ToList() is { Count: > 0 } scored) fields["scoredAt"] = string.Join("; ", scored);
             if (records.Count > 0)
             {

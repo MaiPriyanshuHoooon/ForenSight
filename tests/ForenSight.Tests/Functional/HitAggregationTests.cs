@@ -203,4 +203,16 @@ public sealed class HitAggregationTests
         sb.Append($"trailer\n<< /Size {objs.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF");
         return Encoding.ASCII.GetBytes(sb.ToString());
     }
+
+    [Fact]
+    public async Task A_term_in_both_filename_and_text_of_a_user_doc_headlines_the_text_and_names_userTextPath()
+    {
+        using var sidecar = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "keywords"));
+        File.WriteAllText(Path.Combine(sidecar.Path, "keywords", "terms.txt"), "hawala\n");
+        var path = "/Users/x/Documents/hawala-notes.txt";
+        var hit = Assert.Single((await Run(new[] { Doc(path, "a note about hawala transfers", format: "txt") }, sidecar.Path)).Where(h => h.SubArtifact == "Keyword Hit"));
+        Assert.Equal("text_content", hit.Fields["fieldName"]);
+        Assert.Equal(path, hit.Fields["userTextPath"]);
+    }
 }

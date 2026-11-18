@@ -477,10 +477,6 @@ internal static class HitRater
         return new(s, c, $"{c.ToString().ToLowerInvariant()}: {string.Join(" + ", p.Passed)}", $"operator list · {c.ToString().ToLowerInvariant()} · {Where(userFile, outsideHome)}");
     }
 
-    /// <summary>The co-occurrence step-up: a whole-word (Validated) list hit in a user file, with 3+ distinct terms of that list in the same file, goes up one tier (never above High). Null when it does not apply.</summary>
-    internal static Severity? CoOccurrenceTier(HitConf conf, bool user, Severity listSev, int distinctTerms) =>
-        user && conf == HitConf.Validated && listSev != Severity.Low && distinctTerms >= 3 ? (Severity)Math.Min((int)Severity.High, (int)listSev + 1) : null;
-
     // ---- case-linked and structural analyzer findings: severity is already evidence-tiered, this records why ----
 
     /// <summary>Add <c>confidence</c> and <c>severity_basis</c> to an analyzer finding that lacks them; severity is never changed here.</summary>

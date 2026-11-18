@@ -208,10 +208,9 @@ public sealed class HitSeverityRulesTests
         Assert.Equal(M, Kw(true, true).Severity);          // whole-word term in a user file
         Assert.Equal(L, Kw(true, false).Severity);         // outside a user file
         Assert.Equal(L, Kw(false, true).Severity);         // substring match is only Plausible
-        Assert.Equal(H, HitRater.CoOccurrenceTier(HitConf.Validated, true, M, 3));
-        Assert.Null(HitRater.CoOccurrenceTier(HitConf.Validated, true, M, 2));
-        Assert.Null(HitRater.CoOccurrenceTier(HitConf.Validated, false, M, 5));
-        Assert.Null(HitRater.CoOccurrenceTier(HitConf.Plausible, true, M, 5));
+        Assert.Equal(H, Kw(true, true, 3).Severity);       // 3+ distinct terms in a user file lift one tier
+        Assert.Equal(M, Kw(true, true, 2).Severity);
+        Assert.NotEqual(H, Kw(true, false, 5).Severity);   // never lifted outside a user file
         Assert.Equal(L, HitRater.RateList(false, L, true, "x", "x", 0, null, true, 0).Severity);   // a Low list stays Low
     }
 

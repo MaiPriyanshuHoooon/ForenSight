@@ -150,6 +150,20 @@ public sealed class MacAppUsageTests
         Assert.All(f, x => Assert.Null(x.Severity));
     }
 
+    [Fact]
+    public async Task An_intent_row_with_an_out_of_range_start_is_skipped_counted_and_app_usage_survives()
+    {
+        await using var conn = await Db(new[] { U(Brave, T0, 60), new R("/app/intents", "Messages", T0, 0) });
+        using (var c = conn.CreateCommand()) { c.CommandText = "INSERT INTO ZOBJECT (ZSTREAMNAME,ZVALUESTRING,ZSTARTDATE,ZENDDATE,ZSECONDSFROMGMT) VALUES ('/app/intents','Calls',1e300,1e300,0)"; await c.ExecuteNonQueryAsync(); }
+        var log = new FootprintLog();
+        var f = (await MacExecutionUsageCollector.ReadKnowledgeCAsync(conn, "macos.artifacts", CancellationToken.None, log)).ToList();
+        Assert.Single(Sub(f, "App Usage"));
+        Assert.Equal("Messages", Assert.Single(Sub(f, "App Intents")).Fields["intent"]);
+        var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("/app/intents")).Detail;
+        Assert.Contains("1 /app/intents row(s) dropped", line);
+        Assert.Contains("direction unavailable (schema) — incoming not filtered", line);
+    }
+
     private static async Task<SqliteConnection> IntentDb(params (string App, string Cls, string Verb, long Dir, long Siri, DateTimeOffset At)[] rows)
     {
         var conn = await Db(Array.Empty<R>());
@@ -192,7 +206,7 @@ public sealed class MacAppUsageTests
         Assert.Single(rows, r => r.Fields["bundle_id"] == Wa && r.Fields["intent"] == "Messages" && r.Fields["record_count"] == "1");
         Assert.Equal(9 - 1, rows.Sum(r => int.Parse(r.Fields["record_count"]!)));   // every non-incoming donation survives in a row
         Assert.Contains(rows, r => r.Fields["intent"] == "Alarm");
-        Assert.Contains(rows, r => r.Fields["intent"] == "Media" && r.Fields["direction"] == "Not directional");
+        Assert.Contains(rows, r => r.Fields["intent"] == "Media" && r.Fields["direction"] == "Unspecified by the app");
         var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("incoming donation(s) dropped")).Detail;
         Assert.Contains($"1 incoming donation(s) dropped", line);
         Assert.Contains($"{Wa} (1)", line);

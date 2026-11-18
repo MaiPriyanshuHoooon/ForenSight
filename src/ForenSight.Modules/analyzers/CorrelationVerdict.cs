@@ -221,6 +221,7 @@ internal static class CorrelationVerdict
         var outsideDocs = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var docNoise = NoiseClassifier.DocumentPathIsNoise(sidecarBaseDirectory);
         bool UserDoc(string? p) { if (NotUserFileReason(p, docNoise) is not { } why) return true; outsideDocs[why] = outsideDocs.GetValueOrDefault(why) + 1; return false; }
+        bool HitDoc(Fact f) => V(f, "userTextPath") is { Length: > 0 } utp ? UserDoc(utp) : DocText(f) && UserDoc(V(f, "path"));   // a path-field headline must not hide the user's own text hit
         var acc = new Dictionary<string, Acc>(StringComparer.Ordinal);
         Acc Get(string id) { if (!acc.TryGetValue(id, out var a)) acc[id] = a = new Acc(i => ContentKey(facts[i])); return a; }
         void Add(string id, int index, string? findingId, string text, string? module, string? seize = null)
@@ -289,10 +290,10 @@ internal static class CorrelationVerdict
                 case "Crypto Address Watchlist Hit":
                     Add("watchlist", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "Keyword Hit" or "Regex Hit" when TypedTerm(f) || (DocText(f) && UserDoc(V(f, "path"))):
+                case "Keyword Hit" or "Regex Hit" when TypedTerm(f) || HitDoc(f):
                     Add("keyword", i, null, TextOf(f), src, SeizeLabel(f));
                     break;
-                case "PII Hit" when DocText(f) && UserDoc(V(f, "path")) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
+                case "PII Hit" when HitDoc(f) && V(f, "checksumValid") == "True" && V(f, "matchKind") is { } mk && mk.StartsWith("pii:", StringComparison.Ordinal)
                                     && Enum.TryParse<PiiKind>(mk[4..], out var kind) && FinancialKinds.Contains(kind):
                     Add("fin-number", i, null, TextOf(f), src);
                     break;

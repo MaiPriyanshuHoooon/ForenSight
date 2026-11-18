@@ -252,8 +252,15 @@ internal sealed class CorrelationEngine
             ObserveProjection(fact, index, proj, noisy);
             // a value hit names every file it was seen in; each joins its own chains, as one hit per file did before
             if (fact.ModuleId == "analyzers.keywordhash" && f.GetValueOrDefault("alsoFoundAt") is { Length: > 0 } also)
-                foreach (var p in ScanRunner.AlsoFoundAtPaths(also))
-                    ObserveProjection(fact with { Fields = new Dictionary<string, string?>(f) { ["path"] = p } }, index, proj, noisy);
+            {
+                var paths = ScanRunner.AlsoFoundAtPaths(also).ToArray();
+                var sevs = f.GetValueOrDefault("alsoFoundSev") is { Length: > 0 } sv ? sv.Split(',') : Array.Empty<string>();   // absent (older facts): the headline's severity
+                for (var k = 0; k < paths.Length; k++)   // each place carries its own severity, never the headline's
+                {
+                    var own = sevs.Length == paths.Length && Enum.TryParse<Severity>(sevs[k], out var ps) ? ps : (Severity?)null;
+                    ObserveProjection(fact with { Fields = new Dictionary<string, string?>(f) { ["path"] = paths[k] }, Severity = sevs.Length == paths.Length ? own ?? Severity.Low : fact.Severity }, index, proj, noisy);
+                }
+            }
         }
     }
 
