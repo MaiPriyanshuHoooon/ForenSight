@@ -124,3 +124,4 @@ button.otile:hover { background: var(--fill-2); }
 /* phone dashboard: Money, Calls and Messages side by side */
 .dash-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: stretch; }
 @media (max-width: 1100px) { .dash-trio { grid-template-columns: minmax(0, 1fr); } }
+.dash-trio .card-head { flex-wrap: nowrap; } .dash-trio .card-head > .btn { flex: none; white-space: nowrap; }

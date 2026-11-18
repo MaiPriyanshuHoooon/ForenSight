@@ -18,9 +18,8 @@ export function navItems(app) {
   return out;
 }
 
-export function buildSidebar(app) {
-  const meta = app.meta;
-  const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
+/** The screens this report has, by kind of scan: the sidebar and the Constellation menu both read it. */
+export const screenList = (app, corr) => {
   const top = [
     ["#/dashboard", "Dashboard", "dashboard"],
     ["#/constellation", "Constellation", "scan"],
@@ -29,6 +28,13 @@ export function buildSidebar(app) {
     ["#/gallery", "Gallery", "gallery", null, true],
   ];
   const findings = [["#/critical", "Critical hits", "alert"], ["#/malware", "Malware detection", "shield"], ["#/search", "Filter search", "search"]];
+  return { top, findings };
+};
+
+export function buildSidebar(app) {
+  const meta = app.meta;
+  const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
+  const { top, findings } = screenList(app, corr);
   const link = (href, name, ic, pip, hidden) => el("a", { class: "nav-item nav-top", href, "data-route": href, hidden: hidden ? "" : null }, [icon(ic), el("span", {}, name), pip ? el("span", { class: "pip" }, [pip[1] ? el("i", { class: `sevdot ${pip[1]}` }) : null, fmtN(pip[0])]) : null]);
   const modNode = (m) => {
     const subs = [...(app.index.get(m.Id) ?? [])];

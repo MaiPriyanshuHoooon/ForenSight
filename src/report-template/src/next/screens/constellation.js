@@ -7,7 +7,7 @@ import { expand } from "../../modules/smart-match.js";
 import { icon } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
 import { sevPill } from "../shell/kit.js";
-import { subRoute } from "../shell/sidebar.js";
+import { subRoute, screenList } from "../shell/sidebar.js";
 import { getTheme, themePicker } from "../shell/theme.js";
 import { W as SW, blobFor, matchBlob } from "./search.js";
 import brandUrl from "../../assets/forensight-icon-64.png";
@@ -161,7 +161,7 @@ export function mount(host, app) {
   const segBtns = SEV_STEPS.map(([t, v]) => el("button", { type: "button", "aria-pressed": String(v === 0), "data-min": String(v), onClick: () => setMin(v) }, [v ? el("i", { class: `sevdot ${["", "low", "medium", "high", "critical"][v]}`, "aria-hidden": "true" }) : null, t]));
   const filt = el("div", { class: "cn-seg", role: "group", "aria-label": "Show rows at or above a severity, at every level" }, segBtns);
   const tools = el("div", { class: "cn-glass cn-tools" }, [backBtn, el("i", { class: "sp" }), icon("filter"), filt, el("span", { class: "zoomg" }, [el("i", { class: "sp" }), zout, zin, zfit])]);
-  const menuItems = [["#/dashboard", "Dashboard"], ["#/story", "Story"], ["#/machine", "Machine summary"], ["#/activity", "Activity"], ["#/network", "Network"], ["#/correlation", "Correlation"], ["#/gallery", "Gallery"], ["#/critical", "Critical hits"], ["#/malware", "Malware detection"], ["#/search", "Filter search"], ["#/integrity", "Scan integrity"]].filter(([h]) => !app.isPhone || !["#/story", "#/machine", "#/activity", "#/network"].includes(h)).concat(app.isPhone ? [["#/device", "Device summary"]] : []);
+  const menuItems = (() => { const { top, findings } = screenList(app, null); return [...top, ...findings].filter(([h]) => h !== "#/constellation").map(([h, t]) => [h, t]).concat([["#/integrity", "Scan integrity"]]); })();
   const menu = el("div", { class: "cn-glass cn-menu", hidden: "" }, menuItems.map(([h, t]) => el("button", { type: "button", onClick: () => app.go(h) }, [el("span", {}, t), icon("chevron")])));
   const menuBtn = el("button", { type: "button", class: "cn-b", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Open another screen", onClick: () => { menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); } }, icon("layers"));
   const brand = el("button", { type: "button", class: "cn-brand", "aria-label": "ForenSight. Back to the overview", title: "Back to the overview", onClick: () => goHome() }, [el("img", { src: brandUrl, alt: "", width: 28, height: 28 }), el("span", { class: "id" }, [el("b", {}, "ForenSight"), el("span", {}, app.meta.CaseNumber ?? "No case number")])]);
