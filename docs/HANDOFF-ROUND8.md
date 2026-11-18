@@ -1,5 +1,7 @@
 # Handoff — round 8 (2026-11-14): one hit per value, App Intents noise pass, full suite
 
+> **Superseded by `docs/HANDOFF-ROUND9.md`** (2026-11-18).
+
 > **START HERE (new chat):** read CLAUDE.md, then this file. Round 7 is MERGED to `main`. Cut `feat/hit-value-aggregation` from `main`. Run §3a and §3b in parallel (different files), then §4.
 
 ## 1. State at handoff

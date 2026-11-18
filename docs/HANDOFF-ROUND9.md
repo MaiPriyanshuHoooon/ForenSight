@@ -1,0 +1,135 @@
+# Handoff — round 9 (2026-11-18)
+
+> **START HERE (new chat):** read CLAUDE.md, then this file. `main` is clean and pushed. Standing rules: HANDOFF-ROUND6 §1 and HANDOFF-ROUND5 §1. Keep this file updated after every piece of work.
+
+Operator working rules confirmed this round (also in memory):
+- Commit + push every feature and every fix as soon as it is green.
+- Builders compile-check only. Run ONE full `dotnet test` + `npm test` per batch, then ONE review + ONE audit.
+
+## 1. State at handoff
+
+### On `main` (merged and pushed)
+
+- **One hit per matched value** (`docs/PLAN-HIT-VALUE-AGGREGATION.md`, option B: value + kind + list + source module + source sub-artifact).
+  - The report merges across sources by value, in the Gallery and the PII/Keyword/Regex tables ("Found In" column, "Each Source" list).
+  - Fields: `alsoFoundAt` (uncapped), `recordCount`/`records`, `occurrences` (per place), `scoredAt` (Medium+ rescue), `alsoFoundSev` (per-path correlation severity), `userTextPath` (verdict doc-text check), and a `ThumbnailStrip` of up to 12 images per Medium+ hit.
+- **App Intents relevance pass.**
+  - Incoming donations (direction 2) are dropped, with per-app footprint counts.
+  - Bursts are merged under 300 s.
+  - A bad timestamp row is skipped and counted.
+  - Schema fallback is disclosed.
+  - Alarm intents map to `Scheduled`.
+- **PDF text fix.**
+  - `ContentExtraction.ExtractPdfAsync` uses `ContentOrderTextExtractor`, not `page.Text`.
+  - Before, footers and sentence ends glued onto emails: `Kaksha1mallik…`, `tree.mallik…`, `tosakshi…`, `guitaryourday.comguitaryourday@…`.
+  - Verified on the 5 real PDFs: 38+ fake values became 3 real ones.
+  - Test: `Pdf_text_keeps_a_gap_between_a_footer_line_and_the_email_below_it`.
+- **Gallery lightbox.**
+  - ← / → and arrow buttons step **value to value**, landing on each value's cover photo. The counter counts values.
+  - The right panel lists the same value's other photos.
+  - A click anywhere closes, except on the controls. Esc also closes.
+  - The card strip is a horizontal scroller, and each thumbnail opens that photo.
+  - Double-click zoom was removed because it conflicted with click-to-close.
+- `Resources/template.html` was rebuilt from `npm run build:next` (commit `1d2bb1f`), and the CLI was rebuilt.
+- Last full suite: 6,931 / 0 / 2. Report: 274 / 0.
+
+### Round-8 sweep (2026-CF-1119, `/Volumes/exFAT/ForenSight-runs/2026-11-18-round8/sweep/`)
+
+- Facts: 98,643 → 78,142.
+- Hits:
+  - PII: 25,796 → 5,870.
+  - Keyword: 236 → 20.
+  - Regex: 200 → 84.
+- App Intents: 6,526 → 672.
+- Verdict unchanged: REVIEW, score 40, same reasons.
+- Correlated Finding: 5 → 8.
+- **This sweep predates the PDF fix**, so its Gallery still shows the glued emails.
+
+### Design experiment — branch `design/constellation-ui` (NOT merged)
+
+- Worktree: `../ForenSight-constellation`. Its `src/report-template/node_modules` is a symlink to the main checkout's.
+- Commits:
+  - `7c44bfa` Constellation v1.
+  - `c88614c` Story / Device / Critical in an investigator layout. Search was reworked too and committed with `7c44bfa`.
+  - `cbe2c41` Constellation v2.
+- v2 copies the Dribbble/Fuselab "Control AI" look **for this view only**. The operator lifted the UI.md palette and the no-coloured-border rule for it.
+  - Real modules are the hubs.
+  - Group and correlation links connect them.
+  - The row scroller is virtualised over all rows.
+  - The fact panel is at-a-glance: a headline sentence, a risk banner, and key chips.
+- Demo: `/Volumes/exFAT/ForenSight-runs/2026-11-18-constellation/report.html` (round-7 data).
+- Reference frames from Dribbble, the Fuselab case study and LAB7 are in the old session's scratchpad, which is gone. Re-capture them if needed:
+  - https://dribbble.com/shots/27388009
+  - https://fuselabcreative.com/our-projects/control-ai/ (two mp4s in the page)
+  - https://dribbble.com/lab7agency
+- The branch is based on `cb7d0a1`, so it lacks later `main` work. Rebase or merge `main` before any further change.
+- **Operator verdict on v2 is pending.** Adopting it needs a UI.md amendment.
+
+## 2. Open items, in order
+
+1. **Re-sweep to confirm the PDF fix in a real report.**
+   - The operator runs `/Volumes/exFAT/ForenSight-runs/2026-11-18-round8/sweep/run.sh`. Change the case number and output dir to round9 first.
+   - Expect the Operating System / DBMS / Networking / Music Theory / Mini-Guide PDFs to give one email each in the Gallery.
+   - Use the same run to re-check timing (item 2).
+2. **Timing regression: 23m36s → 29m03s.**
+   - The span grew in contentextraction/keywordhash: 1,406 s → 1,732 s, while the doc workload grew only 2%.
+   - The analyzers phase grew 38 s → 58 s.
+   - Not yet attributed. It could be host load, or the new `Track` / `coTerms` / uncapped places. Brief in §3a.
+3. **OCR O/0 email variants — ASK the operator** (asked, no answer yet).
+   - `mallikpriyanshu0O3@gmail.com` and `mallikpriyanshuO3@gmail.com` are OCR misreads of one address.
+   - The proposal is display-only: the Gallery/merge key folds O↔0 inside OCR'd email local parts, and the evidence value stays verbatim.
+4. **Spotlight hits ignore `reconstructed_path`.**
+   - `KeywordHashAnalyzerModule.SourcePathFields` does not read it, so a Spotlight hit is never rated as a user file and never rescues its own row.
+5. **Constellation design** — act on the operator's feedback (§1).
+6. Carried from round 8:
+   - ContentIdentity back-fill rows: filecategory, thumbnails, liveioc, linux.containers.lab, `ContentSanitizer.HashAndPreview`.
+   - The Shortcuts gate trusts the app-declared action id (audit F6, low).
+   - Windows and Linux stricter noise rounds.
+   - knowledgeC person-act streams.
+7. Report nits:
+   - Module cards and dashboard counts still show raw hit counts with no label. The sidebar does say "hits".
+   - Inter ships no weight 300 (it affects the constellation numerals on Windows and Linux).
+
+## 3. Paste-ready briefs
+
+### 3a. perf-engineer — attribute the round-8 slowdown
+
+Repo `/Users/priyanshu/Desktop/Forensic Tool/ForenSight`, branch off `main`. Do NOT commit. One-line comments.
+
+Round 7 (2026-CF-1117) took 23m36s and round 8 (2026-CF-1119) took 29m03s. The footprint spans under `/Volumes/exFAT/ForenSight-runs/` grew in two places:
+- contentextraction and keywordhash: 1,406 s → 1,732 s;
+- the analyzers phase: 38 s → 58 s.
+
+The document workload grew only 2%. Changes between the two sweeps are `git log 210866e..4fcd62b`, mainly:
+- `KeywordHashAnalyzerModule` `Track`, with per-place dicts, uncapped paths, `coTerms` per record, and `PathSev`;
+- `CorrelationEngine` per-path expansion;
+- the `ThumbnailStage` strip.
+
+Steps:
+1. Measure `KeywordHashAnalyzerModule` on a replay of round-8 `facts.json` (JSONL), old commit vs new. Use a BenchmarkDotNet-free stopwatch harness in a test or tool.
+2. Measure CorrelationEngine the same way.
+3. Report which change costs what. Fix it only if a clear hot spot is found, for example O(n²) `List.Contains` on uncapped paths. Use `context.Workers`/`CapWorkers` rules (CLAUDE.md global standards).
+
+Report the numbers, the cause and the diff.
+
+### 3b. analyzer-dev — Spotlight hits use `reconstructed_path`
+
+Same repo rules. In `analyzers/KeywordHashAnalyzerModule.cs`:
+- Add `reconstructed_path` to `SourcePathFields`, after the existing path fields, so a Spotlight Store hit carries a path.
+- It must then be rated per HitRater's user-file rule and be able to rescue via `scoredAt`.
+
+Check the side effects:
+- `WhereKey` grouping;
+- `alsoFoundAt` size;
+- the `ThumbnailStage` `RefusePreview` rule for `macos.artifacts.lab` (does that module read file bodies? If not, previews must stay refused);
+- correlation projections.
+
+Write tests on synthetic Spotlight facts. Compile-check only; the main session runs the suite.
+
+### 3c. report-frontend — OCR O/0 email fold (ONLY if the operator says yes)
+
+Same repo rules. In `src/report-template/src/next/screens/gallery-model.js` `hitKey` (shared by the Gallery and `mergeHits`):
+- For email values whose fact came from OCR (`extraction_method` mentions ocr/tesseract, or `probabilistic_transcription` is set), fold `O`/`o` ↔ `0` in the local part when the merge key is built.
+- Never change the displayed value. The merged card lists each verbatim spelling.
+
+Add a test in `test/hit-merge.test.mjs`, then run `npm test`.
