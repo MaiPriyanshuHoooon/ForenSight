@@ -37,3 +37,11 @@ test("quarter-hour buckets move to the local day", () => {
   assert.equal(localDayCounts([f], 5.5 * 3600e3).get("2026-11-11"), 3);
   assert.equal(localDayCounts([f], 0).get("2026-11-10"), 3);
 });
+
+test("story anchors its months at first use and keeps earlier acts as one counted group", async () => {
+  const { anchorCounts } = await import("../src/next/screens/story-model.js");
+  const { counts, pre } = anchorCounts(new Map([["2019-03-01", 4], ["2021-09-01", 5], ["2021-09-02", 2]]), { ms: Date.UTC(2021, 7, 14) });
+  assert.deepEqual([...counts.keys()], ["2021-09-01", "2021-09-02"]); assert.equal(pre.acts, 4); assert.equal(pre.days, 1);
+  assert.equal(anchorCounts(new Map([["2019-03-01", 4]]), null).pre, null);
+});
+

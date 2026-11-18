@@ -1,4 +1,5 @@
 // Story: how a machine was used, as chapters of use separated by quiet gaps, with the recent weeks day by day.
+import { monthYear } from "./first-use.js";
 import { el, fmtN } from "../../modules/dom.js";
 import { flowCard } from "../dash/flow.js";
 import { GROUP_NAME } from "../../modules/correlation.js";
@@ -74,17 +75,20 @@ export async function mount(host, app, { args = [] } = {}) {
   }
 
   function ribbon() {
-    const mt = monthTotals(M.counts), ks = [...mt.keys()].sort(), cols = [], last = M.chapters[M.chapters.length - 1];
+    const mt = monthTotals(M.counts), ks = [...mt.keys()].sort(), cols = M.pre ? [{ pre: true, v: M.pre.acts }] : [], last = M.chapters[M.chapters.length - 1];
     let y = +ks[0].slice(0, 4), m = +ks[0].slice(5) - 1, gap = [];
     const flush = (k, v) => { if (gap.length >= 2) cols.push({ brk: gap.slice() }); else gap.forEach((g) => cols.push({ k: g, v: 0 })); gap = []; cols.push({ k, v }); };
     for (; `${y}-${String(m + 1).padStart(2, "0")}` <= ks[ks.length - 1]; m++) { if (m === 12) { m = 0; y++; } const k = `${y}-${String(m + 1).padStart(2, "0")}`, v = mt.get(k) ?? 0; v ? flush(k, v) : gap.push(k); }
-    const W = 1060, H = 150, base = 112, unit = (W - 20) / cols.reduce((a, c) => a + (c.brk ? 1.6 : 1), 0), mx = Math.max(...cols.map((c) => c.v || 0));
+    const W = 1060, H = 150, base = 112, unit = (W - 20) / cols.reduce((a, c) => a + (c.brk || c.pre ? 1.6 : 1), 0), mx = Math.max(...cols.map((c) => c.v || 0));
     const findM = new Map(); M.dated.forEach((d) => { const k = d.day.slice(0, 7); findM.set(k, [...(findM.get(k) ?? []), d]); });
     const now = last ? last.a.slice(0, 7) : "9999", kids = [];
     let x = 10, lastY = "";
     for (const c of cols) {
-      const w = (c.brk ? 1.6 : 1) * unit;
-      if (c.brk) {
+      const w = (c.brk || c.pre ? 1.6 : 1) * unit;
+      if (c.pre) {
+        const h = Math.max(2, Math.sqrt(c.v / mx) * (base - 30));
+        kids.push(sv("rect", { x: x + 1, y: base - h, width: Math.max(2, w - 2), height: h, rx: 2, class: "rb-pre" }), sv("rect", { x, y: 20, width: w, height: base - 18, fill: "transparent", class: "hit", "data-t": `Before first use (${monthYear(M.firstUse.ms)})`, "data-r": JSON.stringify([[`${fmtN(c.v)} recorded acts on ${plural(M.pre.days, "day")}`, `${range(M.pre.first, M.pre.last)}`], ["First use taken from", M.firstUse.source]]) }));
+      } else if (c.brk) {
         kids.push(sv("line", { x1: x + w / 2 - 3, x2: x + w / 2 - 7, y1: base - 14, y2: base + 2, class: "rb-break" }), sv("line", { x1: x + w / 2 + 5, x2: x + w / 2 + 1, y1: base - 14, y2: base + 2, class: "rb-break" }), sv("text", { x: x + w / 2, y: base - 20, "text-anchor": "middle", class: "rb-t" }, `${c.brk.length}mo`),
           sv("rect", { x, y: 20, width: w, height: base - 18, fill: "transparent", class: "hit", "data-t": `Quiet for ${c.brk.length} months`, "data-r": JSON.stringify([[`${monthName(c.brk[0])} – ${monthName(c.brk[c.brk.length - 1])}`, "nothing recorded"]]) }));
       } else {
@@ -100,7 +104,7 @@ export async function mount(host, app, { args = [] } = {}) {
     const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Recorded activity per month" }, kids);
     tip.bind(svg, ".hit", (t) => ({ title: t.dataset.t, rows: JSON.parse(t.dataset.r) }));
     return el("div", { class: "card story-card" }, [el("h3", { class: "story-h3" }, "When this machine was in use"), el("div", { class: "cs" }, "Recorded acts per month, on a square-root scale so quiet months stay visible. Runs of two or more empty months fold into a break."), el("div", { style: "margin-top:10px" }, svg),
-      el("div", { class: "story-legend" }, [el("span", {}, [el("i", { class: "sw now" }), "current chapter"]), el("span", {}, [el("i", { class: "sw old" }), "earlier"]), el("span", {}, [el("i", { class: "dia", style: "background:var(--label-3)" }), "dated finding, in its severity colour"]), el("span", {}, "// quiet months folded")])]);
+      el("div", { class: "story-legend" }, [el("span", {}, [el("i", { class: "sw now" }), "current chapter"]), el("span", {}, [el("i", { class: "sw old" }), "earlier"]), ...(M.pre ? [el("span", {}, [el("i", { class: "sw pre" }), `dated before first use (${fmtN(M.pre.acts)} acts)`])] : []), el("span", {}, [el("i", { class: "dia", style: "background:var(--label-3)" }), "dated finding, in its severity colour"]), el("span", {}, "// quiet months folded")])]);
   }
 
   function draw() {
@@ -109,6 +113,7 @@ export async function mount(host, app, { args = [] } = {}) {
       if (i) { const p = bl[i - 1], [lo, hi] = st.order === "new" ? [b.b, p.a] : [p.b, b.a], n = daysBetween(addDays(lo, 1), addDays(hi, -1)) + 1; if (n > 0) parts.push(el("div", { class: "story-gap" }, [el("span", {}, [el("b", {}, `Quiet for ${span(n)}`), ` · ${range(addDays(lo, 1), addDays(hi, -1))}`])])); }
       parts.push(b.sparse ? sparse(b) : chapter(b, b.a === nowA));
     });
+    if (M.pre) { const row = el("div", { class: "story-sparse story-pre" }, [el("span", {}, [el("b", {}, `Before first use (${monthYear(M.firstUse.ms)})`), ` · ${plural(M.pre.days, "active day")}, ${plural(M.pre.acts, "act")}, ${range(M.pre.first, M.pre.last)}. Dated earlier than the ${M.firstUse.source}: copied-in files, build dates or altered timestamps.`])]); st.order === "new" ? parts.push(row) : parts.unshift(row); }
     seq.replaceChildren(...parts);
   }
 

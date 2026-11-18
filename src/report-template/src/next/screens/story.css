@@ -7,13 +7,13 @@
 .story-strip > div { padding: var(--s3) var(--s4); min-width: 0; } .story-strip > div + div { box-shadow: 1px 0 0 var(--hairline) inset; }
 .story-strip .k { font-size: var(--fs-footnote); color: var(--label-3); } .story-strip .v { font-size: var(--fs-title3); font-weight: 650; letter-spacing: -.02em; margin-top: 2px; font-variant-numeric: tabular-nums; } .story-strip .n { font-size: var(--fs-footnote); color: var(--label-3); }
 .story-card svg text { font-family: var(--font); }
-.rb-old { fill: var(--data); opacity: .75; } .rb-now { fill: var(--tint); opacity: .9; }
+.rb-old { fill: var(--data); opacity: .75; } .rb-pre { fill: var(--label-3); opacity: .6; } .rb-now { fill: var(--tint); opacity: .9; }
 .rb-break, .rb-axis, .rb-tick { stroke: var(--label-4); fill: none; stroke-width: 1.5; } .rb-axis { stroke-width: 1; stroke: var(--hairline-strong); } .rb-tick { stroke-width: 1; }
 .rb-t { fill: var(--label-3); font-size: 9px; } .rb-yr { fill: var(--label-2); font-size: 12px; }
 .story-card .hit { cursor: default; }
 .story-legend { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s3); font-size: var(--fs-footnote); color: var(--label-3); }
 .story-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; } .sw.now { background: var(--tint); } .sw.old { background: var(--data); }
+.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; } .sw.now { background: var(--tint); } .sw.old { background: var(--data); } .sw.pre { background: var(--label-3); opacity: .7; }
 .dia { width: 9px; height: 9px; border-radius: 2px; transform: rotate(45deg); display: inline-block; flex: none; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .story-seq { display: flex; flex-direction: column; }

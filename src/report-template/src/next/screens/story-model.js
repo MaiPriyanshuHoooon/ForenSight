@@ -1,5 +1,6 @@
 // Story model: re-buckets Activity Day facts to the target's local day, cuts chapters, ranks key acts, builds the recent day rows.
 // Pure functions (no DOM) so the test suite can run them; the zone comes from correlation-ui's toLocal.
+import { findFirstUse } from "./first-use.js";
 import { toLocal } from "../../modules/correlation-ui.js";
 import { buildPerson } from "../../modules/user-activity.js";
 import { buildStory } from "../../modules/insight-story.js";
@@ -74,6 +75,13 @@ export function foldBlocks(chapters) {
   }
   for (const b of out) if (b.sparse) { b.a = b.items[0].a; b.b = b.items[b.items.length - 1].b; b.acts = b.items.reduce((s, c) => s + c.acts, 0); b.days = b.items.reduce((s, c) => s + c.days, 0); }
   return out;
+}
+/** Splits day counts at first use: days from the first-use day on, and one counted group for acts dated earlier (evidence, never a quiet gap). */
+export function anchorCounts(allCounts, firstUse, off = 0) {
+  const fuKey = firstUse ? new Date(firstUse.ms + off).toISOString().slice(0, 10) : null, counts = new Map(), preCounts = new Map();
+  for (const [k, n] of allCounts) (fuKey && k < fuKey ? preCounts : counts).set(k, n);
+  const keys = [...preCounts.keys()].sort();
+  return { counts, pre: preCounts.size ? { days: preCounts.size, acts: [...preCounts.values()].reduce((a, b) => a + b, 0), first: keys[0], last: keys[keys.length - 1] } : null };
 }
 export function monthTotals(dayCounts) {
   const m = new Map();
@@ -159,7 +167,8 @@ export function recentDays(appRows) {
 /** Everything Story draws, from the facts. */
 export function buildModel(facts, ref) {
   const act = facts.filter((f) => f.SubArtifact === "Activity Day"), off = toLocal(ref) - ref;
-  const counts = localDayCounts(act, off), chapters = buildChapters(counts), blocks = foldBlocks(chapters);
+  const firstUse = findFirstUse(facts), { counts, pre } = anchorCounts(localDayCounts(act, off), firstUse, off);
+  const chapters = buildChapters(counts), blocks = foldBlocks(chapters);
   const appRows = facts.filter((f) => f.SubArtifact === "App Usage" && f.ModuleId === "macos.artifacts");
   const findings = buildStory(facts), dated = findings.filter((f) => f.t0 != null).map((f) => ({ t: f.t0, day: localKey(f.t0), kind: "Finding", name: f.line, src: f.rule ?? "Correlated finding", score: SCORE.Finding, f }));
   const raw = [...collectActs(facts), ...firstUses(appRows)], all = aggregate([...raw, ...dated]);
@@ -168,5 +177,5 @@ export function buildModel(facts, ref) {
   const sum = (m, a, b) => { let n = 0; for (const [k, v] of m) if (k >= a && k <= b) n += v; return n; };
   for (const c of chapters) { c.key = topActs(all.filter((x) => x.day >= c.a && x.day <= c.b)); c.web = sum(web, c.a, c.b); c.search = sum(sea, c.a, c.b); }
   const undated = findings.filter((f) => f.t0 == null);
-  return { counts, chapters, blocks, all, raw, dated, undated, appRows, off, first: [...counts.keys()].sort()[0], last: [...counts.keys()].sort().pop(), activeDays: counts.size, days: appRows.length ? recentDays(appRows) : new Map() };
+  return { counts, pre, firstUse, chapters, blocks, all, raw, dated, undated, appRows, off, first: [...counts.keys()].sort()[0], last: [...counts.keys()].sort().pop(), activeDays: counts.size, days: appRows.length ? recentDays(appRows) : new Map() };
 }

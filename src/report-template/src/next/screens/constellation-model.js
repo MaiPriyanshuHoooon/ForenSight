@@ -199,3 +199,12 @@ export function searchCatalog(model, briefs, q, expand = (t) => [t], limit = 8) 
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
+
+// ---- sub-artifact icons: the name decides first, then the artifact's archetype, then the module's own icon
+const ARCH_ICON = { "execution-ledger": "play", "process-tree": "cpu", "event-timeline": "clock", lifespan: "clock", console: "terminal", calendar: "clock", "file-explorer": "folder", content: "doc", conversation: "mail", "web-journey": "globe", people: "user", "connection-graph": "wifi", "persistence-board": "repeat", "permission-matrix": "lock", "app-shelf": "box", "hits-in-context": "target", "evidence-chain": "link", "spec-sheet": "cpu" };
+/** Icon name for a sub-artifact; `fallback` is its module's icon. */
+export function iconForSub(sub, fallback = "doc") {
+  const hay = String(sub).toLowerCase();
+  for (const [re, ic] of ICON_RULES) if (re.test(hay)) return ic;
+  return ARCH_ICON[archetypeMap.map?.[sub]?.archetype] ?? fallback;
+}
