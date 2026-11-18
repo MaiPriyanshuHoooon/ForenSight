@@ -20,7 +20,7 @@ test("model groups analyzers under Findings, skips empty modules and keeps the w
 
 test("layout places every node away from the device", () => {
   const m = layout(buildModel(app));
-  for (const n of [...m.hubs, ...m.modules]) assert.ok(Math.hypot(n.x, n.y) > 100);
+  for (const n of m.modules) { assert.ok(Math.hypot(n.x, n.y) > 100); assert.ok(n.orbs.length + n.sats.length <= n.subs.length); }
 });
 
 test("factTitle prefers a descriptive field and shortens long paths", () => {

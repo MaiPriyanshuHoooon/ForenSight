@@ -11,7 +11,8 @@ import { sevPill } from "../shell/kit.js";
 import { subRoute } from "../shell/sidebar.js";
 import { W as SW, blobFor, matchBlob } from "./search.js";
 import brandUrl from "../../assets/forensight-icon-64.png";
-import { buildModel, layout, factTitle, rankFacts, tierOf, RANK, GROUPS } from "./constellation-model.js";
+import { buildModel, layout, factTitle, rankFacts, rankByTime, factTime, tierOf, RANK, GROUPS } from "./constellation-model.js";
+import { factStory, humanWhen, rowLabel } from "./constellation-detail.js";
 import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, WEEK } from "./constellation-time.js";
 import "./constellation.css";
 
@@ -20,7 +21,7 @@ const outCubic = (t) => 1 - (1 - t) ** 3;
 const outBack = (t) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const SEV = { low: "--sev-low", medium: "--sev-medium", high: "--sev-high", critical: "--sev-critical" };
-const CATS = ["--cat-1", "--cat-2", "--cat-3", "--cat-4", "--cat-5", "--cat-1"];
+const SERIES = ["#3aa99f", "#a98bef", "#e0b85c", "#7d8784", "#e87e9f", "#5fb6e8"];
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, a = {}) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); return n; };
 const verdictCol = (V) => (V?.tier === "SEIZE" ? "--sev-critical" : V?.tier === "REVIEW" ? "--sev-medium" : V?.tier === "LOW" ? "--sev-low" : "--tint");
@@ -45,7 +46,7 @@ export function mount(host, app) {
   let fitK = 0.8;
   function fit(instant) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-    for (const n of [...model.hubs, ...model.modules]) { const m = (n.modules ? 90 : 70); x0 = Math.min(x0, n.x - m); x1 = Math.max(x1, n.x + m); y0 = Math.min(y0, n.y - m); y1 = Math.max(y1, n.y + m); }
+    for (const n of [...model.modules, ...model.modules.flatMap((m) => [...m.orbs, ...m.sats])]) { const m = n.sub ? 20 : 90; x0 = Math.min(x0, n.x - m); x1 = Math.max(x1, n.x + m); y0 = Math.min(y0, n.y - m); y1 = Math.max(y1, n.y + m); }
     x0 = Math.min(x0, -170); x1 = Math.max(x1, 170); y0 = Math.min(y0, -170); y1 = Math.max(y1, 170);
     const a = area(), k = clamp(Math.min(W / (x1 - x0), (H - a.top - a.bot) / (y1 - y0)) * 0.96, 0.3, 1.6);
     fitK = k; Object.assign(tgt, { k, x: (x0 + x1) / 2 - 0, y: (y0 + y1) / 2 - ((H - a.top - a.bot) / 2 + a.top - H / 2) / k });
@@ -64,16 +65,10 @@ export function mount(host, app) {
   const coreLabel = el("div", { class: "cn-core-l" }, [el("div", { class: "t" }, app.meta.EvidenceSource?.Model ?? app.meta.EvidenceSource?.Identifier ?? "This device"), el("div", { class: "v" }, "Reading verdict"), el("div", { class: "c" }, app.meta.CaseNumber ?? "")]);
   const coreBtn = el("button", { type: "button", class: "cn-node core", "aria-label": "Device and verdict. Opens the analysis", onClick: () => toggleAnalysis() }, [el("span", { class: "hit" }), coreLabel]);
   ov.append(coreBtn);
-  const sevCol = (t) => (t ? `var(${SEV[t]})` : "var(--tint)");
-  model.hubs.forEach((h, i) => {
-    let pc;
-    const n = { d: h, kind: "hub", btn: el("button", { type: "button", class: "cn-node hub", style: `--c:var(${CATS[i]})`, "aria-label": `${h.name}: ${fmtN(h.total)} facts. Focus this group`, onClick: () => focusHub(h) }, [el("span", { class: "orb" }), el("span", { class: "lbl" }, [h.short ?? h.name, (pc = el("span", { class: "pc" }, `${Math.max(1, Math.round(h.share * 100))}%`))])]), pc };
-    nodes.push(n); ov.append(n.btn);
-  });
+  const sevCol = (t) => (t ? `var(${SEV[t]})` : "var(--cn-lilac)");
   model.modules.forEach((m) => {
-    let bd;
-    const hi = model.hubs.indexOf(m.hub);
-    const n = { d: m, kind: "mod", btn: el("button", { type: "button", class: "cn-node mod", style: `--c:var(${CATS[hi < 0 ? 0 : hi]});--s:${sevCol(m.worst)}`, "aria-label": `${m.name}: ${fmtN(m.total)} facts. Zoom in`, onClick: () => openModule(m) }, [el("span", { class: "orb" }), (bd = el("span", { class: "bd" }, compact(m.total))), el("span", { class: "lbl" }, m.name)]), bd };
+    let bd, pc;
+    const n = { d: m, kind: "mod", btn: el("button", { type: "button", class: "cn-node mod", style: `--s:${sevCol(m.worst)}`, "aria-label": `${m.name}, ${m.hub?.name ?? "module"}: ${fmtN(m.total)} facts. Zoom in`, onClick: () => openModule(m) }, [el("span", { class: "orb" }), el("span", { class: "lbl" }, [el("span", { class: "nm" }, m.name), (pc = el("span", { class: "pc" }, "")), el("small", {}, m.hub?.short ?? m.hub?.name ?? "")])]), bd, pc };
     nodes.push(n); ov.append(n.btn);
   });
   let hovered = null;
@@ -96,10 +91,11 @@ export function mount(host, app) {
   const panel = el("aside", { class: "cn-panel cn-glass", "aria-label": "Details", hidden: "" });
 
   // legend card: node types and counts
-  const nSubs = model.modules.reduce((n, m) => n + m.subs.length, 0);
-  const lr = (cls, label, n) => el("div", { class: "lr" }, [el("i", { class: `sw ${cls}` }), el("span", {}, label), el("b", { class: "num" }, fmtN(n))]);
-  const legend = el("div", { class: "cn-glass cn-legend", "aria-label": "Legend" }, [el("div", { class: "lh" }, "Legend"), lr("core", "Device", 1), lr("hub", "Investigator group", model.hubs.length), lr("mod", "Module", model.modules.length), lr("dot", "Sub-artifact", nSubs),
-    el("div", { class: "lh", style: "margin-top:8px" }, "Strongest finding"), ...["critical", "high", "medium", "low"].map((t) => el("div", { class: "lr" }, [el("i", { class: `sw sev`, style: `--s:var(${SEV[t]})` }), el("span", {}, t[0].toUpperCase() + t.slice(1)), el("b", { class: "num" }, fmtN(model.modules.filter((m) => m.worst === t).length))]))]);
+  const nOrb = model.modules.reduce((n, m) => n + m.orbs.length, 0), nSat = model.modules.reduce((n, m) => n + m.sats.length, 0);
+  const lr = (cls, label, n) => el("div", { class: "lr" }, [el("i", { class: `sw ${cls}` }), el("span", {}, label), n == null ? null : el("b", { class: "num" }, fmtN(n))]);
+  const legend = el("div", { class: "cn-glass cn-legend", "aria-label": "Legend" }, [el("div", { class: "lh" }, "Legend"), lr("core", "Device", 1), lr("mod", "Module", model.modules.length), lr("orb", "Sub-artifact", nOrb), lr("sat", "Smaller sub-artifact", nSat),
+    el("div", { class: "lh" }, "Connections"), lr("ln grp", "Same investigator group"), lr("ln crs", "Tied by a finding"),
+    el("div", { class: "lh" }, "Strongest finding"), ...["critical", "high", "medium", "low"].map((t) => el("div", { class: "lr" }, [el("i", { class: "sw sev", style: `--s:var(${SEV[t]})` }), el("span", {}, t[0].toUpperCase() + t.slice(1)), el("b", { class: "num" }, fmtN(model.modules.filter((m) => m.worst === t).length))]))]);
   // time scrubber: histogram of dated rows by week, drag for a period
   const scrubCv = el("canvas", { class: "cn-scrub-cv", "aria-hidden": "true" }), scrubTxt = el("span", {});
   const scrubPill = el("div", { class: "cn-spill", hidden: "" }, [scrubTxt, el("button", { type: "button", "aria-label": "Clear the period", onClick: () => setPeriod(null) }, icon("x"))]);
@@ -189,23 +185,29 @@ export function mount(host, app) {
     const v = coreLabel.querySelector(".v"); v.textContent = `${V.word} · ${V.score}`; v.style.setProperty("--c", `var(${verdictCol(V)})`); pal.core = null;
   }).catch(() => { coreLabel.querySelector(".v").textContent = "Verdict unreadable"; });
 
+  // ---- findings: cross-module links come from the steps each correlated finding already spans
+  let findings = [], cross = [];
+  app.subFacts(CORRELATION_MODULE, "Correlated Finding").then((fs) => {
+    findings = fs.map(parseFinding).filter((f) => f.rule !== "COR-UNLINKED-01");
+    const ids = new Set(model.modules.map((m) => m.id)), by = new Map();
+    for (const f of findings) { const ms = [...new Set(f.steps.map((x) => x.module).filter((x) => ids.has(x)))]; for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) { const k = ms[i] < ms[j] ? `${ms[i]}\u0001${ms[j]}` : `${ms[j]}\u0001${ms[i]}`, o = by.get(k) ?? { a: ms[i], b: ms[j], n: 0, tier: null }; o.n++; o.tier = (RANK[f.tier] ?? 0) > (RANK[o.tier] ?? 0) ? f.tier : o.tier; by.set(k, o); } }
+    const mm = new Map(model.modules.map((m) => [m.id, m])); cross = [...by.values()].map((o) => ({ ...o, a: mm.get(o.a), b: mm.get(o.b) }));
+  }).catch(() => {});
+
   // ---- scene state
   let scene = "overview", focus = null, cur = null, selSub = null, saved = null;
   let ovA = 1, modA = 0;
   const setScene = (s) => { scene = s; root.dataset.scene = s; legend.hidden = s !== "overview"; scrub.hidden = s !== "overview" || !T?.dated; if (!scrub.hidden) drawScrub(); crumbRender(); };
   function zoomBy(f) { if (scene !== "overview") return; tgt.k = clamp(tgt.k * f, fitK * 0.5, 6); }
-  function focusHub(h) { focus = focus === h ? null : h; if (focus) { tgt.k = Math.max(fitK * 1.9, 1.1); tgt.x = h.x * 0.9; tgt.y = h.y * 0.9; } else fit(); refreshDim(); }
   function refreshDim() {
+    const tot = model.modules.reduce((a, m) => a + modCount(m), 0);
     for (const n of nodes) {
-      const d = n.d; let on = true;
-      const cnt = n.kind === "mod" ? modCount(d) : d.modules.reduce((a, m) => a + modCount(m), 0);
-      if (period && on) on = cnt > 0;
+      const d = n.d, cnt = modCount(d); let on = true;
+      if (period) on = cnt > 0;
       if (sevFilter.min) on = on && (RANK[d.worst] ?? 0) >= sevFilter.min;
-      if (on && hitMods) on = n.kind === "mod" ? hitMods.has(d.id) : d.modules.some((m) => hitMods.has(m.id));
-      if (on && focus) on = n.kind === "hub" ? n.d === focus : n.d.hub === focus;
+      if (on && hitMods) on = hitMods.has(d.id);
       n.dim = !on; n.btn.classList.toggle("dim", !on); n.btn.tabIndex = on ? 0 : -1;
-      if (n.kind === "mod") n.bd.textContent = compact(cnt);
-      else { const tot = model.modules.reduce((a, m) => a + modCount(m), 0); n.pc.textContent = `${cnt && tot ? Math.max(1, Math.round((cnt / tot) * 100)) : 0}%`; }
+      n.pc.textContent = `${cnt && tot ? Math.max(1, Math.round((cnt / tot) * 100)) : 0}%`;
     }
   }
   // ---- time index, scrubber and the period filter
@@ -221,11 +223,11 @@ export function mount(host, app) {
     const span = T.w1 - T.w0 + 1, y = (wk) => ((wk - T.w0) / span) * h, bins = Math.max(10, Math.floor(h / 2)), arr = new Float64Array(bins);
     for (let k = T.w0; k <= T.w1; k++) arr[Math.min(bins - 1, Math.floor(((k - T.w0) / span) * bins))] += T.total[k];
     const mx = Math.max(...arr, 1), bh = h / bins;
-    if (period) { c.fillStyle = col("--tint-fill") || "rgba(61,155,255,.2)"; c.fillRect(0, y(period.a), w, Math.max(3, y(period.b + 1) - y(period.a))); }
-    for (let b = 0; b < bins; b++) { const wk = T.w0 + Math.floor((b / bins) * span), sel = period && wk >= period.a && wk <= period.b; c.fillStyle = rgba(pal.tint, sel ? 0.85 : 0.38); const len = 54 * Math.log1p(arr[b]) / Math.log1p(mx); c.fillRect(0, b * bh, len, Math.max(1, bh - 0.6)); }
-    c.fillStyle = col("--label-3") || "#9aa"; c.font = `500 11px ${getComputedStyle(root).fontFamily}`; c.textBaseline = "middle";
+    if (period) { const gb = c.createLinearGradient(0, 0, w, 0); gb.addColorStop(0, "rgba(232,190,100,.18)"); gb.addColorStop(1, "rgba(232,190,100,0)"); c.fillStyle = gb; c.fillRect(0, y(period.a), w, Math.max(3, y(period.b + 1) - y(period.a))); }
+    for (let b = 0; b < bins; b++) { const wk = T.w0 + Math.floor((b / bins) * span), sel = period && wk >= period.a && wk <= period.b; c.fillStyle = sel ? "rgba(236,196,108,.95)" : "rgba(190,226,218,.42)"; const len = 62 * Math.log1p(arr[b]) / Math.log1p(mx); c.fillRect(0, b * bh, len, Math.max(1, bh - 0.6)); }
+    c.fillStyle = "rgba(222,240,236,.6)"; c.font = `300 13px ${getComputedStyle(root).fontFamily}`; c.textBaseline = "middle";
     let lastY = -99; const y0 = new Date(weekMs(T.w0)).getUTCFullYear(), y1 = new Date(weekMs(T.w1)).getUTCFullYear();
-    for (let yr = y0 + 1; yr <= y1; yr++) { const yy = y(Math.floor((Date.UTC(yr, 0, 1) - weekMs(0)) / WEEK)); if (yy - lastY < 22 || yy > h - 8 || yy < 8) continue; lastY = yy; c.fillText(String(yr), 66, yy); c.fillRect(58, yy, 5, 1); }
+    for (let yr = y0 + 1; yr <= y1; yr++) { const yy = y(Math.floor((Date.UTC(yr, 0, 1) - weekMs(0)) / WEEK)); if (yy - lastY < 22 || yy > h - 8 || yy < 8) continue; lastY = yy; c.fillText(String(yr), 84, yy); c.fillRect(70, yy, 9, 1); }
     scrubGeom = { h, span };
     scrubPill.hidden = !period;
     if (period) { scrubTxt.textContent = periodLabel(period.a, period.b); scrubPill.style.top = `${clamp((y(period.a) + y(period.b + 1)) / 2, 14, h - 14)}px`; }
@@ -263,7 +265,7 @@ export function mount(host, app) {
   }
   function openTimeline(quiet) {
     if (!cur || !T || tlOpen && !quiet) return;
-    tlOpen = true; tlHover = -1; panel.hidden = true; fanSvg?.remove(); items.forEach((i) => i.el.remove()); items = []; fanSvg = null;
+    tlOpen = true; tlHover = -1; panel.hidden = true; clearFan();
     cards.forEach((c) => c.el.classList.remove("sel")); selSub = null; crumbRender();
     const data = tlData(), a = modMetrics(), left = a.colX + a.cardW + 70;
     tlCard?.remove();
@@ -280,7 +282,7 @@ export function mount(host, app) {
     requestAnimationFrame(() => { sizeTl(); tween(80, 800, (t) => { tlGrow = t; drawTl(t); }, outCubic, true); });
   }
   function closeTimeline() { if (!tlOpen) return; tlOpen = false; tlCard?.remove(); tlCard = null; tlG = null; showPanel("module"); crumbRender(); }
-  const seriesCol = (i, n) => (i === n - 1 && tlG?.data.other.length ? "var(--label-4)" : `var(${CATS[i % 5]})`);
+  const seriesCol = (i, n) => (i === n - 1 && tlG?.data.other.length ? "#5c6663" : SERIES[i % SERIES.length]);
   function sizeTl() { const p = tlG?.cv.parentNode; if (!p) return; const w = p.clientWidth, h = p.clientHeight; tlG.cv.width = w * dpr; tlG.cv.height = h * dpr; tlG.cv.style.width = `${w}px`; tlG.cv.style.height = `${h}px`; drawTl(1); }
   function bins() {
     const { a, b, top, other } = tlG.data, g = tlG.geo, n = b - a + 1, nb = Math.max(1, Math.min(n, Math.floor(g.pw / 3))), per = n / nb, out = [];
@@ -299,11 +301,11 @@ export function mount(host, app) {
     const bs = bins(); geo.nb = bs.length; geo.bw = geo.pw / bs.length;
     const max = niceMax(Math.max(...bs.map((x) => x.tot), 1)), ff = getComputedStyle(root).fontFamily, names = tlG.data.top.length + (tlG.data.other.length ? 1 : 0);
     c.font = `500 11px ${ff}`; c.textBaseline = "middle"; c.textAlign = "right";
-    for (let i = 0; i <= 4; i++) { const v = (max * i) / 4, y = geo.t + geo.ph - (i / 4) * geo.ph; c.strokeStyle = col("--hairline") || "rgba(140,185,255,.12)"; c.lineWidth = 1; c.beginPath(); c.moveTo(geo.l, y + 0.5); c.lineTo(w - geo.r, y + 0.5); c.stroke(); c.fillStyle = col("--label-3") || "#9aa"; c.fillText(compact(Math.round(v)), geo.l - 8, y); }
-    const cols = Array.from({ length: names }, (_, i) => { const v = seriesCol(i, names), m = /var\((--[\w-]+)\)/.exec(v); return col(m[1]) || "#6ea8ff"; });
+    for (let i = 0; i <= 4; i++) { const v = (max * i) / 4, y = geo.t + geo.ph - (i / 4) * geo.ph; c.strokeStyle = "rgba(170,230,220,.1)"; c.lineWidth = 1; c.beginPath(); c.moveTo(geo.l, y + 0.5); c.lineTo(w - geo.r, y + 0.5); c.stroke(); c.fillStyle = "rgba(222,240,236,.55)"; c.fillText(compact(Math.round(v)), geo.l - 8, y); }
+    const cols = Array.from({ length: names }, (_, i) => seriesCol(i, names));
     bs.forEach((x, bi) => {
       const g2 = clamp(grow * 1.6 - (bi / bs.length) * 0.6, 0, 1), eg = 1 - (1 - g2) ** 3; let y = geo.t + geo.ph; const bw = Math.max(1, geo.bw - (geo.bw > 4 ? 1 : 0)), xx = geo.l + bi * geo.bw;
-      x.vals.forEach((v, si) => { const hh = (v / max) * geo.ph * eg; if (hh <= 0) return; y -= hh; c.fillStyle = rgba(cols[si], bi === tlHover ? 1 : 0.82); c.fillRect(xx, y, bw, Math.max(0.6, hh - (hh > 3 ? 0.6 : 0))); });
+      x.vals.forEach((v, si) => { const hh = (v / max) * geo.ph * eg; if (hh <= 0) return; y -= hh; c.fillStyle = rgba(cols[si], bi === tlHover ? 1 : 0.86); c.fillRect(xx, y, bw, Math.max(0.6, hh - (hh > 3 ? 0.6 : 0))); if (hh > 2) { c.fillStyle = "rgba(255,255,255,.22)"; c.fillRect(xx, y, bw, 1); } });
     });
     c.fillStyle = col("--label-3") || "#9aa"; c.textAlign = "left"; c.textBaseline = "alphabetic";
     let lastX = -99, pm = -1; const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -336,7 +338,9 @@ export function mount(host, app) {
     if (focus) { focus = null; fit(); refreshDim(); }
   }
   document.addEventListener("keydown", onDocKey);
-  function onDocKey(e) { if (e.key !== "Escape" || e.defaultPrevented || !root.isConnected || document.querySelector(".vw-sheet")) return; if (!results.hidden) results.hidden = true; else if (aOpen) toggleAnalysis(false); else back(); }
+  function onDocKey(e) {
+    if (scene === "rows" && fan && !e.defaultPrevented && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName) && !e.metaKey && !e.ctrlKey) { const k = { ArrowDown: 1, ArrowUp: -1, PageDown: 6, PageUp: -6, j: 1, k: -1 }[e.key]; if (k || e.key === "Home" || e.key === "End") { e.preventDefault(); fan.goTo(e.key === "Home" ? 0 : e.key === "End" ? fan.N - 1 : Math.round(fan.tpos) + k); return; } }
+    if (e.key !== "Escape" || e.defaultPrevented || !root.isConnected || document.querySelector(".vw-sheet")) return; if (!results.hidden) results.hidden = true; else if (aOpen) toggleAnalysis(false); else back(); }
   const crumbRender = () => {
     crumb.hidden = scene === "overview";
     if (scene === "overview") { backBtn.disabled = !focus; return; }
@@ -357,7 +361,7 @@ export function mount(host, app) {
     [300, 440, 600].forEach((r, i) => arcs.append(svg("circle", { cx: a.orbX, cy: a.orbY, r, class: "arc" })));
     linkSvg = svg("svg", { class: "cn-links", width: W, height: H });
     const defs = svg("defs"); linkSvg.append(defs);
-    orbEl = el("div", { class: "cn-orb big", style: `left:${a.orbX}px;top:${a.orbY}px;--s:${sevCol(m.worst)};--c:var(${CATS[Math.max(0, model.hubs.indexOf(m.hub))]})` }, [el("span", { class: "core" }), el("span", { class: "fur" })]);
+    orbEl = el("div", { class: "cn-orb big", style: `left:${a.orbX}px;top:${a.orbY}px;--s:${sevCol(m.worst)}` }, [el("span", { class: "core" }), el("span", { class: "fur" })]);
     const title = el("div", { class: "cn-mt", style: `left:${a.orbX}px;top:${a.orbY - 150}px` }, [el("small", {}, m.hub?.short ?? m.hub?.name ?? ""), el("h2", {}, m.name)]);
     const chips = el("div", { class: "cn-mc", style: `left:${a.orbX}px;top:${a.orbY + 128}px` }, [el("span", { class: "chip" }, `${fmtN(m.subs.length)} sub-artifacts`), el("span", { class: "chip" }, `${fmtN(m.total)} facts`), m.worst ? sevPill(m.worst) : null, period ? el("span", { class: "chip" }, `Period: ${periodLabel(period.a, period.b)}`) : null, m.incomplete ? el("span", { class: "chip", title: m.incomplete }, "Incomplete") : null]);
     mod.append(arcs, linkSvg, orbEl, title, chips);
@@ -389,12 +393,13 @@ export function mount(host, app) {
   }
 
   // ---- rows scene: a fan of curved lines to an arc of the strongest rows
-  let selRow = null;
+  let fan = null;
+  function clearFan() { fanSvg?.remove(); items.forEach((i) => i.el.remove()); items = []; fanSvg = null; fan = null; mod.onpointerdown = mod.onpointermove = mod.onpointerup = null; }
   async function selectSub(sub) {
     if (scene === "overview" || !cur) return;
     if (tlOpen) { tlOpen = false; tlCard?.remove(); tlCard = null; tlG = null; }
     // fade the previous fan
-    fanSvg?.remove(); items.forEach((i) => i.el.remove()); items = []; fanSvg = null; selRow = null;
+    clearFan();
     cards.forEach((c) => c.el.classList.toggle("sel", !!sub && c.s?.sub === sub));
     selSub = sub; crumbRender();
     if (!sub) { setScene("module"); showPanel("module"); return; }
@@ -406,31 +411,55 @@ export function mount(host, app) {
     if (selSub !== my || !alive) return;
     const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period) return true; const v = fld ? f.Fields?.[fld] : null, t = typeof v === "string" ? Date.parse(v) : NaN; return t >= weekMs(period.a) && t < weekMs(period.b + 1); };
     facts = period ? facts.filter(inP) : facts;
-    const ranked = rankFacts(facts), CAP = 24, top = ranked.slice(0, CAP), rest = facts.length - top.length;
-    const panelW = clamp(W * 0.3, 340, 480), panelL = W - panelW - 24, itemW = clamp(W * 0.17, 190, 270), bulge = 46;
-    const x0 = a.colX + a.cardW, fanX = Math.min(x0 + W * 0.1, panelL - 28 - itemW - bulge);
-    const rows = top.map((f) => ({ f })); if (rest > 0) rows.push({ more: rest });
-    const n = rows.length, y0 = 96, y1 = H - 250, step = n > 1 ? (y1 - y0) / (n - 1) : 0, rowH = clamp(step - 4, 24, 40);
+    const ranked = rankByTime(facts), N = ranked.length;
+    if (!N) { showPanel("sub", { sub, facts, empty: true }); return; }
+    const panelW = clamp(W * 0.3, 340, 480), panelL = W - panelW - 24, itemW = clamp(W * 0.17, 190, 270), bulge = 46, VIS = 6;
+    const x0 = a.colX + a.cardW, fanX = Math.min(x0 + W * 0.1, panelL - 28 - itemW - bulge - 26), y0 = 134, y1 = H - 250, cyc = (y0 + y1) / 2, step = clamp((y1 - y0) / (2 * VIS) * 1.05, 34, 54), rowH = clamp(step - 6, 28, 42);
     fanSvg = svg("svg", { class: "cn-links fan", width: W, height: H }); mod.append(fanSvg);
-    const colr = (t) => (t ? `var(${SEV[t]})` : "var(--tint-strong)");
-    rows.forEach((r, i) => {
-      const u = n > 1 ? i / (n - 1) : 0.5, e = 2 * u - 1, x = fanX + bulge * e * e, y = y0 + i * step, edge = 1 - 0.7 * Math.abs(e) ** 3;
-      const tier = r.f ? tierOf(r.f) : null;
-      const it = el(r.more ? "a" : "button", r.more ? { class: "cn-item more", href: subRoute(cur.id, sub), style: `left:${x}px;top:${y}px;width:${itemW}px;height:${rowH}px` } : { type: "button", class: "cn-item", style: `left:${x}px;top:${y}px;width:${itemW}px;height:${rowH}px`, onClick: () => selectRow(i) },
-        r.more ? [el("span", { class: "t" }, `+${fmtN(r.more)} more rows`), icon("chevron")] : [el("span", { class: "t" }, cleanText(factTitle(r.f))), tier ? el("i", { class: `sevdot ${tier}`, role: "img", "aria-label": tier }) : null]);
-      it.style.opacity = 0; mod.append(it); items.push({ el: it, row: r, edge });
-      const sx = x0, sy = card.y, ex = x - 2, ey = y + rowH / 2, dx = ex - sx, d = `M${sx} ${sy} C${sx + dx * 0.5} ${sy}, ${ex - dx * 0.4} ${ey}, ${ex} ${ey}`;
-      const col = colr(tier), line = svg("path", { d, class: "lnk thin", style: `stroke:${col};opacity:${0.25 + 0.6 * edge}` }), spark = svg("circle", { r: 2.4, class: "spark", style: `fill:${col}` });
-      fanSvg.append(line, spark); const len = line.getTotalLength() || 300; line.style.strokeDasharray = len; line.style.strokeDashoffset = len; spark.style.opacity = 0;
-      tween(i * 28, 620, (t) => { line.style.strokeDashoffset = len * (1 - t); const p = line.getPointAtLength(len * t); spark.setAttribute("cx", p.x); spark.setAttribute("cy", p.y); spark.style.opacity = i % 3 === 0 && t < 1 ? 1 : 0; }, outCubic, true);
-      tween(i * 28 + 300, 360, (t) => { it.style.opacity = t * edge; it.style.transform = `translateX(${(1 - t) * -18}px)`; }, outCubic, true);
-    });
-    if (top.length) selectRow(0, true); else showPanel("sub", { sub, facts, empty: true });
+    const slots = 2 * VIS + 3, paths = [];
+    for (let j = 0; j < slots; j++) {
+      const it = el("button", { type: "button", class: "cn-item", style: `width:${itemW}px;height:${rowH}px`, onClick: () => { if (!fan.moved) goTo(+it.dataset.i); } }, [el("span", { class: "t" }), el("small", {}), el("i", { class: "sevdot" })]);
+      it.hidden = true; mod.append(it); items.push({ el: it });
+      const ln = svg("path", { class: "lnk thin" }); fanSvg.append(ln); paths.push(ln);
+    }
+    const posEl = el("div", { class: "cn-pos cn-glass" }, [el("b", { class: "num" }), el("small", {}, "strongest first, then newest")]), track = el("div", { class: "cn-trk" }, el("i")), trkX = fanX + itemW + bulge + 16;
+    posEl.style.cssText = `left:${fanX}px;top:${y0 - 40}px`; track.style.cssText = `left:${trkX}px;top:${y0}px;height:${y1 - y0}px`; mod.append(posEl, track);
+    fan = { ranked, N, pos: 0, tpos: 0, shown: -1, moved: false, dirty: true, snapT: 0 };
+    const clampI = (v) => clamp(v, 0, N - 1);
+    function render() {
+      const base = Math.floor(fan.pos), tc = Math.round(fan.tpos);
+      for (let j = 0; j < slots; j++) {
+        const idx = base - VIS - 1 + j, sl = items[j], ln = paths[j], f = ranked[idx], u = (idx - fan.pos) / VIS;
+        if (!f || Math.abs(u) > 1.08) { sl.el.hidden = true; ln.style.display = "none"; continue; }
+        const e = sl.el, tier = tierOf(f), edge = clamp(1 - Math.abs(u) ** 2.4, 0, 1), y = cyc + VIS * step * Math.tanh(u * 1.25) / Math.tanh(1.25), x = fanX + bulge * u * u, sc = 1 - 0.3 * Math.min(1, Math.abs(u)) ** 1.4;
+        if (e.dataset.i !== String(idx)) { e.dataset.i = idx; e.children[0].textContent = rowLabel(f, sub); const t = factTime(f); e.children[1].textContent = t != null ? humanWhen(t).slice(0, -6) : ""; e.children[2].className = `sevdot ${tier ?? ""}`; e.children[2].style.visibility = tier ? "visible" : "hidden"; }
+        e.hidden = false; e.style.left = `${x}px`; e.style.top = `${y - rowH / 2}px`; e.style.opacity = edge; e.style.transform = `scale(${sc})`; e.classList.toggle("sel", idx === tc);
+        const sx = x0, sy = card.y, ex = x - 2, ey = y, dx = ex - sx; ln.style.display = ""; ln.setAttribute("d", `M${sx} ${sy} C${sx + dx * 0.5} ${sy}, ${ex - dx * 0.4} ${ey}, ${ex} ${ey}`); ln.style.stroke = tier ? `var(${SEV[tier]})` : "var(--cn-teal)"; ln.style.opacity = (idx === tc ? 0.95 : 0.12 + 0.5 * edge); ln.style.strokeWidth = idx === tc ? 1.8 : 1;
+      }
+      posEl.firstChild.textContent = `${fmtN(tc + 1)} / ${fmtN(N)}`; track.firstChild.style.top = `${N > 1 ? (fan.pos / (N - 1)) * 100 : 0}%`;
+    }
+    function selectAt(i) { if (fan.shown === i) return; fan.shown = i; selectRow(i); }
+    function goTo(i) { fan.tpos = clampI(i); fan.dirty = true; }
+    fan.render = render; fan.goTo = goTo; fan.step = (dt) => {
+      const d = fan.tpos - fan.pos; if (Math.abs(d) > 0.0005 || fan.dirty) { fan.pos = reduced() || Math.abs(d) < 0.003 ? fan.tpos : fan.pos + d * Math.min(1, dt * 13); fan.dirty = false; render(); }
+      else if (fan.shown !== Math.round(fan.tpos)) selectAt(Math.round(fan.tpos));
+    };
+    fan.scroll = (dy) => { fan.tpos = clampI(fan.tpos + dy / step); fan.dirty = true; clearTimeout(fan.snapT); fan.snapT = setTimeout(() => { fan.tpos = Math.round(fan.tpos); fan.dirty = true; }, 110); };
+    const trk = (e) => { const r = track.getBoundingClientRect(); goTo(Math.round(clamp((e.clientY - r.top) / r.height, 0, 1) * (N - 1))); };
+    track.addEventListener("pointerdown", (e) => { try { track.setPointerCapture(e.pointerId); } catch { /* synthetic */ } track.dataset.d = "1"; trk(e); });
+    track.addEventListener("pointermove", (e) => { if (track.dataset.d) trk(e); }); track.addEventListener("pointerup", () => { delete track.dataset.d; });
+    // drag the arc itself: vertical travel scrolls, a tap on a row picks it
+    let g = null;
+    mod.onpointerdown = (e) => { if (scene !== "rows" || e.button || !e.target.closest(".cn-item, .cn-fanhit")) return; g = { y: e.clientY, p: fan.tpos }; fan.moved = false; };
+    mod.onpointermove = (e) => { if (!g) return; const dy = e.clientY - g.y; if (!fan.moved && Math.abs(dy) > 5) fan.moved = true; if (fan.moved) { fan.tpos = clampI(g.p - dy / step); fan.pos = fan.tpos; fan.dirty = true; } };
+    mod.onpointerup = () => { if (!g) return; g = null; if (fan.moved) { fan.tpos = Math.round(fan.tpos); fan.dirty = true; setTimeout(() => { fan.moved = false; }, 0); } };
+    const hit = el("div", { class: "cn-fanhit", style: `left:${fanX - 20}px;top:${y0 - 30}px;width:${itemW + bulge + 40}px;height:${y1 - y0 + 60}px` }); mod.append(hit);
+    items.push({ el: posEl }, { el: track }, { el: hit });
+    render(); selectAt(0);
   }
-  function selectRow(i, quiet) {
-    const r = items[i]?.row; if (!r?.f) return;
-    selRow = i; items.forEach((x, j) => x.el.classList.toggle("sel", j === i));
-    showPanel("row", { f: r.f, sub: selSub, siblings: items.filter((x) => x.row.f).map((x) => x.row.f), quiet });
+  function selectRow(i) {
+    const f = fan?.ranked[i]; if (!f) return;
+    showPanel("row", { f, sub: selSub, siblings: fan.ranked.slice(Math.max(0, i - 12), i + 13) });
   }
 
   // ---- right detail panel
@@ -455,22 +484,18 @@ export function mount(host, app) {
         el("p", { class: "hint" }, "Select a count on the left to fan out its strongest rows."), m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
   }
   function rowPanel({ f, sub, siblings }) {
-    const tier = tierOf(f), b = cur.subs.find((s) => s.sub === sub), brief = briefs[sub];
-    const fields = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "" && typeof v !== "object" && !/^data:/.test(String(v))).slice(0, 8);
-    const when = fields.find(([, v]) => isInstant(v));
-    const val = (k, v) => { const x = fmtInstant(fieldValueFor(k, v)); const s = cleanText(String(x)); return s.length > 160 ? `${s.slice(0, 159)}…` : s; };
-    return [el("div", { class: "ph" }, [el("span", { class: "chip" }, sub), when ? el("span", { class: "c-3 t-footnote" }, `Time: ${val(...when)}`) : null]),
-      el("div", { class: "pb" }, [el("h2", {}, cleanText(factTitle(f))),
-        el("div", { class: "row" }, [tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : el("span", { class: "chip" }, "Not scored"), el("button", { type: "button", class: "cn-pill", onClick: () => app.openRecord(f, { title: sub, siblings }) }, ["Explore details", icon("chevron")])]),
-        brief ? el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "About this artifact"), el("p", { class: "br" }, brief.summary), brief.matters ? el("p", { class: "br c-3" }, brief.matters) : null])]) : null,
-        el("dl", { class: "kv" }, fields.flatMap(([k, v]) => [el("dt", {}, fieldLabelFor(k, isInstant(v))), el("dd", {}, val(k, v))])),
-        el("div", { class: "grid" }, [statTile("layers", fmtN(b?.count ?? 0), "Rows here"), statTile("alert", fmtN((b?.bucket.high ?? 0) + (b?.bucket.critical ?? 0)), "High or worse"), statTile("folder", `${cur.total ? Math.max(1, Math.round(((b?.count ?? 0) / cur.total) * 100)) : 0}%`, "Of this module")])])];
+    const b = cur.subs.find((x) => x.sub === sub), tier = tierOf(f);
+    return [el("div", { class: "ph" }, [el("span", { class: "chip" }, sub), tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : el("span", { class: "chip" }, "Not scored")]),
+      el("div", { class: "pb" }, [...factStory(f, { sub, brief: briefs[sub], findings, moduleName: cur.name }).filter(Boolean),
+        el("div", { class: "grid" }, [statTile("layers", fmtN(b?.count ?? 0), "Rows here"), statTile("alert", fmtN((b?.bucket.high ?? 0) + (b?.bucket.critical ?? 0)), "High or worse"), statTile("folder", `${cur.total ? Math.max(1, Math.round(((b?.count ?? 0) / cur.total) * 100)) : 0}%`, "Of this module")]),
+        el("button", { type: "button", class: "cn-pill", onClick: () => app.openRecord(f, { title: sub, siblings }) }, ["Open full record", icon("chevron")])])];
   }
 
   // ---- input: wheel zoom about the cursor, drag pan with momentum
   let drag = null, moved = false, hist = [];
   const inOverview = () => scene === "overview";
   root.addEventListener("wheel", (e) => {
+    if (scene === "rows" && fan && !e.target.closest(".cn-panel, .cn-tlc, .cn-dock, .cn-results, .cn-analysis")) { e.preventDefault(); fan.scroll(e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.9); return; }
     if (!inOverview() || e.target.closest(".cn-glass")) return;
     e.preventDefault();
     const k0 = tgt.k, k1 = clamp(k0 * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), fitK * 0.5, 6), wx = tgt.x + (e.clientX - W / 2) / k0, wy = tgt.y + (e.clientY - H / 2) / k0;
@@ -497,62 +522,89 @@ export function mount(host, app) {
 
   // ---- canvas drawing
   const col = (name) => getComputedStyle(root).getPropertyValue(name).trim();
+  const LILAC = "#b9a4f5", ROSE = "#ff6f94", GREEN = "#74e0a0", GOLD = "#f2c46b";
   function readPal() {
-    pal = { bg: col("--cn-bg"), glow: col("--cn-glow"), star: col("--cn-star"), line: col("--cn-line"), ink: col("--cn-ink"), tint: col("--tint-strong") || "#78b9ff", light: root.classList.contains("light") };
+    pal = { neutral: LILAC };
     for (const k of Object.keys(SEV)) pal[k] = col(SEV[k]) || "#888";
-    pal.neutral = pal.tint;
+    const g = document.createElement("canvas"); g.width = g.height = 128; const gc = g.getContext("2d"), im = gc.createImageData(128, 128);
+    for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+    gc.putImageData(im, 0, 0); try { root.style.setProperty("--cn-grain", `url(${g.toDataURL()})`); } catch { /* canvas readback may be blocked */ }
   }
   const rgba = (hex, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim()); if (!m) return hex; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
-  const stars = Array.from({ length: 260 }, (_, i) => { let s = i * 7919 + 13; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); return { x: (r() - 0.5) * 2400, y: (r() - 0.5) * 1700, z: 0.15 + r() * 0.6, r: 0.4 + r() * 1.3, p: r() * 6.28 }; });
+  const stars = Array.from({ length: 320 }, (_, i) => { let s = i * 7919 + 13; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); return { x: (r() - 0.5) * 2600, y: (r() - 0.5) * 1800, z: 0.15 + r() * 0.6, r: 0.4 + r() * 1.1, p: r() * 6.28 }; });
   const colorOf = (t) => (t ? pal[t] : pal.neutral);
+  const satCol = (t) => (t === "critical" ? ROSE : t === "high" ? "#ffb347" : t === "medium" ? "#58d9f2" : GREEN);
   function drawBeam(x0, y0, x1, y1, w0, w1, color, a, ray) {
     const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy, ny = ux, ex = x1 + ux * ray, ey = y1 + uy * ray;
-    for (const [mul, am] of [[3.2, 0.16], [1.6, 0.3], [0.7, 0.9]]) {
+    for (const [mul, am] of [[3.6, 0.1], [1.9, 0.2], [0.9, 0.5], [0.32, 1]]) {
       const g = ctx.createLinearGradient(x0, y0, ex, ey);
-      g.addColorStop(0, rgba(color, a * am)); g.addColorStop(L / (L + ray), rgba(color, a * am * 0.7)); g.addColorStop(1, rgba(color, 0));
+      g.addColorStop(0, rgba(color, a * am)); g.addColorStop(L / (L + ray), rgba(color, a * am * 0.8)); g.addColorStop(1, rgba(color, 0));
       ctx.fillStyle = g; ctx.beginPath();
       ctx.moveTo(x0 + nx * w0 * mul, y0 + ny * w0 * mul); ctx.lineTo(x1 + nx * w1 * mul, y1 + ny * w1 * mul); ctx.lineTo(ex, ey); ctx.lineTo(x1 - nx * w1 * mul, y1 - ny * w1 * mul); ctx.lineTo(x0 - nx * w0 * mul, y0 - ny * w0 * mul); ctx.closePath(); ctx.fill();
     }
   }
+  const glowDot = (x, y, r, c, a) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.4); g.addColorStop(0, rgba(c, 0.5 * a)); g.addColorStop(1, rgba(c, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3.4, 0, 7); ctx.fill(); };
+  function sphere(x, y, r, c, a, light) {
+    glowDot(x, y, r, c, a);
+    const g = ctx.createRadialGradient(x - r * 0.38, y - r * 0.42, r * 0.04, x, y, r); g.addColorStop(0, rgba(light, a)); g.addColorStop(0.35, rgba(c, a)); g.addColorStop(1, rgba(c, a * 0.5));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = rgba(c, 0.32 * a); ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(x, y, r * 1.7, 0, 7); ctx.stroke();
+  }
+  function badge(x, y, txt, fs, a) {
+    ctx.font = `400 ${fs}px ${getComputedStyle(root).fontFamily}`; const w = ctx.measureText(txt).width + fs * 0.9, h = fs * 1.45;
+    ctx.fillStyle = `rgba(2,6,6,${0.82 * a})`; ctx.beginPath(); ctx.roundRect(x, y - h / 2, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = `rgba(236,248,244,${a})`; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(txt, x + fs * 0.45, y + 0.5);
+  }
   function drawCore(cx, cy, r, tm) {
-    const c = V ? col(verdictCol(V)) : pal.tint, hex = /^#/.test(c) ? c : pal.tint;
-    let g = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 4.2); g.addColorStop(0, rgba(hex, pal.light ? 0.28 : 0.34)); g.addColorStop(1, rgba(hex, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r * 4.2, 0, 7); ctx.fill();
-    const N = 150; ctx.lineWidth = Math.max(0.6, r * 0.018); ctx.strokeStyle = rgba(pal.light ? "#27496f" : "#cfe6ff", 0.7);
-    ctx.beginPath();
-    for (let i = 0; i < N; i++) { const a = (i / N) * 6.283 + tm * 0.00004, n = 0.5 + 0.5 * Math.sin(i * 12.9898 + Math.sin(i * 3.1) * 4 + tm * 0.0006), l = r * (1.04 + 0.2 * n); ctx.moveTo(cx + Math.cos(a) * r * 0.98, cy + Math.sin(a) * r * 0.98); ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); }
+    let g = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r * 6); g.addColorStop(0, "rgba(255,170,70,.42)"); g.addColorStop(0.35, "rgba(230,140,50,.13)"); g.addColorStop(1, "rgba(230,140,50,0)"); ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r * 6, 0, 7); ctx.fill(); ctx.globalCompositeOperation = "source-over";
+    const N = 220; ctx.lineWidth = Math.max(0.6, r * 0.014); ctx.strokeStyle = "rgba(255,226,168,.75)"; ctx.beginPath();
+    for (let i = 0; i < N; i++) { const a = (i / N) * 6.283 + tm * 0.00003, n = 0.5 + 0.5 * Math.sin(i * 12.9898 + Math.sin(i * 3.1) * 4 + tm * 0.0005), l = r * (1.06 + 0.26 * n * n); ctx.moveTo(cx + Math.cos(a) * r * 0.96, cy + Math.sin(a) * r * 0.96); ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); }
     ctx.stroke();
-    g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.05, cx, cy, r); g.addColorStop(0, pal.light ? "#ffffff" : "#eef7ff"); g.addColorStop(0.45, rgba(hex, 0.95)); g.addColorStop(1, rgba(hex, 0.35));
+    ctx.strokeStyle = "rgba(255,214,140,.28)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, r * 1.62, 0, 7); ctx.stroke();
+    g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.36, r * 0.04, cx, cy, r); g.addColorStop(0, "#fff1c8"); g.addColorStop(0.22, "#ffc95a"); g.addColorStop(0.65, "#d58a1e"); g.addColorStop(1, "#6e3a08");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
   }
   function draw(tm) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    const kk = cam.k, [cx, cy] = toScreen(0, 0);
-    // vignette base
-    let g = ctx.createRadialGradient(W / 2, H * 0.47, 0, W / 2, H * 0.47, Math.max(W, H) * 0.7); g.addColorStop(0, pal.glow); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const kk = cam.k, [cx, cy] = toScreen(0, 0), vg = Math.max(W, H);
+    let g = ctx.createRadialGradient(W * 0.5, H * 0.46, 0, W * 0.5, H * 0.46, vg * 0.78); g.addColorStop(0, "rgba(38,82,80,.98)"); g.addColorStop(0.3, "rgba(29,60,59,.8)"); g.addColorStop(0.62, "rgba(10,24,24,.5)"); g.addColorStop(1, "rgba(2,4,4,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     const A = ovA; if (A <= 0.01) return;
     ctx.globalAlpha = A;
-    for (const s of stars) { const [x, y] = [(s.x - cam.x * s.z) * kk * 0.55 + W / 2, (s.y - cam.y * s.z) * kk * 0.55 + H / 2]; if (x < 0 || y < 0 || x > W || y > H) continue; ctx.fillStyle = rgba(pal.star, 0.25 + 0.4 * (0.5 + 0.5 * Math.sin(tm * 0.0012 + s.p))); ctx.fillRect(x, y, s.r, s.r); }
-    ctx.strokeStyle = pal.line; ctx.lineWidth = 1;
-    for (const R of [330, 560, 820]) { ctx.beginPath(); ctx.ellipse(cx, cy, R * kk, R * kk * 0.84, 0, 0, 7); ctx.stroke(); }
-    const dimA = (n) => (n.dim ? 0.16 : 1);
-    ctx.globalCompositeOperation = pal.light ? "source-over" : "lighter";
-    const mx = Math.max(...model.hubs.map((h) => Math.log10(1 + h.total)), 1);
-    for (const h of model.hubs) {
-      const [hx, hy] = toScreen(h.x, h.y), nd = nodes.find((n) => n.d === h), c = colorOf(h.worst), w = (2 + 5.5 * Math.log10(1 + h.total) / mx) * kk * 0.6;
-      drawBeam(cx, cy, hx, hy, w * 1.1, w * 0.45, c, (h.worst === "low" ? 0.55 : h.worst ? 0.95 : 0.5) * dimA(nd) * (focus && focus !== h ? 0.5 : 1), 190 * kk);
-      for (const m of h.modules) {
-        const [mxs, mys] = toScreen(m.x, m.y), mn = nodes.find((n) => n.d === m), a = dimA(mn);
-        ctx.strokeStyle = rgba(colorOf(m.worst), (m.worst ? 0.42 : 0.28) * a); ctx.lineWidth = Math.max(0.8, (0.8 + Math.log10(1 + m.total) * 0.35) * kk * 0.7); ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mxs, mys); ctx.stroke();
-        ctx.setLineDash([2, 5]); ctx.lineWidth = 0.8;
-        for (const d of m.dots) { const [dx, dy] = toScreen(d.x, d.y); ctx.strokeStyle = rgba(colorOf(d.worst), 0.22 * a); ctx.beginPath(); ctx.moveTo(mxs, mys); ctx.lineTo(dx, dy); ctx.stroke(); }
-        ctx.setLineDash([]);
-        for (const d of m.dots) { const [dx, dy] = toScreen(d.x, d.y), r = d.r * Math.max(0.7, kk * 0.9), c2 = colorOf(d.worst); const gg = ctx.createRadialGradient(dx, dy, 0, dx, dy, r * 3.2); gg.addColorStop(0, rgba(c2, 0.55 * a)); gg.addColorStop(1, rgba(c2, 0)); ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(dx, dy, r * 3.2, 0, 7); ctx.fill(); ctx.fillStyle = rgba(c2, 0.95 * a); ctx.beginPath(); ctx.arc(dx, dy, r, 0, 7); ctx.fill(); }
-      }
+    for (const s of stars) { const x = (s.x - cam.x * s.z) * kk * 0.55 + W / 2, y = (s.y - cam.y * s.z) * kk * 0.55 + H / 2; if (x < 0 || y < 0 || x > W || y > H) continue; ctx.fillStyle = `rgba(190,235,225,${0.1 + 0.28 * (0.5 + 0.5 * Math.sin(tm * 0.0012 + s.p))})`; ctx.fillRect(x, y, s.r, s.r); }
+    ctx.strokeStyle = "rgba(170,230,220,.07)"; ctx.lineWidth = 1;
+    for (const R of [300, 480, 700]) { ctx.beginPath(); ctx.ellipse(cx, cy, R * kk, R * kk * 0.84, 0, 0, 7); ctx.stroke(); }
+    const nd = new Map(nodes.map((n) => [n.d, n])), dimA = (m) => (nd.get(m)?.dim ? 0.14 : 1), hv = hovered?.d ?? null, P = new Map(model.modules.map((m) => [m, toScreen(m.x, m.y)]));
+    const mx = Math.max(...model.modules.map((m) => Math.log10(1 + m.total)), 1);
+    // group links: modules answering the same investigator question
+    ctx.lineWidth = Math.max(0.7, 0.9 * kk);
+    for (const [p, q] of model.groupLinks) { const [x0, y0] = P.get(p), [x1, y1] = P.get(q), a = Math.min(dimA(p), dimA(q)); ctx.strokeStyle = `rgba(200,240,230,${0.2 * a})`; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+    ctx.globalCompositeOperation = "lighter";
+    // cross-module links the case itself draws (findings spanning two modules)
+    for (const c of cross) { if (!c.a || !c.b) continue; const [x0, y0] = P.get(c.a), [x1, y1] = P.get(c.b), a = Math.min(dimA(c.a), dimA(c.b)), mxp = (x0 + x1) / 2 + (cx - (x0 + x1) / 2) * 0.35, myp = (y0 + y1) / 2 + (cy - (y0 + y1) / 2) * 0.35, cl = colorOf(c.tier); for (const [w, al] of [[5, 0.1], [1.4 + Math.log2(1 + c.n) * 0.7, 0.7]]) { ctx.strokeStyle = rgba(cl, al * a); ctx.lineWidth = w * Math.max(0.6, kk * 0.8); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mxp, myp, x1, y1); ctx.stroke(); } }
+    for (const m of model.modules) {
+      const [hx, hy] = P.get(m), a = dimA(m), c = colorOf(m.worst), w = (2.2 + 6 * Math.log10(1 + m.total) / mx) * kk * 0.6, em = hv ? (hv === m ? 1.25 : 0.6) : 1;
+      drawBeam(cx, cy, hx, hy, w * 1.2, w * 0.4, c, (m.worst === "low" ? 0.6 : m.worst ? 0.95 : 0.5) * a * em, 230 * kk);
+      glowDot(hx, hy, m.r * kk * 1.4, "#ff7fb0", 0.55 * a);
+      ctx.lineWidth = 0.9; ctx.setLineDash([2, 5]);
+      for (const s of m.sats) { const [sx, sy] = toScreen(s.x, s.y), o = s.to >= 0 ? m.orbs[s.to] : null, [px, py] = o ? toScreen(o.x, o.y) : [hx, hy]; ctx.strokeStyle = `rgba(190,235,225,${0.3 * a})`; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(sx, sy); ctx.stroke(); }
+      ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, 1.1 * kk);
+      for (const o of m.orbs) { const [ox, oy] = toScreen(o.x, o.y); ctx.strokeStyle = rgba(colorOf(o.worst), 0.42 * a); ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ox, oy); ctx.stroke(); }
     }
     ctx.globalCompositeOperation = "source-over";
-    drawCore(cx, cy, 58 * kk, tm);
+    const fs = clamp(10 * kk + 3, 9, 12);
+    for (const m of model.modules) {
+      const a = dimA(m), [hx, hy] = P.get(m);
+      for (const s of m.sats) { const [sx, sy] = toScreen(s.x, s.y), r = s.r * Math.max(0.8, kk); sphere(sx, sy, r, satCol(s.worst), a, "#f4fff8"); if (kk >= 0.8 && s.r > 3.6) badge(sx + r * 0.6, sy - r * 1.3, compact(s.count), fs - 2, a); }
+      for (const o of m.orbs) {
+        const [ox, oy] = toScreen(o.x, o.y), r = o.r * Math.max(0.8, kk); sphere(ox, oy, r, "#9b7be8", a, "#efe6ff");
+        if (kk >= 0.5) badge(ox + r * 0.55, oy - r * 1.25, compact(o.count), fs, a);
+        if (kk >= 0.78) { ctx.font = `400 ${fs + 1}px ${getComputedStyle(root).fontFamily}`; ctx.fillStyle = `rgba(214,236,230,${0.66 * a})`; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(clip(o.sub, 22), ox, oy + r * 1.8); }
+      }
+    }
+    drawCore(cx, cy, 54 * kk, tm);
     ctx.globalAlpha = 1;
   }
+  const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
   // ---- frame loop: camera, tweens, DOM positions
   let last = performance.now(), lensN = null, lensA = 0;
@@ -560,7 +612,7 @@ export function mount(host, app) {
     if (!alive) return;
     const dt = Math.min(0.05, (tm - last) / 1000); last = tm;
     for (const t of [...tweens]) { const p = (tm - t.t0) / t.dur; if (p < 0) continue; if (p >= 1) { t.fn(1); tweens.delete(t); } else t.fn(t.ease(p)); }
-    stepCam(dt);
+    stepCam(dt); fan?.step(dt);
     const goOv = scene === "overview" ? 1 : 0;
     ovA += (goOv - ovA) * (reduced() ? 1 : Math.min(1, dt * (goOv ? 7 : 9)));
     if (Math.abs(goOv - ovA) < 0.005) ovA = goOv;
@@ -570,11 +622,10 @@ export function mount(host, app) {
     if (lensN) { const [lx, ly] = toScreen(lensN.d.x, lensN.d.y), sz = 2 * lensN.d.r * cam.k + 62; lens.style.opacity = lensA; lens.style.width = lens.style.height = `${sz}px`; lens.style.transform = `translate(${lx - sz / 2}px,${ly - sz / 2}px) scale(${1.3 - 0.3 * lensA})`; }
     if (ovA > 0.01) {
       const k = cam.k, [cx, cy] = toScreen(0, 0);
-      coreBtn.style.transform = `translate(${cx}px,${cy}px)`; coreBtn.firstChild.style.transform = `translate(-50%,-50%) scale(${Math.max(0.5, k)})`; coreLabel.style.top = `${58 * k + 14}px`;
+      coreBtn.style.transform = `translate(${cx}px,${cy}px)`; coreBtn.firstChild.style.transform = `translate(-50%,-50%) scale(${Math.max(0.5, k)})`; coreLabel.style.top = `${54 * k * 1.7 + 12}px`;
       for (const n of nodes) {
-        const d = n.d, [x, y] = toScreen(d.x, d.y), r = d.r * k, hub = n.kind === "hub", ob = n.btn.firstChild;
-        n.btn.style.transform = `translate(${x}px,${y}px)`; ob.style.width = ob.style.height = `${(hub ? 2.6 : 2.4) * r}px`; n.btn.style.setProperty("--rk", `${r}px`);
-        n.btn.classList.toggle("tiny", !hub && k < 0.62);
+        const d = n.d, [x, y] = toScreen(d.x, d.y), r = d.r * k, hub = true, ob = n.btn.firstChild;
+        n.btn.style.transform = `translate(${x}px,${y}px)`; ob.style.width = ob.style.height = `${2.2 * r}px`; n.btn.style.setProperty("--rk", `${r}px`);
       }
     }
     requestAnimationFrame(frame);
@@ -587,7 +638,7 @@ export function mount(host, app) {
     else if (cur) { const m = cur, s = selSub; const a = modMetrics(); tgt.x = m.x - (a.orbX - W / 2) / tgt.k; tgt.y = m.y - (a.orbY - H / 2) / tgt.k; Object.assign(cam, tgt); buildModule(m); if (s) selectSub(s); }
   }
   const ro = new ResizeObserver(() => { if (alive) { clearTimeout(ro.t); ro.t = setTimeout(resize, 60); } }); ro.observe(root);
-  const onTheme = () => { root.classList.toggle("light", document.documentElement.dataset.theme === "paper"); readPal(); };
+  const onTheme = () => readPal();
   window.addEventListener("fs-theme", onTheme); onTheme();
   const r0 = root.getBoundingClientRect(); W = r0.width || innerWidth; H = r0.height || innerHeight; resize(); refreshDim(); crumbRender();
   requestAnimationFrame(frame);

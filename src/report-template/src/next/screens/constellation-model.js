@@ -62,42 +62,42 @@ export function buildModel(app) {
 const rng = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 export const nodeR = (total, lo, hi) => lo + (hi - lo) * Math.min(1, Math.log10(1 + total) / 5);
 
-/** Assigns world x/y to hubs, modules and micro dots; the device sits at 0,0. */
+/** World x/y for every module (the primary hubs, clustered by investigator group), its sub-artifact orbs and satellites, and the group links; the device sits at 0,0. */
 export function layout(model) {
-  const { hubs } = model, n = hubs.length || 1;
-  const nodes = [];
-  hubs.forEach((h, i) => {
-    const a = -Math.PI / 2 + (i + 0.5) * (2 * Math.PI) / n + (i % 2 ? 0.08 : -0.06), R = 300 + ((i * 37) % 5) * 22;
-    h.a = a; h.r = nodeR(h.total, 15, 24); h.x = Math.cos(a) * R; h.y = Math.sin(a) * R * 0.84; nodes.push(h);
-    const per = [4, 7, 10];
-    let idx = 0;
-    for (let ring = 0; ring < 3 && idx < h.modules.length; ring++) {
-      const cnt = Math.min(per[ring], h.modules.length - idx), dist = 118 + ring * 82, spread = 0.7 - ring * 0.08;
-      for (let j = 0; j < cnt; j++, idx++) {
-        const m = h.modules[idx], aa = a + (j - (cnt - 1) / 2) * spread + (ring % 2 ? 0.2 : 0);
-        m.r = nodeR(m.total, 7, 13); m.x = h.x + Math.cos(aa) * dist; m.y = h.y + Math.sin(aa) * dist * 0.9; m.hub = h; nodes.push(m);
-      }
-    }
+  const mods = model.hubs.flatMap((h) => h.modules), n = mods.length || 1, rnd = rng(7 + n);
+  let a0 = -Math.PI / 2, gap = 0.2;
+  const span = (2 * Math.PI - gap * model.hubs.length) / n;
+  model.hubs.forEach((h, hi) => {
+    h.a0 = a0;
+    h.modules.forEach((m, j) => {
+      const a = a0 + (j + 0.5) * span + (rnd() - 0.5) * span * 0.35, R = 340 + (j % 3) * 90 + (hi % 2) * 30 + rnd() * 50;
+      m.hub = h; m.a = a; m.r = nodeR(m.total, 22, 36); m.x = Math.cos(a) * R; m.y = Math.sin(a) * R * 0.84;
+    });
+    a0 += h.modules.length * span + gap;
   });
-  // relaxation: nodes keep clear of each other, the device and the labels' footprint
-  for (let it = 0; it < 70; it++) {
-    for (let i = 0; i < nodes.length; i++) {
-      const A = nodes[i], d0 = Math.hypot(A.x, A.y), need0 = 150 + A.r;
-      if (d0 < need0) { A.x += (A.x / (d0 || 1)) * (need0 - d0) * 0.5; A.y += (A.y / (d0 || 1)) * (need0 - d0) * 0.5; }
-      for (let j = i + 1; j < nodes.length; j++) {
-        const B = nodes[j], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.01, min = A.r + B.r + (A.modules || B.modules ? 70 : 56);
-        if (d < min) { const push = (min - d) / 2 / d; A.x -= dx * push; A.y -= dy * push; B.x += dx * push; B.y += dy * push; }
-      }
+  for (let it = 0; it < 90; it++) for (let i = 0; i < mods.length; i++) {
+    const A = mods[i], d0 = Math.hypot(A.x, A.y), need0 = 290;
+    if (d0 < need0) { A.x += (A.x / (d0 || 1)) * (need0 - d0) * 0.5; A.y += (A.y / (d0 || 1)) * (need0 - d0) * 0.5; }
+    for (let j = i + 1; j < mods.length; j++) {
+      const B = mods[j], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.01, min = 300;
+      if (d < min) { const push = (min - d) / 2 / d; A.x -= dx * push; A.y -= dy * push; B.x += dx * push; B.y += dy * push; }
     }
   }
-  for (const m of model.modules) {
-    const rnd = rng(m.id.length * 977 + m.total), dots = [], cap = Math.min(m.subs.length, 34);
-    for (let i = 0; i < cap; i++) {
-      const s = m.subs[i], th = i * 2.399963 + rnd() * 0.5, ring = Math.floor(i / 9), dist = m.r + 14 + ring * 11 + rnd() * 5;
-      dots.push({ x: m.x + Math.cos(th) * dist, y: m.y + Math.sin(th) * dist, r: 1.6 + Math.min(2.4, Math.log10(1 + s.count) * 0.7), worst: s.worst, count: s.count, sub: s.sub });
+  for (const m of mods) {
+    const r2 = rng(m.id.length * 977 + m.total), out = Math.atan2(m.y, m.x), orbs = [], sats = [];
+    const no = Math.min(m.subs.length, 5), ns = Math.min(Math.max(0, m.subs.length - no), 11);
+    for (let i = 0; i < no; i++) {
+      const s = m.subs[i], th = out + (i - (no - 1) / 2) * 0.82 + (r2() - 0.5) * 0.4, d = m.r + 58 + r2() * 30;
+      orbs.push({ x: m.x + Math.cos(th) * d, y: m.y + Math.sin(th) * d, r: 6 + Math.min(6, Math.log10(1 + s.count) * 1.5), worst: s.worst, count: s.count, sub: s.sub });
     }
-    m.dots = dots;
+    for (let i = 0; i < ns; i++) {
+      const s = m.subs[no + i], par = orbs.length ? orbs[i % orbs.length] : m, th = Math.atan2(par.y - m.y, par.x - m.x) + (r2() - 0.5) * 2.1, d = 30 + r2() * 34;
+      sats.push({ x: par.x + Math.cos(th) * d, y: par.y + Math.sin(th) * d, r: 2.2 + Math.min(2.8, Math.log10(1 + s.count) * 0.8), worst: s.worst, count: s.count, sub: s.sub, to: orbs.length ? i % orbs.length : -1 });
+    }
+    m.orbs = orbs; m.sats = sats;
   }
+  model.groupLinks = [];
+  for (const h of model.hubs) { const ms = [...h.modules].sort((p, q) => p.a - q.a); for (let i = 0; i + 1 < ms.length; i++) model.groupLinks.push([ms[i], ms[i + 1]]); if (ms.length > 2) model.groupLinks.push([ms[ms.length - 1], ms[0]]); }
   return model;
 }
 
@@ -117,4 +117,16 @@ export function factTitle(f) {
 /** Strongest severity first, then original order; scored rows are never pushed behind unscored ones. */
 export function rankFacts(facts) {
   return facts.map((f, i) => ({ f, i, r: RANK[tierOf(f)] ?? 0 })).sort((a, b) => b.r - a.r || a.i - b.i).map((x) => x.f);
+}
+
+const ISO = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/;
+/** The fact's own act time (first ISO field, preferring a key that says time/date), or null. */
+export function factTime(f) {
+  let best = null;
+  for (const [k, v] of Object.entries(f.Fields ?? {})) { if (typeof v !== "string" || !ISO.test(v)) continue; const t = Date.parse(v); if (Number.isNaN(t)) continue; if (/time|date|utc|created|modified|start|seen/i.test(k)) return t; best ??= t; }
+  return best;
+}
+/** Strongest severity first, then newest first, undated last; stable. */
+export function rankByTime(facts) {
+  return facts.map((f, i) => ({ f, i, r: RANK[tierOf(f)] ?? 0, t: factTime(f) ?? -Infinity })).sort((a, b) => b.r - a.r || b.t - a.t || a.i - b.i).map((x) => x.f);
 }
