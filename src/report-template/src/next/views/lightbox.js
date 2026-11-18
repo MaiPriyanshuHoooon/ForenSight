@@ -1,6 +1,6 @@
 // Picture zoom: click-to-open lightbox with wheel / pinch / button zoom, drag to pan, reset, next/previous and a same-value panel, click anywhere or Esc to close; the match region stays drawn on the picture.
 import { el, icon, previewEl, thumbSrc, sevPill } from "./ui.js";
-import { flatPhotos, indexOfPhoto, photosOf, stepIndex } from "./gallery-nav.js";
+import { flatPhotos, indexOfPhoto, photosOf, stepCard } from "./gallery-nav.js";
 
 let open = null;
 const MIN = 1, MAX = 8;
@@ -42,7 +42,7 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
   const capTitle = el("b"), capNote = el("span"), capDim = el("span", { class: "dim" }), pos = el("span", { class: "vw-lb-pos" }), actSlot = el("span", { class: "vw-lb-actslot" });
   const tools = el("div", { class: "vw-viztools" }, [actSlot, mk("plus", "Zoom in", () => zoomAt(1.5)), mk("minus", "Zoom out", () => zoomAt(1 / 1.5)), mk("reset", "Reset zoom", reset), closeBtn]);
   const cap = el("div", { class: "vw-lb-cap" }, [capTitle, capNote, capDim, pos, level]);
-  const arrow = (dir) => el("button", { type: "button", class: `vw-lb-nav ${dir < 0 ? "prev" : "next"}`, "aria-label": dir < 0 ? "Previous photo" : "Next photo", onClick: () => go(stepIndex(flat.length, cur, dir)) }, [el("span", { class: "vw-lb-chev" }, dir < 0 ? "\u2039" : "\u203a")]);
+  const arrow = (dir) => el("button", { type: "button", class: `vw-lb-nav ${dir < 0 ? "prev" : "next"}`, "aria-label": dir < 0 ? "Previous match" : "Next match", onClick: () => go(stepCard(flat, cur, dir)) }, [el("span", { class: "vw-lb-chev" }, dir < 0 ? "\u2039" : "\u203a")]);
   const prevB = nav ? arrow(-1) : null, nextB = nav ? arrow(1) : null;
   const panel = el("aside", { class: "vw-lb-panel", "aria-label": "Photos of this value", hidden: true });
   const body = el("div", { class: "vw-lb-body" }, [el("div", { class: "vw-lb-main" }, [stage, prevB, nextB].filter(Boolean)), panel]);
@@ -69,11 +69,11 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
     layer.replaceChildren(pv); reset();
     capTitle.textContent = pic.file || title; capNote.textContent = inf.note || ""; capDim.textContent = pv.querySelector(".vw-region") ? "The matched value is outlined on the picture." : "Where the value sits in the picture was not recorded for this match.";
     actSlot.replaceChildren(...(inf.action ? [el("button", { type: "button", class: "vw-btn vw-lb-act", onClick: () => { close(); inf.action.onClick(); } }, inf.action.label)] : []));
-    if (nav) { pos.textContent = `${cur + 1} / ${flat.length}`; prevB.disabled = cur === 0; nextB.disabled = cur === flat.length - 1; }
+    if (nav) { const n = nav.cards.length, ci = nav.cards.indexOf(flat[cur].card); pos.textContent = `${ci + 1} / ${n}`; prevB.disabled = ci === 0; nextB.disabled = ci === n - 1; } // counts facts, not photos
     drawPanel(card); items.forEach((b, k) => { b.classList.toggle("on", k === pi); k === pi ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); });
     items[pi]?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
-  const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (nav && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.stopPropagation(); go(stepIndex(flat.length, cur, e.key === "ArrowLeft" ? -1 : 1)); } else if ((e.key === "+" || e.key === "=")) zoomAt(1.5); else if (e.key === "-") zoomAt(1 / 1.5); else if (e.key === "0") reset(); };
+  const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (nav && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.stopPropagation(); go(stepCard(flat, cur, e.key === "ArrowLeft" ? -1 : 1)); } else if ((e.key === "+" || e.key === "=")) zoomAt(1.5); else if (e.key === "-") zoomAt(1 / 1.5); else if (e.key === "0") reset(); };
   function close() { window.removeEventListener("keydown", esc, true); root.remove(); open = null; opener?.focus?.({ preventScroll: true }); }
   window.addEventListener("keydown", esc, true); // capture: Esc closes the picture only, never the drawer beneath it
   document.body.appendChild(root); open = { close };

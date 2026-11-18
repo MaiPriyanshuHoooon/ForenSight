@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { installDomStub } from "./dom-stub.mjs";
 installDomStub(); globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
-const { flatPhotos, indexOfPhoto, stepIndex, photosOf, coverIndex } = await import("../src/next/views/gallery-nav.js");
+const { flatPhotos, indexOfPhoto, stepIndex, stepCard, photosOf, coverIndex } = await import("../src/next/views/gallery-nav.js");
 const { galleryTiles } = await import("../src/next/screens/gallery-model.js");
 
 const pic = (n) => ({ F: { ThumbnailFile: `thumbs/${n}.jpg` }, file: `${n}.png`, path: `/x/${n}.png` });
@@ -36,4 +36,12 @@ test("a value seen in three photos lists all three, with their source paths", ()
   const { tiles } = galleryTiles([h("/x/1.png", "thumbs/1.jpg"), h("/x/2.png", "thumbs/2.jpg"), h("/x/3.png", "thumbs/3.jpg")]);
   assert.equal(tiles.length, 1);
   assert.deepEqual(photosOf(tiles[0]).map((e) => e.path), ["/x/1.png", "/x/2.png", "/x/3.png"]);
+});
+
+test("arrows jump to the next fact's cover, never through the same fact's other photos", () => {
+  const flat = flatPhotos([A, B, C]);
+  assert.equal(flat[stepCard(flat, 1, 1)].card, B);   // from A's 2nd photo straight to B
+  assert.equal(flat[stepCard(flat, indexOfPhoto(flat, B, 0), 1)].card, C);
+  assert.equal(stepCard(flat, indexOfPhoto(flat, C, 1), 1), indexOfPhoto(flat, C, 1));   // stops at the last fact
+  assert.equal(flat[stepCard(flat, indexOfPhoto(flat, B, 0), -1)].card, A);
 });
