@@ -22,6 +22,7 @@ export function buildSidebar(app) {
   const meta = app.meta;
   const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
   const top = [
+    ["#/constellation", "Constellation", "scan"],
     ["#/dashboard", "Dashboard", "dashboard"],
     ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
     ["#/correlation", "Correlation", "link", corr ? [corr.count, worstTier(corr)] : null],

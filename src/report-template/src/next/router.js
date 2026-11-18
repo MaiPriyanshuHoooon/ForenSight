@@ -4,13 +4,13 @@ import { icon } from "./shell/icons.js";
 
 const screens = import.meta.glob("./screens/*.js");
 const pageMods = import.meta.glob("./views/page.js");
-const NAMES = { dashboard: "Dashboard", correlation: "Correlation", gallery: "Gallery", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary" };
+const NAMES = { constellation: "Constellation", dashboard: "Dashboard", correlation: "Correlation", gallery: "Gallery", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary" };
 
 const parse = () => {
   let raw = "";
   try { raw = decodeURIComponent(location.hash.replace(/^#\/?/, "")); } catch { /* mangled escape falls back to the dashboard */ }
-  const [head = "dashboard", ...rest] = raw.split("/");
-  return { head: head || "dashboard", rest, raw };
+  const [head = "constellation", ...rest] = raw.split("/");
+  return { head: head || "constellation", rest, raw };
 };
 // ids and sub-artifact names may themselves contain slashes only encoded, but decode per segment for safety
 const segs = () => location.hash.replace(/^#\/?/, "").split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
@@ -30,7 +30,7 @@ export function startRouter(host, app) {
     const keepY = lastHash === location.hash ? scrollY : null; lastHash = location.hash;
     current?.unmount?.(); current = null;
     clear(host.page);
-    host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);
+    host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "constellation"}`);
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {
         const mod = pageMods["./views/page.js"] && (await pageMods["./views/page.js"]());
