@@ -65,30 +65,39 @@ Operator working rules confirmed this round (also in memory):
 - The branch is based on `cb7d0a1`, so it lacks later `main` work. Rebase or merge `main` before any further change.
 - **Operator verdict on v2 is pending.** Adopting it needs a UI.md amendment.
 
-## 2. Open items, in order
+## 2. Open items, in order (operator, 2026-11-18)
 
-1. **Re-sweep to confirm the PDF fix in a real report.**
-   - The operator runs `/Volumes/exFAT/ForenSight-runs/2026-11-18-round8/sweep/run.sh`. Change the case number and output dir to round9 first.
-   - Expect the Operating System / DBMS / Networking / Music Theory / Mini-Guide PDFs to give one email each in the Gallery.
-   - Use the same run to re-check timing (item 2).
-2. **Timing regression: 23m36s → 29m03s.**
-   - The span grew in contentextraction/keywordhash: 1,406 s → 1,732 s, while the doc workload grew only 2%.
-   - The analyzers phase grew 38 s → 58 s.
-   - Not yet attributed. It could be host load, or the new `Track` / `coTerms` / uncapped places. Brief in §3a.
-3. **OCR O/0 email variants — ASK the operator** (asked, no answer yet).
-   - `mallikpriyanshu0O3@gmail.com` and `mallikpriyanshuO3@gmail.com` are OCR misreads of one address.
-   - The proposal is display-only: the Gallery/merge key folds O↔0 inside OCR'd email local parts, and the evidence value stays verbatim.
-4. **Spotlight hits ignore `reconstructed_path`.**
-   - `KeywordHashAnalyzerModule.SourcePathFields` does not read it, so a Spotlight hit is never rated as a user file and never rescues its own row.
-5. **Constellation design** — act on the operator's feedback (§1).
-6. Carried from round 8:
-   - ContentIdentity back-fill rows: filecategory, thumbnails, liveioc, linux.containers.lab, `ContentSanitizer.HashAndPreview`.
-   - The Shortcuts gate trusts the app-declared action id (audit F6, low).
-   - Windows and Linux stricter noise rounds.
-   - knowledgeC person-act streams.
-7. Report nits:
-   - Module cards and dashboard counts still show raw hit counts with no label. The sidebar does say "hits".
-   - Inter ships no weight 300 (it affects the constellation numerals on Windows and Linux).
+1. **Constellation design: act on the operator's feedback** (§1). Rebase or merge `main` into `design/constellation-ui` first. Get the operator's v2 notes at the start of the session.
+2. **Spotlight hits ignore `reconstructed_path`.** Brief in §3b.
+   - `KeywordHashAnalyzerModule.SourcePathFields` does not read that field, so a Spotlight hit is never rated as a user file.
+   - It also never rescues its own row.
+3. **Sweep:**
+   - **Re-sweep** to confirm the PDF fix in a real report.
+     - The operator runs `/Volumes/exFAT/ForenSight-runs/2026-11-18-round8/sweep/run.sh`, with the case number and output dir changed to round9.
+     - Expect the Operating System / DBMS / Networking / Music Theory / Mini-Guide PDFs to give one email each in the Gallery.
+     - Run it after item 2 lands, so one sweep covers both.
+   - **Timing regression: 23m36s → 29m03s.** Brief in §3a. Not yet attributed: it could be host load, or the new `Track` / `coTerms` / uncapped places.
+     - contentextraction and keywordhash span: 1,406 s → 1,732 s, on a document workload only 2% larger.
+     - Analyzers phase: 38 s → 58 s.
+
+### Awaiting operator decision (do NOT start without a yes)
+
+- **OCR O/0 email variants.** `mallikpriyanshu0O3@gmail.com` and `mallikpriyanshuO3@gmail.com` are OCR misreads of one address.
+  - The proposal is display-only: fold O↔0 in the Gallery/merge key for OCR'd emails.
+  - Brief in §3c.
+- **Round-8 carried backlog.** The operator decides keep or drop for each item:
+  - **ContentIdentity back-fill.** Five modules still hash or read file contents their own way, not through the shared once-per-scan SHA-256 (`ContentIdentity`):
+    - filecategory;
+    - thumbnails;
+    - liveioc (record);
+    - linux.containers.lab (record);
+    - `ContentSanitizer.HashAndPreview`. It uses a plain FileStream and can touch atime on Linux.
+  - **Shortcuts gate (audit F6, low).** The macOS Shortcuts relevance filter trusts the action id the app declares about itself. A malicious app could label its action as a "user" action.
+  - **Windows and Linux stricter noise rounds.** Re-run the investigator's-chair pass (CLAUDE.md §1c) on the Windows and Linux collectors, as was done for macOS in rounds 6 and 7. This needs VM sweeps.
+  - **knowledgeC person-act streams.** Mine more knowledgeC streams that record a person acting, beyond App Usage and App Intents.
+- **Report nits:**
+  - The module cards and the dashboard show raw hit counts with no label.
+  - Inter has no weight 300 (constellation numerals on Windows and Linux).
 
 ## 3. Paste-ready briefs
 
