@@ -106,15 +106,30 @@ test("sub-artifact icons: name rule, then archetype, then the module icon; all e
   for (const s of ["Launch Agents", "PII Hit", "Shell Command History", "USB Devices", "Document Extraction", "Qqq"]) assert.ok(PATHS[M.iconForSub(s, "doc")], s);
 });
 
-test("year rows: newest first, named months inside the range only, empty interior years stay as 0 rows", async () => {
-  const { yearRows } = await import("../src/next/screens/constellation-time.js");
-  const f = (t, sev) => ({ ModuleId: "m", SubArtifact: "s", Severity: sev, Fields: { created: t } });
-  const t = await buildTimeIndex([f("2019-03-05T10:00:00Z", "High"), f("2019-03-06T10:00:00Z"), f("2024-09-10T00:00:00Z"), f("2024-09-11T00:00:00Z", "Medium"), f("2023-01-10T00:00:00Z")]);
-  t.w0 = t.total.findIndex((v) => v > 0); t.w1 = t.nW - 1 - [...t.total].reverse().findIndex((v) => v > 0);
-  const rows = yearRows(t), y24 = rows[0], y19 = rows.find((r) => r.label === "2019");
-  assert.equal(y24.label, "2024"); assert.equal(y24.months.find((m) => m.label === "September").tot, 2);
-  assert.ok(!rows.some((r) => r.kind === "gap")); assert.equal(rows.find((r) => r.label === "2021").tot, 0);
-  assert.equal(y19.tot, 2); assert.equal(y19.high, 1); assert.equal(y19.months[0].label, "March");
+test("the rail gives each year a share of its height proportional to its days, partial first and current years included", async () => {
+  const { yearSpans, dayIndex } = await import("../src/next/screens/constellation-time.js");
+  const T = { d0: dayIndex(2021, 7, 14), d1: dayIndex(2026, 10, 18) };
+  const ys = yearSpans(T), total = T.d1 - T.d0 + 1;
+  assert.deepEqual(ys.map((y) => y.yr), [2021, 2022, 2023, 2024, 2025, 2026]);
+  assert.equal(ys[0].days, 140); assert.equal(ys[1].days, 365); assert.equal(ys[3].days, 366); assert.equal(ys[5].days, 322);   // Aug 14 to Dec 31 2021, 2024 leap, Jan 1 to Nov 18 2026
+  assert.ok(Math.abs(ys.reduce((a, y) => a + y.share, 0) - 1) < 1e-9);
+  for (const y of ys) assert.ok(Math.abs(y.share - y.days / total) < 1e-9);
+  assert.ok(ys[0].share < ys[1].share && ys[5].share < ys[1].share);
+});
+
+test("selecting in the calendar: a day, a month, a dragged range and shift-extension become the period; the whole span is All time", async () => {
+  const { dayIndex, monthSpan, yearSpan, rangeOf, extendPeriod, normalizePeriod, describePeriod, monthGrid } = await import("../src/next/screens/constellation-time.js");
+  const T = { d0: dayIndex(2021, 7, 14), d1: dayIndex(2026, 10, 18), dtot: new Int32Array(20000), dsev: { med: new Int32Array(20000), high: new Int32Array(20000), crit: new Int32Array(20000) } };
+  const day = dayIndex(2025, 2, 12);
+  assert.deepEqual(rangeOf(day, day), { d0: day, d1: day }); assert.equal(describePeriod(T, rangeOf(day, day)), "12 March 2025");
+  const mar = monthSpan(T, 2025, 2); assert.equal(describePeriod(T, mar), "March 2025"); assert.equal(mar.d1 - mar.d0, 30);
+  assert.deepEqual(monthSpan(T, 2021, 7), { d0: T.d0, d1: dayIndex(2021, 7, 31) });   // August 2021 starts at first use
+  assert.equal(monthSpan(T, 2021, 6), null); assert.equal(monthSpan(T, 2026, 11), null);   // nothing before first use or after today
+  const drag = rangeOf(dayIndex(2025, 4, 20), dayIndex(2025, 2, 28)); assert.deepEqual(drag, { d0: dayIndex(2025, 2, 28), d1: dayIndex(2025, 4, 20) });   // across months, either direction
+  assert.deepEqual(extendPeriod(mar, rangeOf(dayIndex(2025, 5, 3), dayIndex(2025, 5, 3))), { d0: mar.d0, d1: dayIndex(2025, 5, 3) });
+  assert.equal(describePeriod(T, yearSpan(T, 2024)), "2024");
+  assert.equal(normalizePeriod(T, { d0: T.d0, d1: T.d1 }), null); assert.notEqual(normalizePeriod(T, yearSpan(T, 2025)), null);
+  const g = monthGrid(T, 2025, 2); assert.equal(g.offset, 5); assert.equal(g.days.length, 31); assert.equal(g.rows, 6);   // March 2025 starts on a Saturday
 });
 
 test("first use is the earliest plausible install or account date, with its source named; earlier-dated rows stay as evidence", async () => {
@@ -138,4 +153,24 @@ test("the sim keeps nodes near home, holds a dropped node, its children follow, 
   sim.pin(mod, mod.x + 250, mod.y); sim.boost(); for (let i = 0; i < 300; i++) sim.step(16);
   assert.equal(mod.fx, mod.x); assert.ok(Math.abs(Math.hypot(o.x - mod.x, o.y - mod.y) - d0) < d0 * 0.6);
   for (let i = 0; i < 900; i++) sim.step(); assert.equal(sim.step(), false); assert.equal(sim.active, false);   // settled: it stops ticking
+});
+
+test("the sim floats nodes slowly around home while drifting and never wanders off; dragging the core carries the whole graph", async () => {
+  const { createSim } = await import("../src/next/screens/constellation-sim.js");
+  const b2 = (c) => ({ count: c, low: 0, medium: 0, high: 0, critical: 0 });
+  const m = layout(buildModel({ shown: [{ Id: "a", DisplayName: "A" }, { Id: "b", DisplayName: "B" }], index: new Map([["a", new Map([["S1", b2(5)], ["S2", b2(4)]])], ["b", new Map([["S3", b2(3)]])]]) }), 1.5);
+  const sim = createSim(m), start = sim.nodes.map((n) => [n.x, n.y]);
+  for (let i = 0; i < 600; i++) assert.equal(sim.step(33, true), true);   // drifting keeps ticking
+  const mv = sim.nodes.map((n, i) => Math.hypot(n.x - start[i][0], n.y - start[i][1]));
+  assert.ok(Math.max(...mv) > 0.5 && Math.max(...mv) < 30);
+  const mod = m.modules[0], before = [mod.x, mod.y]; sim.pin(sim.core, 200, 120);
+  for (let i = 0; i < 400; i++) sim.step(33, true);
+  assert.equal(sim.core.fx, 200); assert.ok(Math.hypot(mod.x - before[0] - 200, mod.y - before[1] - 120) < 40);
+  sim.reset(); assert.equal(sim.core.fx, null);
+});
+
+test("sub-artifacts sit far enough from their module for big badges", () => {
+  const b2 = (c) => ({ count: c, low: 0, medium: 0, high: 0, critical: 0 });
+  const m = layout(buildModel({ shown: [{ Id: "a", DisplayName: "A" }], index: new Map([["a", new Map([["S1", b2(5)], ["S2", b2(4)], ["S3", b2(4)]])]]) }), 1.5);
+  for (const o of m.modules[0].orbs) assert.ok(Math.hypot(o.x - m.modules[0].x, o.y - m.modules[0].y) >= m.modules[0].r + 80);
 });

@@ -8,13 +8,13 @@ import { icon } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
 import { sevPill } from "../shell/kit.js";
 import { subRoute } from "../shell/sidebar.js";
-import { getTheme } from "../shell/theme.js";
+import { getTheme, setTheme, THEMES } from "../shell/theme.js";
 import { W as SW, blobFor, matchBlob } from "./search.js";
 import brandUrl from "../../assets/forensight-icon-64.png";
 import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, iconForModule, iconForSub, GROUPS, SEV_STEPS, atLeast, passesMin, suggestions, searchCatalog, INTENTS } from "./constellation-model.js";
 import { thumbSrc } from "../views/ui.js";
 import { factStory, humanWhen, rowLabel, photoBlock, factPictures } from "./constellation-detail.js";
-import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, yearRows, findFirstUse } from "./constellation-time.js";
+import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs } from "./constellation-time.js";
 import { createSim } from "./constellation-sim.js";
 import "./constellation.css";
 
@@ -79,7 +79,7 @@ export function mount(host, app) {
   function boundsOf(mods, subs = true) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     const add = (x, y, m) => { x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); y0 = Math.min(y0, y - m); y1 = Math.max(y1, y + m); };
-    for (const m of mods) { add(m.x, m.y, 34); if (subs) for (const o of [...m.orbs, ...m.sats]) add(o.x, o.y, 12); }
+    for (const m of mods) { add(m.x, m.y, 34); if (subs) for (const o of [...m.orbs, ...m.sats]) add(o.x, o.y, 46); }
     return { x0, x1, y0, y1 };
   }
   function aim(b, maxK) {
@@ -118,7 +118,7 @@ export function mount(host, app) {
   // ---- severity filter and time period: one state shared by every level
   const sevFilter = { min: C.min ?? 0 };
   let T = C.T ?? null, period = C.period ?? null;
-  const subCount = (m, x) => { const k = SERIES_KEY[sevFilter.min], key = keyOf(m.id, x.sub); if (period && T) { const a = T.series.get(key); if (a) return sumRange(a[k], period.a, period.b); if (T.pre.series.has(key)) return 0; } return atLeast(x.bucket, sevFilter.min); };   // a sub-artifact with no dated rows has no time evidence: it stays, undimmed
+  const subCount = (m, x) => { const k = SERIES_KEY[sevFilter.min], key = keyOf(m.id, x.sub); if (period && T) { const a = T.dser.get(key); if (a) return sumRange(a[k], period.d0, period.d1); if (T.pre.series.has(key)) return 0; } return atLeast(x.bucket, sevFilter.min); };   // a sub-artifact with no dated rows has no time evidence: it stays, undimmed
   const modCount = (m) => (period || sevFilter.min ? m.subs.reduce((n, x) => n + subCount(m, x), 0) : m.total);
   let hitMods = null;
   const undatedMod = (m) => !!T && !(T.mod.get(m.id)?.some((v) => v > 0)) && !T.pre.mod.get(m.id);
@@ -128,8 +128,8 @@ export function mount(host, app) {
   const nodes = [];
   let subNodes = [], sim = null, hoverOrb = null, nd = null, focusMode = false;
   const coreLabel = el("div", { class: "cn-core-l" }, [el("div", { class: "t" }, app.meta.EvidenceSource?.Model ?? app.meta.EvidenceSource?.Identifier ?? "This device"), el("div", { class: "v" }, "Reading verdict"), el("div", { class: "c" }, app.meta.CaseNumber ?? "")]);
-  const coreBtn = el("button", { type: "button", class: "cn-node core", "aria-label": "Device and verdict. Opens the analysis", onClick: () => toggleAnalysis() }, [el("span", { class: "orb" }, icon("laptop")), coreLabel]);
-  ov.append(coreBtn);
+  const coreBtn = el("button", { type: "button", class: "cn-node core", "aria-label": "Device and verdict. Opens the analysis; drag to move it", onClick: (e) => { if (e.detail === 0) toggleAnalysis(); } }, [el("span", { class: "orb" }, icon("laptop")), coreLabel]);
+  ov.append(coreBtn); coreBtn.addEventListener("pointerdown", (e) => { if (sim) startNodeDrag(e, sim.core, () => toggleAnalysis()); });
   let hovered = null;
   model.modules.forEach((m) => {
     m.ic = iconForModule(m.id, m.name, m.group); m.cnt = m.total;
@@ -166,7 +166,11 @@ export function mount(host, app) {
   const menuBtn = el("button", { type: "button", class: "cn-b", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Open another screen", onClick: () => { menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); } }, icon("layers"));
   const brand = el("button", { type: "button", class: "cn-brand", "aria-label": "ForenSight. Back to the overview", title: "Back to the overview", onClick: () => goHome() }, [el("img", { src: brandUrl, alt: "", width: 28, height: 28 }), el("span", { class: "id" }, [el("b", {}, "ForenSight"), el("span", {}, app.meta.CaseNumber ?? "No case number")])]);
   const tl = el("div", { class: "cn-glass cn-tl" }, [brand, menuBtn]);
-  const tr = el("div", { class: "cn-tr" }, [el("a", { class: "cn-pill", href: "#/dashboard" }, ["Classic report", icon("chevron")])]);
+  // theme picker: one swatch per theme, each scoped by data-theme so it shows that theme's own tokens; it calls the same setTheme() as the toolbar and follows its changes
+  const themeBtns = Object.entries(THEMES).map(([k, name]) => el("button", { type: "button", class: "cn-sw", "data-theme": k, "aria-label": `${name} theme`, title: name, "aria-pressed": String(getTheme() === k), onClick: () => setTheme(k) }));
+  const themes = el("div", { class: "cn-glass cn-themes", role: "group", "aria-label": "Colour theme" }, themeBtns);
+  const syncThemes = () => themeBtns.forEach((b) => b.setAttribute("aria-pressed", String(getTheme() === b.dataset.theme)));
+  const tr = el("div", { class: "cn-tr" }, [themes, el("a", { class: "cn-pill", href: "#/dashboard" }, ["Classic report", icon("chevron")])]);
   const focusBtn = el("button", { type: "button", class: "cn-b cn-focusbtn cn-glass", "aria-label": "Focus on the graph: hide everything else", "aria-pressed": "false", title: "Focus on the graph", onClick: () => setFocus(!focusMode) }, icon("expand"));
   const topw = el("div", { class: "cn-topw" }, [tools]);
   const crumb = el("nav", { class: "cn-crumb", "aria-label": "Where you are", hidden: "" });
@@ -212,45 +216,71 @@ export function mount(host, app) {
   const analysis = el("div", { class: "cn-glass cn-analysis", hidden: "" });
   const dockw = el("div", { class: "cn-dockw" }, [results, analysis, dock]);
 
-  // ---- time list: year rows that open into month rows; plain scrolling, no ticks. Starts at first use; earlier-dated facts keep one row at the bottom
-  const rList = el("div", { class: "rlist", role: "list", "aria-label": "Years and months" });
+  // ---- calendar rail: a button per year (its height proportional to its days, together filling the rail) with a heat strip of its weeks; a year opens as a vertical calendar of day grids
+  const rBody = el("div", { class: "cal", role: "group", "aria-label": "Years" });
   const rAll = el("button", { type: "button", class: "cn-pill sm", "aria-pressed": "true", onClick: () => resetTime() }, "All time");
   const rSel = el("div", { class: "rsel" }, ""), rFoot = el("div", { class: "rf" }, "");
-  const ruler = el("aside", { class: "cn-glass cn-ruler", "aria-label": "Timeline", hidden: "" }, [el("div", { class: "rh" }, [el("b", {}, "Timeline"), rAll]), rSel, rList, rFoot]);
-  let tRows = [], openYr = C.openYr ?? null, anchorRow = null;
-  const sameRange = (p, r) => !!p && p.a === r.a && p.b === r.b;
-  const rowLabelOf = (r) => (r.kind === "month" ? `${r.label} ${r.yr}` : r.label);
-  const periodText = () => {
-    if (!period) return "All time";
-    for (const y of tRows) { if (y.kind === "year" && sameRange(period, y)) return y.label; for (const m of y.months ?? []) if (sameRange(period, m)) return rowLabelOf(m); }
-    return periodLabel(period.a, period.b);
-  };
+  const rtip = el("div", { class: "cn-rtip", hidden: "" });
+  const ruler = el("aside", { class: "cn-glass cn-ruler", "aria-label": "Timeline", hidden: "" }, [el("div", { class: "rh" }, [el("b", {}, "Timeline"), rAll]), rSel, rBody, rFoot]);
+  let calYear = C.calYear ?? null, anchorP = null, dragSel = null;
+  const sameP = (a, b) => !!a && !!b && a.d0 === b.d0 && a.d1 === b.d1;
+  const periodText = () => describePeriod(T, period);
+  const heatT = (v, max) => (v ? Math.min(1, Math.log1p(v) / Math.log1p(Math.max(1, max))) : 0);
+  const tone = (r) => (r.crit ? " s4" : r.high ? " s3" : r.med ? " s2" : "") + (r.tot ? "" : " z");
+  const inP = (d) => !!period && d >= period.d0 && d <= period.d1;
+  const railTip = (e, lines) => { rtip.replaceChildren(...lines.map((t, i) => (i ? el("div", {}, t) : el("b", {}, t)))); rtip.hidden = false; rtip.style.left = `${e.clientX + 16}px`; rtip.style.top = `${Math.max(8, e.clientY - 24)}px`; };
+  const hideRailTip = () => { rtip.hidden = true; };
+  function swap(render) {
+    if (reduced() || !rBody.animate) { render(); return; }
+    rBody.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110 }).onfinish = () => { render(); rBody.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.32,.72,0,1)" }); };
+  }
+  function renderYears() {
+    const spans = yearSpans(T), bins = spans.map((sp) => weekBins(T, sp)), wmax = Math.max(1, ...bins.flat().map((b) => b.tot));
+    rBody.classList.remove("incal");
+    rBody.replaceChildren(...spans.map((sp, i) => {
+      const tot = sumRange(T.dtot, sp.d0, sp.d1), on = !!period && sp.d0 >= period.d0 && sp.d1 <= period.d1, part = !on && !!period && sp.d0 <= period.d1 && sp.d1 >= period.d0;
+      const strip = el("span", { class: "strip" }, bins[i].map((b) => el("i", { class: `w${tone(b)}`, style: `--t:${heatT(b.tot, wmax).toFixed(2)}` })));
+      strip.addEventListener("pointermove", (e) => { const r = strip.getBoundingClientRect(), b = bins[i][clamp(Math.floor(((e.clientY - r.top) / r.height) * bins[i].length), 0, bins[i].length - 1)]; railTip(e, [describePeriod(T, { d0: b.d0, d1: b.d1 }), `${fmtN(b.tot)} rows`, ...(b.med ? [`${fmtN(b.med)} Medium or worse`] : []), ...(b.high ? [`${fmtN(b.high)} High or worse`] : [])]); });
+      strip.addEventListener("pointerleave", hideRailTip);
+      return el("button", { type: "button", class: `yr${on ? " on" : part ? " part" : ""}`, style: `flex:${sp.days} 1 0`, "aria-pressed": String(on), "aria-label": `${sp.yr}: ${fmtN(tot)} rows. Open its calendar; shift-click selects the year`, onClick: (e) => (e.shiftKey ? pickSpan(yearSpan(T, sp.yr), true) : openYear(sp.yr)) }, [el("span", { class: "yl" }, [el("b", {}, String(sp.yr)), el("small", {}, fmtN(tot))]), strip]);
+    }));
+  }
+  function renderCal(yr) {
+    const grids = []; for (let m = 0; m < 12; m++) if (monthSpan(T, yr, m)) grids.push(monthGrid(T, yr, m));
+    const ys = yearSpan(T, yr), dmax = ys ? Math.max(1, ...Array.from({ length: ys.d1 - ys.d0 + 1 }, (_, i) => T.dtot[ys.d0 + i])) : 1, rowsTot = grids.reduce((a, g) => a + g.rows, 0), yrs = yearSpans(T).map((s) => s.yr);
+    const head = el("div", { class: "calh" }, [el("button", { type: "button", class: "cn-pill sm back", onClick: () => closeYear() }, [icon("chevron"), "All years"]), el("button", { type: "button", class: `yt${period && ys && sameP(period, ys) ? " on" : ""}`, title: "Select the whole year", onClick: (e) => pickSpan(ys, e.shiftKey) }, String(yr)),
+      el("span", { class: "nav" }, [el("button", { type: "button", class: "cn-b sm prev", "aria-label": "Previous year", disabled: yr <= yrs[0], onClick: () => stepYear(-1) }, icon("chevron")), el("button", { type: "button", class: "cn-b sm", "aria-label": "Next year", disabled: yr >= yrs[yrs.length - 1], onClick: () => stepYear(1) }, icon("chevron"))])]);
+    const body = el("div", { class: "calb", style: `--rows:${rowsTot}` }, grids.map((g) => {
+      const ms = monthSpan(T, g.y, g.m), mon = !!period && sameP(period, ms), part = !mon && !!period && ms.d0 <= period.d1 && ms.d1 >= period.d0;
+      const cells = [...Array.from({ length: g.offset }, () => el("i", { class: "blank" })), ...g.days.map((c) => (c.ok ? el("button", { type: "button", tabindex: "-1", class: `d${tone(c)}${inP(c.d) ? " sel" : ""}`, "data-day": String(c.d), style: `--t:${heatT(c.tot, dmax).toFixed(2)}`, "aria-label": `${describePeriod(T, { d0: c.d, d1: c.d })}, ${fmtN(c.tot)} rows` }) : el("i", { class: "blank" })))];
+      return el("div", { class: "mb", style: `flex:${g.rows} 1 0;--n:${g.rows}` }, [el("button", { type: "button", class: `mn${mon ? " on" : part ? " part" : ""}`, onClick: (e) => pickSpan(ms, e.shiftKey) }, g.name), el("div", { class: "g" }, cells)]);
+    }));
+    body.addEventListener("pointerdown", (e) => { const c = e.target.closest(".d"); if (!c || e.button) return; e.preventDefault(); try { body.setPointerCapture(e.pointerId); } catch { /* synthetic pointers have no capture */ } const d = +c.dataset.day; dragSel = { a: d, b: d, shift: e.shiftKey }; paintSel(rangeOf(d, d)); });
+    body.addEventListener("pointermove", (e) => {
+      const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".d");
+      if (dragSel) { if (c && +c.dataset.day !== dragSel.b) { dragSel.b = +c.dataset.day; paintSel(rangeOf(dragSel.a, dragSel.b)); } hideRailTip(); return; }
+      if (c) { const d = +c.dataset.day; railTip(e, [describePeriod(T, { d0: d, d1: d }), `${fmtN(T.dtot[d])} rows`, ...(T.dsev.high[d] ? [`${fmtN(T.dsev.high[d])} High or worse`] : [])]); } else hideRailTip();
+    });
+    body.addEventListener("pointerup", () => { if (!dragSel) return; const g = dragSel; dragSel = null; pickSpan(rangeOf(g.a, g.b), g.shift); });
+    body.addEventListener("pointerleave", hideRailTip);
+    rBody.classList.add("incal"); rBody.replaceChildren(head, body);
+    const paintSel = (r) => body.querySelectorAll(".d").forEach((c) => c.classList.toggle("sel", +c.dataset.day >= r.d0 && +c.dataset.day <= r.d1));
+  }
   function renderRuler() {
     if (!T) return;
-    const keep = rList.scrollTop; tRows = yearRows(T);
-    const yMax = Math.max(1, ...tRows.map((y) => y.tot));
-    const bar = (r, max) => el("span", { class: "bar" }, [["n", r.tot], ["m", r.med], ["h", r.high], ["c", r.crit]].map(([k, v]) => (v ? el("i", { class: `l ${k}`, style: `width:${Math.max(3, Math.sqrt(v / max) * 100).toFixed(1)}%` }) : null)));
-    const on = (r) => !!period && r.a >= period.a && r.b <= period.b, part = (r) => !!period && !on(r) && r.a <= period.b && r.b >= period.a;
-    const mk = (r, max, cls) => el("button", { type: "button", role: "listitem", class: `ry ${cls}${on(r) ? " on" : part(r) ? " part" : ""}${r.tot ? "" : " zero"}`, "aria-pressed": String(on(r)), ...(r.kind === "year" ? { "aria-expanded": String(openYr === r.yr) } : {}), title: r.note ?? "", disabled: r.kind === "month" && !r.tot, onClick: (e) => pickRow(r, e.shiftKey) }, [el("span", { class: "yl" }, r.label), bar(r, max), el("b", { class: "num" }, compact(r.tot))]);
-    const kids = [];
-    for (const y of tRows) {
-      kids.push(mk(y, yMax, "year"));
-      if (openYr === y.yr) { const mMax = Math.max(1, ...y.months.map((m) => m.tot)); for (const m of y.months) kids.push(mk(m, mMax, "month")); }
-    }
-    rList.replaceChildren(...kids); rList.scrollTop = keep;
+    const keep = rBody.scrollTop; calYear != null ? renderCal(calYear) : renderYears(); rBody.scrollTop = keep;
     rAll.setAttribute("aria-pressed", String(!period));
     rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} rows, undated modules included` : `${fmtN(T.dated)} dated rows`));
     rFoot.textContent = `${fmtN(T.undated)} rows carry no date and are never hidden by a period.${T.firstUse == null ? " No install date was found." : ""}`;
   }
-  function pickRow(r, shift) {
-    const span = (x) => ({ a: x.a, b: x.b });
-    if (shift && anchorRow) { setPeriod({ a: Math.min(anchorRow.a, r.a), b: Math.max(anchorRow.b, r.b) }, false); return; }
-    if (r.kind === "year") { if (openYr === r.yr) { openYr = null; renderRuler(); return; } openYr = r.yr; anchorRow = r; setPeriod(span(r), false); return; }
-    anchorRow = r; const yr = tRows.find((y) => y.yr === r.yr); setPeriod(sameRange(period, r) && yr ? span(yr) : span(r), false);
-  }
-  function resetTime() { openYr = null; anchorRow = null; setPeriod(null); }
+  // a click on a day or a month, a drag across days, or a shift-click that extends the last pick
+  function pickSpan(p, shift) { if (!p) return; const q = shift && anchorP ? extendPeriod(anchorP, p) : p; if (!shift || !anchorP) anchorP = p; setPeriod(q, false); }
+  const openYear = (yr) => { calYear = yr; swap(renderRuler); };
+  const closeYear = () => { calYear = null; swap(renderRuler); };
+  const stepYear = (n) => { const yrs = yearSpans(T).map((s) => s.yr), i = yrs.indexOf(calYear) + n; if (i >= 0 && i < yrs.length) { calYear = yrs[i]; swap(renderRuler); } };
+  function resetTime() { anchorP = null; setPeriod(null); }
   function setPeriod(p, live) {
-    if (!live && p && T && p.a <= T.w0 && p.b >= T.w1) p = null;   // covering the whole extent is All time
+    if (!live && p && T) p = normalizePeriod(T, p);   // covering the whole span is All time
     period = p; refreshDim();
     kpiFacts.textContent = fmtN(p ? model.modules.reduce((a, m) => a + m.cnt, 0) : S.totalFacts); kpiFacts.nextSibling.textContent = p ? "in period, undated included" : "records";
     renderRuler();
@@ -341,7 +371,7 @@ export function mount(host, app) {
     const mm = new Map(model.modules.map((m) => [m.id, m])); cross = [...by.values()].map((o) => ({ ...o, a: mm.get(o.a), b: mm.get(o.b) })); wake();
   }).catch(() => {});
 
-  root.append(tl, topw, tr, crumb, side, panel, ruler, dockw, menu, focusBtn);
+  root.append(tl, topw, tr, crumb, side, panel, ruler, dockw, menu, focusBtn, rtip);
 
   // ---- scene state and navigation
   let cur = null, selSub = null, tlOpen = false;
@@ -417,7 +447,7 @@ export function mount(host, app) {
     const m = cur, rows = m.subs.map((x) => ({ x, ser: T.series.get(keyOf(m.id, x.sub)) })).filter((o) => o.ser);
     let a = T.w1 + 1, b = T.w0 - 1;
     for (const { ser } of rows) for (let k = T.w0; k <= T.w1; k++) if (ser.all[k]) { a = Math.min(a, k); b = Math.max(b, k); }
-    if (period) { a = Math.max(a, period.a); b = Math.min(b, period.b); if (a > b) { a = period.a; b = period.b; } }
+    if (period) { const pa = Math.floor(period.d0 / 7), pb = Math.floor(period.d1 / 7); a = Math.max(a, pa); b = Math.min(b, pb); if (a > b) { a = pa; b = pb; } }
     if (a > b) return null;
     const tot = new Map(rows.map((o) => [o, sumRange(o.ser.all, a, b)])); rows.sort((p, q) => tot.get(q) - tot.get(p));
     return { a, b, top: rows.slice(0, 5), other: rows.slice(5), tabs: TL_KINDS.map(([k, l]) => [k, l, rows.reduce((n, o) => n + sumRange(o.ser[k], a, b), 0)]) };
@@ -548,7 +578,7 @@ export function mount(host, app) {
     let facts;
     try { facts = await app.subFacts(cur.id, sub); } catch (e) { if (selSub === my) showPanel("error", String(e?.message ?? e)); return; }
     if (selSub !== my || !alive) return;
-    const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) : NaN; return t >= weekMs(period.a) && t < weekMs(period.b + 1); };
+    const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) : NaN; return t >= dayMs(period.d0) && t < dayMs(period.d1 + 1); };
     facts = facts.filter((f) => passesMin(f, sevFilter.min) && inP(f));
     const ranked = rankByTime(facts), N = ranked.length;
     if (!N) { showPanel("sub", { sub, facts, empty: true }); return; }
@@ -740,7 +770,7 @@ export function mount(host, app) {
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(bgImage(), 0, 0, W, H);
     const A = ovA; if (A <= 0.01) return; ctx.globalAlpha = A;
-    const kk = cam.k, [cx, cy] = toScreen(0, 0), ff = FONT, ar = areaRect(), placed = [];
+    const kk = cam.k, [cx, cy] = toScreen(sim?.core.x ?? 0, sim?.core.y ?? 0), ff = FONT, ar = areaRect(), placed = [];
     ctx.fillStyle = cc("--label-2", light ? 0.1 : 0.2);
     for (const s of stars) { const x = (s.x - cam.x * s.z) * kk * 0.55 + W / 2, y = (s.y - cam.y * s.z) * kk * 0.55 + H / 2; if (x < 0 || y < 0 || x > W || y > H) continue; ctx.fillRect(x, y, s.r, s.r); }
     const dimA = (m) => (modOk(m) ? 1 : 0.14), hv = hovered?.d ?? peek ?? null, P = new Map(model.modules.map((m) => [m, toScreen(m.x, m.y)]));
@@ -779,8 +809,8 @@ export function mount(host, app) {
       if (!inFocus(n.m) || (n.kind === "sat" && !satsOn)) continue;
       const [sx, sy] = toScreen(n.o.x, n.o.y), al = dimA(n.m) * (n.btn.classList.contains("dim") ? 0.2 : 1), isH = hoverOrb?.o === n.o;
       placed.push({ x: sx - n.r, y: sy - n.r, w: 2 * n.r, h: 2 * n.r });
-      if (n.kind === "orb") cand.push({ key: `s:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: compact(subCount(n.m, n.s)), x: sx, y: sy, r: n.r + 3, a: al, pri: 40 + Math.log10(1 + n.o.count) + (isH ? 100 : 0), fs: 12.5, w: 500, col: "--label-2", force: isH });
-      else if (isH || kk >= (grpK || fitK) * 2.2) cand.push({ key: `t:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: "", x: sx, y: sy, r: n.r + 3, a: al, pri: 10 + (isH ? 100 : 0), fs: 12, w: 400, col: "--label-3", force: isH });
+      if (n.kind === "orb") cand.push({ key: `s:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: `${compact(subCount(n.m, n.s))} rows`, x: sx, y: sy, r: n.r + 3, a: al, pri: 40 + Math.log10(1 + n.o.count) + (isH ? 100 : 0), fs: 13, w: isH ? 700 : 560, col: "--label-1", force: isH, must: true });
+      else if (isH || kk >= (grpK || fitK) * 2.2) cand.push({ key: `t:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: `${compact(subCount(n.m, n.s))} rows`, x: sx, y: sy, r: n.r + 3, a: al, pri: 10 + (isH ? 100 : 0), fs: 12, w: 400, col: "--label-3", force: isH });
     }
     const cr = clamp(46 * kk, 34, 62); drawCore(cx, cy, cr, 0); placed.push({ x: cx - cr - 4, y: cy - cr - 4, w: 2 * cr + 8, h: 2 * cr + 8 });
     // labels: group names first, then modules, then sub-artifacts; a label that was shown stays unless it truly collides, a hidden one needs clearance to appear (no flicker)
@@ -791,22 +821,27 @@ export function mount(host, app) {
       const name = (g.h.short ?? g.h.name).toUpperCase(), font = `600 12.5px ${ff}`, w = tw(font, name) + name.length * 1.1, x = clamp(g.gx - w / 2, lx0, lx1 - w), y = clamp(g.gy - g.rad + 26, ly0 + 12, ly1 - 4);
       ctx.save(); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.1px"; text(name, x, y, font, groupFocus === g.h ? "--label-2" : "--label-1", g.ga * A, true); ctx.restore(); placed.push({ x: x - 2, y: y - 14, w: w + 4, h: 20 });
     }
-    for (const m of model.modules) cand.push({ key: `m:${m.id}`, text: m.name, sub: `${compact(m.cnt)} facts`, x: P.get(m)[0], y: P.get(m)[1], r: rs(m) + 2, a: dimA(m), pri: 200 + Math.log10(1 + m.total) + (hv === m ? 100 : 0), fs: 13, w: 600, col: "--label-1", force: hv === m, mod: true });
+    for (const m of model.modules) cand.push({ key: `m:${m.id}`, text: m.name, sub: `${compact(m.cnt)} facts`, x: P.get(m)[0], y: P.get(m)[1], r: rs(m) + 2, a: dimA(m), pri: 200 + Math.log10(1 + m.total) + (hv === m ? 100 : 0), fs: 13, w: hv === m ? 700 : 600, col: "--label-1", force: hv === m, must: true, mod: true });
     cand.sort((p, q) => q.pri - p.pri);
+    const drawn = [0, 0];
+    const overlap = (x, y, w, h) => { let a = 0; for (const q of placed) { const ox = Math.min(x + w, q.x + q.w) - Math.max(x, q.x), oy = Math.min(y + h, q.y + q.h) - Math.max(y, q.y); if (ox > 0 && oy > 0) a += ox * oy; } return a; };
     for (const c of cand) {
-      const t = clip(c.text, c.mod ? 26 : 30), f1 = `${c.w} ${c.fs}px ${ff}`, f2 = `400 12px ${ff}`, w1 = tw(f1, t), w2 = c.sub ? tw(f2, c.sub) : 0, w = Math.max(w1, w2) + 6, h = c.sub ? c.fs + 16 : c.fs + 6, pad = labelOn.get(c.key) ? 0 : 10;
-      const spots = [[c.x - w / 2, c.y + c.r + 4], [c.x + c.r + 5, c.y - h / 2], [c.x - c.r - 5 - w, c.y - h / 2], [c.x - w / 2, c.y - c.r - 4 - h]];
-      let at = spots.find(([x, y]) => free(x - pad, y - pad, w + 2 * pad, h + 2 * pad)); if (!at && c.force) at = spots[0];
+      const t = clip(c.text, c.mod ? 26 : 30), f1 = `${c.w} ${c.fs}px ${ff}`, f2 = `400 12px ${ff}`, w1 = tw(f1, t), w2 = c.sub ? tw(f2, c.sub) : 0, w = Math.max(w1, w2) + 6, h = c.sub ? c.fs + 16 : c.fs + 6, pad = labelOn.get(c.key) || c.must ? 0 : 10;
+      // below, right, left, above, then further around; a label that must show takes the least-crowded spot when none is free
+      const spots = [[c.x - w / 2, c.y + c.r + 4, "c"], [c.x + c.r + 5, c.y - h / 2, "l"], [c.x - c.r - 5 - w, c.y - h / 2, "r"], [c.x - w / 2, c.y - c.r - 4 - h, "c"], [c.x + c.r + 5, c.y + c.r * 0.4, "l"], [c.x - c.r - 5 - w, c.y + c.r * 0.4, "r"], [c.x - w / 2, c.y + c.r + 6 + h, "c"], [c.x - w / 2, c.y - c.r - 6 - 2 * h, "c"]];
+      let at = spots.find(([x, y]) => free(x - pad, y - pad, w + 2 * pad, h + 2 * pad));
+      if (!at && (c.must || c.force)) { const ok = spots.filter(([x, y]) => x >= lx0 && x + w <= lx1 && y >= ly0 && y + h <= ly1), pool = ok.length ? ok : spots; at = pool.reduce((b2, s2) => (overlap(s2[0], s2[1], w, h) < overlap(b2[0], b2[1], w, h) ? s2 : b2)); at = [clamp(at[0], lx0, Math.max(lx0, lx1 - w)), clamp(at[1], ly0, Math.max(ly0, ly1 - h)), at[2]]; }
       labelOn.set(c.key, !!at); if (!at) continue;
-      const [x, y] = at, centered = at === spots[0] || at === spots[3], tx = centered ? x + (w - w1) / 2 : x + (at === spots[2] ? w - w1 - 3 : 3);
-      text(t, tx, y + c.fs, f1, c.col, c.a * A, true); if (c.sub) text(c.sub, centered ? x + (w - w2) / 2 : x + (at === spots[2] ? w - w2 - 3 : 3), y + c.fs + 14, f2, "--label-3", c.a * A, true);
-      placed.push({ x, y, w, h });
+      const [x, y, al] = at, ax = (ww) => (al === "c" ? x + (w - ww) / 2 : al === "l" ? x + 3 : x + w - ww - 3);
+      text(t, ax(w1), y + c.fs, f1, c.col, c.a * A, true); if (c.sub) text(c.sub, ax(w2), y + c.fs + 14, f2, "--label-3", c.a * A, true);
+      placed.push({ x, y, w, h }); drawn[c.mod ? 0 : 1]++;
     }
+    const lc = `${drawn[0]}/${drawn[1]}`; if (root.dataset.labels !== lc) root.dataset.labels = lc;   // module and sub-artifact labels drawn, readable by tests
     ctx.globalAlpha = 1;
   }
 
   // ---- frame loop: it renders only while something moves (camera, tweens, the settling sim, a drag, a scene fade) or something asked for a repaint; otherwise it idles
-  let last = performance.now(), ovA = 1;
+  let last = performance.now(), ovA = 1, frameNo = 0, lastSim = performance.now();
   const setT = (b, tx) => { if (b._t !== tx) { b._t = tx; b.style.transform = tx; } };
   const setRs = (b, v) => { if (b._rs !== v) { b._rs = v; b.style.setProperty("--rs", `${v}px`); } };
   function frame(tm) {
@@ -818,20 +853,28 @@ export function mount(host, app) {
     fan?.step(dt);
     const goOv = scene === "overview" ? 1 : 0, ovMoving = Math.abs(goOv - ovA) > 0.005;
     if (ovMoving) { ovA += (goOv - ovA) * (reduced() ? 1 : Math.min(1, dt * (goOv ? 7 : 9))); if (Math.abs(goOv - ovA) < 0.005) ovA = goOv; ov.style.opacity = ovA; ov.style.visibility = ovA < 0.01 ? "hidden" : "visible"; }
-    const simOn = scene === "overview" && !!sim && !reduced() && ovA > 0.05 && !document.hidden && sim.step();
+    // the sim settles and stops; then it only floats, ticking about every other frame (about 30 fps), and never under reduced motion
+    const live = scene === "overview" && !!sim && !reduced() && ovA > 0.05 && !document.hidden;
+    frameNo++; let simOn = false;
+    if (live && (sim.hot || (frameNo & 1) === 0)) { simOn = sim.step(tm - lastSim, true); lastSim = tm; }
     if (!(dirty || hadTw || camMoving || simOn || ovMoving || fanBusy || nd || drag)) { requestAnimationFrame(frame); return; }
     dirty = false;
     draw();
     if (ovA > 0.01) {
-      const k = cam.k, [cx, cy] = toScreen(0, 0), cr = clamp(46 * k, 34, 62), tcore = `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px)`;
+      const k = cam.k, [cx, cy] = toScreen(sim?.core.x ?? 0, sim?.core.y ?? 0), cr = clamp(46 * k, 34, 62), tcore = `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px)`;
       setT(coreBtn, tcore); if (coreBtn._cr !== cr) { coreBtn._cr = cr; coreBtn.firstChild.style.width = coreBtn.firstChild.style.height = `${2 * cr}px`; coreLabel.style.top = `${cr + 14}px`; }
       for (const n of nodes) { const d = n.d, [x, y] = toScreen(d.x, d.y); setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, Math.round(clamp(d.r * k, 19, 34))); }
+      // sub-artifact badges grow to a readable size inside the zoomed category and shrink back (with a fade) on the way out
+      let moving = false;
       for (const n of subNodes) {
-        const vis = inFocus(n.m) && (n.kind === "orb" || satsOn);
-        if (n.vis !== vis) { n.vis = vis; n.btn.classList.toggle("show", vis); }
-        if (!vis) continue;
-        const [x, y] = toScreen(n.o.x, n.o.y); n.r = n.kind === "orb" ? Math.round(clamp(n.o.r * k * 1.25, 13, 18)) : Math.round(clamp(n.o.r * k * 1.7, 9, 12)); setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, n.r);
+        const want = inFocus(n.m) && (n.kind === "orb" || satsOn);
+        if (n.want !== want) { n.want = want; n.tw = tm; n.btn.classList.toggle("show", want); }
+        const vis = want || tm - (n.tw ?? -1e9) < 450; n.vis = vis; if (!vis) { n.sz = null; continue; }
+        const tgt = n.kind === "orb" ? (inFocus(n.m) ? clamp(n.o.r * k * 2.4, 22, 30) : clamp(n.o.r * k * 1.25, 13, 18)) : inFocus(n.m) ? clamp(n.o.r * k * 3, 15, 20) : clamp(n.o.r * k * 1.7, 9, 12);
+        n.sz = n.sz == null ? tgt : n.sz + (tgt - n.sz) * Math.min(1, dt * 10); if (Math.abs(tgt - n.sz) > 0.3 || !want) moving = true;
+        const [x, y] = toScreen(n.o.x, n.o.y); n.r = Math.round(n.sz * 2) / 2; setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, n.r);
       }
+      if (moving) dirty = true;
     }
     requestAnimationFrame(frame);
   }
@@ -846,13 +889,13 @@ export function mount(host, app) {
     wake();
   }
   const ro = new ResizeObserver(() => { if (alive) { clearTimeout(ro.t); ro.t = setTimeout(resize, 60); } }); ro.observe(root);
-  const onTheme = () => { readPal(); if (tlG) drawTl(1); wake(); };
+  const onTheme = () => { readPal(); syncThemes(); if (tlG) drawTl(1); wake(); };
   window.addEventListener("fs-theme", onTheme); readPal();
   const r0 = root.getBoundingClientRect(); W = 0; H = 0; resize(); refreshDim(); renderSide(); crumbRender();
   requestAnimationFrame(frame);
 
   return {
-    unmount() { alive = false; C.view = { cam: { ...cam }, tgt: { ...tgt }, fitK, grpK }; C.groupFocus = groupFocus; C.period = period; C.min = sevFilter.min; C.openYr = openYr; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); root.remove(); document.documentElement.classList.remove("cn-on"); },
+    unmount() { alive = false; C.view = { cam: { ...cam }, tgt: { ...tgt }, fitK, grpK }; C.groupFocus = groupFocus; C.period = period; C.min = sevFilter.min; C.calYear = calYear; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); root.remove(); document.documentElement.classList.remove("cn-on"); },
     redraw: onTheme,
   };
 }

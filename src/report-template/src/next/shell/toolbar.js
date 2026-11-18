@@ -46,6 +46,7 @@ export function buildToolbar(app) {
   const meta = app.meta, src = meta.EvidenceSource ?? {};
   const scanned = hasDisplayZone() ? fmtInstantZone(meta.ScanStartUtc) : fmtDateTimeUtc(meta.ScanStartUtc ?? "");
   const pick = el("select", { class: "theme-pick no-print", id: "fs-theme", "aria-label": "Colour theme", onChange: (e) => setTheme(e.target.value) }, Object.entries(THEMES).map(([k, v]) => el("option", { value: k, selected: getTheme() === k ? "" : null }, v)));
+  window.addEventListener("fs-theme", () => { pick.value = getTheme(); });   // the constellation has its own picker; keep this one in step
   const copyLink = async () => {
     const url = location.href;
     try { await navigator.clipboard.writeText(url); return; } catch { /* file:// pages may refuse the async clipboard */ }

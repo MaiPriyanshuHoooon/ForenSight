@@ -90,11 +90,11 @@ export function layout(model, aspect = 1.4) {
     const r2 = rng(m.id.length * 977 + m.total), out = m.hub.modules.length > 1 ? Math.atan2(m.y - m.hub.cy, m.x - m.hub.cx) : Math.atan2(m.y, m.x), orbs = [], sats = [];
     const no = Math.min(m.subs.length, 5), ns = Math.min(Math.max(0, m.subs.length - no), 11);
     for (let i = 0; i < no; i++) {
-      const s = m.subs[i], th = out + (i - (no - 1) / 2) * 0.82 + (r2() - 0.5) * 0.4, d = m.r + 58 + r2() * 30;
+      const s = m.subs[i], th = out + (i - (no - 1) / 2) * 0.95 + (r2() - 0.5) * 0.3, d = m.r + 84 + r2() * 34;
       orbs.push({ x: m.x + Math.cos(th) * d, y: m.y + Math.sin(th) * d, r: 6 + Math.min(6, Math.log10(1 + s.count) * 1.5), worst: s.worst, count: s.count, sub: s.sub, bucket: s.bucket });
     }
     for (let i = 0; i < ns; i++) {
-      const s = m.subs[no + i], par = orbs.length ? orbs[i % orbs.length] : m, th = Math.atan2(par.y - m.y, par.x - m.x) + (r2() - 0.5) * 2.1, d = 30 + r2() * 34;
+      const s = m.subs[no + i], par = orbs.length ? orbs[i % orbs.length] : m, th = Math.atan2(par.y - m.y, par.x - m.x) + (r2() - 0.5) * 2.1, d = 46 + r2() * 40;
       sats.push({ x: par.x + Math.cos(th) * d, y: par.y + Math.sin(th) * d, r: 2.2 + Math.min(2.8, Math.log10(1 + s.count) * 0.8), worst: s.worst, count: s.count, sub: s.sub, bucket: s.bucket, to: orbs.length ? i % orbs.length : -1 });
     }
     m.orbs = orbs; m.sats = sats;

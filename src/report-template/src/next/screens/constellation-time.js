@@ -3,7 +3,7 @@ import { tierOf } from "./constellation-model.js";
 import { findFirstUse } from "./first-use.js";
 export { findFirstUse };
 
-export const WEEK = 604800000;
+export const WEEK = 604800000, DAY = 86400000;
 export const START = Date.UTC(1995, 0, 2);
 const ISO = /^\d{4}-\d\d-\d\d(?:[T ]|$)/;   // date-only values (a day column) count as timestamps
 const KEYISH = /(time|date|utc|created|modified|accessed|last|first|start|_at$|when)/i;
@@ -20,6 +20,7 @@ export function timeField(F) {
 /** { nW, w0, w1, fieldOf, series: Map<key,{all,sc,med,high,crit}>, sev:{med,high,crit} (all subs), mod: Map<moduleId,Int32Array>, total: Int32Array, dated, undated }; w0..w1 trims the 0.2% tails so one junk date cannot stretch the ruler. */
 export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 86400000, slice = 12, firstUse = null } = {}) {
   const pre = { total: 0, med: 0, high: 0, crit: 0, series: new Map(), mod: new Map() };
+  const nD = Math.ceil((limit - START) / DAY) + 1, dser = new Map(), dtot = new Int32Array(nD), dsev = { med: new Int32Array(nD), high: new Int32Array(nD), crit: new Int32Array(nD) };
   const nW = Math.ceil((limit - START) / WEEK) + 1, fieldOf = new Map(), series = new Map(), total = new Int32Array(nW), mod = new Map();
   let dated = 0, undated = 0, t0 = performance.now();
   for (let i = 0; i < facts.length; i++) {
@@ -33,6 +34,9 @@ export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 8640000
       p.all++; pre.total++; pre.mod.set(f.ModuleId, (pre.mod.get(f.ModuleId) ?? 0) + 1); if (r) p.sc++; if (r === "medium" || r === "high" || r === "critical") { p.med++; pre.med++; } if (r === "high" || r === "critical") { p.high++; pre.high++; } if (r === "critical") { p.crit++; pre.crit++; }
       dated++;
     } else {
+      const dd = Math.floor((t - START) / DAY); let ds = dser.get(key);
+      if (!ds) dser.set(key, (ds = { all: new Int32Array(nD), sc: new Int32Array(nD), med: new Int32Array(nD), high: new Int32Array(nD), crit: new Int32Array(nD) }));
+      { const r2 = tierOf(f); ds.all[dd]++; dtot[dd]++; if (r2) ds.sc[dd]++; if (r2 === "medium" || r2 === "high" || r2 === "critical") { ds.med[dd]++; dsev.med[dd]++; } if (r2 === "high" || r2 === "critical") { ds.high[dd]++; dsev.high[dd]++; } if (r2 === "critical") { ds.crit[dd]++; dsev.crit[dd]++; } }
       const w = Math.floor((t - START) / WEEK); let s = series.get(key);
       if (!s) series.set(key, (s = { all: new Int32Array(nW), sc: new Int32Array(nW), med: new Int32Array(nW), high: new Int32Array(nW), crit: new Int32Array(nW) }));
       s.all[w]++; total[w]++; const r = tierOf(f); if (r) s.sc[w]++; if (r === "medium") s.med[w]++; else if (r === "high" || r === "critical") { s.med[w]++; s.high[w]++; if (r === "critical") s.crit[w]++; }
@@ -46,7 +50,8 @@ export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 8640000
   for (let w = 0; w < nW; w++) { acc += total[w]; if (acc <= lo) w0 = w; if (acc < hi) w1 = w + 1; }
   w1 = Math.min(nW - 1, Math.max(w1, w0 + 1));
   if (firstUse != null) w0 = Math.max(0, Math.floor((firstUse - START) / WEEK));   // the list starts at the first-use week
-  return { nW, w0, w1: Math.max(w1, w0 + 1), fieldOf, series, mod, total, sev, dated, undated, firstUse, pre };
+  const d0 = firstUse != null ? Math.floor((firstUse - START) / DAY) : w0 * 7, d1 = Math.floor((Math.min(limit, Date.now()) - START) / DAY);
+  return { nW, w0, w1: Math.max(w1, w0 + 1), fieldOf, series, mod, total, sev, dated, undated, firstUse, pre, dser, dtot, dsev, d0, d1 };
 }
 
 export const weekMs = (w) => START + w * WEEK;
@@ -67,18 +72,43 @@ export const SERIES_KEY = ["all", "sc", "med", "high", "crit"];
 /** First week of a calendar year, as an index. */
 export const yearStartWeek = (yr) => Math.floor((Date.UTC(yr, 0, 1) - START) / WEEK);
 
-export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const firstWeekOn = (ms) => Math.ceil((ms - START) / WEEK);
-/** Year rows (newest first) with named month rows each; weeks belong to the month their Monday falls in. Months outside the first-use..last range are not listed; a year with no rows inside the range stays as a 0 row. Each row: {kind,label,yr,a,b,tot,med,high,crit,months}. */
-export function yearRows(T) {
-  const y0 = new Date(weekMs(T.w0)).getUTCFullYear(), y1 = new Date(weekMs(T.w1)).getUTCFullYear(), out = [];
-  const agg = (a, b) => ({ a, b, tot: sumRange(T.total, a, b), med: sumRange(T.sev.med, a, b), high: sumRange(T.sev.high, a, b), crit: sumRange(T.sev.crit, a, b) });
-  for (let yr = y1; yr >= y0; yr--) {
-    const a = Math.max(T.w0, firstWeekOn(Date.UTC(yr, 0, 1))), b = Math.min(T.w1, firstWeekOn(Date.UTC(yr + 1, 0, 1)) - 1);
-    if (a > b) continue;
-    const months = [];
-    for (let mo = 0; mo < 12; mo++) { const ma = Math.max(a, firstWeekOn(Date.UTC(yr, mo, 1))), mb = Math.min(b, firstWeekOn(Date.UTC(yr, mo + 1, 1)) - 1); if (ma <= mb) months.push({ kind: "month", label: MONTH_NAMES[mo], yr, ...agg(ma, mb) }); }
-    out.push({ kind: "year", label: String(yr), yr, ...agg(a, b), months });
-  }
+// ---- the calendar rail: days since START are the unit of a period, {d0,d1} inclusive; everything below is pure
+export const dayMs = (d) => START + d * DAY;
+export const dayIndex = (y, m, dd) => Math.floor((Date.UTC(y, m, dd) - START) / DAY);
+const ymd = (d) => { const x = new Date(dayMs(d)); return [x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate()]; };
+/** Years from first use to today, oldest first, each with its day span and the share of the rail's height it gets (proportional to its days, partial first and current years included). */
+export function yearSpans(T) {
+  const y0 = ymd(T.d0)[0], y1 = ymd(T.d1)[0], out = [], total = T.d1 - T.d0 + 1;
+  for (let yr = y0; yr <= y1; yr++) { const d0 = Math.max(T.d0, dayIndex(yr, 0, 1)), d1 = Math.min(T.d1, dayIndex(yr, 11, 31)); out.push({ yr, d0, d1, days: d1 - d0 + 1, share: (d1 - d0 + 1) / total }); }
   return out;
+}
+/** A month's days clipped to first use .. today, or null when none of it is in range. */
+export function monthSpan(T, y, m) { const d0 = Math.max(T.d0, dayIndex(y, m, 1)), d1 = Math.min(T.d1, dayIndex(y, m + 1, 0)); return d0 <= d1 ? { d0, d1 } : null; }
+export function yearSpan(T, y) { const d0 = Math.max(T.d0, dayIndex(y, 0, 1)), d1 = Math.min(T.d1, dayIndex(y, 11, 31)); return d0 <= d1 ? { d0, d1 } : null; }
+/** A click or a drag between two days is the range between them, whichever came first; shift extends the anchor to the clicked span. */
+export const rangeOf = (a, b) => ({ d0: Math.min(a, b), d1: Math.max(a, b) });
+export const extendPeriod = (anchor, p) => ({ d0: Math.min(anchor.d0, p.d0), d1: Math.max(anchor.d1, p.d1) });
+/** A period covering the whole first-use .. today span is All time (null). */
+export const normalizePeriod = (T, p) => (p && p.d0 <= T.d0 && p.d1 >= T.d1 ? null : p);
+const FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const dayName = (d) => { const [y, m, dd] = ymd(d); return `${dd} ${FULL[m]} ${y}`; };
+/** "12 March 2025", "March 2025", "2025" or "12 March 2025 to 3 June 2025" for a period. */
+export function describePeriod(T, p) {
+  if (!p) return "All time"; if (p.d0 === p.d1) return dayName(p.d0);
+  const [y0, m0] = ymd(p.d0), [y1, m1] = ymd(p.d1), ms = y0 === y1 && m0 === m1 ? monthSpan(T, y0, m0) : null, ys = y0 === y1 ? yearSpan(T, y0) : null;
+  if (ys && ys.d0 === p.d0 && ys.d1 === p.d1) return String(y0);
+  if (ms && ms.d0 === p.d0 && ms.d1 === p.d1) return `${FULL[m0]} ${y0}`;
+  return `${dayName(p.d0)} to ${dayName(p.d1)}`;
+}
+/** Week bins (7 days each, from the span's first day) of a year with their counts, for the year button's heat strip. */
+export function weekBins(T, span) {
+  const out = [];
+  for (let d = span.d0; d <= span.d1; d += 7) { const e = Math.min(span.d1, d + 6); out.push({ d0: d, d1: e, tot: sumRange(T.dtot, d, e), med: sumRange(T.dsev.med, d, e), high: sumRange(T.dsev.high, d, e), crit: sumRange(T.dsev.crit, d, e) }); }
+  return out;
+}
+/** One month as a Monday-first grid: `offset` blank cells, then one cell per day (valid only inside first use .. today), and the number of week rows. */
+export function monthGrid(T, y, m) {
+  const first = dayIndex(y, m, 1), n = dayIndex(y, m + 1, 0) - first + 1, offset = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7, days = [];
+  for (let i = 0; i < n; i++) { const d = first + i, ok = d >= T.d0 && d <= T.d1; days.push({ d, ok, tot: ok ? T.dtot[d] : 0, med: ok ? T.dsev.med[d] : 0, high: ok ? T.dsev.high[d] : 0, crit: ok ? T.dsev.crit[d] : 0 }); }
+  return { y, m, name: FULL[m], offset, days, rows: Math.ceil((offset + n) / 7) };
 }
