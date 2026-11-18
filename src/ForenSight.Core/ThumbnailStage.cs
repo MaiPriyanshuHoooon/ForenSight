@@ -157,6 +157,10 @@ public static class ThumbnailStage
     /// <summary>Folder under the operator's output folder that holds every rendered preview, uncapped.</summary>
     public const string ThumbsFolder = "thumbs";
 
+    /// <summary>Field key: JSON <c>[{"path","file","w","h"}]</c>, the other pictures a hit's value was seen in (loaded from <c>thumbs/</c>, never embedded); at most <see cref="MaxStrip"/>.</summary>
+    public const string StripField = "ThumbnailStrip";
+    public const int MaxStrip = 12;
+
     /// <summary>Field key: the match's box(es) on the preview, <c>x,y,w,h[;…]</c> in source pixels (for a PDF, the rendered page's pixels).</summary>
     public const string MatchRegionField = "matchRegion";
 
@@ -203,6 +207,18 @@ public static class ThumbnailStage
             }
             hits++;
             result.Add(WithSnippetOffsets(fact));
+            if (fact.Fields.GetValueOrDefault("alsoFoundAt") is { Length: > 0 } also)
+            {
+                var n = 0;   // a marked index (~i) queues the path for the strip only, not as the hit's own preview
+                foreach (var p in ScanRunner.AlsoFoundAtPaths(also))
+                {
+                    if (n >= MaxStrip) break;
+                    if (!ImageExtensions.Contains(Path.GetExtension(p)) || RefusePreview(fact, p, onTargetVolume) is not null) continue;
+                    n++;
+                    if (!byPath.TryGetValue(p, out var sl)) byPath[p] = sl = new List<int>();
+                    sl.Add(~i);
+                }
+            }
             if (!fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
                 continue;
             if (RefusePreview(fact, path, onTargetVolume) is { } refused)
@@ -235,6 +251,7 @@ public static class ThumbnailStage
             k => outcomes[k] = RenderToFile(paths[k], thumbsDir));
 
         int written = 0, factsWithFile = 0;
+        var strips = new Dictionary<int, List<object>>();
         var failures = new SortedDictionary<string, int>(StringComparer.Ordinal);
         for (var k = 0; k < paths.Length; k++)
         {
@@ -249,6 +266,15 @@ public static class ThumbnailStage
                 written++;
             foreach (var i in byPath[paths[k]])
             {
+                if (i < 0)
+                {
+                    if (o.RelativeFile is not null)
+                    {
+                        if (!strips.TryGetValue(~i, out var sl)) strips[~i] = sl = new List<object>();
+                        sl.Add(new { path = paths[k], file = o.RelativeFile, w = o.Width, h = o.Height });
+                    }
+                    continue;
+                }
                 var fields = new Dictionary<string, string?>(result[i].Fields);
                 if (o.RelativeFile is not null)
                 {
@@ -265,12 +291,15 @@ public static class ThumbnailStage
             }
         }
 
+        foreach (var (i, list) in strips)
+            result[i] = result[i] with { Fields = new Dictionary<string, string?>(result[i].Fields) { [StripField] = System.Text.Json.JsonSerializer.Serialize(list) } };
+
         var pdfLine = AttachPdfPreviews(result, pdfGroups, pdfHits, thumbsDir, sidecarBaseDirectory, pdfRenderer, footprint, degree, cancellationToken);
 
         footprint.Record(FootprintKind.Other, ModuleId,
             $"Hit previews (Gateway #16, amended 2026-11-12): {hits:N0} Medium/High/Critical hit(s); {paths.Length:N0} distinct file(s) " +
             $"qualified for an image preview and each was read at most once; {written:N0} preview(s) written to '{ThumbsFolder}/' inside " +
-            $"the operator's output folder (uncapped, never the target), referenced by {factsWithFile:N0} fact(s). Not rendered: " +
+            $"the operator's output folder (uncapped, never the target), referenced by {factsWithFile:N0} fact(s); {strips.Values.Sum(l => l.Count):N0} 'seen in' strip picture(s) on {strips.Count:N0} hit(s) (up to {MaxStrip} each, read from '{ThumbsFolder}/' not embedded). Not rendered: " +
             (failures.Count == 0 ? "none" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ". " +
             pdfLine + " Medium hits in non-image, non-PDF files are not opened. " +
             (refusals.Count == 0 ? "" : "Previews REFUSED without touching the path (a hit's path can be device data naming a share or another drive): " +

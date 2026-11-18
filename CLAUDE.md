@@ -318,6 +318,8 @@ it, per §4A).
 of one act, aggregate them. Ask: *would an investigator call this one event or several?* If one,
 emit one row.
 
+**Same rule across places:** one matched value (an email, a number, a keyword) seen in many files, records or fields is one hit listing every place (`alsoFoundAt`, `records`, `occurrences`) — never one row per file or per field (`docs/PLAN-HIT-VALUE-AGGREGATION.md`).
+
 ### 3. Module architectural requirements
 
 1. **Path exclusions by default.** Every file scanner, YARA module and carving routine takes default

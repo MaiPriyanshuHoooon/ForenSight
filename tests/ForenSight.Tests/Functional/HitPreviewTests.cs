@@ -75,6 +75,21 @@ public sealed class HitPreviewTests : IDisposable
     }
 
     [Fact]
+    public void A_value_hit_gets_a_strip_of_its_other_image_paths_and_skips_non_images()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var head = Jpeg(target.Path, "head.jpg"); var b = Jpeg(target.Path, "b.jpg"); var c = Jpeg(target.Path, "c.jpg");
+        var hit = Hit(head, Severity.Medium, new() { ["alsoFoundAt"] = string.Join("; ", b, c, Path.Combine(target.Path, "notes.txt")) });
+
+        var result = ThumbnailStage.Attach(new[] { hit }, new FootprintLog(), output.Path, 2, CancellationToken.None, onTargetVolume: _ => true);
+
+        using var strip = System.Text.Json.JsonDocument.Parse(result[0].Fields[ThumbnailStage.StripField]!);
+        Assert.Equal(2, strip.RootElement.GetArrayLength());   // the .txt is not a picture
+        Assert.All(strip.RootElement.EnumerateArray(), e => Assert.StartsWith("thumbs/", e.GetProperty("file").GetString()));
+    }
+
+    [Fact]
     public void One_source_shared_by_several_hits_is_decoded_and_written_once()
     {
         using var target = new TempDirectory();

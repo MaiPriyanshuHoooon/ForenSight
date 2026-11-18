@@ -50,10 +50,9 @@ public sealed class HitAggregationTests
         var text = Pages(2, i => "contact owner@example-corp.com");
         var facts = new[] { Doc("/Users/x/Documents/a.pdf", text, "abc"), Doc("/Users/x/Downloads/a (1).pdf", text, "abc"), Doc("/Users/x/Desktop/other.pdf", text, "def") };
         var hits = (await Run(facts)).Where(h => h.Fields.GetValueOrDefault("matchKind") == "pii:Email").ToList();
-        Assert.Equal(2, hits.Count);   // two distinct contents, not three files
-        var dup = Assert.Single(hits, h => h.Fields.ContainsKey("alsoFoundAt"));
-        Assert.Equal("2", dup.Fields["pathCount"]);
-        Assert.Equal("2", dup.Fields["occurrenceCount"]);   // the same two occurrences, not doubled by the copy
+        var h1 = Assert.Single(hits);   // one value, wherever it sits
+        Assert.Equal("3", h1.Fields["pathCount"]);
+        Assert.Equal("4", h1.Fields["occurrenceCount"]);   // 2 + 2: the byte-identical copy adds a path, not occurrences
     }
 
     [Fact]
@@ -66,36 +65,97 @@ public sealed class HitAggregationTests
         var one = Doc("/Users/x/Documents/one.pdf", Pages(40, _ => "the alpha shipment"));
         var three = Doc("/Users/x/Documents/three.pdf", Pages(40, i => i % 3 == 0 ? "alpha" : i % 3 == 1 ? "bravo" : "charlie"));
         var hits = (await Run(new[] { one, three }, sidecar.Path)).Where(h => h.SubArtifact == "Keyword Hit").ToList();
-        Assert.Equal(4, hits.Count);
-        var a = Assert.Single(hits, h => h.Fields["path"]!.EndsWith("one.pdf"));
-        Assert.Equal("40", a.Fields["occurrenceCount"]);
-        var lifted = hits.Where(h => h.Fields["path"]!.EndsWith("three.pdf")).ToList();
-        Assert.Equal(3, lifted.Count);
-        Assert.All(lifted, h => Assert.Contains("3 distinct list terms", h.Fields["confidence"]));
-        Assert.True(lifted[0].Severity > a.Severity);
+        Assert.Equal(3, hits.Count);   // alpha (both files), bravo, charlie
+        var alpha = Assert.Single(hits, h => h.Fields["matchedValue"] == "alpha");
+        Assert.EndsWith("three.pdf", alpha.Fields["path"]);   // the lifted occurrence is the headline
+        Assert.Contains("3 distinct list terms", alpha.Fields["confidence"]);
+        Assert.Equal("2", alpha.Fields["pathCount"]);
+        Assert.Contains("one.pdf", alpha.Fields["alsoFoundAt"]);
+        Assert.All(hits.Where(h => h.Fields["matchedValue"] != "alpha"), h => Assert.Contains("3 distinct list terms", h.Fields["confidence"]));
     }
 
     [Fact]
-    public async Task Pathless_records_are_each_their_own_place_never_one_scan_wide_bucket()
+    public async Task Same_email_in_40_different_photos_is_one_hit_listing_every_path()
+    {
+        var facts = Enumerable.Range(0, 40).Select(i => Doc($"/Users/x/Pictures/p{i}.png", "contact owner@example-corp.com", "sha" + i, "image"));
+        var hit = Assert.Single((await Run(facts)).Where(h => h.Fields.GetValueOrDefault("matchKind") == "pii:Email"));
+        Assert.Equal("40", hit.Fields["pathCount"]);
+        Assert.Equal(39, hit.Fields["alsoFoundAt"]!.Split("; ").Length);
+        Assert.Equal("40", hit.Fields["occurrenceCount"]);
+        using var occ = System.Text.Json.JsonDocument.Parse(hit.Fields["occurrences"]!);
+        Assert.Equal(40, occ.RootElement.GetArrayLength());
+        Assert.All(occ.RootElement.EnumerateArray(), o => Assert.False(string.IsNullOrEmpty(o.GetProperty("at").GetString())));
+    }
+
+    private static Fact Record(int id, string email) =>
+        new("macos.spotlight", "Spotlight Store", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["item_id"] = id.ToString(), ["notes"] = email, ["body"] = email });
+
+    [Fact]
+    public async Task Pathless_value_in_382_records_and_two_fields_is_one_hit_with_record_ids()
+    {
+        var facts = Enumerable.Range(0, 382).Select(i => Record(1000 + i, "owner@example-corp.com"));
+        var hit = Assert.Single((await Run(facts)).Where(h => h.Fields.GetValueOrDefault("matchKind") == "pii:Email"));
+        Assert.Equal("382", hit.Fields["recordCount"]);
+        Assert.Equal(382, hit.Fields["records"]!.Split("; ").Length);
+        Assert.StartsWith("item_id ", hit.Fields["records"]);
+        Assert.Equal("764", hit.Fields["occurrenceCount"]);
+    }
+
+    [Fact]
+    public async Task Pathless_keyword_terms_never_pool_across_records()
     {
         using var sidecar = new TempDirectory();
         Directory.CreateDirectory(Path.Combine(sidecar.Path, "keywords"));
         File.WriteAllText(Path.Combine(sidecar.Path, "keywords", "terms.txt"), "alpha\nbravo\ncharlie\n");
         static Fact Term(string t) => new("crossplatform.browserartifacts", "Search Terms", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["term"] = t });
         var hits = (await Run(new[] { Term("alpha plan"), Term("alpha plan"), Term("bravo"), Term("charlie") }, sidecar.Path)).Where(h => h.SubArtifact == "Keyword Hit").ToList();
-        Assert.Equal(4, hits.Count);   // two searches for the same term are two acts, not one hit with occurrenceCount 2
-        Assert.All(hits, h => Assert.False(h.Fields.ContainsKey("occurrenceCount")));
-        Assert.All(hits, h => Assert.DoesNotContain("distinct list terms", h.Fields.GetValueOrDefault("confidence") ?? ""));   // no co-occurrence across unrelated records
+        Assert.Equal(3, hits.Count);   // alpha twice is one hit with a count
+        Assert.Equal("2", Assert.Single(hits, h => h.Fields["matchedValue"] == "alpha").Fields["occurrenceCount"]);
+        Assert.All(hits, h => Assert.DoesNotContain("distinct list terms", h.Fields.GetValueOrDefault("confidence") ?? ""));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Equal_severity_prefers_the_user_file_occurrence(bool userFirst)
+    {
+        var user = Doc("/Users/x/Documents/a.pdf", "contact owner@example-corp.com", "s1");
+        var vendor = Doc("/usr/share/doc/b.pdf", "contact owner@example-corp.com", "s2");
+        var hit = Assert.Single((await Run(userFirst ? new[] { user, vendor } : new[] { vendor, user })).Where(h => h.Fields.GetValueOrDefault("matchKind") == "pii:Email"));
+        Assert.EndsWith("a.pdf", hit.Fields["path"]);
+        Assert.Contains("b.pdf", hit.Fields["alsoFoundAt"]);
     }
 
     [Fact]
-    public async Task Copies_past_the_listed_cap_are_counted_and_named_as_more()
+    public async Task Same_value_in_two_source_sub_artifacts_stays_two_hits()
+    {
+        var facts = new[] { Doc("/Users/x/Documents/a.pdf", "mail owner@example-corp.com"), Record(1, "owner@example-corp.com") };
+        Assert.Equal(2, (await Run(facts)).Count(h => h.Fields.GetValueOrDefault("matchKind") == "pii:Email"));
+    }
+
+    [Fact]
+    public async Task ScoredAt_lists_only_medium_plus_occurrences()
+    {
+        using var sidecar = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "keywords"));
+        File.WriteAllText(Path.Combine(sidecar.Path, "keywords", "terms.medium.txt"), "alpha\n");
+        var facts = new[] { Doc("/Users/x/Documents/a.pdf", "alpha", "s1"), Doc("/usr/share/doc/b.pdf", "alpha", "s2"), Doc("/Users/x/Documents/c.pdf", "alpha", "s3") };
+        var hit = Assert.Single((await Run(facts, sidecar.Path)).Where(h => h.SubArtifact == "Keyword Hit"));
+        Assert.EndsWith("a.pdf", hit.Fields["path"]);
+        Assert.Contains("b.pdf", hit.Fields["alsoFoundAt"]);
+        Assert.Contains("c.pdf", hit.Fields["scoredAt"]);
+        Assert.DoesNotContain("b.pdf", hit.Fields["scoredAt"]);
+    }
+
+    [Fact]
+    public async Task All_paths_are_listed_uncapped()
     {
         var text = Pages(1, _ => "contact owner@example-corp.com");
         var facts = Enumerable.Range(0, 202).Select(i => Doc($"/Users/x/Documents/copy{i}.pdf", text, "same")).ToArray();
         var hit = Assert.Single((await Run(facts)).Where(h => h.Fields.GetValueOrDefault("matchKind") == "pii:Email"));
         Assert.Equal("202", hit.Fields["pathCount"]);
-        Assert.EndsWith("; and 2 more", hit.Fields["alsoFoundAt"]);   // 200 listed (one is the headline), 201 others in all
+        Assert.Equal(201, hit.Fields["alsoFoundAt"]!.Split("; ").Length);
+        Assert.DoesNotContain("more", hit.Fields["alsoFoundAt"]);
     }
 
     [Fact]

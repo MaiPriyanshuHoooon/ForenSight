@@ -250,6 +250,10 @@ internal sealed class CorrelationEngine
             if (proj.EventIds is { } ids && !(f.TryGetValue("event_id", out var eid) && eid is not null && Array.IndexOf(ids, eid) >= 0) && !InSession(f, ids)) continue;
             if (proj.When is { } when && !when(fact)) continue;
             ObserveProjection(fact, index, proj, noisy);
+            // a value hit names every file it was seen in; each joins its own chains, as one hit per file did before
+            if (fact.ModuleId == "analyzers.keywordhash" && f.GetValueOrDefault("alsoFoundAt") is { Length: > 0 } also)
+                foreach (var p in ScanRunner.AlsoFoundAtPaths(also))
+                    ObserveProjection(fact with { Fields = new Dictionary<string, string?>(f) { ["path"] = p } }, index, proj, noisy);
         }
     }
 

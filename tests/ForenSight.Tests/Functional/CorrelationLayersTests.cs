@@ -183,6 +183,17 @@ public sealed class CorrelationLayersTests
         Assert.DoesNotContain(found, f => f.Fields["evidence"].Contains("lone_a.exe") && f.Fields["evidence"].Contains("lone_b.exe"));
     }
 
+    [Fact]
+    public void A_value_hit_joins_the_flagged_file_chains_of_every_path_in_alsoFoundAt()
+    {
+        const string helper = @"C:\Users\raj\Desktop\helper_y.exe";
+        int Mentions(Fact hit) => Findings(Run(Scenario().Where(f => f.SubArtifact != "Persistence Path Evasion").Append(hit))).Count(f => f.Fields.GetValueOrDefault("evidence", "").Contains("helper_y.exe"));
+        var alone = Finding("analyzers.keywordhash", "Keyword Hit", Severity.Medium, ("path", helper), ("matchedValue", "alpha"));
+        var listed = Finding("analyzers.keywordhash", "Keyword Hit", Severity.Medium, ("path", @"C:\Users\raj\Documents\other.txt"), ("matchedValue", "alpha"), ("alsoFoundAt", helper));
+        Assert.True(Mentions(alone) > 0);
+        Assert.Equal(Mentions(alone), Mentions(listed));   // one hit naming the file in alsoFoundAt chains exactly as the per-file hit did
+    }
+
     // ---- L5: nothing dropped ----------------------------------------------------------------------
 
     [Fact]
