@@ -250,6 +250,11 @@ test("hits in context: the selected head lists all its places, matched value pla
   assert.ok(tags(r.container, "MARK").every((m) => m.className === "abb-mark plain")); // bold + underline only, no fill
 });
 
+test("hits in context: places = pathCount + recordCount", () => {
+  const g = groupHits([hit("PII Hit", { matchedValue: "a", pathCount: "3", recordCount: "4" })]);
+  assert.equal(g[0].places, 7);
+});
+
 test("hits in context: places count records, occurrences get their own pill", () => {
   const rows = [hit("PII Hit", { matchedValue: "a@b.c", contextSnippet: "x a@b.c y", occurrenceCount: "3" }), hit("PII Hit", { matchedValue: "a@b.c", contextSnippet: "z a@b.c", occurrenceCount: "2" })];
   const r = show("hits-in-context", rows, { subArtifact: "PII Hit" });

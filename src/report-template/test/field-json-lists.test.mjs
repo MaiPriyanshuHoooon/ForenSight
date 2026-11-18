@@ -21,3 +21,8 @@ test("a value that is not the engine's shape is left as it is", () => {
   assert.equal(fieldValueFor("steps", "[not json"), "[not json");
   assert.equal(fieldValueFor("steps", "3 steps"), "3 steps");
 });
+
+test("each place of a value hit renders one per line", () => {
+  const v = JSON.stringify([{ at: "/a/x.pdf", field: "text", page: 3, snippet: "mail a@b.c now" }, { at: "item_id 9", field: "contact_email", snippet: "a@b.c" }]);
+  assert.equal(fieldValueFor("occurrences", v), "1. /a/x.pdf · text · p.3 · mail a@b.c now\n2. item_id 9 · contact_email · a@b.c");
+});

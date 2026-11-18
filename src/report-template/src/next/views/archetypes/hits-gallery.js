@@ -6,7 +6,7 @@ import { fmtN } from "../../../modules/dom.js";
 import { severityTier } from "../../../modules/theme.js";
 import { prettyEnum } from "../drawer.js";
 import { searchBox, trunc, nice } from "./shared.js";
-import { zoomButton } from "../lightbox.js";
+import { zoomButton, zoomImage } from "../lightbox.js";
 
 export const HIT_SUBS = new Set(["PII Hit", "Regex Hit", "Keyword Hit", "Crypto Address Watchlist Hit", "Hash Match"]);
 const RANK = { medium: 1, high: 2, critical: 3 }, SEV_LABEL = { critical: "Critical", high: "High", medium: "Medium" };
@@ -53,10 +53,17 @@ export function hitTile(i, list, { open, clampRO, onClick }) {
   const fallback = () => { pv.classList.remove("img"); pv.replaceChildren(snippetCard("Preview file not found"), badge()); cell.querySelector(".vw-zoombtn")?.remove(); };
   const im = i.img ? previewEl(i.x, { onFail: fallback }) : null;
   if (im) pv.append(el("div", { class: "hg-pvc" }, im), badge()); else pv.append(snippetCard(), badge());
+  const seen = i.photos > 1 ? `Seen in ${fmtN(i.photos)} photos` : i.places > 1 ? `${fmtN(i.places)} files` : "";
+  const base = i.note ?? ((i.file || (i.src ? `from ${i.src}` : "No file")) + (i.rep ? ` · ${i.rep}` : ""));
   const b = el("button", { type: "button", class: "ct-tile hg-tile", title: i.title ?? `${i.kind}${i.value ? `: ${i.value}` : ""}${i.file ? ` in ${i.file}` : ""}` }, [pv, el("div", { class: "ct-cap" }, [
-    el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, i.note ?? ((i.file || (i.src ? `from ${i.src}` : "No file")) + (i.rep ? ` · ${i.rep}` : "")))])]);
+    el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, seen ? `${seen} · ${base}` : base)])]);
   b.addEventListener("click", onClick ?? (() => open(i.f, list.map((z) => z.f), { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.src || i.kind })));
-  const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note: i.value ? `${i.kind}: ${i.value}` : i.kind })) : null]);
+  const note = i.value ? `${i.kind}: ${i.value}` : i.kind;
+  const thumbs = (i.strip?.length ?? 0) > 1 ? el("div", { class: "hg-strip" }, [...i.strip.slice(0, 6).map((e) => {
+    const sb = el("button", { type: "button", class: "hg-sth", title: e.file || "Picture", "aria-label": `Zoom in on ${e.file || "picture"}` }, previewEl(e.F, { onFail: () => sb.remove() }));
+    sb.addEventListener("click", () => zoomImage(e.F, { title: e.file || i.kind, note })); return sb;
+  }), i.strip.length > 6 ? el("span", { class: "hg-more" }, `+${fmtN(i.strip.length - 6)}`) : null].filter(Boolean)) : null;
+  const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note })) : null, thumbs]);
   return cell;
 }
 
