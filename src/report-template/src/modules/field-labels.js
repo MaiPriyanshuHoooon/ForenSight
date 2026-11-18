@@ -37,6 +37,8 @@ const FIELD_LABELS = {
   records: "Found In Records",
   scoredAt: "Also At (Medium or above)",
   alsoFoundAt: "Also Found At",
+  foundIn: "Found In",
+  sourceHits: "Each Source (source, severity, confidence, where, field, context)",
   is_directory: "Item Type",
   // §4A: raw field names never ship as headers. sha256 is the digest of the one file a row names; source_doc_sha256 is the same
   // kind of digest, stamped on every row extracted from a file, and the value that proves two paths hold identical contents.
@@ -185,6 +187,7 @@ export function fieldValueFor(key, value) {
 // The correlation engine stores its finding steps and coverage rules as JSON arrays; shown as numbered lines.
 const JSON_LISTS = {
   occurrences: (x) => x.snippet != null && [x.at, x.field, x.page && "p." + x.page, x.snippet].filter(Boolean).join(" · "),
+  sourceHits: (x) => x.src != null && [x.src, x.sev, x.conf, x.at, x.field, x.snippet].filter(Boolean).join(" · "),
   steps: (x) => x.step && [x.step, fmtInstant(x.act_utc), x.item, x.account].filter(Boolean).join(" · "),
   rules: (x) => x.rule_id && `${x.rule_id} ${x.name ?? ""}: ${x.status ?? ""}${x.found ? ` (${x.found} found)` : ""}`,
 };

@@ -42,13 +42,19 @@ export async function createApp(shell, hooks = {}) {
   const summary = summarizeIndex(rawIndex, index, shown);
 
   const grouping = new Map();
-  const loaded = new Map();
+  const loaded = new Map(), merged = new WeakSet();
   // a module's island decoded once; rejects (never a silent empty) when the island is corrupt
   const load = (moduleId) => {
     if (!loaded.has(moduleId)) loaded.set(moduleId, readModuleFacts(moduleId).then(() => {
       if (splitGroups.has(moduleId)) return splitGroups.get(moduleId);
       if (!grouping.has(moduleId)) grouping.set(moduleId, groupFacts(moduleFactsNow(moduleId) ?? []).get(moduleId) ?? new Map());
       return grouping.get(moduleId);
+    }).then(async (g) => {
+      // display-level merge: the same value from several sources is one row in the PII, Keyword and Regex tables (facts.json stays per source)
+      if (moduleId !== "analyzers.keywordhash" || merged.has(g)) return g;
+      const { MERGED_HIT_SUBS, mergeHits } = await import("./screens/gallery-model.js");
+      for (const sub of MERGED_HIT_SUBS) if (g.has(sub)) g.set(sub, mergeHits(g.get(sub)));
+      merged.add(g); return g;
     }));
     return loaded.get(moduleId);
   };
