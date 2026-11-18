@@ -45,3 +45,13 @@ test("story anchors its months at first use and keeps earlier acts as one counte
   assert.equal(anchorCounts(new Map([["2019-03-01", 4]]), null).pre, null);
 });
 
+
+test("a Story range route parses (earlier day first), a single day is not a range, and counts are scoped to it", async () => {
+  const { parseRange, inRange, scopeCounts } = await import("../src/next/screens/story-model.js");
+  assert.deepEqual(parseRange("2025-02-10..2025-05-01"), { from: "2025-02-10", to: "2025-05-01" });
+  assert.deepEqual(parseRange("2025-05-01..2025-02-10"), { from: "2025-02-10", to: "2025-05-01" });
+  for (const bad of ["2025-02-10", "f", "", undefined, "2025-02-10..", "x..y"]) assert.equal(parseRange(bad), null);
+  const r = parseRange("2025-02-10..2025-05-01"); assert.ok(inRange("2025-03-01", r)); assert.ok(!inRange("2025-05-02", r)); assert.ok(inRange("anything", null));
+  const scoped = scopeCounts(new Map([["2025-02-09", 3], ["2025-02-10", 4], ["2025-04-30", 5], ["2025-05-02", 6]]), r);
+  assert.deepEqual([...scoped.keys()], ["2025-02-10", "2025-04-30"]);
+});

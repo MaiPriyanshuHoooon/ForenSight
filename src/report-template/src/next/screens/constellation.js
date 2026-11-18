@@ -223,6 +223,7 @@ export function mount(host, app) {
   let calYear = C.calYear ?? null, anchorP = null, dragSel = null;
   const sameP = (a, b) => !!a && !!b && a.d0 === b.d0 && a.d1 === b.d1;
   const periodText = () => describePeriod(T, period);
+  const isoDay = (d) => new Date(dayMs(d)).toISOString().slice(0, 10), storyHref = (p) => (p.d0 === p.d1 ? `#/story/${isoDay(p.d0)}` : `#/story/${isoDay(p.d0)}..${isoDay(p.d1)}`);
   const heatT = (v, max) => (v ? Math.min(1, Math.log1p(v) / Math.log1p(Math.max(1, max))) : 0);
   const tone = (r) => (r.crit ? " s4" : r.high ? " s3" : r.med ? " s2" : "") + (r.tot ? "" : " z");
   const inP = (d) => !!period && d >= period.d0 && d <= period.d1;
@@ -232,15 +233,25 @@ export function mount(host, app) {
     if (reduced() || !rBody.animate) { render(); return; }
     rBody.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110 }).onfinish = () => { render(); rBody.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.32,.72,0,1)" }); };
   }
+  // a smooth activity line for one year (time runs left to right inside its box), scaled by square root against the year's own busiest week so no year looks empty
+  function sparkOf(bins) {
+    const n = bins.length, mx = Math.max(1, ...bins.map((b) => b.tot)), pts = bins.map((b, i) => [((i + 0.5) / Math.max(1, n)) * 100, 94 - Math.sqrt(b.tot / mx) * 74]);
+    if (pts.length === 1) pts.push([pts[0][0] + 0.01, pts[0][1]]);
+    const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))]; let d = `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
+    for (let i = 0; i < pts.length - 1; i++) { const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), y = (v) => clamp(v, 2, 96).toFixed(2); d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(2)} ${y(p1[1] + (p2[1] - p0[1]) / 6)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(2)} ${y(p2[1] - (p3[1] - p1[1]) / 6)} ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`; }
+    const sv = svg("svg", { class: "spark", viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" }); sv.append(svg("path", { class: "sa", d: `${d} L${pts[pts.length - 1][0].toFixed(2)} 100 L${pts[0][0].toFixed(2)} 100 Z` }), svg("path", { class: "sl", d }));
+    const marks = bins.map((b, i) => ({ b, i })).filter((x) => x.b.med).sort((p, q) => (q.b.crit - p.b.crit) || (q.b.high - p.b.high) || (q.b.med - p.b.med)).slice(0, 14).map(({ b, i }) => el("i", { class: `mk ${b.crit ? "s4" : b.high ? "s3" : "s2"}`, style: `left:${pts[i][0].toFixed(1)}%;top:${pts[i][1].toFixed(1)}%` }));
+    return [sv, ...marks];
+  }
   function renderYears() {
-    const spans = yearSpans(T), bins = spans.map((sp) => weekBins(T, sp)), wmax = Math.max(1, ...bins.flat().map((b) => b.tot));
+    const spans = yearSpans(T), bins = spans.map((sp) => weekBins(T, sp));
     rBody.classList.remove("incal");
     rBody.replaceChildren(...spans.map((sp, i) => {
       const tot = sumRange(T.dtot, sp.d0, sp.d1), on = !!period && sp.d0 >= period.d0 && sp.d1 <= period.d1, part = !on && !!period && sp.d0 <= period.d1 && sp.d1 >= period.d0;
-      const strip = el("span", { class: "strip" }, bins[i].map((b) => el("i", { class: `w${tone(b)}`, style: `--t:${heatT(b.tot, wmax).toFixed(2)}` })));
-      strip.addEventListener("pointermove", (e) => { const r = strip.getBoundingClientRect(), b = bins[i][clamp(Math.floor(((e.clientY - r.top) / r.height) * bins[i].length), 0, bins[i].length - 1)]; railTip(e, [describePeriod(T, { d0: b.d0, d1: b.d1 }), `${fmtN(b.tot)} rows`, ...(b.med ? [`${fmtN(b.med)} Medium or worse`] : []), ...(b.high ? [`${fmtN(b.high)} High or worse`] : [])]); });
-      strip.addEventListener("pointerleave", hideRailTip);
-      return el("button", { type: "button", class: `yr${on ? " on" : part ? " part" : ""}`, style: `flex:${sp.days} 1 0`, "aria-pressed": String(on), "aria-label": `${sp.yr}: ${fmtN(tot)} rows. Open its calendar; shift-click selects the year`, onClick: (e) => (e.shiftKey ? pickSpan(yearSpan(T, sp.yr), true) : openYear(sp.yr)) }, [el("span", { class: "yl" }, [el("b", {}, String(sp.yr)), el("small", {}, fmtN(tot))]), strip]);
+      const ch = el("span", { class: "ch" }, sparkOf(bins[i]));
+      ch.addEventListener("pointermove", (e) => { const r = ch.getBoundingClientRect(), b = bins[i][clamp(Math.floor(((e.clientX - r.left) / r.width) * bins[i].length), 0, bins[i].length - 1)]; railTip(e, [describePeriod(T, { d0: b.d0, d1: b.d1 }), `${fmtN(b.tot)} rows`, ...(b.med ? [`${fmtN(b.med)} Medium or worse`] : []), ...(b.high ? [`${fmtN(b.high)} High or worse`] : [])]); });
+      ch.addEventListener("pointerleave", hideRailTip);
+      return el("button", { type: "button", class: `yr${on ? " on" : part ? " part" : ""}`, style: `flex:${sp.days} 1 0`, "aria-pressed": String(on), "aria-label": `${sp.yr}: ${fmtN(tot)} rows. Open its calendar and select the year; shift-click selects without opening`, onClick: (e) => (e.shiftKey ? pickSpan(yearSpan(T, sp.yr), true) : openYear(sp.yr)) }, [ch, el("span", { class: "yl" }, [el("b", {}, String(sp.yr)), el("small", {}, fmtN(tot))])]);
     }));
   }
   function renderCal(yr) {
@@ -268,7 +279,7 @@ export function mount(host, app) {
     if (!T) return;
     const keep = rBody.scrollTop; calYear != null ? renderCal(calYear) : renderYears(); rBody.scrollTop = keep;
     rAll.setAttribute("aria-pressed", String(!period));
-    rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} rows, undated modules included` : `${fmtN(T.dated)} dated rows`), ...(period ? [el("a", { class: "cn-pill sm story", href: `#/story/${new Date(dayMs(period.d0)).toISOString().slice(0, 10)}`, title: "Story opens at the chapter that holds this period's first day" }, ["Open this period in Story", icon("chevron")])] : []));
+    rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} rows, undated modules included` : `${fmtN(T.dated)} dated rows`), ...(period ? [el("a", { class: "cn-pill sm story", href: storyHref(period), title: "Story scoped to this period" }, ["Open this period in Story", icon("chevron")])] : []));
     rFoot.textContent = `${fmtN(T.undated)} rows carry no date and are never hidden by a period.${T.firstUse == null ? " No install date was found." : ""}`;
   }
   // a click on a day or a month, a drag across days, or a shift-click that extends the last pick
@@ -772,7 +783,7 @@ export function mount(host, app) {
     ctx.fillStyle = cc("--label-2", light ? 0.1 : 0.2);
     for (const s of stars) { const x = (s.x - cam.x * s.z) * kk * 0.55 + W / 2, y = (s.y - cam.y * s.z) * kk * 0.55 + H / 2; if (x < 0 || y < 0 || x > W || y > H) continue; ctx.fillRect(x, y, s.r, s.r); }
     const dimA = (m) => (modOk(m) ? 1 : 0.14), hv = hovered?.d ?? peek ?? null, P = new Map(model.modules.map((m) => [m, toScreen(m.x, m.y)]));
-    const rs = (m) => clamp(m.r * kk, 19, 34), mx = Math.max(...model.modules.map((m) => Math.log10(1 + m.total)), 1);
+    const rs = (m) => m.sz ?? clamp(m.r * kk, 19, 34), mx = Math.max(...model.modules.map((m) => Math.log10(1 + m.total)), 1);
     if (groupFocus) { const base = grpK || fitK; if (!satsOn && kk >= base * 1.55) satsOn = true; else if (satsOn && kk < base * 1.35) satsOn = false; } else satsOn = false;
     // group regions: one clearly separated area per investigator category, named at its top
     regions = [];
@@ -861,14 +872,15 @@ export function mount(host, app) {
     if (ovA > 0.01) {
       const k = cam.k, [cx, cy] = toScreen(sim?.core.x ?? 0, sim?.core.y ?? 0), cr = clamp(46 * k, 34, 62), tcore = `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px)`;
       setT(coreBtn, tcore); if (coreBtn._cr !== cr) { coreBtn._cr = cr; coreBtn.firstChild.style.width = coreBtn.firstChild.style.height = `${2 * cr}px`; coreLabel.style.top = `${cr + 14}px`; }
-      for (const n of nodes) { const d = n.d, [x, y] = toScreen(d.x, d.y); setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, Math.round(clamp(d.r * k, 19, 34))); }
-      // sub-artifact badges grow to a readable size inside the zoomed category and shrink back (with a fade) on the way out
+      // inside the zoomed category the module badge is the big one (about 60 px) and its sub-artifacts about 38 px; on the overview the sizes stay as they were
       let moving = false;
+      for (const n of nodes) { const d = n.d, [x, y] = toScreen(d.x, d.y), tgt = inFocus(d) ? clamp(d.r * k, 29, 32) : clamp(d.r * k, 19, 34); d.sz = d.sz == null ? tgt : d.sz + (tgt - d.sz) * Math.min(1, dt * 10); if (Math.abs(tgt - d.sz) > 0.3) moving = true; setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, Math.round(d.sz * 2) / 2); }
+      // sub-artifact badges ease to their size inside the zoomed category and shrink back (with a fade) on the way out
       for (const n of subNodes) {
         const want = inFocus(n.m) && (n.kind === "orb" || satsOn);
         if (n.want !== want) { n.want = want; n.tw = tm; n.btn.classList.toggle("show", want); }
         const vis = want || tm - (n.tw ?? -1e9) < 450; n.vis = vis; if (!vis) { n.sz = null; continue; }
-        const tgt = n.kind === "orb" ? (inFocus(n.m) ? clamp(n.o.r * k * 2.4, 22, 30) : clamp(n.o.r * k * 1.25, 13, 18)) : inFocus(n.m) ? clamp(n.o.r * k * 3, 15, 20) : clamp(n.o.r * k * 1.7, 9, 12);
+        const tgt = n.kind === "orb" ? (inFocus(n.m) ? clamp(n.o.r * k * 2, 18, 20) : clamp(n.o.r * k * 1.25, 13, 18)) : inFocus(n.m) ? clamp(n.o.r * k * 2.4, 12, 14) : clamp(n.o.r * k * 1.7, 9, 12);
         n.sz = n.sz == null ? tgt : n.sz + (tgt - n.sz) * Math.min(1, dt * 10); if (Math.abs(tgt - n.sz) > 0.3 || !want) moving = true;
         const [x, y] = toScreen(n.o.x, n.o.y); n.r = Math.round(n.sz * 2) / 2; setT(n.btn, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); setRs(n.btn, n.r);
       }

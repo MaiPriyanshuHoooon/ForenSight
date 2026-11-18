@@ -164,18 +164,28 @@ export function recentDays(appRows) {
   return days;
 }
 
-/** Everything Story draws, from the facts. */
-export function buildModel(facts, ref) {
+/** "2025-02-10..2025-05-01" as { from, to } (earlier first); a single day or anything else is null. */
+export function parseRange(s) {
+  const m = /^(\d{4}-\d\d-\d\d)\.\.(\d{4}-\d\d-\d\d)$/.exec(String(s ?? "")); if (!m) return null;
+  const [from, to] = [m[1], m[2]].sort(); return { from, to };
+}
+/** True when a local day key is inside the range (always true without one). */
+export const inRange = (day, r) => !r || (day >= r.from && day <= r.to);
+/** Day counts restricted to a range. */
+export function scopeCounts(counts, r) { if (!r) return counts; const out = new Map(); for (const [k, n] of counts) if (inRange(k, r)) out.set(k, n); return out; }
+
+/** Everything Story draws, from the facts; with a range, only its days, acts and findings. */
+export function buildModel(facts, ref, rng = null) {
   const act = facts.filter((f) => f.SubArtifact === "Activity Day"), off = toLocal(ref) - ref;
-  const firstUse = findFirstUse(facts), { counts, pre } = anchorCounts(localDayCounts(act, off), firstUse, off);
+  const firstUse = findFirstUse(facts), anch = anchorCounts(localDayCounts(act, off), firstUse, off), counts = scopeCounts(anch.counts, rng), pre = anch.pre;
   const chapters = buildChapters(counts), blocks = foldBlocks(chapters);
   const appRows = facts.filter((f) => f.SubArtifact === "App Usage" && f.ModuleId === "macos.artifacts");
-  const findings = buildStory(facts), dated = findings.filter((f) => f.t0 != null).map((f) => ({ t: f.t0, day: localKey(f.t0), kind: "Finding", name: f.line, src: f.rule ?? "Correlated finding", score: SCORE.Finding, f }));
-  const raw = [...collectActs(facts), ...firstUses(appRows)], all = aggregate([...raw, ...dated]);
+  const findings = buildStory(facts), dated = findings.filter((f) => f.t0 != null).map((f) => ({ t: f.t0, day: localKey(f.t0), kind: "Finding", name: f.line, src: f.rule ?? "Correlated finding", score: SCORE.Finding, f })).filter((d) => inRange(d.day, rng));
+  const raw = [...collectActs(facts), ...firstUses(appRows)].filter((x) => inRange(x.day, rng)), all = aggregate([...raw, ...dated]);
   const web = new Map(), sea = new Map(), bump = (m, t) => { if (t != null) { const k = localKey(t); m.set(k, (m.get(k) ?? 0) + 1); } };
   for (const f of facts) { if (f.SubArtifact === "Browsing History") bump(web, ms(f.Fields?.visit_time_utc)); else if (f.SubArtifact === "Search Terms") bump(sea, ms(f.Fields?.searched_at_utc)); }
   const sum = (m, a, b) => { let n = 0; for (const [k, v] of m) if (k >= a && k <= b) n += v; return n; };
   for (const c of chapters) { c.key = topActs(all.filter((x) => x.day >= c.a && x.day <= c.b)); c.web = sum(web, c.a, c.b); c.search = sum(sea, c.a, c.b); }
-  const undated = findings.filter((f) => f.t0 == null);
-  return { counts, pre, firstUse, chapters, blocks, all, raw, dated, undated, appRows, off, first: [...counts.keys()].sort()[0], last: [...counts.keys()].sort().pop(), activeDays: counts.size, days: appRows.length ? recentDays(appRows) : new Map() };
+  const undated = rng ? [] : findings.filter((f) => f.t0 == null), hiddenUndated = rng ? findings.filter((f) => f.t0 == null).length : 0;
+  return { range: rng, hiddenUndated, counts, pre, firstUse, chapters, blocks, all, raw, dated, undated, appRows, off, first: [...counts.keys()].sort()[0], last: [...counts.keys()].sort().pop(), activeDays: counts.size, days: appRows.length && !rng ? recentDays(appRows) : new Map() };
 }

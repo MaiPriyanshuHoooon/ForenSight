@@ -7,7 +7,7 @@ import { cleanText } from "../shell/text.js";
 import { sheet, tip } from "../shell/kit.js";
 import { icon, sv } from "../shell/icons.js";
 import { pageHead, sectionH, empty, card, seg, plural, h4, kvRows, preBox } from "../shell/ui.js";
-import { buildModel, range, span, oneDate, weekdayDate, daysBetween, addDays, monthName, monthTotals, episodes, MONTH_LADDER_DAYS } from "./story-model.js";
+import { parseRange, buildModel, range, span, oneDate, weekdayDate, daysBetween, addDays, monthName, monthTotals, episodes, MONTH_LADDER_DAYS } from "./story-model.js";
 import "./top.css";
 import { STAGES } from "../../modules/insight-story.js";
 import { sevPill } from "./evkit.js";
@@ -44,12 +44,13 @@ export async function mount(host, app, { args = [] } = {}) {
   host.replaceChildren();
   const cov = facts.find((f) => f.SubArtifact === "Correlation Coverage" && f.ModuleId === "analyzers.correlation");
   const ref = ms(cov?.Fields?.reference_time_utc) ?? Date.now();
-  const M = buildModel(facts, ref), st = { order: "new", open: new Set(), sparse: new Set(), allDays: false, view: "inv", sel: null, stage: null };
+  const rng = parseRange(args[0]), M = buildModel(facts, ref, rng), st = { order: "new", open: new Set(), sparse: new Set(), allDays: false, view: "inv", sel: null, stage: null };
   if (M.chapters.length) st.open.add(M.chapters[M.chapters.length - 1].a); // only the current chapter starts open
   const seq = el("div", { class: "story-seq" }), und = M.undated, chapView = el("div", {}), invView = el("div", {});
   const orderSeg = seg([["new", "Newest first"], ["old", "Oldest first"]], () => st.order, (v) => { st.order = v; draw(); drawInv(); });
   const viewSeg = seg([["inv", "Investigation"], ["chap", "Chapters"]], () => st.view, (v) => { st.view = v; invView.hidden = v !== "inv"; chapView.hidden = v !== "chap"; });
   host.appendChild(pageHead("Story", M.activeDays ? "The events worth knowing about, newest first, with where each sits in the sequence of an intrusion or misuse. Chapters shows how the machine was used over time." : "Dated acts and findings, placed on a timeline.", el("div", { class: "flex gap3", style: "align-items:center;flex-wrap:wrap" }, [viewSeg, orderSeg])));
+  if (rng) host.append(el("div", { class: "story-range", role: "status" }, [el("span", {}, [`Showing ${oneDate(rng.from)} \u2013 ${oneDate(rng.to)}`, M.hiddenUndated ? ` \u00b7 ${plural(M.hiddenUndated, "finding")} with no time not shown` : "", " \u00b7 "]), el("button", { type: "button", class: "btn ghost", onClick: () => app.go("#/story") }, "Clear")]));
   host.append(invView, chapView); chapView.hidden = true;
 
   if (!M.activeDays && !M.dated.length) chapView.appendChild(card("Story", null, empty("The scan holds no dated activity for this machine. An empty story is a result, not a failure; see Correlation coverage for what was checked.")));
@@ -62,7 +63,7 @@ export async function mount(host, app, { args = [] } = {}) {
   if (flow) chapView.append(el("div", { style: "height:var(--s6)" }), flow);
   drawInv();
 
-  const fid = args[0] === "f" ? args[1] : args[0], hit = fid && !/^\d{4}-\d\d-\d\d$/.test(fid) ? M.dated.find((d) => d.f.id === fid)?.f ?? und.find((f) => f.id === fid) : null;
+  const fid = args[0] === "f" ? args[1] : args[0], hit = fid && !rng && !/^\d{4}-\d\d-\d\d$/.test(fid) ? M.dated.find((d) => d.f.id === fid)?.f ?? und.find((f) => f.id === fid) : null;
   if (hit) setTimeout(() => findingSheet(app, hit), 60);
   else if (/^\d{4}-\d\d-\d\d$/.test(args[0] ?? "")) { const c = M.chapters.find((x) => args[0] >= x.a && args[0] <= x.b); if (c) { st.open.add(c.a); draw(); setTimeout(() => seq.querySelector(`[data-ch="${c.a}"]`)?.scrollIntoView({ block: "start" }), 60); } }
   return {};
