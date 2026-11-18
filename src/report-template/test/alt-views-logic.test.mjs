@@ -234,9 +234,9 @@ test("hits in context: grouped by sub-artifact and matched value, places sum eac
   assert.equal(valueOf(hit("Hash Match", { address: "a", sha256: "b" })), "a");
 });
 
-test("hits in context: places sums pathCount across facts", () => {
-  const g = groupHits([hit("Keyword Hit", { matchedValue: "a", pathCount: "3" }), hit("Keyword Hit", { matchedValue: "a", pathCount: "2" })]);
-  assert.equal(g[0].places, 5);
+test("hits in context: places count distinct paths, pathless facts count via recordCount", () => {
+  const g = groupHits([hit("Keyword Hit", { matchedValue: "a", path: "/u/x", alsoFoundAt: "/u/y" }), hit("Keyword Hit", { matchedValue: "a", path: "/u/x" }), hit("Keyword Hit", { matchedValue: "a", recordCount: "2" })]);
+  assert.equal(g[0].places, 4);
 });
 
 test("hits in context: the selected head lists all its places, matched value plain", () => {
@@ -250,9 +250,9 @@ test("hits in context: the selected head lists all its places, matched value pla
   assert.ok(tags(r.container, "MARK").every((m) => m.className === "abb-mark plain")); // bold + underline only, no fill
 });
 
-test("hits in context: places = pathCount + recordCount", () => {
-  const g = groupHits([hit("PII Hit", { matchedValue: "a", pathCount: "3", recordCount: "4" })]);
-  assert.equal(g[0].places, 7);
+test("hits in context: a pathless fact's places are its recordCount", () => {
+  const g = groupHits([hit("PII Hit", { matchedValue: "a", recordCount: "4" })]);
+  assert.equal(g[0].places, 4);
 });
 
 test("hits in context: places count records, occurrences get their own pill", () => {

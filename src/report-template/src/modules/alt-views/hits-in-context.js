@@ -14,14 +14,14 @@ export function groupHits(rows) {
   const g = new Map();
   for (const f of rows) {
     const k = f.SubArtifact + "|" + valueOf(f);
-    if (!g.has(k)) g.set(k, { key: k, value: valueOf(f), kind: kindOf(f), facts: [], places: 0, occurrences: 0 });
+    if (!g.has(k)) g.set(k, { key: k, value: valueOf(f), kind: kindOf(f), facts: [], paths: new Set(), loose: 0, occurrences: 0 });
     const e = g.get(k);
     e.facts.push(f);
-    // ponytail: the same file can count twice when it has hits in two fields; dedupe by path if that matters
-    e.places += num(val(f, "pathCount")) + num(val(f, "recordCount")) || 1;
+    const ps = [val(f, "path"), ...String(val(f, "alsoFoundAt") ?? "").split("; ")].filter(Boolean);   // distinct paths; pathless facts count via recordCount
+    ps.forEach((p) => e.paths.add(p)); if (!ps.length) e.loose += num(val(f, "recordCount")) || 1;
     e.occurrences += num(val(f, "occurrenceCount")) || 1;
   }
-  return [...g.values()].sort((a, b) => b.places - a.places || b.occurrences - a.occurrences);
+  return [...g.values()].map((e) => ({ ...e, places: e.paths.size + e.loose })).sort((a, b) => b.places - a.places || b.occurrences - a.occurrences);
 }
 
 const sourceOf = (f) => {

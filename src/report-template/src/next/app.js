@@ -6,6 +6,7 @@ import { readModuleFacts, moduleFactsNow, groupFacts, resolveModules, indexFromS
 import { splitDocumentViews, splitPairIds, resolveTruncation } from "../modules/document-split.js";
 import { CORRELATION_MODULE } from "../modules/correlation.js";
 import { isPhoneReport } from "../modules/phone.js";
+import { MERGED_HIT_SUBS, mergeHits, galleryTiles } from "./screens/gallery-model.js";
 
 // B owns views/drawer.js; load it on demand so a missing file cannot break the build.
 const drawerMods = import.meta.glob("./views/drawer.js");
@@ -37,24 +38,25 @@ export async function createApp(shell, hooks = {}) {
   for (const [moduleId, subs] of rawIndex) index.set(moduleId, splitGroups.has(moduleId) ? indexFromFacts(splitGroups.get(moduleId)) : subs);
   for (const [moduleId, subs] of index) if (subs.size === 0) index.delete(moduleId);
 
+  // startup counts are raw hits (rows are merged per value only once the module loads), so the nav says so
+  for (const [sub, b] of rawIndex.get("analyzers.keywordhash") ?? []) if (MERGED_HIT_SUBS.has(sub)) b.rawHits = true;
   const modules = resolveModules(meta, rawIndex);
   const shown = modules.filter((m) => m.Id !== CORRELATION_MODULE);
   const summary = summarizeIndex(rawIndex, index, shown);
 
   const grouping = new Map();
-  const loaded = new Map(), merged = new WeakSet();
+  const loaded = new Map();
   // a module's island decoded once; rejects (never a silent empty) when the island is corrupt
   const load = (moduleId) => {
     if (!loaded.has(moduleId)) loaded.set(moduleId, readModuleFacts(moduleId).then(() => {
       if (splitGroups.has(moduleId)) return splitGroups.get(moduleId);
       if (!grouping.has(moduleId)) grouping.set(moduleId, groupFacts(moduleFactsNow(moduleId) ?? []).get(moduleId) ?? new Map());
       return grouping.get(moduleId);
-    }).then(async (g) => {
+    }).then((g) => {
       // display-level merge: the same value from several sources is one row in the PII, Keyword and Regex tables (facts.json stays per source)
-      if (moduleId !== "analyzers.keywordhash" || merged.has(g)) return g;
-      const { MERGED_HIT_SUBS, mergeHits } = await import("./screens/gallery-model.js");
+      if (moduleId !== "analyzers.keywordhash") return g;
       for (const sub of MERGED_HIT_SUBS) if (g.has(sub)) g.set(sub, mergeHits(g.get(sub)));
-      merged.add(g); return g;
+      return g;
     }));
     return loaded.get(moduleId);
   };
@@ -73,7 +75,7 @@ export async function createApp(shell, hooks = {}) {
     },
     // every picture that carries a matched value, merged per picture and value; memoized, shared by the Gallery screen and the sidebar entry
     pictures() {
-      return (pics ??= app.allFacts().then(async (fs) => (await import("./screens/gallery-model.js")).galleryTiles(fs, (id) => modules.find((m) => m.Id === id)?.DisplayName ?? id)));
+      return (pics ??= app.allFacts().then((fs) => galleryTiles(fs, (id) => modules.find((m) => m.Id === id)?.DisplayName ?? id)));
     },
     // verbatim like main's loadPayload: every island including the Triage Verdict
     async verbatimFacts() { return (await Promise.all(modules.map((m) => readModuleFacts(m.Id)))).flat(); },
