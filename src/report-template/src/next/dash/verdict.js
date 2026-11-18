@@ -117,8 +117,26 @@ function gauge(score, col, num) {
     el("div", { class: "gauge-n" }, [num, el("span", { class: "c-3" }, "of 100")])]) };
 }
 
+/** A phone scan has no triage verdict (the analyzer does not score phones): the same hero, the verdict slot says so, the meters carry the analyzers' real counts. c: { device, critical, findings, meters: [{ name, n, of, tier, go }], line, check } */
+function noVerdictHero(app, c) {
+  const lenses = el("div", { class: "stack gap5" }, c.meters.map((m) => el("button", { type: "button", class: "lens", "aria-label": `${m.name}: ${fmtN(m.n)}`, onClick: () => app.go(m.go) }, [
+    el("span", { class: "t-subhead w5" }, m.name),
+    el("span", { class: "t-subhead num" }, [el("b", { class: "w6" }, fmtN(m.n)), el("span", { class: "c-3" }, ` of ${fmtN(m.of)}`)]),
+    el("div", { class: "meter" }, el("i", { style: `width:${m.of ? Math.max(m.n ? 2 : 0, Math.min(100, (m.n / m.of) * 100)) : 0}%;background:var(--sev-${m.tier})` }))])));
+  return el("section", { class: "card hero tiered", "aria-label": "Triage verdict", style: "--hero-tier:var(--label-3)" }, el("div", { class: "hero-grid" }, [
+    el("div", { class: "hero-left" }, [
+      el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: "color:var(--label-3)", "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Triage verdict for this ${c.device}`)]),
+      el("div", { class: "verdict-row" }, el("h2", { style: "font-size:36px" }, "No verdict computed for this scan")),
+      el("div", { class: "t-subhead c-2 hero-counts" }, [el("b", { class: "w6" }, plural(c.critical, "critical item")), " · ", el("b", { class: "w6" }, plural(c.findings, "finding"))]),
+      el("p", { class: "t-callout c-2", style: "margin-top:10px" }, c.line),
+      el("div", { class: "hero-actions" }, [el("button", { class: "btn primary", onClick: () => app.go("#/correlation") }, `Review ${plural(c.findings, "finding")}`), el("button", { class: "btn", onClick: () => app.go("#/critical") }, "Open Critical hits")]),
+      c.check ? el("p", { class: "t-subhead c-3 hero-note" }, c.check) : null]),
+    lenses]));
+}
+
 /** counts: { critical, findings }. Returns { hero, order, V }, or hero only (with a plain note) when the verdict did not complete. */
 export function buildVerdict(app, fact, truncations, counts) {
+  if (!fact && counts?.noVerdict) return { hero: noVerdictHero(app, counts.noVerdict) };
   if (!fact) return { hero: el("div", { class: "card flat" }, el("p", { class: "t-subhead c-2" }, "The triage verdict did not complete, so there is no recommendation to show. Findings are still on the Correlation page.")) };
   const V = parseVerdict(fact), col = tierVar(V), acts = orderOfWork(V, app.meta?.HostOs);
   const trimmed = new Map();

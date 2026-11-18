@@ -24,7 +24,7 @@ export function buildSidebar(app) {
   const top = [
     ["#/dashboard", "Dashboard", "dashboard"],
     ["#/constellation", "Constellation", "scan"],
-    ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
+    ...(app.isPhone ? [["#/device", "Device summary", "laptop"], ["#/calls", "Calls", "terminal"], ["#/call-network", "Call network", "wifi"], ["#/money", "Money in and out", "key"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
     ["#/correlation", "Correlation", "link", corr ? [corr.count, worstTier(corr)] : null],
     ["#/gallery", "Gallery", "gallery", null, true],
   ];
@@ -44,11 +44,10 @@ export function buildSidebar(app) {
   const isAnalyzer = (m) => m.Id.startsWith("analyzers.");
   const collectors = app.shown.filter((m) => !isAnalyzer(m)), analyzers = app.shown.filter(isAnalyzer);
   const groups = [el("div", { class: "nav-cap" }, "Modules"), ...collectors.map(modNode), ...(analyzers.length ? [el("div", { class: "nav-cap" }, "Analyzers"), ...analyzers.map(modNode)] : [])];
-  const phoneSub = app.isPhone ? [["#/device/calls", "Calls", "terminal"], ["#/device/network", "Network", "wifi"], ["#/device/money", "Money", "key"]].map(([h, n, ic]) => el("a", { class: "nav-item", style: "margin-left:28px;height:32px;font-size:13px;font-weight:450", href: h, "data-route": h }, [icon(ic), el("span", {}, n)])) : [];
   // the Gallery entry stays hidden until the facts show at least one picture
   const galleryLink = () => aside.querySelector('[data-route="#/gallery"]');
   app.pictures?.().then(({ tiles }) => { const a = galleryLink(); if (a && tiles.length) { a.hidden = false; a.append(el("span", { class: "pip" }, fmtN(tiles.length))); } }).catch(() => {});
-  const topNodes = top.flatMap((t) => [link(...t), ...(t[0] === "#/device" ? phoneSub : [])]);
+  const topNodes = top.map((t) => link(...t));
   topNodes.find((n) => n.dataset?.route === "#/constellation")?.append(el("small", { class: "cx-print-note" }, "Interactive Constellation view available in the HTML report."));
   const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...topNodes, el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...groups]);
   const host = meta.EvidenceSource?.Model ?? meta.EvidenceSource?.Identifier ?? meta.HostOs ?? "";

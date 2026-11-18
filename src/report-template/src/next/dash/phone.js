@@ -1,0 +1,78 @@
+// Phone dashboard pieces: the findings hero without a verdict, the order-of-work tiles from the phone's findings, and the Money, Calls and Messages cards. Same components as the laptop dashboard.
+import { el, fmtN } from "../../modules/dom.js";
+import { indicatorCheck } from "../../modules/phone.js";
+import { severityTier } from "../../modules/theme.js";
+import { icon } from "../shell/icons.js";
+import { card } from "../shell/ui.js";
+import { mrow, group } from "./flow.js";
+import { openPerson } from "../screens/device.js";
+
+const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
+const NAME = { "credentials-secrets": "Credentials and secrets", "identity-documents": "Identity documents", "social-handles": "Social handles", IMEI: "Device-identifier patterns (IMEI)", JWT: "Session tokens (JWT)", API_KEY: "Access keys and API tokens", CLOUD_ACCESS_KEY: "Access keys and API tokens", CREDIT_CARD: "Card numbers", IN_AADHAAR: "Aadhaar numbers", IN_PAN: "PAN numbers", IN_UPI_ID: "UPI IDs", PHONE_NUMBER: "Phone numbers", EMAIL_ADDRESS: "Email addresses", PASSPORT_NUMBER: "Passport numbers", SOCIAL_MEDIA_HANDLE: "Social-media handles", TELEGRAM_HANDLE: "Telegram handles", CRYPTO: "Crypto wallet addresses", BANK_ACCOUNT_NUMBER: "Bank account numbers", PAYMENT_GATEWAY_LINK: "Payment links", MAC_ADDRESS: "MAC addresses", GPS_COORDINATES: "GPS coordinates", IP_ADDRESS: "IP addresses" };
+const inr = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const hm = (s) => `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+const stat = (n, label) => el("span", { class: "chip" }, [el("b", { class: "num" }, typeof n === "number" ? fmtN(n) : n), label]);
+const goBtn = (href, label, app) => el("button", { type: "button", class: "btn ghost", onClick: () => app.go(href) }, [label, icon("chevron")]);
+
+/** Findings of the scan: the analyzers' keyword and pattern hits plus correlated findings, by severity. */
+export function findingsOf(facts) {
+  const hits = facts.filter((f) => f.ModuleId === "analyzers.keywordhash" && f.Severity), corr = facts.filter((f) => f.SubArtifact === "Correlated Finding" && f.Severity);
+  const by = { critical: 0, high: 0, medium: 0, low: 0 }; hits.forEach((f) => by[severityTier(f)]++);
+  return { hits, corr, by };
+}
+
+/** counts for buildVerdict's no-verdict hero, from real findings only. */
+export function heroCounts(app, facts) {
+  const { hits, corr, by } = findingsOf(facts), chk = indicatorCheck(app.footprint, facts);
+  const device = app.meta.EvidenceSource?.Kind === "iPhone" ? "iPhone" : "Android phone";
+  return { critical: by.critical, findings: corr.length, noVerdict: { device, critical: by.critical, findings: corr.length, line: "ForenSight does not score a phone seizure. These are the analyzers' own counts of keyword and pattern hits.", check: chk ? { clean: "Spyware indicator check: no match. This is not a statement that the phone is uncompromised.", hit: `Spyware indicator check: ${fmtN(chk.hits.length)} known-indicator match(es).`, "not-run": "Spyware indicator check: not run." }[chk.state] : null,
+    meters: ["critical", "high", "medium", "low"].map((t) => ({ name: `${t[0].toUpperCase()}${t.slice(1)} hits`, n: by[t], of: hits.length, tier: t, go: "#/critical" })) } };
+}
+
+/** The numbered tiles of "What needs a look first": High and Medium findings grouped by what they found, worst and largest first. */
+export function lookFirst(app, facts) {
+  const { hits, corr } = findingsOf(facts), g = new Map();
+  for (const f of hits) {
+    const t = severityTier(f); if (RANK[t] < 1) continue;
+    const k = NAME[f.Fields?.entityType ?? f.Fields?.listName] ?? String(f.Fields?.entityType ?? f.Fields?.listName ?? f.SubArtifact), o = g.get(k) ?? { k, n: 0, t, src: new Map(), f };
+    o.n++; if (RANK[t] > RANK[o.t]) { o.t = t; o.f = f; } o.src.set(f.Fields?.sourceSubArtifact, (o.src.get(f.Fields?.sourceSubArtifact) ?? 0) + 1); g.set(k, o);
+  }
+  const tiles = [...g.values()].sort((a, b) => RANK[b.t] - RANK[a.t] || b.n - a.n).map((o) => ({ title: o.k, why: `${fmtN(o.n)} ${o.t} in ${[...o.src].sort((a, b) => b[1] - a[1])[0][0]}`, go: () => app.openRecord(o.f, { title: o.f.SubArtifact }), t: o.t }));
+  const m = corr.filter((f) => RANK[severityTier(f)] >= 1);
+  if (m.length) { const kinds = new Set(m.map((f) => String(f.Fields?.title ?? "").replace(/:.*/, ""))); tiles.push({ title: [...kinds][0] || "Correlated findings", why: `${fmtN(m.length)} correlated finding${m.length === 1 ? "" : "s"} to review`, go: () => app.go("#/correlation"), t: "medium" }); }
+  tiles.sort((a, b) => RANK[b.t] - RANK[a.t]);
+  const rows = tiles.slice(0, 8);
+  return { counts: { high: hits.filter((f) => severityTier(f) === "high").length, medium: hits.filter((f) => severityTier(f) === "medium").length }, list: rows.length ? el("ol", { class: "order", style: "margin:0;padding:0" }, rows.map((a, i) => el("li", {}, el("button", { type: "button", class: "otile", onClick: a.go }, [el("span", { class: "n" }, String(i + 1)), el("b", {}, a.title), el("span", { class: "d" }, a.why)])))) : null };
+}
+
+const foot = (t) => el("p", { class: "t-footnote c-3", style: "margin:var(--s3) var(--s4) 0" }, t);
+const sub = (f, name) => `#/m/${encodeURIComponent(f.find((x) => x.SubArtifact === name)?.ModuleId ?? "mobile.ios")}/${encodeURIComponent(name)}`;
+
+/** Money in and out, Calls and Messages in the laptop's card style. */
+export function trio(app, facts, ds) {
+  const out = [];
+  const TX = ds.empty ? [] : ds.TX, o = TX.filter((x) => x.k === "o"), i = TX.filter((x) => x.k === "i"), sum = (l) => l.reduce((s, x) => s + x.a, 0);
+  if (TX.length) {
+    const by = new Map(); o.forEach((x) => { const r = by.get(x.b) ?? { b: x.b, n: 0, a: 0 }; r.n++; r.a += x.a; by.set(x.b, r); });
+    const top = [...by.values()].sort((a, b) => b.a - a.a).slice(0, 4), mx = Math.max(1, ...top.map((r) => r.a)), ipo = i.filter((x) => /IPO/i.test(x.b));
+    out.push(card("Money in and out", `Bank and UPI texts, ${fmtN(TX.length)} transactions.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(inr(sum(o)), "out"), stat(inr(sum(i)), "in"), stat(o.length, "debits"), stat(i.length, "credits")]),
+      group("Where money out went, by sender", top.map((r) => mrow(r.b, `${inr(r.a)} out`, r.n, () => app.go("#/money"), r.a / mx))),
+      foot(`Loosely read from message text: credits can include refunds${ipo.length ? `, and ${fmtN(ipo.length)} of the ${fmtN(i.length)} are IPO notices (${inr(sum(ipo))})` : ""}.`)]), goBtn("#/money", "Open Money", app)));
+  }
+  if (!ds.empty && ds.CALLS.length) {
+    const per = new Map(); for (const e of ds.CALLS) { const r = per.get(e.p) ?? { p: e.p, n: 0, m: 0, t: 0 }; r.n++; r.t += e.u; if (e.d === 2) r.m++; per.set(e.p, r); }
+    const top = [...per.values()].sort((a, b) => b.n - a.n).slice(0, 4), mx = top[0].n, miss = ds.CALLS.filter((e) => e.d === 2).length, uns = [...per.values()].filter((r) => !ds.PP[r.p].saved);
+    out.push(card("Calls", `${fmtN(ds.CALLS.length)} calls over ${fmtN(per.size)} people.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(ds.CALLS.length - miss, "answered or made"), stat(miss, "missed"), stat(hm(ds.CALLS.reduce((s, e) => s + e.u, 0)), "talk time"), stat(uns.length, "not in contacts")]),
+      group("Most frequent", top.map((r) => mrow(ds.PP[r.p].l, `${fmtN(r.m)} missed · ${hm(r.t)} talk`, r.n, () => openPerson(app, ds, r.p), r.n / mx)))]), goBtn("#/calls", "Open Calls", app)));
+  }
+  // the report may carry only the newest rows of a big table; the true total is in the truncation list
+  const real = (name, n) => app.truncations?.find((t) => t.SubArtifact === name)?.Total ?? n;
+  const wa = facts.filter((f) => f.SubArtifact === "WhatsApp Messages"), sms = facts.filter((f) => f.SubArtifact === "Messages");
+  if (wa.length || sms.length) {
+    const ch = new Map(); wa.forEach((f) => { const k = f.Fields?.chat_name || f.Fields?.counterpart_name || f.Fields?.counterpart; if (k) ch.set(k, (ch.get(k) ?? 0) + 1); });
+    const top = [...ch].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0]?.[1] ?? 1, groups = facts.filter((f) => f.SubArtifact === "WhatsApp Group Summary").length;
+    out.push(card("Messages", `${fmtN(real("WhatsApp Messages", wa.length) + real("Messages", sms.length))} messages across WhatsApp and SMS.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(real("WhatsApp Messages", wa.length), "WhatsApp"), stat(ch.size, "chats"), stat(groups, "groups"), stat(real("Messages", sms.length), "SMS")]),
+      group("Busiest WhatsApp chats", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "WhatsApp Messages")), n / mx))), real("WhatsApp Messages", wa.length) > wa.length ? foot(`Chats are ranked from the ${fmtN(wa.length)} newest of ${fmtN(real("WhatsApp Messages", wa.length))} WhatsApp messages this report carries; the rest are in facts.json.`) : null].filter(Boolean)), goBtn(sub(facts, "WhatsApp Messages"), "Open WhatsApp messages", app)));
+  }
+  return out;
+}

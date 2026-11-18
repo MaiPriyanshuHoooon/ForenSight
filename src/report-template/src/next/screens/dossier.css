@@ -58,3 +58,4 @@
 
 .dz-link[aria-pressed="true"] { background: var(--tint-fill); }
 .dz-link { transition: background var(--t-fast) var(--ease); }
+.dz-spark .tk { fill: var(--label-3); font-size: 10px; font-variant-numeric: tabular-nums; }

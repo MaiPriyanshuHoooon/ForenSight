@@ -17,10 +17,10 @@ function exitSheet(e) {
 }
 
 /** A row: title, one small line, a count and a chevron. */
-const mrow = (title, line, n, onClick, bar) => el("button", { type: "button", class: "mrow", onClick }, [
+export const mrow = (title, line, n, onClick, bar) => el("button", { type: "button", class: "mrow", onClick }, [
   el("span", { style: "min-width:0" }, [el("span", { class: "ftitle" }, cleanText(title)), line ? el("span", { class: "fchain" }, cleanText(line)) : null, bar != null ? el("span", { class: "meter" }, el("i", { style: `width:${Math.max(3, Math.round(bar * 100))}%` })) : null]),
   el("b", { class: "num w6" }, fmtN(n)), icon("chevron", "chev")]);
-const group = (label, rows) => rows.length ? el("div", { class: "mgroup" }, [el("div", { class: "mlabel" }, label), ...rows]) : null;
+export const group = (label, rows) => rows.length ? el("div", { class: "mgroup" }, [el("div", { class: "mlabel" }, label), ...rows]) : null;
 
 /** The card, or null when the scan holds no opened-file records. */
 export function flowCard(app, facts) {

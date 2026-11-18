@@ -8,6 +8,8 @@ import { cleanText } from "../shell/text.js";
 import { footprintCard } from "../dash/charts.js";
 import { buildVerdict } from "../dash/verdict.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
+import { phoneDataset, relocalize } from "../../modules/phone-data.js";
+import { heroCounts, lookFirst, trio } from "../dash/phone.js";
 import { buildModel } from "./constellation-model.js";
 import "./top.css";
 
@@ -15,16 +17,6 @@ const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const section = (h, aside) => el("div", { class: "section-h" }, [el("h2", {}, h), aside ? el("span", { class: "aside" }, aside) : null]);
 const OS = { MacOS: "macOS", Windows: "Windows", Linux: "Linux" };
 const fieldOf = (f, keys) => { for (const k of keys) { const v = f.Fields?.[k]; if (v != null && v !== "" && v !== "None") return String(v); } return ""; };
-
-function deviceCard(app) {
-  const src = app.meta.EvidenceSource ?? {}, phone = src.Kind === "iPhone";
-  const kv = (k, v) => el("div", {}, [el("div", { class: "t-caption c-3" }, k), el("div", { class: "t-subhead mono", style: "word-break:break-all" }, v || "Not recorded")]);
-  return el("section", { class: "card hero", "aria-label": "Device examined" }, el("div", { style: "display:grid;grid-template-columns:auto 1fr;gap:var(--s6);align-items:center" }, [
-    el("div", { class: "sb-mark", style: "width:64px;height:64px;border-radius:18px" }, icon("scan")),
-    el("div", {}, [el("div", { class: "flex gap3" }, [el("h2", { class: "t-title2", style: "margin:0;font-size:var(--fs-title2)" }, src.Model || (phone ? "iPhone" : "Android phone")), el("span", { class: "chip" }, `${src.ExtractionType || "Logical"} extraction`)]),
-      el("div", { class: "grid", style: "margin-top:16px;gap:var(--s4)" }, [["OS", src.OsVersion], [phone ? "UDID" : "Serial", src.Identifier], ["Collected via", src.ConnectedVia], ["Manufacturer", src.Manufacturer]].map(([k, v]) => el("div", { class: "span-3" }, kv(k, v)))),
-      el("button", { class: "btn primary", style: "margin-top:20px", onClick: () => app.go("#/device") }, ["Open the device summary", icon("chevron")])])]));
-}
 
 /** Rows for the critical card: every Critical encryption or live-indicator fact first, then High and Critical correlation findings. */
 function criticalRows(app, facts, findings) {
@@ -81,7 +73,17 @@ export function mount(host, app) {
   const warn = app.shown.filter((m) => m.IncompleteReason);
   const warnCard = warn.length ? el("div", { class: "card wash-warn", style: "margin-bottom:20px" }, [el("h3", { class: "t-headline" }, `${warn.length} module${warn.length === 1 ? "" : "s"} did not finish cleanly`), ...warn.map((m) => el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, [el("b", {}, `${m.DisplayName}${m.NotRun ? " (not run)" : " (incomplete)"}: `), m.IncompleteReason]))]) : null;
 
-  if (app.isPhone) { body.append(...[warnCard, deviceCard(app), foot].filter(Boolean)); return {}; }
+  if (app.isPhone) {
+    body.append(el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the findings.")));
+    let gone = false;
+    app.allFacts().then((facts) => {
+      if (gone) return;
+      const ds = phoneDataset(facts); if (!ds.empty) { relocalize(ds); ds.PP.forEach((p) => { p.l = cleanText(p.l); }); }
+      const { hero } = buildVerdict(app, null, app.truncations, heroCounts(app, facts)), look = lookFirst(app, facts), fp = app.footprint.length ? footprintCard(app) : null, cards = trio(app, facts, ds);
+      body.replaceChildren(...[warnCard, hero, look.list ? section("What needs a look first", `${fmtN(look.counts.high)} High · ${fmtN(look.counts.medium)} Medium`) : null, look.list, cards.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s10)" }, cards) : null, fp ? section("What the tool did") : null, fp, foot].filter(Boolean));
+    }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "The findings could not be read"), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
+    return { unmount() { gone = true; } };
+  }
   body.append(el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Reading the triage verdict.")));
   let dead = false;
   Promise.all([app.verdict(), app.allFacts()]).then(([vf, facts]) => {
