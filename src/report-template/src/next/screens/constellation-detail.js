@@ -128,5 +128,5 @@ export function photoBlock(f, sub) {
   const card = { x: pics[0].F, file: pics[0].file, strip: pics, kind: sub, f, value: factTitle(f) };
   const open = (pi, from) => zoomPhotos({ cards: [card], card, pi, from, info: () => ({ note: pics[0].path || "" }) });
   const mk = (pi, cls) => { const b = el("button", { type: "button", class: cls, "aria-label": pi === 0 ? "Enlarge the picture" : `Enlarge picture ${pi + 1}` }, [previewEl(pics[pi].F, { onFail: () => b.classList.add("miss") }), pi === 0 ? el("span", { class: "zm" }, icon("expand")) : null]); b.addEventListener("click", () => open(pi, b)); return b; };
-  return el("div", { class: "photo" }, [mk(0, "main"), pics.length > 1 ? el("div", { class: "strip" }, pics.slice(0, 7).map((_, i) => mk(i, "th"))) : null, el("small", {}, `${pics.length} picture${pics.length === 1 ? "" : "s"}${pics[0].file ? ` · ${pics[0].file}` : ""}. Click to enlarge.`)]);
+  return el("div", { class: "photo" }, [mk(0, "cover"), pics.length > 1 ? el("div", { class: "strip" }, pics.slice(0, 7).map((_, i) => mk(i, "thumb"))) : null, el("small", {}, `${pics.length} picture${pics.length === 1 ? "" : "s"}${pics[0].file ? ` · ${pics[0].file}` : ""}. Click to enlarge.`)]);
 }

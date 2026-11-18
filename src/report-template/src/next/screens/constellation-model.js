@@ -129,7 +129,7 @@ export function rankFacts(facts) {
   return facts.map((f, i) => ({ f, i, r: RANK[tierOf(f)] ?? 0 })).sort((a, b) => b.r - a.r || a.i - b.i).map((x) => x.f);
 }
 
-const ISO = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/;
+const ISO = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d|$)/;
 /** The fact's own act time (first ISO field, preferring a key that says time/date), or null. */
 export function factTime(f) {
   let best = null;

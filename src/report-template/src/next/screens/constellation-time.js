@@ -3,7 +3,7 @@ import { tierOf } from "./constellation-model.js";
 
 export const WEEK = 604800000;
 export const START = Date.UTC(1995, 0, 2);
-const ISO = /^\d{4}-\d\d-\d\d[T ]/;
+const ISO = /^\d{4}-\d\d-\d\d(?:[T ]|$)/;   // date-only values (a day column) count as timestamps
 const KEYISH = /(time|date|utc|created|modified|accessed|last|first|start|_at$|when)/i;
 export const keyOf = (moduleId, sub) => `${moduleId}\u0001${sub}`;
 const MS = (v) => { const t = Date.parse(String(v)); return Number.isFinite(t) ? t : NaN; };

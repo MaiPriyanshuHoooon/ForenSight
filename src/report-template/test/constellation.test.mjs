@@ -86,3 +86,10 @@ test("the screen carries no hard-coded palette: colours come from theme tokens",
   for (const f of ["constellation.js", "constellation.css"]) { const src = readFileSync(new URL(f, dir), "utf8"); assert.ok(!/#f26ea1|#a02a64|#3aa99f|#a98bef|#b9a4f5|#59d3c4/i.test(src), f); }
   assert.ok(!/#[0-9a-f]{6}\b/i.test(readFileSync(new URL("constellation.css", dir), "utf8")));
 });
+
+test("a date-only column (a day) counts as the row's time, so day-level artifacts are not undated", async () => {
+  const { timeField } = await import("../src/next/screens/constellation-time.js");
+  assert.equal(timeField({ day_utc: "2026-03-04", total_acts: "36" }), "day_utc");
+  const t = await buildTimeIndex([{ ModuleId: "m", SubArtifact: "Activity Day", Fields: { day_utc: "2025-06-01" } }]);
+  assert.equal(t.dated, 1); assert.equal(t.undated, 0);
+});
