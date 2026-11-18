@@ -63,7 +63,7 @@ Operator working rules confirmed this round (also in memory):
   - https://fuselabcreative.com/our-projects/control-ai/ (two mp4s in the page)
   - https://dribbble.com/lab7agency
 - The branch is based on `cb7d0a1`, so it lacks later `main` work. Rebase or merge `main` before any further change.
-- **Operator verdict on v2 is pending.** Adopting it needs a UI.md amendment.
+- **v3 built (2026-11-18), `4469fe1` on the branch, local only, `main` merged in at `87150ff`.** Acts on all 14 operator v2 notes: theme tokens for all 5 themes, left time ruler, info block moved right, intent search with suggestions, module icons, hover preview, severity filter at every level, brand/breadcrumb navigation, photos in the panel, direct sub-artifact pick. Demo: `/Volumes/exFAT/ForenSight-runs/2026-11-18-constellation/report-v3.html`. Only headless no-error checks so far. **Operator verdict on v3 pending.** Adopting it needs a UI.md amendment.
 
 ## 2. Open items, in order (operator, 2026-11-18)
 
