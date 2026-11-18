@@ -4,7 +4,7 @@ import { icon } from "./shell/icons.js";
 
 const screens = import.meta.glob("./screens/*.js");
 const pageMods = import.meta.glob("./views/page.js");
-const NAMES = { dashboard: "Dashboard", correlation: "Correlation", gallery: "Gallery", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary" };
+const NAMES = { constellation: "Constellation", dashboard: "Dashboard", correlation: "Correlation", gallery: "Gallery", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary", calls: "Calls", "call-network": "Call network", money: "Money in and out" };
 
 const parse = () => {
   let raw = "";
@@ -26,6 +26,8 @@ export function startRouter(host, app) {
     if (head === "modules") { location.replace("#/dashboard"); return; } // the All modules tab is gone; old links land on the dashboard
     // programs and network left the Machine summary; old deep links land on their new home
     if (head === "machine" && (s[1] === "programs" || s[1] === "network")) { location.replace(s[1] === "network" ? "#/network" : "#/activity/programs"); return; }
+    // the phone's Calls, Call network and Money in and out left Device summary; old deep links land on their own screens
+    if (head === "device" && ["calls", "network", "money"].includes(s[1])) { location.replace({ calls: "#/calls", network: "#/call-network", money: "#/money" }[s[1]]); return; }
     // the same route re-applied (time-zone switch, app.go to the current page) keeps the reader where they were
     const keepY = lastHash === location.hash ? scrollY : null; lastHash = location.hash;
     current?.unmount?.(); current = null;

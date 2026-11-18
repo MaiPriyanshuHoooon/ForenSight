@@ -17,7 +17,7 @@ import { severityBadge, severityTier } from "./theme.js";
 
 // ponytail: caps the RENDERED rows (not the count) so a huge scan can't build a giant DOM on every
 // keystroke; the summary always reports the true total.
-const MAX_RENDERED = 500;
+const PAGE = 200;   // matches are drawn a page at a time as you scroll: every match is listed, the summary holds the true total
 // ponytail: cap concept-suggestion counting cost on very large scans — count over at most this many
 // facts (a suggestion count is a hint, not evidence). Live filtering always covers every fact.
 const CONCEPT_SAMPLE = 40000;
@@ -245,7 +245,9 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
     }
   }
 
+  let pageIO = null;
   function apply() {
+    pageIO?.disconnect(); pageIO = null;
     const smart = smartCheckbox.checked;
     const tokens = tokenize(searchInput.value);
     const pool = scopedEntries();
@@ -288,19 +290,26 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
       summary.textContent = `No facts${within} match "${searchInput.value.trim()}"${smart ? " (smart match)" : ""}.`;
       return;
     }
-    const shown = hits.slice(0, MAX_RENDERED);
-    summary.textContent =
-      hits.length > shown.length
-        ? `${hits.length} fact(s)${within} match — showing the first ${shown.length}.`
-        : `${hits.length} of ${fmtN(pool.length)} fact(s)${within} match.`;
-    for (const e of shown) results.appendChild(matchCard(e.fact, hl));
+    summary.textContent = `${fmtN(hits.length)} of ${fmtN(pool.length)} fact(s)${within} match.`;
+    let n = 0;
+    const sentinel = el("div", { "aria-hidden": "true", style: "height:1px" });
+    const more = () => {
+      const end = Math.min(hits.length, n + PAGE), frag = document.createDocumentFragment();
+      for (; n < end; n++) frag.appendChild(matchCard(hits[n].fact, hl));
+      results.insertBefore(frag, sentinel);
+      if (n >= hits.length) { pageIO?.disconnect(); pageIO = null; sentinel.remove(); } else if (pageIO) { pageIO.unobserve(sentinel); pageIO.observe(sentinel); }
+    };
+    results.appendChild(sentinel);
+    if (hits.length > PAGE && typeof IntersectionObserver !== "undefined") pageIO = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { rootMargin: "900px 0px" });
+    more();
+    if (n < hits.length) { if (pageIO) pageIO.observe(sentinel); else { while (n < hits.length) more(); } }   // no observer: draw the rest in one go
   }
 
   searchInput.addEventListener("input", apply);
   smartCheckbox.addEventListener("change", apply);
 
   // Reset when navigated away from, same pattern as facts-table.js — views are built once and
-  // toggled. Leaving also drops whatever was rendered: a broad term matches up to MAX_RENDERED
+  // toggled. Leaving also drops whatever was rendered: a broad term matches many
   // match cards, and holding that DOM for a view nobody is looking at costs every later style
   // recalculation. `apply()` on the way back in rebuilds the empty state or the suggestion chips,
   // whichever is right, so nothing is rendered here at build time either.

@@ -18,16 +18,23 @@ export function navItems(app) {
   return out;
 }
 
-export function buildSidebar(app) {
-  const meta = app.meta;
-  const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
+/** The screens this report has, by kind of scan: the sidebar and the Constellation menu both read it. */
+export const screenList = (app, corr) => {
   const top = [
     ["#/dashboard", "Dashboard", "dashboard"],
-    ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
+    ["#/constellation", "Constellation", "scan"],
+    ...(app.isPhone ? [["#/device", "Device summary", "laptop"], ["#/calls", "Calls", "terminal"], ["#/call-network", "Call network", "wifi"], ["#/money", "Money in and out", "key"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
     ["#/correlation", "Correlation", "link", corr ? [corr.count, worstTier(corr)] : null],
     ["#/gallery", "Gallery", "gallery", null, true],
   ];
   const findings = [["#/critical", "Critical hits", "alert"], ["#/malware", "Malware detection", "shield"], ["#/search", "Filter search", "search"]];
+  return { top, findings };
+};
+
+export function buildSidebar(app) {
+  const meta = app.meta;
+  const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
+  const { top, findings } = screenList(app, corr);
   const link = (href, name, ic, pip, hidden) => el("a", { class: "nav-item nav-top", href, "data-route": href, hidden: hidden ? "" : null }, [icon(ic), el("span", {}, name), pip ? el("span", { class: "pip" }, [pip[1] ? el("i", { class: `sevdot ${pip[1]}` }) : null, fmtN(pip[0])]) : null]);
   const modNode = (m) => {
     const subs = [...(app.index.get(m.Id) ?? [])];
@@ -43,11 +50,11 @@ export function buildSidebar(app) {
   const isAnalyzer = (m) => m.Id.startsWith("analyzers.");
   const collectors = app.shown.filter((m) => !isAnalyzer(m)), analyzers = app.shown.filter(isAnalyzer);
   const groups = [el("div", { class: "nav-cap" }, "Modules"), ...collectors.map(modNode), ...(analyzers.length ? [el("div", { class: "nav-cap" }, "Analyzers"), ...analyzers.map(modNode)] : [])];
-  const phoneSub = app.isPhone ? [["#/device/calls", "Calls", "terminal"], ["#/device/network", "Network", "wifi"], ["#/device/money", "Money", "key"]].map(([h, n, ic]) => el("a", { class: "nav-item", style: "margin-left:28px;height:32px;font-size:13px;font-weight:450", href: h, "data-route": h }, [icon(ic), el("span", {}, n)])) : [];
   // the Gallery entry stays hidden until the facts show at least one picture
   const galleryLink = () => aside.querySelector('[data-route="#/gallery"]');
   app.pictures?.().then(({ tiles }) => { const a = galleryLink(); if (a && tiles.length) { a.hidden = false; a.append(el("span", { class: "pip" }, fmtN(tiles.length))); } }).catch(() => {});
-  const topNodes = top.flatMap((t) => [link(...t), ...(t[0] === "#/device" ? phoneSub : [])]);
+  const topNodes = top.map((t) => link(...t));
+  topNodes.find((n) => n.dataset?.route === "#/constellation")?.append(el("small", { class: "cx-print-note" }, "Interactive Constellation view available in the HTML report."));
   const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...topNodes, el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...groups]);
   const host = meta.EvidenceSource?.Model ?? meta.EvidenceSource?.Identifier ?? meta.HostOs ?? "";
   const aside = el("aside", { class: "sidebar", "aria-label": "Report navigation" }, [

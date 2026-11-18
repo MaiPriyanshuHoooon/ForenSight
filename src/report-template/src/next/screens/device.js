@@ -1,7 +1,10 @@
 // Device: the phone card, spyware indicator check, device record and accounts, plus Calls, Call network and Money views.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
 import ForceGraph from "force-graph";
-import { ct, lbl, el, clear, S, ico, seg, chip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState } from "./evkit.js";
+import { ct, lbl, el, clear, S, ico, seg, chip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
+import { severityTier } from "../../modules/theme.js";
+import { parseVerdict } from "../../modules/verdict-hero.js";
+import "./dossier.css";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { indicatorCheck } from "../../modules/phone.js";
 import { toLocal } from "../../modules/correlation-ui.js";
@@ -31,15 +34,17 @@ function filters(ds, spec, onChange) {
   F.okE = (e) => F.day(e.dn) && F.chs.has(e.ch) && F.dirs.has(e.d) && svOk(ds.PP[e.p]) && ds.PP[e.p].k !== "b";
   F.okT = (x) => F.day(x.dn) && F.mdirs.has(x.k) && (!spec.src || F.src.has(x.b)) && x.a >= F.amin;
   const upd = () => onChange(F);
+  // plain single-select: a click keeps only that chip, clicking the only one on returns to all (shift-multi comes with shell/pick.js at merge)
+  const single = (labels, keys, set) => { const all = [...keys], bs = labels.map((l, i) => chip(l, true, () => { const only = set.size === 1 && set.has(keys[i]); set.clear(); (only ? all : [keys[i]]).forEach((k) => set.add(k)); bs.forEach((b, j) => b.setAttribute("aria-pressed", String(set.has(keys[j])))); upd(); })); return bs; };
   const tl = spec.money ? ds.TX.map((x) => x.dn) : days, mn = spec.money ? Math.min(...tl) : lo, mx = spec.money ? Math.max(...tl) : hi;
   const kids = [
     el("label", { class: "ev-date" }, ["From", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mn), onChange: (e) => { F.d0 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
     el("label", { class: "ev-date" }, ["To", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mx), onChange: (e) => { F.d1 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
   ];
   if (spec.calls) {
-    kids.push(...ds.CH.map((c) => chip(c, true, (on) => { const i = chAll.indexOf(c); on ? F.chs.add(i) : F.chs.delete(i); upd(); })), chip("SMS", true, (on) => { on ? F.chs.add(ds.SMS) : F.chs.delete(ds.SMS); upd(); }));
+    kids.push(...single([...ds.CH, "SMS"], chAll.map((_, i) => i), F.chs));
     kids.push(seg([{ key: "all", label: "All" }, { key: "s", label: "Saved" }, { key: "u", label: "Not saved" }], "all", (k) => { F.sv = k; upd(); }, "Saved or not").node);
-    kids.push(...["Received", "Made", "Missed"].map((l, i) => chip(l, true, (on) => { on ? F.dirs.add(i) : F.dirs.delete(i); upd(); })));
+    kids.push(...single(["Received", "Made", "Missed"], [0, 1, 2], F.dirs));
   }
   if (spec.money) {
     kids.push(chip("Money in", true, (on) => { on ? F.mdirs.add("i") : F.mdirs.delete("i"); upd(); }), chip("Money out", true, (on) => { on ? F.mdirs.add("o") : F.mdirs.delete("o"); upd(); }));
@@ -55,7 +60,7 @@ function personFields(ds, id) {
   return { Contact: p.saved ? "Saved contact" : p.k === "b" ? "Not in contacts (sender id)" : "Not in contacts", Number: p.raw, Calls: `${s.ci} received · ${s.co} made · ${s.cm} missed`, "Connected calls": s.conn, "Talk time": s.talk ? dur(s.talk) : "none", "Longest call": s.long ? dur(s.long) : "none", "Night calls (00:00 to 05:59)": s.night, Messages: `${s.mi} received · ${s.mo} sent`, "First contact": fD(s.first), "Last contact": fD(s.last), Channels: chs.map(([k, v]) => `${k} ${v}`).join(" · ") };
 }
 const personRows = (ds, id) => Object.entries(personFields(ds, id)).filter(([k]) => ["Contact", "Number", "Calls", "Talk time", "Messages", "First contact", "Last contact"].includes(k));
-const openPerson = (app, ds, id) => app.openRecord({ ModuleId: "mobile.people", SubArtifact: "Person", Fields: personFields(ds, id) }, { title: ds.PP[id].l, siblings: [] });
+export const openPerson = (app, ds, id) => app.openRecord({ ModuleId: "mobile.people", SubArtifact: "Person", Fields: personFields(ds, id) }, { title: ds.PP[id].l, siblings: [] });
 
 // ---------------------------------------------------------------- CALLS
 function agg(ds, F, pred) {
@@ -148,13 +153,14 @@ function callsTab(host, app, ds) {
 // ---------------------------------------------------------------- NETWORK (owner in the centre, channels ring, people by main channel)
 function networkTab(host, app, ds) {
   const st = { min: 1, q: "", hov: null, sel: null, pins: new Map() };
+  let cols = [], hdrsSig = null;
   let G = null, cal = null, nodes = [], links = [], fitted = false, last = { clientX: 0, clientY: 0 }, lastClick = { n: null, t: 0 }, C = {};
-  const gh = el("div", { class: "dev-net" });
+  const hdrs = el("div", { class: "hd2" }), gh = el("div", { class: "dev-net" });
   const mv = el("b", {}, "1");
   const f = filters(ds, { calls: true }, () => build());
-  const card = vizCard({ title: "Call network", sub: "The owner in the centre, each channel as a ring, each person linked to the channels they called on. Drag a node and it stays; Hover for details, click a person for the full record.",
+  const card = vizCard({ title: "Call network", sub: "Calls only. The owner, then each channel, then people in columns by how often they called. Drag a node and it stays; double-click releases it. Hover for details, click a person for the full record.",
     onZoom: (z) => G?.zoom(G.zoom() * z, 250), onReset: () => G?.zoomToFit(300, 50), onExpand: () => setTimeout(() => { G?.width(gh.clientWidth).height(gh.clientHeight); G?.zoomToFit(300, 50); }, 120),
-    extraTools: [el("button", { type: "button", class: "txt", title: "Release every dragged node", "aria-label": "Release every dragged node", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub) n.fx = n.fy = undefined; }); cal?.relayout(); } }, "Unpin")],
+    extraTools: [el("button", { type: "button", class: "txt", title: "Release every dragged node", "aria-label": "Release every dragged node", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub && !n.ghost) n.fx = n.fy = undefined; }); cal?.relayout(); } }, "Unpin")],
     ctrl: [el("label", { class: "ev-date" }, ["At least ", mv, " calls", el("input", { type: "range", min: 1, max: 20, value: 1, "aria-label": "Minimum calls", style: "width:140px", onInput: (e) => { st.min = +e.target.value; mv.textContent = e.target.value; build(); } })]),
       el("input", { type: "search", class: "ev-select", placeholder: "Find a person", "aria-label": "Find a person", style: "margin-left:auto", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); } })] });
   const chName = (i) => (i === ds.SMS ? "SMS" : ds.CH[i]), chCol = (i) => rgbVar(SERIES[i % SERIES.length]);
@@ -163,22 +169,53 @@ function networkTab(host, app, ds) {
   card.body.style.overflow = "hidden";
   const legend = el("div", { class: "ev-leg" }, [...[...ds.CH, "SMS"].map((k, i) => el("span", {}, [el("i", { style: `background:var(${SERIES[i % SERIES.length]})` }), k])), el("span", {}, [el("i", { style: "background:var(--label-1)" }), "saved contact"]), el("span", {}, [el("i", { style: "border:2px solid var(--label-2)" }), "not saved"])]);
   card.node.appendChild(legend);
+  const TIERS = [["Inner circle", "20+ calls", (t) => t >= 20], ["Regular", "10 to 19", (t) => t >= 10 && t < 20], ["Occasional", "3 to 9", (t) => t >= 3 && t < 10], ["One-offs", "1 or 2", (t) => t < 3]];
+  // one tier column: people in rows of up to six, the busiest nearest the channels
+  const place = (list, col, ci) => {
+    const R = 22, SX = 44, SY = 28, ns = Math.min(6, Math.ceil(list.length / R) || 1), mr = Math.max(5, ...list.map((n) => n.r)), sx = Math.max(SX, mr * 2 + 14), rows = [];
+    for (let i = 0; i < list.length; i += ns) { const g = list.slice(i, i + ns); rows.push({ g, h: Math.max(SY, Math.max(...g.map((n) => n.r)) * 2 + 8) }); }
+    let y = -rows.reduce((a, r) => a + r.h, 0) / 2;
+    rows.forEach((r, ri) => { r.g.forEach((n, k) => { const sc = ns - 1 - k; n.col = ci; n.tx = col.x + (sc - (ns - 1) / 2) * sx; n.ty = y + r.h / 2; n.lab = sc === ns - 1 && ri < 12; n.lr = ri; n.rh = r.h; }); y += r.h; });
+    col.half = ((ns - 1) * sx) / 2;
+  };
+  const layoutFlow = (ch, pe) => {
+    cols = [{ label: "Phone owner", x: 0, half: 0 }, { label: "Channels", noun: "channels", x: 210, half: 0, n: ch.length }];
+    const gy = Math.max(78, 2 * Math.max(...ch.map((c) => c.r), 0) + 26), rank = new Map(ch.map((c, i) => [c.ch, i]));
+    ch.forEach((c, i) => { c.tx = 210; c.ty = (i - (ch.length - 1) / 2) * gy; });
+    let x = 210;
+    TIERS.forEach(([label, sub, f], ti) => {
+      const l = pe.filter((n) => f(n.o.t)).sort((a, b) => rank.get(primary(a.o)) - rank.get(primary(b.o)) || b.o.t - a.o.t);
+      if (!l.length) return;
+      const col = { label, sub, x: 0, half: 0, n: l.length };
+      place(l, col, ti + 2);
+      col.x = x + (cols.length > 2 ? cols[cols.length - 1].half : 0) + 170 + col.half; x = col.x; cols.push(col);
+      l.forEach((n) => { n.tx += col.x; });
+    });
+  };
+  const bez = (l) => { const a = l.source, b = l.target, sx = a.x + (a.r || 15) + 2, ex = b.x - (b.r || 5) - 2, dx = (ex - sx) * 0.5; return [sx, a.y, sx + dx, a.y, ex - dx, b.y, ex, b.y]; };
+  // column headings follow the graph's pan and zoom
+  const hdrsUpdate = () => {
+    if (!G) return;
+    const w = gh.clientWidth, items = cols.map((c) => ({ c, x: Math.round(G.graph2ScreenCoords(c.x, 0).x) })).filter(({ x }) => x >= -60 && x <= w + 60), sig = items.map(({ c, x }) => `${c.label}|${x}`).join(";");
+    if (sig === hdrsSig) return;
+    hdrsSig = sig;
+    hdrs.replaceChildren(...items.map(({ c, x }) => el("div", { style: `left:${x}px` }, [el("b", {}, c.label), c.n != null ? el("span", {}, [`${c.n} ${c.noun || "people"}`, c.sub ? [el("br"), c.sub] : null].flat()) : null])));
+  };
   const primary = (o) => +Object.entries(o.ch).sort((a, b) => b[1] - a[1])[0][0];
   function build() {
     const F = f.F, per = new Map();
     for (const e of ds.CALLS) { if (!F.okE(e)) continue; let o = per.get(e.p); if (!o) per.set(e.p, (o = { p: e.p, t: 0, ch: {}, i: 0, o: 0, m: 0, talk: 0 })); o.t++; o.ch[e.ch] = (o.ch[e.ch] || 0) + 1; if (e.d === 0) o.i++; else if (e.d === 1) o.o++; else o.m++; o.talk += e.u; }
     const people = [...per.values()].filter((o) => o.t >= st.min), cs = new Map(); people.forEach((o) => { for (const c in o.ch) cs.set(+c, (cs.get(+c) || 0) + o.ch[c]); });
     const chs = [...cs].map(([c, n]) => ({ id: `c${c}`, ch: c, tot: n, r: 15 + Math.sqrt(n) * 0.75 })).sort((a, b) => b.tot - a.tot), pe = people.map((o) => ({ id: `p${o.p}`, p: o.p, o, r: 3.5 + Math.sqrt(o.t) * 1.05 }));
-    const nc = Math.max(chs.length, 1), RC = 110 + 14 * nc, sector = ((2 * Math.PI) / nc) * 0.9, Kk = (2 * 430) / sector, rho0 = RC + 70, ang = new Map();
-    chs.forEach((c, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / nc; ang.set(c.ch, a); c.tx = Math.cos(a) * RC; c.ty = Math.sin(a) * RC; });
-    const by = new Map(); pe.forEach((n) => { const k = primary(n.o); if (!by.has(k)) by.set(k, []); by.get(k).push(n); });
-    by.forEach((l, k) => l.sort((a, b) => b.o.t - a.o.t).forEach((n, j) => { const rho = Math.sqrt(rho0 * rho0 + j * Kk), th = ang.get(k) + (((j * 0.6180339887) % 1) - 0.5) * sector; n.tx = Math.cos(th) * rho; n.ty = Math.sin(th) * rho; n.lab = n.o.t >= 15; }));
+    layoutFlow(chs, pe);
     const me = { id: "me", hub: 1, fx: 0, fy: 0, x: 0, y: 0, tx: 0, ty: 0, r: 18 };
     nodes = [me, ...chs, ...pe]; links = [];
+    { const lx = Math.max(...cols.map((c) => c.x + c.half)); nodes.push({ id: "ghost", ghost: 1, x: lx + 190, y: 0, fx: lx + 190, fy: 0, r: 1 }); }
     chs.forEach((c) => links.push({ source: "me", target: c.id, n: c.tot, kind: "mc", ch: c.ch }));
     pe.forEach((n) => Object.entries(n.o.ch).forEach(([c, v]) => links.push({ source: `c${c}`, target: n.id, n: v, kind: "cp", ch: +c })));
-    nodes.forEach((n) => { if (n.hub) return; const pn = st.pins.get(n.id); if (pn) { n.x = n.fx = pn.x; n.y = n.fy = pn.y; } else { n.x = n.tx + (Math.random() - 0.5) * 30; n.y = n.ty + (Math.random() - 0.5) * 30; } n.vx = n.vy = 0; });
+    nodes.forEach((n) => { if (n.hub) return; if (n.ghost) return; const pn = st.pins.get(n.id); if (pn) { n.x = n.fx = pn.x; n.y = n.fy = pn.y; } else { n.x = n.tx + (Math.random() - 0.5) * 30; n.y = n.ty + (Math.random() - 0.5) * 30; } n.vx = n.vy = 0; });
     stat.replaceChildren(stats([[fmt(people.length), "people"], [fmt(chs.length), "channels"], [fmt(sum(people.map((o) => o.t))), "calls shown"]]));
+    hdrsSig = null;
     if (G) { fitted = false; G.graphData({ nodes, links }); }
   }
   const active = () => st.sel ?? st.hov;
@@ -188,8 +225,9 @@ function networkTab(host, app, ds) {
     G = new ForceGraph(gh).backgroundColor("rgba(0,0,0,0)").nodeRelSize(1).d3VelocityDecay(0.4).nodeLabel(() => "").linkLabel(() => "").enableZoomInteraction(false)
       .onRenderFramePre(() => { C = { tint: rgbVar("--tint"), l1: rgbVar("--label-1"), l2: rgbVar("--label-2"), bg: rgbVar("--canvas"), data: rgbVar("--data") }; })
       .linkCanvasObjectMode(() => "replace")
-      .linkCanvasObject((l, g, s) => { const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh; g.beginPath(); g.moveTo(l.source.x, l.source.y); g.lineTo(l.target.x, l.target.y); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "mc" ? 0.55 : 0.3; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1; })
+      .linkCanvasObject((l, g, s) => { const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh; g.beginPath(); { const c = bez(l); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); } g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "mc" ? 0.55 : 0.3; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1; })
       .nodeCanvasObject((n, g, s) => {
+        if (n.ghost) return;
         const z = Math.min(s, 2.5);
         if (n.hub) { g.beginPath(); g.arc(n.x, n.y, 18, 0, 7); g.fillStyle = C.tint; g.fill(); g.fillStyle = C.bg; g.font = `600 11px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Owner", n.x, n.y); return; }
         if (n.ch != null) { g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = C.bg; g.fill(); g.lineWidth = 4 / z; g.strokeStyle = chCol(n.ch); g.stroke(); g.fillStyle = C.l1; g.font = `600 ${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(fmt(n.tot), n.x, n.y); g.textBaseline = "top"; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.fillStyle = chCol(n.ch); g.fillText(chName(n.ch), n.x, n.y + n.r + 4 / z); return; }
@@ -197,15 +235,17 @@ function networkTab(host, app, ds) {
         g.globalAlpha = st.q && !m ? 0.15 : 1; g.lineWidth = 1.6 / z;
         if (act || m) { g.beginPath(); g.arc(n.x, n.y, r + 4, 0, 7); g.strokeStyle = C.tint; g.lineWidth = 2 / z; g.stroke(); g.lineWidth = 1.6 / z; }
         g.beginPath(); g.arc(n.x, n.y, r, 0, 7); if (p.saved) { g.fillStyle = C.l1; g.fill(); } else { g.fillStyle = C.bg; g.fill(); g.strokeStyle = C.l2; g.stroke(); }
-        if ((n.lab && s > 0.55) || act || m || (s > 2.4 && n.o.t >= 3)) { g.font = `${12 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "top"; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; const t = clip(p.l, 24); g.strokeText(t, n.x, n.y + r + 3 / z); g.fillStyle = act || m ? C.l1 : C.l2; g.fillText(t, n.x, n.y + r + 3 / z); }
+        const Kk = n.lr == null ? 1 : Math.max(1, Math.ceil(16 / (n.rh * s)));
+        if ((n.lab && n.lr % Kk === 0) || act || m || (s > 2.4 && n.o.t >= 3)) { g.font = `${12 / z}px ${FONT_STACK}`; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; const t = clip(p.l, 24), tx = n.x + r + 8 / z, ty = n.y; g.textAlign = "left"; g.textBaseline = "middle"; g.strokeText(t, tx, ty); g.fillStyle = act || m ? C.l1 : C.l2; g.fillText(t, tx, ty); }
         g.globalAlpha = 1;
       })
-      .nodePointerAreaPaint((n, c, g) => { g.fillStyle = c; g.beginPath(); g.arc(n.x, n.y, Math.max(n.r || 8, 7) + 2, 0, 7); g.fill(); })
-      .onNodeHover((n) => { st.hov = n && !n.hub ? n.id : null; gh.style.cursor = n && !n.hub ? "grab" : ""; if (n?.p != null) tipShow(last, ds.PP[n.p].l, personRows(ds, n.p)); else if (n?.ch != null) tipShow(last, chName(n.ch), [["Calls shown", n.tot]]); else tipHide(); })
-      .onNodeDragEnd((n) => { if (n.hub) return; n.fx = n.x; n.fy = n.y; st.pins.set(n.id, { x: n.x, y: n.y }); })
-      .onNodeClick((n) => { if (n.hub) return; if (n.p != null) { st.sel = n.id; openPerson(app, ds, n.p); } else st.sel = st.sel === n.id ? null : n.id; })
+      .nodePointerAreaPaint((n, c, g) => { if (n.ghost) return; g.fillStyle = c; g.beginPath(); g.arc(n.x, n.y, Math.max(n.r || 8, 7) + 2, 0, 7); g.fill(); })
+      .onNodeHover((n) => { if (n?.ghost) n = null; st.hov = n && !n.hub ? n.id : null; gh.style.cursor = n && !n.hub ? "grab" : ""; if (n?.p != null) tipShow(last, ds.PP[n.p].l, personRows(ds, n.p)); else if (n?.ch != null) tipShow(last, chName(n.ch), [["Calls shown", n.tot]]); else tipHide(); })
+      .onNodeDragEnd((n) => { if (n.hub || n.ghost) return; n.fx = n.x; n.fy = n.y; st.pins.set(n.id, { x: n.x, y: n.y }); })
+      .onNodeClick((n) => { if (n.hub || n.ghost) return; if (n.p != null) { st.sel = n.id; openPerson(app, ds, n.p); } else st.sel = st.sel === n.id ? null : n.id; })
       .onBackgroundClick(() => { st.sel = null; })
-      ;
+      .onRenderFramePost(() => hdrsUpdate());
+    gh.append(hdrs);
     gh.addEventListener("pointermove", (e) => { last = e; });
     gh.addEventListener("pointerleave", tipHide);
     gh.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); G.zoom(Math.max(0.2, Math.min(8, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });
@@ -283,11 +323,64 @@ function moneyTab(host, app, ds) {
 }
 
 // ---------------------------------------------------------------- OVERVIEW
-function overview(host, app, facts) {
+function overview(host, app, facts, ds) {
   const meta = app.meta, src = meta.EvidenceSource ?? {}, isIphone = src.Kind === "iPhone", phone = facts.filter((f) => f.ModuleId?.startsWith("mobile."));
   const lab = (k, v) => el("div", {}, [el("small", {}, k), el("span", {}, v || "—")]);
-  host.appendChild(el("section", { class: "card dev-hero" }, [el("div", { class: "dev-ic" }, ico("phone", 34)), el("div", {}, [el("div", { class: "flex gap3", style: "flex-wrap:wrap" }, [el("h2", { class: "t-title2", style: "margin:0" }, src.Model || (isIphone ? "iPhone" : "Android phone")), el("span", { class: "chip" }, `${src.ExtractionType || "Logical"} extraction`)]),
+  const dt = (f) => { for (const [k, v] of Object.entries(f.Fields ?? {})) if (/_utc$/.test(k) && v) { const t = Date.parse(v); if (!Number.isNaN(t)) return t; } return null; };
+  // scored findings: the phone's own records plus the analyzers' hits and correlated findings
+  const sevd = facts.filter((f) => f.Severity && (f.ModuleId?.startsWith("mobile.") || f.ModuleId === "analyzers.keywordhash" || f.SubArtifact === "Correlated Finding")), tiers = { critical: 0, high: 0, medium: 0, low: 0 }; sevd.forEach((f) => tiers[severityTier(f)]++);
+  const nHigh = tiers.critical + tiers.high, fmtDay = (t) => new Date(t).toISOString().slice(0, 10);
+  // header: name, type and OS, extraction chips, identity facts
+  host.appendChild(el("section", { class: "dz-pane dz-card dev-hero" }, [el("div", { class: "dev-ic" }, ico("phone", 34)), el("div", { style: "min-width:0;flex:1" }, [el("div", { class: "flex gap3", style: "flex-wrap:wrap;align-items:center" }, [el("h2", { class: "dz-title" }, src.Model || (isIphone ? "iPhone" : "Android phone")), el("span", { class: "dz-pill" }, `${isIphone ? "iPhone" : "Android"}${src.OsVersion ? ` · ${src.OsVersion}` : ""}`), el("span", { class: "dz-pill" }, `${src.ExtractionType || "Logical"} extraction`)]),
     el("div", { class: "dev-ver" }, [lab("OS", src.OsVersion), lab(isIphone ? "UDID" : "Serial", src.Identifier), lab("Collected via", src.ConnectedVia), lab("Manufacturer", src.Manufacturer)])])]));
+  // risk summary (seize verdict when the scan carries one, else the indicator check and the severity mix) beside the stat tiles
+  const riskBody = el("div", {}, el("p", { class: "dz-empty" }, "Reading the verdict…")), counts0 = new Set(phone.map((f) => `${f.ModuleId}|${f.SubArtifact}`)), people = ds?.empty === false ? ds.PP?.length : 0;
+  const tile = (v, k) => el("div", { class: "dz-tile" }, [el("div", { class: "v" }, fmt(v)), el("div", { class: "k" }, k)]);
+  host.appendChild(el("div", { class: "dz-two", style: "margin-top:var(--s4)" }, [el("section", { class: "dz-pane dz-card", "aria-label": "Risk summary" }, [el("p", { class: "dz-sec" }, "Risk summary"), riskBody]),
+    el("section", { class: "dz-pane dz-card", "aria-label": "Device summary" }, [el("p", { class: "dz-sec" }, "Device summary"), el("div", { class: "dz-tiles", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, [tile(phone.length, "records collected"), tile(nHigh, "High or Critical findings"), tile(counts0.size, "kinds of artifact"), people ? tile(people, "people in the address book") : tile(phone.filter((f) => f.SubArtifact === "Accounts").length, "accounts on the phone")])])]));
+  const bullets = [];
+  const paint = (V) => {
+    const col = V ? (V.tier === "SEIZE" ? SEV.high : V.tier === "REVIEW" ? SEV.medium : SEV.low) : null, why = V ? V.reasons.map((r) => (typeof r === "string" ? r : r.text ?? r.reason ?? r.label ?? "")).filter(Boolean).slice(0, 6) : [];
+    const head = V ? [el("div", { class: "flex gap3", style: "align-items:baseline;flex-wrap:wrap" }, [el("span", { class: "t-title3", style: "font-weight:680" }, V.word), el("span", { class: "dz-pill num" }, `score ${fmt(V.score)}`), V.confidence ? el("span", { class: "dz-pill" }, `${V.confidence} confidence`) : null]), el("div", { class: "dz-bar", style: "margin:var(--s3) 0" }, el("i", { style: `width:${Math.max(4, Math.min(100, V.score))}%;background:${col}` })), V.text ? el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s3)" }, V.text) : null]
+      : [el("div", { class: "dz-bar", style: "margin:var(--s2) 0 var(--s3)" }, ["critical", "high", "medium", "low"].filter((k) => tiers[k]).map((k) => el("i", { style: `width:${(tiers[k] / (sevd.length || 1)) * 100}%;background:${SEV[k]}` })))];
+    const mixed = ["critical", "high", "medium", "low"].filter((k) => tiers[k]).map((k) => `${fmt(tiers[k])} ${TIER_LABEL[k]}`).join(" · ");
+    const chkTxt = indicatorCheck(app.footprint, facts), items = [...why, mixed ? `Findings on this phone: ${mixed}` : "No scored findings on this phone", chkTxt ? { clean: "No known spyware or stalkerware indicators matched", hit: `${fmt(chkTxt.hits.length)} known spyware indicator match(es)`, "not-run": "The spyware indicator check was not run" }[chkTxt.state] : null].filter(Boolean);
+    riskBody.replaceChildren(...head, el("ul", { class: "dz-bullets" }, items.map((x) => el("li", {}, x))), ...(V?.caveat ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, V.caveat)] : []));
+  };
+  paint(null);
+  Promise.resolve(app.verdict?.()).then((vf) => { if (vf) paint(parseVerdict(vf)); }).catch(() => {});
+  // top findings, newest scoring first by severity
+  const top = sevd.filter((f) => TIER_RANK[severityTier(f)] >= 1).sort((a, b) => TIER_RANK[severityTier(b)] - TIER_RANK[severityTier(a)] || (dt(b) ?? 0) - (dt(a) ?? 0)).slice(0, 8), mod = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
+  const sect = (title, aside, body) => el("section", { class: "dz-pane dz-card", style: "margin-top:var(--s4)" }, [el("p", { class: "dz-sec" }, [title, aside ? el("small", {}, aside) : null]), body]);
+  const rowOf = (f, cells) => el("tr", { class: "rw", tabindex: "0", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }), onKeydown: (e) => { if (e.key === "Enter") app.openRecord(f, { title: f.SubArtifact, siblings: [] }); } }, cells);
+  const gist = (f) => ct(String(f.Fields?.title ?? f.Fields?.matchedValue ?? f.Fields?.name ?? f.Fields?.app ?? f.Fields?.path ?? f.Fields?.address ?? f.SubArtifact)).slice(0, 90);
+  if (top.length) host.appendChild(sect("Top findings", el("a", { href: "#/critical" }, "All High and Critical findings"), el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, [el("thead", {}, el("tr", {}, ["Severity", "Finding", "Artifact", "Date"].map((h) => el("th", {}, h)))), el("tbody", {}, top.map((f) => rowOf(f, [el("td", { class: "c-w" }, sevPill(f)), el("td", {}, gist(f)), el("td", { class: "c-w" }, f.Fields?.sourceSubArtifact ?? f.SubArtifact), el("td", { class: "c-w" }, dt(f) == null ? "" : fmtDay(dt(f)))])))]))));
+  // activity timeline with a range filter, anchored on the newest record (not on today)
+  const stamps = phone.map(dt).filter((t) => t != null);
+  if (stamps.length > 1) {
+    const hi = Math.max(...stamps), RANGES = [["24h", "24 hours", 1], ["7d", "7 days", 7], ["30d", "30 days", 30], ["all", "All", 0]], box2 = el("div", {}); let rk = "all";
+    const drawA = () => {
+      const days = RANGES.find((r) => r[0] === rk)[2], from = days ? hi - days * 864e5 : Math.min(...stamps), set = stamps.filter((t) => t >= from), W = Math.max(480, (host.clientWidth || 900) - 72), H = 92, AX = 18;
+      if (rk === "24h") { const b = new Array(24).fill(0); set.forEach((t) => b[Math.min(23, Math.floor((t - from) / 36e5))]++); var bins = b, unit = "hour"; } else { const n = Math.min(60, Math.max(1, Math.ceil((hi - from) / 864e5) + 1)), sp = (hi - from + 1) / n; const b = new Array(n).fill(0); set.forEach((t) => b[Math.min(n - 1, Math.floor((t - from) / sp))]++); var bins = b, unit = "bar"; }
+      const mx = Math.max(1, ...bins), bw = W / bins.length, sp2 = rk === "24h" ? 36e5 : (hi - from + 1) / bins.length, ticks = [];
+      // month labels where the month turns (hours every six in the 24 hour view), thinned so they never touch
+      let lastKey = null, lastX = -99; bins.forEach((_, i) => { const d = new Date(toLocal(from + i * sp2)), key = rk === "24h" ? (d.getUTCHours() % 6 === 0 ? d.getUTCHours() : null) : (rk === "7d" ? d.getUTCDate() : d.getUTCMonth() * 100 + d.getUTCFullYear()); if (key == null || key === lastKey || i * bw - lastX < 52) return; lastKey = key; lastX = i * bw; ticks.push([i * bw, rk === "24h" ? `${pad(d.getUTCHours())}:00` : rk === "7d" || rk === "30d" ? `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` : `${MON[d.getUTCMonth()]} '${String(d.getUTCFullYear()).slice(2)}`]); });
+      const base = H - AX, svg = S("svg", { viewBox: `0 0 ${W} ${H}`, class: "dz-spark", style: `height:${H}px`, role: "img", "aria-label": `${fmt(set.length)} dated records in this range` }, [...bins.map((v, i) => S("rect", { class: "a", x: i * bw + 1, width: Math.max(1, bw - 2), y: base - (v / mx) * (base - 14), height: (v / mx) * (base - 14), rx: 2 })), S("line", { class: "ax", x1: 0, x2: W, y1: base + .5, y2: base + .5 }), S("text", { class: "tk", x: 0, y: 10 }, `Most in one ${rk === "24h" ? "hour" : "bar"}: ${fmt(mx)}`), ...ticks.flatMap(([x, t]) => [S("line", { class: "ax", x1: x + bw / 2, x2: x + bw / 2, y1: base, y2: base + 4 }), S("text", { class: "tk", x: x + bw / 2, y: H - 3, "text-anchor": "middle" }, t)])]);
+      box2.replaceChildren(svg, el("p", { class: "t-footnote c-3", style: "margin:var(--s2) 0 0" }, `${fmt(set.length)} dated records, ${fmtDay(from)} to ${fmtDay(hi)} (ending at the newest record, not at today)`));
+    };
+    host.appendChild(sect("Activity timeline", null, el("div", {}, [el("div", { style: "margin-bottom:var(--s3)" }, seg(RANGES.map(([k, l]) => ({ key: k, label: l })), "all", (k) => { rk = k; drawA(); }, "Time range").node), box2]))); drawA();
+  }
+  // per-sub-artifact column maps: each table reads the fields that sub-artifact really has, and a section with no real rows is not drawn
+  const day = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? "" : fmtDay(t); }, put = (v) => (v == null || v === "" || v === "None" ? "" : ct(String(v)));
+  const page = (mod, sub) => `#/m/${encodeURIComponent(mod)}/${encodeURIComponent(sub)}`;
+  const table = (title, aside, cols, rows) => { if (rows.length) host.appendChild(sect(title, aside, el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, [el("thead", {}, el("tr", {}, cols.map(([h]) => el("th", {}, h)))), el("tbody", {}, rows.map((f) => rowOf(f, cols.map(([, get, cls]) => el("td", { class: cls ?? "" }, get(f.Fields ?? {})))))) ])))); };
+  const wifi = phone.filter((f) => f.SubArtifact === "iPhone Wi-Fi Networks" && put(f.Fields?.ssid)).sort((a, b) => String(b.Fields.last_connected_utc ?? "").localeCompare(String(a.Fields.last_connected_utc ?? "")));
+  table("Saved Wi-Fi networks", wifi.length ? el("a", { href: page(wifi[0].ModuleId, wifi[0].SubArtifact) }, `Open all ${fmt(wifi.length)}`) : null,
+    [["Network", (F) => put(F.ssid)], ["Security", (F) => put(F.security_type), "c-w"], ["Last connected", (F) => day(F.last_connected_utc), "c-w"], ["How it was added", (F) => put(F.connect_mode ?? F.how_it_was_added), "c-w"], ["Place", (F) => (F.gps_latitude && F.gps_longitude ? `${(+F.gps_latitude).toFixed(3)}, ${(+F.gps_longitude).toFixed(3)}` : ""), "c-w"]], wifi.slice(0, 8));
+  const procs = phone.filter((f) => f.SubArtifact === "Process Activity" && f.Fields?.process_kind === "Third-party app").sort((a, b) => (b.Fields.network_activity === "Used network") - (a.Fields.network_activity === "Used network") || String(b.Fields.last_seen_utc ?? "").localeCompare(String(a.Fields.last_seen_utc ?? "")));
+  table("Processes seen", procs.length ? el("a", { href: page(procs[0].ModuleId, procs[0].SubArtifact) }, `Third-party apps, ${fmt(procs.length)} of ${fmt(phone.filter((f) => f.SubArtifact === "Process Activity").length)}`) : null,
+    [["App", (F) => put(F.process_name)], ["Network use", (F) => put(F.network_activity), "c-w"], ["Launches", (F) => put(F.launches), "c-n"], ["Last seen", (F) => day(F.last_seen_utc), "c-w"]], procs.slice(0, 8));
+  if (people) host.appendChild(sect("People most in contact", el("a", { href: "#/calls" }, "Open Calls"), el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, el("tbody", {}, [...ds.PP].map((p, i) => [p, i]).filter(([p]) => p.k !== "b").sort((a, b) => ds.ST[b[1]].n - ds.ST[a[1]].n).slice(0, 6).map(([p, i]) => el("tr", { class: "rw", tabindex: "0", onClick: () => openPerson(app, ds, i), onKeydown: (e) => { if (e.key === "Enter") openPerson(app, ds, i); } }, [el("td", {}, p.l), el("td", { class: "c-n" }, `${fmt(ds.ST[i].n)} calls and messages`)])))))));
   const chk = indicatorCheck(app.footprint, facts);
   if (chk) {
     const tone = { clean: ["clean", "check", "No known spyware or stalkerware indicators found"], hit: ["hit", "warn", `${fmt(chk.hits.length)} known-indicator match(es)`], "not-run": ["not-run", "warn", "Indicator check not run"] }[chk.state];
@@ -306,21 +399,36 @@ function overview(host, app, facts) {
   host.appendChild(el("div", { class: "stage-grid" }, [...counts].filter(([k]) => !(dev && k.endsWith("|Device"))).sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [mid, sub] = k.split("|"); return el("button", { type: "button", class: "card", style: "text-align:left", onClick: () => app.go(`#/m/${encodeURIComponent(mid)}/${encodeURIComponent(sub)}`) }, [el("div", { class: "v" }, fmt(n)), el("div", { class: "l" }, sub)]); })));
 }
 
-export function mount(host, app, opts = {}) {
+// the dataset every phone screen shares: people by saved name, local-time facets
+const load = (app) => app.allFacts().then((facts) => { const ds = phoneDataset(facts); if (!ds.empty) { relocalize(ds); ds.PP.forEach((p) => { p.l = ct(p.l); }); } return { facts, ds }; });
+const LEADS = { calls: ["Calls", "Who called, who was called, and for how long."], network: ["Call network", "Who this phone called, and on which channel."], money: ["Money in and out", "Bank and UPI texts, read as money in and money out."] };
+
+/** One of Calls, Call network or Money in and out as its own screen (the sidebar lists them beside Device summary). */
+export function mountTab(host, app, tab) {
   let alive = true, child = null;
   clear(host);
   host.appendChild(el("div", { class: "card empty" }, "Reading the phone's records…"));
-  app.allFacts().then((facts) => {
+  load(app).then(({ ds }) => {
     if (!alive) return;
     clear(host);
-    const ds = phoneDataset(facts);
-    if (!ds.empty) { relocalize(ds); ds.PP.forEach((p) => { p.l = ct(p.l); }); }
-    let tab = ["calls", "network", "money"].includes(opts.args?.[0]) ? opts.args[0] : "overview";
     const body = el("div", {});
-    const tabs = [{ key: "overview", label: "Overview" }, ...(ds.empty ? [] : [{ key: "calls", label: "Calls" }, { key: "network", label: "Call network" }, { key: "money", label: "Money in and out" }])];
-    const draw = () => { child?.unmount?.(); tipHide(); clear(body); child = tab === "calls" ? callsTab(body, app, ds) : tab === "network" ? networkTab(body, app, ds) : tab === "money" ? moneyTab(body, app, ds) : (overview(body, app, facts), null); };
-    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Device summary"), el("p", {}, "The phone this report describes, read over USB. Logical extraction: what the phone's own interfaces return, with no deleted-data recovery and no app sandboxes.")]), tabs.length > 1 ? seg(tabs, tab, (k) => { tab = k; draw(); }, "Device views").node : null]), body);
-    draw();
+    host.append(el("div", { class: "page-head" }, el("div", {}, [el("h1", {}, LEADS[tab][0]), el("p", {}, LEADS[tab][1])])), body);
+    if (ds.empty) { body.appendChild(emptyState("This phone has no calls or texts to draw.")); return; }
+    child = tab === "calls" ? callsTab(body, app, ds) : tab === "network" ? networkTab(body, app, ds) : moneyTab(body, app, ds);
+  }).catch((e) => { clear(host); host.appendChild(emptyState("This page could not be built.", String(e?.message ?? e))); });
+  return { unmount() { alive = false; child?.unmount?.(); tipHide(); }, redraw() { child?.redraw?.(); } };
+}
+
+/** Device summary: the overview only. */
+export function mount(host, app, opts = {}) {
+  let alive = true;
+  clear(host);
+  host.appendChild(el("div", { class: "card empty" }, "Reading the phone's records…"));
+  load(app).then(({ facts, ds }) => {
+    if (!alive) return;
+    clear(host);
+    host.append(el("div", { class: "page-head" }, el("div", {}, [el("h1", {}, "Device summary"), el("p", {}, "The phone this report describes, read over USB. Logical extraction: what the phone's own interfaces return, with no deleted-data recovery and no app sandboxes.")])));
+    overview(host, app, facts, ds);
   }).catch((e) => { clear(host); host.appendChild(emptyState("The device page could not be built.", String(e?.message ?? e))); });
-  return { unmount() { alive = false; child?.unmount?.(); tipHide(); } };
+  return { unmount() { alive = false; tipHide(); } };
 }

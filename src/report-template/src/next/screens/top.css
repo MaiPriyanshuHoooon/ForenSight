@@ -97,3 +97,31 @@ button.otile:hover { background: var(--fill-2); }
 .acal-c[class*="ring-"] { background-image: radial-gradient(circle at 50% 50%, var(--ringc) 0 3.2px, var(--canvas) 3.4px 4.8px, transparent 5px); }
 .acal-c.ring-low { --ringc: var(--sev-low); } .acal-c.ring-medium { --ringc: var(--sev-medium); } .acal-c.ring-high { --ringc: var(--sev-high); } .acal-c.ring-critical { --ringc: var(--sev-critical); }
 .hero .hero-note { margin-top: var(--s5); }
+
+/* Explore in Constellation: a small static preview card on the Dashboard */
+.cx-card { display: block; padding: var(--s5, 20px); text-decoration: none; color: inherit; margin: var(--s5) 0; transition: background var(--t-fast) var(--ease); }
+.cx-card:hover { background: var(--fill-1); }
+.cx-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cx-head h3 { margin: 0; }
+.cx-go { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 560; color: var(--tint-strong); }
+.cx-go svg { width: 13px; height: 13px; }
+.cx-card .cx-live > p { margin: 6px 0 12px; }
+.cx-prev { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.cx-reg { padding: 10px 12px; border-radius: 14px; background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--hairline); display: grid; gap: 6px; }
+.cx-rn { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.cx-rn svg { width: 14px; height: 14px; color: var(--tint-strong); flex: none; }
+.cx-rn b { font-weight: 600; letter-spacing: .02em; }
+.cx-mods { display: grid; gap: 3px; }
+.cx-m { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--label-2); min-width: 0; }
+.cx-m .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-m em { font-style: normal; color: var(--label-1); font-variant-numeric: tabular-nums; }
+.cx-m.more { color: var(--label-3); }
+.cx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--label-4); flex: none; }
+.cx-print-note { display: none; margin: 0; font-size: 12px; color: var(--label-3); }
+.nav-item .cx-print-note { margin-left: auto; }
+@media print { .cx-card .cx-live { display: none; } .cx-print-note { display: block; } .cx-card { padding: 8px 12px; } }
+
+/* phone dashboard: Money, Calls and Messages side by side */
+.dash-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: stretch; }
+@media (max-width: 1100px) { .dash-trio { grid-template-columns: minmax(0, 1fr); } }
+.dash-trio .card-head { flex-wrap: nowrap; } .dash-trio .card-head > .btn { flex: none; white-space: nowrap; }

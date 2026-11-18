@@ -1,0 +1,61 @@
+/* Shared layout for the investigation screens (Story, Device, Search, Critical): rail + centre + insight rail, stage steppers, dense tables, stat tiles. Neutral hairlines; fill marks state; colour is data only. */
+.dz-split { display: grid; grid-template-columns: 300px minmax(0, 1fr) 280px; gap: var(--s4); align-items: start; }
+.dz-split.two { grid-template-columns: minmax(0, 1fr) 300px; }
+.dz-split.rail-l { grid-template-columns: 300px minmax(0, 1fr); }
+.dz-pane { background: var(--card-bg); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--hairline) inset; min-width: 0; }
+.dz-pane > h3, .dz-h { margin: 0; padding: var(--s4) var(--s4) var(--s2); font-size: var(--fs-footnote); font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--label-3); }
+.dz-rail { position: sticky; top: var(--s4); max-height: calc(100vh - 120px); overflow: auto; scrollbar-width: thin; padding-bottom: var(--s2); }
+.dz-day { padding: var(--s3) var(--s4) var(--s1); font-size: var(--fs-footnote); color: var(--label-3); font-variant-numeric: tabular-nums; }
+.dz-ev { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 2px var(--s3); width: calc(100% - var(--s2)); margin: 1px var(--s1); padding: var(--s2) var(--s3); border-radius: 10px; cursor: pointer; }
+.dz-ev:hover { background: var(--fill-3); } .dz-ev[aria-pressed="true"] { background: var(--tint-fill); } .dz-ev:focus-visible { outline: 2px solid var(--tint-ring); outline-offset: -2px; }
+.dz-ev .m { grid-row: 1 / 3; padding-top: 5px; } .dz-ev .tt { font-size: var(--fs-subhead); font-weight: 560; color: var(--label-1); overflow-wrap: anywhere; line-height: 1.3; }
+.dz-ev .ss { font-size: var(--fs-footnote); color: var(--label-3); display: flex; gap: var(--s2); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.dz-main { padding: var(--s5); display: flex; flex-direction: column; gap: var(--s5); }
+.dz-title { margin: 0; font-size: var(--fs-title2); line-height: 1.2; letter-spacing: -.02em; font-weight: 680; overflow-wrap: anywhere; }
+.dz-sub { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; margin-top: var(--s2); color: var(--label-3); font-size: var(--fs-subhead); }
+.dz-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--r-pill); background: var(--fill-1); color: var(--label-2); font-size: var(--fs-footnote); font-weight: 500; }
+.dz-steps { display: flex; gap: 0; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.dz-step { all: unset; box-sizing: border-box; flex: 1 0 96px; text-align: center; padding: var(--s2) var(--s2); font-size: var(--fs-footnote); color: var(--label-3); cursor: pointer; position: relative; border-radius: 10px; }
+.dz-step::before { content: ""; position: absolute; left: 0; right: 0; top: 17px; border-top: 1px solid var(--hairline-strong); z-index: 0; } .dz-step:first-child::before { left: 50%; } .dz-step:last-child::before { right: 50%; }
+.dz-step i { position: relative; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; margin: 0 auto var(--s1); border-radius: 50%; background: var(--fill-2); font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--label-3); }
+.dz-step b { display: block; font-weight: 560; color: var(--label-2); } .dz-step.has i { background: var(--fill-1); color: var(--label-1); }
+.dz-step.on i { background: var(--tint); color: var(--canvas); } .dz-step.on b { color: var(--label-1); } .dz-step[aria-pressed="true"] { background: var(--tint-fill); } .dz-step:hover { background: var(--fill-3); } .dz-step:focus-visible { outline: 2px solid var(--tint-ring); }
+.dz-kv { display: grid; grid-template-columns: minmax(110px, 170px) minmax(0, 1fr); gap: 0; margin: 0; }
+.dz-kv dt, .dz-kv dd { margin: 0; padding: 7px 0; border-top: 1px solid var(--hairline); font-size: var(--fs-subhead); } .dz-kv dt { color: var(--label-3); } .dz-kv dd { color: var(--label-1); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dz-sec { margin: 0 0 var(--s2); font-size: var(--fs-subhead); font-weight: 620; color: var(--label-2); display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); } .dz-sec small { font-weight: 400; color: var(--label-3); font-size: var(--fs-footnote); }
+.dz-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-subhead); font-variant-numeric: tabular-nums; }
+.dz-tbl th { text-align: left; font-weight: 500; font-size: var(--fs-footnote); color: var(--label-3); padding: 6px var(--s3); border-bottom: 1px solid var(--hairline-strong); white-space: nowrap; position: sticky; top: 0; background: var(--card-bg); }
+.dz-tbl td { padding: 7px var(--s3); border-top: 1px solid var(--hairline); vertical-align: top; overflow-wrap: anywhere; } .dz-tbl tr.rw { cursor: pointer; } .dz-tbl tr.rw:hover td { background: var(--fill-3); } .dz-tbl tr.rw:focus-visible { outline: 2px solid var(--tint-ring); outline-offset: -2px; }
+.dz-tbl .c-n { text-align: right; white-space: nowrap; } .dz-tbl .c-w { white-space: nowrap; color: var(--label-3); } .dz-tbl .dim { color: var(--label-3); }
+.dz-scroll { overflow: auto; max-height: 520px; scrollbar-width: thin; }
+.dz-ent { padding: 0 var(--s2) var(--s2); } .dz-ent h4 { margin: var(--s3) var(--s2) var(--s1); font-size: var(--fs-footnote); font-weight: 600; color: var(--label-3); }
+.dz-link { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 6px var(--s2); border-radius: 8px; font-size: var(--fs-subhead); color: var(--label-1); cursor: pointer; overflow-wrap: anywhere; } .dz-link:hover { background: var(--fill-3); } .dz-link:focus-visible { outline: 2px solid var(--tint-ring); } .dz-link small { display: block; color: var(--label-3); font-size: var(--fs-footnote); }
+.dz-empty { padding: var(--s2) var(--s2); font-size: var(--fs-footnote); color: var(--label-3); }
+.dz-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s3); } .dz-tile { padding: var(--s4); border-radius: var(--r-row); background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; min-height: 84px; }
+.dz-tile .v { font-size: var(--fs-title2); font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .dz-tile .k { font-size: var(--fs-footnote); color: var(--label-3); margin-top: 2px; }
+.dz-bar { height: 8px; border-radius: 4px; background: var(--fill-1); overflow: hidden; display: flex; } .dz-bar > i { display: block; height: 100%; }
+.dz-bullets { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s2); } .dz-bullets li { display: flex; gap: var(--s3); align-items: baseline; font-size: var(--fs-subhead); color: var(--label-2); } .dz-bullets li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--label-4); transform: translateY(-1px); }
+.dz-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); } .dz-two > * { min-width: 0; }
+.dz-card { padding: var(--s5); } .dz-card + .dz-card { margin-top: var(--s4); }
+.dz-spark { width: 100%; height: 64px; display: block; } .dz-spark .a { fill: var(--data); opacity: .8; } .dz-spark .ax { stroke: var(--hairline-strong); }
+.dz-query { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--card-bg); box-shadow: 0 0 0 1px var(--hairline) inset; }
+.dz-query input[type=search] { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; font-size: var(--fs-body); padding: 6px 2px; color: var(--label-1); }
+.dz-query input[type=search]::-webkit-search-cancel-button { display: none; }
+.dz-query { flex-wrap: nowrap; }
+.dz-qr { display: inline-flex; align-items: center; gap: var(--s2); margin-left: auto; flex: none; }
+.dz-clear { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--fill-1); color: var(--label-2); cursor: pointer; transition: background var(--t-fast) var(--ease); }
+.dz-clear:hover { background: var(--fill-2); color: var(--label-1); } .dz-clear svg { width: 12px; height: 12px; }
+.sr-scroll { padding: var(--s3); }
+@media print { .sr-scroll { height: auto !important; overflow: visible !important; } } .dz-query input::placeholder { color: var(--label-3); }
+.dz-grp { padding: var(--s3) var(--s3) var(--s1); font-size: var(--fs-footnote); font-weight: 600; color: var(--label-2); display: flex; justify-content: space-between; background: var(--fill-3); }
+.dz-ins { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; gap: var(--s3); align-items: start; width: 100%; padding: var(--s4) var(--s5); text-align: left; }
+.dz-ins:hover { background: var(--fill-3); } .dz-ins .why { font-size: var(--fs-subhead); color: var(--label-3); margin-top: 2px; } .dz-ins .t { font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; } .dz-ins .go { color: var(--label-3); font-size: var(--fs-subhead); white-space: nowrap; }
+.dz-ins .sevfill { width: 6px; align-self: stretch; border-radius: 3px; }
+@media (max-width: 1280px) { .dz-split { grid-template-columns: 280px minmax(0, 1fr); } .dz-split > :nth-child(3) { grid-column: 1 / -1; } .dz-split.two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .dz-split, .dz-split.rail-l { grid-template-columns: minmax(0, 1fr); } .dz-rail { position: static; max-height: 360px; } .dz-two { grid-template-columns: 1fr; } }
+@media print { .dz-pane { box-shadow: 0 0 0 1px #ccc inset; background: #fff; } .dz-rail { position: static; max-height: none; overflow: visible; } .dz-split { display: block; } .dz-scroll { max-height: none; overflow: visible; } }
+.dz-irow { display: flex; align-items: stretch; gap: var(--s3); border-top: 1px solid var(--hairline); } .dz-irow .dz-ins { flex: 1; min-width: 0; padding: var(--s3) var(--s4); } .dz-ins:focus-visible { outline: 2px solid var(--tint-ring); outline-offset: -2px; }
+
+.dz-link[aria-pressed="true"] { background: var(--tint-fill); }
+.dz-link { transition: background var(--t-fast) var(--ease); }
+.dz-spark .tk { fill: var(--label-3); font-size: 10px; font-variant-numeric: tabular-nums; }
