@@ -1,16 +1,17 @@
-// Picture zoom: click-to-open lightbox with wheel / pinch / button zoom, drag to pan, reset, Esc to close; the match region stays drawn on the picture.
-import { el, icon, previewEl, thumbSrc } from "./ui.js";
+// Picture zoom: click-to-open lightbox with wheel / pinch / button zoom, drag to pan, reset, next/previous and a same-value panel, click anywhere or Esc to close; the match region stays drawn on the picture.
+import { el, icon, previewEl, thumbSrc, sevPill } from "./ui.js";
+import { flatPhotos, indexOfPhoto, photosOf, stepIndex } from "./gallery-nav.js";
 
 let open = null;
 const MIN = 1, MAX = 8;
 
-/** Opens the picture of a preview-carrying Fields object; `note` is the matched value / caption line. No-op when the fact has no picture. */
-export function zoomImage(F, { title = "Picture", note = "", action = null } = {}) {
+/** Opens a picture. `nav` ({ cards, card, pi, info(card) -> { note, action } }) adds next/previous over the cards' photos and the same-value panel; `from` is the element focus returns to. */
+export function zoomImage(F, { title = "Picture", note = "", action = null, nav = null, from = null } = {}) {
   if (!thumbSrc(F) || open) return;
-  const opener = document.activeElement, t = { k: 1, x: 0, y: 0 };
-  const pv = previewEl(F), hasRegion = !!pv?.querySelector(".vw-region");
-  if (!pv) return;
-  const layer = el("div", { class: "vw-lb-layer" }, [pv]);
+  const opener = from ?? document.activeElement, t = { k: 1, x: 0, y: 0 };
+  const flat = nav ? flatPhotos(nav.cards) : [{ card: null, pi: 0, pic: { F, file: title } }];
+  let cur = nav ? indexOfPhoto(flat, nav.card, nav.pi) : 0, pv = null;
+  const layer = el("div", { class: "vw-lb-layer" });
   const stage = el("div", { class: "vw-lb-stage" }, [layer]);
   const level = el("span", { class: "vw-lb-level", "aria-live": "polite" }, "100%");
   const apply = () => { layer.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.k})`; level.textContent = `${Math.round(t.k * 100)}%`; stage.classList.toggle("zoomed", t.k > 1); };
@@ -30,28 +31,61 @@ export function zoomImage(F, { title = "Picture", note = "", action = null } = {
       if (pinch) zoomAt(d / pinch, ...rel({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 })); pinch = d; moved = true; return;
     }
     const dx = e.clientX - prev.clientX, dy = e.clientY - prev.clientY; ptrs.set(e.pointerId, e);
-    if (Math.abs(dx) + Math.abs(dy) > 0) moved = true;
+    if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
     if (t.k > 1) { t.x += dx; t.y += dy; clamp(); apply(); }
   });
   const up = (e) => { ptrs.delete(e.pointerId); pinch = 0; };
-  stage.addEventListener("pointerup", (e) => { up(e); if (!moved && e.target === stage) close(); }); stage.addEventListener("pointercancel", up);
-  stage.addEventListener("dblclick", (e) => { if (t.k > 1) reset(); else zoomAt(2.5, ...rel(e)); });
+  stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
 
   const mk = (ico, label, fn) => el("button", { type: "button", "aria-label": label, title: label, onClick: fn }, [icon(ico)]);
   const closeBtn = mk("close", "Close picture", () => close());
-  const tools = el("div", { class: "vw-viztools" }, [...(action ? [el("button", { type: "button", class: "vw-btn vw-lb-act", onClick: () => { close(); action.onClick(); } }, action.label)] : []), mk("plus", "Zoom in", () => zoomAt(1.5)), mk("minus", "Zoom out", () => zoomAt(1 / 1.5)), mk("reset", "Reset zoom", reset), closeBtn]);
-  const cap = el("div", { class: "vw-lb-cap" }, [el("b", {}, title), note ? el("span", {}, note) : null, el("span", { class: "dim" }, hasRegion ? "The matched value is outlined on the picture." : "Where the value sits in the picture was not recorded for this match."), level]);
-  const root = el("div", { class: "vw-lb", role: "dialog", "aria-modal": "true", "aria-label": `${title}, zoomable picture` }, [el("div", { class: "vw-lb-bar" }, [cap, tools]), stage, el("div", { class: "vw-lb-hint" }, "Scroll or pinch to zoom, drag to move, double-click to toggle, Esc to close")]);
-  const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if ((e.key === "+" || e.key === "=")) zoomAt(1.5); else if (e.key === "-") zoomAt(1 / 1.5); else if (e.key === "0") reset(); };
+  const capTitle = el("b"), capNote = el("span"), capDim = el("span", { class: "dim" }), pos = el("span", { class: "vw-lb-pos" }), actSlot = el("span", { class: "vw-lb-actslot" });
+  const tools = el("div", { class: "vw-viztools" }, [actSlot, mk("plus", "Zoom in", () => zoomAt(1.5)), mk("minus", "Zoom out", () => zoomAt(1 / 1.5)), mk("reset", "Reset zoom", reset), closeBtn]);
+  const cap = el("div", { class: "vw-lb-cap" }, [capTitle, capNote, capDim, pos, level]);
+  const arrow = (dir) => el("button", { type: "button", class: `vw-lb-nav ${dir < 0 ? "prev" : "next"}`, "aria-label": dir < 0 ? "Previous photo" : "Next photo", onClick: () => go(stepIndex(flat.length, cur, dir)) }, [el("span", { class: "vw-lb-chev" }, dir < 0 ? "\u2039" : "\u203a")]);
+  const prevB = nav ? arrow(-1) : null, nextB = nav ? arrow(1) : null;
+  const panel = el("aside", { class: "vw-lb-panel", "aria-label": "Photos of this value", hidden: true });
+  const body = el("div", { class: "vw-lb-body" }, [el("div", { class: "vw-lb-main" }, [stage, prevB, nextB].filter(Boolean)), panel]);
+  const root = el("div", { class: "vw-lb", role: "dialog", "aria-modal": "true", "aria-label": "Zoomable picture" }, [el("div", { class: "vw-lb-bar" }, [cap, tools]), body, el("div", { class: "vw-lb-hint" }, nav ? "Arrow keys or the side arrows for the next photo, scroll or pinch to zoom, click anywhere to close" : "Scroll or pinch to zoom, drag to move, click anywhere to close")]);
+  // click anywhere closes except on controls; a drag that panned the picture is not a click
+  root.addEventListener("click", (e) => { if (e.target.closest("button, .vw-lb-panel, .vw-lb-bar .vw-viztools")) return; if (moved) { moved = false; return; } close(); });
+
+  let shownCard = undefined, items = [];
+  function drawPanel(card) {
+    const list = card ? photosOf(card) : [];
+    panel.hidden = list.length < 2; root.classList.toggle("with-panel", list.length >= 2);
+    if (shownCard === card) return; shownCard = card; items = [];
+    if (list.length < 2) { panel.replaceChildren(); return; }
+    const head = el("div", { class: "vw-lbp-head" }, [el("div", { class: "vw-lbp-kind" }, [card.kind, sevPill(card.f)]), card.value ? el("div", { class: "vw-lbp-val" }, card.value) : null, el("div", { class: "av-meta" }, `Seen in ${list.length} photos`)].filter(Boolean));
+    const col = el("div", { class: "vw-lbp-list" }, list.map((e, k) => {
+      const b = el("button", { type: "button", class: "vw-lbp-it", title: e.path || e.file || "Picture", "aria-label": `Show ${e.file || "picture"}` }, [el("span", { class: "vw-lbp-th" }, previewEl(e.F, { onFail: () => b.classList.add("miss") })), el("span", { class: "vw-lbp-nm" }, e.file || "Picture")]);
+      b.addEventListener("click", () => go(cur - flat[cur].pi + k)); items.push(b); return b;
+    }));
+    panel.replaceChildren(head, col);
+  }
+  function go(i) {
+    cur = i; const { card, pi, pic } = flat[cur], inf = nav ? nav.info(card) : { note, action };
+    pv = previewEl(pic.F); if (!pv) return;
+    layer.replaceChildren(pv); reset();
+    capTitle.textContent = pic.file || title; capNote.textContent = inf.note || ""; capDim.textContent = pv.querySelector(".vw-region") ? "The matched value is outlined on the picture." : "Where the value sits in the picture was not recorded for this match.";
+    actSlot.replaceChildren(...(inf.action ? [el("button", { type: "button", class: "vw-btn vw-lb-act", onClick: () => { close(); inf.action.onClick(); } }, inf.action.label)] : []));
+    if (nav) { pos.textContent = `${cur + 1} / ${flat.length}`; prevB.disabled = cur === 0; nextB.disabled = cur === flat.length - 1; }
+    drawPanel(card); items.forEach((b, k) => { b.classList.toggle("on", k === pi); k === pi ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); });
+    items[pi]?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+  const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (nav && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.stopPropagation(); go(stepIndex(flat.length, cur, e.key === "ArrowLeft" ? -1 : 1)); } else if ((e.key === "+" || e.key === "=")) zoomAt(1.5); else if (e.key === "-") zoomAt(1 / 1.5); else if (e.key === "0") reset(); };
   function close() { window.removeEventListener("keydown", esc, true); root.remove(); open = null; opener?.focus?.({ preventScroll: true }); }
   window.addEventListener("keydown", esc, true); // capture: Esc closes the picture only, never the drawer beneath it
   document.body.appendChild(root); open = { close };
-  closeBtn.focus({ preventScroll: true });
+  go(cur); closeBtn.focus({ preventScroll: true });
 }
 
+/** Opens the photo `pi` of `card` among `cards` (the gallery's shown order); `info(card)` gives { note, action }. */
+export const zoomPhotos = ({ cards, card, pi = 0, info, from }) => zoomImage(photosOf(card)[pi].F, { nav: { cards, card, pi, info }, from });
+
 /** Round zoom button laid over a picture; stops the click so a tile or drawer under it does not also react. */
-export function zoomButton(F, opts) {
+export function zoomButton(F, opts, custom = null) {
   const b = el("button", { type: "button", class: "vw-zoombtn", "aria-label": "Zoom in on the picture", title: "Zoom in on the picture" }, [icon("expand", 14)]);
-  b.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); zoomImage(F, typeof opts === "function" ? opts() : opts); });
+  b.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); custom ? custom() : zoomImage(F, typeof opts === "function" ? opts() : opts); });
   return b;
 }
