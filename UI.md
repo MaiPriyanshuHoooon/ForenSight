@@ -1,4 +1,4 @@
-# ForenSight — Design System & UI Generation Spec (v2.6 — Dark Glass + Light Glass)
+# ForenSight — Design System & UI Generation Spec (v2.9 — Dark Glass + Light Glass + Constellation)
 
 > **Purpose:** Single source of truth for the visual design of both surfaces — the **Avalonia desktop GUI** and the **HTML report**. Paste this into any Claude editor before it builds a screen. It removes guessing: every color, blur value, and interaction is fixed here.
 >
@@ -258,6 +258,36 @@ Defined in `src/report-template/src/next/styles/foundation.css` (dark base) and 
 - The switcher changes structure only — never the data, never the color assignment (each category keeps its color across structures; severity charts keep the fixed §1 mapping in every structure).
 - The user's chosen structure per chart is remembered for the session (in-memory only — no localStorage writes). The one storage write the report makes is the §1a theme choice, and only when the viewer clicks the toggle.
 - **Print renders every chart in its default structure** — deterministic evidence output regardless of on-screen toggles.
+
+**v2.9 — Constellation view (operator-approved amendment, 2026-11-18; report only, not the GUI).** An interactive graph of the whole scan. It sits in the sidebar directly after Dashboard (`#/constellation`). **The Dashboard stays the landing page.** A small "Explore in Constellation" card on the Dashboard links into it. Rules that apply to this view only:
+
+- **Theme tokens only.** No hex literals in the view's code. Every colour resolves from the active theme's tokens (`--canvas`, `--tint*`, `--hero-glow`, `--label-*`, `--fill-*`, `--hairline*`, `--cat-*`, `--sev-*`), and a test fails on a hard-coded colour.
+  - All themes are supported, including Case File (light).
+  - Each theme keeps its identity. Blue has a navy canvas with a blue/cyan aurora. Horizon has a neutral black canvas with its blue band falling from the top.
+- **Aurora background.** One soft, wide, multi-hue glow, Gemini-style, rising from the bottom (Horizon's comes from the top).
+  - It is painted once per size and theme into a cached canvas, never per frame.
+  - The view hides `body::before` so the two backgrounds don't compete.
+- **Glow lines are allowed here:** links, beams and finding connections may use soft additive glow on dark themes and tinted bands on light themes. This is the one exception to the restraint in §5. The no-coloured-border rule still holds for panels, cards and selection: neutral hairline edges, and fill for state.
+- **Nodes.** Each module and sub-artifact is a glass rounded badge carrying its icon (`shell/icons.js`, mapped by module id and sub-artifact archetype).
+  - Severity shows only as a small dot in the fixed §1 severity colours. Never add a fifth tier.
+  - Module name and fact count are visible from first paint.
+- **Semantic zoom.** The levels are: categories with module names → a category with its sub-artifacts enlarged and named → the module scene (orb, fan of curved links, sub-artifact cards) → fact rows.
+  - Breadcrumbs make every level one click away, the brand returns to the overview, and Esc steps back one level.
+- **Motion.**
+  - The graph runs a d3-force layout. Every node is draggable, and neighbours give way by spring.
+  - A slow idle drift is allowed, at a reduced tick rate.
+  - The render loop idles when nothing moves.
+  - Target: frame p95 of 20 ms or less, idle and dragging.
+  - Under `prefers-reduced-motion` there is no sim ticking or drift, but dragging still works.
+- **Calendar rail (left).** The machine's life from first use to today (`screens/first-use.js`; the OS install date when present) fills the full rail height, with one button per year sized by its days.
+  - Clicking a year opens and selects its calendar: 12 months of Monday-first day grids.
+  - A day, a month, a dragged box or a shift-click extension sets the period.
+  - Zero-activity cells are near-invisible, and active cells use a `--tint` heat scale on a log scale with a visible minimum.
+  - Nothing before first use is drawn.
+- **Search.** One search box, in a glass popover. When the box is empty it offers suggestion chips: categories, top sub-artifacts, severity, and plain intents. Typeahead covers module names, sub-artifact names and briefs, each with a one-line plain-language description.
+- **Severity filter.** One filter applies at every level, and the selection persists across levels.
+- **Theme switch** uses the report's existing `select.theme-pick` control, never a second picker style.
+- **Print (amends §7).** The Constellation is interactive-only and is excluded from print. The printed report carries one line: "Interactive Constellation view available in the HTML report." Print never omits data, because every fact the view shows is also in its sub-artifact table.
 
 ---
 
