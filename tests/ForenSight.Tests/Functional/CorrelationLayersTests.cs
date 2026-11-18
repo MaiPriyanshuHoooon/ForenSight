@@ -194,6 +194,16 @@ public sealed class CorrelationLayersTests
         Assert.Equal(Mentions(alone), Mentions(listed));   // one hit naming the file in alsoFoundAt chains exactly as the per-file hit did
     }
 
+    [Fact]
+    public void An_alsoFoundAt_path_carries_its_own_severity_not_the_headlines()
+    {
+        const string helper = @"C:\Users\raj\Desktop\helper_y.exe";
+        Severity? Top(Fact hit) => Findings(Run(Scenario().Where(f => f.SubArtifact != "Persistence Path Evasion").Append(hit))).Where(f => f.Fields.GetValueOrDefault("evidence", "").Contains("helper_y.exe")).Max(f => f.Severity);
+        var lowAlone = Finding("analyzers.keywordhash", "Keyword Hit", Severity.Low, ("path", helper), ("matchedValue", "alpha"));
+        var highHead = Finding("analyzers.keywordhash", "Keyword Hit", Severity.High, ("path", @"C:\Users\raj\Documents\other.txt"), ("matchedValue", "alpha"), ("alsoFoundAt", helper), ("alsoFoundSev", "Low"));
+        Assert.Equal(Top(lowAlone), Top(highHead));   // the Low place must not inherit the High headline
+    }
+
     // ---- L5: nothing dropped ----------------------------------------------------------------------
 
     [Fact]

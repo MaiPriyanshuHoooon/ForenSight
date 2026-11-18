@@ -346,7 +346,7 @@ public sealed class NoiseDropScoredFloorTests
             ? r with { Fields = new Dictionary<string, string?>(r.Fields) { ["same_content_as"] = "/Users/x/Documents/a.txt" } } : r;
         var unrelated = StampedRow("Document Content", "/Users/x/.cache/b.txt");
         var hit = new Fact("analyzers.keywordhash", "PII Hit", FactClassification.ThreatAnomaly, new Dictionary<string, string?>
-            { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email", ["alsoFoundAt"] = "/Users/x/Library/Caches/a.txt; and 200 more" }) { Severity = Severity.Medium };
+            { ["path"] = "/Users/x/Documents/a.txt", ["matchKind"] = "pii:Email", ["alsoFoundAt"] = "/Users/x/Library/Caches/a.txt", ["scoredAt"] = "/Users/x/Library/Caches/a.txt" }) { Severity = Severity.Medium };
 
         var kept = ScanRunner.DropSystemNoise(new[] { listed, pastCap, unrelated, hit }, new FootprintLog());
 

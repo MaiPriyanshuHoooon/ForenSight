@@ -27,3 +27,14 @@ test("different values and different lists stay separate; confidence breaks a se
   const kw = mergeHits([{ ...hit("A", "Low", {}), Fields: { listName: "L1", matchedValue: "v", sourceSubArtifact: "A" } }, { ...hit("A", "Low", {}), Fields: { listName: "L2", matchedValue: "v", sourceSubArtifact: "A" } }]);
   assert.equal(kw.length, 2);
 });
+
+test("the same file in two sources counts once; occurrences default to 1 per member", () => {
+  const rows = mergeHits([hit("A", "Low", { path: "/u/a.txt", occurrenceCount: undefined }), hit("B", "Low", { path: "/u/a.txt", alsoFoundAt: "/u/b.txt" })]);
+  assert.equal(rows[0].Fields.pathCount, "2");
+  assert.equal(rows[0].Fields.occurrenceCount, "3");
+});
+
+test("equal tier and confidence prefer the member in a user file", () => {
+  const rows = mergeHits([hit("A", "Low", { path: "/var/x" }), hit("B", "Low", { path: "/Users/me/d.txt" })]);
+  assert.equal(rows[0].Fields.sourceSubArtifact, "B");
+});

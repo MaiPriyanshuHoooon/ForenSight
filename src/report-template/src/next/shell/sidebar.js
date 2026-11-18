@@ -37,7 +37,7 @@ export function buildSidebar(app) {
     const row = el("button", { type: "button", class: "nav-item nav-modlink nav-mod-row", "aria-expanded": "false", title: m.IncompleteReason ?? m.DisplayName }, [el("span", { class: "nav-chev" }, icon("chevron")), el("span", { class: "grow" }, m.DisplayName), worst ? el("i", { class: `sevdot ${worst}`, role: "img", "aria-label": `Worst finding here: ${worst}` }) : null, el("span", { class: `count${m.IncompleteReason ? " warn" : ""}` }, fmtN(total))]);
     row.addEventListener("click", () => row.setAttribute("aria-expanded", String(wrap.classList.toggle("open"))));
     if (!subs.length) row.disabled = true;
-    const list = el("div", { class: "nav-sub" }, subs.map(([sub, b]) => { const r = subRoute(m.Id, sub), w = worstTier(b); return el("a", { class: "nav-item", href: r, "data-route": r, title: sub }, [el("span", {}, sub), w ? el("i", { class: `sevdot ${w}`, role: "img", "aria-label": `Worst finding here: ${w}` }) : null, el("span", { class: "count" }, fmtN(b.count))]); }));
+    const list = el("div", { class: "nav-sub" }, subs.map(([sub, b]) => { const r = subRoute(m.Id, sub), w = worstTier(b); return el("a", { class: "nav-item", href: r, "data-route": r, title: b.rawHits ? `${sub}: ${fmtN(b.count)} hits (the page lists one row per value)` : sub }, [el("span", {}, sub), w ? el("i", { class: `sevdot ${w}`, role: "img", "aria-label": `Worst finding here: ${w}` }) : null, el("span", { class: "count" }, fmtN(b.count))]); }));
     wrap.append(row, list);
     return wrap;
   };

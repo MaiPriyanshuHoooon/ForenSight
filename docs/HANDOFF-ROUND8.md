@@ -1,5 +1,7 @@
 # Handoff — round 8 (2026-11-14): one hit per value, App Intents noise pass, full suite
 
+> **Superseded by `docs/HANDOFF-ROUND9.md`** (2026-11-18).
+
 > **START HERE (new chat):** read CLAUDE.md, then this file. Round 7 is MERGED to `main`. Cut `feat/hit-value-aggregation` from `main`. Run §3a and §3b in parallel (different files), then §4.
 
 ## 1. State at handoff
@@ -107,3 +109,9 @@ Build the rule with survival asserts, footprint counts (zero-match rules visible
 
 - **3b DONE, committed `4faf270`.** App Intents: incoming (direction 2) dropped with per-app footprint counts; outgoing + no-direction kept; same app/intent/direction donations <300 s merged into burst rows (`record_count`, `raw_times`). Real host unelevated (case 2026-CF-1118): 6,826 donations → 638 rows (5,929 kept in bursts + 897 incoming dropped). Targeted tests 1271/0/1. Correlation moved to `Range` with `bundle_id` join key. Output `/Volumes/exFAT/ForenSight-runs/2026-11-14-round8/intents/`.
 - **3a plan saved** `docs/PLAN-HIT-VALUE-AGGREGATION.md` (option B, 26,232 → 5,946 hits modelled). Operator said "continue" 2026-11-18 → recommended defaults adopted; build launched (analyzer-dev C#, report-frontend views).
+- **3a BUILT + reviewed + audited (2026-11-18).** Commits c1a1f07 (C#), f561def + cb7d0a1 (Gallery value cards, cross-source merged hit rows), c5fe3aa, 2727545 + a93c0dd (review/audit fixes: strip field contract, per-file correlation severity `alsoFoundSev`, verdict `userTextPath`, App Intents bad-row skip + schema-fallback disclosure, alarm → Scheduled). Full suite 6,931/0/2; report npm test green. template.html rebuilt (`build:next`) and CLI rebuilt.
+- **NEXT: operator runs** `/Volumes/exFAT/ForenSight-runs/2026-11-18-round8/sweep/run.sh` (case 2026-CF-1119). Then compare vs 2026-CF-1117: PII Hit 25,796 → ~5,820 modelled; App Intents 6,526 → ~640; verdict unchanged; correlation counts not lower; timing vs 23m16s (uncapped alsoFoundAt — audit item 4); Gallery strip by eye. Then merge to main.
+- **Design branch `design/constellation-ui`** (worktree `../ForenSight-constellation`, off cb7d0a1): Constellation landing screen (7c44bfa) + Story/Device/Search/Critical investigator layouts (c88614c), all in UI.md Dark Glass tokens. Demo: `/Volumes/exFAT/ForenSight-runs/2026-11-18-constellation/report.html`. Awaiting operator feedback; not for merge yet (UI.md amendment needed if adopted).
+- **Round-8 sweep (2026-CF-1119, 2026-11-18) — exit 0, 29m03s.** Facts 98,643 → 78,142. PII Hit 25,796 → 5,870; Keyword 236 → 20; Regex 200 → 84; App Intents 6,526 → 672. Verdict unchanged (REVIEW, 40, same reasons); Correlated Finding 5 → 8 (new COR-CLOUDHIT via per-path expansion). Gallery checked by eye: "Seen in N photos" strips render (44 strip facts). Max alsoFoundAt 14.7 KB, max occurrences 318 KB per fact.
+- **OPEN — timing:** 23m36s → 29m03s. Span growth is in contentextraction/keywordhash (1,406 s → 1,732 s; workload +2%: 21,609 → 22,019 docs); analyzers phase 38 s → 58 s. Not yet attributed (host load vs new Track/coTerms cost) — perf-engineer to measure keywordhash Track on facts replay before next release.
+- **FIXED (fix/pdf-text-run-separators) — PDF text glued runs:** ContentOrderTextExtractor replaces page.Text; verified on the 3 real PDFs (38 glued values → 1 email). Was: 12 Gallery cards "Kaksha1…Kaksha12mallikpriyanshu03@gmail.com" are ONE email; the PDF extractor joins footer text + page number + email with no separator ("Apni Kaksha1mallik…"). Fix in contentextraction (insert whitespace between text runs/lines), not in the PII regex.

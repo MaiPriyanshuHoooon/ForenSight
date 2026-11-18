@@ -108,12 +108,26 @@ internal static class MacExecutionUsageCollector
     }
 
     /// <summary>One <c>/app/intents</c> donation with its source app and the interaction's own fields (null when the schema lacks them).</summary>
-    internal readonly record struct IntentRow(string? Value, DateTimeOffset Start, int OffsetMinutes, string? Bundle, string? Class, string? Verb, long? Direction, long? Siri);
+    internal readonly record struct IntentRow(string? Value, DateTimeOffset Start, int OffsetMinutes, string? Bundle, string? Class, string? Verb, long? Direction);
 
-    /// <summary>Joins the intent rows to their source app and structured metadata; an older or synthetic schema falls back to the bare rows.</summary>
-    private static async Task<List<IntentRow>> ReadIntentRowsAsync(SqliteConnection conn, List<UsageRow> bare, CancellationToken ct)
+    /// <summary>The intent rows plus what the read itself dropped or could not do, for the footprint.</summary>
+    internal sealed record IntentRead(List<IntentRow> Rows, int NoStart, bool DirectionUnavailable, bool Truncated);
+
+    // Text, blob or out-of-range cells read as null rather than throwing.
+    private static double? Dbl(SqliteDataReader r, int i)
     {
-        if (bare.Count == 0) return new();
+        if (r.IsDBNull(i)) return null;
+        return r.GetValue(i) switch { double d => d, long l => l, string t when double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) => x, _ => null };
+    }
+
+    private static long? Int(SqliteDataReader r, int i) => Dbl(r, i) is { } d && !double.IsNaN(d) && Math.Abs(d) < 9e18 ? (long)d : null;
+
+    private static string? Str(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetValue(i) as string;
+
+    /// <summary>Joins the intent rows to their source app and structured metadata; an older or synthetic schema falls back to the bare rows (no direction).</summary>
+    private static async Task<IntentRead> ReadIntentRowsAsync(SqliteConnection conn, List<UsageRow> bare, CancellationToken ct)
+    {
+        if (bare.Count == 0) return new(new(), 0, false, false);
         try
         {
             using var c = conn.CreateCommand();
@@ -121,22 +135,26 @@ internal static class MacExecutionUsageCollector
                 $"""
                 SELECT o.ZVALUESTRING, o.ZSTARTDATE, o.ZSECONDSFROMGMT, s.ZBUNDLEID,
                        m.Z_DKINTENTMETADATAKEY__INTENTCLASS, m.Z_DKINTENTMETADATAKEY__INTENTVERB,
-                       m.Z_DKINTENTMETADATAKEY__DIRECTION, m.Z_DKINTENTMETADATAKEY__DONATEDBYSIRI
+                       m.Z_DKINTENTMETADATAKEY__DIRECTION
                 FROM ZOBJECT o LEFT JOIN ZSOURCE s ON s.Z_PK = o.ZSOURCE LEFT JOIN ZSTRUCTUREDMETADATA m ON m.Z_PK = o.ZSTRUCTUREDMETADATA
                 WHERE o.ZSTREAMNAME = '/app/intents' AND o.ZSTARTDATE IS NOT NULL
                 ORDER BY o.ZSTARTDATE DESC LIMIT {RowCap};
                 """;
             var rows = new List<IntentRow>();
+            int read = 0, noStart = 0;
             using var r = await c.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
-                rows.Add(new IntentRow(r.IsDBNull(0) ? null : r.GetString(0), BrowserSqliteAcquisition.FromMacAbsoluteTime(r.GetDouble(1))!.Value,
-                    r.IsDBNull(2) ? 0 : (int)r.GetDouble(2) / 60, r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4),
-                    r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetInt64(6), r.IsDBNull(7) ? null : r.GetInt64(7)));
-            return rows;
+            {
+                read++;
+                if (BrowserSqliteAcquisition.FromMacAbsoluteTime(Dbl(r, 1)) is not { } start) { noStart++; continue; }
+                rows.Add(new IntentRow(Str(r, 0), start, Dbl(r, 2) is { } off && Math.Abs(off) < 1e7 ? (int)off / 60 : 0, Str(r, 3), Str(r, 4), Str(r, 5), Int(r, 6)));
+            }
+            return new(rows, noStart, false, read >= RowCap);
         }
-        catch (SqliteException)
+        catch (Exception ex) when (ex is SqliteException or InvalidCastException or FormatException or InvalidOperationException)
         {
-            return bare.Where(b => b.Start is not null).Select(b => new IntentRow(b.Value, b.Start!.Value, (b.OffsetSeconds ?? 0) / 60, null, null, null, null, null)).ToList();
+            var rows = bare.Where(b => b.Start is not null).Select(b => new IntentRow(b.Value, b.Start!.Value, (b.OffsetSeconds ?? 0) / 60, null, null, null, null)).ToList();
+            return new(rows, bare.Count - rows.Count, true, false);
         }
     }
 
@@ -175,7 +193,7 @@ internal static class MacExecutionUsageCollector
                 ["action"] = f.Verb,
                 ["app"] = BundleIdNames.FriendlyName(f.Bundle),
                 ["bundle_id"] = f.Bundle,
-                ["direction"] = f.Direction switch { 1 => "Outgoing (the person acted)", 0 => "Not directional", _ => null },
+                ["direction"] = f.Direction switch { 1 => "Outgoing (the person acted)", 0 => "Unspecified by the app", _ => null },
                 ["time_utc"] = times[0].ToString("O"),
                 ["last_time_utc"] = times[^1].ToString("O"),
                 ["record_count"] = times.Count.ToString(),
@@ -187,7 +205,7 @@ internal static class MacExecutionUsageCollector
         return $"{SubIntents}: {rows.Count:N0} /app/intents donation(s) became {bursts.Count:N0} burst row(s) " +
                $"(same app, intent and direction under {SittingGapSeconds}s apart merge; every time kept in raw_times); " +
                $"{incoming.Values.Sum():N0} incoming donation(s) dropped as another party's act (interaction direction 2, per app: {inc}); " +
-               "donations with no direction field are kept.";
+               "donations with no direction field are kept; direction 0 is Apple's \"unspecified\", kept and labelled so.";
     }
 
     /// <summary>One raw <c>ZOBJECT</c> row before sittings are built.</summary>
@@ -355,7 +373,8 @@ internal static class MacExecutionUsageCollector
                 }
             }
         }
-        var intentRows = await ReadIntentRowsAsync(conn, intents, ct);
+        var intentRead = await ReadIntentRowsAsync(conn, intents, ct);
+        var intentRows = intentRead.Rows;
         cmd.CommandText = """
             SELECT ZSTREAMNAME, COUNT(*) FROM ZOBJECT
             WHERE ZSTREAMNAME IS NOT NULL AND ZSTREAMNAME NOT IN ('/app/usage', '/app/intents', '/display/isBacklit')
@@ -455,7 +474,10 @@ internal static class MacExecutionUsageCollector
                 ["brief_activations"] = System.Text.Json.JsonSerializer.Serialize(acc.Brief),
             }));
 
-        var intentLine = AddIntentBursts(facts, moduleId, intentRows);
+        var intentLine = AddIntentBursts(facts, moduleId, intentRows)
+            + (intentRead.NoStart > 0 ? $" {intentRead.NoStart:N0} /app/intents row(s) dropped because their start time is missing or out of range." : "")
+            + (intentRead.DirectionUnavailable ? " /app/intents direction unavailable (schema) — incoming not filtered." : "")
+            + (intentRead.Truncated ? $" TRUNCATED: the /app/intents query hit its own {RowCap:N0}-row cap, so older donations are not read." : "");
 
         footprint?.Record(FootprintKind.Other, moduleId,
             (read >= RowCap ? $"TRUNCATED: the {RowCap:N0}-row cap was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +
