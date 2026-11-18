@@ -48,3 +48,6 @@
 @media (max-width: 860px) { .dz-split, .dz-split.rail-l { grid-template-columns: minmax(0, 1fr); } .dz-rail { position: static; max-height: 360px; } .dz-two { grid-template-columns: 1fr; } }
 @media print { .dz-pane { box-shadow: 0 0 0 1px #ccc inset; background: #fff; } .dz-rail { position: static; max-height: none; overflow: visible; } .dz-split { display: block; } .dz-scroll { max-height: none; overflow: visible; } }
 .dz-irow { display: flex; align-items: stretch; gap: var(--s3); border-top: 1px solid var(--hairline); } .dz-irow .dz-ins { flex: 1; min-width: 0; padding: var(--s3) var(--s4); } .dz-ins:focus-visible { outline: 2px solid var(--tint-ring); outline-offset: -2px; }
+
+.dz-link[aria-pressed="true"] { background: var(--tint-fill); }
+.dz-link { transition: background var(--t-fast) var(--ease); }

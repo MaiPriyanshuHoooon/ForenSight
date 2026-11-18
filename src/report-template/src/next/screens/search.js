@@ -4,7 +4,7 @@ import { severityTier } from "../../modules/theme.js";
 import "./dossier.css";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "../../modules/smart-match.js";
 
-const MAX_RENDERED = 500; // ponytail: caps rendered rows, the summary always reports the true total
+const PAGE = 100;   // matches are drawn a page at a time as you scroll; nothing is dropped and the summary always holds the true total
 const CONCEPT_SAMPLE = 40000;
 
 // raw stored strings only, exactly as main's Filter Search matches
@@ -96,18 +96,21 @@ export function mount(host, app, opts = {}) {
       const row = (label, list) => list.length ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map((x) => el("button", { type: "button", class: "chip", onClick: () => { input.value = x.c; run(); input.focus(); } }, [x.hi ? el("i", { class: "sevdot medium", "aria-hidden": "true" }) : null, x.c, el("span", { class: "n c-3" }, fmt(x.n))])))] : [];
       sugg.append(...row("High-value terms found in this report", present.filter((x) => x.hi).sort((a, b) => b.n - a.n)), ...row("Also present", present.filter((x) => !x.hi).sort((a, b) => b.n - a.n).slice(0, 14)));
     }
-    // one dense row per record; the first matching field is shown around the hit so a listed record always shows why it matched
     const tOf = (f) => { for (const [k, v] of Object.entries(f.Fields ?? {})) if (/_utc$/.test(k) && v) { const t = Date.parse(v); if (!Number.isNaN(t)) return t; } return null; };
     const day = (t) => new Date(t).toISOString().slice(0, 10);
-    function row(f, hl) {
-      const m = (v) => mark(v, ...hl), terms = [...hl[0], ...hl[1], ...hl[2]].filter(Boolean);
-      const win = (t) => { if (t.length <= 220) return t; const low = t.toLowerCase(), at = Math.max(0, Math.min(...terms.map((x) => low.indexOf(x)).filter((i) => i >= 0), t.length) - 70); return `${at ? "… " : ""}${t.slice(at, at + 220)}${at + 220 < t.length ? " …" : ""}`; };
-      const all = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "" && !String(v).startsWith("data:")).map(([k, v]) => [k, String(v)]);
-      const hit = all.find(([, v]) => terms.some((x) => v.toLowerCase().includes(x))) ?? all[0], t = tOf(f);
-      return el("tr", { class: "rw", tabindex: "0", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }), onKeydown: (e) => { if (e.key === "Enter") app.openRecord(f, { title: f.SubArtifact, siblings: [] }); } }, [
-        el("td", { class: "c-w" }, f.Severity ? sevPill(f) : el("span", { class: "dim" }, "-")), el("td", {}, el("b", {}, m(f.SubArtifact ?? "-"))),
-        el("td", {}, hit ? [el("span", { class: "dim" }, `${lbl(hit[0])}: `), m(win(hit[1]))] : ""), el("td", { class: "c-w" }, t == null ? "" : day(t))]);
+    // the matching fields come first, each shown around the hit, so a listed record always shows why it matched (main's card)
+    function card(f, hl) {
+      const m = (v) => mark(v, ...hl), terms = [...hl[0], ...hl[1], ...hl[2]];
+      const hit = (t) => { const low = t.toLowerCase(); return terms.some((x) => x && low.includes(x)); };
+      const win = (t) => { if (t.length <= 400) return t; const low = t.toLowerCase(), at = Math.max(0, Math.min(...terms.filter(Boolean).map((x) => low.indexOf(x)).filter((i) => i >= 0), t.length) - 120); return `${at ? "… " : ""}${t.slice(at, at + 400)}${at + 400 < t.length ? " …" : ""}`; };
+      const all = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]);
+      const hits = all.filter(([, v]) => hit(v)), rest = all.filter(([, v]) => !hit(v)).slice(0, Math.max(0, 14 - hits.length));
+      return el("button", { type: "button", class: "card sr-card", style: "text-align:left;width:100%", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [
+        el("div", { class: "flex gap3", style: "flex-wrap:wrap" }, [el("b", {}, m(f.SubArtifact ?? "-")), el("span", { class: "c-3 t-footnote" }, m(names.get(f.ModuleId) ?? f.ModuleId ?? "")), f.Severity ? sevPill(f) : null]),
+        el("div", { class: "sr-fields" }, [...hits, ...rest].flatMap(([k, v]) => [el("span", {}, lbl(k)), el("span", {}, m(win(v.startsWith("data:") ? `${v.slice(0, 60)}… (${fmt(v.length)} characters)` : v)))])),
+      ]);
     }
+    let cardScope = null, modAll = null; const modBtns = [];   // the content card's own module scope (plain single-select), separate from the search scope chips
     const sumBy = (arr, keyFn) => { const mp = new Map(); for (const f of arr) { const k = keyFn(f); if (k != null) mp.set(k, (mp.get(k) ?? 0) + 1); } return [...mp].sort((a, b) => b[1] - a[1]); };
     // insight rail: severity mix, modules (click to scope) and the time span of whatever set is on screen
     function insights(set, label) {
@@ -119,7 +122,8 @@ export function mount(host, app, opts = {}) {
         scored ? el("div", { class: "dz-bar", role: "img", "aria-label": "Severity mix" }, ["critical", "high", "medium", "low"].filter((k) => sev[k]).map((k) => el("i", { style: `width:${(sev[k] / scored) * 100}%;background:${SEV[k]}`, title: `${TIER_LABEL[k]}: ${fmt(sev[k])}` }))) : null,
         el("ul", { class: "dz-bullets", style: "margin-top:var(--s3)" }, ["critical", "high", "medium", "low"].filter((k) => sev[k]).map((k) => el("li", {}, `${fmt(sev[k])} ${TIER_LABEL[k]}`))),
         el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "By module"),
-        ...mods.map(([id, n]) => el("button", { type: "button", class: "dz-link", onClick: () => setScope(scope === id ? null : id) }, [names.get(id) ?? id, el("small", {}, `${fmt(n)} records`)])),
+        (modBtns.length = 0, modAll = el("button", { type: "button", class: "dz-link", "aria-pressed": String(!cardScope), onClick: () => setCardScope(null) }, ["All modules", el("small", {}, `${fmt(set.length)} records`)])),
+        ...sumBy(set, (f) => f.ModuleId).map(([id, n]) => { const b = el("button", { type: "button", class: "dz-link", "aria-pressed": String(cardScope === id), title: "Show only this module's matches", onClick: () => setCardScope(cardScope === id ? null : id) }, [names.get(id) ?? id, el("small", {}, `${fmt(n)} records`)]); modBtns.push([b, id]); return b; }),
         lo <= hi ? [el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "Time span"), el("p", { class: "t-subhead", style: "margin:0" }, `${day(lo)} to ${day(hi)}`)] : null].flat().filter(Boolean)));
     }
     // suggested hunts from this case: most-hit keyword lists, most active accounts, most common file extensions
@@ -133,32 +137,59 @@ export function mount(host, app, opts = {}) {
       })();
       for (const [label, list] of caseTop) caseSugg.append(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map(([k, n]) => el("button", { type: "button", class: "chip", onClick: () => { input.value = k; run(); input.focus(); } }, [k, el("span", { class: "n c-3" }, fmt(n))]))));
     }
-    function run() {
+    let runTok = 0, io = null, view = null;   // view: the current result set, grouped by module, ready to be drawn a page at a time
+    const stopIO = () => { io?.disconnect(); io = null; };
+    function setCardScope(id) {
+      cardScope = id; modAll?.setAttribute("aria-pressed", String(!id)); modBtns.forEach(([b, v]) => b.setAttribute("aria-pressed", String(v === id)));
+      renderCards();
+    }
+    // every match is listed: a page of cards now, the next page when the sentinel at the bottom scrolls near the screen
+    function renderCards() {
+      stopIO(); clear(results); if (!view) return;
+      const list = cardScope ? view.groups.get(cardScope) ?? [] : view.flat; let n = 0;
+      const wrap = el("div", { class: "stack gap3" }), foot = el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0", "aria-live": "polite" }), sentinel = el("div", { "aria-hidden": "true", style: "height:1px" });
+      const moreBtn = el("button", { type: "button", class: "chip", onClick: () => { for (let i = 0; i < 4; i++) more(); } }, `Show ${PAGE * 4} more`);
+      if (cardScope) results.append(el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)" }, `Showing only ${names.get(cardScope) ?? cardScope}: ${fmt(list.length)} matching records. Click the module again, or All modules, to show every module.`));
+      results.append(wrap, sentinel, foot);
+      function more() {
+        const end = Math.min(list.length, n + PAGE), frag = document.createDocumentFragment();
+        for (; n < end; n++) frag.appendChild(card(list[n], view.hl));
+        wrap.appendChild(frag); foot.textContent = n < list.length ? `Showing ${fmt(n)} of ${fmt(list.length)}.${io ? " More load as you scroll." : ""}` : `All ${fmt(list.length)} shown.`;
+        if (n >= list.length) { stopIO(); sentinel.remove(); moreBtn.remove(); } else if (io) { io.unobserve(sentinel); io.observe(sentinel); }
+      }
+      if (list.length > PAGE && "IntersectionObserver" in window) io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { rootMargin: "1200px 0px" });
+      more();
+      if (n < list.length) { if (io) io.observe(sentinel); else foot.after(moreBtn); }
+    }
+    async function run() {
       smart = smartBox.checked;
-      const tokens = input.value.trim().split(/\s+/).filter(Boolean), p = pool(), scopeName = scope ? names.get(scope) ?? scope : null;
-      clear(results); clear(disclosure); caseSuggestions();
+      const tok = ++runTok, tokens = input.value.trim().split(/\s+/).filter(Boolean), p = pool(), scopeName = scope ? names.get(scope) ?? scope : null;
+      stopIO(); view = null; clear(results); clear(disclosure); caseSuggestions();
       if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} records). Type a term, or pick a suggestion.` : "Type a term, or pick a suggestion."; sugg.hidden = false; suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); return; }
       sugg.hidden = true; sgTok++;
       const sets = tokens.map((t) => (smart ? expand(t) : { substring: [t.toLowerCase()], boundary: [] })), lit = tokens.map((t) => t.toLowerCase());
-      if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s) => s !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart match also matching: ${lines.join("  ·  ")}`; }
-      const expSub = smart ? [...new Set(sets.flatMap((s) => s.substring))].filter((t) => !lit.includes(t)) : [], expBound = smart ? [...new Set(sets.flatMap((s) => s.boundary))] : [];
-      const hits = p.filter((f) => matchBlob(blob(f), sets)), within = scopeName ? ` in ${scopeName}` : "";
+      if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s2) => s2 !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart match also matches: ${lines.join("  ·  ")}`; }
+      const expSub = smart ? [...new Set(sets.flatMap((s2) => s2.substring))].filter((t) => !lit.includes(t)) : [], expBound = smart ? [...new Set(sets.flatMap((s2) => s2.boundary))] : [];
+      // a large pool is scanned in slices that yield to the page, and a newer keystroke cancels the older scan
+      let hits;
+      if (p.length > 15000) { summary.textContent = "Searching every record…"; hits = []; let t = performance.now(); for (let i = 0; i < p.length; i++) { const f = p[i]; if (matchBlob(blobFor(f), sets)) hits.push(f); if ((i & 255) === 255 && performance.now() - t > 10) { await tick(); if (tok !== runTok || !alive) return; t = performance.now(); } } }
+      else hits = p.filter((f) => matchBlob(blobFor(f), sets));
+      if (tok !== runTok || !alive) return;
+      const within = scopeName ? ` in ${scopeName}` : "";
       if (!hits.length) { summary.textContent = `No records${within} match "${input.value.trim()}"${smart ? " (smart match)" : ""}.`; insights([], "No matches"); return; }
-      const shown = hits.slice(0, MAX_RENDERED);
-      summary.textContent = hits.length > shown.length ? `${fmt(hits.length)} records${within} match; showing the first ${shown.length}.` : `${fmt(hits.length)} of ${fmt(p.length)} records${within} match.`;
+      summary.textContent = `${fmt(hits.length)} of ${fmt(p.length)} records${within} match.`;
       insights(hits, "Result set");
       const order = { critical: 3, high: 2, medium: 1, low: 0 }, groups = new Map();
-      for (const f of shown) { const g = groups.get(f.ModuleId) ?? groups.set(f.ModuleId, []).get(f.ModuleId); g.push(f); }
-      const body = [];
-      for (const [id, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
-        list.sort((a, b) => (b.Severity ? order[severityTier(b)] : -1) - (a.Severity ? order[severityTier(a)] : -1));
-        body.push(el("tr", {}, el("td", { colspan: "4", class: "dz-grp" }, [names.get(id) ?? id, el("span", { class: "num" }, fmt(list.length))])), ...list.map((f) => row(f, [lit, expSub, expBound])));
-      }
-      results.appendChild(el("div", { class: "dz-pane dz-scroll", style: "max-height:none" }, el("table", { class: "dz-tbl" }, [el("thead", {}, el("tr", {}, ["Severity", "Record", "Matched in", "Date"].map((h) => el("th", {}, h)))), el("tbody", {}, body)])));
+      for (const f of hits) { const g = groups.get(f.ModuleId) ?? groups.set(f.ModuleId, []).get(f.ModuleId); g.push(f); }
+      const ranked = [...groups].sort((a2, b2) => b2[1].length - a2[1].length);
+      for (const [, list] of ranked) list.sort((a2, b2) => (b2.Severity ? order[severityTier(b2)] : -1) - (a2.Severity ? order[severityTier(a2)] : -1));
+      view = { groups, flat: ranked.flatMap(([, list]) => list), hl: [lit, expSub, expBound] };
+      if (cardScope && !groups.has(cardScope)) { cardScope = null; modAll?.setAttribute("aria-pressed", "true"); }
+      renderCards();
     }
     input.addEventListener("input", run);
     if (pendingTerm != null) { input.value = pendingTerm; smartBox.checked = false; pendingTerm = null; }
     run(); input.focus();
   }
-  return { unmount() { alive = false; } };
+  return { unmount() { alive = false; runTok++; } };
 }
