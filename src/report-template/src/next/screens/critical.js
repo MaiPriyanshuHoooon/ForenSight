@@ -1,5 +1,6 @@
 // Critical hits: every High or Critical finding. Critical splits into encryption (solid pill, lock) and live indicator (outlined, target).
-import { el, clear, ico, seg, chip, emptyState, fmt, plural, ct, lbl } from "./evkit.js";
+import { el, clear, ico, seg, chip, emptyState, fmt, plural, ct, lbl, sevPill } from "./evkit.js";
+import "./dossier.css";
 import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
 import { inPlace } from "../shell/ui.js";
@@ -96,12 +97,13 @@ export function mount(host, app) {
     const rows = hits.map((f) => ({ f, g: groupOf(f), t: severityTier(f) })), st = { sev: "all", grp: null }, open = new Set();
     const nCrit = rows.filter((r) => r.t === "critical").length, gcount = (id) => rows.filter((r) => r.g === id).length, used = GROUPS.filter(([id]) => gcount(id));
     const list = el("div", { class: "stack gap4" });
-    const row = ({ f, t }, siblings, ph) => { const th = thumb(f), b = basis(f);
-      return el("div", { class: "crow" }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
-        el("button", { type: "button", class: "crow-main", "aria-label": `${headline(f)}, ${t}. Open details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings }) }, [
-          el("span", { class: "gly" }, el("span", { class: `sevdot ${t}`, role: "img", "aria-label": t, title: f.Severity === "CriticalFde" ? "Critical: encryption" : f.Severity === "CriticalIoc" ? "Critical: live indicator" : t })),
-          el("span", { style: "min-width:0" }, [el("span", { class: "ftitle", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))), el("span", { class: "fchain" }, [b ? el("span", { class: "why", title: `Why ${t}: ${b}` }, ct(b)) : ct(names.get(f.ModuleId) ?? f.ModuleId ?? "")])]),
-          icon("chevron", "chev")])]); };
+    const row = ({ f, t }, siblings, ph) => { const th = thumb(f), b = basis(f), F = f.Fields ?? {}, tgt = pick(F, "path", "file_path", "remote_address", "address", "process_name");
+      return el("div", { class: "crow dz-irow" }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
+        el("button", { type: "button", class: "dz-ins", "aria-label": `${headline(f)}, ${t}. Open details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings }) }, [
+          el("span", { class: "sevfill", style: `background:var(--sev-${t})`, role: "img", "aria-label": t, title: f.Severity === "CriticalFde" ? "Critical: encryption" : f.Severity === "CriticalIoc" ? "Critical: live indicator" : t }),
+          el("span", { style: "min-width:0" }, [el("div", { class: "t", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))),
+            el("div", { class: "why", title: b ? `Why ${t}: ${b}` : "" }, ct(b || names.get(f.ModuleId) || f.ModuleId || ""))]),
+          el("span", { class: "flex gap2", style: "align-items:center;flex-wrap:wrap;justify-content:flex-end" }, [sevPill(f), tgt ? el("span", { class: "go", title: ct(tgt) }, [ct(home(tgt)).slice(-36), " ↗"]) : null])])]); };
     function render() {
       clear(list);
       for (const [id, title] of GROUPS) {
@@ -109,7 +111,7 @@ export function mount(host, app) {
         const rs = rows.filter((r) => r.g === id && (st.sev === "all" || r.t === st.sev)).sort((a, b) => TIERS[b.t] - TIERS[a.t]);
         if (!rs.length) continue;
         const lim = open.has(id) || printing() ? rs.length : 5, sib = rs.slice(0, 50).map((r) => r.f);
-        list.appendChild(el("section", { class: "card gcard", "aria-label": title }, [
+        list.appendChild(el("section", { class: "card gcard dz-igroup", "aria-label": title }, [
           el("div", { class: "ghead" }, [el("h3", { class: "t-headline", style: "margin:0" }, title), el("span", { class: "c-3 t-subhead num" }, fmt(rs.length))]),
           el("div", {}, rs.slice(0, lim).map((r) => row(r, sib, rs.slice(0, lim).some((x) => thumbSrc(x.f.Fields))))),
           rs.length > lim ? el("div", { style: "padding:var(--s2) var(--s3) 0" }, el("button", { class: "btn ghost", onClick: () => inPlace(() => { open.add(id); render(); }) }, [`Show ${fmt(rs.length - lim)} more`, icon("chevron")])) : null]));

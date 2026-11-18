@@ -1,7 +1,10 @@
 // Device: the phone card, spyware indicator check, device record and accounts, plus Calls, Call network and Money views.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
 import ForceGraph from "force-graph";
-import { ct, lbl, el, clear, S, ico, seg, chip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState } from "./evkit.js";
+import { ct, lbl, el, clear, S, ico, seg, chip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
+import { severityTier } from "../../modules/theme.js";
+import { parseVerdict } from "../../modules/verdict-hero.js";
+import "./dossier.css";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { indicatorCheck } from "../../modules/phone.js";
 import { toLocal } from "../../modules/correlation-ui.js";
@@ -283,11 +286,56 @@ function moneyTab(host, app, ds) {
 }
 
 // ---------------------------------------------------------------- OVERVIEW
-function overview(host, app, facts) {
+function overview(host, app, facts, ds) {
   const meta = app.meta, src = meta.EvidenceSource ?? {}, isIphone = src.Kind === "iPhone", phone = facts.filter((f) => f.ModuleId?.startsWith("mobile."));
   const lab = (k, v) => el("div", {}, [el("small", {}, k), el("span", {}, v || "—")]);
-  host.appendChild(el("section", { class: "card dev-hero" }, [el("div", { class: "dev-ic" }, ico("phone", 34)), el("div", {}, [el("div", { class: "flex gap3", style: "flex-wrap:wrap" }, [el("h2", { class: "t-title2", style: "margin:0" }, src.Model || (isIphone ? "iPhone" : "Android phone")), el("span", { class: "chip" }, `${src.ExtractionType || "Logical"} extraction`)]),
+  const dt = (f) => { for (const [k, v] of Object.entries(f.Fields ?? {})) if (/_utc$/.test(k) && v) { const t = Date.parse(v); if (!Number.isNaN(t)) return t; } return null; };
+  const sevd = phone.filter((f) => f.Severity), tiers = { critical: 0, high: 0, medium: 0, low: 0 }; sevd.forEach((f) => tiers[severityTier(f)]++);
+  const nHigh = tiers.critical + tiers.high, fmtDay = (t) => new Date(t).toISOString().slice(0, 10);
+  // header: name, type and OS, extraction chips, identity facts
+  host.appendChild(el("section", { class: "dz-pane dz-card dev-hero" }, [el("div", { class: "dev-ic" }, ico("phone", 34)), el("div", { style: "min-width:0;flex:1" }, [el("div", { class: "flex gap3", style: "flex-wrap:wrap;align-items:center" }, [el("h2", { class: "dz-title" }, src.Model || (isIphone ? "iPhone" : "Android phone")), el("span", { class: "dz-pill" }, `${isIphone ? "iPhone" : "Android"}${src.OsVersion ? ` · ${src.OsVersion}` : ""}`), el("span", { class: "dz-pill" }, `${src.ExtractionType || "Logical"} extraction`)]),
     el("div", { class: "dev-ver" }, [lab("OS", src.OsVersion), lab(isIphone ? "UDID" : "Serial", src.Identifier), lab("Collected via", src.ConnectedVia), lab("Manufacturer", src.Manufacturer)])])]));
+  // risk summary (seize verdict when the scan carries one, else the indicator check and the severity mix) beside the stat tiles
+  const riskBody = el("div", {}, el("p", { class: "dz-empty" }, "Reading the verdict…")), counts0 = new Set(phone.map((f) => `${f.ModuleId}|${f.SubArtifact}`)), people = ds?.empty === false ? ds.PP?.length : 0;
+  const tile = (v, k) => el("div", { class: "dz-tile" }, [el("div", { class: "v" }, fmt(v)), el("div", { class: "k" }, k)]);
+  host.appendChild(el("div", { class: "dz-two", style: "margin-top:var(--s4)" }, [el("section", { class: "dz-pane dz-card", "aria-label": "Risk summary" }, [el("p", { class: "dz-sec" }, "Risk summary"), riskBody]),
+    el("section", { class: "dz-pane dz-card", "aria-label": "Device summary" }, [el("p", { class: "dz-sec" }, "Device summary"), el("div", { class: "dz-tiles", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, [tile(phone.length, "records collected"), tile(nHigh, "High or Critical findings"), tile(counts0.size, "kinds of artifact"), people ? tile(people, "people in the address book") : tile(phone.filter((f) => f.SubArtifact === "Accounts").length, "accounts on the phone")])])]));
+  const bullets = [];
+  const paint = (V) => {
+    const col = V ? (V.tier === "SEIZE" ? SEV.high : V.tier === "REVIEW" ? SEV.medium : SEV.low) : null, why = V ? V.reasons.map((r) => (typeof r === "string" ? r : r.text ?? r.reason ?? r.label ?? "")).filter(Boolean).slice(0, 6) : [];
+    const head = V ? [el("div", { class: "flex gap3", style: "align-items:baseline;flex-wrap:wrap" }, [el("span", { class: "t-title3", style: "font-weight:680" }, V.word), el("span", { class: "dz-pill num" }, `score ${fmt(V.score)}`), V.confidence ? el("span", { class: "dz-pill" }, `${V.confidence} confidence`) : null]), el("div", { class: "dz-bar", style: "margin:var(--s3) 0" }, el("i", { style: `width:${Math.max(4, Math.min(100, V.score))}%;background:${col}` })), V.text ? el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s3)" }, V.text) : null]
+      : [el("div", { class: "dz-bar", style: "margin:var(--s2) 0 var(--s3)" }, ["critical", "high", "medium", "low"].filter((k) => tiers[k]).map((k) => el("i", { style: `width:${(tiers[k] / (sevd.length || 1)) * 100}%;background:${SEV[k]}` })))];
+    const mixed = ["critical", "high", "medium", "low"].filter((k) => tiers[k]).map((k) => `${fmt(tiers[k])} ${TIER_LABEL[k]}`).join(" · ");
+    const chkTxt = indicatorCheck(app.footprint, facts), items = [...why, mixed ? `Findings on this phone: ${mixed}` : "No scored findings on this phone", chkTxt ? { clean: "No known spyware or stalkerware indicators matched", hit: `${fmt(chkTxt.hits.length)} known spyware indicator match(es)`, "not-run": "The spyware indicator check was not run" }[chkTxt.state] : null].filter(Boolean);
+    riskBody.replaceChildren(...head, el("ul", { class: "dz-bullets" }, items.map((x) => el("li", {}, x))), V?.caveat ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, V.caveat) : null);
+  };
+  paint(null);
+  Promise.resolve(app.verdict?.()).then((vf) => { if (vf) paint(parseVerdict(vf)); }).catch(() => {});
+  // top findings, newest scoring first by severity
+  const top = sevd.filter((f) => TIER_RANK[severityTier(f)] >= 1).sort((a, b) => TIER_RANK[severityTier(b)] - TIER_RANK[severityTier(a)] || (dt(b) ?? 0) - (dt(a) ?? 0)).slice(0, 8), mod = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
+  const sect = (title, aside, body) => el("section", { class: "dz-pane dz-card", style: "margin-top:var(--s4)" }, [el("p", { class: "dz-sec" }, [title, aside ? el("small", {}, aside) : null]), body]);
+  const rowOf = (f, cells) => el("tr", { class: "rw", tabindex: "0", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }), onKeydown: (e) => { if (e.key === "Enter") app.openRecord(f, { title: f.SubArtifact, siblings: [] }); } }, cells);
+  const gist = (f) => ct(String(f.Fields?.title ?? f.Fields?.matchedValue ?? f.Fields?.name ?? f.Fields?.app ?? f.Fields?.path ?? f.Fields?.address ?? f.SubArtifact)).slice(0, 90);
+  if (top.length) host.appendChild(sect("Top findings", el("a", { href: "#/critical" }, "All High and Critical findings"), el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, [el("thead", {}, el("tr", {}, ["Severity", "Finding", "Artifact", "Date"].map((h) => el("th", {}, h)))), el("tbody", {}, top.map((f) => rowOf(f, [el("td", { class: "c-w" }, sevPill(f)), el("td", {}, gist(f)), el("td", { class: "c-w" }, f.SubArtifact), el("td", { class: "c-w" }, dt(f) == null ? "" : fmtDay(dt(f)))])))]))));
+  // activity timeline with a range filter, anchored on the newest record (not on today)
+  const stamps = phone.map(dt).filter((t) => t != null);
+  if (stamps.length > 1) {
+    const hi = Math.max(...stamps), RANGES = [["24h", "24 hours", 1], ["7d", "7 days", 7], ["30d", "30 days", 30], ["all", "All", 0]], box2 = el("div", {}); let rk = "all";
+    const drawA = () => {
+      const days = RANGES.find((r) => r[0] === rk)[2], from = days ? hi - days * 864e5 : Math.min(...stamps), set = stamps.filter((t) => t >= from), W = 760, H = 64;
+      if (rk === "24h") { const b = new Array(24).fill(0); set.forEach((t) => b[Math.min(23, Math.floor((t - from) / 36e5))]++); var bins = b, unit = "hour"; } else { const n = Math.min(60, Math.max(1, Math.ceil((hi - from) / 864e5) + 1)), sp = (hi - from + 1) / n; const b = new Array(n).fill(0); set.forEach((t) => b[Math.min(n - 1, Math.floor((t - from) / sp))]++); var bins = b, unit = "bar"; }
+      const mx = Math.max(1, ...bins), bw = W / bins.length;
+      const svg = S("svg", { viewBox: `0 0 ${W} ${H}`, class: "dz-spark", role: "img", "aria-label": `${fmt(set.length)} dated records in this range` }, [...bins.map((v, i) => S("rect", { class: "a", x: i * bw + 1, width: Math.max(1, bw - 2), y: H - (v / mx) * (H - 4), height: (v / mx) * (H - 4), rx: 2 })), S("line", { class: "ax", x1: 0, x2: W, y1: H - .5, y2: H - .5 })]);
+      box2.replaceChildren(svg, el("p", { class: "t-footnote c-3", style: "margin:var(--s2) 0 0" }, `${fmt(set.length)} dated records, ${fmtDay(from)} to ${fmtDay(hi)} (ending at the newest record, not at today)`));
+    };
+    host.appendChild(sect("Activity timeline", null, el("div", {}, [el("div", { style: "margin-bottom:var(--s3)" }, seg(RANGES.map(([k, l]) => ({ key: k, label: l })), "all", (k) => { rk = k; drawA(); }, "Time range").node), box2]))); drawA();
+  }
+  // connections, processes and people, only where the phone gave records
+  const subRows = (re, n = 6) => phone.filter((f) => re.test(f.SubArtifact ?? "")).slice(0, n);
+  for (const [title, re] of [["Recent network connections", /network|wi-?fi|connection|socket/i], ["Processes seen", /process/i]]) {
+    const r = subRows(re); if (r.length) host.appendChild(sect(title, null, el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, el("tbody", {}, r.map((f) => rowOf(f, [el("td", {}, gist(f)), el("td", { class: "c-w" }, f.SubArtifact)])))))));
+  }
+  if (people) host.appendChild(sect("People most in contact", el("a", { href: "#/device/calls" }, "Open Calls"), el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, el("tbody", {}, [...ds.PP].map((p, i) => [p, i]).filter(([p]) => p.k !== "b").sort((a, b) => ds.ST[b[1]].n - ds.ST[a[1]].n).slice(0, 6).map(([p, i]) => el("tr", { class: "rw", tabindex: "0", onClick: () => openPerson(app, ds, i), onKeydown: (e) => { if (e.key === "Enter") openPerson(app, ds, i); } }, [el("td", {}, p.l), el("td", { class: "c-n" }, `${fmt(ds.ST[i].n)} calls and messages`)])))))));
   const chk = indicatorCheck(app.footprint, facts);
   if (chk) {
     const tone = { clean: ["clean", "check", "No known spyware or stalkerware indicators found"], hit: ["hit", "warn", `${fmt(chk.hits.length)} known-indicator match(es)`], "not-run": ["not-run", "warn", "Indicator check not run"] }[chk.state];
@@ -318,7 +366,7 @@ export function mount(host, app, opts = {}) {
     let tab = ["calls", "network", "money"].includes(opts.args?.[0]) ? opts.args[0] : "overview";
     const body = el("div", {});
     const tabs = [{ key: "overview", label: "Overview" }, ...(ds.empty ? [] : [{ key: "calls", label: "Calls" }, { key: "network", label: "Call network" }, { key: "money", label: "Money in and out" }])];
-    const draw = () => { child?.unmount?.(); tipHide(); clear(body); child = tab === "calls" ? callsTab(body, app, ds) : tab === "network" ? networkTab(body, app, ds) : tab === "money" ? moneyTab(body, app, ds) : (overview(body, app, facts), null); };
+    const draw = () => { child?.unmount?.(); tipHide(); clear(body); child = tab === "calls" ? callsTab(body, app, ds) : tab === "network" ? networkTab(body, app, ds) : tab === "money" ? moneyTab(body, app, ds) : (overview(body, app, facts, ds), null); };
     host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Device summary"), el("p", {}, "The phone this report describes, read over USB. Logical extraction: what the phone's own interfaces return, with no deleted-data recovery and no app sandboxes.")]), tabs.length > 1 ? seg(tabs, tab, (k) => { tab = k; draw(); }, "Device views").node : null]), body);
     draw();
   }).catch((e) => { clear(host); host.appendChild(emptyState("The device page could not be built.", String(e?.message ?? e))); });
