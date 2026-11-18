@@ -60,10 +60,23 @@ export function buildModel(app) {
 
 // deterministic pseudo-random so the universe looks the same on every open
 const rng = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 export const nodeR = (total, lo, hi) => lo + (hi - lo) * Math.min(1, Math.log10(1 + total) / 5);
 
-/** World x/y for every module (the primary hubs, clustered by investigator group), its sub-artifact orbs and satellites, and the group links; the device sits at 0,0. */
-export function layout(model) {
+/** Pushes overlapping nodes apart; `core` keeps them clear of the device at 0,0. */
+function relax(mods, min, core, iters) {
+  for (let it = 0; it < iters; it++) for (let i = 0; i < mods.length; i++) {
+    const A = mods[i], d0 = Math.hypot(A.x, A.y);
+    if (d0 < core) { A.x += (A.x / (d0 || 1)) * (core - d0) * 0.5; A.y += (A.y / (d0 || 1)) * (core - d0) * 0.5; }
+    for (let j = i + 1; j < mods.length; j++) {
+      const B = mods[j], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.01;
+      if (d < min) { const push = (min - d) / 2 / d; A.x -= dx * push; A.y -= dy * push; B.x += dx * push; B.y += dy * push; }
+    }
+  }
+}
+
+/** World x/y for every module (the primary hubs, clustered by investigator group), its sub-artifact orbs and satellites, and the group links; the device sits at 0,0. `aspect` is the usable screen width over height, so the ring spreads to fill it. */
+export function layout(model, aspect = 1.4) {
   const mods = model.hubs.flatMap((h) => h.modules), n = mods.length || 1, rnd = rng(7 + n);
   let a0 = -Math.PI / 2, gap = 0.2;
   const span = (2 * Math.PI - gap * model.hubs.length) / n;
@@ -71,28 +84,25 @@ export function layout(model) {
     h.a0 = a0;
     h.modules.forEach((m, j) => {
       const a = a0 + (j + 0.5) * span + (rnd() - 0.5) * span * 0.35, R = 340 + (j % 3) * 90 + (hi % 2) * 30 + rnd() * 50;
-      m.hub = h; m.a = a; m.r = nodeR(m.total, 22, 36); m.x = Math.cos(a) * R; m.y = Math.sin(a) * R * 0.84;
+      m.hub = h; m.a = a; m.r = nodeR(m.total, 22, 36); m.x = Math.cos(a) * R; m.y = Math.sin(a) * R;
     });
     a0 += h.modules.length * span + gap;
   });
-  for (let it = 0; it < 90; it++) for (let i = 0; i < mods.length; i++) {
-    const A = mods[i], d0 = Math.hypot(A.x, A.y), need0 = 290;
-    if (d0 < need0) { A.x += (A.x / (d0 || 1)) * (need0 - d0) * 0.5; A.y += (A.y / (d0 || 1)) * (need0 - d0) * 0.5; }
-    for (let j = i + 1; j < mods.length; j++) {
-      const B = mods[j], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.01, min = 300;
-      if (d < min) { const push = (min - d) / 2 / d; A.x -= dx * push; A.y -= dy * push; B.x += dx * push; B.y += dy * push; }
-    }
-  }
+  relax(mods, 300, 290, 90);
+  // squarer ring (superellipse) stretched to the screen's shape, then a short second relax
+  const sx = clampN(aspect, 0.8, 2.2) * 0.8, sy = 0.82;
+  for (const m of mods) { const c = Math.abs(Math.cos(Math.atan2(m.y, m.x))), t = Math.abs(Math.sin(Math.atan2(m.y, m.x))), q = 1 / Math.cbrt(c ** 3 + t ** 3); m.x *= q * sx; m.y *= q * sy; }
+  relax(mods, 250, 250, 40);
   for (const m of mods) {
     const r2 = rng(m.id.length * 977 + m.total), out = Math.atan2(m.y, m.x), orbs = [], sats = [];
     const no = Math.min(m.subs.length, 5), ns = Math.min(Math.max(0, m.subs.length - no), 11);
     for (let i = 0; i < no; i++) {
       const s = m.subs[i], th = out + (i - (no - 1) / 2) * 0.82 + (r2() - 0.5) * 0.4, d = m.r + 58 + r2() * 30;
-      orbs.push({ x: m.x + Math.cos(th) * d, y: m.y + Math.sin(th) * d, r: 6 + Math.min(6, Math.log10(1 + s.count) * 1.5), worst: s.worst, count: s.count, sub: s.sub });
+      orbs.push({ x: m.x + Math.cos(th) * d, y: m.y + Math.sin(th) * d, r: 6 + Math.min(6, Math.log10(1 + s.count) * 1.5), worst: s.worst, count: s.count, sub: s.sub, bucket: s.bucket });
     }
     for (let i = 0; i < ns; i++) {
       const s = m.subs[no + i], par = orbs.length ? orbs[i % orbs.length] : m, th = Math.atan2(par.y - m.y, par.x - m.x) + (r2() - 0.5) * 2.1, d = 30 + r2() * 34;
-      sats.push({ x: par.x + Math.cos(th) * d, y: par.y + Math.sin(th) * d, r: 2.2 + Math.min(2.8, Math.log10(1 + s.count) * 0.8), worst: s.worst, count: s.count, sub: s.sub, to: orbs.length ? i % orbs.length : -1 });
+      sats.push({ x: par.x + Math.cos(th) * d, y: par.y + Math.sin(th) * d, r: 2.2 + Math.min(2.8, Math.log10(1 + s.count) * 0.8), worst: s.worst, count: s.count, sub: s.sub, bucket: s.bucket, to: orbs.length ? i % orbs.length : -1 });
     }
     m.orbs = orbs; m.sats = sats;
   }
@@ -129,4 +139,63 @@ export function factTime(f) {
 /** Strongest severity first, then newest first, undated last; stable. */
 export function rankByTime(facts) {
   return facts.map((f, i) => ({ f, i, r: RANK[tierOf(f)] ?? 0, t: factTime(f) ?? -Infinity })).sort((a, b) => b.r - a.r || b.t - a.t || a.i - b.i).map((x) => x.f);
+}
+
+
+// ---- node icons: module id and display name decide the picture; the group is the fallback
+const ICON_RULES = [
+  [/download/, "download"], [/browser|web|safari|chrome|firefox/, "globe"], [/terminal|shell|console|zsh|bash|powershell|command/, "terminal"], [/usb|removable|peripheral|external/, "usb"],
+  [/mail|messag|chat|conversation|sms|imessage/, "mail"], [/ios|android|mobile|phone|sysdiagnose/, "phone"], [/encrypt|bitlocker|filevault|vault|ram/, "lock"],
+  [/cred|key|secret|ssh|password|keychain/, "key"], [/malware|yara|ioc|keyword|hash|hit/, "shield"], [/persist|launch|startup|cron|schedul|autorun/, "repeat"],
+  [/network|wifi|dns|socket|connection|metrics/, "wifi"], [/cloud|sync|icloud|onedrive|dropbox/, "cloud"], [/delet|trash|recycle|carv/, "trash"],
+  [/image|photo|picture|gallery|media|thumbnail/, "gallery"], [/event|log|timeline|activity|audit|journal/, "clock"], [/user|account|login|identity|profile/, "user"],
+  [/container|docker|app|install|software/, "box"], [/database|sqlite|db/, "db"], [/content|document|extraction|file|mft|usn|fsevents|categor/, "doc"], [/folder|disk|volume|storage/, "folder"],
+  [/process|memory|system|spec|hardware|osmetric|device|registry/, "cpu"],
+];
+const GROUP_ICON = Object.fromEntries(GROUPS.map((g) => [g.id, g.icon]));
+/** Icon name (from shell/icons.js) for a module: the first rule its id or display name matches, else its group's icon. */
+export function iconForModule(id, name = "", group = "system") {
+  const hay = `${id} ${name}`.toLowerCase();
+  for (const [re, ic] of ICON_RULES) if (re.test(hay)) return ic;
+  return GROUP_ICON[group] ?? "cpu";
+}
+
+// ---- severity filter, shared by every level: a row counts when its tier is at or above the chosen minimum
+export const SEV_STEPS = [["All", 0], ["Low+", 1], ["Medium+", 2], ["High+", 3], ["Critical", 4]];
+/** Rows at or above `min` (0 = every row) in an index bucket {count,low,medium,high,critical}. */
+export function atLeast(b, min) {
+  if (!min) return b.count ?? 0;
+  return (min <= 1 ? b.low ?? 0 : 0) + (min <= 2 ? b.medium ?? 0 : 0) + (min <= 3 ? b.high ?? 0 : 0) + (b.critical ?? 0);
+}
+/** True when a fact passes the minimum tier. */
+export const passesMin = (f, min) => !min || (RANK[tierOf(f)] ?? 0) >= min;
+
+// ---- search: plain-language intents map to words the artifact names and briefs actually use
+export const INTENTS = [
+  { label: "Downloads", words: ["download", "quarantine", "downloaded"] },
+  { label: "USB devices", words: ["usb", "removable", "external drive", "mounted", "volume"] },
+  { label: "Logins", words: ["login", "logon", "sign in", "session", "authentication", "sudo", "ssh"] },
+  { label: "Deleted files", words: ["deleted", "trash", "recycle", "carved", "recover"] },
+  { label: "Emails", words: ["email", "mail", "mbox", "outlook", "message"] },
+  { label: "Browser history", words: ["browser", "history", "visited", "url", "safari", "chrome", "firefox"] },
+];
+const norm = (t) => String(t ?? "").toLowerCase();
+/** What the search box offers on focus: groups, the biggest sub-artifacts, severity filters and common intents. */
+export function suggestions(model, limit = 8) {
+  const subs = model.modules.flatMap((m) => m.subs.map((s) => ({ mod: m, sub: s.sub, count: s.count, worst: s.worst }))).sort((a, b) => b.count - a.count).slice(0, limit);
+  return { groups: model.hubs.map((h) => ({ id: h.id, name: h.name, total: h.total })), subs, severities: [{ label: "High risk", min: 3 }, { label: "Critical", min: 4 }], intents: INTENTS };
+}
+/** Modules and sub-artifacts matching a query by name or plain-language brief; `expand(token)` is the smart-match synonym set. Name hits outrank brief hits. */
+export function searchCatalog(model, briefs, q, expand = (t) => [t], limit = 8) {
+  const toks = norm(q).split(/\s+/).filter(Boolean); if (!toks.length) return [];
+  const intent = INTENTS.find((i) => norm(i.label) === norm(q).trim());
+  const ex = (t) => { const e = expand(t); return Array.isArray(e) ? e : [...(e?.substring ?? []), ...(e?.boundary ?? [])]; };
+  const sets = intent ? [intent.words] : toks.map((t) => [...new Set([t, ...ex(t)].map(norm))]);
+  const score = (name, text) => { let tot = 0; for (const set of sets) { let best = 0; for (const w of set) { if (norm(name).includes(w)) best = Math.max(best, norm(name).startsWith(w) ? 6 : 4); else if (text.includes(w)) best = Math.max(best, 1.5); } if (!best) return 0; tot += best; } return tot; };
+  const out = [];
+  for (const m of model.modules) {
+    const ms = score(m.name, norm(`${m.hub?.name ?? ""}`)); if (ms) out.push({ kind: "mod", mod: m, sub: null, name: m.name, desc: `${m.hub?.name ?? "Module"}, ${m.subs.length} sub-artifacts`, count: m.total, score: ms + 0.5 });
+    for (const s of m.subs) { const b = briefs?.[s.sub], text = norm(`${b?.summary ?? ""} ${(b?.shows ?? []).join(" ")} ${m.name}`), sc = score(s.sub, text); if (sc) out.push({ kind: "sub", mod: m, sub: s.sub, name: s.sub, desc: b?.summary ?? `A ${m.name} artifact`, count: s.count, score: sc + Math.log10(1 + s.count) * 0.2 }); }
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }

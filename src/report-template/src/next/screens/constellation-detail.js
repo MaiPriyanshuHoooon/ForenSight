@@ -5,6 +5,8 @@ import archetypeMap from "../archetype-map.json";
 import { cleanText } from "../shell/text.js";
 import { icon } from "../shell/icons.js";
 import { tierOf, factTime, factTitle } from "./constellation-model.js";
+import { previewEl, thumbSrc } from "../views/ui.js";
+import { zoomPhotos } from "../views/lightbox.js";
 
 const scalar = (v) => v != null && v !== "" && typeof v !== "object";
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -110,4 +112,21 @@ export function factStory(f, { sub, brief, findings = [], moduleName = "" }) {
 export function rowLabel(f, sub) {
   const segs = sentence(kindOf(f, sub, archetypeMap.map?.[sub]?.archetype), f, sub), bs = segs ? segs.filter((x) => typeof x !== "string").map((x) => x.b).slice(0, 2) : [];
   return bs.length ? bs.join(" · ") : cleanText(factTitle(f));
+}
+
+
+/** The pictures a fact carries (its own thumbnail plus its ThumbnailStrip), as the Gallery's lightbox cards want them; [] when none. */
+export function factPictures(f) {
+  const F = f.Fields ?? {}; let strip = [];
+  try { const l = JSON.parse(F.ThumbnailStrip); if (Array.isArray(l)) strip = l.filter((e) => e && /^thumbs\//.test(e.file ?? "")); } catch { /* no strip */ }
+  const base = (p) => String(p ?? "").split(/[\\/]/).pop();
+  return [...(thumbSrc(F) != null ? [{ F, file: base(F.path ?? F.file_path), path: F.path ?? F.file_path ?? "" }] : []), ...strip.map((e) => ({ F: { ThumbnailFile: e.file, ThumbnailSourceWidth: e.w, ThumbnailSourceHeight: e.h }, file: base(e.path), path: e.path ?? "" }))];
+}
+/** A picture block for the detail panel: the cover, a strip of the rest, and the Gallery lightbox on click; null when the fact has no picture. */
+export function photoBlock(f, sub) {
+  const pics = factPictures(f); if (!pics.length) return null;
+  const card = { x: pics[0].F, file: pics[0].file, strip: pics, kind: sub, f, value: factTitle(f) };
+  const open = (pi, from) => zoomPhotos({ cards: [card], card, pi, from, info: () => ({ note: pics[0].path || "" }) });
+  const mk = (pi, cls) => { const b = el("button", { type: "button", class: cls, "aria-label": pi === 0 ? "Enlarge the picture" : `Enlarge picture ${pi + 1}` }, [previewEl(pics[pi].F, { onFail: () => b.classList.add("miss") }), pi === 0 ? el("span", { class: "zm" }, icon("expand")) : null]); b.addEventListener("click", () => open(pi, b)); return b; };
+  return el("div", { class: "photo" }, [mk(0, "main"), pics.length > 1 ? el("div", { class: "strip" }, pics.slice(0, 7).map((_, i) => mk(i, "th"))) : null, el("small", {}, `${pics.length} picture${pics.length === 1 ? "" : "s"}${pics[0].file ? ` · ${pics[0].file}` : ""}. Click to enlarge.`)]);
 }
