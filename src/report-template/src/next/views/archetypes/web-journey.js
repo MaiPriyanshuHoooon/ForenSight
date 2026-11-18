@@ -1,5 +1,5 @@
 // Web journey: visits as a day-by-day story with sessions, a ranked site rail and a month overview that filters.
-import { el, svg, icon, seg, chip, tipBind, tipLine, fmtBytes } from "../ui.js";
+import { el, svg, icon, seg, chip, pickChip, tipBind, tipLine, fmtBytes } from "../ui.js";
 import { opener, card, basename } from "../kit.js";
 import { fmtInstant, fmtN, displayParts, highlight } from "../../../modules/dom.js";
 
@@ -24,7 +24,7 @@ export function mount(host, app, ctx) {
 
   const q = el("input", { type: "search", class: "vw-input", placeholder: "Search titles and addresses", "aria-label": "Search" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more = 250; drawMain(); });
-  host.appendChild(el("div", { class: "av-bar" }, [...browsers.map((b) => chip(b, false, (on) => { on ? st.browsers.add(b) : st.browsers.delete(b); st.more = 250; drawMain(); }, rows.filter((r) => r.browser === b).length)), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
+  host.appendChild(el("div", { class: "av-bar" }, [...browsers.map((b) => pickChip(b, st.browsers, b, () => { st.more = 250; drawMain(); }, rows.filter((r) => r.browser === b).length)), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
 
   // month overview
   const mk = [...months.keys()].sort(), mmax = Math.max(...months.values()), W = 1000;

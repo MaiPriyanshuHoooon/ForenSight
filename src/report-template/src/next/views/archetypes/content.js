@@ -1,5 +1,5 @@
 // Gallery and reader: a Photos-style grid for pictures, media and recovered files; a Notes-style reader for notes and extracted document text.
-import { el, icon, seg, chip, fmtBytes, thumbSrc } from "../ui.js";
+import { el, icon, seg, chip, pickChip, fmtBytes, thumbSrc } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { fx, msOf, dayKey, dayLabel, shortDay, fmtDur, searchBox, trunc, hueOf, modulesWith } from "./shared.js";
@@ -40,11 +40,11 @@ function grid(host, app, ctx) {
   const apps = [...items.reduce((m, i) => (i.app ? m.set(i.app, (m.get(i.app) ?? 0) + 1) : m), new Map())].sort((a, b) => b[1] - a[1]).slice(0, 6);
   const st = { kinds: new Set(), apps: new Set(), del: false, hidden: false, gps: false, q: "", lim: PAGE };
   const bar = [];
-  if (kinds.length > 1) for (const [k, n] of kinds.slice(0, 6)) bar.push(chip(k, false, (on) => { on ? st.kinds.add(k) : st.kinds.delete(k); redo(); }, n));
+  if (kinds.length > 1) for (const [k, n] of kinds.slice(0, 6)) bar.push(pickChip(k, st.kinds, k, () => { redo(); }, n));
   if (count((i) => i.del)) bar.push(chip("Deleted", false, (on) => { st.del = on; redo(); }, count((i) => i.del)));
   if (count((i) => i.hidden)) bar.push(chip("Hidden", false, (on) => { st.hidden = on; redo(); }, count((i) => i.hidden)));
   if (count((i) => i.gps)) bar.push(chip("Has location", false, (on) => { st.gps = on; redo(); }, count((i) => i.gps)));
-  if (apps.length > 1) for (const [a, n] of apps) bar.push(chip(`Saved by ${a}`, false, (on) => { on ? st.apps.add(a) : st.apps.delete(a); redo(); }, n));
+  if (apps.length > 1) for (const [a, n] of apps) bar.push(pickChip(`Saved by ${a}`, st.apps, a, () => { redo(); }, n));
   const root = el("div", { class: "ct-grid-host", style: "--tile:150px" });
   bar.push(el("span", { class: "grow" }), seg([{ key: "112px", label: "Small" }, { key: "150px", label: "Medium" }, { key: "210px", label: "Large" }], "150px", (k) => root.style.setProperty("--tile", k), "Tile size").node, searchBox((q) => { st.q = q; redo(); }, "Search file names"));
   host.append(el("div", { class: "av-bar" }, bar), root);
@@ -87,7 +87,7 @@ function reader(host, app, ctx) {
   const folders = [...items.reduce((m, i) => m.set(i.folder, (m.get(i.folder) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
   const st = { folders: new Set(), hits: false, locked: false, q: "", sel: null, lim: 120, full: false };
   const bar = [];
-  if (folders.length > 1) for (const [k, n] of folders.slice(0, 6)) bar.push(chip(k, false, (on) => { on ? st.folders.add(k) : st.folders.delete(k); redo(); }, n));
+  if (folders.length > 1) for (const [k, n] of folders.slice(0, 6)) bar.push(pickChip(k, st.folders, k, () => { redo(); }, n));
   if (items.some((i) => i.hits)) bar.push(chip("Has hits", false, (on) => { st.hits = on; redo(); }, items.filter((i) => i.hits).length));
   if (items.some((i) => i.locked)) bar.push(chip("Locked", false, (on) => { st.locked = on; redo(); }, items.filter((i) => i.locked).length));
   host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search titles and text")]));

@@ -2,6 +2,7 @@
 import { el, clear } from "../../modules/dom.js";
 import { severityTier } from "../../modules/theme.js";
 import "./evidence.css";
+import { bindPick } from "../shell/pick.js";
 
 export { el, clear };
 export { cleanText as ct } from "../shell/text.js";
@@ -77,6 +78,7 @@ export function seg(items, value, onChange, aria) {
   return { node: el("div", { class: "seg", role: "group", "aria-label": aria }, btns.map(([, b]) => b)), set };
 }
 /** Toggle chip. */
+export const pickChip = (label, set, value, onChange, n, all) => bindPick(chip(label, set.has(value), () => {}, n), set, value, onChange, all);
 export function chip(label, pressed, onClick, n) {
   const b = el("button", { type: "button", class: "chip", "aria-pressed": String(!!pressed), onClick: () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); onClick(on); } },
     [label, n != null ? el("span", { class: "n c-3" }, typeof n === "number" ? fmt(n) : String(n)) : null]);

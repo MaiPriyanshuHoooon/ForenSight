@@ -1,6 +1,7 @@
 // Shared view helpers: SVG icons, severity pill, segmented control, viz tools, tooltip. No innerHTML anywhere.
 import { el } from "../../modules/dom.js";
 import { severityTier } from "../../modules/theme.js";
+import { bindPick } from "../shell/pick.js";
 
 export { el };
 const NS = "http://www.w3.org/2000/svg";
@@ -92,6 +93,8 @@ export function chip(label, pressed, onClick, n) {
   b.addEventListener("click", () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); onClick(on); });
   return b;
 }
+/** Set-group chip: plain click selects only it, shift/meta-click multi-selects. */
+export const pickChip = (label, set, value, onChange, n, all) => bindPick(chip(label, set.has(value), () => {}, n), set, value, onChange, all);
 export function btn(label, ico, onClick, cls = "") {
   const b = el("button", { type: "button", class: `vw-btn ${cls}` }, [ico ? icon(ico) : null, label]);
   b.addEventListener("click", onClick);

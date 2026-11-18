@@ -1,5 +1,5 @@
 // Execution ledger: one row per program (not per record), with a run strip, run count, source corroboration dots and neutral flags; out-of-place programs pinned first.
-import { el, icon, seg, chip, sevPill, isScored, tipBind, tipLine } from "../ui.js";
+import { el, icon, seg, chip, pickChip, sevPill, isScored, tipBind, tipLine } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, fmtInstant, highlight } from "../../../modules/dom.js";
 import { fx, msOf, splitList, searchBox, sparkTicks, shortDay, trunc, nice } from "./shared.js";
@@ -63,10 +63,10 @@ export function mount(host, app, ctx) {
   const st = { q: "", src: new Set(), flagged: false, win: 0, user: new Set(), lim: { out: PAGE, third: PAGE, os: PAGE }, osOpen: false };
 
   const bar = [];
-  if (universe.length > 1) for (const [s, n] of universe.slice(0, 7)) bar.push(chip(s, false, (on) => { on ? st.src.add(s) : st.src.delete(s); redo(); }, n));
+  if (universe.length > 1) for (const [s, n] of universe.slice(0, 7)) bar.push(pickChip(s, st.src, s, () => { redo(); }, n));
   bar.push(chip("Flagged only", false, (on) => { st.flagged = on; redo(); }, rows.filter((g) => g.zone === "out").length));
   if (hi) bar.push(seg([{ key: "0", label: "Any time" }, { key: "7", label: "Last 7 days" }, { key: "30", label: "Last 30 days" }], "0", (k) => { st.win = Number(k); redo(); }, "Ran in range, counted back from the newest record").node);
-  if (users.length > 1 && users.length <= 6) for (const u of users) bar.push(chip(u, false, (on) => { on ? st.user.add(u) : st.user.delete(u); redo(); }));
+  if (users.length > 1 && users.length <= 6) for (const u of users) bar.push(pickChip(u, st.user, u, () => { redo(); }));
   host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search program or path")]));
   if (dots.length) host.appendChild(el("div", { class: "av-legend", style: "margin:-6px 0 var(--s3)" }, [el("span", {}, "Dots show which of these sources saw the program:"), ...dots.map((d, i) => el("span", {}, d))]));
   const list = el("div", { class: "av-stage ex-list" });

@@ -1,7 +1,7 @@
 // Device: the phone card, spyware indicator check, device record and accounts, plus Calls, Call network and Money views.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
 import ForceGraph from "force-graph";
-import { ct, lbl, el, clear, S, ico, seg, chip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
+import { ct, lbl, el, clear, S, ico, seg, pickChip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { parseVerdict } from "../../modules/verdict-hero.js";
 import "./dossier.css";
@@ -33,22 +33,21 @@ function filters(ds, spec, onChange) {
   F.day = (dn) => (F.d0 == null || dn >= F.d0) && (F.d1 == null || dn <= F.d1);
   F.okE = (e) => F.day(e.dn) && F.chs.has(e.ch) && F.dirs.has(e.d) && svOk(ds.PP[e.p]) && ds.PP[e.p].k !== "b";
   F.okT = (x) => F.day(x.dn) && F.mdirs.has(x.k) && (!spec.src || F.src.has(x.b)) && x.a >= F.amin;
+  const ALL = { chs: [...F.chs], dirs: [...F.dirs], mdirs: [...F.mdirs], src: [...F.src] };
   const upd = () => onChange(F);
-  // plain single-select: a click keeps only that chip, clicking the only one on returns to all (shift-multi comes with shell/pick.js at merge)
-  const single = (labels, keys, set) => { const all = [...keys], bs = labels.map((l, i) => chip(l, true, () => { const only = set.size === 1 && set.has(keys[i]); set.clear(); (only ? all : [keys[i]]).forEach((k) => set.add(k)); bs.forEach((b, j) => b.setAttribute("aria-pressed", String(set.has(keys[j])))); upd(); })); return bs; };
   const tl = spec.money ? ds.TX.map((x) => x.dn) : days, mn = spec.money ? Math.min(...tl) : lo, mx = spec.money ? Math.max(...tl) : hi;
   const kids = [
     el("label", { class: "ev-date" }, ["From", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mn), onChange: (e) => { F.d0 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
     el("label", { class: "ev-date" }, ["To", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mx), onChange: (e) => { F.d1 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
   ];
   if (spec.calls) {
-    kids.push(...single([...ds.CH, "SMS"], chAll.map((_, i) => i), F.chs));
+    kids.push(...ds.CH.map((c) => pickChip(c, F.chs, chAll.indexOf(c), upd, null, ALL.chs)), pickChip("SMS", F.chs, ds.SMS, upd, null, ALL.chs));
     kids.push(seg([{ key: "all", label: "All" }, { key: "s", label: "Saved" }, { key: "u", label: "Not saved" }], "all", (k) => { F.sv = k; upd(); }, "Saved or not").node);
-    kids.push(...single(["Received", "Made", "Missed"], [0, 1, 2], F.dirs));
+    kids.push(...["Received", "Made", "Missed"].map((l, i) => pickChip(l, F.dirs, i, upd, null, ALL.dirs)));
   }
   if (spec.money) {
-    kids.push(chip("Money in", true, (on) => { on ? F.mdirs.add("i") : F.mdirs.delete("i"); upd(); }), chip("Money out", true, (on) => { on ? F.mdirs.add("o") : F.mdirs.delete("o"); upd(); }));
-    kids.push(...spec.src.map((s) => chip(s, true, (on) => { on ? F.src.add(s) : F.src.delete(s); upd(); })));
+    kids.push(pickChip("Money in", F.mdirs, "i", upd, null, ALL.mdirs), pickChip("Money out", F.mdirs, "o", upd, null, ALL.mdirs));
+    kids.push(...spec.src.map((s) => pickChip(s, F.src, s, upd, null, ALL.src)));
     kids.push(el("label", { class: "ev-date" }, ["At least ₹", el("input", { type: "number", min: 0, step: 100, value: 0, style: "width:84px", onChange: (e) => { F.amin = Math.max(0, +e.target.value || 0); upd(); } })]));
   }
   return { F, node: el("div", { class: "filters no-print", role: "group", "aria-label": "Filters", style: "margin-bottom:var(--s4)" }, kids) };

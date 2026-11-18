@@ -1,5 +1,5 @@
 // Console: a log or history read the way it was typed, with commands tokenised and process lines tagged.
-import { el, icon, seg, chip } from "../ui.js";
+import { el, icon, seg, chip, pickChip } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtInstant, fmtN, highlight } from "../../../modules/dom.js";
 
@@ -31,7 +31,7 @@ export function mount(host, app, ctx) {
   const q = el("input", { type: "search", class: "vw-input", placeholder: "Search", "aria-label": "Search" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more = 300; draw(); });
   const nRisky = rows.filter(riskOf).length;
-  host.appendChild(el("div", { class: "av-bar" }, [...(whos.size > 1 ? [...whos].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, n]) => chip(w || "(none)", false, (on) => { on ? st.who.add(w) : st.who.delete(w); st.more = 300; draw(); }, n)) : []), nRisky ? chip("Notable commands", false, (on) => { st.risky = on; draw(); }, nRisky) : null,
+  host.appendChild(el("div", { class: "av-bar" }, [...(whos.size > 1 ? [...whos].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, n]) => pickChip(w || "(none)", st.who, w, () => { st.more = 300; draw(); }, n)) : []), nRisky ? chip("Notable commands", false, (on) => { st.risky = on; draw(); }, nRisky) : null,
     seg([{ key: "new", label: "Newest first" }, { key: "old", label: "Oldest first" }], "new", (k) => { st.newest = k === "new"; draw(); }, "Order").node, el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
   const term = el("div", { class: "av-stage", style: "padding:10px;max-height:calc(100vh - 260px);overflow:auto;font-family:var(--font);font-variant-numeric:tabular-nums;font-size:12.5px;background:var(--canvas-raised)" });
   host.appendChild(term);

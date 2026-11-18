@@ -8,6 +8,7 @@ import { buildVerdict } from "../../modules/correlation-verdict.js";
 import { toLocal, hourOf, shortWhen, leaf, onAccount, ABSENT } from "../../modules/correlation-ui.js";
 import { fmtInstantUtc, fmtInstantZone, fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
 import { sheet, menu } from "../shell/kit.js";
+import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
 import { subRoute } from "../shell/sidebar.js";
 import { networkCard } from "./correlation-net.js";
@@ -157,7 +158,7 @@ function build(host, app, facts, routeId) {
     const sevSeg = el("div", { class: "seg", role: "group", "aria-label": "Severity" }, [segBtn("all", "All", base.length), ...tiers.map((t) => segBtn(t, TIER_LABEL[t], base.filter((f) => f.tier === t).length, t))]);
     const acct = el("button", { type: "button", class: "chip", "aria-haspopup": "menu", "aria-pressed": String(state.acct !== "all"), onClick: (e) => menu(e.currentTarget, [["Any account", () => { state.acct = "all"; refilter(); }, state.acct === "all"], ...accounts.map((a) => [a, () => { state.acct = a; refilter(); }, state.acct === a])]) }, [icon("user"), `Account: ${state.acct === "all" ? "any" : state.acct}`, icon("chevron")]);
     const groups = orderedGroups().filter((g) => findings.some((f) => f.group === g));
-    const gchips = groups.map((g) => el("button", { type: "button", class: "chip", "data-g": g, "aria-pressed": String(state.groups.has(g)), onClick: () => { state.groups.has(g) ? state.groups.delete(g) : state.groups.add(g); refilter(); keep(`[data-g="${CSS.escape(g)}"]`); } }, [groupTitle(g), el("span", { class: "n c-3" }, fmt(findings.filter((f) => pass(f, "groups") && f.group === g).length))]));
+    const gchips = groups.map((g) => bindPick(el("button", { type: "button", class: "chip", "data-g": g, "aria-pressed": String(state.groups.has(g)) }, [groupTitle(g), el("span", { class: "n c-3" }, fmt(findings.filter((f) => pass(f, "groups") && f.group === g).length))]), state.groups, g, () => { refilter(); keep(`[data-g="${CSS.escape(g)}"]`); }));
     const dIn = (key, label) => el("input", { type: "date", class: "ev-input", "aria-label": label, title: label, value: state[key], min: allDays[0], max: allDays.at(-1), style: "width:auto;padding:4px 8px", onChange: (e) => { state[key] = e.target.value; refilter(); keep(`[aria-label="${label}"]`); } });
     const range = allDays.length ? el("span", { class: "flex gap2 no-print", style: "align-items:center" }, [dIn("from", "From date"), el("span", { class: "c-3 t-subhead" }, "to"), dIn("to", "To date")]) : null;
     filtersHost.append(el("div", { class: "filters", style: "margin-bottom:var(--s3)" }, [sevSeg, accounts.length > 1 ? acct : null, range, filtersActive() ? el("button", { type: "button", class: "btn ghost", onClick: clearFilters }, "Clear filters") : null, el("span", { style: "flex:1" }), el("span", { class: "t-subhead c-3 num", "aria-live": "polite" }, `Showing ${fmt(shown)} of ${fmt(findings.length)}, most severe first`)]),

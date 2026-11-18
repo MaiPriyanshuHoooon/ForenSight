@@ -1,5 +1,5 @@
 // Evidence chain: one horizontal chain per downloaded file or correlated finding, newest first; honest about links the record does not carry.
-import { el, icon, chip, sevPill, isScored } from "../ui.js";
+import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { fx, msOf, shortDay, searchBox, trunc, nice, modulesWith } from "./shared.js";
@@ -45,8 +45,8 @@ export function mount(host, app, ctx) {
     const cnt = (k) => rows.reduce((m, r) => (r[k] ? m.set(r[k], (m.get(r[k]) ?? 0) + (r.fs?.length ?? 1)) : m), new Map());
     const A = [...cnt("a")].sort((x, y) => y[1] - x[1]).slice(0, 6), B = [...cnt("b")].sort((x, y) => y[1] - x[1]).slice(0, 5);
     barHost.replaceChildren(...[
-      ...(A.length > 1 ? A.map(([k, n]) => chip(mode === "finding" ? k : k, st.a.has(k), (on) => { on ? st.a.add(k) : st.a.delete(k); redo(); }, n)) : []),
-      ...(mode !== "finding" && B.length > 1 ? B.map(([k, n]) => chip(`From ${k}`, st.b.has(k), (on) => { on ? st.b.add(k) : st.b.delete(k); redo(); }, n)) : []),
+      ...(A.length > 1 ? A.map(([k, n]) => pickChip(mode === "finding" ? k : k, st.a, k, () => { redo(); }, n)) : []),
+      ...(mode !== "finding" && B.length > 1 ? B.map(([k, n]) => pickChip(`From ${k}`, st.b, k, () => { redo(); }, n)) : []),
       mode === "dl" ? chip("Has a next step", st.next, (on) => { st.next = on; redo(); }, rows.filter((r) => r.next).length) : null,
       el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search the chains"),
     ].filter(Boolean));
