@@ -85,7 +85,7 @@ export function mount(host, app, opts = {}) {
     const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear the search", title: "Clear the search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
     const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart match"])])]);
     host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Filter Search"), el("p", {}, `Every collected record mentioning a term, across all modules: filenames, paths, URLs, values, hit descriptions. Case-insensitive; several words must all match. Metadata only; document interiors stay in the Lab content index. ${fmt(facts.length)} records searched.`)])]),
-      el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, el("div", { class: "dz-split two" }, [el("div", { style: "min-width:0" }, [summary, caseSugg, sugg, results]), side])]));
+      el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, summary, el("div", { class: "dz-split two" }, [results, side])]));
     const pool = () => poolOf(facts, scope);
     let sgTok = 0;
     async function suggestions() {
@@ -140,7 +140,7 @@ export function mount(host, app, opts = {}) {
       for (const [label, list] of caseTop) caseSugg.append(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map(([k, n]) => el("button", { type: "button", class: "chip", onClick: () => { input.value = k; run(); input.focus(); } }, [k, el("span", { class: "n c-3" }, fmt(n))]))));
     }
     // the results card and the module pane fill the screen down to 20 px from the bottom and scroll on their own
-    const fit = () => { const top = results.getBoundingClientRect().top, h = Math.max(260, Math.round(innerHeight - top - 20)); results.style.height = `${h}px`; side.style.maxHeight = `${Math.max(260, Math.round(innerHeight - side.getBoundingClientRect().top - 20))}px`; side.style.overflowY = "auto"; };
+    const fit = () => { const top = results.getBoundingClientRect().top, h = `${Math.max(260, Math.round(innerHeight - top - 20))}px`; results.style.height = h; side.style.height = h; side.style.maxHeight = "none"; side.style.overflowY = "auto"; };   // both cards share one top line and one height
     window.addEventListener("resize", fit); onUnmount.push(() => window.removeEventListener("resize", fit));
     let runTok = 0, io = null, view = null;   // view: the current result set, grouped by module, ready to be drawn a page at a time
     const stopIO = () => { io?.disconnect(); io = null; };
@@ -171,7 +171,7 @@ export function mount(host, app, opts = {}) {
       smart = smartBox.checked; clearBtn.hidden = !input.value;
       const tok = ++runTok, tokens = input.value.trim().split(/\s+/).filter(Boolean), p = pool(), scopeName = scope ? names.get(scope) ?? scope : null;
       stopIO(); view = null; clear(results); clear(disclosure); caseSuggestions();
-      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} records). Type a term, or pick a suggestion.` : "Type a term, or pick a suggestion."; sugg.hidden = false; suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); fit(); return; }
+      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} records). Type a term, or pick a suggestion.` : "Type a term, or pick a suggestion."; sugg.hidden = false; results.append(el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s2)" }, "Start with a suggestion, or type a term above."), caseSugg, sugg); suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); fit(); return; }
       sugg.hidden = true; sgTok++;
       const sets = tokens.map((t) => (smart ? expand(t) : { substring: [t.toLowerCase()], boundary: [] })), lit = tokens.map((t) => t.toLowerCase());
       if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s2) => s2 !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart match also matches: ${lines.join("  ·  ")}`; }
@@ -182,7 +182,7 @@ export function mount(host, app, opts = {}) {
       else hits = p.filter((f) => matchBlob(blobFor(f), sets));
       if (tok !== runTok || !alive) return;
       const within = scopeName ? ` in ${scopeName}` : "";
-      if (!hits.length) { summary.textContent = `No records${within} match "${input.value.trim()}"${smart ? " (smart match)" : ""}.`; insights([], "No matches"); fit(); return; }
+      if (!hits.length) { summary.textContent = `No records${within} match "${input.value.trim()}"${smart ? " (smart match)" : ""}.`; insights([], "No matches"); results.append(el("p", { class: "t-subhead c-2", style: "margin:0" }, "Nothing to list. Try a shorter or different term, or turn on Smart match.")); fit(); return; }
       summary.textContent = `${fmt(hits.length)} of ${fmt(p.length)} records${within} match.`;
       insights(hits, "Result set");
       const order = { critical: 3, high: 2, medium: 1, low: 0 }, groups = new Map();
