@@ -1,6 +1,6 @@
 // Hits gallery: every Medium, High and Critical hit as a square tile. Image hits show their preview, everything else a snippet card with the match marked.
 import "../views.css";
-import { el, seg, chip, sevPill, previewEl, thumbSrc } from "../ui.js";
+import { el, seg, chip, pickChip, sevPill, previewEl, thumbSrc } from "../ui.js";
 import { opener, basename } from "../kit.js";
 import { fmtN } from "../../../modules/dom.js";
 import { severityTier } from "../../../modules/theme.js";
@@ -79,8 +79,8 @@ export function mountHitsGallery(host, app, facts) {
   const kinds = [...items.reduce((m, i) => m.set(i.kind, (m.get(i.kind) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
   const st = { sev: new Set(), kind: new Set(), q: "", lim: PAGE };
   const root = el("div", { class: "hg-host", style: "--tile:150px" }), status = el("span", { class: "av-meta", "aria-live": "polite" });
-  const bar = [...(sevs.length > 1 ? sevs.map(([t, n]) => chip(SEV_LABEL[t], false, (on) => { on ? st.sev.add(t) : st.sev.delete(t); redo(); }, n)) : []),
-    ...(kinds.length > 1 ? kinds.slice(0, 8).map(([k, n]) => chip(k, false, (on) => { on ? st.kind.add(k) : st.kind.delete(k); redo(); }, n)) : []),
+  const bar = [...(sevs.length > 1 ? sevs.map(([t, n]) => pickChip(SEV_LABEL[t], st.sev, t, () => { redo(); }, n)) : []),
+    ...(kinds.length > 1 ? kinds.slice(0, 8).map(([k, n]) => pickChip(k, st.kind, k, () => { redo(); }, n)) : []),
     el("span", { class: "grow" }), status, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile size").node, searchBox((q) => { st.q = q; redo(); }, "Search hits")];
   host.append(el("div", { class: "av-bar" }, bar), root);
   const redo = () => { st.lim = PAGE; draw(); };

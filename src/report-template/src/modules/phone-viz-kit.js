@@ -1,5 +1,6 @@
 // Shared kit for the phone visualisation cards: the correlation graph's interaction model on every card
 // (zoom in/out/reset + full screen, person tooltip and drawer, per-card filters). DOM built with el()/sv(), never markup strings.
+import { pick } from "../next/shell/pick.js";
 import { el, clear, onDisplayTimezoneChange } from "./dom.js";
 import { toLocal, showTip, hideTip, expandButton, onPinch } from "./correlation-ui.js";
 import { openDrawer, closeDrawer, expandInDialog, closeExpanded } from "./correlation-drawer.js";
@@ -115,7 +116,7 @@ export function mkFilter(host, spec, cb) {
   F.okT = (x) => F.day(x.dn) && (!spec.mdir || F.mdirs.has(x.k)) && (!spec.src || F.src.has(x.b)) && x.a >= F.amin;
   const kids = [];
   const dateIn = (key, label) => h("label", { class: "fd" }, [label, h("input", { type: "date", class: "cor-input", "data-f": key, min: ymd(lo), max: ymd(hi), "aria-label": `${label} date`, onChange: (e) => { F[key] = e.target.value ? dayOfYmd(e.target.value) : null; upd(); } })]);
-  const toggle = (label, set, val, attr, extra) => h("button", { type: "button", class: "chip sm", [attr]: String(val), "aria-pressed": "true", onClick: (e) => { if (set.has(val)) set.delete(val); else set.add(val); e.currentTarget.setAttribute("aria-pressed", String(set.has(val))); upd(); } }, [extra, label]);
+  const toggle = (label, set, val, attr, extra, all = [...set]) => h("button", { type: "button", class: "chip sm", [attr]: String(val), "aria-pressed": "true", title: "Shift-click to select more than one", onClick: (e) => { pick(set, val, e, all); for (const b of e.currentTarget.parentNode.children) if (b.matches("[aria-pressed]")) b.setAttribute("aria-pressed", String(set.has(b.matches(`[${attr}]`) ? (typeof val === "number" ? +b.getAttribute(attr) : b.getAttribute(attr)) : val))); upd(); } }, [extra, label]);
   if (spec.date) kids.push(dateIn("d0", "From"), dateIn("d1", "To"));
   if (spec.ch) kids.push(h("span", { class: "fg", role: "group", "aria-label": "Channel" }, spec.ch.map((c) => toggle(c, F.chs, chAll.indexOf(c), "data-ch", h("span", { class: "dot", style: `background:${chCssN(c)}` })))));
   if (spec.sv) kids.push(h("span", { class: "seg", role: "group", "aria-label": "Saved or not saved" }, [["all", "All"], ["s", "Saved"], ["u", "Not saved"], ...(spec.b3 ? [["b", "Alphanumeric"]] : [])].map(([k, l]) => h("button", { type: "button", "data-sv": k, "aria-pressed": String(k === "all"), onClick: (e) => { F.sv = k; host.querySelectorAll("[data-sv]").forEach((x) => x.setAttribute("aria-pressed", String(x === e.currentTarget))); upd(); } }, l))));

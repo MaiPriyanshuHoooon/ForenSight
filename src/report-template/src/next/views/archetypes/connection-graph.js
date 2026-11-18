@@ -1,5 +1,5 @@
 // Connection graph: processes as hubs, remote hosts and listening ports around them. Laid out once; a drag moves only that node and it stays; edges curve and only the hovered one flows.
-import { el, svg, icon, seg, chip, tipBind, tipLine, sevPill, isScored } from "../ui.js";
+import { el, svg, icon, seg, chip, pickChip, tipBind, tipLine, sevPill, isScored } from "../ui.js";
 import { opener, card, toolsFor, panZoom } from "../kit.js";
 import "../../screens/graphs.css";
 
@@ -90,7 +90,7 @@ export function mount(host, app, ctx) {
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); filter(); });
   host.appendChild(el("div", { class: "av-bar" }, [
     seg([{ key: "all", label: "All" }, { key: "ESTABLISHED", label: "Connected" }, { key: "LISTEN", label: "Listening / other" }], "all", (k) => { st.state = k; filter(); }, "Connection state").node,
-    ...protos.map((p) => chip(p, false, (on) => { on ? st.proto.add(p) : st.proto.delete(p); filter(); })),
+    ...protos.map((p) => pickChip(p, st.proto, p, () => { filter(); })),
     chip("Include loopback", true, (on) => { st.loopback = on; filter(); }),
     el("span", { class: "grow" }), count, el("span", { class: "vw-search" }, [icon("search"), q])]));
   const c = card({ title: "Who talks to whom", sub: "Processes in blue, remote hosts in amber, listening addresses in grey. Drag a node and it stays; scroll to zoom.", cls: "" });

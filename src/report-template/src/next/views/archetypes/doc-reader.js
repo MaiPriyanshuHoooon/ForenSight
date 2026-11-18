@@ -1,5 +1,5 @@
 // Reader for "Files With No Findings": one entry per file, its extracted body text read from the document module's own island, no highlights.
-import { el, icon, chip } from "../ui.js";
+import { el, icon, chip, pickChip } from "../ui.js";
 import { opener, basename, dirname } from "../kit.js";
 import { fmtN } from "../../../modules/dom.js";
 import { readModuleFacts } from "../../../modules/data.js";
@@ -30,7 +30,7 @@ export function mount(host, app, ctx) {
     const formats = [...items.reduce((m, i) => m.set(i.format, (m.get(i.format) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
     const st = { formats: new Set(), nobody: false, q: "", sel: items[0] ?? null, lim: 120, full: false };
     const noBody = items.filter((i) => !i.body).length;
-    const bar = [...(formats.length > 1 ? formats.slice(0, 6).map(([k, n]) => chip(k, false, (on) => { on ? st.formats.add(k) : st.formats.delete(k); redo(); }, n)) : []),
+    const bar = [...(formats.length > 1 ? formats.slice(0, 6).map(([k, n]) => pickChip(k, st.formats, k, () => { redo(); }, n)) : []),
       ...(noBody ? [chip("No text carried", false, (on) => { st.nobody = on; redo(); }, noBody)] : []), el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search files and text")];
     host.appendChild(el("div", { class: "av-bar" }, bar));
     const l = el("div", { class: "l" }), r = el("div", { class: "r ct-read" });

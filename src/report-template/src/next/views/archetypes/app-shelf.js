@@ -1,5 +1,5 @@
 // App shelf: installed software as tiles in interest sections (category sub-artifacts merge onto the tile); package history becomes a dated ledger.
-import { el, icon, chip, sevPill, isScored, fmtBytes } from "../ui.js";
+import { el, icon, chip, pickChip, sevPill, isScored, fmtBytes } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { specGroups, showValue, flagEl, CODE_LIKE } from "./spec-sheet.js";
@@ -75,8 +75,8 @@ function shelf(host, app, ctx) {
     const provN = new Map(); tiles.forEach((t) => t.prov && provN.set(t.prov, (provN.get(t.prov) ?? 0) + 1));
     barHost.hidden = !installed && tiles.length < 6; // a handful of apps needs no filters
     barHost.replaceChildren(...[
-      ...(secN.size > 1 ? secs().filter((s) => secN.has(s)).map((s) => chip(s, st.sec.has(s), (on) => { on ? st.sec.add(s) : st.sec.delete(s); redo(); }, secN.get(s))) : []),
-      ...[...provN].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => chip(p, st.prov.has(p), (on) => { on ? st.prov.add(p) : st.prov.delete(p); redo(); }, n)),
+      ...(secN.size > 1 ? secs().filter((s) => secN.has(s)).map((s) => pickChip(s, st.sec, s, () => { redo(); }, secN.get(s))) : []),
+      ...[...provN].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => pickChip(p, st.prov, p, () => { redo(); }, n)),
       chip("Flagged only", st.flagged, (on) => { st.flagged = on; redo(); }, tiles.filter((t) => t.flags.some((f) => /finding|sideload|risk/i.test(f)) || t.sev).length),
       el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search apps"),
     ]);
@@ -128,7 +128,7 @@ function history(host, app, ctx) {
   const ev = ctx.facts.map((f) => { const m = /^(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d:\d\d)\s+(install|upgrade|remove|purge)\s+(\S+)\s+(\S+)\s+(\S+)/.exec(fx(f, "raw_line") ?? ""); return m ? { f, t: Date.parse(`${m[1]}T${m[2]}Z`), act: m[3], pkg: m[4].replace(/:[a-z0-9]+$/, ""), from: m[5], to: m[6] } : null; }).filter(Boolean).sort((a, b) => b.t - a.t);
   const acts = [...ev.reduce((m, e) => m.set(e.act, (m.get(e.act) ?? 0) + 1), new Map())];
   const st = { acts: new Set(), q: "" };
-  host.appendChild(el("div", { class: "av-bar" }, [...acts.map(([a, n]) => chip(nice(a), false, (on) => { on ? st.acts.add(a) : st.acts.delete(a); draw(); }, n)), el("span", { class: "grow" }), searchBox((q) => { st.q = q; draw(); }, "Search packages")]));
+  host.appendChild(el("div", { class: "av-bar" }, [...acts.map(([a, n]) => pickChip(nice(a), st.acts, a, () => { draw(); }, n)), el("span", { class: "grow" }), searchBox((q) => { st.q = q; draw(); }, "Search packages")]));
   const stage = el("div", { class: "av-stage tl-stage" }); host.appendChild(stage);
   const removed = new Set(ev.filter((e) => /remove|purge/.test(e.act)).map((e) => e.pkg));
   function draw() {

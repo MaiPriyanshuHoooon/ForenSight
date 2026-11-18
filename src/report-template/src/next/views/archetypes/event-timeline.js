@@ -1,5 +1,5 @@
 // Event timeline: day sections of plain-language sentences, repeats stacked, a quiet colour lane per category.
-import { el, icon, seg, chip, sevPill, isScored } from "../ui.js";
+import { el, icon, seg, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, fmtInstant, highlight } from "../../../modules/dom.js";
 import { headline } from "../drawer.js";
@@ -54,10 +54,10 @@ export function mount(host, app, ctx) {
   const st = { cats: new Set(), fail: false, users: new Set(), q: "", lim: PAGE };
   const redo = () => { st.lim = PAGE; draw(); };
   const bar = [];
-  if (cats.length > 1) for (const [c, n] of cats.slice(0, 8)) bar.push(chip(c, false, (on) => { on ? st.cats.add(c) : st.cats.delete(c); redo(); }, n));
+  if (cats.length > 1) for (const [c, n] of cats.slice(0, 8)) bar.push(pickChip(c, st.cats, c, () => { redo(); }, n));
   const nf = groups.filter((g) => g.outcome === "Failure").reduce((a, g) => a + g.n, 0);
   if (nf) bar.push(chip("Failures only", false, (on) => { st.fail = on; redo(); }, nf));
-  if (users.length > 1) for (const [u, n] of users.slice(0, 5)) bar.push(chip(u, false, (on) => { on ? st.users.add(u) : st.users.delete(u); redo(); }, n));
+  if (users.length > 1) for (const [u, n] of users.slice(0, 5)) bar.push(pickChip(u, st.users, u, () => { redo(); }, n));
   host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search events")]));
   const stage = el("div", { class: "av-stage tl-stage" });
   host.appendChild(stage);

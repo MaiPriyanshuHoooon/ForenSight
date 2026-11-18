@@ -1,5 +1,5 @@
 // Hits in context: matches grouped by the file they came from, each shown inside its own surrounding text.
-import { el, icon, chip, sevPill, isScored } from "../ui.js";
+import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener, card, basename, dirname } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 
@@ -15,7 +15,7 @@ export function mount(host, app, ctx) {
   const nValid = ctx.facts.filter((f) => f.Fields.checksumValid === "True" || f.Fields.checksumValid === true).length;
   const q = el("input", { type: "search", class: "vw-input", placeholder: "Search files and matched text", "aria-label": "Search hits" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more = 80; st.gmore = 150; draw(); });
-  host.appendChild(el("div", { class: "av-bar" }, [...[...ents].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([e, n]) => chip(e, false, (on) => { on ? st.ent.add(e) : st.ent.delete(e); st.more = 80; draw(); }, n)), nValid ? chip("Checksum verified only", false, (on) => { st.valid = on; draw(); }, nValid) : null, el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
+  host.appendChild(el("div", { class: "av-bar" }, [...[...ents].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([e, n]) => pickChip(e, st.ent, e, () => { st.more = 80; draw(); }, n)), nValid ? chip("Checksum verified only", false, (on) => { st.valid = on; draw(); }, nValid) : null, el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
   const rail = el("div", { class: "l" }), main = el("div", { class: "r" });
   host.appendChild(el("div", { class: "av-stage av-split" }, [rail, main]));
   const pass = (f) => (!st.ent.size || st.ent.has(ENT(f))) && (!st.valid || f.Fields.checksumValid === "True" || f.Fields.checksumValid === true) && (!st.q || `${f.Fields.matchedValue} ${f.Fields.contextSnippet} ${f.Fields.path}`.toLowerCase().includes(st.q));
@@ -30,7 +30,7 @@ export function mount(host, app, ctx) {
     if (!g) { main.replaceChildren(el("div", { class: "av-empty" }, "No hit matches these filters.")); return; }
     const kinds = new Map(); g.list.forEach((f) => kinds.set(ENT(f), (kinds.get(ENT(f)) ?? 0) + 1));
     const shownList = st.kind.size ? g.list.filter((f) => st.kind.has(ENT(f))) : g.list; // in-card filter: kinds within this source
-    main.replaceChildren(...[el("h3", { class: "av-title" }, g.key.startsWith("(") ? g.key : basename(g.key)), el("div", { class: "av-meta", style: "margin-bottom:12px;overflow-wrap:anywhere" }, g.key.startsWith("(") ? "" : g.key), el("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px" }, [...kinds].map(([k, n]) => chip(k, st.kind.has(k), (on) => { on ? st.kind.add(k) : st.kind.delete(k); st.more = 80; draw(); }, n))),
+    main.replaceChildren(...[el("h3", { class: "av-title" }, g.key.startsWith("(") ? g.key : basename(g.key)), el("div", { class: "av-meta", style: "margin-bottom:12px;overflow-wrap:anywhere" }, g.key.startsWith("(") ? "" : g.key), el("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px" }, [...kinds].map(([k, n]) => pickChip(k, st.kind, k, () => { st.more = 80; draw(); }, n))),
       ...shownList.slice(0, st.more).map((f) => {
         const x = f.Fields, v = String(x.matchedValue ?? ""), snip = String(x.contextSnippet ?? "");
         const verified = x.checksumValid === "True" || x.checksumValid === true;

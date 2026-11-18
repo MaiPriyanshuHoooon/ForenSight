@@ -3,7 +3,7 @@ import "../views/views.css";
 import "../views/archetypes.css";
 import "./gallery.css";
 import { el, fmtN } from "../../modules/dom.js";
-import { chip, seg } from "../views/ui.js";
+import { chip, pickChip, seg } from "../views/ui.js";
 import { opener } from "../views/kit.js";
 import { searchBox, trunc } from "../views/archetypes/shared.js";
 import { hitTile, lineClamp } from "../views/archetypes/hits-gallery.js";
@@ -30,7 +30,7 @@ export async function mount(host, app) {
   const st = { sev: new Set(), kind: new Set(), src: new Set(), q: "", loc: false, sort: "sev", lim: PAGE };
   const root = el("div", { class: "hg-host gl-grid", style: "--tile:150px" }), status = el("span", { class: "av-meta", "aria-live": "polite" });
   const redo = () => { st.lim = PAGE; draw(); };
-  const group = (label, items, set) => items.length > 1 ? el("div", { class: "gl-row" }, [el("span", { class: "gl-k" }, label), ...items.map(([k, n, name]) => chip(name ?? k, false, (on) => { on ? set.add(k) : set.delete(k); redo(); }, n))]) : null;
+  const group = (label, items, set) => items.length > 1 ? el("div", { class: "gl-row" }, [el("span", { class: "gl-k" }, label), ...items.map(([k, n, name]) => pickChip(name ?? k, set, k, () => { redo(); }, n))]) : null;
   const locN = count((i) => i.region);
   const sortSeg = seg([{ key: "sev", label: "Severity" }, { key: "new", label: "Newest" }], "sev", (k) => { st.sort = k; redo(); }, "Sort");
   sortSeg.node.title = "Newest uses the date in the file name; files with no date in the name come last.";

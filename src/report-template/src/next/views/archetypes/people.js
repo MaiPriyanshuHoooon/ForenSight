@@ -1,5 +1,5 @@
 // People and identities: contact cards with linked message and call counts, interaction strips, group cards and account identity cards.
-import { el, icon, chip, sevPill, isScored } from "../ui.js";
+import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { peerKey } from "../../../modules/alt-views/chat-model.js";
@@ -85,10 +85,10 @@ export function mount(host, app, ctx) {
   const total = (c) => Object.values(linked(c)).reduce((a, b) => a + b, 0);
 
   const bar = [];
-  if (sections.length > 1) for (const s of sections) bar.push(chip(s, false, (on) => { on ? st.sections.add(s) : st.sections.delete(s); redo(); }, cards.filter((c) => c.section === s).length));
+  if (sections.length > 1) for (const s of sections) bar.push(pickChip(s, st.sections, s, () => { redo(); }, cards.filter((c) => c.section === s).length));
   if (isContacts || sub === "Contact Interactions") bar.push(chip("Has messages or calls", false, (on) => { st.act = on; redo(); }));
   if (cards.some((c) => c.starred)) bar.push(chip("Starred", false, (on) => { st.star = on; redo(); }, cards.filter((c) => c.starred).length));
-  if (accts.length > 1 && accts.length <= 8) for (const a of accts) bar.push(chip(nice(String(a).replace(/^com\./, "")), false, (on) => { on ? st.accts.add(a) : st.accts.delete(a); redo(); }, acctN.get(a)));
+  if (accts.length > 1 && accts.length <= 8) for (const a of accts) bar.push(pickChip(nice(String(a).replace(/^com\./, "")), st.accts, a, () => { redo(); }, acctN.get(a)));
   host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search name, number or app")]));
   const grid = el("div", { class: "pe-grid" }), idx = el("nav", { class: "pe-index", "aria-label": "Jump to letter" });
   host.appendChild(el("div", { class: "pe-wrap" }, [grid, idx]));

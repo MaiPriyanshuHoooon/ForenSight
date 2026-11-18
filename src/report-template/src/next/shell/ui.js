@@ -3,6 +3,8 @@ import { el, fmtN } from "../../modules/dom.js";
 import { icon } from "./icons.js";
 import { cleanText } from "./text.js";
 
+export { pick, bindPick, isMulti } from "./pick.js";
+
 export const pageHead = (title, lead, right) => el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, title), lead ? el("p", {}, lead) : null]), right ?? null]);
 export const sectionH = (h, aside) => el("div", { class: "section-h" }, [el("h2", {}, h), aside ? el("span", { class: "aside" }, aside) : null]);
 export const empty = (text) => el("p", { class: "empty-state" }, text);

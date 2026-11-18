@@ -1,5 +1,5 @@
 // Persistence board: one column per kind of autostart, cards ordered so user-writable launch targets come first.
-import { el, icon, chip, sevPill, isScored } from "../ui.js";
+import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener, basename, dirname, USER_PATH } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 
@@ -20,7 +20,7 @@ export function mount(host, app, ctx) {
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more.clear(); draw(); });
   host.appendChild(el("div", { class: "av-bar" }, [chip("Runs from a user folder", false, (on) => { st.user = on; draw(); }, ctx.facts.filter(userT).length),
     ctx.facts.some((f) => f.Fields.run_at_load != null) ? chip("Starts at login", false, (on) => { st.login = on; draw(); }, ctx.facts.filter((f) => String(f.Fields.run_at_load) === "True").length) : null,
-    ...scopes.map((s) => chip(s, false, (on) => { on ? st.scopes.add(s) : st.scopes.delete(s); draw(); })), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
+    ...scopes.map((s) => pickChip(s, st.scopes, s, () => { draw(); })), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
   const board = el("div", { class: "pb-board", style: `--cols:${Math.min(cols.size, 4)}` });
   host.appendChild(board);
   function draw() {
