@@ -174,3 +174,18 @@ test("sub-artifacts sit far enough from their module for big badges", () => {
   const m = layout(buildModel({ shown: [{ Id: "a", DisplayName: "A" }], index: new Map([["a", new Map([["S1", b2(5)], ["S2", b2(4)], ["S3", b2(4)]])]]) }), 1.5);
   for (const o of m.modules[0].orbs) assert.ok(Math.hypot(o.x - m.modules[0].x, o.y - m.modules[0].y) >= m.modules[0].r + 80);
 });
+
+test("dragging a module ripples softly through the other modules, which settle back; the dropped node stays pinned", async () => {
+  const { createSim } = await import("../src/next/screens/constellation-sim.js");
+  const b2 = (c) => ({ count: c, low: 0, medium: 0, high: 0, critical: 0 });
+  const m = layout(buildModel({ shown: ["a", "b", "c"].map((Id) => ({ Id, DisplayName: Id })), index: new Map(["a", "b", "c"].map((id, i) => [id, new Map([["S" + i, b2(5)], ["T" + i, b2(4)]])])) }), 1.5);
+  const sim = createSim(m); for (let i = 0; i < 300; i++) sim.step();
+  const [d, near, far] = [...m.modules].sort((x, y) => Math.hypot(x.x, x.y) - Math.hypot(y.x, y.y)), hn = [near.x, near.y], hf = [far.x, far.y];
+  const dir = [near.x - d.x, near.y - d.y], L = Math.hypot(...dir) || 1;
+  let peakNear = 0, peakFar = 0;
+  for (let i = 0; i < 40; i++) { sim.pin(d, d.x + (dir[0] / L) * 1.5, d.y + (dir[1] / L) * 1.5); sim.step(); peakNear = Math.max(peakNear, Math.hypot(near.x - hn[0], near.y - hn[1])); peakFar = Math.max(peakFar, Math.hypot(far.x - hf[0], far.y - hf[1])); }
+  assert.ok(peakNear > 1); assert.ok(peakNear > peakFar);   // the neighbour moves, the far node barely does
+  const pinned = [d.x, d.y]; sim.endDrag(); for (let i = 0; i < 700; i++) sim.step();
+  assert.ok(Math.hypot(near.x - hn[0], near.y - hn[1]) < peakNear);   // it settles back toward home
+  assert.deepEqual([d.x, d.y], pinned); assert.equal(d.fx, d.x);
+});

@@ -6,7 +6,7 @@ import { menu } from "./kit.js";
 import { printExhibit, completePages, installNativePrint } from "./print.js";
 import { fmtN } from "../../modules/dom.js";
 import { viewExport } from "./viewexport.js";
-import { THEMES, getTheme, setTheme } from "./theme.js";
+import { getTheme, themePicker } from "./theme.js";
 
 const MAC = /Mac|iP/.test(navigator.platform);
 
@@ -45,7 +45,7 @@ export function buildToolbar(app) {
   installNativePrint(app);
   const meta = app.meta, src = meta.EvidenceSource ?? {};
   const scanned = hasDisplayZone() ? fmtInstantZone(meta.ScanStartUtc) : fmtDateTimeUtc(meta.ScanStartUtc ?? "");
-  const pick = el("select", { class: "theme-pick no-print", id: "fs-theme", "aria-label": "Colour theme", onChange: (e) => setTheme(e.target.value) }, Object.entries(THEMES).map(([k, v]) => el("option", { value: k, selected: getTheme() === k ? "" : null }, v)));
+  const pick = themePicker();
   window.addEventListener("fs-theme", () => { pick.value = getTheme(); });   // the constellation has its own picker; keep this one in step
   const copyLink = async () => {
     const url = location.href;

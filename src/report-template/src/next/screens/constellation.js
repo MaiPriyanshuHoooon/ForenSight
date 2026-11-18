@@ -8,7 +8,7 @@ import { icon } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
 import { sevPill } from "../shell/kit.js";
 import { subRoute } from "../shell/sidebar.js";
-import { getTheme, setTheme, THEMES } from "../shell/theme.js";
+import { getTheme, themePicker } from "../shell/theme.js";
 import { W as SW, blobFor, matchBlob } from "./search.js";
 import brandUrl from "../../assets/forensight-icon-64.png";
 import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, iconForModule, iconForSub, GROUPS, SEV_STEPS, atLeast, passesMin, suggestions, searchCatalog, INTENTS } from "./constellation-model.js";
@@ -166,11 +166,9 @@ export function mount(host, app) {
   const menuBtn = el("button", { type: "button", class: "cn-b", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Open another screen", onClick: () => { menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); } }, icon("layers"));
   const brand = el("button", { type: "button", class: "cn-brand", "aria-label": "ForenSight. Back to the overview", title: "Back to the overview", onClick: () => goHome() }, [el("img", { src: brandUrl, alt: "", width: 28, height: 28 }), el("span", { class: "id" }, [el("b", {}, "ForenSight"), el("span", {}, app.meta.CaseNumber ?? "No case number")])]);
   const tl = el("div", { class: "cn-glass cn-tl" }, [brand, menuBtn]);
-  // theme picker: one swatch per theme, each scoped by data-theme so it shows that theme's own tokens; it calls the same setTheme() as the toolbar and follows its changes
-  const themeBtns = Object.entries(THEMES).map(([k, name]) => el("button", { type: "button", class: "cn-sw", "data-theme": k, "aria-label": `${name} theme`, title: name, "aria-pressed": String(getTheme() === k), onClick: () => setTheme(k) }));
-  const themes = el("div", { class: "cn-glass cn-themes", role: "group", "aria-label": "Colour theme" }, themeBtns);
-  const syncThemes = () => themeBtns.forEach((b) => b.setAttribute("aria-pressed", String(getTheme() === b.dataset.theme)));
-  const tr = el("div", { class: "cn-tr" }, [themes, el("a", { class: "cn-pill", href: "#/dashboard" }, ["Classic report", icon("chevron")])]);
+  // theme picker: the report's own select, built by the same function the toolbar uses
+  const themeSel = themePicker("cn-theme");
+  const tr = el("div", { class: "cn-tr" }, [themeSel, el("a", { class: "cn-pill", href: "#/dashboard" }, ["Classic report", icon("chevron")])]);
   const focusBtn = el("button", { type: "button", class: "cn-b cn-focusbtn cn-glass", "aria-label": "Focus on the graph: hide everything else", "aria-pressed": "false", title: "Focus on the graph", onClick: () => setFocus(!focusMode) }, icon("expand"));
   const topw = el("div", { class: "cn-topw" }, [tools]);
   const crumb = el("nav", { class: "cn-crumb", "aria-label": "Where you are", hidden: "" });
@@ -270,12 +268,12 @@ export function mount(host, app) {
     if (!T) return;
     const keep = rBody.scrollTop; calYear != null ? renderCal(calYear) : renderYears(); rBody.scrollTop = keep;
     rAll.setAttribute("aria-pressed", String(!period));
-    rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} rows, undated modules included` : `${fmtN(T.dated)} dated rows`));
+    rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} rows, undated modules included` : `${fmtN(T.dated)} dated rows`), ...(period ? [el("a", { class: "cn-pill sm story", href: `#/story/${new Date(dayMs(period.d0)).toISOString().slice(0, 10)}`, title: "Story opens at the chapter that holds this period's first day" }, ["Open this period in Story", icon("chevron")])] : []));
     rFoot.textContent = `${fmtN(T.undated)} rows carry no date and are never hidden by a period.${T.firstUse == null ? " No install date was found." : ""}`;
   }
   // a click on a day or a month, a drag across days, or a shift-click that extends the last pick
   function pickSpan(p, shift) { if (!p) return; const q = shift && anchorP ? extendPeriod(anchorP, p) : p; if (!shift || !anchorP) anchorP = p; setPeriod(q, false); }
-  const openYear = (yr) => { calYear = yr; swap(renderRuler); };
+  const openYear = (yr) => { anchorP = yearSpan(T, yr); swap(() => { calYear = yr; setPeriod(anchorP, false); }); };   // a plain click opens the year's calendar and selects the whole year
   const closeYear = () => { calYear = null; swap(renderRuler); };
   const stepYear = (n) => { const yrs = yearSpans(T).map((s) => s.yr), i = yrs.indexOf(calYear) + n; if (i >= 0 && i < yrs.length) { calYear = yrs[i]; swap(renderRuler); } };
   function resetTime() { anchorP = null; setPeriod(null); }
@@ -671,7 +669,7 @@ export function mount(host, app) {
     return [el("div", { class: "ph" }, [el("span", { class: "chip" }, preview ? `${sub} · preview, click to keep` : sub), tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : el("span", { class: "chip" }, "Not scored")]),
       el("div", { class: "pb" }, [...story,
         el("div", { class: "grid" }, [statTile("layers", fmtN(b?.count ?? 0), "Rows here"), statTile("alert", fmtN((b?.bucket.high ?? 0) + (b?.bucket.critical ?? 0)), "High or worse"), statTile("folder", `${cur.total ? Math.max(1, Math.round(((b?.count ?? 0) / cur.total) * 100)) : 0}%`, "Of this module")]),
-        el("button", { type: "button", class: "cn-pill", onClick: () => app.openRecord(f, { title: sub, siblings }) }, ["Open full record", icon("chevron")])])];
+        el("div", { class: "row" }, [el("button", { type: "button", class: "cn-pill", onClick: () => app.openRecord(f, { title: sub, siblings }) }, ["Open full record", icon("chevron")]), el("a", { class: "cn-pill", href: subRoute(cur.id, sub), title: "The full table of this sub-artifact" }, ["Open in table", icon("external")])])])];
   }
 
   // ---- input: wheel zoom about the cursor, drag pan with momentum
@@ -708,7 +706,7 @@ export function mount(host, app) {
     }
   }
   function pup() {
-    if (nd) { const g = nd; nd = null; root.classList.remove("grab"); if (!g.moved) g.open(); return; }
+    if (nd) { const g = nd; nd = null; root.classList.remove("grab"); sim?.endDrag(); if (!g.moved) g.open(); return; }
     if (!drag) return;
     if (moved && hist.length > 1) { const a = hist[0], b = hist[hist.length - 1], dt = Math.max(16, b[0] - a[0]); tgt.x -= ((b[1] - a[1]) / dt) * 160 / cam.k; tgt.y -= ((b[2] - a[2]) / dt) * 160 / cam.k; }
     drag = null; root.classList.remove("grab");
@@ -889,7 +887,7 @@ export function mount(host, app) {
     wake();
   }
   const ro = new ResizeObserver(() => { if (alive) { clearTimeout(ro.t); ro.t = setTimeout(resize, 60); } }); ro.observe(root);
-  const onTheme = () => { readPal(); syncThemes(); if (tlG) drawTl(1); wake(); };
+  const onTheme = () => { readPal(); themeSel.value = getTheme(); if (tlG) drawTl(1); wake(); };
   window.addEventListener("fs-theme", onTheme); readPal();
   const r0 = root.getBoundingClientRect(); W = 0; H = 0; resize(); refreshDim(); renderSide(); crumbRender();
   requestAnimationFrame(frame);

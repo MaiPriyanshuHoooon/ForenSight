@@ -22,8 +22,8 @@ export function buildSidebar(app) {
   const meta = app.meta;
   const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
   const top = [
-    ["#/constellation", "Constellation", "scan"],
     ["#/dashboard", "Dashboard", "dashboard"],
+    ["#/constellation", "Constellation", "scan"],
     ...(app.isPhone ? [["#/device", "Device summary", "laptop"]] : [["#/story", "Story", "story"], ["#/machine", "Machine summary", "laptop"], ["#/activity", "Activity", "user"], ["#/network", "Network", "wifi"]]),
     ["#/correlation", "Correlation", "link", corr ? [corr.count, worstTier(corr)] : null],
     ["#/gallery", "Gallery", "gallery", null, true],
@@ -49,6 +49,7 @@ export function buildSidebar(app) {
   const galleryLink = () => aside.querySelector('[data-route="#/gallery"]');
   app.pictures?.().then(({ tiles }) => { const a = galleryLink(); if (a && tiles.length) { a.hidden = false; a.append(el("span", { class: "pip" }, fmtN(tiles.length))); } }).catch(() => {});
   const topNodes = top.flatMap((t) => [link(...t), ...(t[0] === "#/device" ? phoneSub : [])]);
+  topNodes.find((n) => n.dataset?.route === "#/constellation")?.append(el("small", { class: "cx-print-note" }, "Interactive Constellation view available in the HTML report."));
   const nav = el("nav", { class: "sb-scroll", "aria-label": "Report sections" }, [...topNodes, el("div", { class: "sb-sep" }), ...findings.map((t) => link(...t)), el("div", { class: "sb-sep" }), ...groups]);
   const host = meta.EvidenceSource?.Model ?? meta.EvidenceSource?.Identifier ?? meta.HostOs ?? "";
   const aside = el("aside", { class: "sidebar", "aria-label": "Report navigation" }, [

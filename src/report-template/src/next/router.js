@@ -9,8 +9,8 @@ const NAMES = { constellation: "Constellation", dashboard: "Dashboard", correlat
 const parse = () => {
   let raw = "";
   try { raw = decodeURIComponent(location.hash.replace(/^#\/?/, "")); } catch { /* mangled escape falls back to the dashboard */ }
-  const [head = "constellation", ...rest] = raw.split("/");
-  return { head: head || "constellation", rest, raw };
+  const [head = "dashboard", ...rest] = raw.split("/");
+  return { head: head || "dashboard", rest, raw };
 };
 // ids and sub-artifact names may themselves contain slashes only encoded, but decode per segment for safety
 const segs = () => location.hash.replace(/^#\/?/, "").split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
@@ -30,7 +30,7 @@ export function startRouter(host, app) {
     const keepY = lastHash === location.hash ? scrollY : null; lastHash = location.hash;
     current?.unmount?.(); current = null;
     clear(host.page);
-    host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "constellation"}`);
+    host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {
         const mod = pageMods["./views/page.js"] && (await pageMods["./views/page.js"]());

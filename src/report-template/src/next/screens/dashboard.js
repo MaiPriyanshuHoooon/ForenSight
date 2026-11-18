@@ -8,6 +8,7 @@ import { cleanText } from "../shell/text.js";
 import { footprintCard } from "../dash/charts.js";
 import { buildVerdict } from "../dash/verdict.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
+import { buildModel } from "./constellation-model.js";
 import "./top.css";
 
 const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
@@ -48,6 +49,20 @@ function criticalCard(app, { rows, crit }) {
 }
 
 /** Stacked severity bars per day, drag to zoom, click a day for Story. */
+const compactN = (n) => (n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
+/** A small static preview of the Constellation (categories with their modules and counts, no layout or physics) that opens it; in print it is one line. */
+function exploreCard(app) {
+  const m = buildModel(app); if (!m.hubs.length) return null;
+  return el("a", { class: "card cx-card", href: "#/constellation", "aria-label": "Explore in Constellation: every investigator category and module at a glance" }, [
+    el("div", { class: "cx-live" }, [
+      el("div", { class: "cx-head" }, [el("h3", { class: "t-headline" }, "Explore in Constellation"), el("span", { class: "cx-go" }, ["Open", icon("chevron")])]),
+      el("p", { class: "t-subhead c-2" }, "See every investigator category and its modules at a glance, then zoom into a category to reach its artifacts."),
+      el("div", { class: "cx-prev" }, m.hubs.map((h) => el("div", { class: "cx-reg" }, [el("div", { class: "cx-rn" }, [icon(h.icon), el("b", {}, h.short ?? h.name)]), el("div", { class: "cx-mods" }, [...h.modules.slice(0, 3).map((mo) => el("span", { class: "cx-m" }, [el("i", { class: "cx-dot", style: mo.worst ? `background:var(--sev-${mo.worst})` : "" }), el("span", { class: "n" }, mo.name), el("em", { class: "num" }, compactN(mo.total))])), h.modules.length > 3 ? el("span", { class: "cx-m more" }, `+${h.modules.length - 3} more`) : null])]))),
+    ]),
+    el("p", { class: "cx-print-note" }, "Interactive Constellation view available in the HTML report."),
+  ]);
+}
+
 export function mount(host, app) {
   const meta = app.meta, S = app.summary, stops = [];
   const elapsed = fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc);
@@ -76,7 +91,7 @@ export function mount(host, app) {
     const findings = buildStory(facts), crit = criticalRows(app, facts, findings);
     const { hero, order } = buildVerdict(app, vf, app.truncations, { critical: crit.crit, findings: linked, os: OS[meta.HostOs] });
     const fp = app.footprint.length ? footprintCard(app) : null;
-    body.replaceChildren(...[warnCard, hero, order ? section("Order of work") : null, order, ...(crit.rows.length ? criticalCard(app, crit) : []), fp ? section("What the tool did") : null, fp, foot].filter(Boolean));
+    body.replaceChildren(...[warnCard, hero, exploreCard(app), order ? section("Order of work") : null, order, ...(crit.rows.length ? criticalCard(app, crit) : []), fp ? section("What the tool did") : null, fp, foot].filter(Boolean));
   }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "The verdict could not be read"), el("p", { class: "t-subhead c-2" }, "The correlation island failed to decode, so there is no verdict to show, not even a clean one."), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
   return { unmount() { dead = true; stops.forEach((s) => s()); } };
 }
