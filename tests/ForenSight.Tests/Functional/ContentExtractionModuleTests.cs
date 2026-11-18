@@ -172,6 +172,19 @@ public sealed class ContentExtractionModuleTests
     }
 
     [Fact]
+    public async Task Pdf_text_keeps_a_gap_between_a_footer_line_and_the_email_below_it()
+    {
+        using var dir = new TempDirectory();
+        var path = PdfRenderFixture.Pdf(dir.Path, "notes.pdf", new[] { "Apni Kaksha 1", "mallikx03@gmail.com" }, new[] { "Apni Kaksha 2", "mallikx03@gmail.com" });
+
+        var context = NewContext(dir.Path, labMode: true, contentExtraction: true);
+        var fact = Assert.Single(await ContentExtraction.ExtractAsync("test", path, context, dir.Path, 0, null, CancellationToken.None));
+
+        var emails = System.Text.RegularExpressions.Regex.Matches(fact.Fields["text_content"]!, @"\S+@\S+").Select(m => m.Value).Distinct();
+        Assert.Equal(new[] { "mallikx03@gmail.com" }, emails);
+    }
+
+    [Fact]
     public async Task Docx_zip_xml_extracts_the_word_document_body_text()
     {
         using var dir = new TempDirectory();

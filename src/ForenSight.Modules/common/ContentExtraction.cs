@@ -340,7 +340,8 @@ internal static class ContentExtraction
             {
                 ct.ThrowIfCancellationRequested();
                 var page = document.GetPage(i);
-                sb.Append('\f').Append(page.Text).Append('\n');   // form feed opens each page so hits can name their page
+                // layout-ordered text keeps the gaps between separate runs (page.Text glued a footer + page number onto the next line's email)
+                sb.Append('\f').Append(UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor.GetText(page)).Append('\n');   // form feed opens each page so hits can name their page
                 if (sb.Length >= MaxExtractedTextChars)
                 {
                     pageCapHit = true;
