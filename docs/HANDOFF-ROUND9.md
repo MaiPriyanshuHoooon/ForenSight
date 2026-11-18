@@ -80,24 +80,28 @@ Operator working rules confirmed this round (also in memory):
      - contentextraction and keywordhash span: 1,406 s → 1,732 s, on a document workload only 2% larger.
      - Analyzers phase: 38 s → 58 s.
 
-### Awaiting operator decision (do NOT start without a yes)
+4. **OCR O/0 email fold** (operator said yes, 2026-11-18). This is display-only and the brief is in §3c.
+   - `mallikpriyanshu0O3@gmail.com` and `mallikpriyanshuO3@gmail.com` are OCR misreads of one address.
+   - Fold O↔0 in the Gallery/merge key for OCR'd emails.
+   - Evidence values stay verbatim.
+5. **ContentIdentity back-fill.** Five places still hash or read file contents their own way, instead of through the shared once-per-scan SHA-256 (`ContentIdentity`, `docs/PLAN-CONTENT-IDENTITY.md`):
+   - filecategory;
+   - thumbnails;
+   - liveioc (record);
+   - linux.containers.lab (record);
+   - `ContentSanitizer.HashAndPreview`.
 
-- **OCR O/0 email variants.** `mallikpriyanshu0O3@gmail.com` and `mallikpriyanshuO3@gmail.com` are OCR misreads of one address.
-  - The proposal is display-only: fold O↔0 in the Gallery/merge key for OCR'd emails.
-  - Brief in §3c.
-- **Round-8 carried backlog.** The operator decides keep or drop for each item:
-  - **ContentIdentity back-fill.** Five modules still hash or read file contents their own way, not through the shared once-per-scan SHA-256 (`ContentIdentity`):
-    - filecategory;
-    - thumbnails;
-    - liveioc (record);
-    - linux.containers.lab (record);
-    - `ContentSanitizer.HashAndPreview`. It uses a plain FileStream and can touch atime on Linux.
-  - **Shortcuts gate (audit F6, low).** The macOS Shortcuts relevance filter trusts the action id the app declares about itself. A malicious app could label its action as a "user" action.
-  - **Windows and Linux stricter noise rounds.** Re-run the investigator's-chair pass (CLAUDE.md §1c) on the Windows and Linux collectors, as was done for macOS in rounds 6 and 7. This needs VM sweeps.
-  - **knowledgeC person-act streams.** Mine more knowledgeC streams that record a person acting, beyond App Usage and App Intents.
-- **Report nits:**
-  - The module cards and the dashboard show raw hit counts with no label.
-  - Inter has no weight 300 (constellation numerals on Windows and Linux).
+   Do `ContentSanitizer.HashAndPreview` first. It uses a plain FileStream and can touch atime on Linux, which is a footprint issue. The rest are only duplicate reads.
+6. **Shortcuts gate (audit F6, low).** The macOS Shortcuts relevance filter trusts the action id the app declares about itself, so a malicious app could label its action as a "user" action to stay visible. Fix it by keying the filter on a signal the app cannot set about itself.
+7. **knowledgeC person-act streams.** Mine more knowledgeC streams that record a person acting, beyond App Usage and App Intents.
+   - Measure first on the live DB copy, as the App Intents pass did.
+   - Apply the Forensic Relevance Standard §1c per stream.
+8. **Windows and Linux stricter noise rounds.** Re-run the investigator's-chair pass (CLAUDE.md §1c) on the Windows and Linux collectors, as was done for macOS in rounds 6 and 7.
+   - This is the biggest item.
+   - It needs the VMs and sweeps per `docs/NOISE-REDUCTION-PLAYBOOK.md`.
+9. **Report nits:**
+   - Label the module-card and dashboard hit counts as "hits", as the sidebar already does.
+   - Bundle Inter weight 300 for the constellation's thin numerals on Windows and Linux.
 
 ## 3. Paste-ready briefs
 
@@ -135,7 +139,7 @@ Check the side effects:
 
 Write tests on synthetic Spotlight facts. Compile-check only; the main session runs the suite.
 
-### 3c. report-frontend — OCR O/0 email fold (ONLY if the operator says yes)
+### 3c. report-frontend — OCR O/0 email fold (operator approved)
 
 Same repo rules. In `src/report-template/src/next/screens/gallery-model.js` `hitKey` (shared by the Gallery and `mergeHits`):
 - For email values whose fact came from OCR (`extraction_method` mentions ocr/tesseract, or `probabilistic_transcription` is set), fold `O`/`o` ↔ `0` in the local part when the merge key is built.
