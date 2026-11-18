@@ -7,7 +7,8 @@ import { chip, seg } from "../views/ui.js";
 import { opener } from "../views/kit.js";
 import { searchBox, trunc } from "../views/archetypes/shared.js";
 import { hitTile, lineClamp } from "../views/archetypes/hits-gallery.js";
-import { zoomImage } from "../views/lightbox.js";
+import { zoomPhotos } from "../views/lightbox.js";
+import { coverIndex } from "../views/gallery-nav.js";
 import { pageHead, empty, card } from "../shell/ui.js";
 import { RANK } from "./gallery-model.js";
 
@@ -36,10 +37,11 @@ export async function mount(host, app) {
   host.append(el("div", { class: "gl-bar" }, [
     group("Severity", sevs.map(([t, n]) => [t, n, SEV[t]]), st.sev), group("Kind", kinds.slice(0, 12), st.kind), group("Source", srcs, st.src),
     el("div", { class: "gl-row" }, [...(locN ? [chip("Only with a highlighted location", false, (on) => { st.loc = on; redo(); }, locN)] : []), el("span", { class: "grow" }), status, el("span", { class: "gl-k" }, "Sort"), sortSeg.node, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile size").node, searchBox((q) => { st.q = q; redo(); }, "Search file or value")])].filter(Boolean)),
-  root, el("p", { class: "av-meta gl-foot" }, `${fmtN(tiles.length)} tiles from ${fmtN(facts)} matches. One card per matched value; its strip shows every picture it was seen in.`));
+  root, el("p", { class: "av-meta gl-foot" }, `${fmtN(tiles.length)} tiles from ${fmtN(facts)} matches. One card per matched value; its strip scrolls through every picture it was seen in.`));
   const clampRO = lineClamp();
 
-  const tileOf = (i, list) => hitTile(i, list, { open, clampRO, onClick: () => zoomImage(i.x, { title: i.file || i.kind, note: i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open the record", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } }) });
+  const info = (i) => ({ note: i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open the record", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
+  const tileOf = (i, list) => { const openPhoto = (card, pi, from) => zoomPhotos({ cards: list, card, pi, info, from }); return hitTile(i, list, { open, clampRO, openPhoto, onClick: (e) => openPhoto(i, coverIndex(i), e.currentTarget) }); };
   function draw() {
     const list = tiles.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || [...i.kinds].some((k) => st.kind.has(k))) && (!st.src.size || i.srcs.some((s) => st.src.has(s.mod))) && (!st.loc || i.region) && (!st.q || i.hay.includes(st.q)));
     list.sort(st.sort === "new" ? (a, b) => b.t - a.t || RANK[b.tier] - RANK[a.tier] || a.file.localeCompare(b.file) : (a, b) => RANK[b.tier] - RANK[a.tier] || b.region - a.region || a.kind.localeCompare(b.kind) || a.file.localeCompare(b.file));

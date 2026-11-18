@@ -15,7 +15,7 @@ const num = (v) => Number(v) || 0;
 /** The one normaliser for a matched value: kind (entity or list) plus lowercased value. */
 export const hitKey = (f) => { const it = hitItem(f); return `${it.kind}|${it.value.toLowerCase()}`; };
 const stripOf = (x) => { try { const l = JSON.parse(x.ThumbnailStrip); return Array.isArray(l) ? l.filter((e) => e && /^thumbs\//.test(e.file ?? "")) : []; } catch { return []; } };
-const entry = (F, file) => ({ F, file: file || "" });
+const entry = (F, file, path = "") => ({ F, file: file || "", path });
 
 /** `modName(id)` turns a module id into its display name. One tile per matched value; its strip holds every picture it was seen in. Returns { tiles, facts } (facts = picture-carrying facts before merging). */
 export function galleryTiles(facts, modName = (id) => id) {
@@ -27,7 +27,7 @@ export function galleryTiles(facts, modName = (id) => id) {
     n++;
     const it = hitItem(f), key = hitKey(f);
     const src = { sub: f.SubArtifact, mod: modName(x.sourceModuleId ?? f.ModuleId) };
-    const pics = [...(own ? [entry(x, it.file)] : []), ...strip.map((e) => entry({ ThumbnailFile: e.file, ThumbnailSourceWidth: e.w, ThumbnailSourceHeight: e.h }, basename(e.path ?? "")))];
+    const pics = [...(own ? [entry(x, it.file, x.path)] : []), ...strip.map((e) => entry({ ThumbnailFile: e.file, ThumbnailSourceWidth: e.w, ThumbnailSourceHeight: e.h }, basename(e.path ?? ""), e.path))];
     const t = by.get(key);
     if (!t) by.set(key, { ...it, facts: [f], srcs: [src], kinds: new Set([it.kind]), region: own && hasRegion(x), pics, paths: new Set(pathsOf(x)), loose: pathsOf(x).length ? 0 : num(x.recordCount) || 1 });
     else {

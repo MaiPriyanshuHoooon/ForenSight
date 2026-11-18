@@ -7,6 +7,7 @@ import { severityTier } from "../../../modules/theme.js";
 import { prettyEnum } from "../drawer.js";
 import { searchBox, trunc, nice } from "./shared.js";
 import { zoomButton, zoomImage } from "../lightbox.js";
+import { coverIndex } from "../gallery-nav.js";
 
 export const HIT_SUBS = new Set(["PII Hit", "Regex Hit", "Keyword Hit", "Crypto Address Watchlist Hit", "Hash Match"]);
 const RANK = { medium: 1, high: 2, critical: 3 }, SEV_LABEL = { critical: "Critical", high: "High", medium: "Medium" };
@@ -42,7 +43,7 @@ export function hitItem(f) {
 export const lineClamp = () => new ResizeObserver((es) => es.forEach((e) => e.target.style.setProperty("--n", Math.max(1, Math.floor(e.contentRect.height / 16.5)))));
 
 /** One square tile. `i` is a hitItem (optionally with `.note` replacing the file line and `.zoomFact` naming the fact whose picture opens); onClick defaults to the record drawer. */
-export function hitTile(i, list, { open, clampRO, onClick }) {
+export function hitTile(i, list, { open, clampRO, onClick, openPhoto }) {
   const snippetCard = (note) => {
     const nodes = snippetNodes(i.x), txt = el("div", { class: "hg-txt" }, nodes); // whole lines only: the clamp follows the room the tile leaves
     if (nodes.length) clampRO.observe(txt);
@@ -59,11 +60,12 @@ export function hitTile(i, list, { open, clampRO, onClick }) {
     el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, seen ? `${seen} · ${base}` : base)])]);
   b.addEventListener("click", onClick ?? (() => open(i.f, list.map((z) => z.f), { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.src || i.kind })));
   const note = i.value ? `${i.kind}: ${i.value}` : i.kind;
-  const thumbs = (i.strip?.length ?? 0) > 1 ? el("div", { class: "hg-strip" }, [...i.strip.slice(0, 6).map((e) => {
-    const sb = el("button", { type: "button", class: "hg-sth", title: e.file || "Picture", "aria-label": `Zoom in on ${e.file || "picture"}` }, previewEl(e.F, { onFail: () => sb.remove() }));
-    sb.addEventListener("click", () => zoomImage(e.F, { title: e.file || i.kind, note })); return sb;
-  }), i.strip.length > 6 ? el("span", { class: "hg-more" }, `+${fmtN(i.strip.length - 6)}`) : null].filter(Boolean)) : null;
-  const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note })) : null, thumbs]);
+  // every photo of the value in a horizontal scroller; each opens the expanded view at that photo
+  const thumbs = (i.strip?.length ?? 0) > 1 ? el("div", { class: "hg-strip", role: "list", tabindex: "0", "aria-label": `All ${i.strip.length} photos of this value` }, i.strip.map((e, k) => {
+    const sb = el("button", { type: "button", class: "hg-sth", role: "listitem", title: e.path || e.file || "Picture", "aria-label": `Open ${e.file || "picture"}` }, previewEl(e.F, { onFail: () => sb.remove() }));
+    sb.addEventListener("click", () => (openPhoto ? openPhoto(i, k, sb) : zoomImage(e.F, { title: e.file || i.kind, note, from: sb }))); return sb;
+  })) : null;
+  const cell = el("div", { class: "hg-cell" }, [b, i.img ? zoomButton(i.x, () => ({ title: i.file || i.kind, note }), openPhoto ? () => openPhoto(i, coverIndex(i), cell.querySelector(".vw-zoombtn")) : null) : null, thumbs]);
   return cell;
 }
 
