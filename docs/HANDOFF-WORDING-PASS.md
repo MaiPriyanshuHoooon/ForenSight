@@ -25,7 +25,7 @@
 
 - [x] Phase 0: `docs/WRITING-STANDARD.md`, the CLAUDE.md "Wording" row, and the `MODULE-INTELLIGENCE-PASS.md` back-fill note
 - [ ] Phase 1: mockups of the 6 restructures, in `reports/wording-mockups/` (gitignored)
-- [ ] Phase 2: delete dead legacy report code and its tests
+- [x] Phase 2: delete dead legacy report code and its tests (`04fabd0`; old `npm run build` entry removed too; npm test 165/165)
 - [ ] **Gate:** operator approves the mockups and the standard
 - [ ] Phase 3: parallel rewrite (R1, R2, R3, B1, C1, C2, C3a, C3b, G1)
 - [ ] Phase 4: manual prose
