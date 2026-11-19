@@ -1,4 +1,4 @@
-// Gallery model: every fact that carries a picture, one tile per picture and matched value, with all the sources that found it.
+// Media Gallery model: every artefact that carries a picture, one tile per picture and matched value, with all the sources that found it.
 import { thumbSrc } from "../views/ui.js";
 import { severityTier } from "../../modules/theme.js";
 import { hitItem } from "../views/archetypes/hits-gallery.js";
@@ -43,7 +43,7 @@ export function galleryTiles(facts, modName = (id) => id) {
     delete t.pics; t.places = t.paths.size + t.loose; delete t.paths; delete t.loose;
     t.photos = t.strip.length;
     if (thumbSrc(t.x) == null) { t.x = t.strip[0].F; t.img = true; }   // strip-only value: the cover is its first picture
-    t.t = nameTime(t.file); t.note = `${t.file || (t.src ? `from ${t.src}` : "No file")}${t.srcs.length > 1 ? ` · ${t.srcs.length} sources` : ""}`; t.title = `${t.kind}${t.value ? `: ${t.value}` : ""}${t.file ? ` in ${t.file}` : ""}. Found by ${t.srcs.map((s) => `${s.sub}`).join(", ")}.`;
+    t.t = nameTime(t.file); t.note = `${t.file || (t.src ? `from ${t.src}` : "No file")}${t.srcs.length > 1 ? ` · ${t.srcs.length} sources` : ""}`; t.title = `${t.kind}${t.value ? `: ${t.value}` : ""}${t.file ? ` in ${t.file}` : ""}. Found in ${t.srcs.map((s) => `${s.sub}`).join(", ")}.`;
   }
   return { tiles, facts: n };
 }

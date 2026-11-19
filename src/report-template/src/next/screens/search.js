@@ -1,9 +1,9 @@
-// Filter search: one term across every collected fact (metadata only), smart match with disclosed expansions, module scope, suggestions.
+// Search: one term across every collected artefact (metadata only), smart match with listed expansions, module scope, suggestions.
 import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, SEV, TIER_LABEL } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
 import "./dossier.css";
-import { expand, boundaryIncludes } from "../../modules/smart-match.js";
+import { expand, boundaryIncludes, conceptLabel } from "../../modules/smart-match.js";
 import { tallyConcepts } from "./search-concepts.js";
 
 const PAGE = 100;   // matches are drawn a page at a time as you scroll; nothing is dropped and the summary always holds the true total
@@ -50,7 +50,7 @@ export function mount(host, app, opts = {}) {
   let pendingTerm = opts.args?.[0] || null; // #/search/<term> is a literal hand-off (e.g. a finding id)
   let alive = true, scope = null, smart = true; const onUnmount = [];
   clear(host);
-  if (!W.facts) host.appendChild(el("div", { class: "card empty" }, "Preparing the search index…"));
+  if (!W.facts) host.appendChild(el("div", { class: "card empty" }, "Loading search…"));
   Promise.resolve(W.facts ?? app.allFacts()).then((all) => { W.facts ??= all; if (alive) build(all); });
   function build(all) {
     clear(host);
@@ -58,31 +58,31 @@ export function mount(host, app, opts = {}) {
     const blob = blobFor;
     const names = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
     const counts = new Map(); for (const f of facts) if (f.ModuleId !== "analyzers.correlation") counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
-    const input = el("input", { type: "search", class: "ev-input", placeholder: "Search every collected record", "aria-label": "Search every collected record", autocomplete: "off" });
-    const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart match", onChange: () => run() });
+    const input = el("input", { type: "search", class: "ev-input", placeholder: "Search all artefacts", "aria-label": "Search all artefacts", autocomplete: "off" });
+    const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart Match", onChange: () => run() });
     const disclosure = el("p", { class: "t-footnote tone-warn", style: "min-height:16px;margin:0 0 var(--s2)" }), summary = el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)", "aria-live": "polite" });
     const sugg = el("div", {}), caseSugg = el("div", {}), results = el("div", { class: "dz-pane dz-scroll sr-scroll", style: "max-height:none" });   // the result cards scroll inside this one card, not the page
     const scopeRow = el("div", { class: "filters no-print", style: "margin:var(--s3) 0" });
     const btns = [];
     const setScope = (id) => { scope = id; btns.forEach(([b, v]) => b.setAttribute("aria-pressed", String(v === id))); run(); };
     const mkScope = (label, id, n) => { const b = chip(label, scope === id, () => setScope(scope === id ? null : id), n); btns.push([b, id]); return b; };
-    if (counts.size > 1) { scopeRow.appendChild(mkScope("All modules", null, facts.length)); for (const [id, n] of [...counts].sort((a, b) => b[1] - a[1])) scopeRow.appendChild(mkScope(names.get(id) ?? id, id, n)); }
-    const side = el("aside", { class: "dz-pane", "aria-label": "Result insights" });
-    const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear the search", title: "Clear the search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
-    const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart match"])])]);
-    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Filter Search"), el("p", {}, `Every collected record mentioning a term, across all modules: filenames, paths, URLs, values, hit descriptions. Case-insensitive; several words must all match. Metadata only; document interiors stay in the Lab content index. ${fmt(facts.length)} records searched.`)])]),
+    if (counts.size > 1) { scopeRow.appendChild(mkScope("All Modules", null, facts.length)); for (const [id, n] of [...counts].sort((a, b) => b[1] - a[1])) scopeRow.appendChild(mkScope(names.get(id) ?? id, id, n)); }
+    const side = el("aside", { class: "dz-pane", "aria-label": "Result summary" });
+    const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear search", title: "Clear search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
+    const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart Match"])])]);
+    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search"), el("p", {}, `${fmt(facts.length)} artefacts searched. Case-insensitive; several words must all match. Document contents are not searched.`)])]),
       el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, summary, el("div", { class: "dz-split two" }, [results, side])]));
     const pool = () => poolOf(facts, scope);
     let sgTok = 0;
     async function suggestions() {
       const tok = ++sgTok, key = scope ?? "";
       let present = W.done.get(key);
-      if (!present) { clear(sugg); sugg.appendChild(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0" }, "Finding common terms in this report…")); present = await concepts(facts, key); }
+      if (!present) { clear(sugg); sugg.appendChild(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0" }, "Finding common terms…")); present = await concepts(facts, key); }
       if (tok !== sgTok || !alive) return;
       clear(sugg);
       if (!present.length) return;
-      const row = (label, list) => list.length ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map((x) => el("button", { type: "button", class: "chip", onClick: () => { input.value = x.c; run(); input.focus(); } }, [x.hi ? el("i", { class: "sevdot medium", "aria-hidden": "true" }) : null, x.c, el("span", { class: "n c-3" }, fmt(x.n))])))] : [];
-      sugg.append(...row("High-value terms found in this report", present.filter((x) => x.hi).sort((a, b) => b.n - a.n)), ...row("Also present", present.filter((x) => !x.hi).sort((a, b) => b.n - a.n).slice(0, 14)));
+      const row = (label, list) => list.length ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map((x) => el("button", { type: "button", class: "chip", onClick: () => { input.value = x.c; run(); input.focus(); } }, [x.hi ? el("i", { class: "sevdot medium", "aria-hidden": "true" }) : null, conceptLabel(x.c), el("span", { class: "n c-3" }, fmt(x.n))])))] : [];
+      sugg.append(...row("High-Value Terms Found", present.filter((x) => x.hi).sort((a, b) => b.n - a.n)), ...row("Other Terms Found", present.filter((x) => !x.hi).sort((a, b) => b.n - a.n).slice(0, 14)));
     }
     const tKey = new Map();   // sub-artifact -> the _utc field that last gave a valid time, tried first
     const scanT = (f, skip) => { for (const [k, v] of Object.entries(f.Fields ?? {})) if (k !== skip && /_utc$/.test(k) && v) { const t = Date.parse(v); if (!Number.isNaN(t)) { tKey.set(f.SubArtifact, k); return t; } } return null; };
@@ -108,13 +108,13 @@ export function mount(host, app, opts = {}) {
       for (const f of set) { if (f.Severity) sev[severityTier(f)]++; else unscored++; const t = tOf(f); if (t != null) { lo = Math.min(lo, t); hi = Math.max(hi, t); } }
       const scored = set.length - unscored, mods = sumBy(set, (f) => f.ModuleId).slice(0, 8);
       side.replaceChildren(el("h3", {}, label), el("div", { class: "dz-ent", style: "padding:0 var(--s4) var(--s4)" }, [
-        el("p", { class: "dz-tile", style: "margin:var(--s2) 0" }, [el("span", { class: "v" }, fmt(set.length)), el("span", { class: "k", style: "display:block" }, `records, ${fmt(scored)} with a severity`)]),
+        el("p", { class: "dz-tile", style: "margin:var(--s2) 0" }, [el("span", { class: "v" }, fmt(set.length)), el("span", { class: "k", style: "display:block" }, `artefacts, ${fmt(scored)} with a severity`)]),
         scored ? el("div", { class: "dz-bar", role: "img", "aria-label": "Severity mix" }, ["critical", "high", "medium", "low"].filter((k) => sev[k]).map((k) => el("i", { style: `width:${(sev[k] / scored) * 100}%;background:${SEV[k]}`, title: `${TIER_LABEL[k]}: ${fmt(sev[k])}` }))) : null,
         el("ul", { class: "dz-bullets", style: "margin-top:var(--s3)" }, ["critical", "high", "medium", "low"].filter((k) => sev[k]).map((k) => el("li", {}, `${fmt(sev[k])} ${TIER_LABEL[k]}`))),
-        el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "By module"),
-        (modBtns.length = 0, modAll = el("button", { type: "button", class: "dz-link", "aria-pressed": String(!cardScope), onClick: () => setCardScope(null) }, ["All modules", el("small", {}, `${fmt(set.length)} records`)])),
-        ...sumBy(set, (f) => f.ModuleId).map(([id, n]) => { const b = el("button", { type: "button", class: "dz-link", "aria-pressed": String(cardScope === id), title: "Show only this module's matches", onClick: () => setCardScope(cardScope === id ? null : id) }, [names.get(id) ?? id, el("small", {}, `${fmt(n)} records`)]); modBtns.push([b, id]); return b; }),
-        lo <= hi ? [el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "Time span"), el("p", { class: "t-subhead", style: "margin:0" }, `${day(lo)} to ${day(hi)}`)] : null].flat().filter(Boolean)));
+        el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "By Module"),
+        (modBtns.length = 0, modAll = el("button", { type: "button", class: "dz-link", "aria-pressed": String(!cardScope), onClick: () => setCardScope(null) }, ["All Modules", el("small", {}, `${fmt(set.length)} artefacts`)])),
+        ...sumBy(set, (f) => f.ModuleId).map(([id, n]) => { const b = el("button", { type: "button", class: "dz-link", "aria-pressed": String(cardScope === id), title: "Show only this module's matches", onClick: () => setCardScope(cardScope === id ? null : id) }, [names.get(id) ?? id, el("small", {}, `${fmt(n)} artefacts`)]); modBtns.push([b, id]); return b; }),
+        lo <= hi ? [el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "Time Span"), el("p", { class: "t-subhead", style: "margin:0" }, `${day(lo)} to ${day(hi)}`)] : null].flat().filter(Boolean)));
     }
     // suggested hunts from this case: most-hit keyword lists, most active accounts, most common file extensions
     let caseTop = null;
@@ -123,7 +123,7 @@ export function mount(host, app, opts = {}) {
       caseTop ??= (() => {
         const lists = sumBy(facts, (f) => f.Fields?.listName || null).slice(0, 5), users = sumBy(facts, (f) => f.Fields?.user ?? f.Fields?.username ?? f.Fields?.account_name ?? null).filter(([k]) => k && !/^(root|system|nobody|daemon|_)/i.test(k)).slice(0, 5);
         const exts = sumBy(facts, (f) => { const p = f.Fields?.path ?? f.Fields?.file_path ?? f.Fields?.target_path; const m = typeof p === "string" ? /\.([A-Za-z0-9]{2,5})$/.exec(p) : null; return m ? `.${m[1].toLowerCase()}` : null; }).slice(0, 5);
-        return [["Keyword lists with hits", lists], ["Most active accounts", users], ["Common file types", exts]].filter(([, l]) => l.length);
+        return [["Keyword Lists with Matches", lists], ["Most Active Accounts", users], ["Common File Types", exts]].filter(([, l]) => l.length);
       })();
       for (const [label, list] of caseTop) caseSugg.append(el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map(([k, n]) => el("button", { type: "button", class: "chip", onClick: () => { input.value = k; run(); input.focus(); } }, [k, el("span", { class: "n c-3" }, fmt(n))]))));
     }
@@ -141,8 +141,8 @@ export function mount(host, app, opts = {}) {
       stopIO(); clear(results); results.scrollTop = 0; if (!view) { fit(); return; }
       const list = cardScope ? view.groups.get(cardScope) ?? [] : view.flat; let n = 0;
       const wrap = el("div", { class: "stack gap3" }), foot = el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0", "aria-live": "polite" }), sentinel = el("div", { "aria-hidden": "true", style: "height:1px" });
-      const moreBtn = el("button", { type: "button", class: "chip", onClick: () => { for (let i = 0; i < 4; i++) more(); } }, `Show ${PAGE * 4} more`);
-      if (cardScope) results.append(el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)" }, `Showing only ${names.get(cardScope) ?? cardScope}: ${fmt(list.length)} matching records. Click the module again, or All modules, to show every module.`));
+      const moreBtn = el("button", { type: "button", class: "chip", onClick: () => { for (let i = 0; i < 4; i++) more(); } }, `Show ${PAGE * 4} More`);
+      if (cardScope) results.append(el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)" }, `Showing only ${names.get(cardScope) ?? cardScope}: ${fmt(list.length)} matching artefacts. Select All Modules to show every module.`));
       results.append(wrap, sentinel, foot);
       function more() {
         const end = Math.min(list.length, n + PAGE), frag = document.createDocumentFragment();
@@ -159,20 +159,20 @@ export function mount(host, app, opts = {}) {
       smart = smartBox.checked; clearBtn.hidden = !input.value;
       const tok = ++runTok, tokens = input.value.trim().split(/\s+/).filter(Boolean), p = pool(), scopeName = scope ? names.get(scope) ?? scope : null;
       stopIO(); view = null; clear(results); clear(disclosure); caseSuggestions();
-      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} records). Type a term, or pick a suggestion.` : "Type a term, or pick a suggestion."; sugg.hidden = false; results.append(el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s2)" }, "Start with a suggestion, or type a term above."), caseSugg, sugg); suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); fit(); return; }
+      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} artefacts). Enter a term or select a suggestion.` : "Enter a term or select a suggestion."; sugg.hidden = false; results.append(el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s2)" }, "Enter a term above or select a suggestion."), caseSugg, sugg); suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); fit(); return; }
       sugg.hidden = true; sgTok++;
       const sets = tokens.map((t) => (smart ? expand(t) : { substring: [t.toLowerCase()], boundary: [] })), lit = tokens.map((t) => t.toLowerCase());
-      if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s2) => s2 !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart match also matches: ${lines.join("  ·  ")}`; }
+      if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s2) => s2 !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart Match also matches: ${lines.join("  ·  ")}`; }
       const expSub = smart ? [...new Set(sets.flatMap((s2) => s2.substring))].filter((t) => !lit.includes(t)) : [], expBound = smart ? [...new Set(sets.flatMap((s2) => s2.boundary))] : [];
       // a large pool is scanned in slices that yield to the page, and a newer keystroke cancels the older scan
       let hits;
-      if (p.length > 15000) { summary.textContent = "Searching every record…"; hits = []; let t = performance.now(); for (let i = 0; i < p.length; i++) { const f = p[i]; if (matchBlob(blobFor(f), sets)) hits.push(f); if ((i & 255) === 255 && performance.now() - t > 10) { await tick(); if (tok !== runTok || !alive) return; t = performance.now(); } } }
+      if (p.length > 15000) { summary.textContent = "Searching all artefacts…"; hits = []; let t = performance.now(); for (let i = 0; i < p.length; i++) { const f = p[i]; if (matchBlob(blobFor(f), sets)) hits.push(f); if ((i & 255) === 255 && performance.now() - t > 10) { await tick(); if (tok !== runTok || !alive) return; t = performance.now(); } } }
       else hits = p.filter((f) => matchBlob(blobFor(f), sets));
       if (tok !== runTok || !alive) return;
       const within = scopeName ? ` in ${scopeName}` : "";
-      if (!hits.length) { summary.textContent = `No records${within} match "${input.value.trim()}"${smart ? " (smart match)" : ""}.`; insights([], "No matches"); results.append(el("p", { class: "t-subhead c-2", style: "margin:0" }, "Nothing to list. Try a shorter or different term, or turn on Smart match.")); fit(); return; }
-      summary.textContent = `${fmt(hits.length)} of ${fmt(p.length)} records${within} match.`;
-      insights(hits, "Result set");
+      if (!hits.length) { summary.textContent = `No artefacts${within} match "${input.value.trim()}"${smart ? " (Smart Match)" : ""}.`; insights([], "No matches"); results.append(el("p", { class: "t-subhead c-2", style: "margin:0" }, "No artefacts to list. Try a shorter term or turn on Smart Match.")); fit(); return; }
+      summary.textContent = `${fmt(hits.length)} of ${fmt(p.length)} artefacts${within} match.`;
+      insights(hits, "Result Set");
       const order = { critical: 3, high: 2, medium: 1, low: 0 }, groups = new Map();
       for (const f of hits) { const g = groups.get(f.ModuleId) ?? groups.set(f.ModuleId, []).get(f.ModuleId); g.push(f); }
       const ranked = [...groups].sort((a2, b2) => b2[1].length - a2[1].length);

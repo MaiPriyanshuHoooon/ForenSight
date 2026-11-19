@@ -121,7 +121,7 @@ export function firstUses(appRows) {
     if (!first.has(id) || t < first.get(id).t) first.set(id, { t, name: appName(F) });
   }
   const cut = lo + DAY;
-  return [...first.values()].filter((x) => x.t >= cut).map((x) => ({ t: x.t, day: localKey(x.t), m: minuteOfDay(x.t), kind: "FirstUse", name: x.name, src: "first use in the record", score: SCORE.FirstUse }));
+  return [...first.values()].filter((x) => x.t >= cut).map((x) => ({ t: x.t, day: localKey(x.t), m: minuteOfDay(x.t), kind: "FirstUse", name: x.name, src: "first use recorded", score: SCORE.FirstUse }));
 }
 /** Same kind, same day, same name stem collapse to one line with a count. */
 export function aggregate(acts) {
@@ -135,7 +135,7 @@ export const topActs = (acts, n = 6) => [...acts].sort((a, b) => b.score - a.sco
 export function episodes(marks, within = EPISODE_MIN, min = EPISODE_ACTS) {
   const out = [];
   for (const m of [...marks].sort((a, b) => a.m - b.m)) { const l = out[out.length - 1]; if (l && m.m - l.m1 <= within) { l.items.push(m); l.m1 = m.m; } else out.push({ m0: m.m, m1: m.m, items: [m] }); }
-  const VERB = { Downloaded: "downloaded", Deleted: "trashed", Installed: "installed", USB: "connected", FirstUse: "opened" };
+  const VERB = { Downloaded: "downloaded", Deleted: "moved to Trash", Installed: "installed", USB: "connected", FirstUse: "opened" };
   return out.filter((e) => e.items.length >= min).map((e) => {
     const by = {}; e.items.forEach((i) => (by[i.kind] ??= new Set()).add(i.name));
     const names = [...new Set(e.items.map((i) => (stem(i.name) || i.name)))].slice(0, 2);

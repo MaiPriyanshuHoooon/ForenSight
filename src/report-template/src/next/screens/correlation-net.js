@@ -23,7 +23,7 @@ export function networkCard(cx, opts = {}) {
       if (!s.account || seen.has(s.account)) return;
       seen.add(s.account); acct.set(s.account, (acct.get(s.account) ?? 0) + 1);
       node(`@${s.account}`, "account", f.id).label = s.account;
-      links.push({ source: `@${s.account}`, target: f.chain[s.node].id, verb: "acted", f: f.id });
+      links.push({ source: `@${s.account}`, target: f.chain[s.node].id, verb: "account", f: f.id });
     });
   });
   const hub = [...acct.entries()].sort((a, b) => b[1] - a[1])[0]?.[0], placed = new Set();
@@ -35,23 +35,24 @@ export function networkCard(cx, opts = {}) {
   });
   nodes.forEach((n) => { n.x = n.hx ?? 0; n.y = n.hy ?? 0; });
 
-  const host = el("div", { class: "gv-host cor-graph" }), flowWrap = el("div", { class: "gv-flowwrap", hidden: "", tabindex: "0", "aria-label": "Flow of the chosen finding; Ctrl or Cmd with the wheel zooms, drag to pan" });
+  const host = el("div", { class: "gv-host cor-graph" }), flowWrap = el("div", { class: "gv-flowwrap", hidden: "", tabindex: "0", "aria-label": "Flow strip of the chosen correlated finding. Drag to pan. Ctrl or Cmd with the wheel zooms." });
   const PAD = 70, SANS = FONT_STACK;
   const caption = el("p", { class: "cor-note", style: "margin:var(--s3) 0 0" });
   let G = null, cal = null, hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, C = {}, mode = opts.single ? "flow" : "graph", fz = null, flowId = opts.single ? opts.id : null, animating = false;
-  const pick = el("select", { class: "ev-select", "aria-label": "Finding shown in the flow strip", hidden: "", onChange: (e) => { flowId = e.target.value; cx.select(flowId); } });
-  const modeOpts = [{ key: "graph", label: "Graph" }, { key: "flow", label: "Flow strip" }], modeSeg = seg(opts.single ? modeOpts.reverse() : modeOpts, mode, (k) => setMode(k), "Chain view");
+  const pick = el("select", { class: "ev-select", "aria-label": "Correlated finding shown in the flow strip", hidden: "", onChange: (e) => { flowId = e.target.value; cx.select(flowId); } });
+  const modeOpts = [{ key: "graph", label: "Graph" }, { key: "flow", label: "Flow Strip" }], modeSeg = seg(opts.single ? modeOpts.reverse() : modeOpts, mode, (k) => setMode(k), "View");
   const card = vizCard({
-    title: opts.single ? "How this finding connects" : "All chains in one graph", sub: opts.single ? "Flow strip: the records in order, joined by what they share. Graph: the same chain as a network; drag a node and it stays." : "Every finding's chain in one network, joined by what the records share. Drag a node and it stays; click one to see its finding.",
+    title: opts.single ? "How the Steps Connect" : "All Correlated Findings in One Graph", sub: opts.single ? "" : "Drag a node to move it; Reset Layout releases it. Ctrl or Cmd with the wheel zooms. Select a node to see its correlated finding.",
     ctrl: opts.graphOnly ? [] : opts.single ? [modeSeg.node] : [modeSeg.node, pick],
     onZoom: (f) => (mode === "flow" ? fz?.zoom(f) : G?.zoom(G.zoom() * f, 250)),
     onReset: () => (mode === "flow" ? fz?.reset() : fit()),
-    extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Re-layout", onClick: () => { if (G) { cal.relayout(() => { fitted = false; }); } } }, "Re-layout")],
+    extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Reset Layout", onClick: () => { if (G) { cal.relayout(() => { fitted = false; }); } } }, "Reset Layout")],
     onExpand: () => { size(); setTimeout(() => (mode === "flow" ? drawStrip() : fit()), 120); },
   });
   card.body.append(host, flowWrap);
   if (opts.single) { host.hidden = true; flowWrap.hidden = false; }
   if (!opts.single) card.node.appendChild(caption);
+  const reading = el("p", { class: "cor-note", style: "margin:var(--s3) 0 0" }, "Steps are in time order; the label on each connector shows what links the two artefacts."); reading.hidden = mode !== "flow"; card.node.appendChild(reading);
   card.node.querySelector(".ev-body").style.overflow = "hidden";
 
   const sel = () => cx.state.sel, vis = (n) => [...n.fs].some((id) => cx.visible(cx.byId.get(id)));
@@ -72,7 +73,7 @@ export function networkCard(cx, opts = {}) {
   const animate = () => { const want = wantFlow() && onScreen && !printing && !reduced(); if (G && want !== animating) { animating = want; G.autoPauseRedraw(!want); } cal?.redraw(); };
   addEventListener("beforeprint", () => { printing = true; animate(); }); addEventListener("afterprint", () => { printing = false; animate(); });
   const wantFlow = () => sel() != null && cx.visible(cx.byId.get(sel()));
-  const tipFor = (n, e) => (n.kind === "account" ? tipShow(e, n.label, [["Type", "Account"], ["In findings", [...n.fs].map((id) => cx.byId.get(id)?.shortName).join(", ")]]) : tipShow(e, n.label, itemRows(findings, n.id), n.fs.has(sel()) ? sevCol(sel()) : null));
+  const tipFor = (n, e) => (n.kind === "account" ? tipShow(e, n.label, [["Type", "Account"], ["Correlated findings", [...n.fs].map((id) => cx.byId.get(id)?.shortName).join(", ")]]) : tipShow(e, n.label, itemRows(findings, n.id), n.fs.has(sel()) ? sevCol(sel()) : null));
   const ICON = Object.fromEntries(Object.entries(ICON_PATHS).map(([k, d]) => [k, new Path2D(d)]));
   host.addEventListener("pointermove", (e) => { last = e; if (hov) tipFor(hov, e); });
   host.addEventListener("pointerleave", tipHide);
@@ -84,7 +85,7 @@ export function networkCard(cx, opts = {}) {
     const l = list();
     pick.replaceChildren(...l.map((f) => el("option", { value: f.id, selected: f.id === flowId }, `${f.shortName} (${TIER_LABEL[f.tier]})`)));
     const f = cx.byId.get(flowId);
-    if (!f || !l.includes(f)) { flowWrap.appendChild(el("p", { class: "gv-empty" }, "No finding matches these filters.")); return; }
+    if (!f || !l.includes(f)) { flowWrap.appendChild(el("p", { class: "gv-empty" }, "No correlated findings match these filters.")); return; }
     const svg = drawFlow(f, cx);
     flowWrap.appendChild(svg);
     // size the box to the strip (as scaled to the card width), never taller than the default
@@ -94,7 +95,7 @@ export function networkCard(cx, opts = {}) {
   }
   function setMode(k) {
     mode = k; modeSeg.set(k);
-    host.hidden = k !== "graph"; flowWrap.hidden = k !== "flow"; pick.hidden = k !== "flow";
+    host.hidden = k !== "graph"; flowWrap.hidden = k !== "flow"; pick.hidden = k !== "flow"; reading.hidden = k !== "flow";
     if (k === "flow") { G?.pauseAnimation(); tipHide(); const l = list(); flowId = sel() && l.some((f) => f.id === sel()) ? sel() : flowId && l.some((f) => f.id === flowId) ? flowId : l[0]?.id; if (flowId) cx.select(flowId); requestAnimationFrame(drawStrip); }
     else { ensure(); G.resumeAnimation(); size(); animate(); }
   }
@@ -175,7 +176,7 @@ export function networkCard(cx, opts = {}) {
     size();
     G.graphData({ nodes: [...nodes.values()], links });
   }
-  const selCaption = () => { const f = cx.byId.get(sel()); return f ? [`Selected: ${f.title} (${TIER_LABEL[f.tier]}). `, el("button", { type: "button", class: "link", onClick: () => cx.showFinding(f.id) }, "Show it in the findings list")] : []; };
+  const selCaption = () => { const f = cx.byId.get(sel()); return f ? [`Selected: ${f.title} (${TIER_LABEL[f.tier]}). `, el("button", { type: "button", class: "link", onClick: () => cx.showFinding(f.id) }, "Show in Correlated Findings")] : []; };
   return {
     node: card.node, setMode,
     show() { if (mode === "flow") { requestAnimationFrame(drawStrip); } else { ensure(); G.resumeAnimation(); size(); if (!fitted) fit(); } caption.replaceChildren(...selCaption()); },

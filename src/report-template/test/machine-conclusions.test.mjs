@@ -41,13 +41,13 @@ test("CriticalFde, containers and volume state; CriticalIoc stays a separate Cri
   ];
   const s = buildConclusions({ facts, modules: [] });
   const enc = by(s, "encryption").lines;
-  assert.equal(enc[0].tag, "Full-disk encryption");
+  assert.equal(enc[0].tag, "Full-Disk Encryption");
   assert.equal(enc[0].tier, "critical");
   assert.match(enc[1].text, /2 encrypted containers.*1 confirmed/);
-  assert.equal(enc.filter((l) => l.tag === "Disk encryption state").length, 1, "FileVault state is covered by the Critical line");
+  assert.equal(enc.filter((l) => l.tag === "Disk Encryption State").length, 1, "FileVault state is covered by the Critical line");
   assert.match(enc.at(-1).text, /BitLocker is off for D:/);
   const thr = by(s, "threats").lines;
-  assert.equal(thr[0].tag, "Live indicator");
+  assert.equal(thr[0].tag, "Live Indicator");
   assert.equal(thr[0].tier, "critical");
   assert.match(thr[1].text, /^2 YARA rule matches/);
 });
@@ -61,9 +61,9 @@ test("correlated: counts per group, top findings by severity, posture counted bu
   ];
   const lines = by(buildConclusions({ facts, modules: [] }), "correlated").lines;
   const groups = lines.filter((l) => l.tag === "Group");
-  assert.deepEqual(groups.map((l) => l.text), ["1 finding in Internet.", "2 findings in Programs run.", "1 finding in Hiding."]);
+  assert.deepEqual(groups.map((l) => l.text), ["1 finding in Internet.", "2 findings in Programs run.", "1 finding in Deleted or cleared items."]);
   assert.equal(groups.length, 3);
-  const top = lines.filter((l) => l.tag === "Top finding");
+  const top = lines.filter((l) => l.tag === "Top Finding");
   assert.deepEqual(top.map((l) => l.finding), ["COR-3", "COR-2", "COR-1"]);
 });
 const POSTURE_RULE = "COR-POSTURE-01";
@@ -96,9 +96,9 @@ test("off-host evidence: one line per item, labelled seize or request, unscored"
 test("not examined: failed, not-run and trimmed tables", () => {
   const modules = [mod("a", { DisplayName: "Alpha", IncompleteReason: "Collection failed — X: boom." }), mod("b", { DisplayName: "Beta", NotRun: true, IncompleteReason: "Not run: not entitled by the current licence." }), mod("c", { IsAnalyzer: true, IncompleteReason: "ignored" })];
   const lines = by(buildConclusions({ facts: [], modules, truncations: [{ ModuleId: "m", SubArtifact: "Big", Carried: 10, Total: 50 }, { ModuleId: "m", SubArtifact: "Full", Carried: 5, Total: 5 }] }), "notexamined").lines;
-  assert.deepEqual(lines.map((l) => l.tag), ["Failed", "Did not run", "Trimmed"]);
-  assert.match(lines[1].text, /Beta did not run: not entitled/);
-  assert.match(lines[2].text, /1 table trimmed.*40 rows.*Big 10 of 50/);
+  assert.deepEqual(lines.map((l) => l.tag), ["Completed With Errors", "Not Run", "Partly Shown"]);
+  assert.match(lines[1].text, /Beta: Not run\. Not entitled/);
+  assert.match(lines[2].text, /1 table partly shown.*40 rows.*Big 10 of 50/);
 });
 
 test("parseFinding carries rule_source", () => {
@@ -109,7 +109,7 @@ test("parseFinding carries rule_source", () => {
 test("top findings: capped at five, ties broken by id, Unlinked and posture excluded", () => {
   const facts = [..."FEDCBAG"].map((c) => finding(`COR-${c}`, `R${c}`, "Execution", "High"));
   facts.push(finding("COR-Z", "COR-UNLINKED-01", "Unlinked", "CriticalIoc"), finding("COR-Y", POSTURE_RULE, "Hiding", "CriticalIoc"));
-  const top = by(buildConclusions({ facts, modules: [] }), "correlated").lines.filter((l) => l.tag === "Top finding");
+  const top = by(buildConclusions({ facts, modules: [] }), "correlated").lines.filter((l) => l.tag === "Top Finding");
   assert.deepEqual(top.map((l) => l.finding), ["COR-A", "COR-B", "COR-C", "COR-D", "COR-E"]);
 });
 
