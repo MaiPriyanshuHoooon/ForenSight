@@ -14,7 +14,7 @@ export function mount(host, app, ctx) {
   const nodes = new Map(), edges = new Map();
   const node = (id, kind, label) => { if (!nodes.has(id)) nodes.set(id, { id, kind, label, facts: [], x: W / 2 + (Math.random() - .5) * 300, y: H / 2 + (Math.random() - .5) * 300, vx: 0, vy: 0, fixed: false, deg: 0 }); return nodes.get(id); };
   for (const f of ctx.facts) {
-    const x = f.Fields, p = node(`p:${x.owner_command}`, "process", x.owner_command ?? `pid ${x.pid}`); p.facts.push(f);
+    const x = f.Fields, who = x.owner_command ?? (x.pid != null ? `pid ${x.pid}` : "owner not resolved"), p = node(`p:${who}`, "process", who); p.facts.push(f); // null pid/command must not print "pid null"
     const rem = x.remote_address && x.remote_address !== "*:*" ? x.remote_address : null;
     const t = rem ? node(`r:${hostOf(rem)}`, "remote", hostOf(rem)) : node(`l:${x.local_address}`, "listen", x.local_address);
     t.facts.push(f);

@@ -57,7 +57,7 @@ export async function mount(host, app, { args = [] } = {}) {
     if (!P.docs.length) return docHost.replaceChildren(empty("No document-open records (shortcuts, Jump Lists, recent items) are in this scan."));
     const timed = ds.some((d) => d.t);
     const dirOf = (d) => d.path.slice(0, d.path.length - base(d.path).length).replace(/[\\/]+$/, "") || d.path;
-    docHost.replaceChildren(!timed && ds.length ? el("p", { class: "note", style: "margin:0 0 12px" }, "None of these records carries a time, so there is no Last opened column.") : null, miniTable([
+    docHost.replaceChildren(!timed && ds.length ? el("p", { class: "note", style: "margin:0 0 12px" }, "None of these records carries a time, so there is no Last opened column.") : "", miniTable([
       { label: "Document", get: (d) => base(d.path).toLowerCase(), cell: (d) => el("b", { class: "w5", style: "word-break:break-word" }, base(d.path)) },
       ...(timed ? [{ label: "Last opened", get: (d) => d.t, cell: (d) => el("span", { style: "white-space:nowrap" }, d.t ? when(d.t) : "no time recorded") }] : []),
       { label: "Where", get: (d) => d.path, cell: (d) => el("span", { class: "mono t-footnote c-3 cellpath", title: d.path }, dirOf(d)) },
