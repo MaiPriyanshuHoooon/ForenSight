@@ -18,8 +18,8 @@ export function timeField(F) {
 }
 
 /** { nW, w0, w1, fieldOf, series: Map<key,{all,sc,med,high,crit}>, sev:{med,high,crit} (all subs), mod: Map<moduleId,Int32Array>, total: Int32Array, dated, undated }; w0..w1 trims the 0.2% tails so one junk date cannot stretch the ruler. */
-export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 86400000, slice = 12, firstUse = null } = {}) {
-  const pre = { total: 0, med: 0, high: 0, crit: 0, series: new Map(), mod: new Map() };
+export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 86400000, slice = 12, firstUse = null, off = 0 } = {}) {
+  const pre = { total: 0, series: new Map(), mod: new Map() }, fu = firstUse != null ? Math.floor((firstUse + off - START) / DAY) : null;   // days are the target's local days (off = Story's local offset)
   const nD = Math.ceil((limit - START) / DAY) + 1, dser = new Map(), dtot = new Int32Array(nD), dsev = { med: new Int32Array(nD), high: new Int32Array(nD), crit: new Int32Array(nD) };
   const nW = Math.ceil((limit - START) / WEEK) + 1, fieldOf = new Map(), series = new Map(), total = new Int32Array(nW), mod = new Map();
   let dated = 0, undated = 0, t0 = performance.now();
@@ -29,15 +29,14 @@ export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 8640000
     if (fld === undefined) { fld = timeField(F); if (fld) fieldOf.set(key, fld); }
     const v = fld ? F[fld] : null, t = typeof v === "string" && ISO.test(v) ? MS(v) : NaN;
     if (!(t >= START && t <= limit)) { undated++; }
-    else if (firstUse != null && t < firstUse) {   // dated before first use: evidence, kept apart from the weekly series
-      const r = tierOf(f); let p = pre.series.get(key); if (!p) pre.series.set(key, (p = { all: 0, sc: 0, med: 0, high: 0, crit: 0 }));
-      p.all++; pre.total++; pre.mod.set(f.ModuleId, (pre.mod.get(f.ModuleId) ?? 0) + 1); if (r) p.sc++; if (r === "medium" || r === "high" || r === "critical") { p.med++; pre.med++; } if (r === "high" || r === "critical") { p.high++; pre.high++; } if (r === "critical") { p.crit++; pre.crit++; }
+    else if (fu != null && Math.floor((t + off - START) / DAY) < fu) {   // dated before first use: evidence, kept apart from the weekly series
+      pre.series.set(key, 1); pre.total++; pre.mod.set(f.ModuleId, (pre.mod.get(f.ModuleId) ?? 0) + 1);
       dated++;
     } else {
-      const dd = Math.floor((t - START) / DAY); let ds = dser.get(key);
+      const dd = Math.floor((t + off - START) / DAY); let ds = dser.get(key);
       if (!ds) dser.set(key, (ds = { all: new Int32Array(nD), sc: new Int32Array(nD), med: new Int32Array(nD), high: new Int32Array(nD), crit: new Int32Array(nD) }));
       { const r2 = tierOf(f); ds.all[dd]++; dtot[dd]++; if (r2) ds.sc[dd]++; if (r2 === "medium" || r2 === "high" || r2 === "critical") { ds.med[dd]++; dsev.med[dd]++; } if (r2 === "high" || r2 === "critical") { ds.high[dd]++; dsev.high[dd]++; } if (r2 === "critical") { ds.crit[dd]++; dsev.crit[dd]++; } }
-      const w = Math.floor((t - START) / WEEK); let s = series.get(key);
+      const w = Math.floor((t + off - START) / WEEK); let s = series.get(key);
       if (!s) series.set(key, (s = { all: new Int32Array(nW), sc: new Int32Array(nW), med: new Int32Array(nW), high: new Int32Array(nW), crit: new Int32Array(nW) }));
       s.all[w]++; total[w]++; const r = tierOf(f); if (r) s.sc[w]++; if (r === "medium") s.med[w]++; else if (r === "high" || r === "critical") { s.med[w]++; s.high[w]++; if (r === "critical") s.crit[w]++; }
       dated++;
@@ -49,14 +48,14 @@ export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 8640000
   let acc = 0, w0 = 0, w1 = nW - 1; const lo = dated * 0.002, hi = dated * 0.998;
   for (let w = 0; w < nW; w++) { acc += total[w]; if (acc <= lo) w0 = w; if (acc < hi) w1 = w + 1; }
   w1 = Math.min(nW - 1, Math.max(w1, w0 + 1));
-  if (firstUse != null) w0 = Math.max(0, Math.floor((firstUse - START) / WEEK));   // the list starts at the first-use week
-  const d0 = firstUse != null ? Math.floor((firstUse - START) / DAY) : w0 * 7, d1 = Math.floor((Math.min(limit, Date.now()) - START) / DAY);
-  return { nW, w0, w1: Math.max(w1, w0 + 1), fieldOf, series, mod, total, sev, dated, undated, firstUse, pre, dser, dtot, dsev, d0, d1 };
+  if (firstUse != null) w0 = Math.max(0, Math.floor(fu * DAY / WEEK));   // the list starts at the first-use week
+  const d0 = fu != null ? fu : w0 * 7, d1 = Math.floor((Math.min(limit, Date.now()) + off - START) / DAY);
+  return { nW, w0, w1: Math.max(w1, w0 + 1), fieldOf, series, mod, total, sev, dated, undated, firstUse, pre, dser, dtot, dsev, d0, d1, off };
 }
 
 export const weekMs = (w) => START + w * WEEK;
 export const sumRange = (arr, a, b) => { let n = 0; for (let w = Math.max(0, a); w <= Math.min(arr.length - 1, b); w++) n += arr[w]; return n; };
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmtD = (ms) => { const d = new Date(ms); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };
 /** "Mar 2020 to Jun 2021" style label for a week range. */
 export function periodLabel(a, b) {

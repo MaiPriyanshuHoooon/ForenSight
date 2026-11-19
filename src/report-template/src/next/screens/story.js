@@ -7,7 +7,7 @@ import { cleanText } from "../shell/text.js";
 import { sheet, tip } from "../shell/kit.js";
 import { icon, sv } from "../shell/icons.js";
 import { pageHead, sectionH, empty, card, seg, plural, h4, kvRows, preBox } from "../shell/ui.js";
-import { parseRange, buildModel, range, span, oneDate, weekdayDate, daysBetween, addDays, monthName, monthTotals, episodes, MONTH_LADDER_DAYS } from "./story-model.js";
+import { parseRange, buildModel, refTime, range, span, oneDate, weekdayDate, daysBetween, addDays, monthName, monthTotals, episodes, MONTH_LADDER_DAYS } from "./story-model.js";
 import "./top.css";
 import { STAGES } from "../../modules/insight-story.js";
 import { sevPill } from "./evkit.js";
@@ -42,8 +42,7 @@ export async function mount(host, app, { args = [] } = {}) {
   let facts;
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.replaceChildren(el("p", { class: "t-subhead c-2" }, `The records could not be read: ${e?.message ?? e}`)); return {}; }
   host.replaceChildren();
-  const cov = facts.find((f) => f.SubArtifact === "Correlation Coverage" && f.ModuleId === "analyzers.correlation");
-  const ref = ms(cov?.Fields?.reference_time_utc) ?? Date.now();
+  const ref = refTime(facts);
   const rng = parseRange(args[0]), M = buildModel(facts, ref, rng), st = { order: "new", open: new Set(), sparse: new Set(), allDays: false, view: "inv", sel: null, stage: null };
   if (M.chapters.length) st.open.add(M.chapters[M.chapters.length - 1].a); // only the current chapter starts open
   const seq = el("div", { class: "story-seq" }), und = M.undated, chapView = el("div", {}), invView = el("div", {});
@@ -55,6 +54,7 @@ export async function mount(host, app, { args = [] } = {}) {
 
   if (!M.activeDays && !M.dated.length) chapView.appendChild(card("Story", null, empty("The scan holds no dated activity for this machine. An empty story is a result, not a failure; see Correlation coverage for what was checked.")));
   else {
+    if (M.pre && !rng) chapView.append(el("p", { class: "t-footnote c-3" }, `${plural(M.pre.acts, "act")} on ${plural(M.pre.days, "day")} ${M.pre.acts === 1 ? "is" : "are"} dated before first use (${M.firstUse.source}), not drawn.`));   // evidence kept off the chart, disclosed
     if (M.activeDays) chapView.append(strip(), ribbon(), el("h2", { class: "story-h" }, "Chapters"), seq);
     draw();
   }

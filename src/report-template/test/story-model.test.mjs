@@ -50,8 +50,25 @@ test("a Story range route parses (earlier day first), a single day is not a rang
   const { parseRange, inRange, scopeCounts } = await import("../src/next/screens/story-model.js");
   assert.deepEqual(parseRange("2025-02-10..2025-05-01"), { from: "2025-02-10", to: "2025-05-01" });
   assert.deepEqual(parseRange("2025-05-01..2025-02-10"), { from: "2025-02-10", to: "2025-05-01" });
+  assert.deepEqual(parseRange("2025-02-10..2025-02-10"), { from: "2025-02-10", to: "2025-02-10" });
   for (const bad of ["2025-02-10", "f", "", undefined, "2025-02-10..", "x..y"]) assert.equal(parseRange(bad), null);
   const r = parseRange("2025-02-10..2025-05-01"); assert.ok(inRange("2025-03-01", r)); assert.ok(!inRange("2025-05-02", r)); assert.ok(inRange("anything", null));
   const scoped = scopeCounts(new Map([["2025-02-09", 3], ["2025-02-10", 4], ["2025-04-30", 5], ["2025-05-02", 6]]), r);
   assert.deepEqual([...scoped.keys()], ["2025-02-10", "2025-04-30"]);
+});
+
+test("a row at 2025-03-31T20:00Z on a +05:30 target falls on 2025-04-01 in Constellation and in Story", async () => {
+  const { setDisplayTimeZone, setZoneTimeDisplay } = await import("../src/modules/dom.js");
+  const { buildTimeIndex } = await import("../src/next/screens/constellation-time.js");
+  const { toLocal } = await import("../src/modules/correlation-ui.js");
+  const { localOffset } = await import("../src/next/screens/story-model.js");
+  const { dayMs } = await import("../src/next/screens/constellation-time.js");
+  const iso = "2025-03-31T20:00:00Z", t = Date.parse(iso);
+  assert.equal(setDisplayTimeZone("Asia/Kolkata", iso), true);
+  try {
+    const off = localOffset(t); assert.equal(off, 19800000);
+    const x = await buildTimeIndex([{ ModuleId: "m", SubArtifact: "s", Fields: { seen_utc: iso } }], { off });
+    const d = x.dtot.findIndex((n) => n > 0);
+    assert.equal(new Date(dayMs(d)).toISOString().slice(0, 10), "2025-04-01"); assert.equal(new Date(toLocal(t)).toISOString().slice(0, 10), "2025-04-01");   // Story's local day key
+  } finally { setZoneTimeDisplay(false); }
 });

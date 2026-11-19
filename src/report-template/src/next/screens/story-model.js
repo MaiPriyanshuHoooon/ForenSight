@@ -174,9 +174,13 @@ export const inRange = (day, r) => !r || (day >= r.from && day <= r.to);
 /** Day counts restricted to a range. */
 export function scopeCounts(counts, r) { if (!r) return counts; const out = new Map(); for (const [k, n] of counts) if (inRange(k, r)) out.set(k, n); return out; }
 
+/** The report's reference instant (the correlation coverage time, else now) and the target's local offset at it: the one definition of a day, shared with Constellation. */
+export const refTime = (facts) => { const t = Date.parse(facts.find((f) => f.SubArtifact === "Correlation Coverage" && f.ModuleId === "analyzers.correlation")?.Fields?.reference_time_utc); return Number.isFinite(t) ? t : Date.now(); };
+export const localOffset = (ref) => toLocal(ref) - ref;
+
 /** Everything Story draws, from the facts; with a range, only its days, acts and findings. */
 export function buildModel(facts, ref, rng = null) {
-  const act = facts.filter((f) => f.SubArtifact === "Activity Day"), off = toLocal(ref) - ref;
+  const act = facts.filter((f) => f.SubArtifact === "Activity Day"), off = localOffset(ref);
   const firstUse = findFirstUse(facts), anch = anchorCounts(localDayCounts(act, off), firstUse, off), counts = scopeCounts(anch.counts, rng), pre = anch.pre;
   const chapters = buildChapters(counts), blocks = foldBlocks(chapters);
   const appRows = facts.filter((f) => f.SubArtifact === "App Usage" && f.ModuleId === "macos.artifacts");

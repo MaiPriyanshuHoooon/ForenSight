@@ -38,10 +38,9 @@
 .dz-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); } .dz-two > * { min-width: 0; }
 .dz-card { padding: var(--s5); } .dz-card + .dz-card { margin-top: var(--s4); }
 .dz-spark { width: 100%; height: 64px; display: block; } .dz-spark .a { fill: var(--data); opacity: .8; } .dz-spark .ax { stroke: var(--hairline-strong); }
-.dz-query { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--card-bg); box-shadow: 0 0 0 1px var(--hairline) inset; }
+.dz-query { display: flex; gap: var(--s3); align-items: center; flex-wrap: nowrap; padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--card-bg); box-shadow: 0 0 0 1px var(--hairline) inset; }
 .dz-query input[type=search] { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; font-size: var(--fs-body); padding: 6px 2px; color: var(--label-1); }
 .dz-query input[type=search]::-webkit-search-cancel-button { display: none; }
-.dz-query { flex-wrap: nowrap; }
 .dz-qr { display: inline-flex; align-items: center; gap: var(--s2); margin-left: auto; flex: none; }
 .dz-clear { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--fill-1); color: var(--label-2); cursor: pointer; transition: background var(--t-fast) var(--ease); }
 .dz-clear:hover { background: var(--fill-2); color: var(--label-1); } .dz-clear svg { width: 12px; height: 12px; }

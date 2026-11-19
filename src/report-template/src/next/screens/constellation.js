@@ -14,7 +14,8 @@ import brandUrl from "../../assets/forensight-icon-64.png";
 import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, iconForModule, iconForSub, GROUPS, SEV_STEPS, atLeast, passesMin, suggestions, searchCatalog, INTENTS } from "./constellation-model.js";
 import { thumbSrc } from "../views/ui.js";
 import { factStory, humanWhen, rowLabel, photoBlock, factPictures } from "./constellation-detail.js";
-import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs } from "./constellation-time.js";
+import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs, MONTHS } from "./constellation-time.js";
+import { refTime, localOffset } from "./story-model.js";
 import { createSim } from "./constellation-sim.js";
 import "./constellation.css";
 
@@ -47,7 +48,8 @@ export function mount(host, app) {
   document.body.append(root); document.documentElement.classList.add("cn-on");
   const ctx = cv.getContext("2d");
   let W = 1, H = 1, dpr = 1, alive = true, V = null;
-  let viewRestored = false, dirty = true; const wake = () => { dirty = true; };
+  let viewRestored = false, dirty = true, asleep = false, lastIn = performance.now(); const IDLE = 20000;   // the frame loop stops after IDLE ms with no input and restarts on the next wake
+  const rouse = () => { if (asleep) { asleep = false; requestAnimationFrame(frame); } }, wake = () => { dirty = true; rouse(); };
   const tweens = new Set(); let sceneTw = [];
   const tween = (delay, dur, fn, ease = outCubic, scene = false) => { const t = reduced() ? { t0: 0, dur: 1, fn, ease: (x) => x } : { t0: performance.now() + delay, dur, fn, ease }; tweens.add(t); if (scene) sceneTw.push(t); return t; };
   const killScene = () => { sceneTw.forEach((t) => tweens.delete(t)); sceneTw = []; };
@@ -161,8 +163,10 @@ export function mount(host, app) {
   const segBtns = SEV_STEPS.map(([t, v]) => el("button", { type: "button", "aria-pressed": String(v === 0), "data-min": String(v), onClick: () => setMin(v) }, [v ? el("i", { class: `sevdot ${["", "low", "medium", "high", "critical"][v]}`, "aria-hidden": "true" }) : null, t]));
   const filt = el("div", { class: "cn-seg", role: "group", "aria-label": "Show rows at or above a severity, at every level" }, segBtns);
   const tools = el("div", { class: "cn-glass cn-tools" }, [backBtn, el("i", { class: "sp" }), icon("filter"), filt, el("span", { class: "zoomg" }, [el("i", { class: "sp" }), zout, zin, zfit])]);
-  const menuItems = (() => { const { top, findings } = screenList(app, null); return [...top, ...findings].filter(([h]) => h !== "#/constellation").map(([h, t]) => [h, t]).concat([["#/integrity", "Scan integrity"]]); })();
-  const menu = el("div", { class: "cn-glass cn-menu", hidden: "" }, menuItems.map(([h, t]) => el("button", { type: "button", onClick: () => app.go(h) }, [el("span", {}, t), icon("chevron")])));
+  const menuItems = (() => { const { top, findings } = screenList(app, null); return [...top, ...findings].filter(([h]) => h !== "#/constellation").map(([h, t, , , hid]) => [h, t, hid]).concat([["#/integrity", "Scan integrity"]]); })();
+  const menu = el("div", { class: "cn-glass cn-menu", hidden: "" }, menuItems.map(([h, t, hid]) => el("button", { type: "button", "data-route": h, hidden: hid ? "" : null, onClick: () => app.go(h) }, [el("span", {}, t), icon("chevron")])));
+  // Gallery stays out of the menu until the facts show a picture, as in the sidebar
+  app.pictures?.().then(({ tiles }) => { if (tiles.length) menu.querySelector('[data-route="#/gallery"]')?.removeAttribute("hidden"); }).catch(() => {});
   const menuBtn = el("button", { type: "button", class: "cn-b", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Open another screen", onClick: () => { menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); } }, icon("layers"));
   const brand = el("button", { type: "button", class: "cn-brand", "aria-label": "ForenSight. Back to the overview", title: "Back to the overview", onClick: () => goHome() }, [el("img", { src: brandUrl, alt: "", width: 28, height: 28 }), el("span", { class: "id" }, [el("b", {}, "ForenSight"), el("span", {}, app.meta.CaseNumber ?? "No case number")])]);
   const tl = el("div", { class: "cn-glass cn-tl" }, [brand, menuBtn]);
@@ -223,7 +227,7 @@ export function mount(host, app) {
   let calYear = C.calYear ?? null, anchorP = null, dragSel = null;
   const sameP = (a, b) => !!a && !!b && a.d0 === b.d0 && a.d1 === b.d1;
   const periodText = () => describePeriod(T, period);
-  const isoDay = (d) => new Date(dayMs(d)).toISOString().slice(0, 10), storyHref = (p) => (p.d0 === p.d1 ? `#/story/${isoDay(p.d0)}` : `#/story/${isoDay(p.d0)}..${isoDay(p.d1)}`);
+  const isoDay = (d) => new Date(dayMs(d)).toISOString().slice(0, 10), storyHref = (p) => `#/story/${isoDay(p.d0)}..${isoDay(p.d1)}`;
   const heatT = (v, max) => (v ? Math.min(1, Math.log1p(v) / Math.log1p(Math.max(1, max))) : 0);
   const tone = (r) => (r.crit ? " s4" : r.high ? " s3" : r.med ? " s2" : "") + (r.tot ? "" : " z");
   const inP = (d) => !!period && d >= period.d0 && d <= period.d1;
@@ -266,21 +270,24 @@ export function mount(host, app) {
     }));
     body.addEventListener("pointerdown", (e) => { const c = e.target.closest(".d"); if (!c || e.button) return; e.preventDefault(); try { body.setPointerCapture(e.pointerId); } catch { /* synthetic pointers have no capture */ } const d = +c.dataset.day; dragSel = { a: d, b: d, shift: e.shiftKey }; paintSel(rangeOf(d, d)); });
     body.addEventListener("pointermove", (e) => {
-      const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".d");
+      const c = dragSel ? document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".d") : e.target.closest?.(".d");   // a drag holds pointer capture, so only then look up by point
       if (dragSel) { if (c && +c.dataset.day !== dragSel.b) { dragSel.b = +c.dataset.day; paintSel(rangeOf(dragSel.a, dragSel.b)); } hideRailTip(); return; }
       if (c) { const d = +c.dataset.day; railTip(e, [describePeriod(T, { d0: d, d1: d }), `${fmtN(T.dtot[d])} rows`, ...(T.dsev.high[d] ? [`${fmtN(T.dsev.high[d])} High or worse`] : [])]); } else hideRailTip();
     });
     body.addEventListener("pointerup", () => { if (!dragSel) return; const g = dragSel; dragSel = null; pickSpan(rangeOf(g.a, g.b), g.shift); });
     body.addEventListener("pointerleave", hideRailTip);
     rBody.classList.add("incal"); rBody.replaceChildren(head, body);
-    const paintSel = (r) => body.querySelectorAll(".d").forEach((c) => c.classList.toggle("sel", +c.dataset.day >= r.d0 && +c.dataset.day <= r.d1));
+    const dayCell = new Map(); body.querySelectorAll(".d").forEach((c) => dayCell.set(+c.dataset.day, c)); let shown = period ? { d0: period.d0, d1: period.d1 } : null;
+    const paintSel = (r) => { const sw = (a, b, on) => { for (let d = a; d <= b; d++) dayCell.get(d)?.classList.toggle("sel", on); }; if (shown) { sw(shown.d0, Math.min(shown.d1, r.d0 - 1), false); sw(Math.max(shown.d0, r.d1 + 1), shown.d1, false); } sw(r.d0, r.d1, true); shown = r; };   // only the cells whose state changes
   }
+  let rulerKey = null;
   function renderRuler() {
     if (!T) return;
+    const key = `${calYear}|${period?.d0}|${period?.d1}|${T.dated}`; if (key === rulerKey && rBody.firstChild) return; rulerKey = key;   // rebuilt only when the year or the period changes
     const keep = rBody.scrollTop; calYear != null ? renderCal(calYear) : renderYears(); rBody.scrollTop = keep;
     rAll.setAttribute("aria-pressed", String(!period));
     rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} rows, undated modules included` : `${fmtN(T.dated)} dated rows`), ...(period ? [el("a", { class: "cn-pill sm story", href: storyHref(period), title: "Story scoped to this period" }, ["Open this period in Story", icon("chevron")])] : []));
-    rFoot.textContent = `${fmtN(T.undated)} rows carry no date and are never hidden by a period.${T.firstUse == null ? " No install date was found." : ""}`;
+    rFoot.textContent = `${fmtN(T.undated)} rows carry no date and are never hidden by a period.${T.firstUse == null ? " No install date was found." : ""}${T.pre.total ? ` ${fmtN(T.pre.total)} rows are dated before first use and are not drawn.` : ""}`;
   }
   // a click on a day or a month, a drag across days, or a shift-click that extends the last pick
   function pickSpan(p, shift) { if (!p) return; const q = shift && anchorP ? extendPeriod(anchorP, p) : p; if (!shift || !anchorP) anchorP = p; setPeriod(q, false); }
@@ -295,14 +302,13 @@ export function mount(host, app) {
     renderRuler();
     if (!live) reapply(); else if (tlOpen) drawTl(1);
   }
-  let firstUse = null;
   const onTime = (t) => {
-    if (!alive) return; T = t; firstUse = C.firstUse;
+    if (!alive) return; T = t;
     if (t.dated > 0) { railOn = true; ruler.hidden = scene !== "overview"; chrome(); renderRuler(); refreshDim(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; if (scene === "overview" && !groupFocus && !viewRestored) fit(); }
     if (scene === "module") showPanel("module");
   };
-  C.tp ??= app.allFacts().then((fs) => { C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null })); }).then((t) => (C.T = t));
-  if (C.T) { T = C.T; firstUse = C.firstUse; railOn = T.dated > 0; if (railOn) { ruler.hidden = false; renderRuler(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; } } else C.tp.then(onTime).catch(() => {});
+  C.tp ??= app.allFacts().then((fs) => { C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null, off: localOffset(refTime(fs)) })); }).then((t) => (C.T = t));
+  if (C.T) { T = C.T; railOn = T.dated > 0; if (railOn) { ruler.hidden = false; renderRuler(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; } } else C.tp.then(onTime).catch(() => {});
 
   // ---- search: groups, sizes, severities and intents on focus; typeahead over names and plain-language briefs; records below
   let sTok = 0, st;
@@ -329,12 +335,12 @@ export function mount(host, app) {
     const recHead = el("div", { class: "rh" }, "Searching every record"); results.replaceChildren(...catEl, recHead); results.hidden = false;
     const sets = intent ? [{ substring: intent.words, boundary: [] }] : q.split(/\s+/).filter(Boolean).map((t) => expand(t));
     const facts = SW.facts ?? (SW.facts = await app.allFacts());
-    if (tok !== sTok) return;
+    if (tok !== sTok || !alive) return;
     const hit = []; let n = 0; const by = new Map(); let t0 = performance.now();
     for (let i = 0; i < facts.length; i++) {
       const f = facts[i];
       if (matchBlob(blobFor(f), sets)) { n++; by.set(f.ModuleId, (by.get(f.ModuleId) ?? 0) + 1); if (hit.length < 400) hit.push(f); }
-      if (performance.now() - t0 > 12) { await new Promise((r) => setTimeout(r, 0)); if (tok !== sTok) return; t0 = performance.now(); }
+      if (performance.now() - t0 > 12) { await new Promise((r) => setTimeout(r, 0)); if (tok !== sTok || !alive) return; t0 = performance.now(); }
     }
     hitMods = by; refreshDim();
     const top = hit.map((f, i) => ({ f, i, r: RANK[tierOf(f)] ?? 0 })).sort((a, b) => b.r - a.r || a.i - b.i).slice(0, 5).map((x) => x.f);
@@ -506,7 +512,7 @@ export function mount(host, app) {
     });
     c.fillStyle = cc("--label-3"); c.textAlign = "left"; c.textBaseline = "alphabetic";
     let lastX = -99, pm = -1;
-    for (let i = 0; i < bs.length; i++) { const d = new Date(weekMs(bs[i].w0)), mo = d.getUTCFullYear() * 12 + d.getUTCMonth(), x = geo.l + i * geo.bw; if (mo !== pm) { pm = mo; if (x - lastX > 56) { c.fillText(`${MON3[d.getUTCMonth()]}${d.getUTCMonth() === 0 ? ` ${d.getUTCFullYear()}` : ""}`, x, h - 8); lastX = x; } } }
+    for (let i = 0; i < bs.length; i++) { const d = new Date(weekMs(bs[i].w0)), mo = d.getUTCFullYear() * 12 + d.getUTCMonth(), x = geo.l + i * geo.bw; if (mo !== pm) { pm = mo; if (x - lastX > 56) { c.fillText(`${MONTHS[d.getUTCMonth()]}${d.getUTCMonth() === 0 ? ` ${d.getUTCFullYear()}` : ""}`, x, h - 8); lastX = x; } } }
     tlG.bins = bs; tlG.cols = cols;
   }
   function showTip(e, r) {
@@ -587,7 +593,7 @@ export function mount(host, app) {
     let facts;
     try { facts = await app.subFacts(cur.id, sub); } catch (e) { if (selSub === my) showPanel("error", String(e?.message ?? e)); return; }
     if (selSub !== my || !alive) return;
-    const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) : NaN; return t >= dayMs(period.d0) && t < dayMs(period.d1 + 1); };
+    const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) + T.off : NaN; return t >= dayMs(period.d0) && t < dayMs(period.d1 + 1); };
     facts = facts.filter((f) => passesMin(f, sevFilter.min) && inP(f));
     const ranked = rankByTime(facts), N = ranked.length;
     if (!N) { showPanel("sub", { sub, facts, empty: true }); return; }
@@ -728,7 +734,8 @@ export function mount(host, app) {
     if (r && r.h !== groupFocus) { focusGroup(r.h); return; }
     if (!r && (peek || groupFocus)) toOverview();
   });
-  document.addEventListener("pointerdown", (e) => { if (!dockw.contains(e.target)) closeResults(); if (!menu.contains(e.target) && !menuBtn.contains(e.target)) { menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); } });
+  const onDocDown = (e) => { if (!dockw.contains(e.target)) closeResults(); if (!menu.contains(e.target) && !menuBtn.contains(e.target)) { menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); } };
+  document.addEventListener("pointerdown", onDocDown);
 
   // ---- canvas drawing: the cached background, group regions, links with glow, label placement with hysteresis; all colours come from the theme's tokens (cached on fs-theme only)
   const stars = Array.from({ length: 220 }, (_, i) => { let s = i * 7919 + 13; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); return { x: (r() - 0.5) * 2600, y: (r() - 0.5) * 1800, z: 0.15 + r() * 0.6, r: 0.5 + r() * 1.1 }; });
@@ -771,8 +778,9 @@ export function mount(host, app) {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
   }
   const inFocus = (m) => !!groupFocus && m.hub === groupFocus;
+  let cvRect = null;   // canvas rect, refreshed on resize and scroll
   function regionAt(px, py) {
-    const r = cv.getBoundingClientRect(), x = px - r.left, y = py - r.top; let best = null;
+    const r = cvRect ??= cv.getBoundingClientRect(), x = px - r.left, y = py - r.top; let best = null;
     for (const g of regions) { const d = Math.hypot(g.gx - x, g.gy - y); if (d <= g.rad && (!best || g.rad < best.rad)) best = g; }
     return best;
   }
@@ -863,10 +871,11 @@ export function mount(host, app) {
     const goOv = scene === "overview" ? 1 : 0, ovMoving = Math.abs(goOv - ovA) > 0.005;
     if (ovMoving) { ovA += (goOv - ovA) * (reduced() ? 1 : Math.min(1, dt * (goOv ? 7 : 9))); if (Math.abs(goOv - ovA) < 0.005) ovA = goOv; ov.style.opacity = ovA; ov.style.visibility = ovA < 0.01 ? "hidden" : "visible"; }
     // the sim settles and stops; then it only floats, ticking about every other frame (about 30 fps), and never under reduced motion
-    const live = scene === "overview" && !!sim && !reduced() && ovA > 0.05 && !document.hidden;
+    const live = scene === "overview" && !!sim && !reduced() && ovA > 0.05 && !document.hidden && tm - lastIn < IDLE;
     frameNo++; let simOn = false;
-    if (live && (sim.hot || (frameNo & 1) === 0)) { simOn = sim.step(tm - lastSim, true); lastSim = tm; }
-    if (!(dirty || hadTw || camMoving || simOn || ovMoving || fanBusy || nd || drag)) { requestAnimationFrame(frame); return; }
+    if (live && !sim.hot && !nd && (camMoving || (drag && moved))) lastSim = tm;   // panning or zooming moves only the camera: no drift tick
+    else if (live && (sim.hot || (frameNo & 1) === 0)) { simOn = sim.step(tm - lastSim, true); lastSim = tm; }
+    if (!(dirty || hadTw || camMoving || simOn || ovMoving || fanBusy || nd || drag)) { if (tm - lastIn > IDLE) { asleep = true; last = performance.now(); return; } requestAnimationFrame(frame); return; }
     dirty = false;
     draw();
     if (ovA > 0.01) {
@@ -890,7 +899,7 @@ export function mount(host, app) {
   }
 
   function resize() {
-    const r = root.getBoundingClientRect(), w = Math.max(320, r.width), h = Math.max(360, r.height);
+    cvRect = null; const r = root.getBoundingClientRect(), w = Math.max(320, r.width), h = Math.max(360, r.height);
     if (w === W && h === H && cv.width) return;
     W = w; H = h; dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
@@ -898,14 +907,15 @@ export function mount(host, app) {
     if (scene !== "overview" && cur) { const m = cur, s = selSub; buildModule(m, true); if (s) selectSub(s); }
     wake();
   }
+  for (const ev of ["pointerdown", "pointermove", "wheel", "keydown"]) root.addEventListener(ev, () => { lastIn = performance.now(); rouse(); }, { passive: true });
   const ro = new ResizeObserver(() => { if (alive) { clearTimeout(ro.t); ro.t = setTimeout(resize, 60); } }); ro.observe(root);
   const onTheme = () => { readPal(); themeSel.value = getTheme(); if (tlG) drawTl(1); wake(); };
   window.addEventListener("fs-theme", onTheme); readPal();
-  const r0 = root.getBoundingClientRect(); W = 0; H = 0; resize(); refreshDim(); renderSide(); crumbRender();
+  W = 0; H = 0; resize(); refreshDim(); renderSide(); crumbRender();
   requestAnimationFrame(frame);
 
   return {
-    unmount() { alive = false; C.view = { cam: { ...cam }, tgt: { ...tgt }, fitK, grpK }; C.groupFocus = groupFocus; C.period = period; C.min = sevFilter.min; C.calYear = calYear; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); root.remove(); document.documentElement.classList.remove("cn-on"); },
+    unmount() { alive = false; C.view = { cam: { ...cam }, tgt: { ...tgt }, fitK, grpK }; C.groupFocus = groupFocus; C.period = period; C.min = sevFilter.min; C.calYear = calYear; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); document.removeEventListener("pointerdown", onDocDown); clearTimeout(st); sTok++; root.remove(); document.documentElement.classList.remove("cn-on"); },
     redraw: onTheme,
   };
 }
