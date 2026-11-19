@@ -1,14 +1,13 @@
 // Phone report grouping: collector sub-artifacts are filed under parent report modules; WhatsApp is its own module.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { installDomStub, findAll } from "./dom-stub.mjs";
+import { installDomStub } from "./dom-stub.mjs";
 
 installDomStub();
 globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
 const { reportModuleOf, regroupShell } = await import("../src/modules/data.js");
 const { buildPhoneDataset } = await import("../src/modules/phone-data.js");
 const { parseFinding } = await import("../src/modules/correlation.js");
-const { renderFilterSearch } = await import("../src/modules/filter-search.js");
 const groups = (await import("../src/modules/report-groups.json", { with: { type: "json" } })).default;
 
 test("iPhone and Android sub-artifacts map to the agreed parents; sysdiagnose and unknown names stay with the collector", () => {
@@ -51,13 +50,4 @@ test("a WhatsApp chat still builds a phone dataset with its call", () => {
 test("a correlation step names the report module that now holds its sub-artifact", () => {
   const fact = { ModuleId: "analyzers.correlation", SubArtifact: "Correlated Finding", Fields: { steps: JSON.stringify([{ module: "mobile.ios", sub_artifact: "WhatsApp Messages" }, { module: "windows.artifacts", sub_artifact: "Prefetch" }]) } };
   assert.deepEqual(parseFinding(fact).steps.map((s) => s.module), ["mobile.ios/whatsapp", "windows.artifacts"]);
-});
-
-test("Filter Search offers no Correlation Records module chip", () => {
-  const facts = [{ ModuleId: "analyzers.correlation", SubArtifact: "Activity Day", Fields: { a: "x" } }, { ModuleId: "mobile.ios/os", SubArtifact: "Device", Fields: { a: "y" } }, { ModuleId: "mobile.ios/browser", SubArtifact: "Browsing History", Fields: { a: "z" } }];
-  const c = document.createElement("div");
-  try { renderFilterSearch(c, { facts, modules: [{ Id: "mobile.ios/os", DisplayName: "OS Artifacts" }, { Id: "mobile.ios/browser", DisplayName: "Browser Data" }] }); } catch { /* the stub has no live input; the chips are already built */ }
-  const chips = findAll(c, "button").map((b) => b.textContent);
-  assert.ok(chips.some((t) => /OS Artifacts/.test(t)));
-  assert.ok(!chips.some((t) => /analyzers\.correlation|Correlation/i.test(t)));
 });

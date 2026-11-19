@@ -13,46 +13,7 @@
 // currently has) — and keeps the table's own explicit width in lockstep so
 // growing one column doesn't squeeze the rest.
 
-const MIN_WIDTH = 64;
 
-/** Adds a drag handle to the trailing edge of every header cell (skipping
- * the last — nothing to its right worth resizing against) and wires it to
- * resize the matching `<col>`, growing/shrinking the table's own explicit
- * width by the same amount so the other columns are never squeezed. */
-export function makeColumnsResizable(table, theadRow, cols) {
-  cols.forEach((col, i) => {
-    if (i === cols.length - 1) return; // last column: no handle, nothing to its right
-    const th = theadRow.cells[i];
-    if (!th) return;
-    th.classList.add("relative");
-
-    const handle = document.createElement("span");
-    handle.className = "col-resize-handle no-print";
-    handle.setAttribute("aria-hidden", "true");
-    th.appendChild(handle);
-
-    let startX = 0;
-    let startColWidth = 0;
-    let startTableWidth = 0;
-    const onMove = (e) => {
-      const newColWidth = Math.max(MIN_WIDTH, startColWidth + (e.clientX - startX));
-      col.style.width = `${newColWidth}px`;
-      table.style.width = `${startTableWidth + (newColWidth - startColWidth)}px`;
-    };
-    const onUp = () => {
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", onUp);
-    };
-    handle.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      startX = e.clientX;
-      startColWidth = col.getBoundingClientRect().width;
-      startTableWidth = table.getBoundingClientRect().width;
-      document.addEventListener("pointermove", onMove);
-      document.addEventListener("pointerup", onUp);
-    });
-  });
-}
 
 /** Cheap, data-driven initial column width: wide enough for the header text
  * and a sample of real values, clamped to a sane range — no per-field-name

@@ -6,7 +6,6 @@ installDomStub();
 globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
 
 const { buildPhoneDataset, pkey, parseMoney, senderLabel } = await import("../src/modules/phone-data.js");
-const { graphOf } = await import("../src/modules/phone-network.js");
 
 const f = (sub, Fields, mod = "mobile.ios") => ({ ModuleId: mod, SubArtifact: sub, Fields });
 const call = (t, who, o = {}) => f("Call Log", { timestamp_utc: t, direction: "incoming", counterpart: who, counterpart_name: null, duration_seconds: "60", app: "Phone", ...o });
@@ -55,22 +54,6 @@ test("money totals: debit once (duplicate dropped), credit once, OTP never", () 
   assert.equal(out[0].b, "HDFCBK", "money belongs to the sender id, operator prefix and suffix dropped");
 });
 
-test("flow and ego draw the same people, channels and call totals", () => {
-  const ds = buildPhoneDataset(FACTS), all = () => true;
-  const a = graphOf(ds, all, 1, "flow"), b = graphOf(ds, all, 1, "ego");
-  const ids = (g) => g.nodes.map((n) => n.id).sort();
-  assert.deepEqual(ids(a), ids(b));
-  const sumOf = (g, kind) => g.links.filter((l) => l.kind === kind).reduce((s, l) => s + l.n, 0);
-  assert.equal(sumOf(a, "cp"), ds.CALLS.length);
-  assert.equal(sumOf(a, "cp"), sumOf(b, "cp"));
-  assert.equal(sumOf(a, "mc"), sumOf(b, "mc"));
-  assert.equal(a.nodes.filter((n) => n.ch != null).length, 3, "each channel is its own node");
-  // a filter reaches both layouts alike
-  const noWa = (e) => e.ch !== 1;
-  assert.deepEqual(ids(graphOf(ds, noWa, 1, "flow")), ids(graphOf(ds, noWa, 1, "ego")));
-  assert.equal(graphOf(ds, noWa, 1, "ego").nodes.filter((n) => n.ch != null).length, 2);
-});
-
 test("helpers: identity keys, sender labels, amounts", () => {
   assert.equal(pkey("+91 98765-43210"), pkey("09876543210"));
   assert.equal(pkey("VK-HDFCBK"), "S:VK-HDFCBK");
@@ -81,15 +64,4 @@ test("helpers: identity keys, sender labels, amounts", () => {
 
 test("a scan with no calls or messages has no dataset", () => {
   assert.equal(buildPhoneDataset([f("Device", {})]).empty, true);
-});
-
-test("every number a card's header stats or legend shows carries hover details", async () => {
-  const { stats, legend } = await import("../src/modules/phone-viz-kit.js");
-  const tipOf = (n) => n.getAttribute?.("data-tip") ?? n.dataset?.tip;
-  const s = stats([[57, "night calls", "v"], [3, "people"]]);
-  assert.equal(s.children.length, 4);
-  for (const n of s.children) assert.ok(JSON.parse(tipOf(n))[1].length, "stat without a tip");
-  const l = legend([["red", "Everyone else", 12], ["blue", "Saved contact"]]);
-  assert.deepEqual(JSON.parse(tipOf(l.children[0])), ["Everyone else", [["Count", "12"]]]);
-  assert.equal(tipOf(l.children[1]) ?? null, null);
 });

@@ -4,10 +4,9 @@
   "description": "ForenSight static HTML report — single-file offline build",
   "main": "index.js",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && mv dist/index.html dist/template.html",
+    "dev": "vite --config vite.next.config.js",
     "build:next": "vite build --config vite.next.config.js && mv dist-next/next.html dist-next/template.html",
-    "preview": "vite preview",
+    "preview": "vite preview --config vite.next.config.js",
     "test": "node --import ./test/register-assets.mjs --test \"test/**/*.test.mjs\""
   },
   "keywords": [],

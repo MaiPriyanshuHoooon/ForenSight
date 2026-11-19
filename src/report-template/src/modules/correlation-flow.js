@@ -1,5 +1,4 @@
-import { add, hover, showTip, SEV_VAR, TIER_LABEL, reducedMotion, leaf, fullWhen, shortWhen, clip } from "./correlation-ui.js";
-import { FONT_STACK } from "./font.js";
+import { TIER_LABEL, fullWhen, shortWhen } from "./correlation-ui.js";
 
 // Flow tab: module → record → the chain of items the records connect, for the selected finding (ported from demo v3).
 
@@ -86,92 +85,4 @@ export function stepRows(f, s, quiet) {
     ["Finding", f.title],
   ];
 }
-
-const NS = "http://www.w3.org/2000/svg";
-let pathSeq = 0;
-/** Small chevrons that travel along a path; skipped under reduced motion. */
-function chevrons(svg, d, n, speed, size = 1) {
-  if (reducedMotion()) return;
-  const id = `cor-mp${pathSeq++}`;
-  const p = add(svg, "path", { id, d, fill: "none", stroke: "none" });
-  const len = typeof p.getTotalLength === "function" ? p.getTotalLength() : 100;
-  const dur = Math.max(1.2, len / speed);
-  for (let k = 0; k < n; k++) {
-    const c = add(svg, "path", { d: `M${-2.5 * size} ${-3.5 * size}L${1.5 * size} 0L${-2.5 * size} ${3.5 * size}`, fill: "none", stroke: "var(--color-glow-blue-lighter)", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", class: "no-print" });
-    const a = add(c, "animateMotion", { dur: `${dur}s`, repeatCount: "indefinite", rotate: "auto", begin: `${(-k * dur) / n}s` });
-    const mp = document.createElementNS(NS, "mpath");
-    mp.setAttribute("href", `#${id}`);
-    a.appendChild(mp);
-  }
-}
-
-function icon(p, kind, cx, cy, col, size = 16) {
-  add(p, "path", { d: ICON_PATHS[kind] ?? ICON_PATHS.file, transform: `translate(${cx - size / 2} ${cy - size / 2}) scale(${size / 24})`, fill: "none", stroke: col, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "pointer-events": "none", "vector-effect": "non-scaling-stroke" });
-}
-
-/** Draws the selected finding into `svg`. `ctx`: findings, moduleName(id), stepOn(s), isQuiet(s), openStep(f, s), focusStep(fi, k). */
-export function renderFlow(svg, W, f, fi, ctx, minH = 440) {
-  W = Math.max(W, 400 + (f.chain.length - 1) * 120 + 70); // long chains widen the drawing (the card scrolls) rather than overlap labels
-  while (svg.firstChild) svg.removeChild(svg.firstChild);
-  const n = f.steps.length, sp = 56, H = Math.max(minH, n * sp + 110);
-  svg.dataset.w = W; // the caller scales width/height for zoom against this viewBox
-  svg.dataset.h = H;
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("width", W);
-  svg.setAttribute("height", H);
-  svg.setAttribute("font-family", FONT_STACK);
-  const col = SEV_VAR[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60;
-  [["MODULE", 16], ["RECORD", recX], ["HOW IT CONNECTS", x0 - 20]].forEach(([t, x]) => add(svg, "text", { x, y: 28, fill: "var(--color-text-muted)", "font-size": 10, "letter-spacing": 1 }, t));
-  const Y = H / 2 + 6, recY = f.steps.map((_, i) => Y - ((n - 1) * sp) / 2 + i * sp);
-  for (let i = 0; i < n;) {
-    let j = i;
-    while (j + 1 < n && f.steps[j + 1].module === f.steps[i].module) j++;
-    add(svg, "rect", { x: 16, y: recY[i] - 16, width: 116, height: recY[j] - recY[i] + 32, rx: 7, fill: "var(--color-bg-tertiary)", "fill-opacity": 0.35, stroke: "var(--color-border-rest)" });
-    add(svg, "text", { x: 26, y: (recY[i] + recY[j]) / 2 + 4, fill: "var(--color-text-primary)", "font-size": 12 }, clip(ctx.moduleName(f.steps[i].module), 15));
-    i = j + 1;
-  }
-  const k = f.chain.length, x1 = W - 70;
-  const X = f.chain.map((_, i) => (k === 1 ? (x0 + x1) / 2 : x0 + (i * (x1 - x0)) / (k - 1)));
-  const labelMax = k === 1 ? 40 : Math.max(8, Math.floor(((x1 - x0) / (k - 1)) * 2 / 7));
-  f.steps.forEach((s, i) => {
-    const y = recY[i], dash = s.dashed ? "4 3" : null, on = ctx.stepOn(s), g = add(svg, "g", { opacity: on ? 1 : 0.25, "data-k": i });
-    add(g, "path", { d: `M132 ${y}L${recX} ${y}`, stroke: "var(--color-accent-cyan)", "stroke-opacity": 0.55, "stroke-width": 1.5 });
-    add(g, "rect", { x: recX, y: y - 15, width: recW, height: 30, rx: 7, fill: "var(--color-bg-surface)", stroke: "var(--color-glow-blue)", "stroke-opacity": 0.6, "stroke-dasharray": dash });
-    const t = add(g, "text", { x: recX + 10, y: y + 4.5, fill: "var(--color-text-primary)", "font-size": 12.5 });
-    add(t, "tspan", { fill: "var(--color-glow-blue-light)" }, `${i + 1}  `);
-    add(t, "tspan", {}, clip(s.sub_artifact, 22));
-    if (ctx.isQuiet(s)) add(g, "circle", { cx: recX + recW - 10, cy: y, r: 4, fill: "none", stroke: SEV_VAR.medium, "stroke-width": 1.4, "stroke-dasharray": "2 2" });
-    if (!on) add(svg, "text", { x: recX, y: y + 26, fill: "var(--color-text-muted)", "font-size": 10 }, "outside the filter");
-    const hit = add(svg, "rect", { x: recX, y: y - 15, width: recW, height: 30, fill: "transparent", tabindex: "0", role: "button", "data-opens-step": "", "aria-label": `Step ${i + 1}: ${s.step}. Open record` });
-    hover(hit, (e) => showTip(e, `${i + 1}. ${s.step}`, stepRows(f, s, ctx.isQuiet(s))));
-    hit.addEventListener("click", () => ctx.openStep(f, s));
-    hit.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.openStep(f, s); } });
-    hit.addEventListener("mouseenter", () => ctx.focusStep(fi, i));
-    hit.addEventListener("mouseleave", () => ctx.focusStep(null));
-    const x = X[s.node], level = Math.abs(y - Y) < 6, ey = level ? Y : y < Y ? Y - r - 2 : Y + r + 2, ex = level ? x - r - 2 : x;
-    const d = `M${recX + recW} ${y}C${(recX + recW + ex) / 2} ${y},${ex} ${y},${ex} ${ey}`;
-    add(g, "path", { d, fill: "none", stroke: "var(--color-glow-blue)", "stroke-opacity": 0.45, "stroke-width": 1.3, "stroke-dasharray": dash });
-    if (on) chevrons(g, d, 1, 60, 0.85);
-  });
-  const sg = add(svg, "g", { class: "cor-segs" });
-  for (let i = 0; i < k - 1; i++) {
-    const d = `M${X[i] + r + 5} ${Y}L${X[i + 1] - r - 5} ${Y}`;
-    add(sg, "path", { d, stroke: "var(--color-glow-blue)", "stroke-width": 9, "stroke-opacity": 0.16, "stroke-linecap": "round" });
-    add(sg, "path", { d, stroke: "var(--color-glow-blue-light)", "stroke-width": 2, "stroke-dasharray": f.steps.find((s) => s.node === i + 1)?.dashed ? "5 4" : null });
-    add(sg, "text", { x: (X[i] + X[i + 1]) / 2, y: Y - 8, fill: "var(--color-text-secondary)", "font-size": 10.5, "text-anchor": "middle" }, clip(f.chain[i + 1].verb, labelMax + 4));
-    chevrons(sg, d, 2, 26);
-  }
-  X.forEach((x, i) => {
-    const ng = add(svg, "g", { "data-n": i });
-    add(ng, "circle", { cx: x, cy: Y, r, fill: "none", stroke: col, "stroke-width": 2, class: "cor-pulse" });
-    add(ng, "circle", { cx: x, cy: Y, r: r + 6, fill: col, opacity: 0.08 });
-    add(ng, "circle", { cx: x, cy: Y, r, fill: "var(--color-bg-base)", stroke: col, "stroke-width": 2.4 });
-    icon(ng, f.chain[i].kind, x, Y, col, 17);
-    hover(add(ng, "circle", { cx: x, cy: Y, r: r + 4, fill: "transparent" }), (e) => showTip(e, leaf(f.chain[i].id), itemRows(ctx.findings, f.chain[i].id), col));
-    add(ng, "text", { x, y: i % 2 ? Y + r + 22 : Y - r - 26, fill: "var(--color-text-primary)", "text-anchor": "middle", "font-size": 11, "font-family": FONT_STACK }, clip(leaf(f.chain[i].id), labelMax));
-  });
-}
-
-/** Natural size of the one-row flow for a finding (what renderFlow draws at zoom 1, before any card width). */
-export const flowSize = (f) => ({ w: 400 + Math.max(1, f.chain.length - 1) * 120 + 70, h: Math.max(360, f.steps.length * 56 + 110) });
 

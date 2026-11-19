@@ -38,7 +38,7 @@ const shell = {
     EvidenceSource: { Kind: "iPhone", Model: "Synthetic", ExtractionType: "Logical" } },
   FootprintEntries: [], Truncations: [{ ModuleId: M, SubArtifact: "WhatsApp Messages", Carried: 5000, Total: 13219, PerSource: "split across 402 chats", View: null }], ModuleIslands: [{ ModuleId: M, ElementId: "forensight-data-m0" }],
 };
-const tpl = fs.readFileSync(new URL("../dist/template.html", import.meta.url), "utf8");
+const tpl = fs.readFileSync(new URL("../dist-next/template.html", import.meta.url), "utf8");
 const html = tpl.replace("__FORENSIGHT_DATA_JSON__", () => `${enc(shell)}</script><script id="forensight-data-m0" type="application/json">${enc(facts)}`);
 fs.writeFileSync(outFile, html);
 fs.writeFileSync(outFile + ".synthetic", "forensight-synthetic-chat");

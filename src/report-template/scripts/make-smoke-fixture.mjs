@@ -30,7 +30,7 @@ const shell = { ScanMetadata: { ToolVersion: "test", ScanStartUtc: "2026-07-15T1
   ModulesRun: [{ Id: M, DisplayName: "Smoke", IncompleteReason: null, NotRun: false, IsAnalyzer: false }],
   SubArtifactStats: [...counts].map(([SubArtifact, Count]) => ({ ModuleId: M, SubArtifact, Count, CompleteCount: Count, Low: Count, Medium: 0, High: 0, Critical: 0, HasMatchKind: false })) },
   FootprintEntries: [], Truncations: [], ModuleIslands: [{ ModuleId: M, ElementId: "forensight-data-m0" }] };
-const tpl = fs.readFileSync(new URL("../dist/template.html", import.meta.url), "utf8");
+const tpl = fs.readFileSync(new URL("../dist-next/template.html", import.meta.url), "utf8");
 fs.writeFileSync(outFile, tpl.replace("__FORENSIGHT_DATA_JSON__", () => `${enc(shell)}</script><script id="forensight-data-m0" type="application/json">${enc(facts)}`));
 fs.writeFileSync(outFile + ".map.json", JSON.stringify({ fixture: "forensight-synthetic-smoke", map }));
 console.log(subs.length, "sub-artifacts,", facts.length, "facts");

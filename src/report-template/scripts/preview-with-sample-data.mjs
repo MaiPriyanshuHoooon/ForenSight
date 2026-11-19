@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Dev-only verification helper — NOT part of the shipped build. Simulates
 // the C# generator's injection step (a plain string-replace of the
-// __FORENSIGHT_DATA_JSON__ token in dist/template.html) using a synthetic
-// scan payload, so `dist/preview.html` can be opened directly in a browser
+// __FORENSIGHT_DATA_JSON__ token in dist-next/template.html) using a synthetic
+// scan payload, so `dist-next/preview.html` can be opened directly in a browser
 // to sanity-check the built report renders, fonts load, and charts draw —
 // without needing the .NET side wired up yet.
 //
@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const templatePath = join(here, "..", "dist", "template.html");
-const outPath = join(here, "..", "dist", "preview.html");
+const templatePath = join(here, "..", "dist-next", "template.html");
+const outPath = join(here, "..", "dist-next", "preview.html");
 const dataPath = process.argv[2] ?? join(here, "sample-data.json");
 
 if (!existsSync(templatePath)) {

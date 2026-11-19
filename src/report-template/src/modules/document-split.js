@@ -1,5 +1,4 @@
 // The document-hit reshape and the view-aware truncation lookup, shared by the report entry points (main.js, next/app.js). Behaviour is unchanged from when they lived in main.js.
-import { groupFacts } from "./data.js";
 
 export const CONTENT_MODULE_ID = "crossplatform.contentextraction";
 

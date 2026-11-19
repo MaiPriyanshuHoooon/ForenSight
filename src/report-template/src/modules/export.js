@@ -28,13 +28,6 @@ function reportFileStem(scanMetadata) {
   return ["forensight", host, start].filter(Boolean).join("-");
 }
 
-export function exportPdf() {
-  // The print pipeline IS the PDF pipeline — UI.md §7's @media print rules
-  // already flatten glass/blur/glow and render every view sequentially;
-  // "Save as PDF" in the browser's print dialog is how an offline, zero-
-  // dependency report produces a PDF without vendoring a PDF library.
-  window.print();
-}
 
 export function exportJson(payload, scanMetadata) {
   // Product policy (locked): exports mask CREDENTIAL-shaped fields only

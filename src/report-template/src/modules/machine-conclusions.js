@@ -1,9 +1,7 @@
-import { el, slug, fmtN } from "./dom.js";
-import { severityBadge, severityTier } from "./theme.js";
+import { slug, fmtN } from "./dom.js";
+import { severityTier } from "./theme.js";
 import { CORRELATION_MODULE, parseFinding, GROUP_NAME } from "./correlation.js";
 import { parseRules, NOT_EVALUABLE } from "./correlation-summary.js";
-import { goToFinding } from "./correlation-drawer.js";
-import { openFilterSearch } from "./filter-search.js";
 import { ABSENT, TIER_RANK } from "./correlation-ui.js";
 
 // "What we concluded about this machine" (gateway correlation-engine.md §4c): six sections built from facts already in the payload.
@@ -142,38 +140,5 @@ export function buildConclusions({ facts, modules, truncations = [] }) {
 
 // ---- rendering (textContent only) -------------------------------------------------------------------
 
-const EMPTY = { none: "None found" };
 
-function lineNode(l) {
-  const open = l.finding ? () => goToFinding(l.finding) : l.term ? () => openFilterSearch(l.term) : null;
-  const text = el("span", { class: "mc-text" }, l.text);
-  const body = l.href ? el("a", { class: "mc-link", href: l.href }, text) : open ? el("button", { type: "button", class: "mc-link", onClick: open }, text) : text;
-  // Critical stays one tier; the tag names which finding class it is (CriticalFde vs CriticalIoc)
-  const badge = l.tier ? severityBadge(l.tier) : el("span", { class: "mc-nosev" }, "No score");
-  return el("li", { class: `mc-line ${l.sub ? "mc-sub" : ""}` }, [badge, el("span", { class: "mc-tag" }, l.tag), body]);
-}
 
-export function renderConclusions(host, conclusions) {
-  // empty sections collapse into one line each, so the grid holds only cards that have something to say
-  const full = conclusions.filter((s) => s.lines.length), quiet = conclusions.filter((s) => !s.lines.length && s.state !== "unassessed"), unassessed = conclusions.filter((s) => !s.lines.length && s.state === "unassessed");
-  // short cards pair up first; an odd one out and the long narratives take full rows, so no row is left half empty
-  const isWide = (s) => s.id === "notexamined" || s.lines.length > 5;
-  const short = full.filter((s) => !isWide(s)), wide = full.filter(isWide);
-  const loneShort = short.length > 1 && short.length % 2 === 1 ? short[short.length - 1] : null;
-  const secs = [...short, ...wide].map((s, i) => {
-    const shown = s.lines.slice(0, MAX_LINES), more = s.lines.length - shown.length;
-    return el("section", { class: `mc-sec ${isWide(s) || s === loneShort ? "mc-wide" : ""}`, "aria-labelledby": `mc-h-${s.id}` }, [
-      el("h3", { id: `mc-h-${s.id}`, class: "mc-title" }, [el("span", { class: "mc-num" }, String(i + 1)), s.title]),
-      s.note ? el("p", { class: "mc-note" }, s.note) : null,
-      el("ul", { class: "mc-list" }, [...shown.map(lineNode), more > 0 ? el("li", { class: "mc-more" }, `and ${fmtN(more)} more (see the records).`) : null]),
-    ]);
-  });
-  const names = (list) => list.map((s) => s.title).join(", ");
-  host.appendChild(el("div", { class: "glass-card p-5 mb-4 mc-panel" }, [
-    el("h2", { class: "text-[18px] font-semibold text-text-primary" }, "What we concluded about this machine"),
-    el("p", { class: "text-[12px] text-text-muted mb-3" }, "Built from the records in this report. \"Not assessed\" means the module that answers the question did not run; it is not a clean result."),
-    secs.length ? el("div", { class: "mc-grid" }, secs) : null,
-    quiet.length ? el("p", { class: "mc-empty mc-quiet" }, `✓ ${EMPTY.none}: ${names(quiet)}.`) : null,
-    unassessed.length ? el("p", { class: "mc-empty mc-unassessed" }, `Not assessed: ${names(unassessed)}. The module that answers ${unassessed.length === 1 ? "this" : "these"} did not run.`) : null,
-  ].filter(Boolean)));
-}
