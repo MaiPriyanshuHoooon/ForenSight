@@ -1,5 +1,7 @@
 # Handoff — round 10 (2026-11-18)
 
+> **Superseded:** start from `docs/HANDOFF-ROUND11.md` (2026-11-19).
+
 > **START HERE (new chat):** read CLAUDE.md, then this file. Round 9's still-open backlog is `docs/HANDOFF-ROUND9.md` §2 items 2–9, and it carries over unchanged. `main` holds both merges and is pushed. Standing rules: HANDOFF-ROUND6 §1 and HANDOFF-ROUND5 §1, plus the memory index. Keep this file updated after every piece of work.
 
 ## 1. What landed this round

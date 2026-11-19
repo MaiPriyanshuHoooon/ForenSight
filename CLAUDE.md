@@ -49,12 +49,12 @@ dotnet publish src/ForenSight.Cli -c Release -r osx-arm64   # or win-x64 / linux
 ```
 
 The .NET build does **not** depend on npm. When the report front-end changes, rebuild
-`template.html` by hand and commit the checked-in copy — `dist/` is gitignored and the copy under
+`template.html` by hand and commit the checked-in copy — `dist-next/` is gitignored and the copy under
 `Resources/` is the build input:
 
 ```bash
-cd src/report-template && npm run build
-cp dist/template.html ../ForenSight.Core/Resources/template.html
+cd src/report-template && npm run build:next
+cp dist-next/template.html ../ForenSight.Core/Resources/template.html
 ```
 
 ## Global standards — every cross-cutting improvement applies to EVERY module (operator rule, 2026-10-09)
