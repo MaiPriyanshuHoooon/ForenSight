@@ -1168,3 +1168,7 @@ Built from the 2026-11-12 sweep replay (213,014 facts). The elevated sweep that 
 | crossplatform.carving | DONE (already reads once) |
 | deleted, mobile, wallet | N/A |
 | `ContentSanitizer.HashAndPreview` | OPEN (low) — binary bodies still re-hash |
+
+## Back-fill — Wording (standard added 2026-11-19, `docs/WRITING-STANDARD.md`)
+
+Every module's user-facing text needs the wording standard applied: its footprint `Detail` prose, finding and status text, artefact-type description (`sub-artifact-briefs.json`), and column labels. The one-pass rewrite of every existing module is tracked in `docs/HANDOFF-WORDING-PASS.md` (Phase 3: agents C1, C2, C3 ×2, B1, R1–R3). A module is back-filled when its text passes the guard tests and the DOM-text sweep. A module added later must pass the standard before it is done.
