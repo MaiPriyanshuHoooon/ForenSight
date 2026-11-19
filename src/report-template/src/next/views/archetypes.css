@@ -38,6 +38,7 @@
 .pt-fold { color: var(--label-3); font-style: italic; }
 
 /* matrix */
+.pt-wrap:has(> .mx) { padding: 0; } /* sticky headers pin inside scroller padding, leaving a see-through strip */
 .mx { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-subhead); }
 .mx th { position: sticky; top: 0; background: var(--canvas-raised); z-index: 2; padding: var(--s3); font-size: var(--fs-footnote); color: var(--label-3); font-weight: 600; text-align: center; border-bottom: 1px solid var(--hairline); }
 .mx th:first-child, .mx td:first-child { text-align: left; position: sticky; left: 0; background: var(--canvas-raised); z-index: 1; min-width: 260px; max-width: 340px; }
