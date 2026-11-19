@@ -27,7 +27,7 @@
 - [x] Phase 1: mockups built and reviewed; operator chose a wording-only pass (§3)
 - [x] Phase 2: delete dead legacy report code and its tests (`04fabd0`; old `npm run build` entry removed too; npm test 165/165)
 - [x] **Gate:** operator approved the direction 2026-11-20 (§3)
-- [ ] Phase 3: parallel rewrite (R1, R2, R3, B1, C1, C2, C3a, C3b, G1)
+- [~] Phase 3: parallel rewrite — 9 agents running (see §6)
 - [ ] Phase 4: manual prose
 - [ ] Phase 5: guard tests (JS `wording.test.mjs` and a C# source scan)
 - [ ] Phase 6: merge, build, run both suites once, splice into 5 reports, Brave route sweep, review and audit, iPhone regen, one final sweep per OS
@@ -75,3 +75,19 @@ Each brief is paste-ready.
 - Write one-line code comments.
 - Compile-check only (`npm run build:next` / `dotnet build ForenSight.sln -c Release`). Update the tests that pin the strings you change. Do not run the full suites; the main session runs them once.
 - Do not commit unless the brief says so.
+
+### Phase 3 shared brief (paste before each agent's own task)
+
+```
+COMMON RULES (ForenSight wording pass, Phase 3). Repo: "/Users/priyanshu/Desktop/Forensic Tool/ForenSight".
+1. Read CLAUDE.md, docs/WRITING-STANDARD.md (THE rule — every string you touch must pass it) and docs/HANDOFF-WORDING-PASS.md §1 and §3.
+2. WORDS ONLY. Do not move, resize, add or remove cards, sections, columns, controls or animations, except the approved changes in HANDOFF §3 that your brief assigns to you. Delete repeated lines and filler inside a card; shrink long paragraphs to one short sentence. Report-UI agents apply the `apple-design` skill only to text hierarchy; never change layout.
+3. Tone: like a commercial triage product (Magnet OUTRIDER-style): short Title Case labels, one-line neutral facts, plain common words, no explanation the investigator does not need to act. British/Indian spelling. Glossary terms (artefact, artefact type, finding, correlated finding, Triage Assessment, Scan Activity Log, excluded as system activity, analyser). No you/your/we/the tool, no banned words, no intent attribution, no developer refs (Gateway #, §, CLAUDE.md, milestone codes), no raw enum names, no all-caps emphasis.
+4. NEVER change: evidence values, rule IDs, data/JSON keys, sub-artifact names (they are keys), file names (facts.json, footprint.json), `${...}` variables, or the machine-read prefixes in WRITING-STANDARD §7 (text up to the marker stays byte-identical; rewrite only after it). If you change a string that some code parses, update the parser so it accepts BOTH old and new wording.
+5. Update the tests that pin the strings you change (only your own). Compile-check only (`npm run build:next` for report work; `dotnet build ForenSight.sln -c Release` for C#) — do NOT run the full test suites; at the end run ONLY the test files/classes you edited (C#: `dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~<Class>" < /dev/null`, foreground, with a timeout; never broad pkill).
+6. One-line code comments. Do not touch files outside your ownership list; if a needed change is in someone else's file, list it in your report.
+7. Do NOT commit, do NOT copy template.html into Resources (the main session does both).
+8. Report: files changed, notable rewrites (5–10 before→after examples), redundancies removed (list), anything you could not verify or that needs an operator decision, tests touched and their result.
+```
+
+Phase 3 agents launched 2026-11-20, all on Sonnet. R1 (shell, dashboard, integrity, critical, malware, field labels, names.js), R2 (correlation, flow strip, timeline, evidence map, activity, network, system, search, gallery), R3 (phone screens, archetypes, report-groups) and B1 (sub-artifact-briefs.json) work in the main tree. C1 (analysers + noise-rules), C2 (Core + CLI + DisplayNames), C3a (windows/crossplatform/common footprint), C3b (macos/linux/mobile footprint) and G1 (GUI) each work in their own worktree and commit to their own branch. The perf agent (HANDOFF-ROUND11 §4 B) also works in a worktree.
