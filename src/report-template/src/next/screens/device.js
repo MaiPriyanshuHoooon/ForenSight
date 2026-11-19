@@ -157,7 +157,7 @@ function networkTab(host, app, ds) {
   const hdrs = el("div", { class: "hd2" }), gh = el("div", { class: "dev-net" });
   const mv = el("b", {}, "1");
   const f = filters(ds, { calls: true }, () => build());
-  const card = vizCard({ title: "Call Network", sub: "Calls only: phone owner, channels, then people grouped by call count. Drag to pan. Scroll to zoom. Click a person for details.",
+  const card = vizCard({ title: "Call Network", sub: "Calls only: phone owner, channels, then people grouped by call count. Drag a node to move it. Use Unpin to release. Scroll to zoom. Click a person for details.",
     onZoom: (z) => G?.zoom(G.zoom() * z, 250), onReset: () => G?.zoomToFit(300, 50), onExpand: () => setTimeout(() => { G?.width(gh.clientWidth).height(gh.clientHeight); G?.zoomToFit(300, 50); }, 120),
     extraTools: [el("button", { type: "button", class: "txt", title: "Unpin all nodes", "aria-label": "Unpin all nodes", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub && !n.ghost) n.fx = n.fy = undefined; }); cal?.relayout(); } }, "Unpin")],
     ctrl: [el("label", { class: "ev-date" }, ["Minimum ", mv, " calls", el("input", { type: "range", min: 1, max: 20, value: 1, "aria-label": "Minimum calls", style: "width:140px", onInput: (e) => { st.min = +e.target.value; mv.textContent = e.target.value; build(); } })]),

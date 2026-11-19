@@ -93,7 +93,7 @@ export function mount(host, app, ctx) {
     ...protos.map((p) => pickChip(p, st.proto, p, () => { filter(); })),
     chip("Include Loopback", true, (on) => { st.loopback = on; filter(); }),
     el("span", { class: "grow" }), count, el("span", { class: "vw-search" }, [icon("search"), q])]));
-  const c = card({ title: "Connection Graph", sub: "Processes are blue, remote hosts amber, listening addresses grey. Drag to pan. Scroll to zoom.", cls: "" });
+  const c = card({ title: "Connection Graph", sub: "Processes are blue, remote hosts amber, listening addresses grey. Drag a node to move it. Scroll to zoom.", cls: "" });
   const fit = () => { const xs = N.map((n) => n.x), ys = N.map((n) => n.y), x0 = Math.min(...xs) - 50, x1 = Math.max(...xs) + 50, y0 = Math.min(...ys) - 40, y1 = Math.max(...ys) + 50, k = Math.min(W / (x1 - x0), H / (y1 - y0), 1.6); pz.set(k, (W - (x1 - x0) * k) / 2 - x0 * k, (H - (y1 - y0) * k) / 2 - y0 * k); };
   const tools = toolsFor(c.card, { ...pz, reset: fit }); c.card.querySelector(".vw-card-h").appendChild(tools);
   c.body.appendChild(sv);
