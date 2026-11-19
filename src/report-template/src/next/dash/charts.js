@@ -6,6 +6,16 @@ import { tip, vizTools } from "../shell/kit.js";
 import { cleanText } from "../shell/text.js";
 
 let uid = 0;
+// one shared resize/route listener; a card that left the page is dropped, so a dashboard visit leaves nothing behind
+const resizers = new Set();
+let resizerOn = false;
+const prune = () => { for (const x of [...resizers]) if (!x.card.isConnected && (x.seen || performance.now() - x.t0 > 3000)) resizers.delete(x); };
+function onResize(card, fn) {
+  const r = { card, fn, seen: false, t0: performance.now() }; resizers.add(r); setTimeout(() => { r.seen ||= card.isConnected; }, 1000);
+  if (resizerOn) return; resizerOn = true;
+  window.addEventListener("hashchange", () => setTimeout(prune, 0));
+  window.addEventListener("resize", () => { for (const x of [...resizers]) { if (x.card.isConnected) { x.seen = true; x.fn(); } } prune(); });
+}
 /** A card with title, view tools and a body; expand pins it over the page with a scrim. onZoom(dir), onReset(), onExpand(on) are optional hooks. */
 export function vizCard({ title, sub, extra, onZoom, onReset, onExpand, legend, span = "" }) {
   const body = el("div", { class: "chart-wrap" });
@@ -178,7 +188,7 @@ export function severityCard(app, { byModule, overall, refine }) {
     svg.addEventListener("click", (e) => { const m = rs[+e.target.dataset?.m]; if (m) app.go(`#/m/${encodeURIComponent(m.id)}`); });
     vc.body.replaceChildren(svg);
   }
-  window.addEventListener("resize", () => vc.card.isConnected && mode === "bar" && draw());
+  onResize(vc.card, () => mode === "bar" && draw());
   const NAMES = { "critical-solid": "Critical", "critical-fde": "Critical, encryption", "critical-ioc": "Critical, live indicator", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
   tip.bind(vc.body, "[data-k]", (t) => { const k = t.dataset.k, m = t.dataset.m != null ? byModule[+t.dataset.m] : null, c = +t.dataset.c; const tier = k.startsWith("critical") ? "critical" : k; return { title: `${NAMES[k]}${m ? `: ${m.label}` : ""}`, rows: [[`${num(c)} facts`, "", tier]], note: m ? "Click to open this module" : null }; });
   requestAnimationFrame(draw);
@@ -243,7 +253,7 @@ export function footprintCard(app) {
   }
   tip.bind(vc.body, "[data-e]", (t) => { const e = entries[+t.dataset.e]; return e && { title: `${KINDS.find(([k]) => k === e.Kind)?.[1] ?? e.Kind}, ${e.elapsedMinutes.toFixed(1)} min in`, rows: [["Module", e.ModuleId ?? ""]], note: e.Detail }; });
   requestAnimationFrame(draw);
-  window.addEventListener("resize", () => vc.card.isConnected && draw());
+  onResize(vc.card, draw);
   return vc.card;
 }
 void icon;

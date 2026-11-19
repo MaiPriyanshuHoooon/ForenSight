@@ -12,7 +12,9 @@ import { coverIndex } from "../views/gallery-nav.js";
 import { pageHead, empty, card } from "../shell/ui.js";
 import { RANK } from "./gallery-model.js";
 
-const PAGE = 120, SIZES = [{ key: "112px", label: "Small" }, { key: "150px", label: "Medium" }, { key: "210px", label: "Large" }];
+const PAGE = 120, FIRST = 36, idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 200 }) : setTimeout(fn, 16));
+let fillTok = 0;
+const SIZES = [{ key: "112px", label: "Small" }, { key: "150px", label: "Medium" }, { key: "210px", label: "Large" }];
 const SEV = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 
 export async function mount(host, app) {
@@ -42,15 +44,18 @@ export async function mount(host, app) {
 
   const info = (i) => ({ note: i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open the record", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
   const tileOf = (i, list) => { const openPhoto = (card, pi, from) => zoomPhotos({ cards: list, card, pi, info, from }); return hitTile(i, list, { open, clampRO, openPhoto, onClick: (e) => openPhoto(i, coverIndex(i), e.currentTarget) }); };
-  function draw() {
+  function draw(sync) {
     const list = tiles.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || [...i.kinds].some((k) => st.kind.has(k))) && (!st.src.size || i.srcs.some((s) => st.src.has(s.mod))) && (!st.loc || i.region) && (!st.q || i.hay.includes(st.q)));
     list.sort(st.sort === "new" ? (a, b) => b.t - a.t || RANK[b.tier] - RANK[a.tier] || a.file.localeCompare(b.file) : (a, b) => RANK[b.tier] - RANK[a.tier] || b.region - a.region || a.kind.localeCompare(b.kind) || a.file.localeCompare(b.file));
     status.textContent = `${fmtN(list.length)} of ${fmtN(tiles.length)} pictures`;
-    root.replaceChildren(...(list.length ? [el("div", { class: "ct-row hg-row" }, list.slice(0, st.lim).map((i) => tileOf(i, list)))] : [el("div", { class: "av-empty" }, "No picture matches these filters.")]),
+    const shown = list.slice(0, st.lim), row = el("div", { class: "ct-row hg-row" }, shown.slice(0, sync ? shown.length : FIRST).map((i) => tileOf(i, list))), my = ++fillTok;
+    let at = row.children.length; const fill = () => { if (my !== fillTok || !row.isConnected) return; const t0 = performance.now(); while (at < shown.length && performance.now() - t0 < 8) row.append(tileOf(shown[at++], list)); if (at < shown.length) idle(fill); };   // the rest of the page arrives in idle chunks
+    if (at < shown.length) idle(fill);
+    root.replaceChildren(...(list.length ? [row] : [el("div", { class: "av-empty" }, "No picture matches these filters.")]),
       ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)} left)`)] : []));
   }
   // print shows every tile, loaded now, so the page is a complete catalogue
-  const beforePrint = () => { st.lim = Infinity; draw(); root.querySelectorAll("img[loading=lazy]").forEach((im) => { im.loading = "eager"; }); };
+  const beforePrint = () => { st.lim = Infinity; draw(true); root.querySelectorAll("img[loading=lazy]").forEach((im) => { im.loading = "eager"; }); };
   window.addEventListener("beforeprint", beforePrint);
   draw();
   return { unmount() { clampRO.disconnect(); window.removeEventListener("beforeprint", beforePrint); } };

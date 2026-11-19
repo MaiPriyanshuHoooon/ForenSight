@@ -3,10 +3,10 @@ import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, SEV, TIER_LABE
 import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
 import "./dossier.css";
-import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "../../modules/smart-match.js";
+import { expand, boundaryIncludes } from "../../modules/smart-match.js";
+import { tallyConcepts } from "./search-concepts.js";
 
 const PAGE = 100;   // matches are drawn a page at a time as you scroll; nothing is dropped and the summary always holds the true total
-const CONCEPT_SAMPLE = 40000;
 
 // raw stored strings only, exactly as main's Filter Search matches
 const blobOf = (f) => [f.ModuleId ?? "", f.SubArtifact ?? "", ...Object.values(f.Fields ?? {}).filter((v) => v != null).map(String)].join(" ").toLowerCase();
@@ -26,7 +26,7 @@ function mark(value, lit, expSub, expBound) {
 }
 
 // the index and the common-term counts live at module level: built once in the background after first paint, instant on every return visit
-export const W = { facts: null, blobs: new Map(), done: new Map(), pending: new Map(), idx: null };
+export const W = { facts: null, blobs: new Map(), done: new Map(), tally: null, idx: null };
 export const blobFor = (f) => { let b = W.blobs.get(f); if (b == null) W.blobs.set(f, (b = blobOf(f))); return b; };
 const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); // message-channel yield: no timer clamping
 const poolOf = (facts, scope) => (scope ? facts.filter((f) => f.ModuleId === scope) : facts);
@@ -34,31 +34,17 @@ const indexAll = (facts) => (W.idx ??= (async () => {
   let t = performance.now();
   for (const f of facts) { blobFor(f); if (performance.now() - t > 10) { await tick(); t = performance.now(); } }
 })());
-/** Common-term counts for one scope, computed once; resolves to [{c, n, hi}]. */
+/** Common-term counts for one scope: one sliced pass tallies every scope at once, on first use of Filter Search. */
 function concepts(facts, key) {
-  if (!W.pending.has(key)) W.pending.set(key, (async () => {
-    await indexAll(facts);
-    const p = poolOf(facts, key), out = [];
-    for (const c of CONCEPTS) {
-      await tick();
-      const set = expand(c); let n = 0;
-      for (let i = 0; i < Math.min(p.length, CONCEPT_SAMPLE); i++) { const b = blobFor(p[i]); if (set.substring.some((t) => b.includes(t)) || set.boundary.some((t) => boundaryIncludes(b, t))) n++; }
-      out.push({ c, n, hi: HIGH_VALUE.has(c) });
-    }
-    const res = out.filter((x) => x.n); W.done.set(key, res); return res;
-  })());
-  return W.pending.get(key);
+  W.tally ??= indexAll(facts).then(() => tallyConcepts(facts, blobFor, { yieldFn: tick })).then((m) => { for (const [k, v] of m) W.done.set(k, v); return m; });
+  return W.tally.then((m) => m.get(key) ?? []);
 }
-/** Called once after first paint: loads facts, builds the index, then every scope's common terms, in idle slices. */
+/** Starts the warm-up (index, then common terms); called when Filter Search first opens, never at boot. */
 export function warmSearch(app) {
-  const idle = globalThis.requestIdleCallback ?? ((fn) => setTimeout(fn, 200));
-  idle(async () => {
-    const facts = (W.facts ??= await app.allFacts());
-    await concepts(facts, "");
-    const ids = [...new Set(facts.map((f) => f.ModuleId))].filter((id) => id !== "analyzers.correlation");
-    for (const id of ids) await concepts(facts, id);
-  });
+  return Promise.resolve(W.facts ?? app.allFacts()).then((facts) => { W.facts ??= facts; return concepts(facts, ""); });
 }
+/** Just the blob index, for the first dock search; sliced, off the critical path. */
+export function warmIndex(app) { return Promise.resolve(W.facts ?? app.allFacts()).then((facts) => { W.facts ??= facts; return indexAll(facts); }); }
 
 export function mount(host, app, opts = {}) {
   let pendingTerm = opts.args?.[0] || null; // #/search/<term> is a literal hand-off (e.g. a finding id)
@@ -98,7 +84,9 @@ export function mount(host, app, opts = {}) {
       const row = (label, list) => list.length ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 var(--s2)" }, label), el("div", { class: "filters", style: "margin:0" }, list.map((x) => el("button", { type: "button", class: "chip", onClick: () => { input.value = x.c; run(); input.focus(); } }, [x.hi ? el("i", { class: "sevdot medium", "aria-hidden": "true" }) : null, x.c, el("span", { class: "n c-3" }, fmt(x.n))])))] : [];
       sugg.append(...row("High-value terms found in this report", present.filter((x) => x.hi).sort((a, b) => b.n - a.n)), ...row("Also present", present.filter((x) => !x.hi).sort((a, b) => b.n - a.n).slice(0, 14)));
     }
-    const tOf = (f) => { for (const [k, v] of Object.entries(f.Fields ?? {})) if (/_utc$/.test(k) && v) { const t = Date.parse(v); if (!Number.isNaN(t)) return t; } return null; };
+    const tKey = new Map();   // sub-artifact -> the _utc field that last gave a valid time, tried first
+    const scanT = (f, skip) => { for (const [k, v] of Object.entries(f.Fields ?? {})) if (k !== skip && /_utc$/.test(k) && v) { const t = Date.parse(v); if (!Number.isNaN(t)) { tKey.set(f.SubArtifact, k); return t; } } return null; };
+    const tOf = (f) => { const k = tKey.get(f.SubArtifact), v = k && f.Fields?.[k]; if (v) { const t = Date.parse(v); if (!Number.isNaN(t)) return t; } return scanT(f, k); };
     const day = (t) => new Date(t).toISOString().slice(0, 10);
     // the matching fields come first, each shown around the hit, so a listed record always shows why it matched (main's card)
     function card(f, hl) {
@@ -143,7 +131,7 @@ export function mount(host, app, opts = {}) {
     const fit = () => { const top = results.getBoundingClientRect().top, h = `${Math.max(260, Math.round(innerHeight - top - 20))}px`; results.style.height = h; side.style.height = h; side.style.maxHeight = "none"; side.style.overflowY = "auto"; };   // both cards share one top line and one height
     window.addEventListener("resize", fit); onUnmount.push(() => window.removeEventListener("resize", fit));
     let runTok = 0, io = null, view = null;   // view: the current result set, grouped by module, ready to be drawn a page at a time
-    const stopIO = () => { io?.disconnect(); io = null; };
+    const stopIO = () => { io?.disconnect(); io = null; }; onUnmount.push(stopIO);
     function setCardScope(id) {
       cardScope = id; modAll?.setAttribute("aria-pressed", String(!id)); modBtns.forEach(([b, v]) => b.setAttribute("aria-pressed", String(v === id)));
       renderCards();

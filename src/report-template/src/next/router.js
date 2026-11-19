@@ -55,8 +55,7 @@ export function startRouter(host, app) {
       host.page.appendChild(notice("This page could not be built", "Its data failed to decode or render, so nothing here can be read as a finding, not even an absence of one. The complete record is in facts.json beside this report.", String(e?.message ?? e)));
     }
     if (keepY != null) { window.scrollTo(0, keepY); return; }
-    document.querySelector(".main")?.scrollIntoView?.({ block: "start" });
-    window.scrollTo(0, 0);
+    requestAnimationFrame(() => window.scrollTo(0, 0));   // after the page's first layout, not a forced one
   }
   window.addEventListener("hashchange", apply);
   onDisplayTimezoneChange(apply);

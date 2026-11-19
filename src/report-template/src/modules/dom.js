@@ -99,12 +99,30 @@ function formatterFor(zone) {
   });
 }
 
+const slowOffsetMs = (tSec) => { // exact offset at one second, from the zone's own formatter
+  zoneFormatter ??= formatterFor(displayZone);
+  const p = Object.fromEntries(zoneFormatter.formatToParts(new Date(tSec * 1000)).map(({ type, value }) => [type, value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - tSec * 1000;
+};
+const offCache = new Map(); // 15-minute UTC bucket -> offset in ms, or null where the zone changes inside the bucket (exact path)
+function offsetMsAt(ms) {
+  const b = Math.floor(ms / 9e5); let v = offCache.get(b);
+  if (v === undefined) { const o1 = slowOffsetMs(b * 900), o2 = slowOffsetMs(b * 900 + 899); v = o1 === o2 ? o1 : null; offCache.set(b, v); }
+  return v;
+}
+const p2 = (n) => String(n).padStart(2, "0");
+
 /** Wall-clock fields of `d` in the display zone plus that zone's offset from UTC, in whole minutes. */
 function zoneParts(d) {
+  const ms = d.getTime(), tSec = Math.floor(ms / 1000), off = offsetMsAt(ms);
+  if (off !== null) { // fast path: shift by the cached offset and read UTC fields
+    const w = new Date(tSec * 1000 + off), y = w.getUTCFullYear();
+    if (y >= 1000 && y <= 9999) return { p: { year: String(y), month: p2(w.getUTCMonth() + 1), day: p2(w.getUTCDate()), hour: p2(w.getUTCHours()), minute: p2(w.getUTCMinutes()), second: p2(w.getUTCSeconds()) }, offsetMinutes: Math.round(off / 60000) };
+  }
   zoneFormatter ??= formatterFor(displayZone);
   const p = Object.fromEntries(zoneFormatter.formatToParts(d).map(({ type, value }) => [type, value]));
   const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
-  const offsetMinutes = Math.round((wall - Math.floor(d.getTime() / 1000) * 1000) / 60000);
+  const offsetMinutes = Math.round((wall - tSec * 1000) / 60000);
   return { p, offsetMinutes };
 }
 
@@ -123,7 +141,7 @@ export function setDisplayTimeZone(zone, atIso) {
     return false;
   }
   displayZone = zone;
-  zoneFormatter = null;
+  zoneFormatter = null; offCache.clear();
   zoneApplied = true;
   // A UTC choice is rendered as plain UTC ("… UTC", never "+00:00") with no second toggle state.
   zoneIsUtc = /^(Etc\/)?(UTC|UCT|Universal|Zulu)$/i.test(zone);

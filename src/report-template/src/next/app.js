@@ -11,6 +11,8 @@ import { MERGED_HIT_SUBS, mergeHits, galleryTiles } from "./screens/gallery-mode
 // B owns views/drawer.js; load it on demand so a missing file cannot break the build.
 const drawerMods = import.meta.glob("./views/drawer.js");
 
+const yieldMain = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+
 export async function createApp(shell, hooks = {}) {
   const footprint = Array.isArray(shell.FootprintEntries) ? shell.FootprintEntries : [];
   const meta = shell.ScanMetadata ?? {};
@@ -71,7 +73,7 @@ export async function createApp(shell, hooks = {}) {
     async subFacts(moduleId, sub) { return (await load(moduleId)).get(sub) ?? []; },
     // every island, raw as collected, Triage Verdict excluded
     allFacts() {
-      return (all ??= Promise.all(modules.map((m) => readModuleFacts(m.Id))).then((l) => l.flat().filter((f) => f.SubArtifact !== "Triage Verdict")));
+      return (all ??= (async () => { const l = []; for (const m of modules) { l.push(await readModuleFacts(m.Id)); await yieldMain(); } return l.flat().filter((f) => f.SubArtifact !== "Triage Verdict"); })()); // one island per task, so paint and input run between decodes
     },
     // every picture that carries a matched value, merged per picture and value; memoized, shared by the Gallery screen and the sidebar entry
     pictures() {

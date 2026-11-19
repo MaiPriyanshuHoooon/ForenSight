@@ -11,3 +11,5 @@
   .gl-grid { --tile: 130px !important; }
   .gl-grid .hg-cell { break-inside: avoid; }
 }
+.gl-grid .hg-cell { content-visibility: auto; contain-intrinsic-size: auto 260px; }   /* off-screen tiles skip layout and paint */
+@media print { .gl-grid .hg-cell { content-visibility: visible; } }
