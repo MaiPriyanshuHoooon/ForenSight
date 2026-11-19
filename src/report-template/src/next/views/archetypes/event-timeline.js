@@ -56,7 +56,7 @@ export function mount(host, app, ctx) {
   const bar = [];
   if (cats.length > 1) for (const [c, n] of cats.slice(0, 8)) bar.push(pickChip(c, st.cats, c, () => { redo(); }, n));
   const nf = groups.filter((g) => g.outcome === "Failure").reduce((a, g) => a + g.n, 0);
-  if (nf) bar.push(chip("Failures only", false, (on) => { st.fail = on; redo(); }, nf));
+  if (nf) bar.push(chip("Failures Only", false, (on) => { st.fail = on; redo(); }, nf));
   if (users.length > 1) for (const [u, n] of users.slice(0, 5)) bar.push(pickChip(u, st.users, u, () => { redo(); }, n));
   host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search events")]));
   const stage = el("div", { class: "av-stage tl-stage" });
@@ -84,7 +84,7 @@ export function mount(host, app, ctx) {
       r.addEventListener("click", go); r.addEventListener("keydown", (e) => e.key === "Enter" && go());
       wrap.appendChild(r);
     }
-    stage.replaceChildren(...nodes, ...(list.length ? [] : [el("div", { class: "av-empty" }, "No event matches.")]), ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)})`)] : []));
+    stage.replaceChildren(...nodes, ...(list.length ? [] : [el("div", { class: "av-empty" }, "No events match these filters.")]), ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)})`)] : []));
   }
   draw();
   return { destroy() {} };

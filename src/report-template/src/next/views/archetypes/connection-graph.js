@@ -14,7 +14,7 @@ export function mount(host, app, ctx) {
   const nodes = new Map(), edges = new Map();
   const node = (id, kind, label) => { if (!nodes.has(id)) nodes.set(id, { id, kind, label, facts: [], x: W / 2 + (Math.random() - .5) * 300, y: H / 2 + (Math.random() - .5) * 300, vx: 0, vy: 0, fixed: false, deg: 0 }); return nodes.get(id); };
   for (const f of ctx.facts) {
-    const x = f.Fields, who = x.owner_command ?? (x.pid != null ? `pid ${x.pid}` : "owner not resolved"), p = node(`p:${who}`, "process", who); p.facts.push(f); // null pid/command must not print "pid null"
+    const x = f.Fields, who = x.owner_command ?? (x.pid != null ? `pid ${x.pid}` : "Owner not recorded"), p = node(`p:${who}`, "process", who); p.facts.push(f); // null pid/command must not print "pid null"
     const rem = x.remote_address && x.remote_address !== "*:*" ? x.remote_address : null;
     const t = rem ? node(`r:${hostOf(rem)}`, "remote", hostOf(rem)) : node(`l:${x.local_address}`, "listen", x.local_address);
     t.facts.push(f);
@@ -62,7 +62,7 @@ export function mount(host, app, ctx) {
     g.addEventListener("pointerdown", (ev) => {
       ev.stopPropagation(); g.setPointerCapture(ev.pointerId); moved = false; n.fixed = true; sx = ev.clientX; sy = ev.clientY;
       const mv = (m) => { if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return; const b = sv.getBoundingClientRect(), t = pz.get(); moved = true; n.x = ((m.clientX - b.left) * (W / b.width) - t.x) / t.k; n.y = ((m.clientY - b.top) * (H / b.height) - t.y) / t.k; paint(); };
-      const up = () => { g.removeEventListener("pointermove", mv); g.removeEventListener("pointerup", up); if (!moved) open(n.facts[0], n.facts, { title: n.label, subtitle: `${n.facts.length} connection(s)` }); };
+      const up = () => { g.removeEventListener("pointermove", mv); g.removeEventListener("pointerup", up); if (!moved) open(n.facts[0], n.facts, { title: n.label, subtitle: `${n.facts.length} ${n.facts.length === 1 ? "connection" : "connections"}` }); };
       g.addEventListener("pointermove", mv); g.addEventListener("pointerup", up);
     });
     g.addEventListener("keydown", (e) => { if (e.key === "Enter") open(n.facts[0], n.facts, { title: n.label }); });
@@ -89,11 +89,11 @@ export function mount(host, app, ctx) {
   const q = el("input", { type: "search", class: "vw-input", placeholder: "Search process or address", "aria-label": "Search connections" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); filter(); });
   host.appendChild(el("div", { class: "av-bar" }, [
-    seg([{ key: "all", label: "All" }, { key: "ESTABLISHED", label: "Connected" }, { key: "LISTEN", label: "Listening / other" }], "all", (k) => { st.state = k; filter(); }, "Connection state").node,
+    seg([{ key: "all", label: "All" }, { key: "ESTABLISHED", label: "Connected" }, { key: "LISTEN", label: "Listening or Other" }], "all", (k) => { st.state = k; filter(); }, "Connection state").node,
     ...protos.map((p) => pickChip(p, st.proto, p, () => { filter(); })),
-    chip("Include loopback", true, (on) => { st.loopback = on; filter(); }),
+    chip("Include Loopback", true, (on) => { st.loopback = on; filter(); }),
     el("span", { class: "grow" }), count, el("span", { class: "vw-search" }, [icon("search"), q])]));
-  const c = card({ title: "Who talks to whom", sub: "Processes in blue, remote hosts in amber, listening addresses in grey. Drag a node and it stays; scroll to zoom.", cls: "" });
+  const c = card({ title: "Connection Graph", sub: "Processes are blue, remote hosts amber, listening addresses grey. Drag to pan. Scroll to zoom.", cls: "" });
   const fit = () => { const xs = N.map((n) => n.x), ys = N.map((n) => n.y), x0 = Math.min(...xs) - 50, x1 = Math.max(...xs) + 50, y0 = Math.min(...ys) - 40, y1 = Math.max(...ys) + 50, k = Math.min(W / (x1 - x0), H / (y1 - y0), 1.6); pz.set(k, (W - (x1 - x0) * k) / 2 - x0 * k, (H - (y1 - y0) * k) / 2 - y0 * k); };
   const tools = toolsFor(c.card, { ...pz, reset: fit }); c.card.querySelector(".vw-card-h").appendChild(tools);
   c.body.appendChild(sv);

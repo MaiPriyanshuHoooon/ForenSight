@@ -16,13 +16,13 @@ function mk(fact) {
   const mech = (f.mechanism ?? "").split("\n").filter(Boolean), kvMech = mech.length > 1 && mech.every((l) => l.includes(": "));
   return el("div", { class: "ss-rec", style: "display:grid;gap:var(--s4)" }, [
     el("section", { class: "vw-card ss-card" }, [
-      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3)" }, [el("h2", { style: "margin:0;font-size:var(--fs-title3)" }, "RAM Capture Manifest"), degraded ? pill("Degraded / unsupported", "off") : pill("Captured", "on"), loaded ? pill("Kernel code loaded", "off") : null]),
-      degraded ? el("div", { class: "vw-note warn", style: "margin-top:var(--s4)" }, [el("div", {}, [el("b", {}, "No full physical RAM image was produced. "), f.degraded_reason || "Reason not recorded."])]) : null,
-      partial.length ? el("div", { style: "margin-top:var(--s4)" }, [el("h3", {}, "Partial process minidumps, NOT full physical RAM"), el("ul", { style: "margin:0;padding-left:var(--s5)" }, partial.map((d) => el("li", { class: "mono", style: "overflow-wrap:anywhere" }, d)))]) : null,
+      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3)" }, [el("h2", { style: "margin:0;font-size:var(--fs-title3)" }, "RAM Capture Manifest"), degraded ? pill("Degraded or unsupported", "off") : pill("Captured", "on"), loaded ? pill("Kernel code loaded", "off") : null]),
+      degraded ? el("div", { class: "vw-note warn", style: "margin-top:var(--s4)" }, [el("div", {}, [el("b", {}, "No full RAM image was produced. "), f.degraded_reason || "Reason not recorded."])]) : null,
+      partial.length ? el("div", { style: "margin-top:var(--s4)" }, [el("h3", {}, "Partial process minidumps (not a full RAM image)"), el("ul", { style: "margin:0;padding-left:var(--s5)" }, partial.map((d) => el("li", { class: "mono", style: "overflow-wrap:anywhere" }, d)))]) : null,
     ]),
     group("Acquisition", [
       row("Host OS", f.os), row("Format", f.format),
-      row(fallback ? "RAM size on host (lower-bound estimate)" : "Physical RAM on host", f.physical_ram_bytes ? fmtBytes(f.physical_ram_bytes) : null),
+      row(fallback ? "RAM Size (estimated minimum)" : "Physical RAM on host", f.physical_ram_bytes ? fmtBytes(f.physical_ram_bytes) : null),
       row("RAM size probe", f.physical_ram_source, true), row("Elevated at capture time", yn(f.elevated)), row("Kernel driver or module loaded", yn(f.driver_or_module_loaded)),
       row("Acquire start (UTC)", f.acquire_start_utc ? fmtDateTimeUtc(f.acquire_start_utc) : null), row("Acquire end (UTC)", f.acquire_end_utc ? fmtDateTimeUtc(f.acquire_end_utc) : null), row("Duration", f.acquire_start_utc && f.acquire_end_utc ? fmtDuration(f.acquire_start_utc, f.acquire_end_utc) : null),
       kvMech ? null : row("Mechanism", f.mechanism),
@@ -30,11 +30,11 @@ function mk(fact) {
     kvMech ? group("Mechanism", mech.map((l) => { const i = l.indexOf(": "); return row(l.slice(0, i), l.slice(i + 2)); })) : null,
     degraded ? null : group("Image", [
       row("Filename", f.filename, true), row("Byte size", f.byte_count ? fmtBytes(f.byte_count) : null), row("SHA-256", f.sha256, true), row("MD5", f.md5, true),
-      row("Destination path (absolute, source of truth)", f.destination_path, true), row("Relative path (from this report's folder)", f.relative_path, true),
+      row("Destination Path (absolute)", f.destination_path, true), row("Relative Path (from report folder)", f.relative_path, true),
     ]),
     !degraded && f.relative_path ? el("div", {}, [el("a", { class: "vw-btn primary", href: relativeHref(f.relative_path), download: f.filename || "" }, `Download memory image (${f.filename ?? f.relative_path})`),
-      el("p", { class: "ss-prose", style: "margin:var(--s2) 0 0;color:var(--label-3)" }, "Resolves against this report's own folder, so it works when report.html and the image sit together. On different media the link may not open; the absolute path above is the source of truth.")]) : null,
-    el("section", { class: "vw-card ss-card" }, [el("h3", {}, "Footprint disclosure"), el("p", { class: "ss-prose", style: "margin:0" }, f.footprint_disclosure || "No disclosure recorded.")]),
+      el("p", { class: "ss-prose", style: "margin:var(--s2) 0 0;color:var(--label-3)" }, "The link opens only when report.html and the image are in the same folder. Otherwise use the absolute path above.")]) : null,
+    el("section", { class: "vw-card ss-card" }, [el("h3", {}, "Scan Activity Log"), el("p", { class: "ss-prose", style: "margin:0" }, f.footprint_disclosure || "No activity recorded.")]),
   ].filter(Boolean));
 }
 

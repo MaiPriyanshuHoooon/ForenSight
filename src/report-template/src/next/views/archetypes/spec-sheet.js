@@ -29,7 +29,7 @@ export function mount(host, app, ctx) {
     const heroSrc = rest.filter(([, v]) => String(v).length <= 24 && !ID_LIKE.test(String(v))).slice(0, 3), heroKeys = new Set(heroSrc.map(([k]) => k));
     const hero = heroSrc.map(([k, v]) => { const t = show(k, v), i = t.indexOf(" ("); return el("div", { class: "vw-card ss-stat" }, [el("div", { class: "v" }, i > 0 ? t.slice(0, i) : t), el("div", { class: "l" }, fieldLabelFor(k) + (i > 0 ? ` ${t.slice(i + 1)}` : ""))]); }); // big figure stays readable, the raw value rides in the label
     const wrap = el("div", { class: "ss-rec" }, [
-      el("div", { class: "av-bar" }, [el("button", { type: "button", class: "vw-btn", onClick: () => open(f, ctx.facts) }, "Open full record")]),
+      el("div", { class: "av-bar" }, [el("button", { type: "button", class: "vw-btn", onClick: () => open(f, ctx.facts) }, "Open Details")]),
       hero.length ? el("div", { class: "ss-hero" }, hero) : null,
       el("div", { class: "ss-grid" }, [
         group("Details", rest.filter(([k]) => !heroKeys.has(k))),
@@ -43,7 +43,7 @@ export function mount(host, app, ctx) {
   const facts = ctx.facts;
   const stage = el("div", {});
   facts.slice(0, 2).forEach((f, i) => { // one sheet per record (the app-like file-type pages carry 1-2)
-    if (facts.length > 1) stage.appendChild(el("h2", { class: "ss-rec-h" }, f.Fields?.record_type ? String(f.Fields.record_type).replace(/^./, (c) => c.toUpperCase()) : `Record ${i + 1}`));
+    if (facts.length > 1) stage.appendChild(el("h2", { class: "ss-rec-h" }, f.Fields?.record_type ? String(f.Fields.record_type).replace(/^./, (c) => c.toUpperCase()) : `Artefact ${i + 1}`));
     stage.appendChild(mk(f));
   });
   host.appendChild(stage);

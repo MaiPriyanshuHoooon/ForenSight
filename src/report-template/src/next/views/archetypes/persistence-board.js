@@ -18,8 +18,8 @@ export function mount(host, app, ctx) {
   const userT = (f) => USER_PATH.test(targetOf(f.Fields));
   const q = el("input", { type: "search", class: "vw-input", placeholder: "Search name or program", "aria-label": "Search" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more.clear(); draw(); });
-  host.appendChild(el("div", { class: "av-bar" }, [chip("Runs from a user folder", false, (on) => { st.user = on; draw(); }, ctx.facts.filter(userT).length),
-    ctx.facts.some((f) => f.Fields.run_at_load != null) ? chip("Starts at login", false, (on) => { st.login = on; draw(); }, ctx.facts.filter((f) => String(f.Fields.run_at_load) === "True").length) : null,
+  host.appendChild(el("div", { class: "av-bar" }, [chip("Runs from User Folder", false, (on) => { st.user = on; draw(); }, ctx.facts.filter(userT).length),
+    ctx.facts.some((f) => f.Fields.run_at_load != null) ? chip("Starts at Login", false, (on) => { st.login = on; draw(); }, ctx.facts.filter((f) => String(f.Fields.run_at_load) === "True").length) : null,
     ...scopes.map((s) => pickChip(s, st.scopes, s, () => { draw(); })), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
   const board = el("div", { class: "pb-board", style: `--cols:${Math.min(cols.size, 4)}` });
   host.appendChild(board);
@@ -32,14 +32,14 @@ export function mount(host, app, ctx) {
       return el("section", { class: "vw-card pb-col", style: "padding:14px;background:var(--fill-3)" }, [el("div", { style: "display:flex;justify-content:space-between;margin:2px 4px 10px" }, [el("h3", { class: "av-title" }, name), el("span", { class: "av-meta" }, `${fmtN(shown.length)} of ${fmtN(list.length)}`)]),
         el("div", { class: "pb-scroll" }, [...shown.slice(0, lim).map((f) => {
           const x = f.Fields, t = targetOf(x), flags = [];
-          if (x.scope) flags.push(`${x.scope[0].toUpperCase()}${x.scope.slice(1)} scope`); if (userT(f)) flags.push("Runs from user folder"); if (String(x.run_at_load) === "True") flags.push("Starts at login"); if (String(x.keep_alive) === "present") flags.push("Restarts if stopped"); if (String(x.disabled) === "True") flags.push("Disabled"); if (x.finding_refs) flags.push("Referenced by a finding");
+          if (x.scope) flags.push(`${x.scope[0].toUpperCase()}${x.scope.slice(1)} scope`); if (userT(f)) flags.push("Runs from User Folder"); if (String(x.run_at_load) === "True") flags.push("Starts at Login"); if (String(x.keep_alive) === "present") flags.push("Restarts if Stopped"); if (String(x.disabled) === "True") flags.push("Disabled"); if (x.finding_refs) flags.push("Linked to a Finding");
           const c = el("button", { type: "button", style: "display:block;width:100%;text-align:left;padding:10px 12px;margin-bottom:8px;border-radius:var(--r-row);background:var(--fill-2);box-shadow:0 0 0 1px var(--hairline) inset" }, [
             el("div", { style: "display:flex;gap:8px;align-items:center" }, [el("b", { style: "overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;white-space:nowrap" }, highlight(nameOf(x), terms, [], [])), isScored(f) ? sevPill(f) : null]),
             t ? el("div", { class: "av-mono", style: "margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: t }, [...highlight(basename(t.split(" ")[0]), terms, [], []), el("span", { style: "opacity:.6" }, `  ${dirname(t.split(" ")[0])}`)]) : null,
             flags.length ? el("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, flags.map((s) => el("span", { class: "vw-flag" }, s))) : null]);
           c.addEventListener("click", () => open(f, shown, { title: nameOf(x), subtitle: `${name}${x.scope ? ", " + x.scope : ""}` })); return c;
         }), shown.length > lim ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.more.set(name, lim + 60); draw(); } }, `Show more (${fmtN(shown.length - lim)})`) : null,
-        !shown.length ? el("div", { class: "av-empty" }, "None match.") : null].filter(Boolean))]);
+        !shown.length ? el("div", { class: "av-empty" }, "No items match these filters.") : null].filter(Boolean))]);
     }));
   }
   draw();

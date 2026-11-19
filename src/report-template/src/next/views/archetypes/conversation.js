@@ -16,7 +16,7 @@ const callLabel = (x) => {
   return { miss, text: `${dir} ${kind}`, detail: x.answered === "true" || Number(x.duration_seconds) > 0 ? `lasted ${fmtDur(x.duration_seconds)}` : (x.call_outcome ?? "") };
 };
 const noticeText = (x) => x.notice_text || (x.new_subject ? `Subject changed to "${x.new_subject}"` : x.affected_members ? `${x.action ?? "Group event"}: ${x.affected_members}` : (x.action ?? x.message_type ?? "Group event"));
-const previewOf = (it) => it.k === "c" ? callLabel(it.x).text : it.k === "e" ? noticeText(it.x) : isDeleted(it.x) ? "This message was deleted" : (it.x.body || it.x.message_type || it.x.attachment_names || "");
+const previewOf = (it) => it.k === "c" ? callLabel(it.x).text : it.k === "e" ? noticeText(it.x) : isDeleted(it.x) ? "Message deleted" : (it.x.body || it.x.message_type || it.x.attachment_names || "");
 
 export function mount(host, app, ctx) {
   const open = opener(app);
@@ -42,7 +42,7 @@ export function mount(host, app, ctx) {
       t.items.sort((a, b) => a.ts - b.ts);
       const dated = t.items.filter((i) => i.ts);
       t.last = dated.length ? dated[dated.length - 1].ts : 0; t.first = dated.length ? dated[0].ts : 0;
-      t.title = t.group ? (t.chat || "(unnamed group)") : (t.chat || t.name || t.peer || "(unknown)");
+      t.title = t.group ? (t.chat || "No name recorded") : (t.chat || t.name || t.peer || "(unknown)");
       t.pk = t.group ? "" : peerKey(t.peer);
       t.preview = previewOf(t.items[t.items.length - 1]);
       t.hay = null;
@@ -84,12 +84,12 @@ export function mount(host, app, ctx) {
   const rail = el("div", { class: "l cv-rail" }), main = el("div", { class: "cv-main" });
   const filtering = () => st.dir !== "all" || st.kind !== "all" || st.del || st.hit;
   const dirItems = [{ key: "all", label: "All" }, { key: "sent", label: "Sent" }, { key: "recv", label: "Received" }];
-  const kindItems = [{ key: "all", label: "Everything" }, { key: "text", label: "Text" }, { key: "media", label: "Media" }, ...(mode === "m" ? [{ key: "calls", label: "Calls" }, { key: "notices", label: "Notices" }] : [])];
+  const kindItems = [{ key: "all", label: "All" }, { key: "text", label: "Text" }, { key: "media", label: "Media" }, ...(mode === "m" ? [{ key: "calls", label: "Calls" }, { key: "notices", label: "Notices" }] : [])];
   host.appendChild(el("div", { class: "av-bar" }, [
     mode === "e" ? null : seg(dirItems, "all", (k) => { st.dir = k; redraw(); }, "Direction").node,
     mode === "m" ? seg(kindItems, "all", (k) => { st.kind = k; redraw(); }, "Kind").node : null,
-    chip("Deleted only", false, (on) => { st.del = on; redraw(); }),
-    ctx.facts.some((f) => f.Fields.finding_refs) ? chip("Linked to a finding", false, (on) => { st.hit = on; redraw(); }) : null,
+    chip("Deleted Only", false, (on) => { st.del = on; redraw(); }),
+    ctx.facts.some((f) => f.Fields.finding_refs) ? chip("Linked to a Finding", false, (on) => { st.hit = on; redraw(); }) : null,
     el("span", { class: "grow" }), searchBox((q) => { st.q = q; st.rail = RAIL_PAGE; drawRail(); }, "Search conversations and text"),
   ].filter(Boolean)));
   const stage = el("div", { class: "av-stage cv-stage" }, [rail, main]);
@@ -112,7 +112,7 @@ export function mount(host, app, ctx) {
     });
     rail.replaceChildren(...[el("div", { class: "av-meta cv-railhead" }, `${fmtN(ts.length)} conversation${ts.length === 1 ? "" : "s"}`), ...rows,
       ts.length > st.rail ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.rail += RAIL_PAGE; drawRail(); } }, `Show more (${fmtN(ts.length - st.rail)})`) : null,
-      ts.length ? null : el("div", { class: "av-empty" }, "No conversation matches.")].filter(Boolean));
+      ts.length ? null : el("div", { class: "av-empty" }, "No conversations match these filters.")].filter(Boolean));
   }
 
   function bubble(it, t, terms) {
@@ -131,9 +131,9 @@ export function mount(host, app, ctx) {
       t.group && !out && who ? el("div", { class: "cv-who" }, who) : null,
       attach && !del ? el("div", { class: "cv-att" }, [icon("file", 16), el("div", {}, [el("div", { class: "cv-attn" }, trunc(String(x.attachment_names ?? x.media_title ?? x.attachment_type ?? `${x.attachment_count} attachment(s)`).split(/[;|]/)[0], 60)), el("div", { class: "av-meta" }, [x.attachment_type, x.attachment_size_bytes ? fmtBytes(Number(x.attachment_size_bytes)) : null, x.duration_seconds ? fmtDur(x.duration_seconds) : null].filter(Boolean).join(" · "))])]) : null,
       kind === "location" && !del ? el("div", { class: "cv-att" }, [icon("target", 16), el("div", {}, `Location ${x.gps_latitude}, ${x.gps_longitude}`)]) : null,
-      del ? "This message was deleted" : body ? el("div", { class: "cv-text" }, terms.length ? highlight(trunc(body, 1500), terms, [], []) : trunc(body, 1500)) : (!attach && x.message_type ? el("div", { class: "cv-text" }, x.message_type) : null),
+      del ? "Message deleted" : body ? el("div", { class: "cv-text" }, terms.length ? highlight(trunc(body, 1500), terms, [], []) : trunc(body, 1500)) : (!attach && x.message_type ? el("div", { class: "cv-text" }, x.message_type) : null),
       !del && x.media_title && body !== x.media_title ? el("div", { class: "av-meta" }, x.media_title) : null,
-      el("div", { class: "cv-meta" }, [it.ts ? hhmm(it.ts) : "", x.read_utc || x.read === "true" ? "Read" : "", x.finding_refs ? el("span", { class: "vw-flag" }, "Linked to a finding") : null]),
+      el("div", { class: "cv-meta" }, [it.ts ? hhmm(it.ts) : "", x.read_utc || x.read === "true" ? "Read" : "", x.finding_refs ? el("span", { class: "vw-flag" }, "Linked to a Finding") : null]),
     ]);
     b.addEventListener("click", go);
     return el("div", { class: `cv-row ${out ? "out" : "in"}` }, [b]);
@@ -141,7 +141,7 @@ export function mount(host, app, ctx) {
 
   function drawMain() {
     const t = st.sel;
-    if (!t) { main.replaceChildren(el("div", { class: "av-empty" }, "Nothing matches the current filters.")); return; }
+    if (!t) { main.replaceChildren(el("div", { class: "av-empty" }, "No messages match these filters.")); return; }
     const terms = st.tq ? [st.tq] : [];
     const items = t.items.filter((i) => pass(i) && (!st.tq || `${i.x.body ?? ""} ${i.x.attachment_names ?? ""} ${i.x.media_title ?? ""}`.toLowerCase().includes(st.tq)));
     const shown = items.slice(Math.max(0, items.length - st.lim));
@@ -152,11 +152,11 @@ export function mount(host, app, ctx) {
       nodes.push(bubble(it, t, terms));
     }
     const counts = [t.n.m ? `${fmtN(t.n.m)} message${t.n.m === 1 ? "" : "s"}` : null, t.n.c ? `${fmtN(t.n.c)} call${t.n.c === 1 ? "" : "s"}` : null, t.n.e ? `${fmtN(t.n.e)} notice${t.n.e === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
-    const q = el("input", { type: "search", class: "vw-input", placeholder: "Find in this conversation", "aria-label": "Find in this conversation", value: st.tq });
+    const q = el("input", { type: "search", class: "vw-input", placeholder: "Find in conversation", "aria-label": "Find in conversation", value: st.tq });
     q.addEventListener("input", () => { st.tq = q.value.trim().toLowerCase(); st.lim = THREAD_PAGE; const pos = q.selectionStart; drawMain(); const n = main.querySelector("input"); n.focus(); n.setSelectionRange(pos, pos); });
     const scroller = el("div", { class: "cv-scroll" }, [
       items.length > shown.length ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { const h = scroller.scrollHeight; st.lim += 300; drawMain(); const s = main.querySelector(".cv-scroll"); s.scrollTop = s.scrollHeight - h; } }, `Show earlier (${fmtN(items.length - shown.length)})`) : null,
-      ...nodes, items.length ? null : el("div", { class: "av-empty" }, "Nothing in this conversation matches."),
+      ...nodes, items.length ? null : el("div", { class: "av-empty" }, "No messages in this conversation match."),
     ].filter(Boolean));
     main.replaceChildren(
       el("div", { class: "cv-head" }, [monogram(t.title), el("div", { class: "cv-hmid" }, [el("h3", { class: "av-title" }, t.title), el("div", { class: "av-meta" }, [t.group ? "Group conversation" : (t.peer && t.peer !== t.title ? t.peer : "Conversation"), counts, t.first ? `${shortDay(t.first)} to ${shortDay(t.last)}` : null].filter(Boolean).join(" · "))]), el("span", { class: "vw-search" }, [icon("search"), q])]),

@@ -5,7 +5,7 @@ import { fmtInstant, fmtN, highlight } from "../../../modules/dom.js";
 
 const TEXT = ["command", "message"], WHO = ["shell", "process"], TIME = ["timestamp_utc"];
 const pick = (x, keys) => keys.find((k) => x[k] != null && x[k] !== "");
-const RISKY = [[/\bsudo\b/, "Elevates"], [/\b(curl|wget)\b/, "Downloads"], [/\brm\s+-[a-z]*r/, "Deletes recursively"], [/\bchmod\s+\+?[0-7]*x|\bchmod\s+[0-7]*7/, "Makes executable"], [/\b(base64|openssl\s+enc)\b/, "Encodes"], [/\b(nc|ncat|ssh|scp)\b/, "Network tool"], [/\bsecurity\s+(find|dump)/, "Reads keychain"]];
+const RISKY = [[/\bsudo\b/, "Elevates"], [/\b(curl|wget)\b/, "Downloads"], [/\brm\s+-[a-z]*r/, "Recursive delete"], [/\bchmod\s+\+?[0-7]*x|\bchmod\s+[0-7]*7/, "Makes executable"], [/\b(base64|openssl\s+enc)\b/, "Encodes"], [/\b(nc|ncat|ssh|scp)\b/, "Network tool"], [/\bsecurity\s+(find|dump)/, "Reads Keychain"]];
 export const viable = (facts) => facts.length >= 10 && facts.some((f) => pick(f.Fields ?? {}, TEXT));
 
 function tokens(cmd) {
@@ -31,8 +31,8 @@ export function mount(host, app, ctx) {
   const q = el("input", { type: "search", class: "vw-input", placeholder: "Search", "aria-label": "Search" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more = 300; draw(); });
   const nRisky = rows.filter(riskOf).length;
-  host.appendChild(el("div", { class: "av-bar" }, [...(whos.size > 1 ? [...whos].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, n]) => pickChip(w || "(none)", st.who, w, () => { st.more = 300; draw(); }, n)) : []), nRisky ? chip("Notable commands", false, (on) => { st.risky = on; draw(); }, nRisky) : null,
-    seg([{ key: "new", label: "Newest first" }, { key: "old", label: "Oldest first" }], "new", (k) => { st.newest = k === "new"; draw(); }, "Order").node, el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
+  host.appendChild(el("div", { class: "av-bar" }, [...(whos.size > 1 ? [...whos].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, n]) => pickChip(w || "(none)", st.who, w, () => { st.more = 300; draw(); }, n)) : []), nRisky ? chip("Notable Commands", false, (on) => { st.risky = on; draw(); }, nRisky) : null,
+    seg([{ key: "new", label: "Newest First" }, { key: "old", label: "Oldest First" }], "new", (k) => { st.newest = k === "new"; draw(); }, "Order").node, el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])].filter(Boolean)));
   const term = el("div", { class: "av-stage", style: "padding:10px;max-height:calc(100vh - 260px);overflow:auto;font-family:var(--font);font-variant-numeric:tabular-nums;font-size:12.5px;background:var(--canvas-raised)" });
   host.appendChild(term);
   function draw() {
@@ -51,7 +51,7 @@ export function mount(host, app, ctx) {
       row.addEventListener("click", go); row.addEventListener("keydown", (e) => e.key === "Enter" && go());
       return row;
     });
-    term.replaceChildren(...nodes, ...(list.length ? [] : [el("div", { class: "av-empty" }, "Nothing matches.")]), ...(list.length > st.more ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.more += 500; draw(); } }, `Show more (${fmtN(list.length - st.more)} left)`)] : []));
+    term.replaceChildren(...nodes, ...(list.length ? [] : [el("div", { class: "av-empty" }, "No commands match these filters.")]), ...(list.length > st.more ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.more += 500; draw(); } }, `Show more (${fmtN(list.length - st.more)} left)`)] : []));
   }
   draw();
   return { destroy() {} };

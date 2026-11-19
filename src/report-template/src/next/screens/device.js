@@ -157,7 +157,7 @@ function networkTab(host, app, ds) {
   const hdrs = el("div", { class: "hd2" }), gh = el("div", { class: "dev-net" });
   const mv = el("b", {}, "1");
   const f = filters(ds, { calls: true }, () => build());
-  const card = vizCard({ title: "Call network", sub: "Calls only: phone owner, channels, then people grouped by call count. Drag to pan. Scroll to zoom. Click a person for details.",
+  const card = vizCard({ title: "Call Network", sub: "Calls only: phone owner, channels, then people grouped by call count. Drag to pan. Scroll to zoom. Click a person for details.",
     onZoom: (z) => G?.zoom(G.zoom() * z, 250), onReset: () => G?.zoomToFit(300, 50), onExpand: () => setTimeout(() => { G?.width(gh.clientWidth).height(gh.clientHeight); G?.zoomToFit(300, 50); }, 120),
     extraTools: [el("button", { type: "button", class: "txt", title: "Unpin all nodes", "aria-label": "Unpin all nodes", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub && !n.ghost) n.fx = n.fy = undefined; }); cal?.relayout(); } }, "Unpin")],
     ctrl: [el("label", { class: "ev-date" }, ["Minimum ", mv, " calls", el("input", { type: "range", min: 1, max: 20, value: 1, "aria-label": "Minimum calls", style: "width:140px", onInput: (e) => { st.min = +e.target.value; mv.textContent = e.target.value; build(); } })]),
@@ -168,7 +168,7 @@ function networkTab(host, app, ds) {
   card.body.style.overflow = "hidden";
   const legend = el("div", { class: "ev-leg" }, [...[...ds.CH, "SMS"].map((k, i) => el("span", {}, [el("i", { style: `background:var(${SERIES[i % SERIES.length]})` }), k])), el("span", {}, [el("i", { style: "background:var(--label-1)" }), "Saved contact"]), el("span", {}, [el("i", { style: "border:2px solid var(--label-2)" }), "Not saved"])]);
   card.node.appendChild(legend);
-  const TIERS = [["Inner circle", "20+ calls", (t) => t >= 20], ["Regular", "10 to 19", (t) => t >= 10 && t < 20], ["Occasional", "3 to 9", (t) => t >= 3 && t < 10], ["One-offs", "1 or 2", (t) => t < 3]];
+  const TIERS = [["Inner Circle", "20+ calls", (t) => t >= 20], ["Regular", "10 to 19", (t) => t >= 10 && t < 20], ["Occasional", "3 to 9", (t) => t >= 3 && t < 10], ["One-Offs", "1 or 2", (t) => t < 3]];
   // one tier column: people in rows of up to six, the busiest nearest the channels
   const place = (list, col, ci) => {
     const R = 22, SX = 44, SY = 28, ns = Math.min(6, Math.ceil(list.length / R) || 1), mr = Math.max(5, ...list.map((n) => n.r)), sx = Math.max(SX, mr * 2 + 14), rows = [];
@@ -178,7 +178,7 @@ function networkTab(host, app, ds) {
     col.half = ((ns - 1) * sx) / 2;
   };
   const layoutFlow = (ch, pe) => {
-    cols = [{ label: "Phone owner", x: 0, half: 0 }, { label: "Channels", noun: "channels", x: 210, half: 0, n: ch.length }];
+    cols = [{ label: "Phone Owner", x: 0, half: 0 }, { label: "Channels", noun: "channels", x: 210, half: 0, n: ch.length }];
     const gy = Math.max(78, 2 * Math.max(...ch.map((c) => c.r), 0) + 26), rank = new Map(ch.map((c, i) => [c.ch, i]));
     ch.forEach((c, i) => { c.tx = 210; c.ty = (i - (ch.length - 1) / 2) * gy; });
     let x = 210;
@@ -330,8 +330,8 @@ function overview(host, app, facts, ds) {
   const sevd = facts.filter((f) => f.Severity && (f.ModuleId?.startsWith("mobile.") || f.ModuleId === "analyzers.keywordhash" || f.SubArtifact === "Correlated Finding")), tiers = { critical: 0, high: 0, medium: 0, low: 0 }; sevd.forEach((f) => tiers[severityTier(f)]++);
   const nHigh = tiers.critical + tiers.high, fmtDay = (t) => new Date(t).toISOString().slice(0, 10);
   // header: name, type and OS, extraction chips, identity facts
-  host.appendChild(el("section", { class: "dz-pane dz-card dev-hero" }, [el("div", { class: "dev-ic" }, ico("phone", 34)), el("div", { style: "min-width:0;flex:1" }, [el("div", { class: "flex gap3", style: "flex-wrap:wrap;align-items:center" }, [el("h2", { class: "dz-title" }, src.Model || (isIphone ? "iPhone" : "Android phone")), el("span", { class: "dz-pill" }, `${isIphone ? "iPhone" : "Android"}${src.OsVersion ? ` · ${src.OsVersion}` : ""}`), el("span", { class: "dz-pill" }, `${src.ExtractionType || "Logical"} extraction`)]),
-    el("div", { class: "dev-ver" }, [lab("OS", src.OsVersion), lab(isIphone ? "UDID" : "Serial", src.Identifier), lab("Collected via", src.ConnectedVia), lab("Manufacturer", src.Manufacturer)])])]));
+  host.appendChild(el("section", { class: "dz-pane dz-card dev-hero" }, [el("div", { class: "dev-ic" }, ico("phone", 34)), el("div", { style: "min-width:0;flex:1" }, [el("div", { class: "flex gap3", style: "flex-wrap:wrap;align-items:center" }, [el("h2", { class: "dz-title" }, src.Model || (isIphone ? "iPhone" : "Android device")), el("span", { class: "dz-pill" }, `${isIphone ? "iPhone" : "Android"}${src.OsVersion ? ` · ${src.OsVersion}` : ""}`), el("span", { class: "dz-pill" }, `${src.ExtractionType || "Logical"} Extraction`)]),
+    el("div", { class: "dev-ver" }, [lab("OS", src.OsVersion), lab(isIphone ? "UDID" : "Serial", src.Identifier), lab("Collected Via", src.ConnectedVia), lab("Manufacturer", src.Manufacturer)])])]));
   // risk summary (seize verdict when the scan carries one, else the indicator check and the severity mix) beside the stat tiles
   const riskBody = el("div", {}, el("p", { class: "dz-empty" }, "Loading Triage Assessment…")), counts0 = new Set(phone.map((f) => `${f.ModuleId}|${f.SubArtifact}`)), people = ds?.empty === false ? ds.PP?.length : 0;
   const tile = (v, k) => el("div", { class: "dz-tile" }, [el("div", { class: "v" }, fmt(v)), el("div", { class: "k" }, k)]);
@@ -343,7 +343,7 @@ function overview(host, app, facts, ds) {
     const head = V ? [el("div", { class: "flex gap3", style: "align-items:baseline;flex-wrap:wrap" }, [el("span", { class: "t-title3", style: "font-weight:680" }, V.word), el("span", { class: "dz-pill num" }, `Score ${fmt(V.score)}`), V.confidence ? el("span", { class: "dz-pill" }, `Confidence: ${V.confidence}`) : null]), el("div", { class: "dz-bar", style: "margin:var(--s3) 0" }, el("i", { style: `width:${Math.max(4, Math.min(100, V.score))}%;background:${col}` })), V.text ? el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s3)" }, V.text) : null]
       : [el("div", { class: "dz-bar", style: "margin:var(--s2) 0 var(--s3)" }, ["critical", "high", "medium", "low"].filter((k) => tiers[k]).map((k) => el("i", { style: `width:${(tiers[k] / (sevd.length || 1)) * 100}%;background:${SEV[k]}` })))];
     const mixed = ["critical", "high", "medium", "low"].filter((k) => tiers[k]).map((k) => `${fmt(tiers[k])} ${TIER_LABEL[k]}`).join(" · ");
-    const chkTxt = indicatorCheck(app.footprint, facts), items = [...why, mixed ? `Findings: ${mixed}` : "No findings recorded", chkTxt ? { clean: "No spyware indicator matches", hit: `${fmt(chkTxt.hits.length)} spyware indicator match(es)`, "not-run": "Spyware indicator check not run" }[chkTxt.state] : null].filter(Boolean);
+    const chkTxt = indicatorCheck(app.footprint, facts), items = [...why, mixed ? `Findings: ${mixed}` : "No findings recorded", chkTxt ? { clean: "No spyware indicator matches", hit: `${fmt(chkTxt.hits.length)} spyware indicator ${chkTxt.hits.length === 1 ? "match" : "matches"}`, "not-run": "Spyware indicator check not run" }[chkTxt.state] : null].filter(Boolean);
     riskBody.replaceChildren(...head, el("ul", { class: "dz-bullets" }, items.map((x) => el("li", {}, x))), ...(V?.caveat ? [el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, V.caveat)] : []));
   };
   paint(null);
@@ -364,7 +364,7 @@ function overview(host, app, facts, ds) {
       const mx = Math.max(1, ...bins), bw = W / bins.length, sp2 = rk === "24h" ? 36e5 : (hi - from + 1) / bins.length, ticks = [];
       // month labels where the month turns (hours every six in the 24 hour view), thinned so they never touch
       let lastKey = null, lastX = -99; bins.forEach((_, i) => { const d = new Date(toLocal(from + i * sp2)), key = rk === "24h" ? (d.getUTCHours() % 6 === 0 ? d.getUTCHours() : null) : (rk === "7d" ? d.getUTCDate() : d.getUTCMonth() * 100 + d.getUTCFullYear()); if (key == null || key === lastKey || i * bw - lastX < 52) return; lastKey = key; lastX = i * bw; ticks.push([i * bw, rk === "24h" ? `${pad(d.getUTCHours())}:00` : rk === "7d" || rk === "30d" ? `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` : `${MON[d.getUTCMonth()]} '${String(d.getUTCFullYear()).slice(2)}`]); });
-      const base = H - AX, svg = S("svg", { viewBox: `0 0 ${W} ${H}`, class: "dz-spark", style: `height:${H}px`, role: "img", "aria-label": `${fmt(set.length)} dated artefacts in this range` }, [...bins.map((v, i) => S("rect", { class: "a", x: i * bw + 1, width: Math.max(1, bw - 2), y: base - (v / mx) * (base - 14), height: (v / mx) * (base - 14), rx: 2 })), S("line", { class: "ax", x1: 0, x2: W, y1: base + .5, y2: base + .5 }), S("text", { class: "tk", x: 0, y: 10 }, `Most in one ${rk === "24h" ? "hour" : "bar"}: ${fmt(mx)}`), ...ticks.flatMap(([x, t]) => [S("line", { class: "ax", x1: x + bw / 2, x2: x + bw / 2, y1: base, y2: base + 4 }), S("text", { class: "tk", x: x + bw / 2, y: H - 3, "text-anchor": "middle" }, t)])]);
+      const base = H - AX, svg = S("svg", { viewBox: `0 0 ${W} ${H}`, class: "dz-spark", style: `height:${H}px`, role: "img", "aria-label": `${fmt(set.length)} dated artefacts in this range` }, [...bins.map((v, i) => S("rect", { class: "a", x: i * bw + 1, width: Math.max(1, bw - 2), y: base - (v / mx) * (base - 14), height: (v / mx) * (base - 14), rx: 2 })), S("line", { class: "ax", x1: 0, x2: W, y1: base + .5, y2: base + .5 }), S("text", { class: "tk", x: 0, y: 10 }, `Peak: ${fmt(mx)}`), ...ticks.flatMap(([x, t]) => [S("line", { class: "ax", x1: x + bw / 2, x2: x + bw / 2, y1: base, y2: base + 4 }), S("text", { class: "tk", x: x + bw / 2, y: H - 3, "text-anchor": "middle" }, t)])]);
       box2.replaceChildren(svg, el("p", { class: "t-footnote c-3", style: "margin:var(--s2) 0 0" }, `${fmt(set.length)} dated artefacts, ${fmtDay(from)} to ${fmtDay(hi)}`));
     };
     host.appendChild(sect("Activity Timeline", null, el("div", {}, [el("div", { style: "margin-bottom:var(--s3)" }, seg(RANGES.map(([k, l]) => ({ key: k, label: l })), "all", (k) => { rk = k; drawA(); }, "Time range").node), box2]))); drawA();
@@ -375,14 +375,14 @@ function overview(host, app, facts, ds) {
   const table = (title, aside, cols, rows) => { if (rows.length) host.appendChild(sect(title, aside, el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, [el("thead", {}, el("tr", {}, cols.map(([h]) => el("th", {}, h)))), el("tbody", {}, rows.map((f) => rowOf(f, cols.map(([, get, cls]) => el("td", { class: cls ?? "" }, get(f.Fields ?? {})))))) ])))); };
   const wifi = phone.filter((f) => f.SubArtifact === "iPhone Wi-Fi Networks" && put(f.Fields?.ssid)).sort((a, b) => String(b.Fields.last_connected_utc ?? "").localeCompare(String(a.Fields.last_connected_utc ?? "")));
   table("Saved Wi-Fi Networks", wifi.length ? el("a", { href: page(wifi[0].ModuleId, wifi[0].SubArtifact) }, `Open All ${fmt(wifi.length)}`) : null,
-    [["Network", (F) => put(F.ssid)], ["Security", (F) => put(F.security_type), "c-w"], ["Last connected", (F) => day(F.last_connected_utc), "c-w"], ["How it was added", (F) => put(F.connect_mode ?? F.how_it_was_added), "c-w"], ["Place", (F) => (F.gps_latitude && F.gps_longitude ? `${(+F.gps_latitude).toFixed(3)}, ${(+F.gps_longitude).toFixed(3)}` : ""), "c-w"]], wifi.slice(0, 8));
+    [["Network", (F) => put(F.ssid)], ["Security", (F) => put(F.security_type), "c-w"], ["Last Connected", (F) => day(F.last_connected_utc), "c-w"], ["How Added", (F) => put(F.connect_mode ?? F.how_it_was_added), "c-w"], ["Location", (F) => (F.gps_latitude && F.gps_longitude ? `${(+F.gps_latitude).toFixed(3)}, ${(+F.gps_longitude).toFixed(3)}` : ""), "c-w"]], wifi.slice(0, 8));
   const procs = phone.filter((f) => f.SubArtifact === "Process Activity" && f.Fields?.process_kind === "Third-party app").sort((a, b) => (b.Fields.network_activity === "Used network") - (a.Fields.network_activity === "Used network") || String(b.Fields.last_seen_utc ?? "").localeCompare(String(a.Fields.last_seen_utc ?? "")));
   table("Processes Seen", procs.length ? el("a", { href: page(procs[0].ModuleId, procs[0].SubArtifact) }, `Third-party apps: ${fmt(procs.length)} of ${fmt(phone.filter((f) => f.SubArtifact === "Process Activity").length)}`) : null,
-    [["App", (F) => put(F.process_name)], ["Network use", (F) => put(F.network_activity), "c-w"], ["Launches", (F) => put(F.launches), "c-n"], ["Last seen", (F) => day(F.last_seen_utc), "c-w"]], procs.slice(0, 8));
+    [["App", (F) => put(F.process_name)], ["Network Use", (F) => put(F.network_activity), "c-w"], ["Launches", (F) => put(F.launches), "c-n"], ["Last Seen", (F) => day(F.last_seen_utc), "c-w"]], procs.slice(0, 8));
   if (people) host.appendChild(sect("Most Frequent Contacts", el("a", { href: "#/calls" }, "Open Call Logs"), el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, el("tbody", {}, [...ds.PP].map((p, i) => [p, i]).filter(([p]) => p.k !== "b").sort((a, b) => ds.ST[b[1]].n - ds.ST[a[1]].n).slice(0, 6).map(([p, i]) => el("tr", { class: "rw", tabindex: "0", onClick: () => openPerson(app, ds, i), onKeydown: (e) => { if (e.key === "Enter") openPerson(app, ds, i); } }, [el("td", {}, p.l), el("td", { class: "c-n" }, `${fmt(ds.ST[i].n)} calls and messages`)])))))));
   const chk = indicatorCheck(app.footprint, facts);
   if (chk) {
-    const tone = { clean: ["clean", "check", "No spyware indicator matches"], hit: ["hit", "warn", `${fmt(chk.hits.length)} indicator match(es)`], "not-run": ["not-run", "warn", "Indicator check not run"] }[chk.state];
+    const tone = { clean: ["clean", "check", "No spyware indicator matches"], hit: ["hit", "warn", `${fmt(chk.hits.length)} indicator ${chk.hits.length === 1 ? "match" : "matches"}`], "not-run": ["not-run", "warn", "Indicator check not run"] }[chk.state];
     host.appendChild(el("section", { class: `card ind-card ${tone[0]}`, style: "margin-top:var(--s5)" }, [el("div", { class: "hd" }, [el("span", { class: "ic" }, ico(tone[1], 18)), el("h3", { class: "t-title3", style: "margin:0" }, tone[2])]),
       chk.state === "not-run" ? el("p", { class: "t-subhead c-2" }, chk.summary.replace(/^Phone indicators: /, "")) : stats([[fmt(chk.indicators), "indicators checked"], [fmt(chk.fileCount), "indicator files"], [fmt(chk.factsChecked), "artefacts compared"]]),
       ...chk.hits.slice(0, 10).map((f) => el("p", { class: "t-subhead mono", style: "margin:4px 0;word-break:break-all" }, `${f.Fields?.malwareName ?? "Indicator"} — ${f.Fields?.matchedValue ?? ""} (${f.Fields?.sourceSubArtifact ?? f.SubArtifact})`)),

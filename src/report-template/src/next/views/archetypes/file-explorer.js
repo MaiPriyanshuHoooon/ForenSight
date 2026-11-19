@@ -28,7 +28,7 @@ export function mount(host, app, ctx) {
     const it = { f, name, node: n, dir: f.Fields.item_type === "Directory" || f.Fields.is_directory === "true" || f.Fields.is_directory === true, flag: flagOf(f), t: tk ? f.Fields[tk] : null, size: f.Fields.file_size ?? f.Fields.size_bytes };
     n.items.push(it); items.push(it);
   }
-  function flagOf(f) { const x = f.Fields; return x.risk_indicator || (x.created_then_deleted ? "Created then deleted" : null) || (String(x.liveness ?? "").startsWith("Provably") ? "Indexed file no longer on disk" : null) || (x.deletion_time_utc ? "Deleted" : null); }
+  function flagOf(f) { const x = f.Fields; return x.risk_indicator || (x.created_then_deleted ? "Created then deleted" : null) || (String(x.liveness ?? "").startsWith("Provably") ? "Indexed file not on disk" : null) || (x.deletion_time_utc ? "Deleted" : null); }
   const tally = (n) => { n.total = n.items.length; for (const k of n.kids.values()) { tally(k); n.total += k.total; } }; tally(root);
   const st = { sel: root, sub: true, type: "all", flagged: false, q: "", open: new Set([root]), more: 300 };
   // open down the first branching path so the tree is not a closed root
@@ -38,7 +38,7 @@ export function mount(host, app, ctx) {
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more = 300; drawList(); });
   const nFlag = items.filter((i) => i.flag).length;
   const types = seg([{ key: "all", label: "All" }, { key: "Folders", label: "Folders" }, ...Object.keys(EXT).map((k) => ({ key: k, label: k }))], "all", (k) => { st.type = k; st.more = 300; drawList(); }, "Type");
-  host.appendChild(el("div", { class: "av-bar" }, [chip("Flagged only", false, (on) => { st.flagged = on; st.more = 300; drawList(); }, nFlag), types.node, chip("Include subfolders", true, (on) => { st.sub = on; st.more = 300; drawList(); }), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
+  host.appendChild(el("div", { class: "av-bar" }, [chip("Flagged Only", false, (on) => { st.flagged = on; st.more = 300; drawList(); }, nFlag), types.node, chip("Include Subfolders", true, (on) => { st.sub = on; st.more = 300; drawList(); }), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
   const tree = el("div", { class: "l", role: "tree", "aria-label": "Folders" }), list = el("div", { class: "r" });
   const stage = el("div", { class: "av-stage av-split" }, [tree, list]);
   host.appendChild(stage);
@@ -75,7 +75,7 @@ export function mount(host, app, ctx) {
       return row;
     });
     list.replaceChildren(head, ...body);
-    if (!rows.length) list.appendChild(el("div", { class: "av-empty" }, "Nothing here matches these filters."));
+    if (!rows.length) list.appendChild(el("div", { class: "av-empty" }, "No items match these filters."));
     if (rows.length > st.more) list.appendChild(el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.more += 400; drawList(); } }, `Show more (${fmtN(rows.length - st.more)} left)`));
   }
   drawTree(); drawList();
