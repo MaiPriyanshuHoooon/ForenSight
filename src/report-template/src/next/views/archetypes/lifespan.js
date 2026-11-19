@@ -9,7 +9,7 @@ const dur = (s) => { s = Number(s); return s >= 3600 ? `${(s / 3600).toFixed(1)}
 
 export function mount(host, app, ctx) {
   const open = opener(app);
-  const rows = ctx.facts.map((f) => ({ f, a: Date.parse(f.Fields.start_utc), b: Date.parse(f.Fields.end_utc), lane: f.Fields.app || basename(f.Fields.bundle_id) || "Unknown", sus: f.Fields.interaction === "sustained" })).filter((r) => Number.isFinite(r.a) && Number.isFinite(r.b));
+  const rows = ctx.facts.map((f) => ({ f, a: Date.parse(f.Fields.start_utc), b: Date.parse(f.Fields.end_utc), lane: f.Fields.app || f.Fields.application || basename(f.Fields.bundle_id || f.Fields.package) || "Unknown", sus: f.Fields.interaction === "sustained" })).filter((r) => Number.isFinite(r.a) && Number.isFinite(r.b));
   const lanes = new Map(); for (const r of rows) { const l = lanes.get(r.lane) ?? { name: r.lane, rows: [], total: 0 }; l.rows.push(r); l.total += r.b - r.a; lanes.set(r.lane, l); }
   const laneList = [...lanes.values()].sort((a, b) => b.total - a.total);
   const min = Math.min(...rows.map((r) => r.a)), max = Math.max(...rows.map((r) => r.b));

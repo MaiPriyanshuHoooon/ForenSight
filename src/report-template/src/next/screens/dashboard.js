@@ -9,7 +9,7 @@ import { footprintCard } from "../dash/charts.js";
 import { buildVerdict } from "../dash/verdict.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
-import { heroCounts, lookFirst, trio } from "../dash/phone.js";
+import { heroCounts, lookFirst, trio, trio2 } from "../dash/phone.js";
 import { buildModel } from "./constellation-model.js";
 import "./top.css";
 
@@ -79,8 +79,8 @@ export function mount(host, app) {
     app.allFacts().then((facts) => {
       if (gone) return;
       const ds = phoneDataset(facts); if (!ds.empty) { relocalize(ds); ds.PP.forEach((p) => { p.l = cleanText(p.l); }); }
-      const { hero } = buildVerdict(app, null, app.truncations, heroCounts(app, facts)), look = lookFirst(app, facts), fp = app.footprint.length ? footprintCard(app) : null, cards = trio(app, facts, ds);
-      body.replaceChildren(...[warnCard, hero, look.list ? section("What needs a look first", `${fmtN(look.counts.high)} High · ${fmtN(look.counts.medium)} Medium`) : null, look.list, cards.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s10)" }, cards) : null, fp ? section("What the tool did") : null, fp, foot].filter(Boolean));
+      const { hero } = buildVerdict(app, null, app.truncations, heroCounts(app, facts)), look = lookFirst(app, facts), fp = app.footprint.length ? footprintCard(app) : null, cards = trio(app, facts, ds), cards2 = trio2(app, facts);
+      body.replaceChildren(...[warnCard, hero, look.list ? section("What needs a look first", `${fmtN(look.counts.high)} High · ${fmtN(look.counts.medium)} Medium`) : null, look.list, cards.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s10)" }, cards) : null, cards2.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s5)" }, cards2) : null, fp ? section("What the tool did") : null, fp, foot].filter(Boolean));
     }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "The findings could not be read"), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
     return { unmount() { gone = true; } };
   }

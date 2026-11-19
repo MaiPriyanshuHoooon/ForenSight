@@ -1,5 +1,5 @@
 // Correlation: findings grouped by what the person was doing; a row opens the finding sheet. Network graph and checks sit behind a toggle and a line.
-import { ct, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide } from "./evkit.js";
+import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide } from "./evkit.js";
 import { parseFinding, checksLine, CORRELATION_MODULE } from "../../modules/correlation.js";
 import { buildChain } from "../../modules/correlation-flow.js";
 import { buildActivity } from "../../modules/correlation-activity.js";

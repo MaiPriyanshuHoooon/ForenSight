@@ -35,7 +35,7 @@ export function lookFirst(app, facts) {
   for (const f of hits) {
     const t = severityTier(f); if (RANK[t] < 1) continue;
     const k = NAME[f.Fields?.entityType ?? f.Fields?.listName] ?? String(f.Fields?.entityType ?? f.Fields?.listName ?? f.SubArtifact), o = g.get(k) ?? { k, n: 0, t, src: new Map(), f };
-    o.n++; if (RANK[t] > RANK[o.t]) { o.t = t; o.f = f; } o.src.set(f.Fields?.sourceSubArtifact, (o.src.get(f.Fields?.sourceSubArtifact) ?? 0) + 1); g.set(k, o);
+    o.n++; if (RANK[t] > RANK[o.t]) { o.t = t; o.f = f; } const sa = f.Fields?.sourceSubArtifact ?? f.SubArtifact; o.src.set(sa, (o.src.get(sa) ?? 0) + 1); g.set(k, o);
   }
   const tiles = [...g.values()].sort((a, b) => RANK[b.t] - RANK[a.t] || b.n - a.n).map((o) => ({ title: o.k, why: `${fmtN(o.n)} ${o.t} in ${[...o.src].sort((a, b) => b[1] - a[1])[0][0]}`, go: () => app.openRecord(o.f, { title: o.f.SubArtifact }), t: o.t }));
   const m = corr.filter((f) => RANK[severityTier(f)] >= 1);
@@ -69,10 +69,37 @@ export function trio(app, facts, ds) {
   const real = (name, n) => app.truncations?.find((t) => t.SubArtifact === name)?.Total ?? n;
   const wa = facts.filter((f) => f.SubArtifact === "WhatsApp Messages"), sms = facts.filter((f) => f.SubArtifact === "Messages");
   if (wa.length || sms.length) {
-    const ch = new Map(); wa.forEach((f) => { const k = f.Fields?.chat_name || f.Fields?.counterpart_name || f.Fields?.counterpart; if (k) ch.set(k, (ch.get(k) ?? 0) + 1); });
-    const top = [...ch].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0]?.[1] ?? 1, groups = facts.filter((f) => f.SubArtifact === "WhatsApp Group Summary").length;
-    out.push(card("Messages", `${fmtN(real("WhatsApp Messages", wa.length) + real("Messages", sms.length))} messages across WhatsApp and SMS.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(real("WhatsApp Messages", wa.length), "WhatsApp"), stat(ch.size, "chats"), stat(groups, "groups"), stat(real("Messages", sms.length), "SMS")]),
-      group("Busiest WhatsApp chats", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "WhatsApp Messages")), n / mx))), real("WhatsApp Messages", wa.length) > wa.length ? foot(`Chats are ranked from the ${fmtN(wa.length)} newest of ${fmtN(real("WhatsApp Messages", wa.length))} WhatsApp messages this report carries; the rest are in facts.json.`) : null].filter(Boolean)), goBtn(sub(facts, "WhatsApp Messages"), "Open WhatsApp messages", app)));
+    // chats rank WhatsApp when there is any, else the SMS threads (an Android phone with no WhatsApp)
+    const lead = wa.length ? "WhatsApp Messages" : "Messages", src = wa.length ? wa : sms, ch = new Map(); src.forEach((f) => { const k = f.Fields?.chat_name || f.Fields?.counterpart_name || f.Fields?.counterpart; if (k) ch.set(k, (ch.get(k) ?? 0) + 1); });
+    const top = [...ch].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0]?.[1] ?? 1, groups = facts.filter((f) => f.SubArtifact === "WhatsApp Group Summary").length, kept = src.length, all = real(lead, kept);
+    const stats = wa.length ? [stat(real("WhatsApp Messages", wa.length), "WhatsApp"), stat(ch.size, "chats"), stat(groups, "groups"), stat(real("Messages", sms.length), "SMS")] : [stat(real("Messages", sms.length), "SMS"), stat(ch.size, "senders and chats")];
+    out.push(card("Messages", `${fmtN(real("WhatsApp Messages", wa.length) + real("Messages", sms.length))} messages across ${wa.length ? "WhatsApp and SMS" : "SMS"}.`, el("div", {}, [el("div", { class: "acal-notes" }, stats),
+      group(wa.length ? "Busiest WhatsApp chats" : "Busiest SMS senders and chats", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, lead)), n / mx))), all > kept ? foot(`Chats are ranked from the ${fmtN(kept)} newest of ${fmtN(all)} ${wa.length ? "WhatsApp messages" : "SMS"} this report carries; the rest are in facts.json.`) : null].filter(Boolean)), goBtn(sub(facts, lead), wa.length ? "Open WhatsApp messages" : "Open Messages", app)));
+  }
+  return out;
+}
+
+/** Apps, pictures and address book as a second row of cards; only for sub-artifacts the phone really has (Android names). */
+export function trio2(app, facts) {
+  const out = [], of = (n) => facts.filter((f) => f.SubArtifact === n), ms = (v) => Date.parse(v ?? ""), day = (t) => new Date(t).toISOString().slice(0, 10), scanEnd = Date.parse(app.meta?.ScanEndUtc ?? "") || Infinity;
+  const use = of("App Usage"), media = of("Media"), con = of("Contacts"), real = (name, n) => app.truncations?.find((t) => t.SubArtifact === name)?.Total ?? n;
+  if (use.length) {
+    const by = new Map(); for (const f of use) { const k = f.Fields?.application || f.Fields?.package; if (!k) continue; const r = by.get(k) ?? { k, n: 0, s: 0 }; r.n++; r.s += Number(f.Fields.duration_seconds) || 0; by.set(k, r); }
+    const top = [...by.values()].sort((a, b) => b.s - a.s).slice(0, 4), mx = Math.max(1, top[0]?.s ?? 1), t = use.map((f) => ms(f.Fields?.start_utc)).filter((x) => x <= scanEnd && x > 0), span = t.length ? `${day(Math.min(...t))} to ${day(Math.max(...t))}` : "";
+    out.push(card("App usage", `${fmtN(real("App Usage", use.length))} sessions over ${fmtN(by.size)} apps${span ? `, ${span}` : ""}.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(hm(use.reduce((x, f) => x + (Number(f.Fields?.duration_seconds) || 0), 0)), "in front"), stat(by.size, "apps")]),
+      group("Most time in front", top.map((r) => mrow(r.k, `${hm(r.s)} in front`, r.n, () => app.go(sub(facts, "App Usage")), r.s / mx)))]), goBtn(sub(facts, "App Usage"), "Open App usage", app)));
+  }
+  if (media.length) {
+    const by = new Map(); for (const f of media) { const k = f.Fields?.album || "No album"; by.set(k, (by.get(k) ?? 0) + 1); }
+    const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0][1], vid = media.filter((f) => /^video/i.test(f.Fields?.mime_type ?? "")).length, shot = media.filter((f) => /screenshot/i.test(f.Fields?.album ?? "")).length;
+    out.push(card("Media", `${fmtN(real("Media", media.length))} pictures and videos listed.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(media.length - vid, "pictures"), stat(vid, "videos"), stat(shot, "screenshots")]),
+      group("Biggest albums", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "Media")), n / mx)))]), goBtn(sub(facts, "Media"), "Open Media", app)));
+  }
+  if (con.length && out.length) { // iPhone keeps its own layout: contacts only join the apps and media row
+    const num = con.filter((f) => f.Fields?.phone_numbers).length, star = con.filter((f) => f.Fields?.starred === "true").length, by = new Map(); con.forEach((f) => { const k = f.Fields?.account_type || "Unknown"; by.set(k, (by.get(k) ?? 0) + 1); });
+    const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0][1];
+    out.push(card("Contacts", `${fmtN(real("Contacts", con.length))} address-book entries.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(num, "with a number"), stat(star, "starred")]),
+      group("Where they are stored", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "Contacts")), n / mx)))]), goBtn(sub(facts, "Contacts"), "Open Contacts", app)));
   }
   return out;
 }

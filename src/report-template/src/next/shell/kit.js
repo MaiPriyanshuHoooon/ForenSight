@@ -180,7 +180,7 @@ export function activityCalendar(dayCounts, opts = {}) {
     tip.bind(g, ".hg-c", (c) => ({ title: `${WD3[+c.dataset.w]} ${String(c.dataset.h).padStart(2, "0")}:00`, rows: [["Recorded acts", fmtN(pat[+c.dataset.w][+c.dataset.h])]] }));
     return el("div", { class: "acal-hours" }, [el("div", { class: "acal-qh" }, [el("b", {}, "When this person is at the machine"), el("span", { class: "c-3" }, `Most active ${WD3[bw]} ${String(bh).padStart(2, "0")}:00. ${Math.round(nightTot / patTot * 100)}% of acts fall between 00:00 and 05:59.`)]), g]);
   };
-  root.append(head, notes, el("div", { class: "acal-body" }, [el("div", { class: "acal-wd", "aria-hidden": "true" }, ["Mon", "", "Wed", "", "Fri", "", ""].map((d) => el("span", {}, d))), el("div", { class: "acal-main" }, [months, grid])]), legend, hourGrid(), strip);
+  root.append(head, notes, el("div", { class: "acal-body" }, [el("div", { class: "acal-wd", "aria-hidden": "true" }, ["Mon", "", "Wed", "", "Fri", "", ""].map((d) => el("span", {}, d))), el("div", { class: "acal-main" }, [months, grid])]), legend, hourGrid() ?? "", strip);
   const drawStrip = () => {
     if (!sel) return strip.replaceChildren();
     const qs = opts.quarter?.(sel), n = counts.get(sel) ?? 0, fl = flags(sel);

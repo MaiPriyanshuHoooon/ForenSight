@@ -336,7 +336,7 @@ function overview(host, app, facts, ds) {
   const riskBody = el("div", {}, el("p", { class: "dz-empty" }, "Reading the verdict…")), counts0 = new Set(phone.map((f) => `${f.ModuleId}|${f.SubArtifact}`)), people = ds?.empty === false ? ds.PP?.length : 0;
   const tile = (v, k) => el("div", { class: "dz-tile" }, [el("div", { class: "v" }, fmt(v)), el("div", { class: "k" }, k)]);
   host.appendChild(el("div", { class: "dz-two", style: "margin-top:var(--s4)" }, [el("section", { class: "dz-pane dz-card", "aria-label": "Risk summary" }, [el("p", { class: "dz-sec" }, "Risk summary"), riskBody]),
-    el("section", { class: "dz-pane dz-card", "aria-label": "Device summary" }, [el("p", { class: "dz-sec" }, "Device summary"), el("div", { class: "dz-tiles", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, [tile(phone.length, "records collected"), tile(nHigh, "High or Critical findings"), tile(counts0.size, "kinds of artifact"), people ? tile(people, "people in the address book") : tile(phone.filter((f) => f.SubArtifact === "Accounts").length, "accounts on the phone")])])]));
+    el("section", { class: "dz-pane dz-card", "aria-label": "Device summary" }, [el("p", { class: "dz-sec" }, "Device summary"), el("div", { class: "dz-tiles", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, [tile(phone.length, "records collected"), tile(nHigh, "High or Critical findings"), tile(counts0.size, "kinds of artifact"), people ? tile(people, "people called or texted") : tile(phone.filter((f) => f.SubArtifact === "Accounts").length, "accounts on the phone")])])]));
   const bullets = [];
   const paint = (V) => {
     const col = V ? (V.tier === "SEIZE" ? SEV.high : V.tier === "REVIEW" ? SEV.medium : SEV.low) : null, why = V ? V.reasons.map((r) => (typeof r === "string" ? r : r.text ?? r.reason ?? r.label ?? "")).filter(Boolean).slice(0, 6) : [];
@@ -355,7 +355,7 @@ function overview(host, app, facts, ds) {
   const gist = (f) => ct(String(f.Fields?.title ?? f.Fields?.matchedValue ?? f.Fields?.name ?? f.Fields?.app ?? f.Fields?.path ?? f.Fields?.address ?? f.SubArtifact)).slice(0, 90);
   if (top.length) host.appendChild(sect("Top findings", el("a", { href: "#/critical" }, "All High and Critical findings"), el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl" }, [el("thead", {}, el("tr", {}, ["Severity", "Finding", "Artifact", "Date"].map((h) => el("th", {}, h)))), el("tbody", {}, top.map((f) => rowOf(f, [el("td", { class: "c-w" }, sevPill(f)), el("td", {}, gist(f)), el("td", { class: "c-w" }, f.Fields?.sourceSubArtifact ?? f.SubArtifact), el("td", { class: "c-w" }, dt(f) == null ? "" : fmtDay(dt(f)))])))]))));
   // activity timeline with a range filter, anchored on the newest record (not on today)
-  const stamps = phone.map(dt).filter((t) => t != null);
+  const scanEnd = Date.parse(meta.ScanEndUtc ?? "") || Infinity, stamps = phone.map(dt).filter((t) => t != null && t >= 9.46e11 && t <= scanEnd); // drop epoch-zero and future-dated records so they cannot stretch the axis
   if (stamps.length > 1) {
     const hi = Math.max(...stamps), RANGES = [["24h", "24 hours", 1], ["7d", "7 days", 7], ["30d", "30 days", 30], ["all", "All", 0]], box2 = el("div", {}); let rk = "all";
     const drawA = () => {

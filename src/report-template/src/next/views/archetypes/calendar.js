@@ -9,7 +9,7 @@ export const viable = (facts) => facts.filter((f) => f.Fields?.day_utc && f.Fiel
 export function mount(host, app, ctx) {
   const open = opener(app);
   const accounts = [...new Set(ctx.facts.map((f) => f.Fields.account ?? "Unattributed"))];
-  const st = { acct: "all", sel: null };
+  const st = { acct: "all", sel: null }, scanDay = String(app.meta?.ScanEndUtc ?? "").slice(0, 10);
   const days = () => { const m = new Map(); for (const f of ctx.facts) { const a = f.Fields.account ?? "Unattributed"; if (st.acct !== "all" && a !== st.acct) continue; const d = f.Fields.day_utc; const e = m.get(d) ?? { day: d, n: 0, q: new Array(96).fill(0), facts: [] }; e.n += Number(f.Fields.total_acts) || 0; String(f.Fields.quarter_hour_counts ?? "").split(",").forEach((v, i) => { if (i < 96) e.q[i] += Number(v) || 0; }); e.facts.push(f); m.set(d, e); } return m; };
   if (accounts.length > 1) host.appendChild(el("div", { class: "av-bar" }, [seg([{ key: "all", label: "Everyone" }, ...accounts.map((a) => ({ key: a, label: a }))], "all", (k) => { st.acct = k; st.sel = null; draw(); }, "Account").node]));
   const stage = el("div", {}), detail = el("div", {});
@@ -17,7 +17,7 @@ export function mount(host, app, ctx) {
   function draw() {
     const m = days(), counts = new Map([...m].map(([d, e]) => [d, e.n]));
     const c = card({ title: "Days with recorded activity", sub: "Darker means more recorded acts that day. Click a day for its quarter-hour profile (UTC)." });
-    c.body.append(activityCalendar(counts, { selected: st.sel, label: "Activity by day", tip: (d, n) => [["Recorded acts", n ? fmtN(n) : "none"]], onDay: (d) => { st.sel = d; drawDetail(days()); } }));
+    c.body.append(activityCalendar(counts, { end: [...counts.keys()].filter((d) => !scanDay || d <= scanDay).sort().pop(), selected: st.sel, label: "Activity by day", tip: (d, n) => [["Recorded acts", n ? fmtN(n) : "none"]], onDay: (d) => { st.sel = d; drawDetail(days()); } }));
     stage.replaceChildren(c.card);
     drawDetail(m);
   }
