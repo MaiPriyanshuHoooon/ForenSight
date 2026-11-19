@@ -121,6 +121,10 @@ When one point appears in two places, keep the better place and delete the other
 
 ## 7. Constraints on rewriting
 
+- **Layout is frozen (operator, 2026-11-20).** Card positions, card sizes, the large SEIZE card and the large keywords stay exactly as they are; this standard changes words, not layout. Repeats and filler inside a card are deleted, and long paragraphs shrink to one short sentence. The only approved structural changes are listed in `docs/HANDOFF-WORDING-PASS.md` §3.
+- **Plain wording on findings screens.** On the Dashboard, Correlated Findings, Flow strip and Timeline, a step says what happened in plain words: the rule's step name ("Account created", "Signed in", "Program ran", "Set to start automatically"), not the artefact-type name ("Account Changes", "Logon Events"). The sidebar and artefact pages keep the standard artefact-type names examiners search for (Prefetch, ShellBags, UserAssist).
+- **Tone reference.** Write the way a commercial triage product presents findings: short labels, one-line facts, no explanation an investigator does not need to act. Prefer common words ("move funds", not "transact").
+
 - Never change evidence: paths, hashes, timestamps, rule IDs, field values or anything extracted from the device.
 - Never state what the scan did not do. Check the code before describing a method, a count or a coverage claim.
 - Keep new text within about 120% of the old length, unless an approved restructure owns the layout.

@@ -24,35 +24,32 @@
 ## 2. Checklist
 
 - [x] Phase 0: `docs/WRITING-STANDARD.md`, the CLAUDE.md "Wording" row, and the `MODULE-INTELLIGENCE-PASS.md` back-fill note
-- [ ] Phase 1: mockups of the 6 restructures, in `reports/wording-mockups/` (gitignored)
+- [x] Phase 1: mockups built and reviewed; operator chose a wording-only pass (§3)
 - [x] Phase 2: delete dead legacy report code and its tests (`04fabd0`; old `npm run build` entry removed too; npm test 165/165)
-- [ ] **Gate:** operator approves the mockups and the standard
+- [x] **Gate:** operator approved the direction 2026-11-20 (§3)
 - [ ] Phase 3: parallel rewrite (R1, R2, R3, B1, C1, C2, C3a, C3b, G1)
 - [ ] Phase 4: manual prose
 - [ ] Phase 5: guard tests (JS `wording.test.mjs` and a C# source scan)
 - [ ] Phase 6: merge, build, run both suites once, splice into 5 reports, Brave route sweep, review and audit, iPhone regen, one final sweep per OS
 - [ ] Phase 7: deliver the redundancies list and the open questions; then the round-11 perf work
 
-## 3. The 6 restructures (for the Phase 1 mockups)
+## 3. Approved changes beyond wording (operator, 2026-11-20 — supersedes the six-restructure mockups)
 
-1. **Dashboard top summary.**
-   - What was scanned: host, OS, target, duration, modules.
-   - What was found: counts by severity.
-   - What to review first: Recommended Actions, then Priority Findings.
-   - Metric row: Artefacts Collected · Excluded as System Activity · Artefacts in Report · Items Examined · Scan Duration · Modules Run.
-2. **Incomplete Modules table:** Module | Status | Reason. Strip the `Not run: ` prefix. A supersede reads "Not run — included in X", not as a failure.
-3. **Correlated finding:**
-   - Title / Severity / Rule (ID plus a plain name, from Coverage `rules[]`).
-   - Why It Matters (one sentence).
-   - Evidence (a table of steps).
-   - Related Artefacts (`finding_refs`).
-4. **Flow strip:**
-   - Numbered steps in time order; undated steps last, marked "No time recorded".
-   - Each step shows [Time] [Artefact type] [Action or value] [Source].
-   - The link reason on each connector.
-   - One reading line.
-5. **Malware coverage card:** rows Scanned · Not Scanned · Method · Engine and Rule Version · Result · Limitations.
-6. **Artefact description card:** Description · Data Recorded · Investigative Relevance, plus the compact Evidence Map version.
+The mockups (`reports/wording-mockups/`) were reviewed. The operator's direction: **do not move or resize any card**; keep the big SEIZE card first and the large keywords. Change tone and wording, delete repeats and filler, and simplify technical terms. Only these structural changes are approved:
+
+1. **Order of work:** the tile list is removed. The single top action shows as one line on the SEIZE (Triage Assessment) card.
+2. **Flow strip:** steps are numbered in time order (undated last, "No time recorded"), and each connector carries its link label ("same account name", "same file", "same hash"). Same size and place.
+3. **Plain step wording** on the Dashboard, Correlated Findings, Flow strip and Timeline: use the rule's step name instead of the artefact-type name.
+4. **Inside a card:** each point appears once; long paragraphs become one short sentence.
+
+Accepted points from the mockup review:
+- Lab module display names follow "X (Lab)" (C2).
+- A re-sorted connector shows the later step's link.
+- A Name link between account records reads "same account name".
+- Trace and fix the count chain: Collected, Excluded, Saved to facts.json, Shown in Report. The Windows sample is inconsistent: 25,381 − 19,450 < 11,910 (R1).
+- One module count everywhere: the modules that ran.
+- Encryption and live-indicator items count under Critical.
+- The YARA candidate count notes identical copies.
 
 ## 4. Redundancies removed
 
