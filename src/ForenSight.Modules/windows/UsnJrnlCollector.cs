@@ -87,7 +87,7 @@ internal static class UsnJrnlCollector
         if (raw is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
+                $"{Sub}: not run because the disk could not be read directly. The raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). Without it there is no route to attempt the standard-API " +
                 "fallback either (both need the same elevated, resolvable target volume).");
             return Array.Empty<Fact>();
@@ -97,7 +97,7 @@ internal static class UsnJrnlCollector
         if (drive is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: could not derive a drive letter from target '{context.TargetPath}' — skipped.");
+                $"{Sub}: the target has no drive letter, so nothing was read. Could not derive a drive letter from target '{context.TargetPath}'.");
             return Array.Empty<Fact>();
         }
         var usnJrnlPath = $@"{drive}:\$Extend\$UsnJrnl";
@@ -122,7 +122,7 @@ internal static class UsnJrnlCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: both the raw route and the standard-API fallback failed to open " +
+                    $"{Sub}: the change journal could not be opened. Both the raw route and the standard-API fallback failed to open " +
                     $"'{usnJrnlPath}:$J' (standard API: {ex.GetType().Name}: {ex.Message}) — the change " +
                     "journal may be disabled on this volume, or it is genuinely unreadable this run. Skipped.");
                 return Array.Empty<Fact>();
@@ -133,7 +133,7 @@ internal static class UsnJrnlCollector
         try
         {
             context.Footprint.Record(viaRaw ? FootprintKind.Elevation : FootprintKind.Other, moduleId,
-                $"{Sub}: reading '{usnJrnlPath}:$J' via the " +
+                $"{Sub}: the change journal was read {(viaRaw ? "directly from the disk" : "through Windows")}. Reading '{usnJrnlPath}:$J' via the " +
                 (viaRaw
                     ? "raw volume route (no atime touch, bypasses the OS file lock)"
                     : "standard file API (disclosed fallback — may touch this file's atime unless " +
@@ -147,7 +147,7 @@ internal static class UsnJrnlCollector
             var (buffer, startOffset, totalLength) = ReadCapped(stream, MaxJournalBytes, firstNonSparseOffset, ct);
             if (startOffset > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{usnJrnlPath}:$J' is {totalLength:N0} bytes; read the last {buffer.Length:N0} " +
+                    $"{Sub}: only the last part of the change journal was read. '{usnJrnlPath}:$J' is {totalLength:N0} bytes; read the last {buffer.Length:N0} " +
                     $"bytes starting at offset {startOffset:N0}. Everything before that offset — the " +
                     "journal's oldest entries — was not read, so the timeline is truncated at its start, " +
                     "not its end." +
@@ -190,7 +190,7 @@ internal static class UsnJrnlCollector
             }
             if (byEntry is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: the $MFT of this volume did not parse, so no journal record could be resolved to a " +
+                    $"{Sub}: journal entries could not be given file paths. The $MFT of this volume did not parse, so no journal record could be resolved to a " +
                     "path. Every record is therefore reported unlocated and none was excluded by collection " +
                     "scope — the walk is wider than the declared scope, not narrower, so nothing is missing.");
 
@@ -237,19 +237,19 @@ internal static class UsnJrnlCollector
 
             if (bursts.Count > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {bursts.Sum(b => b.Members.Count):N0} file operation(s) on " +
+                    $"{Sub}: bursts of file activity were summarised into {bursts.Count:N0} rows. {bursts.Sum(b => b.Members.Count):N0} file operation(s) on " +
                     $"{bursts.Sum(b => b.Members.Select(m => m.FileReferenceNumber).Distinct().Count()):N0} " +
                     $"distinct file(s) reported as {bursts.Count:N0} folder-burst summary row(s): {BurstMinFiles}+ operations in one folder, each within " +
                     $"{BurstWindowSeconds} seconds of the next. Each row lists every file with its operation count. " +
                     "Deletions and renames are never merged. Operations with an unresolved parent are grouped by parent reference.");
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {rewriteGroups.Sum(g => g.Occurrences.Count):N0} row(s) with the same path and change type merged into " +
+                $"{Sub}: repeated changes to the same file were merged into {rewriteGroups.Count:N0} rows. {rewriteGroups.Sum(g => g.Occurrences.Count):N0} row(s) with the same path and change type merged into " +
                 $"{rewriteGroups.Count:N0} summary row(s). Each row carries the occurrence count, first and last change time and the USN range.");
 
             if (kept.Count > operations.Count)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {kept.Count:N0} journal record(s) merged into {operations.Count:N0} file operation(s), one row each. " +
+                    $"{Sub}: {kept.Count:N0} journal records were merged into {operations.Count:N0} file operations. Each operation has one row. " +
                     "Each row carries the union of change types, the record count and the first and last USN.");
 
             var servicingDisclosure = tally.Describe(Sub, facts.Count);
@@ -257,12 +257,12 @@ internal static class UsnJrnlCollector
                 context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {ffLocalStamped:N0} row(s) under a Firefox Local profile folder classified as system activity. " +
+                $"{Sub}: {ffLocalStamped:N0} entries under a Firefox Local profile folder were excluded as system activity. " +
                 "The Roaming profile is not affected." +
                 (filterServicing ? "" : " Skipped this run: --keep-servicing-artifacts is set."));
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {browserIntStamped:N0} row(s) under Firefox Roaming profile internal folders (safebrowsing, datareporting, crashpad, shader cache and similar) classified as system activity. " +
+                $"{Sub}: {browserIntStamped:N0} Firefox internal-folder entries were excluded as system activity. They are under Roaming profile internal folders (safebrowsing, datareporting, crashpad, shader cache and similar). " +
                 "Files directly in the profile root are kept." +
                 (filterServicing ? "" : " Skipped this run: --keep-servicing-artifacts is set."));
 
@@ -273,7 +273,7 @@ internal static class UsnJrnlCollector
             // event survives after its MFT record was reused, which is the artifact's highest-value
             // contribution on an anti-forensics case.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {sidecarDropped:N0} record(s) excluded as system activity: file names ending -wal, -shm or -journal. " +
+                $"{Sub}: {sidecarDropped:N0} record(s) were excluded as system activity. Their file names end -wal, -shm or -journal. " +
                 $"{pathlessAttrDropped:N0} pathless operation(s) excluded: attribute, hard-link, extended-attribute or index changes only. " +
                 $"{nciDropped:N0} operation(s) excluded: flagged not content indexed. " +
                 $"{decisions.VendorRootDropped:N0} operation(s) excluded: path under Program Files, Program Files (x86) or ProgramData. " +
@@ -287,7 +287,7 @@ internal static class UsnJrnlCollector
 
             // W-FINDING-8 part two — disclosed every run, counts included even when zero (CLAUDE.md §2a).
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: parent-directory resolution. {parentStats.ResolvedFromDeletedParent:N0} row(s) were given a path " +
+                $"{Sub}: some journal entries were given file paths from deleted folders. {parentStats.ResolvedFromDeletedParent:N0} row(s) were given a path " +
                 "from a deleted directory record in the $MFT. " +
                 $"{parentStats.RefusedSlotReused:N0} path(s) were left unresolved since the record slot now holds a " +
                 $"different object ({parentStats.RefusedNextIncarnation:N0} of them the next incarnation of the same slot). " +
@@ -301,14 +301,14 @@ internal static class UsnJrnlCollector
                 var minUsn = entries.Min(e => e.Usn);
                 var maxUsn = entries.Max(e => e.Usn);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: parsed {entries.Count:N0} records spanning USN {minUsn:N0} (0x{minUsn:x}) to " +
+                    $"{Sub}: {entries.Count:N0} journal records were read. They span USN {minUsn:N0} (0x{minUsn:x}) to " +
                     $"{maxUsn:N0} (0x{maxUsn:x}). Reconcile against 'fsutil usn queryjournal' First " +
                     "Usn/Next Usn on the live host to confirm the tail was read in full.");
             }
 
             if (unsupportedVersion > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {unsupportedVersion:N0} record(s) declared MajorVersion 1 or 4 and were not decoded. " +
+                    $"{Sub}: {unsupportedVersion:N0} journal records were not read (unsupported format). They declared MajorVersion 1 or 4 and were not decoded. " +
                     "Only USN record versions 2 and 3 are read.");
 
             // W-FINDING-7 (2026-09-21). Reported in BYTES, because `skipped` counts 8-byte REALIGNMENT
@@ -322,7 +322,7 @@ internal static class UsnJrnlCollector
             {
                 long skippedBytes = (long)skipped * 8;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {skippedBytes:N0} byte(s) of the {buffer.Length:N0} read ({(double)skippedBytes / buffer.Length:P2}) " +
+                    $"{Sub}: part of the journal could not be read as records. {skippedBytes:N0} byte(s) of the {buffer.Length:N0} read ({(double)skippedBytes / buffer.Length:P2}) " +
                     "did not parse as USN records and were stepped over. " +
                     $"The walk realigns in 8-byte steps: {skipped:N0} realignment step(s), not {skipped:N0} lost records. " +
                     "The wrap boundary and the partial record at the start of a raw read account for this.");

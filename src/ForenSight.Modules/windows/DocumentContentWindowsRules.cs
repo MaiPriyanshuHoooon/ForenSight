@@ -81,11 +81,11 @@ internal sealed class DocumentContentWindowsRules
         var vendorRootStamped = _vendorRootStamped;
         var installRootStamped = _installRootStamped;
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: Vendor folder rule classified {vendorRootStamped:N0} record(s) whose path's first component (after " +
+            $"{Sub}: {vendorRootStamped:N0} program-folder entries were excluded as system activity. Vendor folder rule classified {vendorRootStamped:N0} record(s) whose path's first component (after " +
             "the drive letter) is Program Files, Program Files (x86) or ProgramData. Classify-then-drop, not a " +
             "hard exclude — ProgramData is user-writable, so a Medium+ scored hit inside it still survives.");
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: Install folder rule classified {installRootStamped:N0} record(s) under a guarded InstallLocation " +
+            $"{Sub}: {installRootStamped:N0} program-install folder entries were excluded as system activity. Install folder rule classified {installRootStamped:N0} record(s) under a guarded InstallLocation " +
             "Windows' own Uninstall registry keys record. Classify-then-drop, guarded the same way as the " +
             "timeline's Install folder rule (a hostile InstallLocation cannot claim a volume/profile/user-content root).");
     }

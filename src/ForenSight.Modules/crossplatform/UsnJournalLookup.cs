@@ -159,7 +159,7 @@ internal sealed class UsnJournalLookup
 
     internal static void Note(CollectionContext context, string moduleId, string sub, string why) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: $UsnJrnl path recovery unavailable — {why}. Paths were resolved from the $MFT directory index only; " +
+            $"{sub}: the change journal could not be used to recover file paths. $UsnJrnl path recovery unavailable — {why}. Paths were resolved from the $MFT directory index only; " +
             "a deleted file whose parent directory's MFT record was reused stays unlocated, and no deletion time was filled from the journal (a Recycle Bin $I time still fills it). " +
             "Read-only raw route, no file API on $J, no timestamp touched.");
 

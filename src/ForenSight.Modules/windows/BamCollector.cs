@@ -39,13 +39,13 @@ internal static class BamCollector
             // key genuinely doesn't exist, which matters if a future/older image is scanned instead.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 modernKey is not null
-                    ? $"{Sub}: '{service}' modern key '{modernPath}' found — used for this scan."
-                    : $"{Sub}: '{service}' modern key '{modernPath}' missing.");
+                    ? $"{Sub}: the '{service}' list was found in its modern registry location. '{modernPath}' was used for this scan."
+                    : $"{Sub}: the '{service}' list was not found in its modern registry location. '{modernPath}' is missing.");
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 legacyKey is not null
-                    ? $"{Sub}: '{service}' legacy key '{legacyPath}' found" +
-                      (modernKey is not null ? " (modern already resolved for this scan; legacy left unwalked)." : " — used for this scan.")
-                    : $"{Sub}: '{service}' legacy key '{legacyPath}' missing.");
+                    ? $"{Sub}: the '{service}' list was also found in its legacy registry location. '{legacyPath}' " +
+                      (modernKey is not null ? "was not read (the modern location was already used for this scan)." : "was used for this scan.")
+                    : $"{Sub}: the '{service}' list was not found in its legacy registry location. '{legacyPath}' is missing.");
 
             var root = modernKey ?? legacyKey;
             if (root is null)
@@ -73,7 +73,7 @@ internal static class BamCollector
 
         if (!anyServiceFound)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: tripwire — the SYSTEM hive opened successfully but neither bam nor dam resolved " +
+                $"{Sub}: no Background Activity entries were found although the SYSTEM registry file opened. Neither bam nor dam resolved " +
                 $"under '{controlSet}\\Services' in any key shape — broken read path, not a legitimately-empty result.");
 
         return facts;

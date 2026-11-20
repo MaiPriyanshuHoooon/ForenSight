@@ -62,7 +62,7 @@ public sealed class CarvingModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Carving: skipped — Lab Mode is off. Unallocated carving is slow, false-positive-heavy, and " +
+                "Carved Files was skipped because Lab Mode is off. Unallocated carving is slow, false-positive-heavy, and " +
                 "filename-free; it is a Lab-tier deep-recovery pass (--lab), never the default triage path.");
             return Array.Empty<Fact>();
         }
@@ -70,7 +70,7 @@ public sealed class CarvingModule : ICollectorModule
         if (!context.CarveUnallocatedOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Carving: available but not run — neither --carve-unallocated (free space) nor --carve-whole-disk " +
+                "File carving was not run because it was not requested. Neither --carve-unallocated (free space) nor --carve-whole-disk " +
                 "was set. Opt-in only (slow, heavy).");
             return Array.Empty<Fact>();
         }
@@ -100,7 +100,7 @@ public sealed class CarvingModule : ICollectorModule
                         : $" — it resolved to raw device '{opened}', but opening that device failed. A raw device read " +
                           "needs an elevated process; re-run elevated. Skipped.";
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: target '{context.TargetPath}' could not be opened as a carve surface" + openFailure);
+                $"File carving could not start: the target could not be opened. Target '{context.TargetPath}' could not be opened as a carve surface" + openFailure);
             return Array.Empty<Fact>();
         }
         await using var _ = stream;
@@ -124,7 +124,7 @@ public sealed class CarvingModule : ICollectorModule
             // N4 (security audit 2026-09-29): the surface length's SOURCE — Stream.Length, Seek(End), or
             // an OS ioctl — is disclosed alongside the number itself, since a raw ioctl answer carries a
             // different trust level than the filesystem simply reporting a file's own size.
-            $"Carving: streaming {(length > 0 ? $"{length:N0} bytes (length via {lengthSource})" : $"the full surface (size {lengthSource})")} " +
+            $"The disk was read for carving in one sweep. Streaming {(length > 0 ? $"{length:N0} bytes (length via {lengthSource})" : $"the full surface (size {lengthSource})")} " +
             $"of '{opened}'{(opened == context.TargetPath ? "" : $" (resolved from --target '{context.TargetPath}')")}" +
             (elevatedRaw ? "; raw device read (elevated) — read-only, no atime mutation" : "") +
             ". Sliding-window scan; every candidate is accepted only after a full structural decode, so objects " +
@@ -152,7 +152,7 @@ public sealed class CarvingModule : ICollectorModule
             if (guard.Refuse)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Carving refused: {guard.Reason}. Writing carved bodies to the evidence device would overwrite the free " +
+                    $"File carving was refused so the evidence disk is not overwritten. Carving refused: {guard.Reason}. Writing carved bodies to the evidence device would overwrite the free " +
                     "space being recovered, and 30% of a measured Linux carve was ForenSight re-finding its own output. " +
                     "Re-run with --output on other media (e.g. the ForenSight USB). Nothing was carved and no carved/ folder was created.");
                 var refused = new Fact(Id, SummarySub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
@@ -163,17 +163,17 @@ public sealed class CarvingModule : ICollectorModule
                 context.PublishFacts(new[] { refused });
                 return new[] { refused };
             }
-            context.Footprint.Record(FootprintKind.Other, Id, $"Carving: output guard passed — {guard.Reason}.");
+            context.Footprint.Record(FootprintKind.Other, Id, $"The output folder was checked and is safe for carving. Output guard passed — {guard.Reason}.");
         }
         else
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: output guard not applied — '{opened}' is a regular file (a disk image), which writes to --output cannot overwrite. A device node under any spelling or link is guarded instead.");
+                $"The output-folder check was not needed because the target is a disk image file. '{opened}' is a regular file (a disk image), which writes to --output cannot overwrite. A device node under any spelling or link is guarded instead.");
 
         var carvedDir = Path.Combine(context.OutputDirectory, "carved");
         if (CarvedDirIsLinkOrFile(carvedDir))
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving refused: '{carvedDir}' already exists as a symbolic link, junction or non-directory, so carved bodies would be written wherever it points. " +
+                $"File carving was refused: the carved folder is a link. Carving refused: '{carvedDir}' already exists as a symbolic link, junction or non-directory, so carved bodies would be written wherever it points. " +
                 "Remove it or choose an empty --output. Nothing was carved and nothing was written.");
             var linkRefused = new Fact(Id, SummarySub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
             {
@@ -190,7 +190,7 @@ public sealed class CarvingModule : ICollectorModule
         matcher.DiscloseMemoryFootprint(context.Footprint, Id);
         if (!matcher.HasAnySets)
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Carving: no known-good or known-bad hashset on the sidecar — known-file filtering was not applied; " +
+                "Known files were not filtered out of the carved results. No known-good or known-bad hashset on the sidecar — known-file filtering was not applied; " +
                 "OS/application files re-found in free space are not removed by hash.");
 
         var rows = new List<Dictionary<string, string?>>();                    // buffered: dedupe must update the first row
@@ -328,7 +328,7 @@ public sealed class CarvingModule : ICollectorModule
                 if (hit.IsReassembled) reassembled++;
                 if (written < hit.Length)
                     context.Footprint.Record(FootprintKind.Other, Id,
-                        $"Carving: object at 0x{hit.Offset:x} was cut short — {written:N0} of {hit.Length:N0} bytes " +
+                        $"One carved file is incomplete. The object at 0x{hit.Offset:x} was cut short — {written:N0} of {hit.Length:N0} bytes " +
                         "readable before the surface ended. The carved body is incomplete and its hashes cover only " +
                         "the bytes actually recovered.");
 
@@ -385,10 +385,10 @@ public sealed class CarvingModule : ICollectorModule
         {
             const int MaxListed = 500;
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: {monograms.Count:N0} generated letter tile(s) (contact monogram) were removed from picture review and not written to carved/; " +
+                $"Generated letter pictures were removed from picture review: {monograms.Count:N0} generated letter tile(s) (contact monogram). They were not written to carved/; " +
                 $"their metadata follows ({Math.Min(MaxListed, monograms.Count):N0} of {monograms.Count:N0} listed" + (monograms.Count > MaxListed ? ", the rest omitted" : "") + ").");
             foreach (var m in monograms.Take(MaxListed))
-                context.Footprint.Record(FootprintKind.Other, Id, $"Carving: monogram tile at 0x{m.Offset:x}, {m.W} × {m.H}, background {m.Hex}, sha256 {m.Sha}.");
+                context.Footprint.Record(FootprintKind.Other, Id, $"A generated letter picture was left out. The monogram tile at 0x{m.Offset:x}, {m.W} × {m.H}, background {m.Hex}, sha256 {m.Sha}.");
         }
 
         // ---- verdict on the surface itself (rule 6) --------------------------------------------------------
@@ -417,15 +417,15 @@ public sealed class CarvingModule : ICollectorModule
                 : $"{scannedTo:N0} byte(s) (the device reported no length, so coverage is unknowable)";
         if (stopReason is not null)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving stopped: {stopReason} — the {rows.Count:N0} object(s) already kept are listed, any partial body was deleted, and the rest of the surface was not carved." +
+                $"File carving stopped early. Carving stopped: {stopReason} — the {rows.Count:N0} object(s) already kept are listed, any partial body was deleted, and the rest of the surface was not carved." +
                 (writeFailure is not null ? " Free space on --output (or a read error on the surface) is the usual cause; re-run with more room." : ""));
         if (stats.ValidatorFailures > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: {stats.ValidatorFailures:N0} candidate(s) made their validator fail (out of memory or an internal error on hostile bytes) and were dropped; the run continued.");
+                $"{stats.ValidatorFailures:N0} carving candidates were dropped. Their validator failed (out of memory or an internal error on hostile bytes); the run continued.");
 
         if (surfaceVerdict == "encrypted")
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: the free space reads as ciphertext: {highPct:F1}% of {stats.EntropySamples:N0} sampled non-zero blocks have >7.9 bits/byte " +
+                $"The free space looks encrypted, so carving found little. The free space reads as ciphertext: {highPct:F1}% of {stats.EntropySamples:N0} sampled non-zero blocks have >7.9 bits/byte " +
                 $"entropy and no header validated in the first {stats.BytesSwept / (double)(1L << 30):F2} GiB swept. This is what an encrypted volume looks like " +
                 "without its key (BitLocker, FileVault, and Apple-silicon/T2 APFS, which is encrypted even with FileVault off). Carving cannot recover " +
                 $"content from it. The scan {(stats.StoppedAsEncrypted ? $"stopped at {sweptPct:F1}% of the surface" : "covered the whole surface")}, and " +
@@ -447,7 +447,7 @@ public sealed class CarvingModule : ICollectorModule
             var invalid = fc.Drops.Select(d => new KeyValuePair<string, int>(DropLabel(d.Key), d.Value)).ToList();
             var why = invalid.Concat(rel).ToList();
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"{FootprintLabel}: {fmt}: {fc.Found:N0} cluster-aligned header(s) found → {fc.Validated:N0} validated" +
+                $"{FootprintLabel}: {fmt}: {fc.Found:N0} candidates found, {kept:N0} kept. {fc.Found:N0} cluster-aligned header(s) found → {fc.Validated:N0} validated" +
                 (invalid.Count > 0 ? $" ({Reasons(invalid)} dropped)" : "") +
                 $" → {relevant:N0} relevant" + (notRelevant > 0 ? $" ({Reasons(rel.Where(r => r.Key != "duplicate"))} dropped)" : "") +
                 $" → {kept:N0} kept" + (dup > 0 ? $" ({dup:N0} duplicate)" : "") + ".");
@@ -474,13 +474,13 @@ public sealed class CarvingModule : ICollectorModule
         summary.Add(surfaceRow);
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"{FootprintLabel}: headers are probed only at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
+            $"{FootprintLabel}: only aligned positions on the disk were checked for file starts. Headers are probed only at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
             "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false)." +
             (extentMode && strideBytes != SignatureCarver.SectorBytes ? " Free extents whose length is not a whole number of clusters (and unpartitioned gaps) are probed at 512-byte steps instead. " : " ") +
             "Formats not carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Carving: {rows.Count:N0} object(s) kept and written to '{carvedDir}'" +
+            $"{rows.Count:N0} carved files were kept and saved to '{carvedDir}'" +
             (reassembled > 0
                 ? $", of which {reassembled} were reassembled from non-adjacent fragments (bifragment carve). " +
                   "Every reassembly was confirmed by the format's own CRC-32 before being emitted."
@@ -501,7 +501,7 @@ public sealed class CarvingModule : ICollectorModule
 
         double Sec(long ticks) => (double)ticks / System.Diagnostics.Stopwatch.Frequency;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Carving timing: sweep+structural validation {Sec(scanTicks):0.0}s (time spent inside the carver's own enumeration), " +
+            $"Time spent carving, by step. Carving timing: sweep+structural validation {Sec(scanTicks):0.0}s (time spent inside the carver's own enumeration), " +
             $"hash pass {Sec(hashTicks):0.0}s ({hashPassBytes:N0} byte(s) read and SHA-256/MD5 hashed across every validated object, kept or dropped), " +
             $"known-file (NSRL/hashset) lookup {Sec(nsrlTicks):0.0}s, picture/EXIF decode {Sec(decodeTicks):0.0}s, write {Sec(writeTicks):0.0}s " +
             $"({writtenBytes:N0} byte(s) written to '{carvedDir}'). {heldBodies:N0} object(s) of {MaxHeldBodyBytes / (1024 * 1024)} MB or less were held in memory from the hash pass and decoded/written from it " +
@@ -513,7 +513,7 @@ public sealed class CarvingModule : ICollectorModule
         // identical to a clean scan that simply reached the end of a shorter device.
         if (stream is AlignedDeviceStream ads && (ads.RecoveredChunkCount > 0 || ads.AbandonedChunkCount > 0))
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: the raw-device read layer recovered {ads.RecoveredChunkCount:N0} chunk read(s) by " +
+                $"Some disk reads were retried in smaller pieces. The raw-device read layer recovered {ads.RecoveredChunkCount:N0} chunk read(s) by " +
                 "halving an in-bounds-but-refused request, and abandoned " +
                 $"{ads.AbandonedChunkCount:N0} chunk read(s) entirely (refused even a single {ads.BlockSize:N0}-byte " +
                 "block)." +
@@ -768,7 +768,7 @@ public sealed class CarvingModule : ICollectorModule
                         : "opened O_NOATIME")
                     : "no O_NOATIME equivalent — the image file's atime may update; use a write-blocked/read-only mount";
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Carving: image file '{path}' opened read-only for streaming — {atimeNote}. mtime/ctime " +
+                    $"The disk image was opened read-only for carving. Image file '{path}' opened read-only for streaming — {atimeNote}. mtime/ctime " +
                     "are never mutated (this module never writes to the target).");
                 long len = DeviceLength.Probe(file, out var src);
                 return (file, len, false, path, src);
@@ -782,13 +782,13 @@ public sealed class CarvingModule : ICollectorModule
             {
                 file.Dispose();
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Carving: '{path}' opened but would not serve a block-aligned read at offset 0 at any block " +
+                    $"The disk could not be read for carving. '{path}' opened but would not serve a block-aligned read at offset 0 at any block " +
                     "size from 512 to 4,096 bytes — the device is not readable. This is a failure to read the " +
                     "surface, not a finding that the surface holds nothing.");
                 return (null, 0, true, path, "not reported by the device");
             }
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Carving: reads to '{path}' are widened to its {aligned.BlockSize:N0}-byte device block size " +
+                $"Disk reads were adjusted to the disk's block size. Reads to '{path}' are widened to its {aligned.BlockSize:N0}-byte device block size " +
                 "(probed, not assumed). A raw device rejects any read whose offset or length is not a block " +
                 "multiple, and the scan resumes at natural offsets — unwidened, the first such read aborts the " +
                 "whole carve mid-scan.");
@@ -867,7 +867,7 @@ public sealed class CarvingModule : ICollectorModule
 
         if (device is not null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Carving: --target '{context.TargetPath}' is a mount point or a path on a mounted volume, not an " +
+                $"The whole disk was used as the carving surface, not just the folder given. --target '{context.TargetPath}' is a mount point or a path on a mounted volume, not an " +
                 $"image file — resolved to raw device '{device}', asked of the OS rather than parsed off the path. " +
                 "The whole device is the carve surface: carving is signature-based and has no notion of a subtree, " +
                 "so pointing at a folder carves its entire volume, not that folder.");

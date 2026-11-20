@@ -115,7 +115,7 @@ internal static class AmcacheShimcacheCollector
 
             if (facts.Count > legacyBefore)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{AmcacheSub}: {facts.Count - legacyBefore:N0} entr(ies) came from the legacy Root\\File " +
+                    $"{AmcacheSub}: {facts.Count - legacyBefore:N0} entries came from the older Amcache format. They came from the legacy Root\\File " +
                     "schema, whose fields are numbered rather than named. Only the IDs verified across builds " +
                     "(0/1/6/15/100/101) are decoded; the rest vary by Windows build and are left " +
                     "alone — fail closed rather than guess at an unverified mapping. This sentence used to be " +
@@ -124,7 +124,7 @@ internal static class AmcacheShimcacheCollector
 
         if (inventoryRoot is null && fileRoot is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{AmcacheSub}: neither 'Root\\InventoryApplicationFile' (modern) nor 'Root\\File' (legacy) " +
+                $"{AmcacheSub}: no program entries were found in this Amcache file. Neither 'Root\\InventoryApplicationFile' (modern) nor 'Root\\File' (legacy) " +
                 "was found under this hive's Root key — this Amcache.hve may be a schema this collector does " +
                 "not recognize. Empty result, not a guess.");
 
@@ -178,7 +178,7 @@ internal static class AmcacheShimcacheCollector
         if (value is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{ShimcacheSub}: '{controlSet}\\Control\\Session Manager\\AppCompatCache' value not found in " +
+                $"{ShimcacheSub}: no Shimcache data was found in the SYSTEM registry file. '{controlSet}\\Control\\Session Manager\\AppCompatCache' value not found in " +
                 "this SYSTEM hive — skipped. Empty result, not a guess.");
             return Array.Empty<Fact>();
         }
@@ -198,14 +198,14 @@ internal static class AmcacheShimcacheCollector
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{ShimcacheSub}: AppCompatCache blob failed to parse ({ex.GetType().Name}) — " +
+                $"{ShimcacheSub}: the Shimcache data could not be read. The AppCompatCache blob failed to parse ({ex.GetType().Name}) — " +
                 "failed closed: empty result rather than a partially-decoded or crashed tier.");
             return Array.Empty<Fact>();
         }
         if (entries is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{ShimcacheSub}: AppCompatCache blob header signature was not recognised as Windows 10 — " +
+                $"{ShimcacheSub}: the Shimcache data is in a format this scan does not read. The AppCompatCache blob header signature was not recognised as Windows 10 — " +
                 "XP/Vista/7/8/8.1 use different entry layouts this v1 parser does not attempt. Failed closed: " +
                 "empty result rather than a guessed decode.");
             return Array.Empty<Fact>();
@@ -243,7 +243,7 @@ internal static class AmcacheShimcacheCollector
         var packaged = entries.Take(FactCap).Count(e => e.Package is not null);
         if (packaged > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{ShimcacheSub}: {packaged:N0} of {facts.Count:N0} entries describe a packaged (MSIX/APPX) " +
+                $"{ShimcacheSub}: {packaged:N0} of {facts.Count:N0} entries are Store-style app packages, not files. They describe a packaged (MSIX/APPX) " +
                 "application rather than a file on disk. Windows writes a tab-separated package descriptor " +
                 "into the same slot it otherwise uses for a path, so those rows carry no path — they report " +
                 "package_name, package_version, package_publisher_id, architecture and target_os_version " +
@@ -265,7 +265,7 @@ internal static class AmcacheShimcacheCollector
         // by W18 that hive had been rewritten with an empty cache. Nothing was wrong with the rule.
         if (facts.Count == 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{ShimcacheSub}: the AppCompatCache value exists and its header parsed without error, but it " +
+                $"{ShimcacheSub}: the Shimcache data is present but holds no entries. The AppCompatCache value exists and its header parsed without error, but it " +
                 $"contains zero entries ({value.ValueDataRaw.Length:N0} byte(s) of blob). This is a real, " +
                 "reportable state, not a failed read and not an unsupported format — both of those are " +
                 "disclosed separately above. Windows flushes this cache to the hive at shutdown, so an " +
@@ -276,7 +276,7 @@ internal static class AmcacheShimcacheCollector
 
         if (facts.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{ShimcacheSub}: executed_heuristic is a heuristic, on all {facts.Count:N0} entries — Windows 10 " +
+                $"{ShimcacheSub}: the 'executed' marker is an estimate on all {facts.Count:N0} entries. executed_heuristic is a heuristic — Windows 10 " +
                 "signals execution with the last 4 bytes of the opaque trailing data == 1, not a real bitfield " +
                 "like Windows 8.x's InsertFlags. Treat it as supporting evidence only, per Mandiant/EZ. This " +
                 "sentence used to be repeated verbatim in a 'ceiling' column on every row; a limitation of the " +

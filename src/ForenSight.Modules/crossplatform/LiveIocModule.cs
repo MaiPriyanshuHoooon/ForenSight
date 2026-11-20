@@ -42,8 +42,8 @@ public sealed class LiveIocModule : ICollectorModule
         // a reproducible disk read — re-collecting a second later legitimately differs. Standard
         // live-response doctrine, disclosed once per run rather than per fact.
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Live/IoC: snapshot timestamp = {DateTimeOffset.UtcNow:O}. Process/socket/ARP/persistence " +
-            "state below is a POINT-IN-TIME read of a running system — it is not reproducible by design " +
+            $"Live System reads a running computer at one moment, so it cannot be repeated exactly. Snapshot timestamp = {DateTimeOffset.UtcNow:O}. Process/socket/ARP/persistence " +
+            "state below is a point-in-time read of a running system — it is not reproducible by design " +
             "(live-response doctrine), unlike ForenSight's on-disk artefact reads.");
 
         // WHOSE running system, though. Live/IoC can only ever read the machine executing this
@@ -55,7 +55,7 @@ public sealed class LiveIocModule : ICollectorModule
         if (IsTargetSeparateMedia(context.TargetPath))
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Live/IoC: ⚠ --target ('{context.TargetPath}') is not the machine this process is running on. " +
+                $"Live System describes this computer, not the target. --target ('{context.TargetPath}') is not the machine this process is running on. " +
                 "Live state cannot be read from mounted media or an image, so every process, network " +
                 "connection, ARP entry and persistence item in this module describes the examiner's " +
                 "workstation, not the target. They are not evidence about the target and must not be " +

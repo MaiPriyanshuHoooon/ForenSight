@@ -52,7 +52,7 @@ internal static class MftTimelineCollector
         if (raw is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
+                $"{Sub}: not run because the disk could not be read directly. The raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). $MFT is locked while Windows is running, so there is no " +
                 "standard-API fallback for a full timeline walk (unlike the bounded bounded artefacts, " +
                 "this needs the whole table at once, not one resolvable path at a time).");
@@ -63,7 +63,7 @@ internal static class MftTimelineCollector
         if (mftStream is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: FILE record 0 ($MFT itself) would not parse — skipped (already disclosed by the raw " +
+                $"{Sub}: the file table could not be read and was skipped. FILE record 0 ($MFT itself) would not parse (already disclosed by the raw " +
                 "volume reader).");
             return Array.Empty<Fact>();
         }
@@ -82,13 +82,13 @@ internal static class MftTimelineCollector
             // module — the same broad catch WindowsRawVolumeReader.PathIndex already applies to this
             // identical library call (a crafted $MFT has been observed driving it into OOM).
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: parsing the $MFT failed ({ex.GetType().Name}: {ex.Message}) — the table is damaged " +
+                $"{Sub}: the file table could not be read and was skipped. Parsing the $MFT failed ({ex.GetType().Name}: {ex.Message}) — the table is damaged " +
                 "or malformed. Skipped; other tiers of this scan are unaffected.");
             return Array.Empty<Fact>();
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"{Sub}: parsed the $MFT of this volume ({mft.FileRecords.Count:N0} allocated FILE records) via " +
+            $"{Sub}: the file table was read directly from the disk. Parsed the $MFT of this volume ({mft.FileRecords.Count:N0} allocated FILE records) via " +
             "raw sector reads — no file was opened through the Windows file API, so no artefact's atime was " +
             "touched. The parse is in-memory and ephemeral; nothing was written to the target or anywhere else.");
 
@@ -214,7 +214,7 @@ internal static class MftTimelineCollector
         // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
         // (CLAUDE.md §2a: a rule that removes nothing must still be visible as having run).
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: Database side-file rule suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +
+            $"{Sub}: database side files were excluded as system activity ({sidecarDropped:N0}). Database side-file rule suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +
             "-journal (SQLite's own write-staging-file naming — the write, not the document). " +
             $"VS Code extension rule suppressed {vsCodeDropped:N0} record(s) under a \\.vscode\\extensions\\ path (the " +
             "VS Code marketplace's own <publisher>.<id>-<semver> install directory convention; VS Code " +
@@ -230,7 +230,7 @@ internal static class MftTimelineCollector
             " Re-run with --keep-servicing-artifacts to report them.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: Firefox Local profile rule classified {ffLocalStamped:N0} record(s) under a Firefox local profile " +
+            $"{Sub}: {ffLocalStamped:N0} Firefox local-profile entries were excluded as system activity. Firefox Local profile rule classified {ffLocalStamped:N0} record(s) under a Firefox local profile " +
             "directory (AppData\\Local\\Mozilla\\Firefox\\Profiles\\<dir>, resolved per real user from " +
             "that user's own Roaming profiles.ini — a user with no profiles.ini contributes nothing, so " +
             "nothing is dropped for them). Classify-then-drop, not a hard exclude: AppData is " +
@@ -239,7 +239,7 @@ internal static class MftTimelineCollector
             (filterServicing ? "" : " skipped this run: --keep-servicing-artifacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: Browser internal folder rule classified {browserIntStamped:N0} record(s) under a browser-internal plumbing " +
+            $"{Sub}: {browserIntStamped:N0} browser-internal entries were excluded as system activity. Browser internal folder rule classified {browserIntStamped:N0} record(s) under a browser-internal plumbing " +
             "subdirectory (safebrowsing, datareporting, crashpad, shader cache and similar) of a resolved " +
             "Firefox ROAMING profile root. Classify-then-drop, not a hard exclude. A loose file directly at " +
             "the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite, places.sqlite …) is never " +
@@ -247,7 +247,7 @@ internal static class MftTimelineCollector
             (filterServicing ? "" : " skipped this run: --keep-servicing-artifacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: Install folder rule classified {installRootStamped:N0} record(s) under an InstallLocation " +
+            $"{Sub}: {installRootStamped:N0} program-install folder entries were excluded as system activity. Install folder rule classified {installRootStamped:N0} record(s) under an InstallLocation " +
             "Windows' own Uninstall registry keys record (HKLM + WOW6432Node + every readable user's HKCU). " +
             "Classify-then-drop, not a hard exclude. Guarded: a location that is a volume root, a bare " +
             "profile root, AppData/Roaming/Local/LocalLow themselves, or equals/is an ancestor of a user-" +
@@ -256,7 +256,7 @@ internal static class MftTimelineCollector
             (filterServicing ? "" : " skipped this run: --keep-servicing-artifacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: Bulk file creation rule collapsed {bulkCreateAbsorbed:N0} row(s) — {BulkCreateMinFiles}+ files " +
+            $"{Sub}: {bulkCreateAbsorbed:N0} bulk file-creation rows were combined into {bulkCreateGroups:N0} summary rows. Bulk file creation rule collapsed {bulkCreateAbsorbed:N0} row(s) — {BulkCreateMinFiles}+ files " +
             $"created in one non-user-root folder with consecutive si_created_utc gaps of " +
             $"{BulkCreateWindowSeconds}s or less — into {bulkCreateGroups:N0} summary row(s): an extraction, " +
             "install or build, not that many separate acts. Never applied under a user-content root " +
@@ -272,17 +272,17 @@ internal static class MftTimelineCollector
 
         if (facts.Count >= FactCap)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: hit the {FactCap:N0}-record cap — the timeline was truncated. This volume carries " +
+                $"{Sub}: the timeline was cut off at {FactCap:N0} entries. It hit the {FactCap:N0}-record cap, so the timeline was truncated. This volume carries " +
                 $"{mft.FileRecords.Count:N0} allocated FILE records in total.");
         if (unresolvedPaths > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {unresolvedPaths:N0} of {facts.Count:N0} entries carry no resolved path — their " +
+                $"{Sub}: {unresolvedPaths:N0} of {facts.Count:N0} entries have no full file path. They carry no resolved path — their " +
                 "parent chain does not reach the volume root (an unallocated or unreachable parent " +
                 "directory, or a chain longer/more cyclic than the walk's bound). Those entries still " +
                 "report file_name and parent_record_number; they are not omitted, only unlocated.");
         if (skipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {skipped:N0} FILE record(s) could not be converted to a timeline entry (a malformed/" +
+                $"{Sub}: {skipped:N0} file table records could not be used. The FILE record(s) could not be converted to a timeline entry (a malformed/" +
                 "hostile $FILE_NAME or $STANDARD_INFORMATION attribute) and were skipped — every other " +
                 "record's entry is unaffected.");
 

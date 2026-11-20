@@ -98,7 +98,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
             catch (Exception ex)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Deleted-file recovery: {tier} tier aborted on a malformed/hostile artefact " +
+                    $"The {tier} part of deleted-file recovery stopped early. It aborted on a malformed/hostile artefact " +
                     $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
             }
         }
@@ -126,12 +126,12 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         catch (Exception ex)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Deleted-file recovery: APFS snapshots tier aborted on a malformed/hostile artefact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
+                $"The APFS snapshots part of deleted-file recovery stopped early. It aborted on a malformed/hostile artefact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
         }
 
         if (context.DeletedScopeRoots.Count > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Deleted-file recovery: filtered by the operator (--deleted-scope) to files originally under " +
+                $"Deleted Files results were limited to the folders chosen with --deleted-scope. Filtered to files originally under " +
                 $"{string.Join(", ", context.DeletedScopeRoots)}. {outOfScope} recovered deleted file(s) whose original " +
                 "location lay elsewhere were not reported — recovery still read the whole volume; this is a reporting " +
                 $"filter, and those files exist in the evidence. {unknownLocation} file(s) with no recorded original " +
@@ -139,7 +139,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
 
         if (context.HideUnknownLocationDeleted)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"{hiddenByTier.Sum(t => t.Count)} deleted record(s) whose original folder could not be resolved were hidden " +
+                $"Deleted records with an unknown folder were hidden ({hiddenByTier.Sum(t => t.Count)}). {hiddenByTier.Sum(t => t.Count)} deleted record(s) whose original folder could not be resolved were hidden " +
                 "at the operator's request (--hide-unknown-deleted), per recovery tier: " +
                 string.Join(", ", hiddenByTier.Select(t => $"{t.Tier} {t.Count:N0}")) + ". They were recovered and exist " +
                 "in the evidence; only their reporting was suppressed, and a tier that aborted is not listed.");

@@ -53,13 +53,13 @@ internal static class XfsDeletedCollector
         if (context.HostOs != HostOs.Linux)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "XFS deleted-file recovery: skipped — not a Linux host. Empty result set, no error.");
+                "XFS deleted-file recovery was skipped: this is not a Linux computer. Empty result set, no error.");
             return Array.Empty<Fact>();
         }
         if (!Environment.IsPrivilegedProcess)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "XFS deleted-file recovery: skipped — raw block-device access needs root and this process " +
+                "XFS deleted-file recovery was skipped: it needs root access. Raw block-device access needs root and this process " +
                 "is unprivileged. Re-run elevated to recover deleted XFS inodes. Only the trash tier ran.");
             return Array.Empty<Fact>();
         }
@@ -68,13 +68,13 @@ internal static class XfsDeletedCollector
         if (device is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"XFS recovery: could not resolve a block device for target '{context.TargetPath}'. Point " +
+                $"XFS recovery found no disk for the target. Could not resolve a block device for target '{context.TargetPath}'. Point " +
                 "--target at the XFS block device (e.g. /dev/sda1) or a path on a mounted XFS volume. Skipped.");
             return Array.Empty<Fact>();
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"XFS recovery: opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
+            $"XFS recovery is reading the disk directly, read-only. Opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
             "they do not update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
 
         var facts = new List<Fact>();
@@ -87,7 +87,7 @@ internal static class XfsDeletedCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"XFS recovery: raw device read failed ({ex.GetType().Name}: {ex.Message}) — partial or empty " +
+                $"XFS recovery could not finish reading the disk. Raw device read failed ({ex.GetType().Name}: {ex.Message}) — partial or empty " +
                 "result. Other tiers unaffected.");
         }
         context.Progress.ReportItems(facts.Count);
@@ -119,7 +119,7 @@ internal static class XfsDeletedCollector
         if (g.LogStartBlock == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "XFS recovery: superblock reports an external log device (sb_logstart=0) — this build only " +
+                "XFS recovery cannot read an external log device. The superblock reports an external log device (sb_logstart=0) — this build only " +
                 "reads the single target block device, so an external log is unreachable. Falling back to the " +
                 "AGI unlinked-list tier only (in-AG, no log access needed).");
         }
@@ -169,7 +169,7 @@ internal static class XfsDeletedCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"XFS recovery: {deleted.Count} deleted inode(s) recovered from the internal log; " +
+            $"XFS recovery found deleted files. {deleted.Count} deleted inode(s) recovered from the internal log; " +
             $"{unlinkedDeleted.Count} more recovered from AGI unlinked-inode buckets (unlinked while still " +
             $"open). {liveInodesSeen} journaled inode snapshot(s) were live (nlink != 0) and correctly not " +
             $"reported. {structurallyInvalid} candidate slot(s) matched the 'in' magic + v3 version byte but " +
@@ -538,7 +538,7 @@ internal static class XfsDeletedCollector
             : (sb is not null && sb.Length >= 4 && BinaryPrimitives.ReadUInt32BigEndian(sb) == XfsbMagic
                 ? "an XFS superblock magic is present but its geometry failed validation (corrupt or hostile superblock)"
                 : "no XFS superblock found (bad magic)");
-        return $"XFS recovery: {reason} — {fsNote}. The XFS log recovery tier covers V5 XFS only; this is a " +
+        return $"XFS recovery could not read the layout of this disk. {reason} — {fsNote}. The XFS log recovery tier covers V5 XFS only; this is a " +
             "capability limit of this build, not a finding of \"no deleted files\" on this volume. Skipped.";
     }
 

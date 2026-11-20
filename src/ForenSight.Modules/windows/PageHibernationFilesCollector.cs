@@ -157,7 +157,7 @@ internal static class PageHibernationFilesCollector
         if (pagingEntries.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: 'PagingFiles' registry value not found/empty/unreadable — falling back to a " +
+                $"{Sub}: the paging file location was assumed, not read from the registry. The 'PagingFiles' value was not found, empty or unreadable — falling back to a " +
                 $"boot-volume guess ('{bootDrive}:\\pagefile.sys'). This location is not registry-" +
                 "confirmed; the guess is disclosed as such in the artefact itself.");
             candidates.Add(new CandidateFile("pagefile.sys", $@"{bootDrive}:\pagefile.sys", bootDrive,
@@ -258,7 +258,7 @@ internal static class PageHibernationFilesCollector
         if (raw is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
+                $"{Sub}: not run because the disk could not be read directly. The raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). pagefile.sys/hiberfil.sys/swapfile.sys are locked " +
                 "while Windows runs and have no legitimate standard-API fallback (it would either fail " +
                 "or mutate atime), so the presence of all three is unknown this run, not absent — no " +
@@ -288,7 +288,7 @@ internal static class PageHibernationFilesCollector
                     // Finding 2 (unchanged intent): a broken $MFT index means presence of all three files
                     // is UNKNOWN this run, not absent — discard any facts already built and disclose once.
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: skipped — this volume's $MFT index is unavailable (see the raw-volume reader's " +
+                        $"{Sub}: not run because the volume's file table could not be read. This volume's $MFT index is unavailable (see the raw-volume reader's " +
                         "own disclosed reason above, e.g. a damaged table). Presence of all three files is " +
                         "unknown this run, not absent — no artefact is fabricated.");
                     return Array.Empty<Fact>();

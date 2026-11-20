@@ -72,11 +72,11 @@ internal static class FirefoxBrowserCollector
                 catch (Exception ex) when (ex is not OperationCanceledException) // one profile must not cost every other profile's facts
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"Firefox profile '{Path.GetFileName(profileDir)}': skipped the remainder — {ex.GetType().Name}: {ex.Message}");
+                        $"Firefox profile '{Path.GetFileName(profileDir)}' was only partly read. Skipped the remainder — {ex.GetType().Name}: {ex.Message}");
                 }
                 BrowserHomes.StampUser(facts, factsBefore, user);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Browser timing: Firefox profile '{Path.GetFileName(profileDir)}' (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} artefact(s).");
+                    $"The Firefox profile '{Path.GetFileName(profileDir)}' was read in {profileTimer.Elapsed.TotalSeconds:0.0}s ({facts.Count - factsBefore:N0} {(facts.Count - factsBefore == 1 ? "artefact" : "artefacts")}). Browser timing (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}).");
             }
         }
 
@@ -176,7 +176,7 @@ internal static class FirefoxBrowserCollector
                     else
                     {
                         footprint.Record(FootprintKind.Other, moduleId,
-                            $"Firefox profile discovery: rejected profiles.ini Path '{path}' — resolves outside " +
+                            $"A Firefox profile outside the Firefox folder was not followed. The profiles.ini Path '{path}' was rejected — resolves outside " +
                             $"'{firefoxRoot}' (possible path-traversal / profile-provenance spoof), not followed.");
                     }
                 }
@@ -574,7 +574,7 @@ internal static class FirefoxBrowserCollector
 
         if (unconvertibleExpiry > 0)
             footprint?.Record(FootprintKind.Other, moduleId,
-                $"{SubCookies}: {unconvertibleExpiry} cookie(s) carried an expiry timestamp outside the " +
+                $"{SubCookies}: {unconvertibleExpiry} cookie(s) have no usable expiry date. They carried an expiry timestamp outside the " +
                 "representable date range (a malformed/adversarial value) — that field alone was set to null; " +
                 "every other field on those rows, and every other cookie in the profile, is still reported.");
 
@@ -701,7 +701,7 @@ internal static class FirefoxBrowserCollector
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubDeletedHistory}: the recovery pass over '{Path.GetFileName(placesPath)}' failed — " +
+                $"{SubDeletedHistory}: deleted history could not be recovered from {Path.GetFileName(placesPath)}. The recovery pass over it failed — " +
                 $"{ex.GetType().Name}: {ex.Message}. Disclosed in the report as an unexamined store.");
             return new List<Fact>
             {

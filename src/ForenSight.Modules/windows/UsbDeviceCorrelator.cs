@@ -120,7 +120,7 @@ internal static class UsbDeviceCorrelator
             }
             if (parts.Count > 0) { r.Fields["possibly_same_device"] = string.Join(" | ", parts); leads++; }
         }
-        notes.Add($"Device links: {rows.Count(r => r.Fields.ContainsKey("physical_device"))} row(s) carry physical_device (proven: Windows serial is unique, and every volume, drive letter, MountPoints2 GUID and WPD label folded into the row joined by device path / ContainerID / 1006 partition table); " +
+        notes.Add($"USB devices were linked to their drives and mount points. {rows.Count(r => r.Fields.ContainsKey("physical_device"))} row(s) carry physical_device (proven: Windows serial is unique, and every volume, drive letter, MountPoints2 GUID and WPD label folded into the row joined by device path / ContainerID / 1006 partition table); " +
                   $"{leads} row(s) with a synthesised (non-unique) serial carry possibly_same_device, a lead only (same vendor ID, product ID and product, capacity within 1% of a proven row, both capacities known) and are never given physical_device. " +
                   "Volume records that join to no device (unmatched MountedDevices / MountPoints2 GUIDs) are not kept as rows, so they produce no lead; their counts are disclosed above.");
         facts.AddRange(rows.OrderByDescending(r => r.Last ?? DateTime.MinValue).ThenBy(r => r.Name, StringComparer.Ordinal)
@@ -196,7 +196,7 @@ internal static class UsbDeviceCorrelator
         void WalkClass(string root, string idRoot, Func<string, Kind> kindOf)
         {
             var k = hive.GetKey($@"{cs}\Enum\{root}");
-            if (k is null) { notes.Add($"'{cs}\\Enum\\{root}' not present in this SYSTEM hive."); return; }
+            if (k is null) { notes.Add($"The USB device list was not found in the SYSTEM registry file. '{cs}\\Enum\\{root}' not present in this SYSTEM hive."); return; }
             foreach (var cls in k.SubKeys)
             {
                 if (idRoot == "USB" && !cls.KeyName.StartsWith("VID_", StringComparison.OrdinalIgnoreCase))
@@ -206,7 +206,7 @@ internal static class UsbDeviceCorrelator
                 }
                 foreach (var inst in cls.SubKeys)
                 {
-                    if (nodes.Count >= MaxNodes) { notes.Add($"Enum\\{root} truncated at {MaxNodes} nodes."); return; }
+                    if (nodes.Count >= MaxNodes) { notes.Add($"The USB device list was cut short at {MaxNodes} entries. Enum\\{root} truncated at {MaxNodes} nodes."); return; }
                     var n = new Node { Kind = kindOf(cls.KeyName), IdRoot = idRoot, ClassKey = cls.KeyName, Instance = inst.KeyName,
                         Path = $@"SYSTEM\{cs}\Enum\{root}\{cls.KeyName}\{inst.KeyName}" };
                     var vp = VidPid.Match(cls.KeyName);
@@ -221,10 +221,10 @@ internal static class UsbDeviceCorrelator
         void WalkFlat(string root, string idRoot, Kind kind)
         {
             var k = hive.GetKey($@"{cs}\Enum\{root}");
-            if (k is null) { notes.Add($"'{cs}\\Enum\\{root}' not present in this SYSTEM hive."); return; }
+            if (k is null) { notes.Add($"The USB device list was not found in the SYSTEM registry file. '{cs}\\Enum\\{root}' not present in this SYSTEM hive."); return; }
             foreach (var inst in k.SubKeys)
             {
-                if (nodes.Count >= MaxNodes) { notes.Add($"Enum\\{root} truncated at {MaxNodes} nodes."); return; }
+                if (nodes.Count >= MaxNodes) { notes.Add($"The USB device list was cut short at {MaxNodes} entries. Enum\\{root} truncated at {MaxNodes} nodes."); return; }
                 var n = new Node { Kind = kind, IdRoot = idRoot, Instance = inst.KeyName, Path = $@"SYSTEM\{cs}\Enum\{root}\{inst.KeyName}" };
                 Add(n, inst);
                 var (cls, instance) = SplitDevicePath(inst.KeyName);
@@ -438,7 +438,7 @@ internal static class UsbDeviceCorrelator
             g.Partition.Add(e);
         }
         if (orphan > 0)
-            notes.Add($"{orphan} Partition/Diagnostic 1006 record(s) belong to non-USB disks (internal drives) or carry no USB parent id — not attributed.");
+            notes.Add($"{orphan} drive events were not tied to a USB device. {orphan} Partition/Diagnostic 1006 record(s) belong to non-USB disks (internal drives) or carry no USB parent id — not attributed.");
     }
 
     private static void AttachPnpEvents(UsbInputs inp, List<Group> groups, TokenIndex idx)
@@ -478,7 +478,7 @@ internal static class UsbDeviceCorrelator
             g.Setup.Add(s);
         }
         if (unmatched > 0)
-            notes.Add($"{unmatched} setupapi.dev.log USB install section(s) matched no mass-storage device (hubs, HID and other classes) — not shown.");
+            notes.Add($"{unmatched} driver install log entries matched no storage device. {unmatched} setupapi.dev.log USB install section(s) matched no mass-storage device (hubs, HID and other classes) — not shown.");
     }
 
     // ---- 5. MountedDevices ---------------------------------------------------------------------
@@ -486,7 +486,7 @@ internal static class UsbDeviceCorrelator
     private static void AttachMountedDevices(UsbInputs inp, List<Group> groups, TokenIndex idx, List<string> notes)
     {
         var mounted = inp.System!.GetKey("MountedDevices");
-        if (mounted is null) { notes.Add("'MountedDevices' not found at the root of this SYSTEM hive."); return; }
+        if (mounted is null) { notes.Add("No drive-letter mappings were found. 'MountedDevices' not found at the root of this SYSTEM hive."); return; }
 
         // A partition id claimed by two devices is ambiguous: stored as null so neither gets the mapping.
         var mbr = new Dictionary<(uint, ulong), Group?>();
@@ -502,7 +502,7 @@ internal static class UsbDeviceCorrelator
                 foreach (var part in UsbEventSources.ParsePartitionTable(p.PartitionTable))
                     if (part.Gpt) Claim(gpt, part.Id, g); else Claim(mbr, (part.Signature, part.Offset), g);
         if (conflicts > 0)
-            notes.Add($"MountedDevices: {conflicts} partition id(s) appear on more than one USB device's partition table — those mappings were not attributed.");
+            notes.Add($"{conflicts} drive-letter mappings were not tied to a device. MountedDevices: {conflicts} partition id(s) appear on more than one USB device's partition table — those mappings were not attributed.");
 
         // One physical mapping is stored under several value names (drive letter AND \??\Volume{guid}) with identical bytes.
         var blobs = new Dictionary<string, (byte[] Raw, List<string> Names)>(StringComparer.Ordinal);
@@ -551,7 +551,7 @@ internal static class UsbDeviceCorrelator
                     g.VolumeGuids.Add(name[10..].Trim('{', '}').ToLowerInvariant());
             }
         }
-        notes.Add($"MountedDevices: {matched} mapping(s) attached to a USB device row ({orphanRows} of them to device-only rows built from the mapped USBSTOR path since no Enum key remains); {dropped} mapping(s) do not belong to a USB device " +
+        notes.Add($"{matched} drive-letter mappings were tied to USB devices. MountedDevices: {matched} mapping(s) attached to a USB device row ({orphanRows} of them to device-only rows built from the mapped USBSTOR path since no Enum key remains); {dropped} mapping(s) do not belong to a USB device " +
                   "(internal disks, optical drives, or devices whose identifiers are no longer in the registry or the Partition/Diagnostic log) — dropped.");
     }
 
@@ -611,7 +611,7 @@ internal static class UsbDeviceCorrelator
             }
         }
         if (inp.Users.Count > 0)
-            notes.Add($"MountPoints2: {hits} user/volume link(s) attributed across {inp.Users.Count} profile hive(s); {noMatch} volume GUID(s) match no USB device (internal or network volumes, or devices no longer mapped).");
+            notes.Add($"{hits} USB volumes were tied to user accounts. MountPoints2: {hits} user/volume link(s) attributed across {inp.Users.Count} profile hive(s); {noMatch} volume GUID(s) match no USB device (internal or network volumes, or devices no longer mapped).");
     }
 
     // ---- 8. Classification --------------------------------------------------------------------

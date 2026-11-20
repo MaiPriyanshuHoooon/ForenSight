@@ -68,11 +68,11 @@ internal static class ChromiumBrowserCollector
             catch (Exception ex) when (ex is not OperationCanceledException) // one profile must not cost every other profile's facts
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{browser} profile '{System.IO.Path.GetFileName(profileDir)}': skipped the remainder — {ex.GetType().Name}: {ex.Message}");
+                    $"{browser} profile '{System.IO.Path.GetFileName(profileDir)}' was only partly read. Skipped the remainder — {ex.GetType().Name}: {ex.Message}");
             }
             BrowserHomes.StampUser(facts, factsBefore, user);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Browser timing: {browser} profile '{System.IO.Path.GetFileName(profileDir)}' (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} artefact(s).");
+                $"The {browser} profile '{System.IO.Path.GetFileName(profileDir)}' was read in {profileTimer.Elapsed.TotalSeconds:0.0}s ({facts.Count - factsBefore:N0} {(facts.Count - factsBefore == 1 ? "artefact" : "artefacts")}). Browser timing (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}).");
         }
 
         facts.AddRange(denials.ToFacts(moduleId, context));
@@ -112,7 +112,7 @@ internal static class ChromiumBrowserCollector
                 catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{root.Browser} profile discovery: skipped root '{root.Path}' — {ex.GetType().Name}: {ex.Message}");
+                        $"{root.Browser} profiles in one folder were not found. Profile discovery skipped root '{root.Path}' — {ex.GetType().Name}: {ex.Message}");
                     if (ex is UnauthorizedAccessException) onDenied?.Invoke(home, root.Browser, root.Path, ex);
                     continue;
                 }
@@ -1251,7 +1251,7 @@ internal static class ChromiumBrowserCollector
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubDeletedHistory}: the recovery pass over '{System.IO.Path.GetFileName(historyPath)}' failed — " +
+                $"{SubDeletedHistory}: deleted history could not be recovered from {System.IO.Path.GetFileName(historyPath)}. The recovery pass over it failed — " +
                 $"{ex.GetType().Name}: {ex.Message}. Disclosed in the report as an unexamined store.");
             return new List<Fact>
             {

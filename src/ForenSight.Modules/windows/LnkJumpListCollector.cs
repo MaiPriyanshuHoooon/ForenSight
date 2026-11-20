@@ -157,7 +157,7 @@ internal static class LnkJumpListCollector
                 context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{LnkSub}: the target is this machine's own boot volume, so each parsed LNK's " +
+                $"{LnkSub}: shortcut targets were checked against this computer's own disk. The target is this machine's own boot volume, so each parsed LNK's " +
                 "'target_status' was probed against this live filesystem with File.GetAttributes — a " +
                 "real metadata read of a path chosen by seized-media content, which may update that " +
                 "path's last-access time depending on OS/mount policy. A LNK target path is " +
@@ -174,8 +174,8 @@ internal static class LnkJumpListCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{LnkSub}: 'target_status' was not probed for any LNK in this run. The only existence " +
-            "check available is HOST-ROOTED (it tests this examiner process's own live filesystem view " +
+            $"{LnkSub}: no shortcut target was checked for existence. 'target_status' was not probed for any LNK in this run. The only existence " +
+            "check available is host-rooted (it tests this examiner process's own live filesystem view " +
             "via File.GetAttributes) and the requested target " +
             $"('{context.TargetPath}') is not this machine's own boot volume — there is no raw " +
             "target-volume existence-probe capability for an arbitrary path. Every LNK therefore " +
@@ -188,7 +188,7 @@ internal static class LnkJumpListCollector
     {
         if (!Directory.Exists(dir))
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: '{dir}' does not exist on this host — skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: a folder was not found on this computer. '{dir}' does not exist on this host; skipped.");
             return Array.Empty<string>();
         }
 
@@ -199,7 +199,7 @@ internal static class LnkJumpListCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: listing '{dir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{sub}: a folder could not be listed. Listing '{dir}' failed ({ex.GetType().Name}); skipped.");
             return Array.Empty<string>();
         }
     }
@@ -220,7 +220,7 @@ internal static class LnkJumpListCollector
             if (parsed is null)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{LnkSub}: '{Path.GetFileName(file)}' did not parse as a valid LNK file (bad header/CLSID) — skipped.");
+                    $"{LnkSub}: {Path.GetFileName(file)} is not a valid shortcut file and was skipped. It did not parse as a valid LNK file (bad header/CLSID).");
                 continue;
             }
 
@@ -290,7 +290,7 @@ internal static class LnkJumpListCollector
             return task.Result;
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{AutoDestSub}: '{Path.GetFileName(file)}' CFB parse exceeded the {deadline.TotalSeconds:0}s " +
+            $"{AutoDestSub}: {Path.GetFileName(file)} took too long to read and was skipped. The CFB parse exceeded the {deadline.TotalSeconds:0}s " +
             "wall-clock time budget — probably a crafted/hostile OLE2 directory red-black-tree cycle " +
             "(OpenMcdf 2.3.0's documented unmitigable infinite-loop DoS shape, GHSA-jxpf-xq2m-q525/" +
             "GHSA-5qwm-7pvp-w988 — the loop never throws, so try/catch cannot help). Abandoned and " +
@@ -327,7 +327,7 @@ internal static class LnkJumpListCollector
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{AutoDestSub}: '{Path.GetFileName(file)}' failed to open as an OLE2/CFB container " +
+                $"{AutoDestSub}: {Path.GetFileName(file)} could not be opened and was skipped. It failed to open as an OLE2/CFB container " +
                 $"({ex.GetType().Name}) — skipped.");
             return facts;
         }
@@ -352,7 +352,7 @@ internal static class LnkJumpListCollector
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{AutoDestSub}: '{Path.GetFileName(file)}' stream '{item.Name}' failed to read " +
+                        $"{AutoDestSub}: one entry of {Path.GetFileName(file)} could not be read and was skipped. Stream '{item.Name}' failed to read " +
                         $"({ex.GetType().Name}) — skipped.");
                     return;
                 }
@@ -369,7 +369,7 @@ internal static class LnkJumpListCollector
             // Isolate this ONE container from the rest (§4.3) — a hostile/corrupt CFB directory
             // must not stop the whole JumpList tier.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{AutoDestSub}: '{Path.GetFileName(file)}' failed mid-enumeration ({ex.GetType().Name}) — " +
+                $"{AutoDestSub}: {Path.GetFileName(file)} was only partly read. It failed mid-enumeration ({ex.GetType().Name}) — " +
                 "partial results kept, other containers unaffected.");
         }
         return facts;
@@ -392,7 +392,7 @@ internal static class LnkJumpListCollector
             var slices = FindSignatureSlices(bytes, out var matchCapHit);
             if (matchCapHit)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{CustomDestSub}: '{Path.GetFileName(file)}' hit the {MaxCustomDestEntriesPerFile:N0}-" +
+                    $"{CustomDestSub}: {Path.GetFileName(file)} was only partly read. It hit the {MaxCustomDestEntriesPerFile:N0}-" +
                     "signature-match cap for this file — remaining matches were not processed (disclosed, " +
                     "not silently truncated).");
 

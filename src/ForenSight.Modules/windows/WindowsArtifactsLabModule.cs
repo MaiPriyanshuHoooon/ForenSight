@@ -72,7 +72,7 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Windows Lab Artefacts: skipped — Lab Mode is off. The full $MFT super-timeline and " +
+                "Windows Artefacts (Lab) was skipped because Lab Mode is off. The full $MFT super-timeline and " +
                 "$UsnJrnl walk are Lab-tier deep-parse passes (--lab), never the default triage path.");
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
         }

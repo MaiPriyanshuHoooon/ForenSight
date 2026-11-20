@@ -81,7 +81,7 @@ internal static class PrefetchCollector
             if (!Directory.Exists(prefetchDir))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{prefetchDir}' does not exist on this host — skipped.");
+                    $"{Sub}: the Prefetch folder was not found on this computer. '{prefetchDir}' does not exist on this host; skipped.");
                 return Array.Empty<Fact>();
             }
             files = Directory.EnumerateFiles(prefetchDir, "*.pf").Take(MaxFiles).ToList();
@@ -91,7 +91,7 @@ internal static class PrefetchCollector
             // C:\Windows\Prefetch's default ACL denies listing to non-Administrators — this is the
             // expected shape of "not elevated", not a bug.
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: listing '{prefetchDir}' failed ({ex.GetType().Name}) — probably unelevated; " +
+                $"{Sub}: the Prefetch folder could not be listed (probably not elevated). Listing '{prefetchDir}' failed ({ex.GetType().Name}); " +
                 "the directory's default ACL restricts listing to Administrators/SYSTEM. Skipped.");
             return Array.Empty<Fact>();
         }
@@ -114,7 +114,7 @@ internal static class PrefetchCollector
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{Path.GetFileName(file)}' failed to parse ({ex.GetType().Name}) — skipped, " +
+                    $"{Sub}: {Path.GetFileName(file)} could not be read and was skipped. It failed to parse ({ex.GetType().Name}); " +
                     "other prefetch files unaffected.");
                 continue;
             }

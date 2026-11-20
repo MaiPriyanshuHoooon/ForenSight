@@ -71,7 +71,7 @@ internal static class ExecutionSignerRule
 
     private static void Disclose(CollectionContext context, string moduleId, string subArtifact, int stamped, bool optedOut) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{subArtifact}: {stamped:N0} record(s) excluded as system activity: a Trusted Authenticode "
+            $"{subArtifact}: {stamped:N0} record(s) excluded as system activity. Each has a Trusted Authenticode "
             + "signature and a path under Program Files, Program Files (x86) or ProgramData. "
             + "Unsigned or Untrusted binaries, Trusted binaries in a user's own folder and records with an "
             + "unreadable signature are kept. A record an analyser scores Medium or above is kept."

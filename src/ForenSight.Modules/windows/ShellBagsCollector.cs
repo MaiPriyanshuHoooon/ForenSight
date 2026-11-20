@@ -52,7 +52,7 @@ internal static class ShellBagsCollector
         if (usersRoot is null || !Directory.Exists(usersRoot))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: could not resolve a Users root directory — per-user hive scan skipped.");
+                $"{Sub}: the Users folder was not found, so no user's registry files were read. Per-user hive scan skipped.");
             return facts;
         }
 
@@ -66,7 +66,7 @@ internal static class ShellBagsCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: listing '{usersRoot}' failed ({ex.GetType().Name}) — per-user scan skipped.");
+                $"{Sub}: the Users folder could not be listed, so no user's registry files were read. Listing '{usersRoot}' failed ({ex.GetType().Name}).");
             return facts;
         }
 
@@ -101,15 +101,15 @@ internal static class ShellBagsCollector
 
         if (budget.DepthCapHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: at least one BagMRU branch exceeded the {MaxDepth}-level recursion cap — refused past that " +
+                $"{Sub}: some folder history was not followed past {MaxDepth} levels. At least one BagMRU branch exceeded the {MaxDepth}-level recursion cap — refused past that " +
                 "depth rather than followed (defends against a crafted hive), remaining branches unaffected.");
         if (budget.ItemCapHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: hit the {MaxTotalItemsPerHive:N0}-item-per-hive cap — remaining bag entries in that hive were not processed.");
+                $"{Sub}: some folder history entries were not read. The {MaxTotalItemsPerHive:N0}-item-per-hive cap was reached, so remaining bag entries in that hive were not processed.");
 
         if (!resolvedAnyHive && userDirs.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: tripwire — {userDirs.Count} user profile(s) enumerated but not one NTUSER.DAT or UsrClass.dat " +
+                $"{Sub}: no user registry file could be read for {userDirs.Count} user profile(s). Not one NTUSER.DAT or UsrClass.dat " +
                 "resolved — this shows a broken read path, not a legitimately-empty result.");
 
         return facts;
@@ -148,7 +148,7 @@ internal static class ShellBagsCollector
             {
                 // Isolate ONE corrupt shell item — siblings and everything already walked are kept.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {hiveLabel} '{user}' key '{key.KeyPath}\\{value.ValueName}' failed to parse as a shell item " +
+                    $"{Sub}: one folder history entry of '{user}' could not be read and was skipped. {hiveLabel} key '{key.KeyPath}\\{value.ValueName}' failed to parse as a shell item " +
                     $"({ex.GetType().Name}) — skipped, siblings unaffected.");
                 continue;
             }

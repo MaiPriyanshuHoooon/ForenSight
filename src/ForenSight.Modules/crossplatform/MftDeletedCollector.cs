@@ -84,7 +84,7 @@ internal static class MftDeletedCollector
         if (context.HostOs != HostOs.Windows)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "NTFS $MFT deleted-entry recovery: skipped — not a Windows host (NTFS raw-read tier is " +
+                "NTFS deleted-file recovery was skipped: this is not a Windows computer (NTFS raw-read tier is " +
                 "Windows-only in v1; ext4/APFS undelete is a later add). Empty result set, no error.");
             return Array.Empty<Fact>();
         }
@@ -94,7 +94,7 @@ internal static class MftDeletedCollector
         if (!Environment.IsPrivilegedProcess)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "NTFS $MFT deleted-entry recovery: skipped — raw volume access (\\\\.\\C:) requires elevation " +
+                "NTFS deleted-file recovery was skipped: it needs Administrator rights. Raw volume access (\\\\.\\C:) requires elevation " +
                 "and this process is unprivileged. Re-run elevated to recover deleted $MFT records. Only the " +
                 "trash tier ran. No raw handle was opened.");
             return Array.Empty<Fact>();
@@ -107,13 +107,13 @@ internal static class MftDeletedCollector
         if (volumePath is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"NTFS $MFT recovery: could not resolve the volume holding target '{context.TargetPath}' — raw " +
+                $"NTFS recovery found no volume for the target. Could not resolve the volume holding target '{context.TargetPath}' — raw " +
                 "access is addressed per-volume, so a target with no local volume (e.g. a UNC path) has no raw " +
                 "route. Skipped.");
             return Array.Empty<Fact>();
         }
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"NTFS $MFT recovery: opening raw volume handle '{volumePath}' (read-only, FileShare.ReadWrite). " +
+            $"NTFS recovery is reading the disk directly, read-only. Opening raw volume handle '{volumePath}' (read-only, FileShare.ReadWrite). " +
             "Raw sector reads bypass the file API — they do not update any file's atime/mtime/ctime (" +
             "no-timestamp-mutation is satisfied, not merely disclosed). No write is ever issued to the volume.");
 
@@ -136,7 +136,7 @@ internal static class MftDeletedCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"NTFS $MFT recovery: raw volume read failed ({ex.GetType().Name}: {ex.Message}) — partial or " +
+                $"NTFS recovery could not finish reading the disk. Raw volume read failed ({ex.GetType().Name}: {ex.Message}) — partial or " +
                 "empty result. The trash tier is unaffected.");
         }
         context.Progress.ReportItems(facts.Count);
@@ -171,7 +171,7 @@ internal static class MftDeletedCollector
             // Distinct from "not NTFS": we never got to look. Conflating the two would put a false
             // filesystem-type claim into the evidence record.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "NTFS $MFT recovery: sector 0 of the raw volume could not be read (I/O error or the " +
+                "NTFS recovery could not read the start of the disk. Sector 0 of the raw volume could not be read (I/O error or the " +
                 "handle addresses nothing). The filesystem type is therefore unknown — this is not a " +
                 "finding that the volume is non-NTFS. Empty result set; the trash tier is unaffected.");
             return;
@@ -180,7 +180,7 @@ internal static class MftDeletedCollector
         if (geometry is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "NTFS $MFT recovery: the raw volume's sector 0 is not a valid NTFS $Boot (wrong OEM ID or " +
+                "The volume is not NTFS, so NTFS recovery was skipped. The raw volume's sector 0 is not a valid NTFS $Boot (wrong OEM ID or " +
                 "out-of-range geometry) — the volume is not NTFS, or the boot sector is damaged. The raw " +
                 "$MFT tier is NTFS-only in v1, so it returned an empty result set rather than parsing " +
                 "non-NTFS structures as if they were FILE records. The trash tier is unaffected.");
@@ -395,13 +395,13 @@ internal static class MftDeletedCollector
         context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
         if (capTripped)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: the walk stopped early at a hostile-input backstop — {scanned:N0} FILE-record slot(s) were scanned and {facts.Count - firstFact:N0} artefact(s) held " +
+                $"{Sub}: the scan of the file table stopped early at a safety limit. The walk stopped early at a hostile-input backstop — {scanned:N0} FILE-record slot(s) were scanned and {facts.Count - firstFact:N0} artefact(s) held " +
                 $"when it tripped (record cap {recordScanCap:N0}, artefact cap {factCap:N0}). Every $MFT record after that point was not scanned, so deleted files " +
                 "recorded later in the table are absent from this result. " +
                 "The records already read were hashed, resolved to paths and given a Content State.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: content hashing — {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
+            $"{Sub}: the contents of deleted files were hashed. {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
             $"the MFT record itself (no extra read), {hashTally.NonResident:N0} read back off the platter " +
             $"through their cluster runs ({hashTally.PartiallyZeroed:N0} of those hold at least one whole all-zero cluster, " +
             $"labelled 'partially zeroed (TRIM likely)' with the hash kept — the Content State line below gives the reason and the ceiling). " +
@@ -772,7 +772,7 @@ internal static class MftDeletedCollector
         {
             var unlocatedCount = unlocatedDrops.Values.Sum(g => g.Count);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {systemDeletions:N0} deleted record(s) were not reported as individual rows: " +
+                $"{Sub}: {systemDeletions:N0} deleted records were excluded as system activity. Not reported as individual rows: " +
                 "records under \\Windows, \\Program Files, \\Program Files (x86), \\ProgramData or \\System Volume Information, " +
                 $"plus {unlocatedCount:N0} unlocated record(s) whose name is not a user document, script or archive type. " +
                 "Only user-deleted records are reported in this mode. Folders a person created, including at the volume root, remain in scope. " +
@@ -782,7 +782,7 @@ internal static class MftDeletedCollector
 
         if (hideCount + dropAddressableCount > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: a further {hideCount + dropAddressableCount:N0} record(s) were classified as system activity: " +
+                $"{Sub}: a further {hideCount + dropAddressableCount:N0} deleted records were excluded as system activity. They are: " +
                 $"{hideCount:N0} unallocated executable, image or script record(s) with no resolved path, and " +
                 $"{dropAddressableCount:N0} operating-system record(s) whose content is still recoverable. " +
                 "Both are still collected and hashed where content is available, so hash matching and YARA can select a record with a hash and a resolved path. " +
@@ -803,7 +803,7 @@ internal static class MftDeletedCollector
                 .Select(kv => $"[parent record {kv.Key.ParentRecord}, {kv.Key.ExtClass}, {kv.Value.Count:N0} record(s)] " +
                     string.Join("; ", kv.Value.Names)));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalDropped:N0} unlocated deleted record(s) were dropped (parent directory gone, name " +
+                $"{Sub}: deleted records without a folder were excluded ({totalDropped:N0}). {totalDropped:N0} unlocated deleted record(s) were dropped (parent directory gone, name " +
                 "not a user document/script/archive type) and are not rows. By extension class: " +
                 $"{string.Join(", ", byExtClass.Select(x => $"{x.Ext}={x.Count:N0}"))} " +
                 $"(sums to {byExtClass.Sum(x => x.Count):N0}). An unlocated record's extension is the only signal it " +
@@ -813,14 +813,14 @@ internal static class MftDeletedCollector
 
         if (licenceNotices > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {licenceNotices:N0} deleted third-party licence/notice file(s) were dropped as software " +
+                $"{Sub}: deleted licence files were excluded as software files ({licenceNotices:N0}). {licenceNotices:N0} deleted third-party licence/notice file(s) were dropped as software " +
                 $"machinery ({licenceUnlocated:N0} unlocated, {licenceNotices - licenceUnlocated:N0} under AppData, " +
                 "Program Files or ProgramData). A licence file under a user's own Documents, Desktop or Downloads " +
                 "is kept — a person may have saved it on purpose.");
 
         if (stateCounts.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: Content State of the {kept.Count:N0} collected record(s) — " +
+                $"{Sub}: whether deleted file contents survive was checked for {kept.Count:N0} records. Content State of the collected record(s) — " +
                 string.Join(", ", stateCounts.Select(kv => $"{kv.Key}={kv.Value:N0}")) + ". " +
                 (allocation is { Recognised: true }
                     ? "Allocation read from the raw volume's $Bitmap (on a mounted volume it can lag clusters freed moments earlier). "
@@ -838,7 +838,7 @@ internal static class MftDeletedCollector
 
         if (kept.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: path resolution of the {kept.Count:N0} collected record(s) — {resolvedViaMft:N0} resolved via the $MFT " +
+                $"{Sub}: folder paths were rebuilt for {kept.Count:N0} deleted records. Path resolution of the collected record(s) — {resolvedViaMft:N0} resolved via the $MFT " +
                 $"directory index alone, {resolvedViaJournal:N0} resolved via $UsnJrnl (at least one directory level was named by " +
                 $"the change journal since its MFT record had been reused or was gone; path_source = \"MFT + $UsnJrnl\"), and " +
                 $"{parentGone + ancestryBroken:N0} still unlocated: {parentGone:N0} since the parent record is not in the $MFT " +

@@ -64,7 +64,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         if (!context.CaptureRamOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "RAM: capture not run — --capture-ram was not set. RAM acquisition is opt-in only: it is " +
+                "Memory (RAM) was not captured because --capture-ram was not set. RAM acquisition is opt-in only: it is " +
                 "slow (multi-GB), loads a kernel driver/module on Windows/Linux, and needs a capacity-checked " +
                 "external destination, so it never runs in the default fast pass.");
 
@@ -76,8 +76,8 @@ public sealed class RamAcquisitionModule : ICollectorModule
         }
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"RAM: capture attempt on {context.HostOs}, snapshot timestamp = {DateTimeOffset.UtcNow:O}. A memory " +
-            "image is a POINT-IN-TIME snapshot of a live machine — not reproducible by design (non-repro note).");
+            $"A memory (RAM) capture was attempted on {context.HostOs}. Snapshot timestamp = {DateTimeOffset.UtcNow:O}. A memory " +
+            "image is a point-in-time snapshot of a live machine — not reproducible by design (non-repro note).");
 
         var start = DateTimeOffset.UtcNow;
         switch (context.HostOs)
@@ -115,7 +115,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
     private async Task<IReadOnlyList<Fact>> CollectMacOsAsync(CollectionContext context, DateTimeOffset start, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: macOS physical RAM image not supported on Apple Silicon — SIP + Secure Boot + kext deprecation " +
+            "A full memory (RAM) image cannot be taken on Apple Silicon Macs. SIP + Secure Boot + kext deprecation " +
             "leave no user-loadable memory driver (OSXPmem is dead). This matches industry (Volexity Surge, " +
             "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported artefact + " +
             "the logical volatile-state collection; no kext attempted, no fake image (locked).");
@@ -135,8 +135,8 @@ public sealed class RamAcquisitionModule : ICollectorModule
     private async Task<AcquireOutcome> AcquireLinuxAsync(CollectionContext context, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: Linux uses AVML (userspace /proc/kcore→/dev/crash→/dev/mem, no kernel module — the cleanest " +
-            "full-memory Scan Activity Log). The LiME .ko module-load path is a disclosed opt-in fallback for when AVML " +
+            "On Linux, memory (RAM) is captured with AVML, without a kernel module. AVML reads /proc/kcore→/dev/crash→/dev/mem in userspace — the cleanest " +
+            "full-memory capture method. The LiME .ko module-load path is a disclosed opt-in fallback for when AVML " +
             "reports all sources restricted — it is never silently attempted, and it is not built in this round " +
             "(per-kernel-build burden). No LiME module was loaded.");
 
@@ -198,7 +198,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         // Disclosed on EVERY Windows run, not once per build — loading kernel code into a seized host is
         // the single least-reversible thing ForenSight does, so it is stated every time it happens.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: Windows uses ForenRam, ForenSight's own kernel-mode driver — not a third-party " +
+            "On Windows, memory (RAM) is captured with ForenRam, ForenSight's own kernel-mode driver. It is not a third-party " +
             "acquirer. It makes no network connection of any kind, emits no telemetry and writes no vendor " +
             "metadata file. What it does do to the target is affirmative and disclosed: the loader unpacks the " +
             "signed .sys it carries as a resource into its own off-target working directory, registers it as a " +

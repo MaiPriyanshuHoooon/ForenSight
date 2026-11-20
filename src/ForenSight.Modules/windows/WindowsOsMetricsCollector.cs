@@ -49,7 +49,7 @@ internal static class WindowsOsMetricsCollector
         // Elevation gates the raw-volume route, the SAM/other-user hives and the cleartext Wi-Fi
         // keys — record the privilege once, up front, whether or not any of them is reached.
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Process privilege at scan start = {(Environment.IsPrivilegedProcess ? "elevated (Administrator)" : "unprivileged")}.");
+            $"The scan started {(Environment.IsPrivilegedProcess ? "with" : "without")} Administrator rights. Process privilege at scan start = {(Environment.IsPrivilegedProcess ? "elevated (Administrator)" : "unprivileged")}.");
 
         using var raw = WindowsRawVolumeReader.TryOpen(moduleId, context);
         var configDir = Path.Combine(
@@ -60,7 +60,7 @@ internal static class WindowsOsMetricsCollector
 
         if (software is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "OS Artefacts: the SOFTWARE hive could not be read (see the disclosure above) — installed " +
+                "The SOFTWARE registry file could not be read (see the entry above). Installed " +
                 "applications, user accounts, last-logged-on user, OS install info and saved networks are " +
                 "all unavailable this run. Empty is a read failure here, not a finding about the target. " +
                 "The usual cause on a live Windows host is running unprivileged: Windows holds SOFTWARE and " +
@@ -110,7 +110,7 @@ internal static class WindowsOsMetricsCollector
                 $"HKCU ({userName})", facts, ref noDisplayName, ref osComponents, ct);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: read from the Uninstall registry keys (HKLM 64-bit + WOW6432Node " +
+            $"Installed programs were listed from the Uninstall registry keys. Read from the Uninstall keys (HKLM 64-bit + WOW6432Node " +
             $"32-bit + each user's NTUSER.DAT), never from WMI Win32_Product — that class triggers an MSI " +
             $"reconfiguration, i.e. a write on the seized machine. {noDisplayName} Uninstall key(s) carrying " +
             "no DisplayName were skipped: those are overwhelmingly OS patches/components, not user-installed " +
@@ -206,7 +206,7 @@ internal static class WindowsOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "User Accounts: enumerated from the SOFTWARE hive's ProfileList key — every account that has a " +
+            "User accounts were listed from the SOFTWARE registry file. Enumerated from the ProfileList key — every account that has a " +
             "profile on this machine. Ceiling, disclosed rather than implied: an account that exists in SAM " +
             "but has never logged on has no ProfileList entry and does not appear here, and SAM's own " +
             "per-account V/F binary blobs (password-last-set, logon count, account flags) are not decoded in " +
@@ -223,7 +223,7 @@ internal static class WindowsOsMetricsCollector
             return Array.Empty<Fact>();
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Recently Logged-On Users: the LogonUI key records only the single most recent interactive " +
+            "Only the most recent sign-in was recorded (Recently Logged-On Users). The LogonUI key records only the single most recent interactive " +
             "logon, not a session history — a full logon history needs the Security event log (EVTX), which " +
             "this module does not parse. Per-profile last-use proxies are on the User Accounts artefacts.");
 
@@ -258,7 +258,7 @@ internal static class WindowsOsMetricsCollector
         var bias = WindowsOsMetricsParsers.DecodeTimeZoneBias(tz is null ? null : Val(tz, "Bias"));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Install Info: read from the SOFTWARE hive's CurrentVersion key and the SYSTEM hive's " +
+            "Windows install details were read from the registry. Read from the SOFTWARE hive's CurrentVersion key and the SYSTEM hive's " +
             "TimeZoneInformation/ComputerName keys. 'install_date_utc' is the CurrentVersion InstallDate " +
             "value (Unix epoch) — Windows rewrites it on a major feature upgrade, so it dates the current " +
             "build's install, not necessarily the machine's first install.");
@@ -317,7 +317,7 @@ internal static class WindowsOsMetricsCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             live is not null
-                ? @"Hardware Footprint: firmware/SMBIOS values read from the LIVE registry key HKLM\SYSTEM\" +
+                ? @"Hardware details were read from the running computer's registry. Firmware/SMBIOS values read from the LIVE registry key HKLM\SYSTEM\" +
                   @"CurrentControlSet\Control\SystemInformation (read-only open, no WMI provider host spawned, " +
                   "Win32_Product never touched). The live route is used since the kernel publishes these at " +
                   "boot and does not flush them to the on-disk SYSTEM hive — reading the hive copy returns " +
@@ -380,7 +380,7 @@ internal static class WindowsOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Mapped Network Drives: read from each user's NTUSER.DAT 'Network' key — these are the " +
+            "Mapped network drives were read from each user's NTUSER.DAT. The 'Network' key lists the " +
             "persistent (reconnect-at-logon) mappings recorded on disk. A drive mapped for the current " +
             "session only, or a UNC path used without mapping a letter, leaves no entry here and is not " +
             "reported. Currently-mounted network sessions are live state, not an on-disk artefact.");
@@ -426,7 +426,7 @@ internal static class WindowsOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Saved Wi-Fi Networks: the NetworkList profile keys are the OS's list of networks this machine " +
+            "Saved Wi-Fi networks were read from the SOFTWARE registry file. The NetworkList profile keys are the OS's list of networks this machine " +
             "has connected to, wired as well as wireless (see 'network_type') — read straight off the " +
             "SOFTWARE hive, no scan requested and no radio touched. Windows records DateCreated/" +
             "DateLastConnected as SYSTEMTIME in the machine's local time. Both spellings are reported: " +
@@ -453,11 +453,11 @@ internal static class WindowsOsMetricsCollector
         // read is then attempted.
         var elevated = Environment.IsPrivilegedProcess;
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi Passwords: privilege at time of attempt = {(elevated ? "elevated (Administrator)" : "unprivileged")}.");
+            $"Wi-Fi passwords were attempted {(elevated ? "with" : "without")} Administrator rights. Privilege at time of attempt = {(elevated ? "elevated (Administrator)" : "unprivileged")}.");
         if (!elevated)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi Passwords: skipped — the cleartext key is DPAPI-sealed and only 'netsh wlan show " +
+                "Wi-Fi passwords were not read (Administrator rights are needed). The cleartext key is DPAPI-sealed and only 'netsh wlan show " +
                 "profile ... key=clear' running as Administrator can unseal it. Not attempted, so the absence " +
                 "of this artefact type says nothing about whether saved keys exist.");
             return keys;
@@ -467,7 +467,7 @@ internal static class WindowsOsMetricsCollector
         if (!File.Exists(netsh))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Saved Wi-Fi Passwords: netsh.exe not found at the trusted System32 path — skipped (no path/CWD fallback).");
+                "Wi-Fi passwords were not read: netsh.exe was not found in the Windows System32 folder. No other folder was searched.");
             return keys;
         }
 
@@ -476,7 +476,7 @@ internal static class WindowsOsMetricsCollector
         if (listExit != 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Saved Wi-Fi Passwords: 'netsh wlan show profiles' exited {listExit} (no Wi-Fi adapter, adapter " +
+                $"Saved Wi-Fi profiles could not be listed. 'netsh wlan show profiles' exited {listExit} (no Wi-Fi adapter, adapter " +
                 "disabled, or the WLAN AutoConfig service isn't running) — surface degraded/unknown, not a " +
                 "finding of 'no saved networks'.");
             return keys;
@@ -486,7 +486,7 @@ internal static class WindowsOsMetricsCollector
         if (profileNames.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Saved Wi-Fi Passwords: 'netsh wlan show profiles' succeeded but zero profile names parsed. The " +
+                "No saved Wi-Fi profile names could be read. 'netsh wlan show profiles' succeeded but zero profile names parsed. The " +
                 "parser matches the english label 'All User Profile', so a localized Windows install produces " +
                 "exactly this outcome even when profiles exist. Degraded/unknown, not evidence of absence.");
             return keys;
@@ -504,7 +504,7 @@ internal static class WindowsOsMetricsCollector
             if (keyContent is null)
             {
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"Saved Wi-Fi Passwords: no cleartext key returned for profile '{Clean(name)}' (open network, " +
+                    $"No Wi-Fi password was returned for profile '{Clean(name)}'. Possible reasons: (open network, " +
                     "enterprise/802.1X profile, or a localized 'Key Content' label).");
                 continue;
             }
@@ -516,7 +516,7 @@ internal static class WindowsOsMetricsCollector
 
         if (profileNames.Count > MaxWifiKeyReads)
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Saved Wi-Fi Passwords: {profileNames.Count} saved profiles found; the cleartext key was read " +
+                $"Wi-Fi passwords were read for only the first {MaxWifiKeyReads} of {profileNames.Count} saved profiles. The cleartext key was read " +
                 $"for the first {MaxWifiKeyReads} only — each read is a real privileged secret extraction, so the " +
                 "count is capped. The remaining profiles' names still appear under Saved Wi-Fi Networks.");
         return keys;
@@ -537,7 +537,7 @@ internal static class WindowsOsMetricsCollector
         if (usersRoot is null || !Directory.Exists(usersRoot))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: could not resolve a Users root directory — per-user NTUSER.DAT scan skipped.");
+                $"{sub}: the Users folder was not found, so no user's NTUSER.DAT was read. Per-user scan skipped.");
             yield break;
         }
 
@@ -551,7 +551,7 @@ internal static class WindowsOsMetricsCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: listing '{usersRoot}' failed ({ex.GetType().Name}) — per-user scan skipped.");
+                $"{sub}: the Users folder could not be listed, so no user's NTUSER.DAT was read. Listing '{usersRoot}' failed ({ex.GetType().Name}).");
             yield break;
         }
 
@@ -576,7 +576,7 @@ internal static class WindowsOsMetricsCollector
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{sub}: NTUSER.DAT for '{userName}' failed to parse ({ex.GetType().Name}) — skipped, " +
+                    $"{sub}: the NTUSER.DAT of '{userName}' could not be read and was skipped. It failed to parse ({ex.GetType().Name}); " +
                     "other users' hives unaffected.");
                 continue;
             }
@@ -589,7 +589,7 @@ internal static class WindowsOsMetricsCollector
     /// module on Windows, so an investigator never reads their absence here as absence on the host.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artefacts (Windows): artefact types in this module's scope are not collected " +
+            "Some artefact types are reported by other modules, not OS Artefacts. They are not collected " +
             "here since another module already collects them, and a second copy would double-count in the " +
             "report — scheduled tasks come from 'Windows Artefacts' " +
             "(Task-Scheduler-store reads; USB Device History, which absorbed Mounted Devices, is collected here on every OS); active network connections, services, external IP, firewall " +

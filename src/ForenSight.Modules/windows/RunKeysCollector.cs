@@ -51,7 +51,7 @@ internal static class RunKeysCollector
         if (usersRoot is null || !Directory.Exists(usersRoot))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: could not resolve a Users root directory — per-user NTUSER.DAT scan skipped.");
+                $"{Sub}: the Users folder was not found, so no user's NTUSER.DAT was read. Per-user scan skipped.");
             return facts;
         }
 
@@ -69,7 +69,7 @@ internal static class RunKeysCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: listing '{usersRoot}' failed ({ex.GetType().Name}) — per-user scan skipped.");
+                $"{Sub}: the Users folder could not be listed, so no user's NTUSER.DAT was read. Listing '{usersRoot}' failed ({ex.GetType().Name}).");
             return facts;
         }
 
@@ -98,7 +98,7 @@ internal static class RunKeysCollector
                 // Isolate ONE corrupt NTUSER.DAT from the rest of the users (§4.3) — a hostile or
                 // damaged profile hive must not stop the whole Run-keys tier.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: NTUSER.DAT for '{userName}' failed to parse ({ex.GetType().Name}) — skipped, " +
+                    $"{Sub}: the NTUSER.DAT of '{userName}' could not be read and was skipped. It failed to parse ({ex.GetType().Name}); " +
                     "other users' hives unaffected.");
                 continue;
             }

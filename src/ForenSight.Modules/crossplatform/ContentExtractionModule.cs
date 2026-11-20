@@ -87,7 +87,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             // Still a true no-op (zero facts, no document body ever opened); just disclosed now.
             if (context.ContentExtractionEnabled)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    "Content Extraction: --content-extraction was passed without --lab — this module " +
+                    "Document Text was skipped: --content-extraction was passed without --lab. This module " +
                     "requires Lab Mode and is a no-op for this run (Live Triage never opens a document " +
                     "body). Pass --lab together with --content-extraction to enable it.");
             return Array.Empty<Fact>();
@@ -99,7 +99,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         if (!context.ContentExtractionEnabled)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Content Extraction: Lab Mode is active but --content-extraction was not passed — this " +
+                "Document Text was skipped: Lab Mode is active but --content-extraction was not passed. This " +
                 "module is a no-op for this run (opt-in, not automatic even in Lab Mode; document parsing " +
                 "and OCR read every file body under --target).");
             return Array.Empty<Fact>();
@@ -120,7 +120,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         // precedent) rather than one line per open.
         var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Content Extraction: opening supported document/image bodies under '{context.TargetPath}' with " +
+            $"Document and image files were opened read-only to extract text. Opening supported document/image bodies under '{context.TargetPath}' with " +
             "read-only shared handles (FileAccess.Read); mtime/ctime never mutated. Per-OS atime effect " +
             "(measured, same posture as File Category/File Hash reads): on Linux these opens use O_NOATIME " +
             "so atime is not updated (a per-run fallback count for the rare ownership/CAP_FOWNER exception " +
@@ -151,9 +151,9 @@ public sealed class ContentExtractionModule : ICollectorModule
                 sweepRoots = context.ContentScopeRoots.Where(Directory.Exists).Distinct(StringComparer.Ordinal).ToList();
                 var missing = context.ContentScopeRoots.Except(sweepRoots, StringComparer.Ordinal).ToList();
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Content Extraction: scoped by the operator (--content-scope) to {sweepRoots.Count} folder(s) — " +
+                    $"Document Text was limited to {sweepRoots.Count} folder(s) chosen with --content-scope. Folders: " +
                     $"{(sweepRoots.Count == 0 ? "none that exist" : string.Join(", ", sweepRoots))}. Everything else under " +
-                    $"--target '{context.TargetPath}' was not CONTENT-EXTRACTED; this scan says nothing about it, which is " +
+                    $"--target '{context.TargetPath}' was not text-extracted; this scan says nothing about it, which is " +
                     "not the same as finding no matches." +
                     (missing.Count == 0 ? "" : $" Named but not found, so not read: {string.Join(", ", missing)}."));
             }
@@ -260,14 +260,14 @@ public sealed class ContentExtractionModule : ICollectorModule
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
                         context.Footprint.Record(FootprintKind.Other, Id,
-                            $"Content Extraction: '{path}' skipped after an internal timeout or cancelled sidecar " +
+                            $"{System.IO.Path.GetFileName(path)} was skipped after a timeout. '{path}' skipped after an internal timeout or cancelled sidecar " +
                             "call. The scan was not cancelled; every other file is unaffected and this module " +
                             "continues.");
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         context.Footprint.Record(FootprintKind.Other, Id,
-                            $"Content Extraction: '{path}' skipped after an unhandled extractor failure — {ex.GetType().Name}: {ex.Message}.");
+                            $"{System.IO.Path.GetFileName(path)} was skipped after a reading error. '{path}' skipped after an unhandled extractor failure — {ex.GetType().Name}: {ex.Message}.");
                     }
                 }
 
@@ -328,7 +328,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             var fallbacksThisRun = ReadOnlyOpen.NoAtimeFallbackCount - fallbacksBefore;
             if (OperatingSystem.IsLinux() && fallbacksThisRun > 0)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Content Extraction: {fallbacksThisRun:N0} file(s) this run fell back to a normal open " +
+                    $"{fallbacksThisRun:N0} files may have had their access time updated. These file(s) this run fell back to a normal open " +
                     "(atime not protected) since the process lacked ownership/CAP_FOWNER on that file — " +
                     "O_NOATIME was refused (EPERM), and each such file may have had its access time updated " +
                     "under relatime.");
@@ -342,7 +342,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             {
                 var skipped = ContentExtraction.OcrOffFor(context);
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"OCR turned off by the operator: {Interlocked.Read(ref skipped.Images):N0} image(s) and " +
+                    $"Text recognition (OCR) was turned off with --no-ocr. {Interlocked.Read(ref skipped.Images):N0} image(s) and " +
                     $"{Interlocked.Read(ref skipped.ScannedPdfs):N0} scanned PDF(s) were not read for text (--no-ocr; e-mail " +
                     "attachments included). Each scanned PDF is listed as its own row; the images were not opened at all. Text " +
                     "that exists only inside a picture or a scan was not searched, so its absence is not a finding.");
@@ -530,7 +530,7 @@ public sealed class ContentExtractionModule : ICollectorModule
     {
         var c = identity.Counters();
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Content Extraction: content identity — {c.Hashed:N0} file(s) SHA-256-hashed ({c.BytesHashed:N0} bytes, {c.HashSeconds:0.0}s summed across cores); " +
+            $"{c.Hashed:N0} files were hashed so identical copies are read only once (content identity). They were SHA-256-hashed ({c.BytesHashed:N0} bytes, {c.HashSeconds:0.0}s summed across cores); " +
             $"{plan.Distinct:N0} distinct content(s) among the {plan.Hashed:N0} file(s) that shared a size with another candidate; " +
             $"{plan.LeaderOf.Count:N0} byte-identical copy file(s) were not re-extracted ({copyRows:N0} reported as a light row naming the first copy found in sweep order, a copy under a user document folder preferred, " +
             $"{copiesDropped:N0} withheld since that first copy held no readable text, {copyFallbacks.Values.Sum():N0} read in full instead{(copyFallbacks.Count == 0 ? "" : " (" + string.Join(", ", copyFallbacks.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}: {kv.Value:N0}")) + ")")}); " +
@@ -552,10 +552,10 @@ public sealed class ContentExtractionModule : ICollectorModule
         var special = verdict.Count(v => v == 2);
         if (OperatingSystem.IsMacOS())
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: {dataless:N0} cloud-only (dataless) file(s) not read — reading would trigger an iCloud download " +
+                $"{dataless:N0} cloud-only file(s) were not read. These (dataless) files are not stored on this disk — reading would trigger an iCloud download " +
                 "(network egress and a change to the target's local cache). Each still appears in the file-metadata artefacts; its content is in the cloud account, not on this disk.");
         footprint.Record(FootprintKind.Other, moduleId,
-            $"Content Extraction: {special:N0} candidate(s) not read since they are not regular files (FIFO, socket or device) — opening one can block forever and it holds no document.");
+            $"{special:N0} special file(s) were not read. They are not regular files (FIFO, socket or device) — opening one can block forever and it holds no document.");
         return kept;
     }
 
@@ -598,7 +598,7 @@ public sealed class ContentExtractionModule : ICollectorModule
 
         var total = byRoot.Values.Sum();
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Content Extraction: {total:N0} file(s) in the user's own document folders were opened " +
+            $"{total:N0} files in the user's own document folders held no readable text. They were opened " +
             "successfully and contained no readable text — most often a photograph with no writing in it. " +
             $"Reported as {rows.Count:N0} summary row(s), one per folder and format, rather than one row per " +
             "file: the files are individually reported by the file-metadata artefacts, and a thousand " +
@@ -630,7 +630,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         {
             var total = notProvisionedByRoot.Values.Sum();
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: OCR is not provisioned on this sidecar — {total:N0} image/PDF file(s) " +
+                $"Text recognition (OCR) is not installed on the sidecar. {total:N0} image/PDF file(s) " +
                 $"across {notProvisionedByRoot.Count:N0} source root(s) could not be transcribed. Reported as " +
                 "one summary row per source root (naming the count), not one row per file. Per-file OCR " +
                 "failures (a specific image that timed out, or an incompatible sidecar binary) are still " +
@@ -641,7 +641,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         {
             var breakdown = string.Join(", ", droppedByFormat.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: {droppedByFormat.Values.Sum()} file(s) were opened and yielded no text, so no " +
+                $"{droppedByFormat.Values.Sum()} files held no text and have no artefact. They were opened and yielded no text, so no " +
                 $"artefact was emitted for them ({breakdown}). These were read successfully and simply contain no " +
                 "readable text (e.g. a photo with no writing in it) — files that could not be read are kept and " +
                 "reported instead, so this figure never hides a coverage gap.");
@@ -682,7 +682,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: failed to purge the ephemeral scratch dir '{scratchDir}' — " +
+                $"The temporary working folder could not be deleted. Failed to purge the ephemeral scratch dir '{scratchDir}' — " +
                 $"{ex.GetType().Name}: {ex.Message}. This path may still hold decoded attachment bytes " +
                 "and/or rendered page images and should be checked/removed manually.");
         }
@@ -720,7 +720,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         _ = extractTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
 
         footprint.Record(FootprintKind.Other, moduleId,
-            $"Content Extraction: '{path}' exceeded the {deadline.TotalSeconds:0}s per-file wall-clock deadline — " +
+            $"{System.IO.Path.GetFileName(path)} took too long to read and was skipped. '{path}' exceeded the {deadline.TotalSeconds:0}s per-file wall-clock deadline — " +
             "possible malformed/hostile container (a crafted OLE2 directory cycle can hang the underlying parser " +
             "indefinitely; a known OpenMcdf 2.3.0 DoS shape, GHSA-5qwm-7pvp-w988/GHSA-jxpf-xq2m-q525). The scan " +
             "moved on to the next file; the abandoned parse may continue running on its own worker thread until " +
@@ -803,15 +803,15 @@ public sealed class ContentExtractionModule : ICollectorModule
         boundary.Disclose(footprint, moduleId, "Content Extraction", targetPath);
         if (priorRuns.Count > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: {priorRuns.Count:N0} earlier ForenSight output folder(s) under '{targetPath}' were not " +
+                $"{priorRuns.Count:N0} earlier report folders were not read. The earlier ForenSight output folder(s) under '{targetPath}' were not " +
                 $"traversed — {string.Join(", ", priorRuns.Take(20))}{(priorRuns.Count > 20 ? $", and {priorRuns.Count - 20} more" : "")}. " +
                 "Each holds facts.json, footprint.json and SHA256SUMS.txt side by side: a report ForenSight wrote, so its " +
                 "contents are our own output, never evidence of the person whose machine this is.");
 
         if (skippedVendor > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: {skippedVendor:N0} file(s) under the operating system's own " +
-                "APPLICATION-PAYLOAD tree were not read — on Windows anything under Program Files, " +
+                $"{skippedVendor:N0} program files were not read. File(s) under the operating system's own " +
+                "application-payload tree were not read — on Windows anything under Program Files, " +
                 "Program Files (x86) or ProgramData; on macOS /Applications, /System/Applications and the " +
                 "shared Application Support and Homebrew payload trees; on Linux the flatpak/snap payload " +
                 "and the packaged doc/man/locale/icon/theme trees. These hold what an installer laid down, " +
@@ -826,7 +826,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                 "always walked, so pointing --target at one of these turns this off for that run.");
 
         footprint.Record(FootprintKind.Other, moduleId,
-            $"Content Extraction: skipped {skippedAppleDouble:N0} macOS '._' AppleDouble side file(s) whose real file was read " +
+            $"{skippedAppleDouble:N0} macOS side files were skipped. Skipped macOS '._' AppleDouble side file(s) whose real file was read " +
             "(filesystem machinery macOS writes beside every file on exFAT/FAT/SMB; an orphan '._' with no sibling is kept).");
 
         if (skippedSystem > 0)
@@ -835,7 +835,7 @@ public sealed class ContentExtractionModule : ICollectorModule
 
         if (prunedPseudoFs.Count > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: kernel pseudo-filesystem root(s) under '{targetPath}' were not traversed " +
+                $"System-generated folders were not read. Kernel pseudo-filesystem root(s) under '{targetPath}' were not traversed " +
                 $"at all — {string.Join(", ", prunedPseudoFs)}. These are synthetic, process-generated on every " +
                 "read, contain no user documents by construction, and enumerating a live PID's transient entries " +
                 "can race the kernel (this is what caused the IOException below on a prior run). Point --target " +
@@ -847,7 +847,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         // its own operator-supplied inputs and its own repo copy, not evidence.
         if (prunedSelfExclusion.Count > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: {prunedSelfExclusion.Count} director" +
+                $"The tool's own folders were not read. {prunedSelfExclusion.Count} director" +
                 (prunedSelfExclusion.Count == 1 ? "y" : "ies") +
                 $" under '{targetPath}' were not traversed — {string.Join(", ", prunedSelfExclusion)} — since " +
                 "each is the resolved sidecar base directory or the --output report folder for this very run (which also " +
@@ -860,7 +860,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             var shown = string.Join("; ", failedSubtrees.Take(20).Select(t => $"'{t.Dir}' ({t.Reason})"));
             var more = failedSubtrees.Count > 20 ? $", and {failedSubtrees.Count - 20} more" : "";
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: {failedSubtrees.Count} subtree(s) under '{targetPath}' could not be fully " +
+                $"Some folders could not be fully listed. {failedSubtrees.Count} subtree(s) under '{targetPath}' could not be fully " +
                 $"enumerated and were skipped from that point down — {shown}{more}. The rest of the walk under " +
                 "'" + targetPath + "' continued normally; only files inside the named subtree(s) are missing " +
                 "from this run's candidates.");

@@ -27,7 +27,7 @@ internal static class RecycleTrashCollector
         var facts = new List<Fact>();
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Deleted-file recovery (trash tier): trash/Recycle-Bin metadata files are read through the " +
+            "Recycle Bin and Trash records were read with the standard file API. Trash/Recycle-Bin metadata files are read through the " +
             "standard file API (no raw-volume reader exists on this tier), so on a strictatime-mounted " +
             "volume (or a Windows volume without NtfsDisableLastAccessUpdate) reading them may update the " +
             "metadata file's atime. Disclosed here rather than hidden; the target content ($R*/files) " +
@@ -148,7 +148,7 @@ internal static class RecycleTrashCollector
             {
                 disclosed = true;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    "Trash tier (Linux): the freedesktop .trashinfo 'DeletionDate' is recorded in the " +
+                    "Linux Trash deletion times were converted to UTC using this computer's time zone. The freedesktop .trashinfo 'DeletionDate' is recorded in the " +
                     "deleting machine's local time with no zone. deletion_time_utc is therefore a " +
                     $"conversion using this host's offset ({TimeZoneInfo.Local.BaseUtcOffset:hh\\:mm} " +
                     $"{TimeZoneInfo.Local.Id}); the untouched on-disk string is carried beside it as " +
@@ -243,18 +243,18 @@ internal static class RecycleTrashCollector
             if (output.StartsWith(volume.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Trash on volume '{volume}': skipped — it holds this scan's output folder, so its trash is the examiner's, not the target's.");
+                    $"The Trash on volume '{volume}' was skipped. It holds this scan's output folder, so its trash is the examiner's, not the target's.");
                 continue;
             }
             var before = facts.Count;
             var owners = SafeEnumerateEntries(trashes).ToList();
             if (owners.Count == 0 && ListingDenied(trashes) is { } denied)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Trash on volume '{volume}': '.Trashes' could not be listed ({denied}) — run elevated to read it.");
+                    $"The Trash on volume '{volume}' could not be listed. '.Trashes' could not be listed ({denied}) — run elevated to read it.");
             foreach (var owner in owners)
                 ReadMacTrashDir(moduleId, owner, volume, $"uid {Path.GetFileName(owner)} on {volume}", facts, ct);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Trash on volume '{volume}': {facts.Count - before:N0} item(s) from {owners.Count} account folder(s).");
+                $"{facts.Count - before:N0} Trash items were read from volume '{volume}'. They came from {owners.Count} account folder(s).");
         }
     }
 

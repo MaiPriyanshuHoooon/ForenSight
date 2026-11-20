@@ -47,7 +47,7 @@ internal static class UsbRegistryCollector
             ControlSet = WindowsHiveAccess.ResolveCurrentControlSet(system, moduleId, context),
             Software = software, Users = users, PartitionEvents = partition, PnpEvents = pnp, SetupSections = setup, ExaminerSerial = examiner,
         };
-        context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: read phases — {string.Join(", ", phases)}.");
+        context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: the registry and logs were read in these steps: {string.Join(", ", phases)}.");
         return CollectFrom(moduleId, context, inputs);
     }
 
@@ -59,7 +59,7 @@ internal static class UsbRegistryCollector
             context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: {n}");
         var excluded = r.Exclusions.Count == 0 ? "none" : string.Join(", ", r.Exclusions.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {r.Facts.Count} device row(s) (one per physical device, grouped on ContainerID with ParentIdPrefix/serial fallbacks); " +
+            $"{Sub}: {r.Facts.Count} USB devices were listed, one per physical device. Grouped on ContainerID with ParentIdPrefix/serial fallbacks; " +
             $"hard-excluded as non-evidentiary: {excluded}. Mass storage, phones/cameras (MTP/PTP) and unclassified USB devices are always kept. " +
             "Times: Properties 0065/0066/0067 are written by Windows at install/arrival/removal; Partition/Diagnostic 1006 is cleared by feature updates; " +
             "Kernel-PnP and setupapi.dev.log roll over, so a device may show fewer connections than really occurred. " +
@@ -79,7 +79,7 @@ internal static class UsbRegistryCollector
         var memo = DeviceFingerprint.TryGetMemoised();
         if (memo is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: the examiner-media serial was not memoised by the licence gate in this process, so is_examiner_media was not assessed (this collector never starts that read: it spawns PowerShell).");
+                $"{Sub}: the examiner's own USB drive was not identified. The examiner-media serial was not memoised by the licence gate in this process, so is_examiner_media was not assessed (this module never starts that read, since it spawns PowerShell).");
         return memo?.Serial;
     }
 
@@ -90,7 +90,7 @@ internal static class UsbRegistryCollector
         var usersRoot = Directory.GetParent(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))?.FullName;
         if (usersRoot is null || !Directory.Exists(usersRoot))
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: no Users root — per-user MountPoints2 attribution skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: the Users folder was not found, so USB use was not tied to user accounts. Per-user MountPoints2 attribution skipped.");
             return result;
         }
         WindowsHiveAccess.DiscloseHostRootedEnumeration(moduleId, context, Sub, usersRoot);
@@ -106,7 +106,7 @@ internal static class UsbRegistryCollector
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: listing '{usersRoot}' failed ({ex.GetType().Name}) — per-user attribution partial.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: USB use was only partly tied to user accounts. Listing '{usersRoot}' failed ({ex.GetType().Name}); per-user attribution is partial.");
         }
         return result;
     }
@@ -119,7 +119,7 @@ internal static class UsbRegistryCollector
         if (!File.Exists(path))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: channel '{channel}' — '{path}' does not exist on this host (never enabled, rolled or purged); no connection records from it.");
+                $"{Sub}: the '{channel}' event log was not found on this computer. '{path}' does not exist on this host (never enabled, rolled or purged); no connection records from it.");
             return [];
         }
         var bytes = WindowsHiveAccess.TryReadFileBytes(moduleId, context, raw, path);
@@ -129,18 +129,18 @@ internal static class UsbRegistryCollector
             var parsed = EvtxParser.Parse(bytes, includeRawXml: false, MaxEvents);
             if (parsed is null)
             {
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{path}' is not a valid EVTX file — skipped.");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: an event log file was not valid and was skipped. '{path}' is not a valid EVTX file.");
                 return [];
             }
             var list = parsed.Records.Select(select).Where(x => x is not null).Select(x => x!).ToList();
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: channel '{channel}' — {parsed.Records.Count:N0} record(s) read, {list.Count:N0} relevant (events " +
+                $"{Sub}: {list.Count:N0} USB-related events were found in the '{channel}' event log. {parsed.Records.Count:N0} record(s) read, {list.Count:N0} relevant (events " +
                 (channel == PartitionChannel ? "1006" : "400/410/420") + ")" + (parsed.RecordCapHit ? " — record cap hit, oldest records not read." : "."));
             return list;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{path}' failed to parse ({ex.GetType().Name}: {ex.Message}) — skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: an event log file could not be read and was skipped. '{path}' failed to parse ({ex.GetType().Name}: {ex.Message}).");
             return [];
         }
     }
@@ -150,7 +150,7 @@ internal static class UsbRegistryCollector
         var path = Path.Combine(windows, "INF", "setupapi.dev.log");
         if (!File.Exists(path))
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{path}' does not exist — no first-install fallback from setupapi.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: the Windows driver install log was not found, so first-install times are missing. '{path}' does not exist; no first-install fallback from setupapi.");
             return [];
         }
         var bytes = WindowsHiveAccess.TryReadFileBytes(moduleId, context, raw, path);
@@ -158,7 +158,7 @@ internal static class UsbRegistryCollector
         var len = (int)Math.Min(bytes.Length, MaxSetupApiBytes);
         var list = UsbEventSources.ParseSetupApi(System.Text.Encoding.UTF8.GetString(bytes, 0, len));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: setupapi.dev.log — {list.Count:N0} USB/USBSTOR install section(s)" +
+            $"{Sub}: {list.Count:N0} USB install entries were read from the driver install log (setupapi.dev.log)" +
             (bytes.Length > len ? $"; only the first {MaxSetupApiBytes / (1024 * 1024)} MB of {bytes.Length / (1024 * 1024)} MB read (cap)" : "") +
             ". Timestamps are the host's local time with no UTC offset; rotated setupapi.dev.*.log archives are not read.");
         return list;

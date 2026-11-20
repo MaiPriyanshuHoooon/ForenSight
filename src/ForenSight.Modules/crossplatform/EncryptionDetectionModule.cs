@@ -68,7 +68,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
                 facts.AddRange(await ReadRecoveryKeysAsync(context, bitlockerVolumes, cancellationToken));
             else if (bitlockerVolumes.Count > 0)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Encryption/FDE: BitLocker present on {bitlockerVolumes.Count} volume(s) but recovery-key " +
+                    $"BitLocker was found on {bitlockerVolumes.Count} volume(s) but no recovery key was read. Recovery-key " +
                     "extraction is off (--bitlocker-recovery-key not set) — protector presence/type only, no " +
                     "secret read. Enabling it reads a real recovery password and requires elevation.");
         }
@@ -76,7 +76,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
         {
             // L2: the flag is a no-op off Windows — disclose it rather than silently ignoring.
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Encryption/FDE: --bitlocker-recovery-key was set but the host is {context.HostOs}, not Windows — " +
+                $"BitLocker recovery keys were not read: this is not a Windows computer. --bitlocker-recovery-key was set but the host is {context.HostOs}, not Windows — " +
                 "BitLocker recovery-key extraction is Windows-only; skipped, no secret read.");
         }
 
@@ -241,7 +241,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
                     names.Add(name);
             }
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Encryption/FDE: read /etc/crypttab (read-only) — {names.Count} mapped crypto device(s).");
+                $"The Linux encrypted-disk list was read (read-only). /etc/crypttab names {names.Count} mapped crypto device(s).");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -260,7 +260,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
         if (!Environment.IsPrivilegedProcess)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Encryption/FDE: --bitlocker-recovery-key was set but the process is not elevated — reading " +
+                "BitLocker recovery keys were not read: Administrator rights are needed. --bitlocker-recovery-key was set but the process is not elevated — reading " +
                 "protectors requires elevation; recovery-key stage skipped (no secret read).");
             return facts;
         }
@@ -292,7 +292,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             // no-masking). Elevation + opt-in + disclosure are the guardrails, not masking. The
             // footprint log + report MUST disclose that a secret was read.
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Encryption/FDE: read a BitLocker recovery password for volume '{vol}' (key id '{keyId}') via " +
+                $"A BitLocker recovery password was read and stored in the report. Read for volume '{vol}' (key id '{keyId}') via " +
                 "'manage-bde -protectors -get' — this is a real secret, stored verbatim in the artefacts/report " +
                 "(opt-in + elevated). Disclosed here, never silent.");
 
@@ -326,7 +326,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             // Tool missing (wrong-OS residue / not installed), timed out, or over-produced — skip
             // this surface cleanly, disclosed, never throw (§4).
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Encryption/FDE: '{EncryptionScan.Sanitize(fileName)} {string.Join(' ', args)}' could not be run ({ex.GetType().Name}) — surface skipped.");
+                $"An encryption check could not be run. '{EncryptionScan.Sanitize(fileName)} {string.Join(' ', args)}' could not be run ({ex.GetType().Name}) — surface skipped.");
             return null;
         }
     }
@@ -343,7 +343,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
 
         var snippet = stderr.Length > 200 ? stderr[..200] + "…" : stderr;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Encryption/FDE: '{command}' surface degraded (exit={result.ExitCode}, {parsedCount} volume(s) parsed" +
+            $"An encryption check gave an incomplete result. '{command}' surface degraded (exit={result.ExitCode}, {parsedCount} volume(s) parsed" +
             (snippet.Length > 0 ? $", stderr='{snippet}'" : "") +
             ") — this is not proof of 'no FDE'; the query may have failed (e.g. unelevated). Treat detection as inconclusive for this surface.");
     }
@@ -358,7 +358,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
         if (File.Exists(path))
             return path;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Encryption/FDE: manage-bde.exe not found at the trusted System32 path '{EncryptionScan.Sanitize(path)}' — " +
+            $"The BitLocker check was skipped: manage-bde.exe was not found in System32. Not found at the trusted System32 path '{EncryptionScan.Sanitize(path)}' — " +
             "BitLocker surface skipped (a path/CWD lookup is refused to prevent a target-planted binary executing).");
         return null;
     }
@@ -369,7 +369,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             if (File.Exists(p))
                 return p;
         context.Footprint.Record(FootprintKind.Other, Id,
-            "Encryption/FDE: lsblk not found at /usr/bin/lsblk or /bin/lsblk (absolute paths only) — LUKS lsblk surface skipped; /etc/crypttab still read.");
+            "The Linux disk-encryption check with lsblk was skipped: lsblk was not found. It is not at /usr/bin/lsblk or /bin/lsblk (absolute paths only); /etc/crypttab still read.");
         return null;
     }
 }

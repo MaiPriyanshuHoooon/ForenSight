@@ -51,7 +51,7 @@ internal static class VssEnumerationCollector
         if (raw is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
+                $"{Sub}: not run because the disk could not be read directly. The raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). The VSS catalogue sits in a SYSTEM-only ACL'd directory " +
                 "with no legitimate standard-file-API route, so there is no fallback to attempt.");
             return Array.Empty<Fact>();
@@ -61,7 +61,7 @@ internal static class VssEnumerationCollector
         if (drive is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: could not derive a drive letter from target '{context.TargetPath}' — skipped.");
+                $"{Sub}: the target has no drive letter, so nothing was read. Could not derive a drive letter from target '{context.TargetPath}'.");
             return Array.Empty<Fact>();
         }
 
@@ -73,7 +73,7 @@ internal static class VssEnumerationCollector
             // this artifact BY DESIGN — see the class remarks — so this is the end of the road, not a
             // degrade-and-retry.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{catalogPath}' could not be read off the raw volume this run — skipped. No " +
+                $"{Sub}: the shadow-copy catalogue could not be read and was skipped. '{catalogPath}' could not be read off the raw volume this run. No " +
                 "standard-API fallback exists for this artefact (the directory is ACL-restricted to " +
                 "SYSTEM even when elevated).");
             return Array.Empty<Fact>();
@@ -88,7 +88,7 @@ internal static class VssEnumerationCollector
             // footprint-only, never a fact field — how a wrong offset guess gets corrected from a real
             // host instead of failing silently.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{catalogPath}' ({bytes.Length:N0} bytes) did not parse — {result.Reason}. Zero " +
+                $"{Sub}: the shadow-copy catalogue could not be read. '{catalogPath}' ({bytes.Length:N0} bytes) did not parse — {result.Reason}. Zero " +
                 "artefacts emitted; never a fabricated entry. Diagnostic — first " +
                 $"{result.DiagnosticHexDump!.Length / 2} byte(s) of the catalogue as hex, for offset " +
                 $"correction against a real host: {result.DiagnosticHexDump}");
@@ -101,7 +101,7 @@ internal static class VssEnumerationCollector
             // scan, and the $MFT record's own $DATA attribute shape (resident/non-resident, Sparse/
             // Compressed/Encrypted flags, data-run list with sparse runs marked, declared ActualSize).
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub} — widened diagnostic: block headers: {VssCatalogParser.DescribeBlockHeaders(bytes)}. " +
+                $"{Sub}: extra diagnostic detail for the unreadable shadow-copy catalogue. Block headers: {VssCatalogParser.DescribeBlockHeaders(bytes)}. " +
                 $"Non-zero census: {VssCatalogParser.DescribeNonZeroCensus(bytes)}. " +
                 $"Whole-buffer GUID scan: {VssCatalogParser.DescribeIdentifierGuidOffsets(bytes)}. " +
                 $"$DATA attribute (via WindowsRawVolumeReader.ExplainCompression, the same $MFT record " +
@@ -114,7 +114,7 @@ internal static class VssEnumerationCollector
 
         if (result.CorruptEntriesSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {result.CorruptEntriesSkipped:N0} catalogue entry slot(s) failed to decode " +
+                $"{Sub}: {result.CorruptEntriesSkipped:N0} shadow-copy catalogue entries could not be read. Entry slot(s) failed to decode " +
                 "plausibly and were skipped — every entry parsed before and after each one is kept.");
 
         var nowUtc = DateTimeOffset.UtcNow;
@@ -140,7 +140,7 @@ internal static class VssEnumerationCollector
                 }));
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{catalogPath}' parsed without error and holds zero shadow-copy entries on {originatingVolume}.");
+                $"{Sub}: no shadow copies were found on {originatingVolume}. '{catalogPath}' parsed without error and holds zero shadow-copy entries.");
 
             context.Progress.ReportItems(facts.Count);
             return facts;
@@ -162,8 +162,8 @@ internal static class VssEnumerationCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"{Sub}: '{catalogPath}' read via the raw volume route (no atime touch, bypasses the SYSTEM " +
-            $"ACL) — {result.Entries.Count:N0} shadow-copy entry(ies) found on {originatingVolume}. " +
+            $"{Sub}: {result.Entries.Count:N0} shadow copies were found on {originatingVolume}. '{catalogPath}' was read via the raw volume route (no atime touch, bypasses the SYSTEM " +
+            $"ACL). " +
             "Reconcile against 'vssadmin list shadows' run on the live host.");
 
         context.Progress.ReportItems(facts.Count);

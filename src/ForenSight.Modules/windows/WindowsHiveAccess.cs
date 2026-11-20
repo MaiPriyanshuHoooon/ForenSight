@@ -56,7 +56,7 @@ internal static class WindowsHiveAccess
                 var pathDrive = DriveLetterOf(path);
                 var targetDrive = DriveLetterOf(context.TargetPath);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"'{path}': standard-API fallback read came from the host machine's own filesystem " +
+                    $"{System.IO.Path.GetFileName(path)} was read from this computer's own disk, not the target volume. '{path}': standard-API fallback read came from the host machine's own filesystem " +
                     $"(drive '{pathDrive}:'), not the requested target volume ('{targetDrive}:') — the raw-" +
                     "volume route did not engage (unelevated process, or the target isn't a locally " +
                     "resolvable drive letter), so this artefact's data provenance is the examiner's " +
@@ -72,7 +72,7 @@ internal static class WindowsHiveAccess
             // held while Windows is running — exactly why the raw route exists), missing file, ACL
             // denial, or a declared size over the shared cap.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"'{path}': standard-API fallback read failed ({ex.GetType().Name}: {ex.Message}) — " +
+                $"{System.IO.Path.GetFileName(path)} could not be read. '{path}': standard-API fallback read failed ({ex.GetType().Name}: {ex.Message}) — " +
                 "artefact unavailable this run.");
             return null;
         }
@@ -104,7 +104,7 @@ internal static class WindowsHiveAccess
             if (!hive.ParseHive())
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{artifactLabel}: '{hivePath}' did not parse as a valid registry hive — skipped.");
+                    $"{artifactLabel}: a registry file was not valid and was skipped. '{hivePath}' did not parse as a valid registry hive.");
                 return null;
             }
             raw?.ParsedHives.TryAdd(hivePath, hive);
@@ -118,7 +118,7 @@ internal static class WindowsHiveAccess
             // down the module (RunTier in WindowsArtifactsModule is the outer isolation net; this is
             // the inner one, at the exact construction site).
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{artifactLabel}: '{hivePath}' failed to parse ({ex.GetType().Name}: {ex.Message}) — skipped.");
+                $"{artifactLabel}: a registry file could not be read and was skipped. '{hivePath}' failed to parse ({ex.GetType().Name}: {ex.Message}).");
             return null;
         }
     }
@@ -139,7 +139,7 @@ internal static class WindowsHiveAccess
             return $"ControlSet{n:000}";
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "SYSTEM hive: 'Select\\Current' missing/unreadable — falling back to 'ControlSet001' " +
+            "The active Windows settings set was not identified, so ControlSet001 was assumed. 'Select\\Current' was missing or unreadable in the SYSTEM hive — falling back to 'ControlSet001' " +
             "(a guess, disclosed; most single-boot-history systems keep their active set there).");
         return "ControlSet001";
     }
@@ -214,7 +214,7 @@ internal static class WindowsHiveAccess
             return; // live triage on this same machine — the host's own tree legitimately IS the target's
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: directory enumeration of '{enumeratedRoot}' is HOST-ROOTED (built from this " +
+            $"{sub}: folders were listed on this computer, not on the target volume. Directory enumeration of '{enumeratedRoot}' is host-rooted (built from this " +
             $"process's own special folders), not from the requested target ('{context.TargetPath}'). " +
             "This collector has no raw target-volume directory-listing capability (only already-known-" +
             "path file reads can go raw) — so when the target is not this machine's own boot volume, " +

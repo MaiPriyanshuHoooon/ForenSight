@@ -43,7 +43,7 @@ public sealed class WindowsEventLogsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Event Lab: skipped — Lab Mode is off. The full every-channel/every-record EVTX " +
+                "Event Logs (Lab) was skipped because Lab Mode is off. The full every-channel/every-record EVTX " +
                 "walk is a Lab-tier deep-parse pass (--lab), never the default triage path.");
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
         }

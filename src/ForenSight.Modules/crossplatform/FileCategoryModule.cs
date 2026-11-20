@@ -81,7 +81,7 @@ public sealed class FileCategoryModule : ICollectorModule
         if (!knownBad.AnySetLoaded && HashsetLoader.AnyKnownGoodSetPresent(context.SidecarBaseDirectory))
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "File Categories: a known-good hashset is present but NO known-bad set is loaded, so no file " +
+                "No files were hashed: a known-good hashset is present but no known-bad set is loaded, so no file " +
                 "was hashed this run — known-good sets never promote a file to a full-content read on their own " +
                 "(they suppress already-computed hashes). Known-good suppression therefore had nothing to act " +
                 "on: this run's zero suppressions mean 'nothing was hashed', not 'nothing matched'. Load a " +
@@ -130,7 +130,7 @@ public sealed class FileCategoryModule : ICollectorModule
                 // promoted candidate, beyond the walk's metadata-only posture. Each individual
                 // promoted read is logged by FileHashProvider; this entry discloses the tier ran.
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"File Categories: operator-loaded known-bad hashset(s) enabled collection-time hashing — " +
+                    $"Matching files are hashed to check them against the known-bad list. Operator-loaded known-bad hashset(s) enabled collection-time hashing — " +
                     $"{knownBad.Sizes.Count} distinct file size(s) in the MAG24 prefilter. Only category-matched " +
                     "files whose size appears in a loaded set are opened for a full-content MD5/SHA256 read (each " +
                     "one logged individually below); this read uses the standard file API with a read-only shared " +
@@ -142,7 +142,7 @@ public sealed class FileCategoryModule : ICollectorModule
             // matched nothing. Known-malware matching on scene is the running-process check (Live System).
             if (knownBad.HasSizelessSet && !context.LabMode)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    "File Categories: size-less known-bad hashset(s) were not used to hash category-matched files — " +
+                    "Files were not hashed against the size-less known-bad list in Live Triage. Size-less known-bad hashset(s) were not used to hash category-matched files — " +
                     "Live Triage. That pass opens every matched file for a full read; it runs in Lab Mode. Running " +
                     "processes and persistence targets are still hashed and matched (Live System). A size-prefiltered " +
                     "set above is unaffected, since it opens only files whose exact size is in the set.");
@@ -164,14 +164,14 @@ public sealed class FileCategoryModule : ICollectorModule
 
                 if (!context.HashAllOptIn && highValue.Count > 0)
                     context.Footprint.Record(FootprintKind.Other, Id,
-                        $"File Hash: the high-value directory sweep contributed {highValue.Count:N0} candidate(s) for " +
-                        "the SIZE-PREFILTERED pass, but they were not handed to the size-less pass. A " +
+                        $"Files in important folders were not hashed against the size-less list. The high-value directory sweep contributed {highValue.Count:N0} candidate(s) for " +
+                        "the size-prefiltered pass, but they were not handed to the size-less pass. A " +
                         "size-less hashset cannot prefilter, so doing so would open every one of them — measured at " +
                         "6.12 GB on a real host. Those files were therefore not hashed against the size-less set(s) " +
                         "and a non-match for them is not a clearance. Re-run with --lab --hash-all to include them.");
 
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    "File Categories: a size-less known-bad hashset was loaded (no per-entry sizes to " +
+                    "Every matching file was fully read and hashed, since the known-bad list has no sizes. A size-less known-bad hashset was loaded (no per-entry sizes to " +
                     "prefilter on) — falling back to hashing every category-matched candidate file " +
                     "bounded by the same per-file size cap as the " +
                     "prefiltered path. Each promoted read is logged individually below.");
@@ -183,7 +183,7 @@ public sealed class FileCategoryModule : ICollectorModule
         // "installed" into "used, and here is what for". Layered like the two stages above —
         // additive only, and individually contained, so one malformed store cannot lose the walk.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "File Categories: the post-walk intelligence stage opens a small, fixed set of application config and " +
+            "A small set of application settings files was opened read-only. The post-walk intelligence stage opens a small, fixed set of application config and " +
             "state files (torrc and Tor's state file, torrent resume stores, VeraCrypt/TrueCrypt history, " +
             "BleachBit/CCleaner config, OpenVPN/WireGuard profiles, Steam loginusers.vdf, cloud-client account " +
             "config, and hypervisor inventories). These are ordinary read-only opens, so on a filesystem that " +
@@ -218,8 +218,8 @@ public sealed class FileCategoryModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Wallet deep parse (wallet-file internals + browser-extension wallet LevelDB, e.g. " +
-                "MetaMask) is LAB MODE only (full structural parsing is beyond Live Triage's on-scene " +
+                "Cryptocurrency wallet files were not parsed in depth (Lab Mode only). Wallet deep parse (wallet-file internals + browser-extension wallet LevelDB, e.g. " +
+                "MetaMask) is Lab Mode only (full structural parsing is beyond Live Triage's on-scene " +
                 "budget) — skipped for this run. Re-run with --lab to parse wallet file internals and " +
                 "scan Chromium wallet-extension storage.");
             return Array.Empty<Fact>();
@@ -233,13 +233,13 @@ public sealed class FileCategoryModule : ICollectorModule
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Wallet deep parse: could not create scratch directory '{scratchDir}' — {ex.GetType().Name}: {ex.Message}. Stage skipped.");
+                $"Cryptocurrency wallet files were not parsed in depth. Could not create scratch directory '{scratchDir}' — {ex.GetType().Name}: {ex.Message}. Stage skipped.");
             return Array.Empty<Fact>();
         }
 
         // M1 fix: disclosed unconditionally — a WAL-mode wallet.dat gets byte-copied here.
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Wallet deep parse: scratch directory '{scratchDir}' created for locked-DB WAL copies — inside this run's scratch root in --output (the operator's output media unless --output is on the target), not the host's temp folder; deleted before this stage returns, and the whole scratch root is deleted again at run end.");
+            $"A temporary working folder was created for wallet copies. Scratch directory '{scratchDir}' created for locked-DB WAL copies — inside this run's scratch root in --output (the operator's output media unless --output is on the target), not the host's temp folder; deleted before this stage returns, and the whole scratch root is deleted again at run end.");
 
         try
         {
@@ -252,7 +252,7 @@ public sealed class FileCategoryModule : ICollectorModule
         catch (Exception ex)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Wallet deep parse: stage aborted by an unexpected {ex.GetType().Name}: {ex.Message}. Every other File Category artefact is unaffected.");
+                $"The wallet deep-parse stage stopped early. It was aborted by an unexpected {ex.GetType().Name}: {ex.Message}. Every other File Category artefact is unaffected.");
             return Array.Empty<Fact>();
         }
         finally

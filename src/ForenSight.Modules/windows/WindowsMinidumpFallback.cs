@@ -63,7 +63,7 @@ internal static class WindowsMinidumpFallback
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"RAM: minidump of '{name}' (pid {SafePid(proc)}) skipped — {ex.GetType().Name}: {ex.Message}.");
+                        $"A memory dump of '{name}' was not saved. Process {SafePid(proc)}: {ex.GetType().Name}: {ex.Message}.");
                 }
                 finally { proc.Dispose(); }
             }
@@ -85,7 +85,7 @@ internal static class WindowsMinidumpFallback
         {
             TryDelete(dumpPath); // never leave a partial/failed .dmp behind
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: MiniDumpWriteDump failed for '{name}' (pid {pid}, Win32 error {Marshal.GetLastWin32Error()}) — skipped.");
+                $"A memory dump of '{name}' could not be written. MiniDumpWriteDump failed (pid {pid}, Win32 error {Marshal.GetLastWin32Error()}).");
             return null;
         }
 
@@ -103,12 +103,12 @@ internal static class WindowsMinidumpFallback
             TryDelete(dumpPath + ".sha256");
             TryDelete(dumpPath + ".md5");
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: minidump of '{name}' (pid {pid}) hashing/sidecar step failed ({ex.GetType().Name}) — dump purged, not listed.");
+                $"The memory dump of '{name}' was deleted and not listed. Its hashing or sidecar step failed (pid {pid}, {ex.GetType().Name}).");
             return null;
         }
 
         context.Footprint.Record(FootprintKind.CliChild, moduleId,
-            $"RAM: partial minidump of '{name}' (pid {pid}) → '{dumpPath}' ({hash.ByteCount} bytes, sha256={hash.Sha256Hex}). " +
+            $"Saved a partial memory dump of '{name}' (one process only). Process {pid} → '{dumpPath}' ({hash.ByteCount} bytes, sha256={hash.Sha256Hex}). " +
             "This is process memory only, not a full physical RAM image (degraded consolation).");
         return $"{name}({pid}) → {Path.GetFileName(dumpPath)} sha256={hash.Sha256Hex}";
     }

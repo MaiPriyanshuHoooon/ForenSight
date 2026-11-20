@@ -50,7 +50,7 @@ internal static class ScheduledTasksCollector
         {
             // SysWOW64\Tasks is legitimately absent on a non-WOW64 install — not an error; System32
             // \Tasks missing would be unusual but is handled identically (disclosed, not thrown).
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{root}' does not exist on this host — skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: the scheduled-task folder was not found on this computer. '{root}' does not exist on this host; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -65,7 +65,7 @@ internal static class ScheduledTasksCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: listing '{root}' failed ({ex.GetType().Name}) — probably unelevated; some task " +
+                $"{Sub}: the scheduled-task folder could not be listed (probably not elevated). Listing '{root}' failed ({ex.GetType().Name}); some task " +
                 "definitions restrict listing to Administrators/SYSTEM. Skipped.");
             return Array.Empty<Fact>();
         }
@@ -91,7 +91,7 @@ internal static class ScheduledTasksCollector
                 // Malformed/incomplete/hostile task XML (§4.3, every artifact here is attacker-
                 // controlled seized-device data) — isolate this ONE file, keep going.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{taskName}' failed to parse ({ex.GetType().Name}) — skipped, other tasks unaffected.");
+                    $"{Sub}: the task '{taskName}' could not be read and was skipped. It failed to parse ({ex.GetType().Name}); other tasks are unaffected.");
                 continue;
             }
             facts.AddRange(taskFacts);

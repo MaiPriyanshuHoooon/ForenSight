@@ -77,13 +77,13 @@ internal static class BtrfsDeletedCollector
         if (context.HostOs != HostOs.Linux)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "btrfs deleted-file recovery: skipped — not a Linux host. Empty result set, no error.");
+                "Btrfs deleted-file recovery was skipped: this is not a Linux computer. Empty result set, no error.");
             return Array.Empty<Fact>();
         }
         if (!Environment.IsPrivilegedProcess)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "btrfs deleted-file recovery: skipped — raw block-device access needs root and this process " +
+                "Btrfs deleted-file recovery was skipped: it needs root access. Raw block-device access needs root and this process " +
                 "is unprivileged. Re-run elevated to recover deleted btrfs inodes. Only the trash tier ran.");
             return Array.Empty<Fact>();
         }
@@ -92,13 +92,13 @@ internal static class BtrfsDeletedCollector
         if (device is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"btrfs recovery: could not resolve a block device for target '{context.TargetPath}'. Point " +
+                $"Btrfs recovery found no disk for the target. Could not resolve a block device for target '{context.TargetPath}'. Point " +
                 "--target at the btrfs block device (e.g. /dev/sda1) or a path on a mounted btrfs volume. Skipped.");
             return Array.Empty<Fact>();
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"btrfs recovery: opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
+            $"Btrfs recovery is reading the disk directly, read-only. Opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
             "they do not update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
 
         var facts = new List<Fact>();
@@ -111,7 +111,7 @@ internal static class BtrfsDeletedCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"btrfs recovery: raw device read failed ({ex.GetType().Name}: {ex.Message}) — partial or empty " +
+                $"Btrfs recovery could not finish reading the disk. Raw device read failed ({ex.GetType().Name}: {ex.Message}) — partial or empty " +
                 "result. Other tiers unaffected.");
         }
         context.Progress.ReportItems(facts.Count);
@@ -158,7 +158,7 @@ internal static class BtrfsDeletedCollector
         if (fsRoot is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "btrfs recovery: could not locate the current FS_TREE root via the root tree — superblock parsed " +
+                "Btrfs recovery could not find the current file tree. Could not locate the current FS_TREE root via the root tree — superblock parsed " +
                 "but the tree walk found no matching ROOT_ITEM. Skipped (capability limit, not a finding of " +
                 "\"no deleted files\").");
             return;
@@ -233,7 +233,7 @@ internal static class BtrfsDeletedCollector
             if (currentLive.Contains(ino)) stillLiveSkipped++;
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"btrfs recovery: chunk map built from {bootstrapEntries} bootstrap (sys_chunk_array) entr" +
+            $"Btrfs recovery built its disk map. Chunk map built from {bootstrapEntries} bootstrap (sys_chunk_array) entr" +
             (bootstrapEntries == 1 ? "y" : "ies") + $" + {chunkMap.Count - bootstrapEntries} from the current " +
             $"chunk tree ({chunkMap.Count} total). Route 1 (backup superblock roots): {backupRootsWalked} walked, " +
             $"{backupRootsSkippedNoFsRoot} slot(s) had no fs_root recorded (unused backup slot). Route 2 " +
@@ -260,7 +260,7 @@ internal static class BtrfsDeletedCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"btrfs recovery: {emitted} deleted inode(s) reported this run (capped at {FactCap}). Content " +
+            $"Btrfs recovery reported {emitted} deleted file entries (capped at {FactCap}). Content " +
             "recovery translates each extent's disk_bytenr through the current chunk map only. " +
             "An extent whose chunk has been reclaimed is reported as content-unresolvable. " +
             "Inline small-file extents are reported as present and are not extracted here; file carving extracts them.");
@@ -418,7 +418,7 @@ internal static class BtrfsDeletedCollector
         var reason = sb is not null && sb.Length >= 0x48 && sb.AsSpan(0x40, 8).SequenceEqual(BtrfsMagic)
             ? "a btrfs superblock magic is present but its geometry failed validation (corrupt or hostile superblock)"
             : "no btrfs superblock found (bad magic at offset 0x10000)";
-        return $"btrfs recovery: {reason} — {fsNote}. The btrfs backup-root/orphaned-leaf recovery tier covers " +
+        return $"Btrfs recovery could not read the layout of this disk. {reason} — {fsNote}. The btrfs backup-root/orphaned-leaf recovery tier covers " +
             "btrfs only; this is a capability limit of this build, not a finding of \"no deleted files\" on this volume. Skipped.";
     }
 

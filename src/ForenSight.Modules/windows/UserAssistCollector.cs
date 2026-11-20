@@ -31,7 +31,7 @@ internal static class UserAssistCollector
         if (usersRoot is null || !Directory.Exists(usersRoot))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: could not resolve a Users root directory — per-user NTUSER.DAT scan skipped.");
+                $"{Sub}: the Users folder was not found, so no user's NTUSER.DAT was read. Per-user scan skipped.");
             return facts;
         }
 
@@ -45,7 +45,7 @@ internal static class UserAssistCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: listing '{usersRoot}' failed ({ex.GetType().Name}) — per-user scan skipped.");
+                $"{Sub}: the Users folder could not be listed, so no user's NTUSER.DAT was read. Listing '{usersRoot}' failed ({ex.GetType().Name}).");
             return facts;
         }
 
@@ -86,7 +86,7 @@ internal static class UserAssistCollector
 
         if (!resolvedAnyHive && userDirs.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: tripwire — {userDirs.Count} user profile(s) enumerated but not one NTUSER.DAT resolved " +
+                $"{Sub}: no user registry file could be read for {userDirs.Count} user profile(s). Not one NTUSER.DAT resolved " +
                 "— this shows a broken read path, not a legitimately-empty result.");
 
         return facts;

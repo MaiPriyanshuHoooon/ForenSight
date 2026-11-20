@@ -74,13 +74,13 @@ internal static class LinuxDeletedCollector
         if (context.HostOs != HostOs.Linux)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "ext4 deleted-file recovery: skipped — not a Linux host. Empty result set, no error.");
+                "ext4 deleted-file recovery was skipped: this is not a Linux computer. Empty result set, no error.");
             return Array.Empty<Fact>();
         }
         if (!Environment.IsPrivilegedProcess)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "ext4 deleted-file recovery: skipped — raw block-device access needs root and this process is " +
+                "ext4 deleted-file recovery was skipped: it needs root access. Raw block-device access needs root and this process is " +
                 "unprivileged. Re-run elevated to recover deleted ext4 inodes from the jbd2 journal. Only the " +
                 "trash tier ran.");
             return Array.Empty<Fact>();
@@ -90,13 +90,13 @@ internal static class LinuxDeletedCollector
         if (device is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"ext4 recovery: could not resolve a block device for target '{context.TargetPath}'. Point " +
+                $"ext4 recovery found no disk for the target. Could not resolve a block device for target '{context.TargetPath}'. Point " +
                 "--target at the ext4 block device (e.g. /dev/sda1) or a path on a mounted ext4 volume. Skipped.");
             return Array.Empty<Fact>();
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"ext4 recovery: opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
+            $"ext4 recovery is reading the disk directly, read-only. Opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
             "they do not update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
 
         var facts = new List<Fact>();
@@ -109,7 +109,7 @@ internal static class LinuxDeletedCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"ext4 recovery: raw device read failed ({ex.GetType().Name}: {ex.Message}) — partial or empty " +
+                $"ext4 recovery could not finish reading the disk. Raw device read failed ({ex.GetType().Name}: {ex.Message}) — partial or empty " +
                 "result. Other tiers unaffected.");
         }
         context.Progress.ReportItems(facts.Count);
@@ -139,7 +139,7 @@ internal static class LinuxDeletedCollector
         var journalInode = journalInodeBytes is null ? null : ParseInode(journalInodeBytes);
         if (journalInode is null)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, "ext4 recovery: journal inode unreadable — skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, "ext4 recovery skipped the file-system journal because it could not be read. The journal inode is unreadable.");
             return;
         }
         var journalBlocks = ReadExtentPhysicalBlocks(dev, g, journalInode.RawIBlock, maxBlocks: 2_000_000);
@@ -272,7 +272,7 @@ internal static class LinuxDeletedCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"ext4 recovery: walked {dataBlocksRead:N0} journaled data block(s) across {descriptors:N0} " +
+            $"The ext4 journal was read for deleted files. Walked {dataBlocksRead:N0} journaled data block(s) across {descriptors:N0} " +
             $"descriptor block(s), of {journalBlocks.Count:N0} block(s) in the journal " +
             $"({(journalBlocks.Count > 0 ? 100.0 * dataBlocksRead / journalBlocks.Count : 0):F1}% coverage) — " +
             "stated since a walk that silently abandons the journal early looks exactly like a volume " +
@@ -325,7 +325,7 @@ internal static class LinuxDeletedCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"ext4 slack-carved filenames: of {deleted.Count} deleted inode(s), {chainNamedCount} already had " +
+            $"Some deleted file names were recovered from leftover directory space. Slack-carved filenames: of {deleted.Count} deleted inode(s), {chainNamedCount} already had " +
             "a name from the live rec_len directory-entry chain; a further " +
             $"{nSlackResolved} were named only by byte-scanning directory-block slack for dirents the live " +
             "chain walk steps over (ext4 unlink splices a dirent out by extending the previous entry's " +
@@ -387,7 +387,7 @@ internal static class LinuxDeletedCollector
             foreach (var d in v.Links.Keys) dirInodesNamed.Add(d);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "ext4 path components: each deleted file's ancestor directory names were resolved as of that " +
+            "Folder names for deleted files were matched to the time of each deletion. Each deleted file's ancestor directory names were resolved as of that " +
             "FILE'S own delete transaction, under the same two inode-reuse gates as its filename — a " +
             "component dirent must carry file_type=FT_DIR (or an unset type) and must not have been " +
             "committed after the delete, and a directory inode with two or more surviving names at its " +
@@ -489,12 +489,12 @@ internal static class LinuxDeletedCollector
             facts.Add(BuildUnnamedDeletionSummaryFact(moduleId, noneDropped, noneEarliestDtime, noneLatestDtime, noneDirs, noneFiles, noneSymlinks));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {noneDropped:N0} of {deleted.Count:N0} recovered inode(s) had no filename or path (inode number only) and were excluded at collection, so they are not in facts.json as individual rows. " +
+            $"{Sub}: {noneDropped:N0} deleted files with no name or path were excluded. Of {deleted.Count:N0} recovered inode(s), these had no filename or path (inode number only) and were excluded at collection, so they are not in facts.json as individual rows. " +
             $"One summary artefact replaces them (directories_deleted={noneDirs:N0}, files_deleted={noneFiles:N0}, symlinks_deleted={noneSymlinks:N0}, " +
             $"deletion window {UnixIso(noneEarliestDtime ?? 0) ?? "n/a"} .. {UnixIso(noneLatestDtime ?? 0) ?? "n/a"}).");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"ext4 path recovery: of {deleted.Count} recovered inode(s) — {nJournal} reached ext4 root from " +
+            $"Folder paths were rebuilt for deleted files. Of {deleted.Count} recovered inode(s) — {nJournal} reached ext4 root from " +
             $"journal evidence alone (path_confidence=complete_journal); {nLiveMatched} were completed by " +
             $"matching a directory inode number against the live filesystem (path_confidence=complete_live_matched) " +
             $"— of those, {nLiveExistsNow} full paths currently exist on disk right now, which this build cannot " +
@@ -502,7 +502,7 @@ internal static class LinuxDeletedCollector
             "proves only 'this is who holds that inode now', not who held it at deletion time) — treat every " +
             $"complete_live_matched path as a lead to verify, not a proven location. {nPartial} partial (chain " +
             $"broke, unknown component marked '?'); {nNameOnly} name only (no parent); {nNone} inode only (no " +
-            "name; HARD-EXCLUDED individually and folded into the one bulk-deletion summary artefact above); " +
+            "name; excluded individually and folded into the one bulk-deletion summary artefact above); " +
             $"{nAmbiguous} name_ambiguous (two or more corroborated names, neither reported — see the " +
             $"slack-carving disclosure above); {nRejected} rejected as structurally impossible (an assembled " +
             "path had a live filesystem entry that is not a directory sitting where a directory was required " +
@@ -511,14 +511,14 @@ internal static class LinuxDeletedCollector
 
         if (!dpkgTimezoneResolved)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: L-DPKG-STAGING (dpkg atomic-write staging/control file exclusion) did not run — the " +
+                $"{Sub}: package-manager temporary files were not filtered out. L-DPKG-STAGING (dpkg atomic-write staging/control file exclusion) did not run — the " +
                 "target's own timezone could not be resolved from /etc/localtime (dpkg.log timestamps are local " +
                 "time and must be converted using the target's zone, never the examiner's) — nothing was " +
                 "excluded by this rule this run.");
         else if (dpkgStagingDropped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {dpkgStagingDropped:N0} dpkg atomic-write staging/control-file deletion(s) were " +
-                "HARD-EXCLUDED — the recovered name matches dpkg's own atomic-write suffix " +
+                $"{Sub}: {dpkgStagingDropped:N0} package-manager temporary files were excluded. dpkg atomic-write staging/control-file deletion(s) were " +
+                "excluded at collection — the recovered name matches dpkg's own atomic-write suffix " +
                 "('.dpkg-tmp'/'.dpkg-new'/'.dpkg-old'/'.dpkg-dist') or a dpkg-deb control-member name, and the " +
                 "deletion falls within ±120s of a dpkg.log transaction (converted from the target's own local " +
                 "timezone). The name describes what the object is; the transaction corroborates the actor was " +
@@ -534,7 +534,7 @@ internal static class LinuxDeletedCollector
             facts.Clear();
             facts.AddRange(burstAggregated);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {burstAbsorbed:N0} name_only row(s) were not individually removed but collapsed into " +
+                $"{Sub}: {burstAbsorbed:N0} deleted-file rows were combined into {burstRows:N0} summary rows. The name_only row(s) were not individually removed but collapsed into " +
                 $"{burstRows:N0} burst summary row(s) (a chain of 20 or more name_only deletions with gaps of 5s " +
                 "or less between them is one bulk-deletion act, e.g. 'rm -rf', not one row per name) — every " +
                 "recovered name is preserved in the summary row's 'names' field, and count/first_deleted_utc/" +
@@ -764,7 +764,7 @@ internal static class LinuxDeletedCollector
         if (context.TargetPath.StartsWith("/dev/", StringComparison.Ordinal))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "ext4 path recovery: --target is a raw device with nothing mounted — live-filesystem path " +
+                "Folder paths could not be completed from the live file system. --target is a raw device with nothing mounted — live-filesystem path " +
                 "completion is unavailable for this run; partial journal chains could not be completed.");
             return matches;
         }
@@ -774,7 +774,7 @@ internal static class LinuxDeletedCollector
         if (!Directory.Exists(root))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"ext4 path recovery: target '{context.TargetPath}' is not a mounted directory — " +
+                $"Folder paths could not be completed from the live file system. Target '{context.TargetPath}' is not a mounted directory — " +
                 "live-filesystem path completion skipped.");
             return matches;
         }
@@ -824,7 +824,7 @@ internal static class LinuxDeletedCollector
             list.Sort(StringComparer.Ordinal);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"ext4 path recovery: live-filesystem cross-reference visited {visited} director" +
+            $"The live file system was checked to complete folder paths. The live-filesystem cross-reference visited {visited} director" +
             (visited == 1 ? "y" : "ies") + $" under '{root}' (cap {LiveDirVisitCap})" +
             (capped ? " — cap reached, some directories were not visited and some partial paths may not have completed" : "") + ".");
         return matches;
@@ -962,7 +962,7 @@ internal static class LinuxDeletedCollector
         var reason = sb is not null && HasExt4Magic(sb)
             ? "an ext4 superblock is present, but the extents feature is absent (legacy block-map ext2/ext3 volume, unsupported in this build)"
             : "no ext4 superblock found (bad magic)";
-        return $"ext4 recovery: {reason} — {fsNote}. The jbd2 journal recovery tier covers ext4 only; this is a " +
+        return $"ext4 recovery could not read the layout of this disk. {reason} — {fsNote}. The jbd2 journal recovery tier covers ext4 only; this is a " +
             "capability limit of this build, not a finding of \"no deleted files\" on this volume. Skipped.";
     }
 

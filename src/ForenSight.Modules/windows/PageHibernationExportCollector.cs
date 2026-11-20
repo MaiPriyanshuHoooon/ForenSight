@@ -86,14 +86,14 @@ internal static class PageHibernationExportCollector
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — Lab Mode is off. This is a Lab-tier opt-in export, never the default " +
+                $"{Sub}: not run because Lab Mode is off. This is a Lab-tier opt-in export, never the default " +
                 "triage path.");
             return Array.Empty<Fact>();
         }
         if (!context.RecoverMemorySwapFilesOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: available but not run — --recover-memory-swap-files was not set. Opt-in only: " +
+                $"{Sub}: not run because --recover-memory-swap-files was not set. Opt-in only: " +
                 "this can export up to full-RAM-size content (paged/hibernated memory of every process " +
                 "that ran on this host), never run without explicit request.");
             return Array.Empty<Fact>();
@@ -101,7 +101,7 @@ internal static class PageHibernationExportCollector
         if (raw is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
+                $"{Sub}: not run because the disk could not be read directly. The raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above). These files are locked while Windows runs and have no legitimate " +
                 "standard-API fallback, so nothing can be exported this run.");
             return Array.Empty<Fact>();
@@ -109,7 +109,7 @@ internal static class PageHibernationExportCollector
         if (raw.EntryIndex(moduleId, context) is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — this volume's $MFT index is unavailable (see the raw-volume reader's " +
+                $"{Sub}: not run because the volume's file table could not be read. This volume's $MFT index is unavailable (see the raw-volume reader's " +
                 "own disclosed reason above). Nothing can be exported this run.");
             return Array.Empty<Fact>();
         }
@@ -122,7 +122,7 @@ internal static class PageHibernationExportCollector
         var sameVolumeAsTarget = WindowsVolumeIdentity.OnSameVolumeOrNull(context.OutputDirectory, context.TargetPath);
         context.Footprint.Record(FootprintKind.Other, moduleId, sameVolumeAsTarget switch
         {
-            true => $"{Sub}: warning — the --output destination ('{context.OutputDirectory}') is on the " +
+            true => $"{Sub}: the report folder is on the same volume as the scan target. The --output destination ('{context.OutputDirectory}') is on the " +
                     $"same volume as the scan target ('{context.TargetPath}'). Up to several GB of memory-" +
                     "artefact content will be written to the volume under examination: that consumes " +
                     "unallocated space and will overwrite deleted-file evidence on it, while this run's " +
@@ -157,7 +157,7 @@ internal static class PageHibernationExportCollector
             if (!sameVolume)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{candidate.FileName}' skipped — {notCheckedReason}. Exporting it would risk " +
+                    $"{Sub}: {candidate.FileName} was not exported. Reason: {notCheckedReason}. Exporting it would risk " +
                     "resolving the wrong volume's file.");
                 continue;
             }
@@ -166,7 +166,7 @@ internal static class PageHibernationExportCollector
             if (metadata is null)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{candidate.FileName}' not present on '{candidate.Volume}:' this run — nothing to export.");
+                    $"{Sub}: {candidate.FileName} was not found on '{candidate.Volume}:', so nothing was exported.");
                 continue;
             }
 
@@ -191,7 +191,7 @@ internal static class PageHibernationExportCollector
                 // Finding 9: an indeterminate free-space probe must refuse, not silently proceed —
                 // RamCapacityCheck's own contract says the caller discloses and refuses rather than guess.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{candidate.FileName}' export refused — free space at --output could not be " +
+                    $"{Sub}: {candidate.FileName} was not exported. Free space at --output could not be " +
                     "determined. Refusing rather than risk an undetected truncation.");
                 facts.Add(RefusalFact(moduleId, candidate.FileName, candidate.AbsolutePath,
                     "Free space at --output could not be determined; refused rather than risk truncation."));
@@ -202,7 +202,7 @@ internal static class PageHibernationExportCollector
                 var reason = $"Insufficient free space at --output: {requiredBytes:N0} bytes needed " +
                              $"(source is {sourceStream.Length:N0} bytes, +{(RequiredBytesMargin - 1) * 100:F0}% headroom), " +
                              $"{availableBytes:N0} available. Refused before writing any bytes.";
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{candidate.FileName}' {reason}");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: {candidate.FileName} was not exported. '{candidate.FileName}' {reason}");
                 facts.Add(RefusalFact(moduleId, candidate.FileName, candidate.AbsolutePath, reason));
                 continue;
             }
@@ -227,7 +227,7 @@ internal static class PageHibernationExportCollector
                     var reason = $"export produced {byteCount:N0} bytes but the source stream reports " +
                                  $"{sourceStream.Length:N0} — refusing rather than emit a truncated file " +
                                  "masquerading as complete.";
-                    context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{candidate.FileName}' {reason}");
+                    context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: {candidate.FileName} was not exported. '{candidate.FileName}' {reason}");
                     facts.Add(RefusalFact(moduleId, candidate.FileName, candidate.AbsolutePath, reason));
                 }
                 else
@@ -277,7 +277,7 @@ internal static class PageHibernationExportCollector
             {
                 var reason = $"export failed mid-stream ({ex.GetType().Name}: {ex.Message})";
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{candidate.FileName}' {reason} — the partial file was removed; nothing " +
+                    $"{Sub}: {candidate.FileName} was not exported. '{candidate.FileName}' {reason} — the partial file was removed; nothing " +
                     "evidentiary was left behind.");
                 facts.Add(RefusalFact(moduleId, candidate.FileName, candidate.AbsolutePath, reason));
             }
@@ -298,7 +298,7 @@ internal static class PageHibernationExportCollector
                         // trace. Must be discoverable from the footprint log, not just by listing the
                         // directory by hand.
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"{Sub}: failed to remove the incomplete/refused partial export '{partialPath}' " +
+                            $"{Sub}: an incomplete export file could not be deleted. Failed to remove the incomplete or refused partial export '{partialPath}' " +
                             $"({ex.GetType().Name}: {ex.Message}) — it may still contain raw memory content " +
                             "and should be located and removed manually.");
                     }

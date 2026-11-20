@@ -150,7 +150,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         if (context.HostOs != HostOs.Windows)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Raw-volume reader: not opened — this is not a Windows host. The raw NTFS sector reader " +
+                "The disk was not read directly: this is not a Windows computer. The raw NTFS sector reader " +
                 "is Windows-only; macOS/Linux artefact collection uses its own per-OS path. No handle was " +
                 "opened and no error was raised.");
             return null;
@@ -160,7 +160,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         if (!Environment.IsPrivilegedProcess)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Raw-volume reader: not opened — a raw volume handle (\\\\.\\X:) requires an elevated " +
+                "The disk was not read directly: Administrator rights are needed. A raw volume handle (\\\\.\\X:) requires an elevated " +
                 "process token and this process is unprivileged. Re-run elevated for lock-bypassing, " +
                 "atime-preserving reads of $MFT / registry hives / EVTX. Until then callers read those " +
                 "artefacts through the standard file API, which cannot open locked files and may update " +
@@ -178,7 +178,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         if (volumePath is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Raw-volume reader: not opened — could not resolve the volume holding target " +
+                $"The disk was not read directly: no volume was found for the target. Target " +
                 $"'{context.TargetPath}'. Raw access is addressed per-volume, so a target with no " +
                 "resolvable local volume (e.g. a UNC path) has no raw route; the caller falls back to " +
                 "the disclosed standard-API path.");
@@ -201,7 +201,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             {
                 volume.Dispose();
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Raw-volume reader: opened and immediately closed '{volumePath}' — sector 0 is not a " +
+                    $"'{volumePath}' was not read directly: it is not an NTFS volume. It was opened and immediately closed; sector 0 is not a " +
                     "valid NTFS $Boot (wrong OEM ID or out-of-range geometry). The raw reader is NTFS-only " +
                     "in v1 (FAT32/exFAT/ReFS are not parsed), so it declined rather than misread the " +
                     "volume. The caller falls back to the disclosed standard-API path. Nothing was written.");
@@ -209,7 +209,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             }
 
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Raw-volume reader: opened raw volume handle '{volumePath}' (read-only, " +
+                $"Opened '{volumePath}' for direct, read-only disk reading. Raw volume handle: read-only, " +
                 $"FileShare.ReadWrite, elevated token; {geometry.BytesPerCluster}-byte clusters, " +
                 $"{geometry.RecordSize}-byte FILE records, $MFT at LCN {geometry.MftLcn}). Sector reads " +
                 "bypass the file API entirely: no artefact's atime/mtime/ctime is touched ( satisfied, " +
@@ -221,7 +221,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             volume?.Dispose();
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Raw-volume reader: could not open '{volumePath}' ({ex.GetType().Name}: {ex.Message}) — " +
+                $"'{volumePath}' could not be opened for direct disk reading. {ex.GetType().Name}: {ex.Message}; " +
                 "no raw handle is available. The caller falls back to the disclosed standard-API path " +
                 "rather than skipping the artefact.");
             return null;
@@ -984,7 +984,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             var namesSeen = entries.Select(e => string.IsNullOrEmpty(e.Name) ? "(unnamed)" : e.Name).Distinct().ToList();
             RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its $ATTRIBUTE_LIST carries no {StreamLabel(streamName)} stream entries — the HAND-PARSED list " +
+                $"its $ATTRIBUTE_LIST carries no {StreamLabel(streamName)} stream entries — the hand-parsed list " +
                 $"parsed to {entries.Count} entr{(entries.Count == 1 ? "y" : "ies")} naming " +
                 $"[{string.Join(", ", namesSeen)}], and the list attribute itself is " +
                 $"{(resident ? "RESIDENT" : "NON-RESIDENT")} (declared content length {declaredContentLength:N0} bytes)");
@@ -1309,7 +1309,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             {
                 _walkUsedDisclosed = true;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Raw-volume reader: resolving single paths on '{_volumePath}' by walking the NTFS " +
+                    $"Files on '{_volumePath}' are located one path at a time. Single paths are resolved by walking the NTFS " +
                     "directory index ($I30) from the volume root, one path component at a time, instead " +
                     "of parsing every FILE record on the volume up front. The full $MFT index is built " +
                     "only if a lookup hits a directory shape this walk does not handle.");
@@ -1322,7 +1322,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             _walkFallbackDisclosed = true;
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Raw-volume reader: the directory-index walk on '{_volumePath}' fell back to building the " +
+                $"The quick file lookup on '{_volumePath}' was replaced by a full scan of the file table. The directory-index walk fell back to building the " +
                 $"full $MFT index ({walk.Reason}). Every single-path lookup this run pays the full parse " +
                 "from here on; correctness is unaffected, only the speed benefit of the targeted walk is " +
                 "lost for this volume.");
@@ -1994,7 +1994,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             built = (MftIndexes)memo.Value;
             if (!builtHere && built.Path is not null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Raw-volume reader: reused this scan's $MFT index of '{_volumePath}' " +
+                    $"Reused the file table already read for this volume. Reused this scan's $MFT index of '{_volumePath}' " +
                     $"({built.Path.Count:N0} path-resolvable files) instead of re-parsing the table — built " +
                     "once per scan and shared by every module that reads this volume.");
         }
@@ -2029,7 +2029,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             if (mftStream is null)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Raw-volume reader: FILE record 0 ($MFT itself) on '{_volumePath}' would not parse, so " +
+                    $"The file table of '{_volumePath}' could not be read. FILE record 0 ($MFT itself) would not parse, so " +
                     "the $MFT could not be located. No artefact can be read by the raw route on this volume; " +
                     "every caller falls back to the disclosed standard-API path.");
                 return new MftIndexes(null, entryIndex, freeDirectoryIndex);
@@ -2074,7 +2074,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             // allocation, so a corrupt volume must degrade to the fallback rather than abort a scan.
             // TryReadFile is documented never to throw; this is what makes that true.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Raw-volume reader: parsing or indexing the $MFT of '{_volumePath}' failed " +
+                $"The file table of '{_volumePath}' could not be read. Parsing or indexing the $MFT failed " +
                 $"({ex.GetType().Name}: {ex.Message}) — the table is damaged or malformed. The raw route " +
                 "is unavailable for this volume; every caller falls back to the disclosed standard-API " +
                 "path. The scan continues; nothing was written.");
@@ -2084,7 +2084,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // W-FINDING-8 part two, measurement only — see BuildPathIndex. Disclosed even at zero,
         // because zero is the result that says the fix does NOT need to widen past $UsnJrnl.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Raw-volume reader: {staleParentReferences:N0} of the allocated file(s) indexed from the $MFT "
+            $"Parent folders could not be resolved for {staleParentReferences:N0} indexed files. Of the allocated file(s) indexed from the $MFT "
             + "of '" + _volumePath + "' name a parent directory whose record now holds a different "
             + "incarnation than the reference asks for (the file reference's 16-bit sequence number does "
             + "not match the record's). This index resolves parents without checking that sequence, so "
@@ -2100,7 +2100,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // API without any single caller being able to tell. Say so once, loudly.
         if (index.Count == 0 && recordCount > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Raw-volume reader: the $MFT of '{_volumePath}' parsed to {recordCount:N0} allocated FILE " +
+                $"No file path could be resolved on '{_volumePath}'. The $MFT parsed to {recordCount:N0} allocated FILE " +
                 "records but not one resolved to a full path, so the raw route can serve no read at all. " +
                 "That combination is a defect in this reader, not a property of the volume — treat every " +
                 "'was not read by the raw route' line below as unexplained, and treat any OS-locked " +
@@ -2108,7 +2108,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 "this run rather than absent from the target.");
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Raw-volume reader: parsed the $MFT of '{_volumePath}' in memory ({recordCount:N0} " +
+            $"Read the file table of '{_volumePath}' directly from the disk. Parsed the $MFT in memory ({recordCount:N0} " +
             $"allocated FILE records, {index.Count:N0} path-resolvable files). Read entirely via raw " +
             "sector reads — no file was opened through the Windows file API, so no artefact's atime was " +
             "touched and OS file locks did not apply. The parse is in-memory and ephemeral; nothing was " +
@@ -2456,7 +2456,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
 
     private static void RecordFallback(string moduleId, CollectionContext context, string path, string reason) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Raw-volume reader: '{path}' was not read by the raw route — {reason}. The caller reads " +
+            $"{System.IO.Path.GetFileName(path)} was not read directly from the disk; it is read through Windows instead. '{path}' was not read by the raw route — {reason}. The caller reads " +
             "this artefact through the standard Windows file API instead, which cannot open OS-locked " +
             "files and may update the artefact's atime unless NtfsDisableLastAccessUpdate is set on the " +
             "host. The artefact is not silently skipped; only its evidence route changed.");
@@ -2622,7 +2622,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             _compressionUnitDisclosed = true;
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Raw-volume reader: NTFS-compressed $DATA on '{_volumePath}' was decompressed in-memory " +
+                $"Compressed system files on '{_volumePath}' were unpacked in memory. NTFS-compressed $DATA was decompressed " +
                 $"(LZNT1) so that OS-locked compressed artefacts — Security.evtx, System.evtx and " +
                 "Application.evtx among them — could be read by the raw route instead of falling back to " +
                 "a file API that cannot open them. Disclosed assumption: the compression unit is taken to " +

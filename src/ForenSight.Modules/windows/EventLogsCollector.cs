@@ -82,7 +82,7 @@ internal static class EventLogsCollector
             if (!Directory.Exists(logsDir))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Event Logs Lab: '{logsDir}' does not exist on this host — skipped.");
+                    $"Event Logs (Lab): the Windows event log folder was not found. '{logsDir}' does not exist on this host; skipped.");
                 return Array.Empty<Fact>();
             }
             files = Directory.EnumerateFiles(logsDir, "*.evtx").ToList();
@@ -90,7 +90,7 @@ internal static class EventLogsCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Event Logs Lab: listing '{logsDir}' failed ({ex.GetType().Name}) — probably unelevated. Skipped.");
+                $"Event Logs (Lab): the event log folder could not be listed (probably not elevated). Listing '{logsDir}' failed ({ex.GetType().Name}); skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -121,8 +121,8 @@ internal static class EventLogsCollector
         var top = dismissedByChannel.OrderByDescending(kv => kv.Value).Take(8)
             .Select(kv => $"{kv.Key} ({kv.Value:N0})");
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Event Logs Lab / 'Event Record': {total:N0} record(s) across {dismissedByChannel.Count:N0} " +
-            "channel(s) were dismissed at collection and are not in facts.json — their event IDs are not " +
+            $"{total:N0} event records were excluded as system activity (Event Logs (Lab)). They came from {dismissedByChannel.Count:N0} " +
+            "channel(s), were dropped at collection and are not in facts.json — their event IDs are not " +
             "in the investigative target set (see EventLogChannels.IsHighValueRecord). This keys on what " +
             "each record is — its own event ID — never on which channel it came from, and every record " +
             "that maps to a finding bucket (logon, process execution, account change, service install, " +
@@ -156,7 +156,7 @@ internal static class EventLogsCollector
         if (!File.Exists(path))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: channel '{channel}' — '{path}' does not exist on this host. Absent, not skipped: " +
+                $"{sub}: the '{channel}' event log was not found on this computer. '{path}' does not exist on this host. Absent, not skipped: " +
                 "this channel was never enabled/rolled, or the file was purged. No records to report.");
             return Array.Empty<Fact>();
         }
@@ -175,13 +175,13 @@ internal static class EventLogsCollector
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: channel '{channel}' — '{path}' failed to parse ({ex.GetType().Name}: {ex.Message}). Skipped.");
+                $"{sub}: the '{channel}' event log could not be read and was skipped. '{path}' failed to parse ({ex.GetType().Name}: {ex.Message}).");
             return Array.Empty<Fact>();
         }
         if (parsed is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: channel '{channel}' — '{path}' does not match the EVTX file-header signature. Not an EVTX file, or corrupt beyond the header. Skipped.");
+                $"{sub}: the '{channel}' event log is not a valid event log file and was skipped. '{path}' does not match the EVTX file-header signature (not an EVTX file, or corrupt beyond the header).");
             return Array.Empty<Fact>();
         }
 
@@ -220,7 +220,7 @@ internal static class EventLogsCollector
         var selected = capped ? SelectNewest(materialized, disclosedCap) : materialized;
         if (capped)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: channel '{channel}' — {materialized.Count:N0} curated-event-ID records found, " +
+                $"{sub}: the '{channel}' event log was only partly reported. {materialized.Count:N0} curated-event-ID records found, " +
                 $"capped to the newest {disclosedCap:N0} for this report. The channel is not fully " +
                 "represented above the cap; re-run in Lab Mode for the full timeline.");
 
@@ -248,7 +248,7 @@ internal static class EventLogsCollector
         // audit-policy dependency whenever the channel yielded 4688s without it.
         if (fourSixEightEightMissingCmdLine > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {fourSixEightEightMissingCmdLine:N0} of {fourSixEightEightTotal:N0} '4688' Process " +
+                $"{sub}: {fourSixEightEightMissingCmdLine:N0} of {fourSixEightEightTotal:N0} program-start events have no command line. The '4688' Process " +
                 "Execution events on this host carry no CommandLine field. This is audit-policy-dependent " +
                 "(\"Include command line in process creation events\" is usually off by default) — a blank " +
                 "command line means the setting was off, not that nothing ran.");
@@ -418,7 +418,7 @@ internal static class EventLogsCollector
 
         if (absorbed > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"RDP Sessions / Interactive Sessions: {absorbed + episodeCount:N0} LSM 21-25 record(s) describe " +
+                $"{absorbed + episodeCount:N0} remote-desktop log entries were combined into {episodeCount:N0} sign-in sessions (RDP Sessions). LSM 21-25 record(s) describe " +
                 $"{episodeCount:N0} logon episode(s) and are reported as one row each — logon, shell start, any " +
                 "disconnect/reconnect, and logoff are steps of one act by the person at the keyboard, tied " +
                 "together by the OS's own SessionID and closed by the episode's own 23 (logoff). The merged row " +
@@ -524,7 +524,7 @@ internal static class EventLogsCollector
 
         if (absorbed > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Logon Events: {absorbed + merged.Count:N0} session-lifecycle record(s) describe {merged.Count:N0} " +
+                $"{absorbed + merged.Count:N0} sign-in log entries were combined into {merged.Count:N0} sessions (Logon Events). Session-lifecycle record(s) describe {merged.Count:N0} " +
                 "logon session(s) and are reported as one row each. Windows writes 4624 (logon), then 4672 " +
                 "(special privileges assigned) an instant later, then 4634/4647 at logoff — four steps of one " +
                 "act, tied together by the OS's own Logon ID. The merged row keeps every field of every record " +
@@ -631,7 +631,7 @@ internal static class EventLogsCollector
 
         if (absorbed > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Logon Events: {absorbed:N0} row(s) repeated a shape another row already carries and were " +
+                $"{absorbed:N0} repeated sign-in entries were merged into earlier ones (Logon Events). Row(s) repeated a shape another row already carries and were " +
                 $"stacked into it — {facts.Count:N0} row(s) became {result.Count:N0}. Two rows are the same " +
                 "shape only when the event(s), the target account name and SID, the logon type, the source " +
                 "process and the workstation/IP are all identical; change any one and it stays its own row. " +
@@ -756,7 +756,7 @@ internal static class EventLogsCollector
 
         if (absorbed > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Process Execution: {absorbed + fragments.Count:N0} PowerShell '4104' script-block record(s) " +
+                $"{absorbed + fragments.Count:N0} PowerShell script log entries were combined into {fragments.Count:N0} scripts (Process Execution). PowerShell '4104' script-block record(s) " +
                 $"are {fragments.Count:N0} script(s) and are reported as one row each. Windows splits a single " +
                 "script across up to 50 records and names the split itself — ScriptBlockId identifies the " +
                 "script, MessageNumber the fragment's place in it, MessageTotal how many there are — so the " +
