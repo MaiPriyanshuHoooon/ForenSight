@@ -29,8 +29,7 @@ internal static class SelfElevation
 
     private const string Prompt =
         "ForenSight needs administrator rights to read saved Wi-Fi history, other users' files, "
-        + "raw volumes and deleted-file records. Without them those artifacts are collected partially "
-        + "or not at all.";
+        + "raw volumes and deleted-file records. Without them these artefacts are incomplete or missing.";
 
     /// <summary>Relaunches elevated and returns true when THIS process should now exit. False means
     /// carry on as we are — already elevated, opted out, cancelled, or the platform has no route.</summary>

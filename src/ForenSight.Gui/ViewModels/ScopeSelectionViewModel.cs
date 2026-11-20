@@ -59,8 +59,8 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     private bool _showAllVolumes;
 
     public string ShowAllVolumesLabel => ShowAllVolumes
-        ? "Show only main disks"
-        : $"Show all mounted volumes ({Drives.Count(d => !d.IsPrimary)} hidden)";
+        ? "Show Main Disks Only"
+        : $"Show All Mounted Volumes ({Drives.Count(d => !d.IsPrimary)} hidden)";
 
     /// <summary>Hidden-volume count is zero on a host where every mount is primary (typical
     /// Windows) — the toggle has nothing to reveal, so the view hides it entirely.</summary>
@@ -81,8 +81,8 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     public bool IsComputer => !IsPhone;
 
     public string Subtitle => IsPhone
-        ? "Phones are read over the USB cable; nothing else on this laptop changes."
-        : "The operating system is detected for you. Choose which disks to scan.";
+        ? "Phones are read over the USB cable. Nothing else on this computer changes."
+        : "Operating system detected automatically. Select the disks to scan.";
 
     /// <summary>Phones on the USB bus, from the same discovery `triage devices` uses.</summary>
     public ObservableCollection<PhoneItem> Phones { get; } = new();
@@ -96,7 +96,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
 
     public bool HasDiscoveryNote => DiscoveryNote.Length > 0;
 
-    public string PhonesHeading => $"CONNECTED PHONES · {Phones.Count} FOUND";
+    public string PhonesHeading => $"Connected Phones · {Phones.Count} Found";
 
     public PhoneItem? SelectedPhone => Phones.FirstOrDefault(p => p.IsSelected);
 
@@ -110,8 +110,8 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             var p = PhoneOf(TargetKind.AndroidDevice);
             return new SetupStep[]
             {
-                new("Turn on USB debugging (Settings › Developer options) and connect the data cable", p is not null),
-                new("Unlock the phone, tick \"Always allow from this computer\" and tap Allow", p?.Ready == true),
+                new("Turn on USB debugging (Settings › Developer options) and connect the data cable.", p is not null),
+                new("Unlock the phone, select \"Always allow from this computer\" and tap Allow.", p?.Ready == true),
             };
         }
     }
@@ -124,9 +124,9 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             var p = PhoneOf(TargetKind.IosDevice);
             return new SetupStep[]
             {
-                new("Connect the iPhone with a data cable", p is not null),
-                new("Unlock the iPhone", p is { Ready: true } || p?.Device.State == "Waiting for \"Trust\""),
-                new("Tap \"Trust\" on the iPhone and enter its passcode", p?.Ready == true),
+                new("Connect the iPhone with a data cable.", p is not null),
+                new("Unlock the iPhone.", p is { Ready: true } || p?.Device.State == "Waiting for \"Trust\""),
+                new("Tap \"Trust\" on the iPhone and enter the passcode.", p?.Ready == true),
             };
         }
     }
@@ -144,15 +144,15 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     public IReadOnlyList<string> PhoneChanges => SelectedIsIphone
         ? new[]
         {
-            "Pairs this laptop with the iPhone (the \"Trust\" record stays on the phone)",
-            "If the iPhone has no backup password: sets a temporary one for the backup, saved in the case folder, then removes it",
-            "Copies crash reports without deleting them from the phone",
+            "Pairs this computer with the iPhone. The \"Trust\" record stays on the phone.",
+            "If the iPhone has no backup password, a temporary one is set for the backup, saved in the case folder and then removed.",
+            "Crash reports are copied and not deleted from the phone.",
         }
         : new[]
         {
-            "Installs the ForenSight Collector app (its files and permission records are written to the phone), then removes it when the scan ends; the phone keeps a log of both",
-            "This laptop's USB-debugging key stays saved on the phone",
-            "The collected data itself is never written to the phone; it streams straight to the case folder",
+            "Installs the ForenSight Collector app and removes it when the scan ends. App files and permission records are written to the phone, and the phone keeps a log of both.",
+            "The USB debugging key of this computer stays saved on the phone.",
+            "Collected data is not written to the phone. It is sent directly to the case folder.",
         };
 
     /// <summary>The iPhone owner's EXISTING backup password, only when the phone already has one. Memory only.</summary>
@@ -241,7 +241,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             _adbLeftRunning = result.AdbServerLeftRunning;
             DiscoveryFootprint = footprint.Snapshot();
             DiscoveryNote = result.Devices.Count == 0 && result.Notes.Count == 0
-                ? "No phone found yet. Follow the steps below; this list updates by itself."
+                ? "No phone found. Complete the steps below. The list updates automatically."
                 : string.Join("\n", result.Notes);
             // Same phones in the same state: leave the cards alone so a poll never flickers the selection.
             if (result.Devices.SequenceEqual(Phones.Select(p => p.Device)))
@@ -269,7 +269,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         catch (OperationCanceledException) { /* the step left the screen */ }
         catch (Exception ex)
         {
-            DiscoveryNote = $"Phone discovery failed: {ex.Message}";
+            DiscoveryNote = $"Unable to detect phones. {ex.Message}";
         }
         finally
         {
@@ -364,7 +364,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             return OperatingSystem.IsWindows() ? $"{volumeLabel} ({root.TrimEnd('\\')})" : volumeLabel;
 
         if (root is "/")
-            return (OperatingSystem.IsMacOS() ? MacBootVolumeName() : null) ?? "System volume";
+            return (OperatingSystem.IsMacOS() ? MacBootVolumeName() : null) ?? "System Volume";
 
         var segment = root.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault();
         return string.IsNullOrEmpty(segment) ? root : segment;

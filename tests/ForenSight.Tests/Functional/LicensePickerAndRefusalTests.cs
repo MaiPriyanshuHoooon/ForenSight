@@ -195,10 +195,10 @@ public sealed class LicensePickerAndRefusalTests
         PumpUntil(() => liveScan.LicenceRefused);
 
         Assert.True(liveScan.LicenceRefused);
-        Assert.Equal("No licence found", liveScan.LicenceRefusalHeadline);
+        Assert.Equal("No Licence Found", liveScan.LicenceRefusalHeadline);
         Assert.False(liveScan.IsRunning);
         Assert.Null(liveScan.ErrorMessage);
-        Assert.Equal("No licence found", liveScan.StatusHeadline);
+        Assert.Equal("No Licence Found", liveScan.StatusHeadline);
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public sealed class LicensePickerAndRefusalTests
         var firstDetail = liveScan.LicenceRefusalDetail;
         var firstHeadline = liveScan.LicenceRefusalHeadline;
         Assert.Contains("Missing", firstDetail);
-        Assert.Equal("No licence found", firstHeadline);
+        Assert.Equal("No Licence Found", firstHeadline);
 
         var malformedPath = Path.Combine(scratch.Path, "malformed.forensight");
         File.WriteAllText(malformedPath, "not a licence file");
@@ -255,7 +255,7 @@ public sealed class LicensePickerAndRefusalTests
         Assert.NotEqual(firstDetail, liveScan.LicenceRefusalDetail);
         Assert.Contains("Malformed", liveScan.LicenceRefusalDetail);
         Assert.DoesNotContain("Missing", liveScan.LicenceRefusalDetail);
-        Assert.Equal("Licence refused", liveScan.LicenceRefusalHeadline);
+        Assert.Equal("Licence Refused", liveScan.LicenceRefusalHeadline);
         Assert.NotEqual(firstHeadline, liveScan.LicenceRefusalHeadline);
     }
 
@@ -280,7 +280,7 @@ public sealed class LicensePickerAndRefusalTests
         Assert.NotNull(liveScan.ErrorMessage);
         Assert.False(liveScan.LicenceRefused);
         Assert.False(liveScan.IsComplete);
-        Assert.Equal("Scan failed", liveScan.StatusHeadline);
+        Assert.Equal("Scan Failed", liveScan.StatusHeadline);
     }
 
     [Fact]
@@ -334,15 +334,15 @@ public sealed class LicensePickerAndRefusalTests
         var session = new ScanSession();
         var licensing = new LicensingViewModel(session);
 
-        PumpUntil(() => licensing.DeviceFingerprint != "reading device serial…");
+        PumpUntil(() => licensing.DeviceFingerprint != "Reading device serial…");
 
-        Assert.NotEqual("reading device…", licensing.RequestMedium);
+        Assert.NotEqual("Reading device…", licensing.RequestMedium);
         Assert.NotEqual("—", licensing.RequestFingerprint);
         Assert.Equal(licensing.RequestRefusalReason is null, licensing.CanGenerateRequest);
         if (licensing.CanGenerateRequest)
             Assert.Equal(licensing.DeviceFingerprint, licensing.RequestFingerprint);
         else
-            Assert.Contains("REFUSING TO GENERATE", licensing.RequestRefusalReason);
+            Assert.Contains("Request not generated", licensing.RequestRefusalReason);
     }
 
     // The REAL guard against a placeholder-bound request is this one: CanGenerateRequest (Button.IsEnabled
@@ -361,7 +361,7 @@ public sealed class LicensePickerAndRefusalTests
         // landed yet, so this is the button's state the instant the tab opens.
         Assert.False(licensing.CanGenerateRequest);
 
-        PumpUntil(() => licensing.DeviceFingerprint != "reading device serial…");
+        PumpUntil(() => licensing.DeviceFingerprint != "Reading device serial…");
         Assert.Equal(licensing.RequestRefusalReason is null, licensing.CanGenerateRequest);
     }
 }

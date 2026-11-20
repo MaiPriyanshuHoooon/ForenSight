@@ -292,13 +292,13 @@ public sealed class WizardNavigationTests
         var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
         vm.SetLabMode(false);
 
-        Assert.Equal("Select all", vm.SelectAllLabel);
+        Assert.Equal("Select All", vm.SelectAllLabel);
         vm.ToggleSelectAllCommand.Execute(null);
 
         Assert.All(vm.LiveModules, m => Assert.True(m.IsEnabled));
         // Lab modules are not on screen in Live Triage, so select-all must not have armed them.
         Assert.All(vm.Modules.Where(m => m.LabOnly), m => Assert.False(m.IsEnabled));
-        Assert.Equal("Clear all", vm.SelectAllLabel);
+        Assert.Equal("Clear All", vm.SelectAllLabel);
 
         vm.ToggleSelectAllCommand.Execute(null);
         Assert.All(vm.Modules, m => Assert.False(m.IsEnabled));
@@ -338,7 +338,7 @@ public sealed class WizardNavigationTests
         Assert.False(vm.MalwareDetection);
     }
 
-    /// <summary>"Select all" arms --hash-all, which turns a minutes-long fingerprint pass into an
+    /// <summary>"Select All" arms --hash-all, which turns a minutes-long fingerprint pass into an
     /// hours-long one. That was only ever said in a paragraph inside a collapsed drawer, so an
     /// operator who pressed one button had no way to know. The card states it.</summary>
     [Fact]
@@ -352,18 +352,18 @@ public sealed class WizardNavigationTests
 
         vm.MalwareDetection = true;
         Assert.True(vm.HasMalwareDetectionCost);
-        Assert.Contains("Minutes, not hours", vm.MalwareDetectionCost);
+        Assert.Contains("Faster pass", vm.MalwareDetectionCost);
 
         vm.HashAll = true;
         Assert.Contains("hours", vm.MalwareDetectionCost);
-        Assert.Contains("EVERY readable file", vm.MalwareDetectionCost);
+        Assert.Contains("Every readable file", vm.MalwareDetectionCost);
 
         // Select all turns the card on and deliberately leaves --hash-all off, so what it leaves
         // behind is the fast pass.
         vm.ToggleSelectAllCommand.Execute(null);
         Assert.True(vm.MalwareDetection);
         Assert.False(vm.HashAll);
-        Assert.Contains("Minutes, not hours", vm.MalwareDetectionCost);
+        Assert.Contains("Faster pass", vm.MalwareDetectionCost);
     }
 
     // ---- Module display names fit the sidebar ---------------------------------------------------

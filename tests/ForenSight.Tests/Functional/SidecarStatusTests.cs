@@ -46,7 +46,7 @@ public sealed class SidecarStatusTests : IDisposable
         var s = SidecarStatus.Describe(_dir);
 
         Assert.Contains("using", s);
-        Assert.Contains("MISSING", s);
+        Assert.Contains("Missing:", s);
         Assert.Contains("YARA rules", s);
     }
 
@@ -58,8 +58,8 @@ public sealed class SidecarStatusTests : IDisposable
 
         var s = SidecarStatus.Describe(_dir);
 
-        Assert.Contains("all sets present", s);
-        Assert.DoesNotContain("MISSING", s);
+        Assert.Contains("All sets present", s);
+        Assert.DoesNotContain("Missing:", s);
     }
 
     /// <summary>OCR keeps its binary in a per-platform subdirectory and its language data in
@@ -70,7 +70,7 @@ public sealed class SidecarStatusTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_dir, "ocr", "linux-arm64"));
         File.WriteAllText(Path.Combine(_dir, "ocr", "linux-arm64", "tesseract"), "x");
 
-        Assert.DoesNotContain("OCR", SidecarStatus.Describe(_dir).Split("MISSING:").Last());
+        Assert.DoesNotContain("OCR", SidecarStatus.Describe(_dir).Split("Missing:").Last());
     }
 
     [Fact]

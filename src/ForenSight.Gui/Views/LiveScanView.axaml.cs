@@ -80,23 +80,23 @@ public partial class LiveScanView : UserControl
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard is null)
         {
-            vm.CopyLogLabel = "Clipboard unavailable";
+            vm.CopyLogLabel = "Clipboard Unavailable";
             return;
         }
 
         try
         {
             await clipboard.SetTextAsync(vm.LogText);
-            vm.CopyLogLabel = $"Copied {vm.LogLines.Count} line(s)";
+            vm.CopyLogLabel = $"Copied {vm.LogLines.Count} {(vm.LogLines.Count == 1 ? "Line" : "Lines")}";
         }
         catch (Exception ex)
         {
             // Never take the window down for a clipboard failure — say so on the button instead.
-            vm.CopyLogLabel = $"Copy failed ({ex.GetType().Name})";
+            vm.CopyLogLabel = $"Copy Failed ({ex.GetType().Name})";
         }
 
         await Task.Delay(TimeSpan.FromSeconds(3));
-        vm.CopyLogLabel = "Copy log";
+        vm.CopyLogLabel = "Copy Log";
     }
 
     /// <summary>Copies the COLLECTING table to the clipboard as an aligned plain-text table (see
@@ -110,22 +110,22 @@ public partial class LiveScanView : UserControl
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard is null)
         {
-            vm.CopyActivityLabel = "Clipboard unavailable";
+            vm.CopyActivityLabel = "Clipboard Unavailable";
             return;
         }
 
         try
         {
             await clipboard.SetTextAsync(vm.ActivityText);
-            vm.CopyActivityLabel = $"Copied {vm.Activity.Count} row(s)";
+            vm.CopyActivityLabel = $"Copied {vm.Activity.Count} {(vm.Activity.Count == 1 ? "Row" : "Rows")}";
         }
         catch (Exception ex)
         {
-            vm.CopyActivityLabel = $"Copy failed ({ex.GetType().Name})";
+            vm.CopyActivityLabel = $"Copy Failed ({ex.GetType().Name})";
         }
 
         await Task.Delay(TimeSpan.FromSeconds(3));
-        vm.CopyActivityLabel = "Copy table";
+        vm.CopyActivityLabel = "Copy Table";
     }
 
     /// <summary>Per-row Skip on the "Running now" strip. The button's own DataContext is the

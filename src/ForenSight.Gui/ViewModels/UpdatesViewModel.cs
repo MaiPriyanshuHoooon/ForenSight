@@ -24,8 +24,8 @@ public sealed partial class UpdatesViewModel : ViewModelBase
     private readonly string _medium;
 
     public const string ForceWarning =
-        "Rolling past the security floor reinstates a known flaw. Use this only if a validation or court requirement needs that exact build. " +
-        "It is permitted, and it is recorded as a disclosure on the tool medium and in the footprint log of every scan you run afterwards.";
+        "Rolling back below the minimum allowed version reinstates a known flaw. Use it only when a validation or court requirement needs that build. " +
+        "The roll-back is recorded on the tool medium and in the Scan Activity Log of every later scan.";
 
     // ---- Status ---------------------------------------------------------------------------------
     [ObservableProperty] private string _runningBuild = "";
@@ -48,7 +48,7 @@ public sealed partial class UpdatesViewModel : ViewModelBase
     private bool _isBusy;
 
     public bool IsAvailable => !IsScanRunning && !IsBusy;
-    public string DisabledReason => "A scan is running. Updates are unavailable until it finishes or is cancelled.";
+    public string DisabledReason => "A scan is running. Updates are unavailable until it finishes or is stopped.";
 
     // ---- Install ---------------------------------------------------------------------------------
     [ObservableProperty]
@@ -64,13 +64,13 @@ public sealed partial class UpdatesViewModel : ViewModelBase
     public bool SignatureFound => Stem is { } s && File.Exists(s + ".manifest.sig");
     public bool CanInstall => HasBundle && ManifestFound && SignatureFound;
     public string BundleCheckText => !HasBundle ? "" : CanInstall
-        ? "The .manifest and .manifest.sig beside the zip were found. They are verified before anything is written."
+        ? "The .manifest and .manifest.sig files beside the zip were found. They are verified before anything is written."
         : $"A bundle is three files. Missing beside the zip: {string.Join(" and ", new[] { ManifestFound ? null : Path.GetFileName(Stem + ".manifest"), SignatureFound ? null : Path.GetFileName(Stem + ".manifest.sig") }.Where(x => x is not null))}.";
 
     public string ConfirmWillWrite =>
         $"Will write: versions/<version in the signed manifest>/ under {_medium}, then the one-line 'current' pointer file. " +
-        "The signature and every file hash are checked first; a failed check writes nothing.";
-    public string ConfirmNeverTouched => "Never touched: sidecar/, cases/, the licence, and the previously installed version folder.";
+        "The signature and every file hash are checked first. A failed check writes nothing.";
+    public string ConfirmNeverTouched => "Not changed: sidecar/, cases/, the licence and the previously installed version folder.";
 
     // ---- Rollback --------------------------------------------------------------------------------
     public ObservableCollection<string> RollbackChoices { get; } = new();
@@ -110,11 +110,11 @@ public sealed partial class UpdatesViewModel : ViewModelBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // An unreadable or removed medium must not take the UI thread down; say so in the status instead.
-            Current = $"(the tool medium {_medium} could not be read: {ex.Message})";
+            Current = $"(unable to read the tool medium {_medium}: {ex.Message})";
             return;
         }
         RunningBuild = s.RunningBuild;
-        Current = s.Current ?? "(none — no 'current' pointer on this medium)";
+        Current = s.Current ?? "None. No 'current' pointer on this medium.";
         FloorText = s.Floor is null ? "—" : $"{s.Floor}  ({s.FloorSource})";
         _floor = s.Floor;
         Installed.Clear();
@@ -201,7 +201,7 @@ public sealed partial class UpdatesViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ResultLines.Add(new UpdateLineViewModel($"REFUSED: {ex.GetType().Name} — {ex.Message}. The status on this page shows what is on the medium now.", true)); // a failure after the folder move or before the pointer flip has written something
+            ResultLines.Add(new UpdateLineViewModel($"Refused: {ex.GetType().Name}. {ex.Message}. The status on this page shows what is on the medium now.", true)); // a failure after the folder move or before the pointer flip has written something
             HasResult = true;
             Reload();
         }

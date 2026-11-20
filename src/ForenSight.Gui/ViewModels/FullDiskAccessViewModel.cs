@@ -66,7 +66,7 @@ public sealed partial class FullDiskAccessViewModel : ObservableObject
         catch (Exception ex)
         {
             outcome = $"FAILED ({ex.Message})";
-            OpenError = $"Could not open System Settings: {ex.Message}";
+            OpenError = $"Unable to open System Settings. {ex.Message}";
         }
         FullDiskAccess.Disclose($"Operator clicked 'Open Full Disk Access settings' at {DateTimeOffset.UtcNow:u}: launched `{argv}` -> {outcome}. "
                                 + "System Settings may write its own preferences, LaunchServices state and unified-log entries on this host.");

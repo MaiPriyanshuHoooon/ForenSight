@@ -252,11 +252,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         : _ramRing switch
         {
             null => DisplayedItemsProcessed.ToString("N0"),
-            { Label: "CAPTURING MEMORY" } => "RAM",
+            { Label: "Capturing Memory" } => "RAM",
             _ => $"{_ramShown / 100.0:0.00} GiB",
         };
 
-    public string RingLabel => _phoneRing?.Label ?? _ramRing?.Label ?? "ARTIFACTS";
+    public string RingLabel => _phoneRing?.Label ?? _ramRing?.Label ?? "Artefacts";
 
     // A phone backup / sysdiagnose / Collector stream produces no facts until it is parsed, so the ring rolls its progress instead.
     private (long Target, bool Percent, string Label)? _phoneRing;
@@ -283,7 +283,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 continue;
             if (PhoneActivity.Match(activity) is { Success: true } m)
             {
-                var label = m.Groups["what"].Value.ToUpperInvariant();
+                var label = string.Join(" ", m.Groups["what"].Value.Split(' ').Select((w, i) => i == 0 || w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
                 if (m.Groups["pct"].Success)
                     ring = (long.Parse(m.Groups["pct"].Value, System.Globalization.CultureInfo.InvariantCulture), true, label);
                 else if (double.TryParse(m.Groups["size"].Value.Replace(",", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n))
@@ -294,10 +294,10 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             if (ItemsProcessed == 0)
                 ring ??= id switch
                 {
-                    "mobile.ios" => (0, true, activity.Contains("waiting for the phone", StringComparison.Ordinal) ? "UNLOCK THE PHONE" : "STARTING BACKUP"),
-                    "mobile.android" => (0, false, "STARTING COLLECTOR"),
-                    "mobile.ios.sysdiagnose" => (0, false, "IPHONE SYSDIAGNOSE"),
-                    _ => (0, false, "ANDROID LOGS"),
+                    "mobile.ios" => (0, true, activity.Contains("waiting for the phone", StringComparison.Ordinal) ? "Unlock the Phone" : "Starting Backup"),
+                    "mobile.android" => (0, false, "Starting Module"),
+                    "mobile.ios.sysdiagnose" => (0, false, "iPhone Sysdiagnose"),
+                    _ => (0, false, "Android Logs"),
                 };
         }
         if (ring == _phoneRing)
@@ -337,8 +337,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             var m = RamActivity.Match(activity);
             ring = m.Success && double.TryParse(m.Groups["gib"].Value.Replace(',', '.'),
                     System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gib)
-                ? ((long)Math.Round(gib * 100), "MEMORY " + m.Groups["verb"].Value.ToUpperInvariant())
-                : (0, "CAPTURING MEMORY");
+                ? ((long)Math.Round(gib * 100), "Memory " + char.ToUpperInvariant(m.Groups["verb"].Value[0]) + m.Groups["verb"].Value[1..])
+                : (0, "Capturing Memory");
         }
         if (ring == _ramRing)
             return;
@@ -398,12 +398,12 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         // parallel scheduling, and a per-row Skip button (not this headline) is what an operator waits
         // on for any ONE of them — see RunningNow in LiveScanView.axaml.
         (true, _, _, _) when IsCancelling =>
-            $"Cancelling — waiting for {RunningNow.Count} running module{(RunningNow.Count == 1 ? "" : "s")} to stop",
+            $"Stopping. Waiting for {RunningNow.Count} running module{(RunningNow.Count == 1 ? "" : "s")} to stop.",
         (true, _, _, _) => ActivityDetail.Length > 0 ? $"{Phase} — {ActivityDetail}" : Phase,
-        (false, true, _, _) => "Scan complete",
+        (false, true, _, _) => "Scan Complete",
         (false, _, true, _) => LicenceRefusalHeadline,
-        (false, false, false, { Length: > 0 }) => "Scan failed",
-        _ => "Scan cancelled",
+        (false, false, false, { Length: > 0 }) => "Scan Failed",
+        _ => "Scan Stopped by Operator",
     };
 
     /// <summary>Gateway #18: LIVE FACTS grid + LOG stream sit behind a "Show details" toggle,
@@ -598,7 +598,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             // into ScanRunner so its launch assert + per-dispatch ReVerifyEntitled (Q8) also run.
             var licensePath = _session.EffectiveLicensePath;
             // Reading the medium's serial takes several seconds on Windows; say so rather than show a blank screen.
-            progress.SetPhase("Verifying licence");
+            progress.SetPhase("Verifying Licence");
             var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(
                 licensePath, footprint, token, scanTargetPath: _session.Device is null ? target : null);
             if (!gate.Decision.IsValid)
@@ -607,8 +607,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 {
                     IsRunning = false;
                     IsCancelling = false;
-                    LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No licence found" : "Licence refused";
-                    LicenceRefusalDetail = $"{gate.Decision.Status}: {gate.Decision.FailureReason} (checked '{licensePath}')";
+                    LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No Licence Found" : "Licence Refused";
+                    LicenceRefusalDetail = $"{System.Text.RegularExpressions.Regex.Replace(gate.Decision.Status.ToString(), "(?<=[a-z])(?=[A-Z])", " ")}: {gate.Decision.FailureReason} (checked '{licensePath}')";
                     LicenceRefused = true;
                 });
                 return;
@@ -625,7 +625,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 if (indexKey is null)
                 {
                     Dispatcher.UIThread.Post(() =>
-                        LogLines.Add($"Search index skipped — no licence-bound key available ({keyDecision.Status}). The scan itself continues."));
+                        LogLines.Add($"Search index skipped. No licence-bound key is available ({keyDecision.Status}). The scan continues."));
                 }
                 else
                 {
@@ -694,7 +694,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 token);
             _session.Result = result;
             if (result.HashManifestError is { } manifestError)
-                Dispatcher.UIThread.Post(() => LogLines.Add($"WARNING: {manifestError}. The report and facts.json are complete."));
+                Dispatcher.UIThread.Post(() => LogLines.Add($"Warning: {manifestError}. The report and facts.json are complete."));
             // progress.Snapshot.Hits, not the observable Hits property — Hits only updates on the
             // ~400ms PumpUi tick, so it can still be one tick stale here even though every
             // ReportHits() call is already done (RunAsync has returned). The broadcaster's own
@@ -717,11 +717,10 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
-                LogLines.Add("Scan cancelled by operator — no report was generated for this run.");
+                LogLines.Add("Scan stopped by operator. No report was generated for this run.");
                 if (footprintWritten)
-                    LogLines.Add($"PARTIAL footprint log written to {partialFootprint} — it discloses every side " +
-                        "effect (spawned children, elevation, network emissions) caused before the cancellation, " +
-                        "and its final entry marks the run as incomplete. Retain it with the case.");
+                    LogLines.Add($"Partial Scan Activity Log written to {partialFootprint}. It records the scan's side effects " +
+                        "before the stop and marks the run as incomplete. Keep it with the case.");
             });
         }
         catch (Exception ex)
@@ -731,7 +730,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 IsRunning = false;
                 IsCancelling = false;
                 ErrorMessage = $"{ex.GetType().Name}: {ex.Message}";
-                LogLines.Add($"ERROR: {ErrorMessage}");
+                LogLines.Add($"Error: {ErrorMessage}");
             });
         }
         finally
@@ -905,15 +904,15 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// backing state is <see cref="LogLines"/>; <see cref="AppendLog"/> raises the change manually.</summary>
     public string LogText => string.Join(Environment.NewLine, LogLines);
 
-    /// <summary>Reverts to "Copy log" a few seconds after a copy, so the confirmation is visible
+    /// <summary>Reverts to "Copy Log" a few seconds after a copy, so the confirmation is visible
     /// without becoming permanent.</summary>
     [ObservableProperty]
-    private string _copyLogLabel = "Copy log";
+    private string _copyLogLabel = "Copy Log";
 
-    /// <summary>Reverts to "Copy table" a few seconds after a copy, same pattern as
+    /// <summary>Reverts to "Copy Table" a few seconds after a copy, same pattern as
     /// <see cref="CopyLogLabel"/>.</summary>
     [ObservableProperty]
-    private string _copyActivityLabel = "Copy table";
+    private string _copyActivityLabel = "Copy Table";
 
     /// <summary>The COLLECTING table as plain, aligned text for the clipboard — a case note wants
     /// readable columns, not a JSON dump. Column widths are computed from the current rows each time
@@ -924,11 +923,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         get
         {
             const string moduleHeader = "Module";
-            const string subArtifactHeader = "Sub-artifact";
-            const string countHeader = "Count collected";
+            const string subArtifactHeader = "Artefact Type";
+            const string countHeader = "Artefacts Collected";
 
             if (Activity.Count == 0)
-                return $"{moduleHeader}\t{subArtifactHeader}\t{countHeader}\n(nothing collected yet)";
+                return $"{moduleHeader}\t{subArtifactHeader}\t{countHeader}\n(no artefacts collected yet)";
 
             var moduleWidth = Math.Max(moduleHeader.Length, Activity.Max(a => a.ModuleName.Length));
             var subArtifactWidth = Math.Max(subArtifactHeader.Length, Activity.Max(a => a.SubArtifact.Length));
@@ -1085,8 +1084,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         if (_cts is null || IsCancelling)
             return;
         IsCancelling = true;
-        AppendLog($"[{DateTime.Now:HH:mm:ss}] Cancel requested — waiting for the running module to stop. " +
-                  "Nothing has been written to the target at any point.");
+        AppendLog($"[{DateTime.Now:HH:mm:ss}] Stop requested. Waiting for the running module to stop. " +
+                  "Nothing was written to the target.");
         _cts.Cancel();
     }
 
@@ -1108,8 +1107,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
         item.IsSkipping = true;
         var displayName = _moduleNames.TryGetValue(id, out var name) ? name : id;
-        AppendLog($"[{DateTime.Now:HH:mm:ss}] Skip requested for '{displayName}' — waiting for it to stop. " +
-                  "The scan will continue with the remaining modules; facts it already collected are kept.");
+        AppendLog($"[{DateTime.Now:HH:mm:ss}] Skip requested for '{displayName}'. Waiting for the module to stop. " +
+                  "The scan continues with the remaining modules. Artefacts already collected are kept.");
         SkipModuleCommand.NotifyCanExecuteChanged();
     }
 

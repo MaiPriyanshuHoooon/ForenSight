@@ -37,7 +37,7 @@ public sealed class LiveScanStatusHeadlineTests
             Phase = "Collecting: Browser Data",
         };
 
-        Assert.Equal("Scan complete", vm.StatusHeadline);
+        Assert.Equal("Scan Complete", vm.StatusHeadline);
     }
 
     [Fact]
@@ -50,12 +50,12 @@ public sealed class LiveScanStatusHeadlineTests
             ErrorMessage = "InvalidOperationException: something broke",
         };
 
-        Assert.Equal("Scan failed", vm.StatusHeadline);
+        Assert.Equal("Scan Failed", vm.StatusHeadline);
     }
 
     /// <summary>Cancellation sets neither IsComplete nor ErrorMessage today (it only appends a log
     /// line) — this is the fallback branch, reached by elimination, and is what stops a cancelled
-    /// run from silently reading as "Scan complete".</summary>
+    /// run from silently reading as "Scan Complete".</summary>
     [Fact]
     public void Stopped_without_completing_or_erroring_reads_as_cancelled()
     {
@@ -66,7 +66,7 @@ public sealed class LiveScanStatusHeadlineTests
             ErrorMessage = null,
         };
 
-        Assert.Equal("Scan cancelled", vm.StatusHeadline);
+        Assert.Equal("Scan Stopped by Operator", vm.StatusHeadline);
     }
 
     [Fact]
@@ -78,9 +78,9 @@ public sealed class LiveScanStatusHeadlineTests
             IsComplete = false,
             ErrorMessage = null,
             LicenceRefused = true,
-            LicenceRefusalHeadline = "No licence found",
+            LicenceRefusalHeadline = "No Licence Found",
         };
 
-        Assert.Equal("No licence found", vm.StatusHeadline);
+        Assert.Equal("No Licence Found", vm.StatusHeadline);
     }
 }

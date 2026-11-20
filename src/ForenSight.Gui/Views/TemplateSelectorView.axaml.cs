@@ -31,7 +31,7 @@ public partial class TemplateSelectorView : UserControl
         if (DataContext is not TemplateSelectorViewModel vm)
             return;
 
-        if (await OperatorPicker.PickFolderAsync(this, "Choose the report output folder") is { } path)
+        if (await OperatorPicker.PickFolderAsync(this, "Choose the Report Folder") is { } path)
             vm.OutputDirectory = path;
     }
 }
