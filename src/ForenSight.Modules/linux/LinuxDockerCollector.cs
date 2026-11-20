@@ -289,7 +289,7 @@ internal static class LinuxDockerCollector
 
         // §5.3 hard no: existence/mode/mtime only via stat() — this socket is NEVER opened/connected to.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubSocket}: checked presence of '{sockPath}' with stat() only; the socket was not opened or connected to, because a live daemon call would write to the evidence host.");
+            $"{SubSocket}: checked presence of '{sockPath}' with stat() only; the socket was not opened or connected to; a live daemon call would write to the evidence host.");
 
         return new Fact(moduleId, SubSocket, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {

@@ -226,7 +226,7 @@ internal static class MacUnifiedLogCollector
                 ? "USB mass storage, network share, browser Safe Storage keychain prompts, firewall denials. "
                 : "SSH accepted/failed/invalid user, Screen Sharing, console login, Touch ID rejected, password changed/failed, Gatekeeper blocked, XProtect detections, manual configuration profiles. ") +
             "Trust rule: a row is attributed to a system component only when its process image path starts with /System/, /usr/bin/, /usr/sbin/, /usr/libexec/ or /Library/Apple/ (or is the kernel); /usr/local/ is not trusted. " +
-            "With SIP disabled a root attacker can still write to those locations, so the rule filters ordinary user-compiled lookalikes; it does not prove provenance. " +
+            "With SIP disabled, root can still write to those locations, so the rule filters ordinary user-compiled lookalikes; it does not prove provenance. " +
             "Apple redacts dynamic arguments as <private> at write time and root does not unredact them; opendirectoryd failed-password rows therefore carry only a GeneratedUID" +
             (usersReadable ? ", resolved to account names from the local directory plists where possible." : ", and the local directory plists were not readable at this privilege, so GUIDs and uids are shown unresolved.") +
             " The account comes from the log message ('Named in the log message') or, only for a logging process uid of 500 or more, from that uid ('Owner of the logging process'); a uid below 500 is the writing daemon and is not reported as the user." +
@@ -909,8 +909,8 @@ internal static class MacUnifiedLogCollector
 
     private static string DecodeRisk(string raw) => raw switch
     {
-        "LSRiskCategorySafe" => "Safe content type",
-        "LSRiskCategoryUnknown" => "Unknown risk (no safe type match)",
+        "LSRiskCategorySafe" => "Low-risk content type",
+        "LSRiskCategoryUnknown" => "Unknown risk (no low-risk type match)",
         _ => raw.StartsWith("LSRiskCategory", StringComparison.Ordinal) ? "Risk category: " + raw["LSRiskCategory".Length..] : raw,
     };
 

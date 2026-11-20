@@ -333,7 +333,7 @@ public sealed class MacUnifiedLogRelevanceTests
         var same = Assert.Single(P(Row(T(1), csa, Msg("sauce.mp4"))));
         Assert.Equal("public.mpeg-4", same.Fields["content_type"]);
         Assert.StartsWith("Launch Services", same.Fields["opened_via"]);
-        Assert.Equal("Safe content type", same.Fields["risk_indicator"]);
+        Assert.Equal("Low-risk content type", same.Fields["risk_indicator"]);
         Assert.False(same.Fields.ContainsKey("name_changed_since_download"));
         var renamed = Assert.Single(P(Row(T(1), csa, Msg("evil.exe"))));
         Assert.Equal("Yes, downloaded as evil.exe", renamed.Fields["name_changed_since_download"]);

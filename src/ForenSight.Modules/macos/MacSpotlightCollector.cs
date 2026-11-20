@@ -561,7 +561,7 @@ $"Set aside while parsing, per generation: {(discardNotes.Count == 0 ? "none" : 
 $"({stats.BlocksFailedDecompress:N0} failed, {stats.BlocksUnrecognizedMagic:N0} non-data blocks skipped). " +
 $"{stats.RecordsWalked:N0} record headers were walked and {stats.AncestorsRecorded:N0} (item, parent, name) triples fed the path map. " +
 $"{stats.RecordsParsed:N0} records were kept with a full property list ({stats.RecordsDiscarded:N0} more were set aside as system-owned), " +
-$"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.RecordsPropertyLoopTruncated:N0} were dropped because their property list could not be decoded to its declared length " +
+$"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.RecordsPropertyLoopTruncated:N0} were dropped as their property list could not be decoded to its declared length " +
 "(they add only a header and file name to the path map)." + causes + $" {stats.PropertiesDecoded:N0} property values decoded." +
 (stats.BlocksCutShort > 0 ? $" {stats.BlocksCutShort:N0} block walk(s) ended on a zero or oversized record length; the rest of those blocks was not walked." : "") +
 (stats.RecordCapHit ? $" Truncated: the {MaxRecordsPerFile:N0}-record retention limit was reached. {stats.RecordsPastCap:N0} further records were read for names only and not checked for ownership or reported ({stats.PastCapTruncated:N0} gave no name). " +

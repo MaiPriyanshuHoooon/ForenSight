@@ -608,7 +608,7 @@ internal static partial class IosParsers
         if (nonGroupMembers > 0)
             note += $"; {nonGroupMembers:N0} member row(s) on one-to-one chats or unknown sessions not summarised";
         foreach (var (table, n) in tally.Capped)
-            note += $"; STOPPED reading {table} at its row limit, {n:N0} further row(s) not read";
+            note += $"; stopped reading {table} at its row limit, {n:N0} further row(s) not read";
         if (tally.DuplicateInfo > 0)
             note += $"; {tally.DuplicateInfo:N0} repeated group-info row(s) for one chat ignored (the first is used)";
         if (rosterCapHit > 0)
@@ -618,7 +618,7 @@ internal static partial class IosParsers
         if (cardsSkipped > 0)
             note += $"; {cardsSkipped:N0} contact card(s) over 16 KB or unreadable were not searched for numbers";
         if (capped > 0)
-            note += $"; STOPPED at {MaxWhatsAppRows:N0} rows, {capped:N0} further row(s) not read";
+            note += $"; stopped at {MaxWhatsAppRows:N0} rows, {capped:N0} further row(s) not read";
         if (identity.Gaps.Count > 0)
             note += "; " + string.Join("; ", identity.Gaps);
         return (facts, removed.Count > 0 ? $"{string.Join("; ", removed)}. {note}" : note);
@@ -740,7 +740,7 @@ internal static partial class IosParsers
         if (truncated > 0)
             note += $"; {truncated:N0} participant(s) beyond {MaxCallParticipants:N0} per call group not listed";
         if (capped > 0)
-            note += $"; STOPPED at {MaxWhatsAppRows:N0} rows, {capped:N0} further not read";
+            note += $"; stopped at {MaxWhatsAppRows:N0} rows, {capped:N0} further not read";
         if (identity.Gaps.Count > 0)
             note += "; " + string.Join("; ", identity.Gaps);
         return (facts, note);

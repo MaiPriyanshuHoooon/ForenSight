@@ -671,7 +671,7 @@ public sealed class MobileRfuD3D5Tests
         var rows = facts.Where(f => f.SubArtifact == "iPhone Wi-Fi Networks").Select(f => f.Fields).ToList();
         var only = Assert.Single(rows);
         Assert.Equal(("TestNet-J", "Private-address record only", "02:00:00:00:00:05"), (only["ssid"], only["status"], only["private_mac_address"]));
-        Assert.Contains("scanned (machinery), not emitted", line);
+        Assert.Contains("scanned, not emitted", line);
         Assert.Contains("unrecognised list 'Surprise'", line);
         Assert.Contains("known networks: 1 entr(ies) skipped", line);
     }

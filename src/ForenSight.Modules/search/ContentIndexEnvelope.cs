@@ -165,7 +165,7 @@ internal static class ContentIndexEnvelope
         else if (keyClass == IndexKeyClass.LicenceBoundHkdf)
         {
             if (licenceKey is not { Length: LicenseCrypto.KeyLen })
-                return Refuse(disclosures, "this index is licence-bound — supply --license (the SAME licence + USB that created it).");
+                return Refuse(disclosures, "this index is licence-bound — supply --license (the same licence + USB that created it).");
             aesKey = licenceKey;
         }
         else
