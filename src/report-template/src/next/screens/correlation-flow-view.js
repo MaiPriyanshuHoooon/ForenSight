@@ -79,8 +79,8 @@ export function drawFlow(f, ctx) {
     svg.appendChild(g);
     if (!on) svg.appendChild(S("text", { x: REC.x, y: y + 34, fill: "var(--label-3)", "font-size": 10 }, "Outside the filter"));
     const hit = S("rect", { x: REC.x, y: y - 22, width: REC.w, height: 44, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `Step ${i + 1}: ${ctx.stepTitle(f, s)}. Open artefact` });
-    hit.addEventListener("pointermove", (e) => { wide(true); tipShow(e, `${i + 1}. ${ctx.stepTitle(f, s)}`, stepRows(f, s, ctx.isQuiet(s), ctx.moduleName)); focus(i); });
-    hit.addEventListener("pointerleave", () => { tipHide(); focus(null); });
+    hit.addEventListener("pointermove", (e) => { wide(true); tipShow(e, `${i + 1}. ${ctx.stepTitle(f, s)}`, stepRows(f, s, ctx.isQuiet(s), ctx.moduleName)); });
+    hit.addEventListener("pointerleave", tipHide);
     hit.addEventListener("click", () => ctx.openStep(f, s));
     hit.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.openStep(f, s); } });
     svg.appendChild(hit);
@@ -116,12 +116,6 @@ export function drawFlow(f, ctx) {
     lt.appendChild(S("title", {}, full)); ng.appendChild(lt);
     svg.appendChild(ng);
   });
-  // hovering a step lights that step and the item it points at; the rest dims
-  function focus(k2) {
-    svg.classList.toggle("gv-focus", k2 != null);
-    svg.querySelectorAll("[data-k]").forEach((e) => e.classList.toggle("gv-hot", k2 != null && +e.dataset.k === k2));
-    svg.querySelectorAll("[data-n]").forEach((e) => e.classList.toggle("gv-hot", k2 != null && +e.dataset.n === steps[k2]?.node));
-  }
   return svg;
 }
 /** The step hover card is wide, so each row reads on one line. */

@@ -11,9 +11,6 @@
 .gv-flowsvg text { font-family: var(--font); }
 .gv-flowsvg .mono { font-family: var(--font); font-variant-numeric: tabular-nums; }
 .gv-flowsvg [data-hit] { cursor: pointer; }
-.gv-flowsvg .gv-hot { stroke-width: 2.6; }
-.gv-flowsvg.gv-focus [data-k], .gv-flowsvg.gv-focus [data-n] { opacity: .35; }
-.gv-flowsvg.gv-focus .gv-hot { opacity: 1; }
 /* connection graph (SVG): curved edges; only the hovered edge flows, slowly and steadily */
 .gv-edge { fill: none; }
 .gv-edge.gv-hot { stroke-dasharray: 5 6; animation: gv-flow 1.8s linear infinite; }
