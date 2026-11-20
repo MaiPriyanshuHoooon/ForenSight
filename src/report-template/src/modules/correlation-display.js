@@ -53,7 +53,7 @@ const POSTURE_NAME = { "Dark-Web Apps": "Tor", "Encryption & Anti-Forensics": "W
 export const readable = (t) => String(t ?? "").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (m) => fmtInstant(m));
 const postureShort = (s) => {
   if (s.sub_artifact === "Dark-Web Apps") return /bridge/i.test(`${s.step} ${s.item}`) ? "Tor (bridges)" : "Tor";
-  if (s.sub_artifact === "Encryption & Anti-Forensics") return String(s.item ?? "").split(/[,;]/)[0].trim() || POSTURE_NAME[s.sub_artifact];
+  if (s.sub_artifact === "Encryption & Anti-Forensics") { const t = String(s.item ?? "").split(/[,;]/)[0].trim(); return (PATHISH.test(t) ? leaf(t) : t) || POSTURE_NAME[s.sub_artifact]; }
   return POSTURE_NAME[s.sub_artifact] ?? s.step;
 };
 const postureDetail = (s) => readable(String(s.item ?? "").replace(/,?\s*(Tor last wrote|config last written)[^;]*$/i, "").trim());
