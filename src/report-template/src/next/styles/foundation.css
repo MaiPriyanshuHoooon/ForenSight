@@ -276,8 +276,8 @@ svg { display: block; }
 .sheet-head { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s6) var(--s6) var(--s4); }
 .sheet-back { height: 28px; padding: 0 var(--s3) 0 var(--s2); margin: 0 0 var(--s3) calc(-1 * var(--s2)); background: none; box-shadow: none; color: var(--tint-strong); }
 .sheet-back:hover { background: var(--fill-1); }
-.landed { animation: landed 3.5s ease-out; }
-@keyframes landed { 0%, 71% { background-color: var(--tint-fill); } }
+.landed { animation: landed 1s ease-out; }
+@keyframes landed { 0%, 50% { background-color: var(--tint-fill); } }
 @media (prefers-reduced-motion: reduce) { .landed { animation: none; background-color: var(--tint-fill); } }
 .sheet-body { flex: 1; overflow-y: auto; padding: 0 var(--s6) var(--s6); }
 .sheet-body h4 { margin: var(--s6) 0 var(--s3); font-size: var(--fs-subhead); font-weight: 600; color: var(--label-2); letter-spacing: .005em; }

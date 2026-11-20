@@ -114,14 +114,28 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/** Scrolls a deep-link target to the top of its scroll container (as far as the page allows) and tints it: held about 2.5 s, then faded over 1 s; a static fill under reduced motion. */
+let pad = null; // the temporary bottom space that lets a target near the end of a page reach the top
+window.addEventListener("hashchange", () => { pad?.remove(); pad = null; });
+/** Scrolls a deep-link target to the top of its scroller (page or sheet), re-aiming every frame so late layout cannot leave it low, then tints it for 1 s once it has arrived; a static fill under reduced motion. */
 export function landOn(node) {
   if (!node) return;
-  const rm = reducedMotion();
-  node.style.scrollMarginTop = node.closest(".sheet-body") ? "12px" : "88px"; // clears the sticky toolbar, or the panel edge
-  node.scrollIntoView?.({ block: "start", behavior: rm ? "auto" : "smooth" });
-  node.classList.remove("landed"); void node.offsetWidth; node.classList.add("landed");
-  setTimeout(() => node.classList.remove("landed"), rm ? 2500 : 3500);
+  const rm = reducedMotion(), sb = node.closest(".sheet-body"), margin = sb ? 12 : 88; // clears the sticky toolbar, or the panel edge
+  const sc = sb ?? document.scrollingElement ?? document.documentElement;
+  pad?.remove(); pad = el("div", { "aria-hidden": "true", style: "height:0;pointer-events:none" }); (sb ?? document.body).append(pad);
+  const top = () => node.getBoundingClientRect().top - (sb ? sb.getBoundingClientRect().top : 0) - margin;
+  const room = () => sc.scrollHeight - pad.offsetHeight - (sb ? sb.clientHeight : innerHeight); // how far the page scrolls with no pad
+  const t0 = performance.now(); let calm = 0;
+  const done = () => { node.classList.remove("landed"); void node.offsetWidth; node.classList.add("landed"); setTimeout(() => node.classList.remove("landed"), 1000); };
+  const step = () => {
+    if (!node.isConnected) return;
+    const d = top(), want = sc.scrollTop + d;
+    pad.style.height = Math.max(0, Math.ceil(want - room())) + "px";
+    if (Math.abs(d) < 1.5) { if (++calm >= 2) return done(); } else calm = 0;
+    if (performance.now() - t0 > 1800) return done();
+    sc.scrollTop = rm || Math.abs(d) < 3 ? want : sc.scrollTop + d * 0.28;
+    requestAnimationFrame(step);
+  };
+  step();
 }
 
 /** Severity pill. kind 'fde' (solid + lock) or 'ioc' (outlined + target) split Critical. */
