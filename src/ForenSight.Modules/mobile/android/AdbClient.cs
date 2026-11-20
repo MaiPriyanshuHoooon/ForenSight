@@ -92,13 +92,13 @@ internal sealed partial class AdbClient
             var (exit, _, stderr) = await ProcessRunner.RunAsync(AdbPath, new[] { "kill-server" }, _moduleId, "adb server", _footprint, cleanup.Token,
                 TimeSpan.FromSeconds(30), environment: QuietEnvironment);
             _footprint.Record(FootprintKind.Other, _moduleId, exit == 0
-                ? "adb server on this computer (127.0.0.1:5037) stopped with 'adb kill-server'."
-                : $"'adb kill-server' exited {exit}: {MobileTools.Trim(stderr)} — the adb server may still be running on 127.0.0.1:5037.");
+                ? "Stopped the adb server on this computer (127.0.0.1:5037) with 'adb kill-server'."
+                : $"The adb server may still be running on 127.0.0.1:5037. 'adb kill-server' exited {exit}: {MobileTools.Trim(stderr)}.");
         }
         catch (Exception ex)
         {
             _footprint.Record(FootprintKind.Other, _moduleId,
-                $"'adb kill-server' failed ({ex.GetType().Name}) — the adb server may still be running on 127.0.0.1:5037.");
+                $"The adb server may still be running on 127.0.0.1:5037. 'adb kill-server' failed ({ex.GetType().Name}).");
         }
     }
 
@@ -138,7 +138,7 @@ internal sealed partial class AdbClient
         var log = OperatingSystem.IsWindows()
             ? Path.Combine(Path.GetTempPath(), "adb.log")
             : Path.Combine(Path.GetTempPath(), "adb.<uid>.log");
-        return "adb on this computer: it runs a server bound to 127.0.0.1:5037 (loopback only) while " +
+        return "The adb tool leaves traces on this computer. It runs a server bound to 127.0.0.1:5037 (loopback only) while " +
                "ForenSight uses it, stopped with 'adb kill-server' at the end; it keeps this computer's ADB key pair at " +
                $"'{key}' and '{key}.pub' ({keyState}) — the public half is what the phone " +
                $"stores when USB debugging is allowed; and it writes its own log to '{log}'. mDNS discovery is turned off (ADB_MDNS=0) for every " +
@@ -159,7 +159,7 @@ internal sealed partial class AdbClient
             return stdout;
         var said = MobileTools.Trim(stderr.Length > 0 ? stderr : stdout);
         _footprint.Record(FootprintKind.Other, _moduleId,
-            $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {(subArtifact == AndroidWifi.SubArtifact ? AndroidWifi.Redact(said) : said)}");
+            $"{subArtifact}: the phone command failed. 'adb shell {string.Join(' ', tokens)}' exited {exit}: {(subArtifact == AndroidWifi.SubArtifact ? AndroidWifi.Redact(said) : said)}");
         return null;
     }
 
@@ -174,7 +174,7 @@ internal sealed partial class AdbClient
         var (exit, _, stderr) = await RunAsync(subArtifact, new[] { "shell" }.Concat(tokens).ToArray(), ct, timeout, stdoutLineSink: sink);
         if (exit != 0)
             _footprint.Record(FootprintKind.Other, _moduleId,
-                $"{subArtifact}: 'adb shell {string.Join(' ', tokens)}' exited {exit}: {MobileTools.Trim(stderr)}");
+                $"{subArtifact}: the phone command failed. 'adb shell {string.Join(' ', tokens)}' exited {exit}: {MobileTools.Trim(stderr)}");
         return exit;
     }
 

@@ -133,7 +133,7 @@ internal static class VolumeSignatureReader
             if (toolRoots.Contains(root))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Encryption/FDE: excluded ForenSight's own volume '{EncryptionScan.Sanitize(root)}' from the raw first-sector " +
+                    $"ForenSight's own volume was not checked for encryption. Volume '{EncryptionScan.Sanitize(root)}' was excluded from the raw first-sector " +
                     "signature read (never self-flag our own binary/sidecar media).");
                 continue;
             }
@@ -153,8 +153,8 @@ internal static class VolumeSignatureReader
             if (sector is null)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Encryption/FDE: raw first-sector read of '{EncryptionScan.Sanitize(device)}' (volume '{EncryptionScan.Sanitize(root)}') was not " +
-                    "possible (unelevated or device unreadable) — skipped; relying on the OS-state FDE query. No " +
+                    $"Could not read the first sector of volume '{EncryptionScan.Sanitize(root)}' to check for encryption. The raw first-sector read of '{EncryptionScan.Sanitize(device)}' was not " +
+                    "possible (unelevated or device unreadable), so it was skipped; relying on the OS-state FDE query. No " +
                     "fallback file-API read of the mounted volume root is attempted.");
                 continue;
             }
@@ -165,7 +165,7 @@ internal static class VolumeSignatureReader
             // bytes ship with the fact: all-zero here means the read did not reach the device.
             var opening = Convert.ToHexString(sector.AsSpan(0, Math.Min(16, sector.Length)));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Encryption/FDE: raw read device='{EncryptionScan.Sanitize(device)}' offset=0 bytes=512 (read-only) → signature '{sig.Name}' (first 16 bytes {opening}).");
+                $"Read the first sector of a volume to check for encryption: signature '{sig.Name}'. Raw read of device '{EncryptionScan.Sanitize(device)}', offset 0, 512 bytes (read-only); first 16 bytes {opening}.");
 
             facts.Add(new Fact(moduleId, "Volume Header Signature", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -278,7 +278,7 @@ internal static class EncryptorProcessScan
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Encryption/FDE: process enumeration failed ({ex.GetType().Name}) — encryptor-process tier skipped.");
+                $"The running-program check for encryption tools failed ({ex.GetType().Name}) and was skipped.");
             return facts;
         }
 
@@ -348,8 +348,8 @@ internal static class EncryptorProcessScan
         if (load.ExceededCap)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Encryption/FDE: encryptor-process dictionary '{System.IO.Path.GetFileName(load.FilePath)}' exceeded the " +
-                "1MB sidecar cap — not loaded; built-in defaults only.");
+                $"The encryption-tool name list '{System.IO.Path.GetFileName(load.FilePath)}' was not loaded. It exceeded the " +
+                "1MB sidecar cap; built-in defaults only.");
             return load.Names;
         }
         if (load.FilePath is null)
@@ -448,8 +448,8 @@ internal static class EncryptionSidecar
         if (read is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Encryption/FDE: thresholds file '{System.IO.Path.GetFileName(file)}' exceeded the 1MB sidecar " +
-                "cap — not loaded; built-in defaults used.");
+                $"The encryption thresholds file '{System.IO.Path.GetFileName(file)}' was not loaded. It exceeded the 1MB sidecar " +
+                "cap; built-in defaults used.");
             return EncryptionThresholds.Default;
         }
 
@@ -479,7 +479,7 @@ internal static class EncryptionSidecar
     public static void DiscloseFile(string moduleId, CollectionContext context, string kind, string path, int entryCount) =>
         DiscloseFile(moduleId, context.Footprint, kind, path, entryCount);
 
-    public static void DiscloseFile(string moduleId, FootprintLog footprint, string kind, string path, int entryCount, string prefix = "Encryption/FDE")
+    public static void DiscloseFile(string moduleId, FootprintLog footprint, string kind, string path, int entryCount, string prefix = "Encryption check")
     {
         string hash;
         try

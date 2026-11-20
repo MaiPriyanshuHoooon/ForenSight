@@ -40,8 +40,8 @@ internal static class BrowserWalletExtensions
         // Disclosed BEFORE any early return — a --lab run with nothing to find must still say it
         // searched, so the report can tell "scanned, nothing there" from "stage never ran".
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Browser Wallet Extensions: searched {profiles.Count} Chromium profile(s) across " +
-            $"{WalletExtensionIds.Count} known wallet-extension id(s) (Local Extension Settings + " +
+            $"Browser Wallet Extensions: searched {profiles.Count} Chromium profile{(profiles.Count == 1 ? "" : "s")} across " +
+            $"{WalletExtensionIds.Count} known wallet-extension id{(WalletExtensionIds.Count == 1 ? "" : "s")} (Local Extension Settings + " +
             "IndexedDB). Stores are opened read-only (FileShare.ReadWrite|Delete, the LevelDB lock " +
             "file is never created/opened) via a hand-rolled reader; atime is preserved under the " +
             "default relatime/noatime mount policy most macOS/Linux volumes use, with a possible " +
@@ -100,9 +100,9 @@ internal static class BrowserWalletExtensions
         // indistinguishable from a real MetaMask dir whose files were all rejected. filesSkipped
         // also covers "the whole directory could not be listed" (a TCC/EPERM denial), not just one bad file.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Browser Wallet Extensions: '{storeDir}' — {recordsRead} record(s) read (distinct keys " +
-            $"retained), {blocksSkipped} block(s) skipped (unsupported compression, corrupt trailer, or " +
-            $"decompression budget), {filesSkipped} file(s) — or, if the whole directory was denied, " +
+            $"Browser Wallet Extensions: '{storeDir}' — {recordsRead} record{(recordsRead == 1 ? "" : "s")} read (distinct keys " +
+            $"retained), {blocksSkipped} block{(blocksSkipped == 1 ? "" : "s")} skipped (unsupported compression, corrupt trailer, or " +
+            $"decompression budget), {filesSkipped} file{(filesSkipped == 1 ? "" : "s")} — or, if the whole directory was denied, " +
             "the directory itself — skipped (read error).");
 
         var scan = new WalletValueScan(moduleId, context.Footprint);

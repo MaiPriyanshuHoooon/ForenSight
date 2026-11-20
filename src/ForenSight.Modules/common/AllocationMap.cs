@@ -223,7 +223,7 @@ internal static partial class AllocationMap
 
         extents.Sort((a, b) => a.Item1.CompareTo(b.Item1));
         string label = string.Join(" + ", found);
-        if (gapBytes > 0) label += $" + {gapBytes:N0} unpartitioned gap byte(s)";
+        if (gapBytes > 0) label += $" + {gapBytes:N0} unpartitioned gap byte{(gapBytes == 1 ? "" : "s")}";
         return new FreeSpace(true, label, extents, cluster);
     }
 

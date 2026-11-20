@@ -186,7 +186,7 @@ internal static partial class AllocationMap
         var label = $"NTFS ({clusterCount:N0} clusters of {bytesPerCluster:N0} bytes; $Bitmap read from the raw " +
             "volume — on a mounted volume it can lag clusters freed moments before, which are then not scanned)" +
             (addedSlackBytes > 0
-                ? $" + {addedSlackBytes:N0} byte(s) of volume slack past the filesystem's own declared end, " +
+                ? $" + {addedSlackBytes:N0} byte{(addedSlackBytes == 1 ? "" : "s")} of volume slack past the filesystem's own declared end, " +
                   "excluding the backup boot sector (the volume is smaller than its surface — over-inclusion, never omission)"
                 : "");
         return new FreeSpace(true, label, extents, bytesPerCluster);

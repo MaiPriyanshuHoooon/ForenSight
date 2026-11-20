@@ -56,8 +56,8 @@ public static class PdfPageRender
         if (slot is null)
         {
             footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId,
-                $"PDF page render: helper not provisioned — no '{SidecarFolder}/{OcrSidecarRunner.PlatformSidecarDirectories()[0]}/{HelperFile}' + '{LibraryFile}' " +
-                $"on the sidecar. {requests.Count:N0} PDF file/value pair(s) keep the text-snippet card. Nothing was copied or executed.");
+                $"PDF page pictures were not made because the helper is missing. PDF page render: helper not provisioned, no '{SidecarFolder}/{OcrSidecarRunner.PlatformSidecarDirectories()[0]}/{HelperFile}' + '{LibraryFile}' " +
+                $"on the sidecar. {requests.Count:N0} PDF file/value pair{(requests.Count == 1 ? "" : "s")} keep the text-snippet card. Nothing was copied or executed.");
             return All("PDF render helper not provisioned on the sidecar");
         }
 
@@ -88,8 +88,8 @@ public static class PdfPageRender
             if (refused.Count > 0)
             {
                 footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId,
-                    $"PDF page render refused — {string.Join(", ", refused)} not cleared by the Ed25519-signed acquirer manifest. The helper was not " +
-                    $"executed; {requests.Count:N0} PDF file/value pair(s) keep the text-snippet card.");
+                    $"PDF page pictures were not made because the helper failed its integrity check. PDF page render refused: {string.Join(", ", refused)} not cleared by the Ed25519-signed acquirer manifest. The helper was not " +
+                    $"executed; {requests.Count:N0} PDF file/value pair{(requests.Count == 1 ? "" : "s")} keep the text-snippet card.");
                 return All(ThumbnailStage.PdfHelperUntrusted);
             }
             var helper = Path.Combine(work, HelperFile);
@@ -113,7 +113,7 @@ public static class PdfPageRender
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, $"PDF page render: could not stage the helper in '{work}' ({ex.GetType().Name}) — nothing was executed.");
+            footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, $"PDF page pictures were not made because the helper could not be set up in '{work}' ({ex.GetType().Name}). Nothing was executed.");
             return All("PDF render helper could not be staged");
         }
         finally
@@ -127,7 +127,7 @@ public static class PdfPageRender
     /// <summary>The OS records that running the helper leaves on the HOST, named with the exact executed path (mirrors RamAcquisitionModule's trace disclosure).</summary>
     internal static string ExecutionTraces(string helper, int runs)
     {
-        var head = $"PDF page render: the helper was executed {runs:N0} time(s) from '{helper}'. Unavoidable traces of running any executable, disclosed rather than pretended away: ";
+        var head = $"PDF page render: the helper was executed {runs:N0} time{(runs == 1 ? "" : "s")} from '{helper}'. Unavoidable traces of running any executable, disclosed rather than pretended away: ";
         if (OperatingSystem.IsWindows())
             return head + $"(1) a Prefetch entry C:\\Windows\\Prefetch\\PDF-RENDER.EXE-<path hash>.pf naming '{helper}' (where Prefetch is enabled); " +
                    $"(2) an Amcache.hve InventoryApplicationFile entry and (3) a Shimcache (AppCompatCache) entry for '{helper}', the latter written to the SYSTEM hive at shutdown; " +

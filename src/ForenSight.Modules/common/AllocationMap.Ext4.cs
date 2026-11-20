@@ -175,10 +175,10 @@ internal static partial class AllocationMap
             return FreeSpace.Unrecognised("ext4: the volume reports no free clusters at all");
 
         var label = $"ext4 ({groupCount:N0} groups, {clusterBytes:N0}-byte clusters; {uninitGroups:N0} " +
-            $"uninitialised group(s) and {widenedGroups:N0} group(s) whose on-disk bitmap disagreed with its " +
+            $"uninitialised group(s) and {widenedGroups:N0} group{(widenedGroups == 1 ? "" : "s")} whose on-disk bitmap disagreed with its " +
             "descriptor were treated as wholly free — over-inclusion, never omission)" +
             (volumeSlackBytes > 0
-                ? $" + {volumeSlackBytes:N0} byte(s) of volume slack past the filesystem's own declared end " +
+                ? $" + {volumeSlackBytes:N0} byte{(volumeSlackBytes == 1 ? "" : "s")} of volume slack past the filesystem's own declared end " +
                   "(the filesystem is smaller than its volume — over-inclusion, never omission)"
                 : "");
         return new FreeSpace(true, label, extents, clusterBytes);

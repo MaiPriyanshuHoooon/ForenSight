@@ -53,10 +53,10 @@ internal static class CloudSyncCollector
             facts.AddRange(PlaceholderCensus(moduleId, home, context));
 
         context.Footprint.Record(FootprintKind.Other, moduleId, accounts == 0
-            ? $"{AccountSubArtifact}: no cloud-client account configuration was found in any resolved home. That is " +
+            ? $"{AccountSubArtifact}: no cloud storage account settings were found in any user home. That is " +
               "'no client config present', not 'no cloud storage in use' — web-only access leaves nothing on the " +
               "endpoint at all, and a signed-out client can leave its folder behind with the identity removed."
-            : $"{AccountSubArtifact}: recovered {accounts} cloud account identifier(s) from client configuration " +
+            : $"{AccountSubArtifact}: recovered {accounts} cloud account identifier{(accounts == 1 ? "" : "s")} from client configuration " +
               "files. Config metadata only — no synced file body was opened. These identifiers are what a " +
               "preservation request or production order to the provider is addressed to.");
 
@@ -82,7 +82,7 @@ internal static class CloudSyncCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{AccountSubArtifact}: '{path}' not read — {ex.GetType().Name}: {ex.Message}.");
+                $"{AccountSubArtifact}: could not read '{path}' ({ex.GetType().Name}: {ex.Message}).");
             yield break;
         }
 
@@ -136,7 +136,7 @@ internal static class CloudSyncCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{AccountSubArtifact}: '{path}' not read — {ex.GetType().Name}: {ex.Message}.");
+                    $"{AccountSubArtifact}: could not read '{path}' ({ex.GetType().Name}: {ex.Message}).");
                 continue;
             }
 
@@ -199,7 +199,7 @@ internal static class CloudSyncCollector
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{AccountSubArtifact}: '{ini}' not read — {ex.GetType().Name}: {ex.Message}.");
+                        $"{AccountSubArtifact}: could not read '{ini}' ({ex.GetType().Name}: {ex.Message}).");
                     continue;
                 }
 
@@ -288,16 +288,16 @@ internal static class CloudSyncCollector
         if (roots.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{PlaceholderSubArtifact}: no cloud-sync folder exists under '{home}', so no placeholder census was " +
-                "run. That is 'there was nothing to examine', not 'the synced content is present on this disk'.");
+                $"{PlaceholderSubArtifact}: no cloud-sync folder exists under '{home}', so online-only files were not counted. " +
+                "That is 'there was nothing to examine', not 'the synced content is present on this disk'.");
             yield break;
         }
 
         if (!detectionAvailable)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{PlaceholderSubArtifact}: {roots.Count} cloud root(s) exist, but cloud-only placeholder detection is " +
-                $"not implemented on {(OperatingSystem.IsLinux() ? "Linux" : "this OS")} — there is no kernel flag " +
+                $"{PlaceholderSubArtifact}: online-only files could not be counted in {roots.Count} cloud folder{(roots.Count == 1 ? "" : "s")}. Cloud-only placeholder detection is " +
+                $"not available on {(OperatingSystem.IsLinux() ? "Linux" : "this OS")} — there is no kernel flag " +
                 "equivalent to macOS SF_DATALESS or the Windows recall attributes. Every file below is therefore " +
                 "counted as present, which may be wrong: this scan cannot tell whether the synced content is on this " +
                 "disk. A zero cloud-only count here means 'not detectable', not 'all content present'.");
@@ -323,7 +323,7 @@ internal static class CloudSyncCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{PlaceholderSubArtifact}: '{root}' could not be enumerated — {ex.GetType().Name}: {ex.Message}.");
+                    $"{PlaceholderSubArtifact}: could not list the files in '{root}' ({ex.GetType().Name}: {ex.Message}).");
                 continue;
             }
 
@@ -349,8 +349,8 @@ internal static class CloudSyncCollector
             if (sampled == 0)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{PlaceholderSubArtifact}: '{root}' exists but contains no readable file at the sampled depth, so " +
-                    "no placeholder census was possible for it. Reported as no-data rather than as zero placeholders.");
+                    $"{PlaceholderSubArtifact}: '{root}' has no readable file at the sampled depth, so " +
+                    "online-only files could not be counted for it. Reported as no-data rather than as zero placeholders.");
                 continue;
             }
 
@@ -370,7 +370,7 @@ internal static class CloudSyncCollector
                 });
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{PlaceholderSubArtifact}: '{root}' — {placeholders:N0} of {sampled:N0} sampled file(s) are CLOUD-ONLY " +
+                $"{PlaceholderSubArtifact}: {placeholders:N0} of {sampled:N0} sampled file{(sampled == 1 ? " is" : "s are")} online-only in '{root}' " +
                 $"({placeholderBytes:N0} bytes of content not present on this disk)" +
                 (detectionAvailable ? "" : " — but placeholder detection is unavailable on this OS, so this count is " +
                     "structurally zero and says nothing about whether the content is actually here") +
@@ -433,7 +433,7 @@ internal static class CloudSyncCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{AccountSubArtifact}: '{root}' could not be enumerated — {ex.GetType().Name}: {ex.Message}.");
+                $"{AccountSubArtifact}: could not list the files in '{root}' ({ex.GetType().Name}: {ex.Message}).");
             return Array.Empty<string>();
         }
     }

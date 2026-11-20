@@ -75,8 +75,8 @@ internal static class FileHashProvider
             if (size > MaxHashBytes)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"File Hash: '{path}' ({size:N0} bytes) exceeds the {MaxHashBytes / (1024 * 1024)}MB " +
-                    "per-file hashing cap — NOT read, and therefore NOT matched against any hashset. This cap " +
+                    $"File Hash: {Path.GetFileName(path)} was too large to hash and was not checked. '{path}' ({size:N0} bytes) exceeds the {MaxHashBytes / (1024 * 1024)}MB " +
+                    "per-file hashing cap. It was not read, and therefore not matched against any hashset. This cap " +
                     "applies to every run, --hash-all included: that flag widens which files are considered, it " +
                     "does not raise the size limit. Its absence from the hash results is not a clearance.");
                 continue;
@@ -138,8 +138,8 @@ internal static class FileHashProvider
                 results.Add(new Fact(moduleId, "File Hash", FactClassification.SystemContextMetric, fields));
 
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"File Hash: promoted '{path}' ({size:N0} bytes) to a full-content read for MD5/SHA256 " +
-                    $"— {(sizeIndex is not null ? "a size-prefiltered candidate" : "a size-less known-bad fallback")}.");
+                    $"Hashed all of {Path.GetFileName(path)} to check it against the known-bad list. '{path}' ({size:N0} bytes) was read in full for MD5/SHA256 " +
+                    $"as {(sizeIndex is not null ? "a candidate whose size matched a known-bad entry" : "a candidate checked without a size match")}.");
                 context.Progress.ReportItems(1);
             }
             pending.Clear();
@@ -147,16 +147,16 @@ internal static class FileHashProvider
 
         if (inertSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Hash: {inertSkipped:N0} candidate(s) were NOT hashed — their extension claims a flat, " +
+                $"File Hash: {inertSkipped:N0} file{(inertSkipped == 1 ? " was" : "s were")} not hashed. Their extension claims a flat, " +
                 "non-container format (plain text, .xml/.ini/.csv/.log/.mum/.cat, or a raster image) and a 32-byte " +
                 "header read confirmed it. Nothing executable, no archive/Office/PDF/LNK container and no .tmp is " +
                 "ever eligible for this skip; a file whose header could not be read is hashed, not skipped. Those " +
-                $"{inertSkipped:N0} file(s) were therefore never matched against any hashset — their absence from " +
+                $"{inertSkipped:N0} file{(inertSkipped == 1 ? "" : "s")} were therefore never matched against any hashset — their absence from " +
                 "the hash results is not a clearance.");
 
         if (mismatches > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Hash: {mismatches:N0} file(s) carry an EXTENSION/CONTENT MISMATCH — the name claims a flat " +
+                $"File Hash: {mismatches:N0} file{(mismatches == 1 ? " has" : "s have")} a name that does not match the content. The name claims a flat " +
                 "format but the header is an executable or a container. Each is hashed and flagged with a Risk " +
                 "Indicator on its own row.");
 

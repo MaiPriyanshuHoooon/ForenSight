@@ -103,9 +103,9 @@ internal static class BrowsingHistoryGrouping
         if (otherVisits.Count > 0)
             fields["other_visits_utc"] = string.Join('\n', otherVisits);
         fields["grouped"] =
-            $"{members.Count} history record(s) share this title on this host and were collapsed into " +
+            $"{members.Count} history record{(members.Count == 1 ? "" : "s")} share this title on this host and were collapsed into " +
             $"one row. 'url' and 'visit_time_utc' are the most recent; the other {otherUrls.Count} " +
-            $"URL(s) and {otherVisits.Count} visit time(s) are carried in 'other_urls' and " +
+            $"URL(s) and {otherVisits.Count} visit time{(otherVisits.Count == 1 ? "" : "s")} are carried in 'other_urls' and " +
             "'other_visits_utc' — nothing was dropped, the records were re-shaped." +
             (members.Count > MaxGroupMembers + 1
                 ? $" capped: only the {MaxGroupMembers} most recent of them are listed here."

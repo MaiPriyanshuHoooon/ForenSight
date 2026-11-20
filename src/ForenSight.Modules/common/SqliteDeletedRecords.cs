@@ -177,7 +177,7 @@ internal static class SqliteDeletedRecords
         {
             using var headerStream = OpenReadOnly(mainDbPath);
             if (headerStream.Length < 100)
-                return FailureOutcome($"main DB is only {headerStream.Length} byte(s) — too small to contain a valid SQLite header.");
+                return FailureOutcome($"main DB is only {headerStream.Length} byte{(headerStream.Length == 1 ? "" : "s")} — too small to contain a valid SQLite header.");
             int readTotal = 0;
             while (readTotal < 100)
             {
@@ -1025,9 +1025,9 @@ internal static class SqliteDeletedRecords
         FootprintLog footprint, string moduleId, string subArtifact, string browserFamily, string profile, ScanOutcome outcome, TimeSpan elapsed) =>
         footprint.Record(FootprintKind.Other, moduleId,
             $"{subArtifact} timing ({browserFamily}, {profile}): raw recovery scan took {elapsed.TotalSeconds:0.0}s — " +
-            $"journal {(outcome.Journal.Present ? $"{outcome.Journal.SizeBytes:N0} bytes, {outcome.Journal.PageImagesDecoded:N0} page image(s) decoded" : "absent")}, " +
-            $"WAL {(outcome.Wal.Present ? $"{outcome.Wal.SizeBytes:N0} bytes, {outcome.Wal.FramesDecoded:N0} frame(s) decoded across {outcome.Wal.SaltGenerations:N0} salt generation(s)" : "absent")}, " +
-            $"{outcome.Freelist.LeafPageCount:N0} freelist leaf page(s), {outcome.Cells.Count:N0} record(s) recovered{(outcome.RecordCapHit ? " (record cap hit)" : "")}.");
+            $"journal {(outcome.Journal.Present ? $"{outcome.Journal.SizeBytes:N0} bytes, {outcome.Journal.PageImagesDecoded:N0} page image{(outcome.Journal.PageImagesDecoded == 1 ? "" : "s")} decoded" : "absent")}, " +
+            $"WAL {(outcome.Wal.Present ? $"{outcome.Wal.SizeBytes:N0} bytes, {outcome.Wal.FramesDecoded:N0} frame{(outcome.Wal.FramesDecoded == 1 ? "" : "s")} decoded across {outcome.Wal.SaltGenerations:N0} salt generation{(outcome.Wal.SaltGenerations == 1 ? "" : "s")}" : "absent")}, " +
+            $"{outcome.Freelist.LeafPageCount:N0} freelist leaf page{(outcome.Freelist.LeafPageCount == 1 ? "" : "s")}, {outcome.Cells.Count:N0} record{(outcome.Cells.Count == 1 ? "" : "s")} recovered{(outcome.RecordCapHit ? " (record cap hit)" : "")}.");
 
     /// <summary>Fix 2 companion: mirrors the "could not read this store" disclosure into the
     /// footprint log so a read failure is visible there too, not only inside the fact fields.

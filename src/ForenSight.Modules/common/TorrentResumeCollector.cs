@@ -85,7 +85,7 @@ internal static class TorrentResumeCollector
             ? $"{SubArtifact}: no torrent-client resume store exists at any known location for this host, so no torrent " +
               "activity could be read. This is 'no store was found', not 'nothing was downloaded or shared' — a client " +
               "whose store was deleted, or one storing its state elsewhere, is indistinguishable from a machine with no torrent client here."
-            : $"{SubArtifact}: read {facts.Count} torrent record(s) from {searched.Count} resume store(s) — " +
+            : $"{SubArtifact}: read {facts.Count} torrent record{(facts.Count == 1 ? "" : "s")} from {searched.Count} resume store{(searched.Count == 1 ? "" : "s")} — " +
               string.Join(", ", searched) + ". Resume metadata only: no downloaded file body was opened, and the " +
               "recorded save paths were not walked to confirm the content is still present on disk.");
 

@@ -205,10 +205,10 @@ internal static class OcrSidecarRunner
         var viaFile = Interlocked.Exchange(ref st.FileScreens, 0);
         if (screen + full + reused + hashed == 0) return;
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"OCR timing: {screen} screen spawn(s) ({Secs(screenTicks):0.0}s summed child wall-clock, avg {(screen == 0 ? 0 : Secs(screenTicks) / screen):0.0}s; " +
-            $"{viaStdin} fed the downscaled PNG on stdin, {viaFile} via a scratch PNG file) + {full} full-resolution spawn(s) " +
+            $"Text recognition on images started the OCR tool {screen + full:N0} times. OCR timing: {screen} screening start{(screen == 1 ? "" : "s")} ({Secs(screenTicks):0.0}s summed child wall-clock, avg {(screen == 0 ? 0 : Secs(screenTicks) / screen):0.0}s; " +
+            $"{viaStdin} fed the downscaled PNG on stdin, {viaFile} via a scratch PNG file) + {full} full-resolution spawn{(full == 1 ? "" : "s")} " +
             $"({Secs(fullTicks):0.0}s summed, avg {(full == 0 ? 0 : Secs(fullTicks) / full):0.0}s) with OMP_THREAD_LIMIT=1; " +
-            $"{reused} image(s) reused an identical file's OCR text instead of spawning{(reused > MaxListedReuses ? $" (only the first {MaxListedReuses} are listed individually above)" : "")}, from {hashed} image(s) SHA-256-hashed before OCR ({Secs(hashTicks):0.0}s summed). " +
+            $"{reused} image{(reused == 1 ? "" : "s")} reused an identical file's OCR text instead of spawning{(reused > MaxListedReuses ? $" (only the first {MaxListedReuses} are listed individually above)" : "")}, from {hashed} image{(hashed == 1 ? "" : "s")} SHA-256-hashed before OCR ({Secs(hashTicks):0.0}s summed). " +
             "Summed child wall-clock exceeds elapsed scan time since spawns run in parallel; each spawn's own wall time is inflated by CPU contention between them.");
     }
 
@@ -258,7 +258,7 @@ internal static class OcrSidecarRunner
                 ContentIdentity.For(context).NoteOcrAvoided();
                 if (Interlocked.Increment(ref st.Reused) <= MaxListedReuses)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: OCR reused from identical file '{prior.Path}' for '{imagePath}' (same SHA-256 {sha}) — no tesseract spawn; the transcription is byte-for-byte what OCR of this file would produce.");
+                    $"Content Extraction: the text of {Path.GetFileName(imagePath)} was copied from an identical image. OCR reused from '{prior.Path}' for '{imagePath}' (same SHA-256 {sha}); no tesseract was started; the transcription is byte-for-byte what OCR of this file would produce.");
                 return prior.Result;
             }
         }
@@ -276,7 +276,7 @@ internal static class OcrSidecarRunner
         if (!File.Exists(binary) || !Directory.Exists(tessdata))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: OCR skipped for '{imagePath}' — the vendored tesseract acquirer " +
+                $"Content Extraction: text recognition was skipped for {Path.GetFileName(imagePath)} because the OCR tool is missing. OCR skipped for '{imagePath}': the vendored tesseract acquirer " +
                 $"('{binary}') or tessdata ('{tessdata}') is not provisioned on the USB sidecar. Lab-side " +
                 "provisioning, out of this build's scope — an absent OCR sidecar is a normal shape, " +
                 "not a failure; no transcription was fabricated.");
@@ -321,7 +321,7 @@ internal static class OcrSidecarRunner
             if (attempted && screen.HasValue && !screen.Value.Text.Any(char.IsLetterOrDigit))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: OCR of '{imagePath}' was screened out — a {ScreeningLongEdge}px " +
+                    $"Content Extraction: {Path.GetFileName(imagePath)} was not read for text because it appears to hold none. OCR of '{imagePath}' was screened out: a {ScreeningLongEdge}px " +
                     $"proxy ({downscaleNote}) yielded no alphanumeric character at all, so the image was not " +
                     "OCR'd at full resolution. Measured basis: a photograph costs ~7x more to OCR than the " +
                     "same canvas as a document, and yields nothing. Disclosed ceiling: an image whose only " +
@@ -364,7 +364,7 @@ internal static class OcrSidecarRunner
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: OCR invocation failed for '{imagePath}' — {ex.GetType().Name}: {ex.Message}. Treated as no transcription for this file.");
+                $"Content Extraction: text recognition failed for {Path.GetFileName(imagePath)}. OCR invocation failed for '{imagePath}' ({ex.GetType().Name}: {ex.Message}). Treated as no transcription for this file.");
             return new OcrResult(null, null, false, $"{ex.GetType().Name}: {ex.Message}");
         }
         finally { Interlocked.Add(ref st.FullTicks, System.Diagnostics.Stopwatch.GetTimestamp() - fullStart); }
@@ -488,7 +488,7 @@ internal static class OcrSidecarRunner
         if (!File.Exists(binary) || !Directory.Exists(tessdata))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: image-only/scanned PDF '{pdfPath}' has no extractable text layer, but the " +
+                $"Content Extraction: {Path.GetFileName(pdfPath)} is a scanned PDF and its text could not be read because the OCR tool is missing. '{pdfPath}' has no extractable text layer, and the " +
                 $"vendored tesseract ('{binary}') or tessdata ('{tessdata}') is not provisioned on the USB sidecar " +
                 "— OCR skipped, disclosed honestly (no fabricated transcription). Provision it with " +
                 "tools/provision-sidecar.py --only ocr.");
@@ -497,8 +497,8 @@ internal static class OcrSidecarRunner
 
         if (knownPageCount > MaxOcrPagesPerPdf)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{pdfPath}' has {knownPageCount} pages — OCR bounded to the first " +
-                $"{MaxOcrPagesPerPdf} pages (cap); remaining pages not OCR'd this run.");
+                $"Content Extraction: only the first {MaxOcrPagesPerPdf} pages of {Path.GetFileName(pdfPath)} were read for text. '{pdfPath}' has {knownPageCount} pages; " +
+                $"OCR is capped at {MaxOcrPagesPerPdf} pages and the remaining pages were not read this run.");
 
         // §6 Q8 "OCR per-file time budget" — AGGREGATE across every page of THIS file, not just
         // OcrTimeBudget per individual tesseract spawn: a 20-page scanned PDF spawning tesseract
@@ -589,8 +589,8 @@ internal static class OcrSidecarRunner
         {
             truncated = true;
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{pdfPath}' hit the {AggregateOcrDeadlinePerFile.TotalSeconds:0}s aggregate " +
-                $"per-file OCR time budget — {pagesSkippedByDeadline} remaining page(s) not OCR'd this run.");
+                $"Content Extraction: {Path.GetFileName(pdfPath)} ran out of time for text recognition. '{pdfPath}' hit the {AggregateOcrDeadlinePerFile.TotalSeconds:0}s aggregate " +
+                $"per-file OCR time budget, and {pagesSkippedByDeadline} remaining page{(pagesSkippedByDeadline == 1 ? " was" : "s were")} not read this run.");
         }
 
         var (capped, capTruncated) = ContentExtraction.CapText(sb.ToString());
@@ -602,7 +602,7 @@ internal static class OcrSidecarRunner
             var reason = imagesFound == 0
                 ? "no text layer and no embedded page image to OCR (a vector-drawn page — this build extracts embedded raster images, it does not render pages)"
                 : imagesUndecodable >= imagesFound
-                    ? $"no text layer; all {imagesFound} embedded page image(s) use an encoding PdfPig cannot decode (e.g. JBIG2/JPX)"
+                    ? $"no text layer; all {imagesFound} embedded page image{(imagesFound == 1 ? "" : "s")} use an encoding PdfPig cannot decode (e.g. JBIG2/JPX)"
                     : "no text layer and OCR of the embedded page image(s) produced nothing";
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: scanned PDF '{pdfPath}' produced no transcription — {reason}.");
@@ -611,7 +611,7 @@ internal static class OcrSidecarRunner
 
         if (imagesUndecodable > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{pdfPath}' — {imagesUndecodable} of {imagesFound} embedded page image(s) " +
+                $"Content Extraction: '{pdfPath}' — {imagesUndecodable} of {imagesFound} embedded page image{(imagesFound == 1 ? "" : "s")} " +
                 "could not be decoded by the managed PdfPig image path and were not OCR'd; the transcription " +
                 "below covers only the decodable remainder.");
 

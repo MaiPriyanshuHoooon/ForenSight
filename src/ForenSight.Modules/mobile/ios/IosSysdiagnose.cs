@@ -281,7 +281,7 @@ internal static class IosSysdiagnose
             D(Directory.Exists(crashFolder) ? NoneFound : "the crash-report copy did not run, so any sysdiagnose on the phone was not fetched. " + NoneFound);
             return facts;
         }
-        D($"{archives.Count} sysdiagnose archive(s) on the phone: {string.Join("; ", archives.Select(a => $"{a.Name} ({a.Size / 1048576:N0} MB)"))}. Newest first; the first readable one is parsed.");
+        D($"{archives.Count} sysdiagnose archive{(archives.Count == 1 ? "" : "s")} on the phone: {string.Join("; ", archives.Select(a => $"{a.Name} ({a.Size / 1048576:N0} MB)"))}. Newest first; the first readable one is parsed.");
 
         // The newest readable archive wins; a damaged one is disclosed and the next-newest is tried.
         var wantLog = hostOs == HostOs.MacOS && File.Exists(logBinary);
@@ -326,8 +326,8 @@ internal static class IosSysdiagnose
         var captured = used.Local is { } cl ? $" (captured {cl:yyyy-MM-dd HH:mm:ss} {zoneText})" : "";
         D($"parsed {used.Name}{captured}; the others are hashed and listed in the evidence manifest but were not read.");
         D($"read {bundle.Entries:N0} archive entries; extracted {Mb(bundle.TotalBytes)} into phone/sysdiagnose/{stem}/ in the case folder (only the files this check parses" +
-          (wantLog ? ", and the unified-log archive" : "") + $"). Refused {bundle.Refused:N0} entr(ies) (links, unsafe paths, names ending in a dot or space, unsupported types); skipped {bundle.AppleDouble:N0} macOS '._' side files; " +
-          $"{bundle.Duplicates:N0} duplicate, case-only-different or Unicode-equivalent name(s) ignored (the first copy was kept); {bundle.OverCap:N0} entr(ies) over the size cap.");
+          (wantLog ? ", and the unified-log archive" : "") + $"). Refused {bundle.Refused:N0} entr{(bundle.Refused == 1 ? "y" : "ies")} (links, unsafe paths, names ending in a dot or space, unsupported types); skipped {bundle.AppleDouble:N0} macOS '._' side files; " +
+          $"{bundle.Duplicates:N0} duplicate, case-only-different or Unicode-equivalent name(s) ignored (the first copy was kept); {bundle.OverCap:N0} entr{(bundle.OverCap == 1 ? "y" : "ies")} over the size cap.");
         D($"local times in the phone's own logs have no zone; the zone applied is {zoneNote}. A zone change or daylight-saving shift before the capture would move earlier lines by that difference " +
           "(up to 1 hour), which is why App Install History times are a stated, not exact, instant.");
         foreach (var f in bundle.Files.Values.SelectMany(x => x))
@@ -351,7 +351,7 @@ internal static class IosSysdiagnose
             if (texts.Count == 0) { D($"{PhoneFacts.ShutdownDelays}: shutdown*.log {Where(Kind.Shutdown)}."); return; }
             var rows = IosParsers.ShutdownDelays(moduleId, texts);
             facts.AddRange(rows);
-            D($"{PhoneFacts.ShutdownDelays}: found at {Where(Kind.Shutdown)}; {rows.Count:N0} reboot row(s), {rows.Count(r => r.Fields["risk_indicator"] != "Stock paths only"):N0} with a program outside the stock roots.");
+            D($"{PhoneFacts.ShutdownDelays}: found at {Where(Kind.Shutdown)}; {rows.Count:N0} reboot row{(rows.Count == 1 ? "" : "s")}, {rows.Count(r => r.Fields["risk_indicator"] != "Stock paths only"):N0} with a program outside the stock roots.");
         });
 
         // 2. Running Processes
@@ -362,8 +362,8 @@ internal static class IosSysdiagnose
             if (texts.Count == 0) { D($"{PhoneFacts.RunningProcesses}: ps.txt {Where(Kind.Ps)}."); return; }
             ps = IosParsers.RunningProcesses(moduleId, texts[0].Lines, texts[0].File);
             facts.AddRange(ps.Rows);
-            D($"{PhoneFacts.RunningProcesses}: found at {texts[0].File}; {ps.Lines:N0} process line(s) at capture, every one emitted with a path_class ({string.Join(", ", ps.ByClass.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key}"))}); " +
-              $"{ps.Malformed:N0} line(s) not understood. Stock rows are excluded later as system activity unless an indicator match keeps them; jailbreak components are never stock.");
+            D($"{PhoneFacts.RunningProcesses}: found at {texts[0].File}; {ps.Lines:N0} process line{(ps.Lines == 1 ? "" : "s")} at capture, every one emitted with a path_class ({string.Join(", ", ps.ByClass.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key}"))}); " +
+              $"{ps.Malformed:N0} line{(ps.Malformed == 1 ? "" : "s")} not understood. Stock rows are excluded later as system activity unless an indicator match keeps them; jailbreak components are never stock.");
         });
 
         // 3. App Install History
@@ -374,7 +374,7 @@ internal static class IosSysdiagnose
             var rows = IosParsers.AppInstallHistory(moduleId, texts, offset);
             facts.AddRange(rows);
             string T(Fact r, string n) => r.Fields.GetValueOrDefault(n + "_utc") ?? r.Fields.GetValueOrDefault(n + "_local") ?? "";
-            D($"{PhoneFacts.AppInstallHistory}: found at {Where(Kind.Install)}; {rows.Count:N0} act row(s) — " +
+            D($"{PhoneFacts.AppInstallHistory}: found at {Where(Kind.Install)}; {rows.Count:N0} act row{(rows.Count == 1 ? "" : "s")} — " +
               string.Join(", ", rows.GroupBy(r => r.Fields["action"]).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Count():N0} {g.Key}")) +
               (rows.Count > 0 ? $"; journal covers {rows.Min(r => T(r, "started"))} to {rows.Max(r => T(r, "timestamp"))}" : "") + ". Local journal times were converted with the zone above.");
         });
@@ -386,7 +386,7 @@ internal static class IosSysdiagnose
             if (texts.Count == 0) { D($"{PhoneFacts.ActivationHistory}: mobileactivationd.log.* {Where(Kind.Activation)}."); return; }
             var (rows, lines) = IosParsers.ActivationHistory(moduleId, texts, offset);
             facts.AddRange(rows);
-            D($"{PhoneFacts.ActivationHistory}: found at {Where(Kind.Activation)}; {lines:N0} line(s) read; {rows.Count:N0} activation, reset or erase event(s) kept" +
+            D($"{PhoneFacts.ActivationHistory}: found at {Where(Kind.Activation)}; {lines:N0} line{(lines == 1 ? "" : "s")} read; {rows.Count:N0} activation, reset or erase event(s) kept" +
               (rows.Count == 0 ? " — nothing person-level in this log (routine start-up state dumps, certificate reissues and carrier checks only), so no rows were made" : "") + ".");
         });
 
@@ -400,7 +400,7 @@ internal static class IosSysdiagnose
                 var notes = new List<string>();
                 var rows = IosParsers.ProcessActivity(moduleId, log.Path, log.Rel, ps?.StockNames ?? new HashSet<string>(), ps?.AllNames ?? new HashSet<string>(), notes, ct, out var distinct, out var removed);
                 facts.AddRange(rows);
-                D($"{PhoneFacts.ProcessActivity}: found at {log.Rel}; {string.Join(" | ", notes)}. {distinct:N0} distinct process(es) → {rows.Count:N0} row(s) emitted, none removed here; {removed:N0} carry runs_at_stock_path=true (same name running at a stock path in ps.txt" +
+                D($"{PhoneFacts.ProcessActivity}: found at {log.Rel}; {string.Join(" | ", notes)}. {distinct:N0} distinct process{(distinct == 1 ? "" : "es")} → {rows.Count:N0} row{(rows.Count == 1 ? "" : "s")} emitted, none removed here; {removed:N0} carry runs_at_stock_path=true (same name running at a stock path in ps.txt" +
                   $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); those rows are excluded later as system activity unless an indicator match keeps them. This drop is decided by process name: a name that ps.txt also shows at a non-stock path is never treated as stock. The bundle id is never used as a stock signal.");
             }
         });
@@ -421,7 +421,7 @@ internal static class IosSysdiagnose
             {
                 var rows = await IosUnifiedLog.RunAsync(moduleId, bundle.LogArchiveDir, bundle.LogArchiveRel, footprint, Math.Max(1, workers), ct, logBinary);
                 facts.AddRange(rows);
-                D($"{PhoneFacts.UnifiedLogEvents}: {rows.Count:N0} curated event row(s) (never a full dump) — " +
+                D($"{PhoneFacts.UnifiedLogEvents}: {rows.Count:N0} curated event row{(rows.Count == 1 ? "" : "s")} (never a full dump) — " +
                   (rows.Count == 0 ? "none matched on this phone" : string.Join(", ", rows.GroupBy(r => r.Fields["event_class"]).Select(g => $"{g.Count():N0} {g.Key}"))) + ".");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

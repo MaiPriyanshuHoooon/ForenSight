@@ -52,7 +52,7 @@ internal sealed class HashMatcher : IDisposable
         var shared = context.ScanMemo!.GetOrAdd(nameof(HashMatcher), _ => new Lazy<object>(Fresh));
         if (shared.IsValueCreated)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Keyword/Hash: reused the hashsets already loaded (and disclosed above) for this scan — not re-read.");
+                "Keyword/Hash: the hashsets already loaded were reused, not read again. They were disclosed above.");
         return (HashMatcher)shared.Value;
     }
 
@@ -63,7 +63,7 @@ internal sealed class HashMatcher : IDisposable
         var matcher = new HashMatcher();
         if (!includeKnownGood)
             footprint.Record(FootprintKind.Other, moduleId,
-                "Keyword/Hash: known-good sets (hashsets/known-good, e.g. NSRL) were NOT consulted — Live Triage. " +
+                "Keyword/Hash: known-good sets were not consulted in Live Triage. These are the hashsets/known-good sets, e.g. NSRL. " +
                 "Known-bad matching is unaffected. Consequence: no file is suppressed as known-good, so a stock " +
                 "binary showing a heuristic signal (e.g. running from Temp) is reported rather than silenced. " +
                 "Lab Mode consults them.");
@@ -97,8 +97,8 @@ internal sealed class HashMatcher : IDisposable
                     if (HashsetLoader.ParseListStem(Path.GetFileNameWithoutExtension(file), Severity.High).Seize && !knownGood)
                         SidecarPaths.DiscloseSeizeIgnored(footprint, moduleId, file, "its index was rejected");
                     footprint.Record(FootprintKind.Other, moduleId,
-                        $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} index '{Path.GetFileName(file)}' " +
-                        "was REJECTED (bad magic/version, truncated, or size disagrees with its header) — NOT loaded. " +
+                        $"Keyword/Hash: the {(knownGood ? "known-good" : "known-bad")} index '{Path.GetFileName(file)}' was rejected and not loaded. " +
+                        "It has a bad magic/version, is truncated, or its size disagrees with its header. " +
                         "This set contributes nothing to this run; re-run tools/provision-sidecar.py to rebuild it.");
                     continue;
                 }
@@ -210,7 +210,7 @@ internal sealed class HashMatcher : IDisposable
         var highBoundBytes = allSets.Sum(s => (long)s.Entries.Count * ((s.Algo == HashAlgoKind.Md5 ? 32 : 64) * 2 + 48));
 
         footprint.Record(FootprintKind.Other, moduleId,
-            $"Keyword/Hash: {totalEntries:N0} total hashset entries loaded across {allSets.Count} set(s) " +
+            $"Keyword/Hash: {totalEntries:N0} total hashset entries loaded across {allSets.Count} set{(allSets.Count == 1 ? "" : "s")} " +
             $"({_knownGood.Count} known-good, {_knownBad.Count} known-bad) — approx " +
             $"{lowBoundBytes / (1024.0 * 1024):N1}-{highBoundBytes / (1024.0 * 1024):N1} MB resident " +
             "(memory-utilization range; exact figure depends on which store tier each set landed in).");

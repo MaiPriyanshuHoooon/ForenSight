@@ -158,7 +158,7 @@ internal static class IosUnifiedLog
         var cuts = span is { } sp ? Enumerable.Range(1, parallel - 1).Select(i => sp.Start + (sp.End - sp.Start) * i / parallel).Select(t => new DateTime(t.Ticks - t.Ticks % TimeSpan.TicksPerSecond)).Distinct().ToList() : new List<DateTime>();
         var slices = cuts.Count + 1;
         footprint.Record(FootprintKind.Other, moduleId, span is { } s2
-            ? $"Sysdiagnose unified log: the archive spans {s2.Start:yyyy-MM-dd HH:mm:ss} to {s2.End:yyyy-MM-dd HH:mm:ss} (this computer's local time, from 'log stats'); the heavy unusual-path pass is read in {slices} time slice(s) (the indexed passes whole), up to {parallel} 'log show' at once."
+            ? $"Sysdiagnose unified log: the archive spans {s2.Start:yyyy-MM-dd HH:mm:ss} to {s2.End:yyyy-MM-dd HH:mm:ss} (this computer's local time, from 'log stats'); the heavy unusual-path pass is read in {slices} time slice{(slices == 1 ? "" : "s")} (the indexed passes whole), up to {parallel} 'log show' at once."
             : $"Sysdiagnose unified log: each pass is read whole ({(parallel > 1 ? "'log stats' could not give the archive's time span" : "one worker")}); up to {parallel} 'log show' at once.");
 
         int SlicesOf(Pass p) => p.Heavy ? slices : 1;
@@ -203,7 +203,7 @@ internal static class IosUnifiedLog
         {
             var acc = merged[pass] = Merge(accs[pass]);
             footprint.Record(FootprintKind.Other, moduleId,
-                $"Sysdiagnose unified log pass '{pass.Name}' ({pass.EventClass}): {acc.Rows:N0} matched row(s) → {acc.ByKey.Count:N0} distinct event(s) in {took[pass].TotalSeconds:0.0} s" +
+                $"Sysdiagnose unified log pass '{pass.Name}' ({pass.EventClass}): {acc.Rows:N0} matched row{(acc.Rows == 1 ? "" : "s")} → {acc.ByKey.Count:N0} distinct event{(acc.ByKey.Count == 1 ? "" : "s")} in {took[pass].TotalSeconds:0.0} s" +
                 (acc.Truncated ? $"; capped at {MaxRowsPerPass} distinct events, later ones were not kept" : "") + $".{string.Concat(notes[pass].Where(n => n is not null))} Reason kept: {pass.Why}. Predicate: {pass.Predicate}");
         }
 

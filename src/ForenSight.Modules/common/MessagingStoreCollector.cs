@@ -119,12 +119,12 @@ internal static class MessagingStoreCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId, facts.Count == 0
-            ? $"{SubArtifact}: no messaging-client data directory was found for this host. That is 'no client data " +
+            ? $"{SubArtifact}: no messaging app data folder was found on this host. That is 'no client data " +
               "present', not 'no messaging took place' — a web client, a phone, or a client whose data was removed all " +
               "leave nothing at these paths."
-            : $"{SubArtifact}: inventoried {facts.Count} messaging client data director(ies). Store size and " +
+            : $"{SubArtifact}: inventoried {facts.Count} messaging client data director{(facts.Count == 1 ? "y" : "ies")}. Store size and " +
               "timestamps only — no message body was read and no database was opened. " +
-              $"{secretsSkipped} key/token-bearing file(s) (Signal/Session config.json, Telegram key_datas, Discord " +
+              $"{secretsSkipped} key/token-bearing file{(secretsSkipped == 1 ? "" : "s")} (Signal/Session config.json, Telegram key_datas, Discord " +
               "LevelDB session store) were recognised and not read: this module reports what exists, " +
               "never the material needed to decrypt it or impersonate the account. Where a store is marked encrypted " +
               "at rest, its content is not recoverable from this scan and needs a Lab-Mode pass with the key.");
@@ -170,7 +170,7 @@ internal static class MessagingStoreCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubArtifact}: '{path}' could not be fully sized — {ex.GetType().Name}: {ex.Message}. The reported size is a lower bound.");
+                $"{SubArtifact}: the size of '{path}' could not be fully measured ({ex.GetType().Name}: {ex.Message}). The reported size is a lower bound.");
         }
 
         return (total, newest == DateTime.MinValue ? null : newest.ToString("O"));

@@ -85,8 +85,8 @@ internal static class MemoryAcquirerRunner
         // — no new probe. Stated before any work so a report reader sees the requirement, not just
         // the manifest's after-the-fact `elevated` field.
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"RAM: {spec.Os} physical RAM capture requires elevation (admin/root) — this process is " +
-            $"{(Environment.IsPrivilegedProcess ? "ELEVATED" : "NOT elevated")}. Elevation ≠ installation; it is a " +
+            $"RAM capture needs administrator or root rights. {spec.Os} physical RAM capture requires elevation; this process is " +
+            $"{(Environment.IsPrivilegedProcess ? "elevated" : "not elevated")}. Elevation ≠ installation; it is a " +
             "runtime requirement, disclosed here.");
 
         // (1) Resolve the vendored acquirer — embedded resource OR USB sidecar. Absent → disclosed skip.
@@ -94,7 +94,7 @@ internal static class MemoryAcquirerRunner
         if (resourceStream is null && sidecarPath is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: {spec.Os} physical capture skipped — the vendored acquirer for '{spec.Engine}' is not " +
+                $"RAM capture was skipped because its capture tool is not on the media. {spec.Os} physical capture: the vendored acquirer for '{spec.Engine}' is not " +
                 $"provisioned (neither embedded resource '{spec.EmbeddedResourceName}' nor USB sidecar " +
                 $"'{spec.SidecarRelativePath}' is present). An absent acquirer is a normal shape, not a " +
                 "failure. On Windows it is the normal expected state, but for a different reason than the other " +
@@ -120,7 +120,7 @@ internal static class MemoryAcquirerRunner
         {
             resourceStream?.Dispose();
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: {spec.Os} physical capture HARD-REFUSED — free space on the --output destination " +
+                $"RAM capture was refused because free space could not be checked. {spec.Os} physical capture: free space on the --output destination " +
                 $"('{context.OutputDirectory}') could not be determined; refusing to start a multi-GB capture " +
                 "that might fail mid-write (never start-and-fail). No kernel code was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, false, true,
@@ -137,7 +137,7 @@ internal static class MemoryAcquirerRunner
         var sameVolume = OnSameVolume(context.OutputDirectory, context.TargetPath);
         context.Footprint.Record(FootprintKind.Other, moduleId, sameVolume switch
         {
-            true => $"RAM: warning — the --output destination ('{context.OutputDirectory}') is on the same volume as " +
+            true => $"RAM capture will write to the volume being examined. The --output destination ('{context.OutputDirectory}') is on the same volume as " +
                     $"the scan target ('{context.TargetPath}'). A multi-GB memory image will be written to the volume " +
                     "under examination: that consumes unallocated space and will overwrite deleted-file evidence on " +
                     "it. This is correct and expected when testing ForenSight on the examiner's own machine. On a seized " +
@@ -152,13 +152,13 @@ internal static class MemoryAcquirerRunner
 
         var capacity = forcedCapacity ?? RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression, imageOverRamBytes);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"RAM: pre-flight capacity check — RAM≈{Gib(ramBytes)} (size probe: {ramSource}), " +
+            $"RAM capture space check. RAM≈{Gib(ramBytes)} (size probe: {ramSource}), " +
             $"required≈{Gib(capacity.RequiredBytes)}, destination free={Gib(freeBytes)} → {capacity.Verdict}.");
         if (capacity.Verdict == CapacityVerdict.HardRefuse)
         {
             resourceStream?.Dispose();
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: {spec.Os} physical capture HARD-REFUSED — even a compressed image (≈{Gib(capacity.CompressedEstimateBytes)}) " +
+                $"RAM capture was refused because the output media is too small. {spec.Os} physical capture: even a compressed image (≈{Gib(capacity.CompressedEstimateBytes)}) " +
                 $"exceeds the {Gib(freeBytes)} free on '{context.OutputDirectory}'. Free space or use larger external " +
                 "media, then retry (never start-and-fail). No kernel code was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, false, true,
@@ -300,7 +300,7 @@ internal static class MemoryAcquirerRunner
                 // Tamper/mismatch — refuse to exec the swapped binary. Plain degraded outcome (NOT the
                 // minidump consolation): a self-integrity refusal must read unmistakably as a refusal.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"RAM: {spec.Os} physical capture refused — {verifyDetail} The acquirer was not executed " +
+                    $"RAM capture was refused because the capture tool failed its integrity check. {spec.Os} physical capture: {verifyDetail} The acquirer was not executed " +
                     "since its self-integrity check did not pass.");
                 return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false,
                     Degraded: true, DegradedReason: $"acquirer self-integrity refusal — {verifyDetail}");

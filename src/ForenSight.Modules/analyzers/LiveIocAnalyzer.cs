@@ -224,7 +224,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
 
         if (suppressedCount > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Live/IoC: known-good hash suppression matched {suppressedCount} process-image and persistence-target candidates. No finding was raised for them; they are counted here.");
+                $"Live System: {suppressedCount:N0} known-good program{(suppressedCount == 1 ? "" : "s")} were left out of findings. The known-good hash suppression matched {suppressedCount} process-image and persistence-target candidates. No finding was raised for them; they are counted here.");
 
         return Task.FromResult<IReadOnlyList<Fact>>(findings);
     }
@@ -514,7 +514,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             if (read is null)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: c2 IP list '{Path.GetFileName(file)}' exceeded the 1 MB sidecar limit and was not loaded.");
+                    $"Live System: the known-bad address list '{Path.GetFileName(file)}' was not loaded. It exceeded the 1 MB sidecar limit.");
                 continue;
             }
 
@@ -536,7 +536,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 SidecarPaths.DisclosureLoad(context, Id, "c2 IP list", file, added);
             if (truncated)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: c2 IP list '{Path.GetFileName(file)}' reached the 10,000-line limit and was truncated.");
+                    $"Live System: the known-bad address list '{Path.GetFileName(file)}' was only partly loaded. It reached the 10,000-line limit and was truncated.");
         }
         return rules;
     }
@@ -553,7 +553,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             if (read is null)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: {kind} '{Path.GetFileName(file)}' exceeded the 1 MB sidecar limit and was not loaded.");
+                    $"Live System: the {kind} '{Path.GetFileName(file)}' was not loaded. It exceeded the 1 MB sidecar limit.");
                 continue;
             }
 
@@ -571,7 +571,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             SidecarPaths.DisclosureLoad(context, Id, kind, file, lines.Count);
             if (truncated)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: {kind} '{Path.GetFileName(file)}' reached the 10,000-line limit and was truncated.");
+                    $"Live System: the {kind} '{Path.GetFileName(file)}' was only partly loaded. It reached the 10,000-line limit and was truncated.");
         }
         return lists;
     }
@@ -582,7 +582,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         if (load.ExceededCap)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Live/IoC: encryptor-process dictionary '{Path.GetFileName(load.FilePath)}' exceeded the 1 MB sidecar limit and was not loaded; built-in defaults only.");
+                $"Live System: the encryption-tool name list '{Path.GetFileName(load.FilePath)}' was not loaded. It exceeded the 1 MB sidecar limit; built-in defaults only.");
         }
         else if (load.FilePath is not null)
         {

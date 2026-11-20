@@ -95,8 +95,8 @@ internal static class VpnConfigCollector
               "host, so no VPN endpoint could be read. That is 'no config directory present', not 'no VPN was used' — " +
               "a commercial client that stores its servers in an application database rather than a config file, or a " +
               "browser-based proxy, leaves nothing at these paths."
-            : $"{SubArtifact}: parsed VPN configuration from {searched.Count} director(ies) — {string.Join(", ", searched)}. " +
-              $"Endpoint and provider metadata only: {secretsSkipped} secret field(s) (PrivateKey/PresharedKey/inline " +
+            : $"{SubArtifact}: parsed VPN configuration from {searched.Count} director{(searched.Count == 1 ? "y" : "ies")} — {string.Join(", ", searched)}. " +
+              $"Endpoint and provider metadata only: {secretsSkipped} secret field{(secretsSkipped == 1 ? "" : "s")} (PrivateKey/PresharedKey/inline " +
               "credentials) were recognised and not read — this module records where a VPN pointed, never " +
               "the key material that would let anyone impersonate it.");
 

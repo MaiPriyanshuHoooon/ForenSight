@@ -418,8 +418,8 @@ public static class ReportBudget
         var text = $"split across {list.Count:N0} chats: " +
                    (none == 0 ? "every chat keeps its newest rows" : "chats keep their newest rows") +
                    (cut.Count == 0 ? "" : $", up to {cut.Max(c => c.Kept):N0} per chat") +
-                   $"; {full:N0} chat(s) shown in full";
-        return none == 0 ? text : text + $"; {none:N0} chat(s) not shown (more chats than slots)";
+                   $"; {full:N0} chat{(full == 1 ? "" : "s")} shown in full";
+        return none == 0 ? text : text + $"; {none:N0} chat{(none == 1 ? "" : "s")} not shown (more chats than slots)";
     }
 
     /// <summary>Hit previews inlined into report.html (Gateway #16 amendment 2026-11-12).</summary>

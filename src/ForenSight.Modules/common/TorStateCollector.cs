@@ -90,7 +90,7 @@ internal static class TorStateCollector
               "configuration or last-use timestamp could be read. That is 'no data directory present', not 'Tor was " +
               "never used' — a portable Tor Browser carries its own data directory with it on removable media, and " +
               "leaves nothing at these paths."
-            : $"{SubArtifact}: read Tor configuration/state from {found.Count} data director(ies) — " +
+            : $"{SubArtifact}: read Tor configuration/state from {found.Count} data director{(found.Count == 1 ? "y" : "ies")} — " +
               string.Join(", ", found) + ". Configuration and state files only: no browsing history, no circuit " +
               "information, and no network activity was touched. 'tor_last_written' is a timestamp Tor writes into " +
               "its own state file, so it dates Tor's execution rather than the file being copied.");

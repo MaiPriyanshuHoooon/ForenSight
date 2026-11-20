@@ -136,13 +136,13 @@ internal static class IosWifi
                     }
             }
         if (knownSkipped > 0)
-            gaps.Add($"known networks: {knownSkipped} entr(ies) skipped (not a dictionary, or no SSID)");
+            gaps.Add($"known networks: {knownSkipped} entr{(knownSkipped == 1 ? "y" : "ies")} skipped (not a dictionary, or no SSID)");
         if (knownEntries > 0 && (noAdded > 0 || noSecurity > 0))
-            gaps.Add($"known networks: {noAdded} entr(ies) without AddedAt, {noSecurity} without SupportedSecurityTypes (those fields are empty)");
+            gaps.Add($"known networks: {noAdded} entr{(noAdded == 1 ? "y" : "ies")} without AddedAt, {noSecurity} without SupportedSecurityTypes (those fields are empty)");
         if (knownEntries > 0 && noUser == knownEntries)
-            gaps.Add($"known networks: none of {knownEntries} entr(ies) has JoinedByUserAt (no join is attributed to the owner)");
+            gaps.Add($"known networks: none of {knownEntries} entr{(knownEntries == 1 ? "y" : "ies")} has JoinedByUserAt (no join is attributed to the owner)");
         if (knownEntries > 0 && noSystem == knownEntries)
-            gaps.Add($"known networks: none of {knownEntries} entr(ies) has JoinedBySystemAt");
+            gaps.Add($"known networks: none of {knownEntries} entr{(knownEntries == 1 ? "y" : "ies")} has JoinedBySystemAt");
 
         // ---- removed networks ----
         long removedEntries = 0, noRemovedAt = 0, removedSkipped = 0;
@@ -165,9 +165,9 @@ internal static class IosWifi
                 row.Captive ??= Captive(e);
             }
         if (removedSkipped > 0)
-            gaps.Add($"removed networks: {removedSkipped} entr(ies) skipped (not a dictionary, or no SSID)");
+            gaps.Add($"removed networks: {removedSkipped} entr{(removedSkipped == 1 ? "y" : "ies")} skipped (not a dictionary, or no SSID)");
         if (noRemovedAt > 0)
-            gaps.Add($"removed networks: {noRemovedAt} entr(ies) without RemovedAt (no removal time)");
+            gaps.Add($"removed networks: {noRemovedAt} entr{(noRemovedAt == 1 ? "y" : "ies")} without RemovedAt (no removal time)");
 
         // ---- private addresses: only the joined-network list names a person's network; a scanned-only list is the phone listening ----
         long privateJoined = 0, privateOnly = 0;
@@ -177,7 +177,7 @@ internal static class IosWifi
                 var count = (listValue as List<object?>)?.Count ?? 0;
                 if (!listKey.Contains("joined", StringComparison.OrdinalIgnoreCase))
                 {
-                    notes.Add($"private-address list '{listKey}': {count:N0} entr(ies){(listKey.Contains("scanned", StringComparison.OrdinalIgnoreCase) ? ", networks only scanned, not emitted" : ", not a recognised list, not emitted")}");
+                    notes.Add($"private-address list '{listKey}': {count:N0} entr{(count == 1 ? "y" : "ies")}{(listKey.Contains("scanned", StringComparison.OrdinalIgnoreCase) ? ", networks only scanned, not emitted" : ", not a recognised list, not emitted")}");
                     if (!listKey.Contains("scanned", StringComparison.OrdinalIgnoreCase))
                         gaps.Add($"private-address networks: unrecognised list '{listKey}'");
                     continue;
@@ -199,9 +199,9 @@ internal static class IosWifi
 
         // ---- lists that are not a person's act: read only to say what they held ----
         if (Load(SystemDomain, Legacy, "legacy Wi-Fi settings") is { } legacy)
-            notes.Add($"legacy Wi-Fi settings: {legacy.Count} setting(s), {(legacy.GetValueOrDefault("List of known networks") is List<object?> l ? l.Count : 0)} network(s) listed, not emitted");
+            notes.Add($"legacy Wi-Fi settings: {legacy.Count} setting{(legacy.Count == 1 ? "" : "s")}, {(legacy.GetValueOrDefault("List of known networks") is List<object?> l ? l.Count : 0)} network(s) listed, not emitted");
         if (Load("HomeDomain", Nearby, "nearby-recommended networks") is { } nearby)
-            notes.Add($"nearby-recommended networks: {nearby.Count} entr(ies), the system's own suggestions, not emitted");
+            notes.Add($"nearby-recommended networks: {nearby.Count} entr{(nearby.Count == 1 ? "y" : "ies")}, the system's own suggestions, not emitted");
 
         // ---- removals: the plist names no actor, so say how they cluster instead of guessing ----
         var times = rows.Values.Where(r => r.RemovedAt is not null).Select(r => r.RemovedAt!.Value.UtcDateTime).OrderBy(t => t).ToList();
@@ -219,7 +219,7 @@ internal static class IosWifi
                 notes.Add($"{best:N0} of {times.Count:N0} removals within one hour; the list records no actor (a Reset Network Settings, a restore or an OS migration would produce this)");
         }
         if (badBssid > 0)
-            gaps.Add($"{badBssid} access-point address(es) not in xx:xx:xx:xx:xx:xx form, left out");
+            gaps.Add($"{badBssid} access-point address{(badBssid == 1 ? "" : "es")} not in xx:xx:xx:xx:xx:xx form, left out");
 
         var facts = rows.Values.OrderByDescending(r => r.History?.LastConnectedUtc ?? r.RemovedAt ?? DateTimeOffset.MinValue).ThenBy(r => r.Ssid, StringComparer.Ordinal)
             .Select(r =>
@@ -258,7 +258,7 @@ internal static class IosWifi
                 });
             }).ToList();
 
-        var line = $"iPhone Wi-Fi networks: {facts.Count:N0} network(s) — {knownEntries:N0} saved, {removedEntries:N0} removed from the list, {privateJoined:N0} joined private-address record(s) ({privateOnly:N0} naming no other list). " +
+        var line = $"iPhone Wi-Fi networks: {facts.Count:N0} network{(facts.Count == 1 ? "" : "s")} — {knownEntries:N0} saved, {removedEntries:N0} removed from the list, {privateJoined:N0} joined private-address record{(privateJoined == 1 ? "" : "s")} ({privateOnly:N0} naming no other list). " +
                    "The Wi-Fi password is not in these lists (it is in the keychain). " + string.Join("; ", notes.Concat(gaps.Select(g => "Schema not recognised: " + g))) + ".";
         return (facts, line);
     }

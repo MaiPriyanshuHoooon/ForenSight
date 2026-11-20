@@ -825,12 +825,12 @@ internal sealed class CorrelationEngine
         var load = EncryptorProcessScan.LoadMergedDictionary(sidecarBaseDirectory);
         if (load.ExceededCap)
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId,
-                $"Correlation: encryptor-process dictionary '{Path.GetFileName(load.FilePath)}' exceeded the 1 MB sidecar limit and was not loaded; built-in names only.");
+                $"Correlation: the encryption-tool name list '{Path.GetFileName(load.FilePath)}' was not loaded. It exceeded the 1 MB sidecar limit; built-in names only.");
         else if (load.FilePath is not null)
             EncryptionSidecar.DiscloseFile(CorrelationTable.ModuleId, footprint,
                 load.Truncated ? "encryptor-process dictionary (partial/truncated at cap)" : "encryptor-process dictionary", load.FilePath, load.AddedFromFile);
         else
-            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary was supplied; built-in names only.");
+            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryption-tool name list was supplied; built-in names only.");
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
         var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
         var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint.Snapshot().Any(x => x.Detail.Contains("crypto address watchlist", StringComparison.Ordinal)) ? new FootprintLog() : footprint, null, CorrelationTable.ModuleId);   // the keyword analyzer already disclosed it; one line only

@@ -39,5 +39,5 @@ internal static class PhoneFiles
     }
 
     public static string LinkNote(int skippedLinks) =>
-        $"{skippedLinks:N0} symbolic link(s) or reparse point(s) in the folder the phone tool wrote were not followed, hashed or parsed (a link's target is chosen by the phone and could point at another file on this computer).";
+        $"{skippedLinks:N0} symbolic link{(skippedLinks == 1 ? "" : "s")} or reparse point(s) in the folder the phone tool wrote were not followed, hashed or parsed (a link's target is chosen by the phone and could point at another file on this computer).";
 }

@@ -80,7 +80,7 @@ internal static class AntiForensicsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId, containerVolumes == 0
-            ? $"{ContainerHistorySubArtifact}: no VeraCrypt/TrueCrypt volume history or favourites list was found. " +
+            ? $"{ContainerHistorySubArtifact}: no VeraCrypt or TrueCrypt volume history was found. No volume history or favourites list exists. " +
               "That is 'no history file present', not 'no container was ever mounted' — the history list is " +
               "user-clearable from inside VeraCrypt itself, and clearing it is a single menu item."
             : $"{ContainerHistorySubArtifact}: recovered {containerVolumes} previously-referenced container volume " +
@@ -89,11 +89,11 @@ internal static class AntiForensicsCollector
               "attached to this machine. No container was opened and nothing was mounted.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId, wiperConfigs == 0
-            ? $"{WiperSubArtifact}: no BleachBit/CCleaner configuration file was found, so no anti-forensic tool " +
+            ? $"{WiperSubArtifact}: no BleachBit or CCleaner settings file was found. So no anti-forensic tool " +
               "settings or last-interaction timestamp could be read. That is 'no config present', not 'no wiping " +
               "took place' — a portable build, a tool run once and uninstalled, or a manually cleared config all " +
               "leave nothing at these paths."
-            : $"{WiperSubArtifact}: read {wiperConfigs} anti-forensic tool configuration(s). Settings and file " +
+            : $"{WiperSubArtifact}: read {wiperConfigs} anti-forensic tool configuration{(wiperConfigs == 1 ? "" : "s")}. Settings and file " +
               "timestamps only — these tools keep no run log by default, so nothing here confirms that a wipe " +
               "actually executed.");
 
@@ -127,7 +127,7 @@ internal static class AntiForensicsCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{ContainerHistorySubArtifact}: '{path}' not read — {ex.GetType().Name}: {ex.Message}.");
+                    $"{ContainerHistorySubArtifact}: could not read '{path}' ({ex.GetType().Name}: {ex.Message}).");
                 continue;
             }
 
@@ -172,7 +172,7 @@ internal static class AntiForensicsCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{WiperSubArtifact}: '{path}' not read — {ex.GetType().Name}: {ex.Message}.");
+                $"{WiperSubArtifact}: could not read '{path}' ({ex.GetType().Name}: {ex.Message}).");
             yield break;
         }
 

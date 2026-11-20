@@ -143,7 +143,7 @@ internal sealed class LicenseGate : ILicenseGate
         // (2) Read the tool-media controller serial → fingerprint (Q1). Unreadable = hard fail (Q5).
         var serial = await serialReader();
         footprint.Record(FootprintKind.Other, "licensing",
-            $"Licence: controller-serial read via {serial.Source} — {(serial.Readable ? "readable (hashed to a salted SHA-256 fingerprint; the raw serial is never stored or logged)" : "UNREADABLE")}." +
+            $"Read the device serial number to check the licence. It was read via {serial.Source} and is {(serial.Readable ? "readable (hashed to a salted SHA-256 fingerprint; the raw serial is never stored or logged)" : "not readable")}." +
             (serial.Note is null ? "" : $" Note: {serial.Note}"));
         if (serial.Note is not null)
             disclosures.Add($"Serial read: {serial.Note}");
@@ -303,7 +303,7 @@ internal sealed class LicenseGate : ILicenseGate
                     $"({mark:u}) stored on the tool media. Detected, not prevented — lacking a dongle's secure " +
                     "clock, an operator can set the clock back; this flag is the honest disclosure.");
                 footprint.Record(FootprintKind.Other, "licensing",
-                    $"Licence: clock-rollback suspicion — now {now:u} < high-water-mark {mark:u} (detect-not-prevent).");
+                    $"The system clock is earlier than the last recorded run, so it may have been set back. Now {now:u}, last-run mark {mark:u}. This is detected, not prevented.");
             }
 
             // A1 read-only-pillar guard (§3): if the licence dir resolves UNDER the scan target, the
@@ -312,11 +312,11 @@ internal sealed class LicenseGate : ILicenseGate
             // tool USB, never the target — this refuses to be tricked into writing there.
             if (IsUnder(dir, scanTargetPath))
             {
-                var msg = "Clock-rollback high-water-mark NOT written — the licence file resolves UNDER the scan " +
+                var msg = "The last-run time mark was not written, because the licence file is inside the scan target. The licence file resolves under the scan " +
                     "target path, and writing there would breach the read-only-target pillar. The licence " +
                     "belongs on the tool media; place it off-target to enable rollback detection.";
                 disclosures.Add(msg);
-                footprint.Record(FootprintKind.Other, "licensing", $"Licence: {msg}");
+                footprint.Record(FootprintKind.Other, "licensing", msg);
                 return rollback;
             }
 
@@ -331,7 +331,7 @@ internal sealed class LicenseGate : ILicenseGate
             {
                 File.WriteAllText(hwmPath, now.ToString("u"));
                 footprint.Record(FootprintKind.Other, "licensing",
-                    $"Licence: last-run high-water-mark written to '{hwmPath}' (the tool media / licence-sidecar " +
+                    $"Saved the last-run time mark for licence checks to '{hwmPath}' (the tool media / licence-sidecar " +
                     "location, off-target — never the target disk, read-only pillar).");
             }
         }

@@ -252,7 +252,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var compiled = await YaraRunner.CompileAsync(binary, rules, Id, context.Footprint, ct, context.ScratchDirectory!);
         var outcome = YaraRunner.DescribeCompileFailure(binary, rules, compiled);
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"YARA timing: rules read+hash {readSeconds:0.0}s (one read of '{Path.GetFileName(rules)}'), rules compile {compiled.Seconds:0.0}s, " +
+            $"YARA rules were prepared in {readSeconds + compiled.Seconds:0.0} s. Rules read+hash {readSeconds:0.0}s (one read of '{Path.GetFileName(rules)}'), rules compile {compiled.Seconds:0.0}s, " +
             (outcome is not null ? "the compile did not succeed (see the YARA entries for the reason)."
                 : atScanStart
                     ? "compiled at scan start, alongside collection, whether or not a candidate turns up. A 'yr' child process may appear in live process tables; its process ID is in the YARA entries above."
@@ -725,7 +725,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (suppressedCount > 0)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s). No finding was raised for them; they are counted here (Known-Good Suppression).");
+                    $"Keyword/Hash: known-good suppression matched {suppressedCount} fact{(suppressedCount == 1 ? "" : "s")}. No finding was raised for them; they are counted here (Known-Good Suppression).");
             }
 
             timings.Add($"coalesce+crypto+disclosures {phase.Elapsed.TotalSeconds:0.00}s");
@@ -741,7 +741,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (yaraCandidates.Count > 0 && !context.LabMode)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: {yaraCandidates.Count} {(yaraCandidates.Count == 1 ? "file was" : "files were")} unresolved by the hash tiers and {(yaraCandidates.Count == 1 ? "is a YARA candidate" : "are YARA candidates")}, but the YARA tier is LAB MODE ONLY (full-content rule matching is too slow for on-scene triage), so they were not scanned. Re-run with --lab to scan them.");
+                    $"Keyword/Hash: {yaraCandidates.Count} {(yaraCandidates.Count == 1 ? "file was" : "files were")} not scanned with YARA. The hash tiers left {(yaraCandidates.Count == 1 ? "it" : "them")} unresolved and {(yaraCandidates.Count == 1 ? "it is a YARA candidate" : "they are YARA candidates")}, but the YARA tier runs in Lab Mode only (full-content rule matching is too slow for on-scene triage), so they were not scanned. Re-run with --lab to scan them.");
             }
             else if (context.LabMode)
             {
@@ -884,7 +884,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         finally
         {
             // Written even when a later phase throws, so the phases that ran are still timed.
-            context.Footprint.Record(FootprintKind.Other, Id, "Keyword/Hash timing: " + string.Join("; ", timings) + ".");
+            context.Footprint.Record(FootprintKind.Other, Id, "Keyword and hash matching took this long by phase. Keyword/Hash timing: " + string.Join("; ", timings) + ".");
         }
     }
 
@@ -1154,7 +1154,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
         if (collapsed > 0 || copies > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword, Regex and PII hits: {groups.Count:N0} finding(s) reported, one per distinct value per artifact — {collapsed + groups.Count:N0} occurrence(s) across {groups.Values.Sum(g => g.Places.Count):N0} place(s) are carried on them as 'occurrenceCount' (with pages and the first {MaxOccurrences} occurrences per place as 'occurrences'), every file in 'alsoFoundAt' ({copies:N0} other path(s), uncapped) and every pathless record in 'recordCount'/'records'. " +
+                $"Keyword, Regex and PII hits: {groups.Count:N0} finding{(groups.Count == 1 ? "" : "s")} reported, one per distinct value per artifact — {collapsed + groups.Count:N0} occurrence(s) across {groups.Values.Sum(g => g.Places.Count):N0} place(s) are carried on them as 'occurrenceCount' (with pages and the first {MaxOccurrences} occurrences per place as 'occurrences'), every file in 'alsoFoundAt' ({copies:N0} other path{(copies == 1 ? "" : "s")}, uncapped) and every pathless record in 'recordCount'/'records'. " +
                 "Every place a value was seen is listed on its one finding, and the strongest occurrence sets the severity.");
     }
 

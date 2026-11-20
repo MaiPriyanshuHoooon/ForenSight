@@ -184,8 +184,8 @@ internal static class ContentExtraction
         if (size > MaxInputBytes)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{path}' ({size:N0} bytes) exceeds the {MaxInputBytes / (1024 * 1024)}MB " +
-                "input-size cap — not opened for extraction (hostile-input bound).");
+                $"Content Extraction: {Path.GetFileName(path)} is too large and was not opened. '{path}' ({size:N0} bytes) exceeds the {MaxInputBytes / (1024 * 1024)}MB " +
+                "input-size cap, which protects against hostile files.");
             return Single(Degraded(moduleId, path, format, containerPath, depth,
                 $"input exceeds {MaxInputBytes / (1024 * 1024)}MB cap — not read"));
         }
@@ -196,8 +196,8 @@ internal static class ContentExtraction
         if (format is "doc" or "xls" or "ppt" or "msg" && size > MaxWholeFileLoadBytes)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{path}' ({size:N0} bytes) exceeds the {MaxWholeFileLoadBytes / (1024 * 1024)}MB " +
-                "whole-file-load cap for OLE2/legacy-Office/email formats (medium-2 memory-amplification bound — " +
+                $"Content Extraction: {Path.GetFileName(path)} is too large to open and was not read. '{path}' ({size:N0} bytes) exceeds the {MaxWholeFileLoadBytes / (1024 * 1024)}MB " +
+                "whole-file-load cap for OLE2/legacy-Office/email formats (a memory limit — " +
                 "OpenMcdf/NPOI/MsgReader buffer the entire file in memory at once, unlike the streaming-ish PdfPig/OOXML " +
                 "paths) — not opened for extraction.");
             return Single(Degraded(moduleId, path, format, containerPath, depth,
@@ -244,7 +244,7 @@ internal static class ContentExtraction
             // failure) — walk InnerException so the footprint shows what actually broke, not just the wrapper.
             var description = DescribeException(ex);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{path}' failed to parse as {format} — {description}. Skipped; other files are unaffected.");
+                $"Content Extraction: {Path.GetFileName(path)} could not be read as {format}. '{path}' failed to parse ({description}). Skipped; other files are unaffected.");
             facts = Single(Degraded(moduleId, path, format, containerPath, depth, description));
         }
 
@@ -351,7 +351,7 @@ internal static class ContentExtraction
             if (pageCount > MaxPdfPages)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: '{path}' has {pageCount} pages — text extraction bounded to the first {MaxPdfPages} pages (cap).");
+                    $"Content Extraction: only the first {MaxPdfPages} pages of {Path.GetFileName(path)} were read for text. '{path}' has {pageCount} pages; extraction is capped.");
                 pageCapHit = true;
             }
         }
@@ -379,8 +379,8 @@ internal static class ContentExtraction
             if (ocrBudget.Exhausted)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: '{path}' OCR skipped — the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
-                    "aggregate per-top-level-file OCR budget (medium-1) was already exhausted by earlier work in this " +
+                    $"Content Extraction: {Path.GetFileName(path)} was not read for text because the time allowed was used up. '{path}' OCR skipped: the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
+                    "aggregate per-top-level-file OCR budget was already exhausted by earlier work in this " +
                     "file's own attachment tree.");
                 return BuildFact(moduleId, path, "pdf", "ocr-tesseract+embedded-image", null, false, pageCount, null, containerPath, depth,
                     "aggregate per-file/container OCR time budget exhausted before this PDF could be rasterized", probabilistic: false);
@@ -967,8 +967,8 @@ internal static class ContentExtraction
             if (count >= MaxAttachmentsPerContainer)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: '{containerPath}' has more than {MaxAttachmentsPerContainer} extractable " +
-                    "attachments — remaining not recursed into (bounded, Nuix bottomless-pit lesson).");
+                    $"Content Extraction: only some attachments of {Path.GetFileName(containerPath)} were opened. '{containerPath}' has more than {MaxAttachmentsPerContainer} extractable " +
+                    "attachments; the remaining ones were not opened, to keep the work bounded.");
                 break;
             }
             count++;
@@ -986,7 +986,7 @@ internal static class ContentExtraction
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: attachment '{name}' of '{containerPath}' failed to materialize/parse — {ex.GetType().Name}: {ex.Message}.");
+                    $"Content Extraction: attachment '{name}' of '{containerPath}' could not be opened or read ({ex.GetType().Name}: {ex.Message}).");
             }
             finally
             {
@@ -1006,7 +1006,7 @@ internal static class ContentExtraction
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{path}' OCR skipped — the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
-                "aggregate per-top-level-file OCR budget (medium-1) was already exhausted by earlier work in this " +
+                "aggregate per-top-level-file OCR budget was already exhausted by earlier work in this " +
                 "file's own attachment tree.");
             return BuildFact(moduleId, path, "image", "ocr-tesseract", null, false, 1, null, containerPath, depth,
                 "aggregate per-file/container OCR time budget exhausted before this image could be OCR'd", probabilistic: false);

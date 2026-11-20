@@ -192,7 +192,7 @@ internal sealed class IosBackup
                     if (log.Length > 0)
                     {
                         applied = Checkpoint(main.Path, ct, out var frames);
-                        _walNotes[main.Path] = applied ? $"write-ahead log applied ({frames:N0} frame(s))" : "write-ahead log present, 0 frames applied";
+                        _walNotes[main.Path] = applied ? $"write-ahead log applied ({frames:N0} frame{(frames == 1 ? "" : "s")})" : "write-ahead log present, 0 frames applied";
                     }
                 }
             }

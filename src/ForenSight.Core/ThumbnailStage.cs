@@ -318,7 +318,7 @@ public static class ThumbnailStage
         if (pdfHits == 0)
             return "No hit was inside a PDF.";
         if (renderer is null || string.IsNullOrEmpty(sidecar))
-            return $"{pdfHits:N0} hit(s) inside PDFs were not rendered — no PDF render helper is wired into this run — and show as a text-snippet card.";
+            return $"{pdfHits:N0} hit{(pdfHits == 1 ? "" : "s")} inside PDFs were not rendered — no PDF render helper is wired into this run — and show as a text-snippet card.";
 
         var keys = groups.Keys.ToArray();
         var requests = keys.Select(k => new PdfRenderRequest(k.Path, k.Value.Length == 0 ? null : k.Value,
@@ -329,7 +329,7 @@ public static class ThumbnailStage
         try { outcomes = renderer(requests, thumbsDir, sidecar, footprint, workers, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return $"{pdfHits:N0} hit(s) inside PDFs show as a text-snippet card: the PDF renderer failed as a whole ({ex.GetType().Name}).";
+            return $"{pdfHits:N0} hit{(pdfHits == 1 ? "" : "s")} inside PDFs show as a text-snippet card: the PDF renderer failed as a whole ({ex.GetType().Name}).";
         }
 
         int rendered = 0;
@@ -361,7 +361,7 @@ public static class ThumbnailStage
 
         if (failures.Count == 1 && failures.ContainsKey(PdfHelperUntrusted))
             return $"{PdfHelperUntrusted}: {pdfHits:N0} PDF hits shown as snippets.";
-        return $"PDF page previews: {rendered:N0} of {pdfHits:N0} hit(s) inside PDFs got a page render ({keys.Length:N0} distinct file/value pair(s), " +
+        return $"PDF page previews: {rendered:N0} of {pdfHits:N0} hit{(pdfHits == 1 ? "" : "s")} inside PDFs got a page render ({keys.Length:N0} distinct file/value pair{(keys.Length == 1 ? "" : "s")}, " +
                $"{clock.Elapsed.TotalSeconds:F1} s); the rest show as a text-snippet card — " +
                (failures.Count == 0 ? "none failed" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ".";
     }

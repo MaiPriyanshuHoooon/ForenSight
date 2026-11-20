@@ -99,8 +99,8 @@ internal static class HashsetLoader
             if (truncated)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"Keyword/Hash: known-bad hashset '{Path.GetFileName(file)}' exceeded the loader's " +
-                    $"{MaxHashsetFileBytes / (1024 * 1024)}MB/{MaxHashsetEntries:N0}-entry safety cap — " +
+                    $"Keyword/Hash: the known-bad hashset '{Path.GetFileName(file)}' was only partly loaded. It exceeded the loader's " +
+                    $"{MaxHashsetFileBytes / (1024 * 1024)}MB/{MaxHashsetEntries:N0}-entry safety cap and was " +
                     "truncated (some entries not loaded; the size-prefilter built from this file is incomplete).");
             }
             if (entries.Count == 0)
@@ -134,9 +134,9 @@ internal static class HashsetLoader
             if (truncated)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} hashset '{Path.GetFileName(file)}' " +
-                    $"exceeded the loader's {maxBytes / (1024 * 1024)}MB/{maxEntries:N0}-entry " +
-                    "safety cap — truncated (some entries not loaded). This is a corrupt/hostile-file backstop " +
+                    $"Keyword/Hash: the {(knownGood ? "known-good" : "known-bad")} hashset '{Path.GetFileName(file)}' was only partly loaded. " +
+                    $"It exceeded the loader's {maxBytes / (1024 * 1024)}MB/{maxEntries:N0}-entry " +
+                    "safety cap and was truncated (some entries not loaded). This is a corrupt/hostile-file backstop " +
                     "for TEXT hashsets only; NSRL-scale sets ship as a .hashidx binary index, which this loader " +
                     "skips entirely and MappedFileHashSetStore mmaps without any entry cap.");
             }

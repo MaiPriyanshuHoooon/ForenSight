@@ -57,7 +57,7 @@ internal sealed class OwnRunPaths
         if (_outputSkips == 0)
             return;
         footprint.Record(FootprintKind.Other, moduleId,
-            $"{label}: did not enter {_outputSkips:N0} director(ies) at or inside this run's own --output folder " +
+            $"{label}: skipped this scan's own output folder. {_outputSkips:N0} director{(_outputSkips == 1 ? "y was" : "ies were")} not entered, at or inside this run's own --output folder " +
             $"('{string.Join("' / '", _outputRoots)}'), which includes this run's .forensight-scratch working copies. " +
             "It is written by ForenSight during this run — a sibling module's " +
             "RAM image, carved files or working copies — so it is ForenSight reading itself back, not evidence. " +

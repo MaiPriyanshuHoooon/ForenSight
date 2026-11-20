@@ -112,7 +112,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
                     {
                         softCapWarned = true;
                         footprint.Record(FootprintKind.Other, "search.contentindex",
-                            $"Content index soft limit exceeded: indexed text passed {_softCapBytes:N0} bytes (soft limit, set with --index-soft-cap-mb). Indexing continues; the resulting .db on the --output media may be large.");
+                            $"The search index passed its soft size limit. Indexed text passed {_softCapBytes:N0} bytes (soft limit, set with --index-soft-cap-mb). Indexing continues; the resulting .db on the --output media may be large.");
                     }
                 }
             }
@@ -126,7 +126,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
             {
                 // Degrade, never abort the scan: facts.json and the report still get written; no index, no plaintext file.
                 footprint.Record(FootprintKind.Other, "search.contentindex",
-                    $"Content-search index not exported: the in-memory index could not be serialised ({ex.GetType().Name}: {ex.Message}). " +
+                    $"The search index was not saved. The in-memory index could not be serialised ({ex.GetType().Name}: {ex.Message}). " +
 "No content-index.fts.db was written and no plaintext copy of the index exists on disk. facts.json and report.html are unaffected. Run again with --export-index on a build whose bundled SQLite supports sqlite3_serialize.");
                 return;
             }
@@ -146,7 +146,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
             : "licence + controller-serial HKDF — unreadable off the creating USB";
 
         footprint.Record(FootprintKind.Other, "search.contentindex",
-            $"Content-search index exported to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +
+            $"The search index was saved, encrypted, to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +
 $"It holds extracted evidence content at rest (document and OCR text, and any personal data in it), encrypted with AES-256-GCM; key class: {keyClassName}. " +
 $"Indexed {indexedFactCount:N0} of {facts.Count:N0} artefacts ({indexedTextBytes:N0} bytes of text). The export was requested with --export-index; the in-memory store is not written and is wiped on exit. " +
 "Handle this file as evidence and store it securely." +

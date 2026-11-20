@@ -29,7 +29,7 @@ internal static class ExternalIpProbe
         if (!context.ExternalIpOptIn)
         {
             context.Footprint.Record(FootprintKind.Network, moduleId,
-                $"{subArtifact}: not sought — the external-IP lookup is opt-in (--external-ip) and was " +
+                $"The external IP lookup was not run. It is opt-in (--external-ip) and was " +
                 "not enabled for this run. No outbound request was made and no packet left this host. " +
                 "The absence of an external IP in this report is a deliberate choice, not a finding " +
                 "that the target has no internet connectivity.");
@@ -39,7 +39,7 @@ internal static class ExternalIpProbe
         if (!NetworkInterface.GetIsNetworkAvailable())
         {
             context.Footprint.Record(FootprintKind.Network, moduleId,
-                $"{subArtifact}: skipped — no network interface available (offline-first).");
+                $"The external IP lookup was skipped because no network interface is available (offline-first).");
             return null;
         }
 
@@ -48,13 +48,13 @@ internal static class ExternalIpProbe
         {
             var ip = await http.GetStringAsync("https://api.ipify.org", ct);
             context.Footprint.Record(FootprintKind.Network, moduleId,
-                $"{subArtifact}: get https://api.ipify.org succeeded.");
+                $"The external IP lookup fetched the public address. The request to https://api.ipify.org succeeded.");
             return ip.Trim();
         }
         catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)
         {
             context.Footprint.Record(FootprintKind.Network, moduleId,
-                $"{subArtifact}: attempted and failed — {ex.GetType().Name}: {ex.Message}");
+                $"The external IP lookup failed. The request was attempted ({ex.GetType().Name}: {ex.Message}).");
             return null;
         }
     }

@@ -81,7 +81,7 @@ internal static class DeviceFingerprint
         }
         foreach (var e in entries)
             footprint.Record(e.Kind, e.ModuleId,
-                $"[performed once for this process at {e.TimestampUtc:HH:mm:ss.fff}Z and reused] {e.Detail}");
+                $"{e.Detail} [performed once for this process at {e.TimestampUtc:HH:mm:ss.fff}Z and reused]");
         return result;
     }
 

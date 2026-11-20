@@ -93,7 +93,7 @@ internal static class LiveNetworkEnrichment
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: {joined} socket row(s) joined to this run's own process snapshot for the owning " +
+            $"Linked {joined:N0} network connection{(joined == 1 ? "" : "s")} to the program that owns each. The match used this run's own process list, for the owning " +
             "command and its parent PID. The join is by PID within one snapshot — a PID that exited and was " +
             "reused between the two reads would join to the wrong process, which is inherent to any live " +
             "socket→process attribution and is why the raw PID is kept on the row.");
@@ -108,7 +108,7 @@ internal static class LiveNetworkEnrichment
         if (!context.ReverseDnsOptIn)
         {
             context.Footprint.Record(FootprintKind.Network, moduleId,
-                "Live/IoC: reverse DNS (PTR) not performed — --reverse-dns was not set. No name-resolution " +
+                "Host names were not looked up because --reverse-dns was not set. No name-resolution " +
                 "query left this host. A blank hostname column therefore means 'not looked up', not 'no " +
                 "reverse record exists'.");
             return resolved;
@@ -124,7 +124,7 @@ internal static class LiveNetworkEnrichment
             .ToList();
 
         context.Footprint.Record(FootprintKind.Network, moduleId,
-            $"Live/IoC reverse DNS ran: {targets.Count} distinct remote address(es) submitted for PTR " +
+            $"Looked up host names for {targets.Count} remote address{(targets.Count == 1 ? "" : "es")} over the network. They were submitted for PTR " +
             "resolution from the target machine, using whatever resolver that machine is configured to use. " +
             "Each lookup is outbound network traffic the operator initiated and cannot recall; it is visible " +
             $"to that resolver and to anything on the path, and may appear in the target's own logs. Capped " +

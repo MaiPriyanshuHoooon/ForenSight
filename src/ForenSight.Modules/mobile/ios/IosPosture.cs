@@ -150,9 +150,9 @@ internal static class IosPosture
         }
         var described = DescribeProfiles(profiles, ordered);
         if (unreadable > 0)
-            described = (described == "none installed" ? "" : described + "\n") + $"{unreadable} profile file(s) unreadable (could not be extracted or parsed)";
+            described = (described == "none installed" ? "" : described + "\n") + $"{unreadable} profile file{(unreadable == 1 ? "" : "s")} unreadable (could not be extracted or parsed)";
         if (oversized > 0)
-            described = (described == "none installed" ? "" : described + "\n") + $"{oversized} profile file(s) larger than the {IosBackup.PlistCap / (1024 * 1024)} MiB size cap, not read";
+            described = (described == "none installed" ? "" : described + "\n") + $"{oversized} profile file{(oversized == 1 ? "" : "s")} larger than the {IosBackup.PlistCap / (1024 * 1024)} MiB size cap, not read";
         fields["mdm_profiles"] = described;
         // Identifiers and UUIDs, so an indicator naming a profile by either can match.
         fields["mdm_profile_ids"] = PhoneFacts.Join(profiles.SelectMany(p => new[] { p.Identifier, p.Uuid }).Concat(ordered).Distinct(StringComparer.OrdinalIgnoreCase));

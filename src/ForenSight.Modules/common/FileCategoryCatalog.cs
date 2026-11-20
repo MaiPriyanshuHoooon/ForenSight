@@ -59,7 +59,7 @@ internal static class FileCategoryCatalog
             var externalRules = ParseCatalog(externalJson);
             rules.AddRange(externalRules);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Categories: Lab Mode external catalogue override merged {externalRules.Count} rule(s) from '{overridePath}'.");
+                $"File Categories: Lab Mode external catalogue override merged {externalRules.Count} rule{(externalRules.Count == 1 ? "" : "s")} from '{overridePath}'.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

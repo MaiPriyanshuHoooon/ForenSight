@@ -155,7 +155,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var facts = new List<Fact>(agent?.Facts ?? new List<Fact>());
         var unselectedFromApp = facts.RemoveAll(f => f.SubArtifact != PhoneFacts.Device && !PhoneDataCategories.SelectedFor(TargetKind.AndroidDevice, selection, f.SubArtifact));
         if (unselectedFromApp > 0)
-            Disclose(context, $"Android Phone: {unselectedFromApp:N0} row(s) the Collector app streamed belong to categories not selected by the operator and were dropped (they remain in the saved raw stream).");
+            Disclose(context, $"Android Phone: {unselectedFromApp:N0} row{(unselectedFromApp == 1 ? "" : "s")} the Collector app streamed belong to categories not selected by the operator and were dropped (they remain in the saved raw stream).");
         var provenance = new List<string>();
 
         // 2. The ADB fallback, per artifact the app did not deliver.
@@ -203,7 +203,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             else if (agent is not null && agent.Done.ContainsKey(artifact) && !agent.Errors.ContainsKey(artifact))
                 provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
             else if (facts.Count(f => ArtifactOf(f) == artifact) is var partial and > 0)
-                provenance.Add($"{artifact}: PARTIAL — {partial:N0} row(s) arrived before the Collector app stopped; {name} has no ADB fallback, " +
+                provenance.Add($"{artifact}: PARTIAL — {partial:N0} row{(partial == 1 ? "" : "s")} arrived before the Collector app stopped; {name} has no ADB fallback, " +
                     "so the list is incomplete" + (agent?.Errors.GetValueOrDefault(artifact) is { } perr ? $" (the app reported: {perr})" : ""));
             else
                 provenance.Add($"{artifact}: Not collected: {name} can only be read by the Collector app" +
@@ -244,7 +244,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         evidence.Write(context, Id, phoneFolder);
 
         Disclose(context, "Android Phone: what was collected and how — " + string.Join("; ", provenance) +
-            $". {named:N0} message/call row(s) were given a contact name from the phone's address book.");
+            $". {named:N0} message/call row{(named == 1 ? "" : "s")} were given a contact name from the phone's address book.");
         Disclose(context, "Android Phone coverage note: WhatsApp, Telegram, Instagram and Signal chat databases, browser history and every " +
             "other app's private files are not readable at the logical level — Android's app sandbox blocks every non-root reader, the " +
             "Collector app included. Their absence here is a limit of the method, not evidence that they are empty.");
@@ -266,7 +266,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         for (var i = 0; i < facts.Count; i++)
             if (facts[i].SubArtifact == PhoneFacts.InstalledApplications && AndroidApps.WithTakeover(facts[i].Fields, accessibility, listeners, admins) is var withTakeover && !ReferenceEquals(withTakeover, facts[i].Fields))
                 facts[i] = facts[i] with { Fields = withTakeover };
-        Disclose(context, $"Android Phone: takeover access (accessibility service, notification listener, device admin) is read from 'settings get secure enabled_accessibility_services', 'enabled_notification_listeners' and the active admins in 'dumpsys device_policy' — {accessibility.Count:N0}, {listeners.Count:N0} and {admins.Count:N0} package(s) found.");
+        Disclose(context, $"Android Phone: takeover access (accessibility service, notification listener, device admin) is read from 'settings get secure enabled_accessibility_services', 'enabled_notification_listeners' and the active admins in 'dumpsys device_policy' — {accessibility.Count:N0}, {listeners.Count:N0} and {admins.Count:N0} package{(admins.Count == 1 ? "" : "s")} found.");
         deviceFields["device_owner"] = deviceOwner;
         deviceFields["profile_owner"] = profileOwner;
         if (deviceOwner is null)
@@ -290,14 +290,14 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var dump = await Run("dumpsys", "wifi");
         var r = AndroidWifi.Parse(list, dump);
         facts.AddRange(r.Networks.Select(n => AndroidWifi.ToFact(Id, n)));
-        Disclose(context, $"Android Wi-Fi Networks: {r.Networks.Count:N0} saved network(s), one row each — 'cmd wifi list-networks' listed {r.ListRows:N0} (Android 11+ only), the Configured networks section of 'dumpsys wifi' held {r.DumpRows:N0}; " +
+        Disclose(context, $"Android Wi-Fi Networks: {r.Networks.Count:N0} saved network{(r.Networks.Count == 1 ? "" : "s")}, one row each — 'cmd wifi list-networks' listed {r.ListRows:N0} (Android 11+ only), the Configured networks section of 'dumpsys wifi' held {r.DumpRows:N0}; " +
             $"a network both saw is one row naming both sources. {r.NotUsers:N0} Passpoint, carrier-provisioned, app-suggested or temporary network(s) were removed at collection — they are not networks the person joined. " +
-            $"Wi-Fi passwords are never recorded; {r.PasswordLinesRedacted:N0} line(s) in the phone's output exposed a password-like value and were left out." +
+            $"Wi-Fi passwords are never recorded; {r.PasswordLinesRedacted:N0} line{(r.PasswordLinesRedacted == 1 ? "" : "s")} in the phone's output exposed a password-like value and were left out." +
             (list is null ? " 'cmd wifi list-networks' was refused or is not supported on this Android version." : "") + (dump is null ? " 'dumpsys wifi' was refused." : ""));
         if (dump is not null && !r.DumpSection)
             Disclose(context, "Android Wi-Fi Networks: the 'WifiConfigManager - Configured networks Begin/End' markers were missing or appeared more than once in 'dumpsys wifi', so no dumpsys row was read (a nearby access point's name can imitate a marker).");
         if (r.DumpOnly > 0)
-            Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network(s) were not in the 'cmd wifi list-networks' answer and were not recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
+            Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network{(r.DumpOnly == 1 ? "" : "s")} were not in the 'cmd wifi list-networks' answer and were not recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
         if (r.Unrecognised is { } sample)
             Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen (passwords masked) — {sample}.");
         Disclose(context, "Android Wi-Fi Networks: unverified on hardware — the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
@@ -332,7 +332,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
                     {
                         parsed = AdbSystemCollectors.Reconcile(parsed, AdbSystemCollectors.ParsePmList(systemList), AdbSystemCollectors.ParsePmList(userList), out rejected);
                         checkedNote = "system/user status from 'pm list packages -s/-3'" + (rejected > 0
-                            ? $"; {rejected:N0} dumpsys block(s) REJECTED (a package pm does not list, or listed twice — the sign of a versionName " +
+                            ? $"; {rejected:N0} dumpsys block{(rejected == 1 ? "" : "s")} REJECTED (a package pm does not list, or listed twice — the sign of a versionName " +
                               "that imitates dumpsys's own lines); each user app among them is kept with its name only; "
                             : "; ");
                     }
@@ -442,12 +442,12 @@ public sealed class AndroidPhoneModule : ICollectorModule
             }
             kept.Add(f);
         }
-        Disclose(context, $"Android Phone system-activity exclusions: Installed Applications — {appsDropped:N0} of {appsTotal:N0} package(s) removed " +
+        Disclose(context, $"Android Phone system-activity exclusions: Installed Applications — {appsDropped:N0} of {appsTotal:N0} package{(appsTotal == 1 ? "" : "s")} removed " +
             "as preinstalled system packages with no launcher entry (libraries, services, overlays: nothing a person opens); user-installed apps and " +
-            $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice(s) removed as the " +
+            $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice{(usageTotal == 1 ? "" : "s")} removed as the " +
             "firmware's own home screen, System ui or keyboard coming to the front between real app switches (named packages that the phone " +
             "also reports as system; an installed app is never removed for its name). Messages, calls and contacts are never filtered." +
-            (ownRows > 0 ? $" {ownRows:N0} row(s) about ForenSight's own Collector app ({CollectorSession.Package}), present only because this scan installed it, were removed." : ""));
+            (ownRows > 0 ? $" {ownRows:N0} row{(ownRows == 1 ? "" : "s")} about ForenSight's own Collector app ({CollectorSession.Package}), present only because this scan installed it, were removed." : ""));
         return kept;
     }
 
@@ -457,7 +457,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             Disclose(context, "Android Phone: the Collector app reported reader errors — " +
                 string.Join("; ", agent.Errors.Select(e => $"{e.Key}: {e.Value}")) + ". Those artifacts take the ADB fallback where one exists.");
         if (agent.MalformedLines > 0 || agent.UnknownTypes.Count > 0)
-            Disclose(context, $"Android Phone: {agent.MalformedLines:N0} malformed line(s) and {agent.UnknownTypes.Values.Sum():N0} record(s) of an unknown type " +
+            Disclose(context, $"Android Phone: {agent.MalformedLines:N0} malformed line{(agent.MalformedLines == 1 ? "" : "s")} and {agent.UnknownTypes.Values.Sum():N0} record(s) of an unknown type " +
                 $"({string.Join(", ", agent.UnknownTypes.Keys)}) in the app's stream were not turned into artefacts; they remain in the saved raw stream.");
     }
 

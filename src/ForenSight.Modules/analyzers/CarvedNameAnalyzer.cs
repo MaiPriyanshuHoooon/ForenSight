@@ -150,7 +150,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
             {
                 implausible++;
                 findings.Add(Unnamed(carve, offset,
-                    $"the carved object is {carveSize:N0} byte(s) but this record only ever allocated " +
+                    $"the carved object is {carveSize:N0} byte{(carveSize == 1 ? "" : "s")} but this record only ever allocated " +
                     $"{allocated:N0}. The carve ran past the end of this record's own content, so the bytes " +
                     "beyond it belong to something else and the name cannot be attributed.",
                     fields.GetValueOrDefault("file_name")));
@@ -174,8 +174,8 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
                     ["naming_confidence"] = "corroborated",
                     ["corroboration"] =
                         $"the deleted $MFT record's data run begins at exactly this carve offset " +
-                        $"(LCN start = 0x{offset:x}), the carved {carveSize:N0} byte(s) fit inside the " +
-                        $"{allocated:N0} byte(s) it allocated, and no other deleted record claims this offset",
+                        $"(LCN start = 0x{offset:x}), the carved {carveSize:N0} byte{(carveSize == 1 ? "" : "s")} fit inside the " +
+                        $"{allocated:N0} byte{(allocated == 1 ? "" : "s")} it allocated, and no other deleted record claims this offset",
                     ["ceiling"] =
                         "This is the record that LAST held these clusters, as far as this scan can see. An " +
                         "$MFT record is a reusable slot, so a name is a corroborated attribution and not a " +
@@ -332,7 +332,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
             return 0;
         }
         var only = votes.First();
-        note = $"derived from {only.Value} record(s), unanimously";
+        note = $"derived from {only.Value} record{(only.Value == 1 ? "" : "s")}, unanimously";
         return only.Key;
     }
 

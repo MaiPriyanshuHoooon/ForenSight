@@ -241,7 +241,7 @@ public sealed class NtfsCollectionScope
     {
         if (WholeVolume)
             return $"{subArtifact}: collection scope — {Reason}. This walk enumerated the entire volume; " +
-                   $"nothing was excluded by scope. {kept:N0} record(s) collected.";
+                   $"nothing was excluded by scope. {kept:N0} record{(kept == 1 ? "" : "s")} collected.";
 
         var roots = new List<string> { "\\ (files sitting directly at the volume root)" };
         roots.AddRange(_topLevelDirectories.Select(d => "\\" + d));
@@ -258,15 +258,15 @@ public sealed class NtfsCollectionScope
                $"deferred-delete holding area a file is moved into when it is unlinked with a handle still " +
                $"open — the filesystem talking to itself, where no user can place anything. \\$Recycle.Bin is " +
                $"not excluded: it is user-reachable and is exactly what the deleted tiers exist to read). " +
-               $"{kept:N0} record(s) " +
-               $"collected. {OutOfScope:N0} record(s) resolved to a path inside one of those narrowed " +
+               $"{kept:N0} record{(kept == 1 ? "" : "s")} " +
+               $"collected. {OutOfScope:N0} record{(OutOfScope == 1 ? "" : "s")} resolved to a path inside one of those narrowed " +
                $@"trees — the \{OsPayloadTree} vendor payload (component store, driver store, servicing and " +
                "update caches), the Store package payload, or NTFS's own $Extend metadata tree — and were not collected: they are not in facts.json and not in the report. That is a declared " +
                "collection scope, not a suppression rule: it was fixed before the volume was read, it is " +
                "reproducible, and it is listed above in full so an examiner can state exactly what was and was " +
                "not looked at. Re-run with --all-filesystem-records to enumerate the whole volume." +
                (Unlocated > 0
-                   ? $" A further {Unlocated:N0} record(s) carry no resolved path; they were kept, since an " +
+                   ? $" A further {Unlocated:N0} record{(Unlocated == 1 ? "" : "s")} carry no resolved path; they were kept, since an " +
                      "unlocated record cannot be shown to be outside the scope and dropping it would turn a " +
                      "path-resolution failure into missing evidence."
                    : string.Empty);

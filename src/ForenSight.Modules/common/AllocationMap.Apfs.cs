@@ -307,9 +307,9 @@ internal static partial class AllocationMap
             }
 
         var label = $"APFS container (block {bs:N0} B, checkpoint xid {bestXid}; {bitmapFree:N0} free " +
-                    $"block(s) from the space-manager bitmap + {walked:N0} recently-freed block(s) from the free queue)" +
+                    $"block(s) from the space-manager bitmap + {walked:N0} recently-freed block{(walked == 1 ? "" : "s")} from the free queue)" +
                     (containerSlackBytes > 0
-                        ? $" + {containerSlackBytes:N0} byte(s) of container slack past the container's own declared end " +
+                        ? $" + {containerSlackBytes:N0} byte{(containerSlackBytes == 1 ? "" : "s")} of container slack past the container's own declared end " +
                           "(the container is smaller than its partition/surface — over-inclusion, never omission)"
                         : "");
         return new FreeSpace(true, label, extents, bs, caveat);
@@ -341,7 +341,7 @@ internal static partial class AllocationMap
 
         var parts = new List<string>();
         if (unresolved > 0)
-            parts.Add($"APFS: the encryption state of {unresolved} volume(s) could not be read (their " +
+            parts.Add($"APFS: the encryption state of {unresolved} volume{(unresolved == 1 ? "" : "s")} could not be read (their " +
                       "superblocks are not reachable through a single-leaf container object map), so " +
                       "whether this container's free space holds plaintext is unknown — not established as plaintext.");
 
@@ -356,7 +356,7 @@ internal static partial class AllocationMap
                       "\"unreadable\", not \"nothing was deleted\". Logical acquisition of the unlocked, mounted " +
                       "volume is the route to this machine's content.");
         else if (encryptedNames.Count > 0 && plainNames.Count > 0)
-            parts.Add($"APFS: {encryptedNames.Count} of {resolved} volume(s) in this container are encrypted " +
+            parts.Add($"APFS: {encryptedNames.Count} of {resolved} volume{(resolved == 1 ? "" : "s")} in this container are encrypted " +
                       $"({string.Join(", ", encryptedNames)}); {string.Join(", ", plainNames)} are not. Free " +
                       "space is pooled at container level and APFS records no owner for a freed block, so any " +
                       "region carved here may be ciphertext left by an encrypted volume. A carved object that " +

@@ -30,7 +30,7 @@ internal static class ActiveNetworkSweep
         var pre = await readPassiveArpCache();
         if (pre is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: ARP-cache read failed — the passive_arp_cache/active_sweep provenance diff cannot " +
+                "The ARP cache could not be read before the sweep. The passive_arp_cache/active_sweep provenance diff cannot " +
                 "be trusted for this pass; any device reported below is conservatively tagged " +
                 "passive_arp_cache rather than risking a false active_sweep attribution.");
 
@@ -42,7 +42,7 @@ internal static class ActiveNetworkSweep
         if (post is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: post-sweep ARP-cache re-read failed — cannot confirm which devices, if any, the " +
+                "The ARP cache could not be read again after the sweep. It cannot be confirmed which devices, if any, the " +
                 "sweep surfaced; falling back to the pre-sweep snapshot only.");
             return pre is null ? Array.Empty<Fact>() : Tag(pre, "passive_arp_cache");
         }
@@ -116,15 +116,15 @@ internal static class ActiveNetworkSweep
 
         var subnetList = string.Join(", ", subnets.Select(s => s.ToString()));
         context.Footprint.Record(FootprintKind.Network, moduleId,
-            $"Live/IoC active sweep ran: subnet(s) {subnetList} swept, {attempted} address(es) " +
-            $"probed on port {DiscardPort} (discard, no reply read), of which {accepted} UDP datagram(s) were " +
+            $"Network sweep ran on {subnetList}. {attempted} address{(attempted == 1 ? " was" : "es were")} " +
+            $"probed on port {DiscardPort} (discard, no reply read), of which {accepted} UDP datagram{(accepted == 1 ? "" : "s")} were " +
             $"accepted by the local IP stack and {attempted - accepted} were refused by it (EHOSTUNREACH/ENOBUFS " +
             "— the normal result when a neighbour entry for that address already exists but is unresolved, e.g. " +
             "from an earlier sweep in this same investigation). Each attempted address causes the local IP " +
             "stack to solicit that address unless the send failed before reaching the wire, so probed addresses " +
             "are potentially observable by anything on that LAN segment. No reverse-DNS or other name " +
             "resolution was performed. This also causes the seized host's own ARP/neighbour cache to gain or " +
-            $"refresh an entry — resolved or (incomplete) — for each of the {attempted} probed address(es) " +
+            $"refresh an entry — resolved or (incomplete) — for each of the {attempted} probed address{(attempted == 1 ? "" : "es")} " +
             $"across {subnetList}; any entry left (incomplete) is a non-answering address ForenSight itself " +
             "created and is not evidence of prior target activity. Any device tagged active_sweep in the " +
             "resulting artefacts is one that first appeared in the cache during or after this window — that is " +
@@ -139,7 +139,7 @@ internal static class ActiveNetworkSweep
     private static SweepOutcome Skip(CollectionContext context, string moduleId, string reason)
     {
         context.Footprint.Record(FootprintKind.Network, moduleId,
-            $"Live/IoC active sweep not run — {reason}. Passive ARP-cache read is the only connected-device " +
+            $"Network sweep did not run: {reason}. Passive ARP-cache read is the only connected-device " +
             "surface for this pass.");
         return new SweepOutcome(false, Array.Empty<SweptSubnet>(), 0, reason);
     }

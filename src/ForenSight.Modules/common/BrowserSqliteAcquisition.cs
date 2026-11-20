@@ -106,14 +106,14 @@ internal static class BrowserSqliteAcquisition
                     }
                     // Disclosed only once the copy actually opened, so a store SQLite rejects gets one "skipped" line, not a copy line too.
                     footprint.Record(FootprintKind.Other, moduleId, wal is not null
-                        ? $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal pair ({main.Length + wal.Length:N0} bytes) " +
+                        ? $"{subArtifact}: copied the live database '{Path.GetFileName(dbPath)}' and its write-ahead log to read it ({main.Length + wal.Length:N0} bytes). The main+wal pair was byte-copied " +
                           "through the vetted handles into ephemeral scratch and opened the copy read-write so SQLite checkpoints the WAL " +
                           "there (it rebuilds the -shm itself); the on-target path was only ever read, never opened read-write."
                         : $"{subArtifact}: '{Path.GetFileName(dbPath)}' ({main.Length:N0} bytes) byte-copied through the vetted handle into ephemeral scratch; " +
                           "the copy was read immutable and deleted when its connection closed — SQLite never opened the target path.");
                     if (!stable)
                         footprint.Record(FootprintKind.Other, moduleId,
-                            $"{subArtifact}: '{Path.GetFileName(dbPath)}' (database change counter or WAL salts) changed while it was being copied (live store), " +
+                            $"{subArtifact}: '{Path.GetFileName(dbPath)}' changed while it was being copied. Its database change counter or WAL salts changed (live store), " +
                             "even after one retry — the scratch copy may mix two moments in time; treat rows near the scan time as unsettled.");
                     if (wal is null)
                         DiscloseJournal(journalPath, dbPath, moduleId, subArtifact, footprint);
@@ -128,14 +128,14 @@ internal static class BrowserSqliteAcquisition
             {
                 // Linux /proc/self/fd/N is a symlink SQLite resolves back to the path name, and Windows has no equivalent, so the store is refused rather than reopened.
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"{subArtifact}: '{Path.GetFileName(dbPath)}' not read — {copyRefusal}, and opening it in place by name is refused since a file swapped onto that " +
+                    $"{subArtifact}: '{Path.GetFileName(dbPath)}' was not read. {copyRefusal}, and opening it in place by name is refused since a file swapped onto that " +
                     "path after it was vetted (FIFO, symlink) could reach SQLite. A sparse store over the copy cap or a full scratch volume can force this; free scratch space and re-run to read it.");
                 return null;
             }
 
             // macOS: /dev/fd/N reopens the vetted descriptor itself (verified: a FIFO swapped onto the path afterwards is never seen); immutable=1 takes no locks and creates nothing.
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: '{Path.GetFileName(dbPath)}' read immutable through its already-vetted descriptor (/dev/fd) instead of a scratch copy since {copyRefusal}.{missing}");
+                $"{subArtifact}: '{Path.GetFileName(dbPath)}' was read in place, without a copy, because {copyRefusal}. It was read immutable through its already-vetted descriptor (/dev/fd).{missing}");
             if (wal is null)
                 DiscloseJournal(journalPath, dbPath, moduleId, subArtifact, footprint);
             var roConn = new SqliteConnection(SqliteGuard.ImmutableConnectionString($"/dev/fd/{main.SafeFileHandle.DangerousGetHandle()}"));
@@ -146,7 +146,7 @@ internal static class BrowserSqliteAcquisition
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: skipped '{Path.GetFileName(dbPath)}' — {ex.GetType().Name}: {ex.Message}. " +
+                $"{subArtifact}: skipped '{Path.GetFileName(dbPath)}' ({ex.GetType().Name}: {ex.Message}). " +
                 "A hard exclusive lock (Windows) would require a raw-volume NTFS reader (" +
                 "machinery, not yet built) to recover; not attempted this round.");
             return null;
@@ -169,7 +169,7 @@ internal static class BrowserSqliteAcquisition
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: '{Path.GetFileName(dbPath)}' has a -wal that is a symbolic link, not a regular file or unreadable; it was not replayed.");
+                $"{subArtifact}: the write-ahead log of '{Path.GetFileName(dbPath)}' was not replayed. The -wal is a symbolic link, not a regular file, or unreadable.");
         }
         return null;
     }

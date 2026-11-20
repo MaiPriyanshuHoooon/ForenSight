@@ -38,7 +38,7 @@ internal sealed class PhoneEvidenceManifest(string caseRoot, string fileName = P
             rows = _rows.OrderBy(r => r.PhonePath, StringComparer.Ordinal).ThenBy(r => r.UsedFor, StringComparer.Ordinal).Distinct().ToArray();
         if (rows.Length == 0)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone evidence manifest: {fileName} not written — no file was read from the phone.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone evidence manifest was not written because no file was read from the phone ({fileName}).");
             return;
         }
         try
@@ -49,14 +49,14 @@ internal sealed class PhoneEvidenceManifest(string caseRoot, string fileName = P
                 sb.Append(string.Join(',', new[] { r.PhonePath, r.ObjectHashed, r.Sha256, r.Size, r.StoredAs, r.UsedFor }.Select(CsvCell.Quote))).Append("\r\n");
             File.WriteAllText(Path.Combine(phoneFolder, fileName), sb.ToString(), new UTF8Encoding(false));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Phone evidence manifest: phone/{fileName} lists the {rows.Length:N0} file(s) ForenSight read from the phone — where each sits on the phone, what was hashed, its SHA-256 and size, " +
+                $"Phone evidence manifest lists {rows.Length:N0} file{(rows.Length == 1 ? "" : "s")} read from the phone (phone/{fileName}). It gives where each sits on the phone, what was hashed, its SHA-256 and size, " +
                 "where the kept copy is, and what it was used for. A database's SHA-256 is of the decrypted copy that was parsed; that copy lives only in scratch and is deleted at the end of the run, " +
                 "so the kept evidence is the encrypted backup file named under Stored As. Listed in SHA256SUMS.txt. A CSV only: it is not a report table and has no artefacts. " +
                 "A cell starting with '=', '+', '-', '@', tab or cr is prefixed with an apostrophe so a spreadsheet does not run it.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone evidence manifest: {fileName} could not be written — {ex.GetType().Name}: {ex.Message}.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone evidence manifest could not be written ({fileName}: {ex.GetType().Name}: {ex.Message}).");
         }
     }
 }

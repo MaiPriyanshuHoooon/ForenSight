@@ -62,10 +62,10 @@ internal static class GamingAccountCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId, read == 0
-            ? $"{SubArtifact}: no Steam loginusers.vdf was found at any known location for this host, so no gaming " +
+            ? $"{SubArtifact}: no Steam login file (loginusers.vdf) was found on this host. So no gaming " +
               "account identifier could be recovered. That is 'no login config present', not 'no gaming account was " +
               "used' — an account signed in through a browser, a console, or another machine leaves nothing here."
-            : $"{SubArtifact}: recovered {facts.Count} account identifier(s) from {read} Steam login config(s). " +
+            : $"{SubArtifact}: recovered {facts.Count} account identifier{(facts.Count == 1 ? "" : "s")} from {read} Steam login config{(read == 1 ? "" : "s")}. " +
               "Account metadata only — no chat log, friends list or game content was read. A SteamID64 is the " +
               "identifier legal process to the platform operator is addressed to.");
 
@@ -84,7 +84,7 @@ internal static class GamingAccountCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubArtifact}: '{path}' not read — {ex.GetType().Name}: {ex.Message}.");
+                $"{SubArtifact}: could not read '{path}' ({ex.GetType().Name}: {ex.Message}).");
             yield break;
         }
 

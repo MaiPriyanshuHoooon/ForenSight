@@ -35,7 +35,7 @@ internal static class EncryptionFileTriage
         var facts = new List<Fact>();
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Encryption/FDE file-triage enabled: the EFS/attribute bit is read from directory " +
+            "Encryption file triage is on. The EFS/attribute bit is read from directory " +
             "metadata already in hand (no body read); the archive-encryption bit and Shannon-entropy " +
             "container heuristic open only the walk's unclassified residue files that pass the size gate " +
             $"(≥ {thresholds.MinSizeBytes:N0} bytes), for a bounded {SampleBytes}-byte first-block read. " +
@@ -86,7 +86,7 @@ internal static class EncryptionFileTriage
                 continue;
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Encryption/FDE: sampled '{EncryptionScan.Sanitize(path)}' ({size:N0} bytes) — first-block read of {header.Length} bytes (read-only) for the container/archive heuristic.");
+                $"Read the first {header.Length} bytes of {System.IO.Path.GetFileName(EncryptionScan.Sanitize(path))} to check for encryption. '{EncryptionScan.Sanitize(path)}' ({size:N0} bytes): first-block read (read-only) for the container/archive heuristic.");
 
             // ZIP: encryption is a header-readable general-purpose-flag bit — never decompress.
             if (IsZip(header))

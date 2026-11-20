@@ -88,8 +88,8 @@ public static class FrequencyStacker
 
         var single = sources.Count(kv => kv.Value.Count == 1);
         footprint.Record(FootprintKind.Other, "analyzers",
-            $"Frequency stacking: {sources.Count:N0} distinct executable(s) were stacked across this host's " +
-            $"execution and persistence artifacts; {single:N0} are named by exactly ONE of them and " +
+            $"Frequency stacking compared {sources.Count:N0} distinct program{(sources.Count == 1 ? "" : "s")} across this host's " +
+            $"execution and persistence artefacts. {single:N0} {(single == 1 ? "is" : "are")} named by exactly one of them and " +
             $"{sources.Count - single:N0} by two or more. Every stacked row carries '{SourcesField}' (which " +
             $"artifacts name it), '{SourceCountField}' and '{TimesSeenField}'. THIS IS A FLAG, NOT A FILTER: " +
             "nothing was hidden, dropped or scored by it, and no row is claimed to be suspicious. It cannot be " +

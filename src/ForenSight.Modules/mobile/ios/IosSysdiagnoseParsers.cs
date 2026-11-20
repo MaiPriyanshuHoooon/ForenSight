@@ -498,7 +498,7 @@ internal static partial class IosParsers
                 use(r);
                 n++;
             }
-            perTable.Add($"{table}: {n:N0} row(s)");
+            perTable.Add($"{table}: {n:N0} row{(n == 1 ? "" : "s")}");
             return n;
         }
 
@@ -549,7 +549,7 @@ internal static partial class IosParsers
         });
         perTable.Add(offsets.Count == 0
             ? "no PLStorageOperator_EventForward_TimeOffset rows, so times are the power log's own clock, unadjusted"
-            : $"system clock offset applied from {offsets.Count:N0} row(s) ({offsets.Min(o => o.Add):0.#} to {offsets.Max(o => o.Add):0.#} s)");
+            : $"system clock offset applied from {offsets.Count:N0} row{(offsets.Count == 1 ? "" : "s")} ({offsets.Min(o => o.Add):0.#} to {offsets.Max(o => o.Add):0.#} s)");
         notes.Add($"{sourceFile}: " + string.Join("; ", perTable) + (gap.None ? "" : " — " + gap.Describe(true, Verified)));
 
         distinct = map.Count;

@@ -130,13 +130,13 @@ internal static class YaraRunner
                                 outputs[i] = stdout;
                             else
                                 footprint.Record(FootprintKind.Other, moduleId,
-                                    $"YARA: '{candidatePaths[i]}' was NOT scanned — yara-x produced no result for it ({FirstLine(stderr)}). Every other candidate continued.");
+                                    $"YARA could not scan {Path.GetFileName(candidatePaths[i])}. '{candidatePaths[i]}' was not scanned: yara-x produced no result for it ({FirstLine(stderr)}). Every other candidate continued.");
                         }
                         // One file's 30 s timeout or output-cap overrun must not cancel the sibling lanes; it stays unscanned (outputs[i] null).
                         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
                         {
                             footprint.Record(FootprintKind.Other, moduleId,
-                                $"YARA: '{candidatePaths[i]}' was NOT scanned — {ex.Message} Every other candidate continued.");
+                                $"YARA could not scan {Path.GetFileName(candidatePaths[i])}. '{candidatePaths[i]}' was not scanned: {ex.Message} Every other candidate continued.");
                         }
                     });
             }
@@ -151,11 +151,11 @@ internal static class YaraRunner
 
                 }
                 footprint.Record(FootprintKind.Other, moduleId, useScanList
-                    ? $"YARA timing: {scanned.Count} of {candidatePaths.Count} candidate file(s) scanned in {wall.Elapsed.TotalSeconds:0.0}s wall-clock, {hits.Count} rule hit(s): " +
+                    ? $"YARA scanned {scanned.Count} of {candidatePaths.Count} candidate file{(candidatePaths.Count == 1 ? "" : "s")} in {wall.Elapsed.TotalSeconds:0.0} s, with {hits.Count} rule hit{(hits.Count == 1 ? "" : "s")}. " +
                       $"{batched} through one yara-x process (--scan-list, {lanes} threads), {pending.Count} re-run one yara-x child each " +
                       "(unreadable, missing, timed out or newline-in-path files have no result line in the batch)."
-                    : $"YARA timing: {scanned.Count} of {candidatePaths.Count} candidate file(s) scanned across {lanes} parallel lane(s) " +
-                      $"(one yara-x child per file) in {wall.Elapsed.TotalSeconds:0.0}s wall-clock, {hits.Count} rule hit(s).");
+                    : $"YARA scanned {scanned.Count} of {candidatePaths.Count} candidate file{(candidatePaths.Count == 1 ? "" : "s")} across {lanes} parallel lane{(lanes == 1 ? "" : "s")} " +
+                      $"(one yara-x child per file) in {wall.Elapsed.TotalSeconds:0.0}s wall-clock, {hits.Count} rule hit{(hits.Count == 1 ? "" : "s")}.");
             }
 
             return new YaraScanResult(hits, scanned);
@@ -263,7 +263,7 @@ internal static class YaraRunner
             if (lines[i] is { } line)
                 outputs[i] = line;
             else if (errorByPath.TryGetValue(paths[i], out var error))
-                footprint.Record(FootprintKind.Other, moduleId, $"YARA: '{paths[i]}' was NOT scanned — {error}. Every other candidate continued.");
+                footprint.Record(FootprintKind.Other, moduleId, $"YARA could not scan {Path.GetFileName(paths[i])}. '{paths[i]}' was not scanned: {error}. Every other candidate continued.");
             else
                 rest.Add(i);
         }
@@ -320,7 +320,7 @@ internal static class YaraRunner
         }
 
         footprint.Record(FootprintKind.Other, moduleId,
-            $"YARA: invocation failed after {hits.Count} hit(s) — {ex.GetType().Name}: {ex.Message}. " +
+            $"YARA: invocation failed after {hits.Count} hit{(hits.Count == 1 ? "" : "s")} — {ex.GetType().Name}: {ex.Message}. " +
             "Remaining candidates in this batch were NOT scanned.");
         return new YaraScanResult(hits, scanned);
     }
@@ -337,7 +337,7 @@ internal static class YaraRunner
         return $"YARA: NO RULES WERE EVALUATED. The bundled YARA binary ('{yaraBinaryPath}') is the WRONG " +
             $"ARCHITECTURE for this host — the OS reported 'Exec format error', which specifically means the " +
             $"binary cannot execute on this CPU at all. Host architecture is {RuntimeInformation.ProcessArchitecture}; " +
-            $"the sidecar binary does not match it. Zero of {candidateCount} candidate file(s) were scanned. A " +
+            $"the sidecar binary does not match it. Zero of {candidateCount} candidate file{(candidateCount == 1 ? "" : "s")} were scanned. A " +
             "clean/empty YARA result from this run must NOT be read as 'no malware found' — it means this tier " +
             $"never ran. Provision an architecture-matched '{Path.GetFileName(yaraBinaryPath)}' in the sidecar " +
             "for this host to enable it.";

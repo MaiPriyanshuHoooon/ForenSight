@@ -195,8 +195,8 @@ internal static class DocumentRoots
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Content Extraction: --target '{home}' is a user HOME directory, so the sweep was scoped to the " +
-            $"{roots.Count} high-value document root(s) that exist on this host — {string.Join(", ", roots)}. " +
+            $"Content Extraction searched {roots.Count} document folder{(roots.Count == 1 ? "" : "s")} in the user's home folder, not all of it. --target '{home}' is a user HOME directory, so the sweep was scoped to the " +
+            $"high-value document root(s) that exist on this host: {string.Join(", ", roots)}. " +
             "everything else under the HOME was not CONTENT-EXTRACTED, including ~/Library (caches, application " +
             "support, containers) and any project/source tree outside those roots. This is a deliberate scope, " +
             "not a failure: a whole-home walk is dominated by application data that holds no user documents. " +

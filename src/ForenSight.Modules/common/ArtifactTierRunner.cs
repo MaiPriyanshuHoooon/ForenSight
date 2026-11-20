@@ -75,13 +75,13 @@ internal static class ArtifactTierRunner
         context.PublishFacts(tierFacts);
         context.Progress.ReportItems(tierFacts.Count);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{modulePrefix}: {tier} tier — {tierFacts.Count:N0} artefact(s) in {clock.Elapsed.TotalSeconds:F1} s.");
+            $"{tier}: {tierFacts.Count:N0} artefact{(tierFacts.Count == 1 ? "" : "s")} in {clock.Elapsed.TotalSeconds:F1} s.");
     }
 
     private static void Aborted(CollectionContext context, string moduleId, string modulePrefix, string tier, Exception ex) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{modulePrefix}: {tier} tier aborted on a malformed/hostile artefact " +
-            $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
+            $"{tier}: stopped on a damaged or hostile artefact " +
+            $"({ex.GetType().Name}). Other parts of {modulePrefix} are unaffected.");
 
     /// <summary>
     /// Shared ephemeral-scratch-directory lifecycle for the two Live-tier parent modules that need
@@ -100,7 +100,7 @@ internal static class ArtifactTierRunner
 
         // S4: disclosed — SQLite needs a real file path for its safe-open copy.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{namePrefix}: created an ephemeral scratch directory '{scratchDir}' for a SQLite safe-" +
+            $"{namePrefix}: made a temporary working folder for a database copy. Scratch directory '{scratchDir}' holds a SQLite safe-" +
             "open copy, inside this run's scratch root on the operator's output media — not the target " +
             "machine's temp folder, so in Live Triage this write does not land on the evidence disk " +
             "(unless the operator pointed --output at the target itself). Deleted before this module " +
@@ -118,7 +118,7 @@ internal static class ArtifactTierRunner
             {
                 // S4: a failed cleanup is disclosed, never swallowed; ScanRunner retries the whole root at run end.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{namePrefix}: failed to purge the ephemeral scratch dir '{scratchDir}' — " +
+                    $"{namePrefix}: the temporary working folder could not be deleted. Scratch directory '{scratchDir}': " +
                     $"{ex.GetType().Name}: {ex.Message}. This path may still hold a copy of target " +
                     "SQLite data; the run-end scratch-root deletion retries it, and a failure there is disclosed too.");
             }

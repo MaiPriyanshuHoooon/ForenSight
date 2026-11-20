@@ -100,7 +100,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 if (appsExit == 0)
                     facts.AddRange(IosParsers.InstalledApps(Id, appsOut));
                 else
-                    Disclose(context, $"iPhone: 'ideviceinstaller list --user' and '-l' both failed (exit {appsExit}): {MobileTools.Trim(appsErr)}");
+                    Disclose(context, $"iPhone: the installed apps list could not be read. 'ideviceinstaller list --user' and '-l' both failed (exit {appsExit}): {MobileTools.Trim(appsErr)}");
             }
         }
         else
@@ -165,7 +165,7 @@ public sealed class IosPhoneModule : ICollectorModule
         evidence.Write(context, Id, phoneFolder);
         Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory, backupNotSelected: !needBackup));
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
-        Disclose(context, $"iPhone: {facts.Count:N0} artefact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book.");
+        Disclose(context, $"iPhone: {facts.Count:N0} artefact{(facts.Count == 1 ? "" : "s")} collected. {named:N0} message or call row{(named == 1 ? "" : "s")} were given a contact name from the iPhone's address book.");
         progress.ReportItems(facts.Count);
         return facts;
     }
@@ -374,7 +374,7 @@ public sealed class IosPhoneModule : ICollectorModule
                     catch (OperationCanceledException) { break; }
                 }
                 if (tries > 1)
-                    Disclose(context, $"iPhone: 'encryption off' took {tries} attempt(s); the phone did not answer at first (it may have dropped off USB).");
+                    Disclose(context, $"iPhone: 'encryption off' took {tries} attempt{(tries == 1 ? "" : "s")}; the phone did not answer at first (it may have dropped off USB).");
                 Disclose(context, off is { ExitCode: 0 }
                     ? "iPhone: backup encryption was turned off again; the temporary password is no longer set on the phone."
                     : onRefused
@@ -473,9 +473,9 @@ public sealed class IosPhoneModule : ICollectorModule
             if (rows is not null)
                 facts.AddRange(rows);
         if (IosParsers.MergeWhatsAppCalls(facts, out var callConflicts) is var mergedCalls and > 0)
-            Disclose(context, $"iPhone: {mergedCalls:N0} WhatsApp call(s) were in both the system call log and WhatsApp's own call history; each is one row (WhatsApp's, with record_count 2, both sources named and the system log's direction, counterpart and answered kept as system_* fields).");
+            Disclose(context, $"iPhone: {mergedCalls:N0} WhatsApp call{(mergedCalls == 1 ? "" : "s")} were in both the system call log and WhatsApp's own call history; each is one row (WhatsApp's, with record_count 2, both sources named and the system log's direction, counterpart and answered kept as system_* fields).");
         if (callConflicts > 0)
-            Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call(s) matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
+            Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call{(callConflicts == 1 ? "" : "s")} matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
         var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
         if (!os)
             Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artefacts).");
@@ -515,8 +515,8 @@ public sealed class IosPhoneModule : ICollectorModule
                 Disclose(context, $"iPhone: device posture could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
             }
         }
-        Disclose(context, "iPhone backup contents parsed — " + string.Join("; ", counts) + $". Databases decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker(s).");
-        if (backup.SizeMismatchCount > 0) Disclose(context, $"iPhone: {backup.SizeMismatchCount:N0} backup file(s) had a stale recorded size or invalid padding when decrypted (the full decrypted bytes were kept); any that a parser read are noted beside its count.");
+        Disclose(context, "iPhone backup contents were read: " + string.Join("; ", counts) + $". Databases were decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker{(workers == 1 ? "" : "s")}.");
+        if (backup.SizeMismatchCount > 0) Disclose(context, $"iPhone: {backup.SizeMismatchCount:N0} backup file{(backup.SizeMismatchCount == 1 ? "" : "s")} had a stale recorded size or invalid padding when decrypted (the full decrypted bytes were kept); any that a parser read are noted beside its count.");
         return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
     }
 

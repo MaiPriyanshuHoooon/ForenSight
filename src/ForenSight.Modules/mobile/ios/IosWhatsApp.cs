@@ -594,31 +594,31 @@ internal static partial class IosParsers
         }
         var removed = new[]
         {
-            channelPosts > 0 ? $"{channelPosts:N0} incoming channel post(s) (delivered to subscribers, not conversation; the owner's own posts are kept)" : null,
-            statusPosts > 0 ? $"{statusPosts:N0} incoming status post(s) (broadcast to the phone, not an act by its owner; the owner's own are kept)" : null,
+            channelPosts > 0 ? $"{channelPosts:N0} incoming channel post{(channelPosts == 1 ? "" : "s")} (delivered to subscribers, not conversation; the owner's own posts are kept)" : null,
+            statusPosts > 0 ? $"{statusPosts:N0} incoming status post{(statusPosts == 1 ? "" : "s")} (broadcast to the phone, not an act by its owner; the owner's own are kept)" : null,
             bookkeeping.Count > 0 ? $"{bookkeeping.Values.Sum():N0} protocol row(s) with no text or media (types {string.Join(", ", bookkeeping.Keys)})" : null,
-            duplicates > 0 ? $"{duplicates:N0} row(s) repeating an earlier message's key" : null,
-            bad > 0 ? $"{bad:N0} row(s) with no usable key" : null,
+            duplicates > 0 ? $"{duplicates:N0} row{(duplicates == 1 ? "" : "s")} repeating an earlier message's key" : null,
+            bad > 0 ? $"{bad:N0} row{(bad == 1 ? "" : "s")} with no usable key" : null,
         }.Where(p => p is not null).ToList();
-        var note = $"{messages:N0} message(s) in {chats.Count:N0} chat(s); {revoked:N0} deleted for everyone (kept, flagged); delivery receipts, reactions and edits are not read";
+        var note = $"{messages:N0} message{(messages == 1 ? "" : "s")} in {chats.Count:N0} chat{(chats.Count == 1 ? "" : "s")}; {revoked:N0} deleted for everyone (kept, flagged); delivery receipts, reactions and edits are not read";
         if (notices > 0)
-            note += $"; {notices:N0} group and chat notice(s) kept as individual event rows (codes read from this backup's behaviour: " + string.Join(", ", WaGroupCodes.Keys) + "; "
+            note += $"; {notices:N0} group and chat notice{(notices == 1 ? "" : "s")} kept as individual event rows (codes read from this backup's behaviour: " + string.Join(", ", WaGroupCodes.Keys) + "; "
                 + (undecoded.Count == 0 ? "none left undecoded" : "left as the raw code: " + string.Join(", ", undecoded.Select(u => $"{u.Key} x{u.Value:N0}"))) + ")";
-        note += $"; {groupPks.Count:N0} group summary row(s), one per group chat with notices, a member list or group info, plus one per broadcast list (recipients, not a group); the member list is ZWAGROUPMEMBER, the phone's last-synced membership (not a history; a missing active flag reads as current) and ZWAGROUPMEMBERSCHANGE is not read";
+        note += $"; {groupPks.Count:N0} group summary row{(groupPks.Count == 1 ? "" : "s")}, one per group chat with notices, a member list or group info, plus one per broadcast list (recipients, not a group); the member list is ZWAGROUPMEMBER, the phone's last-synced membership (not a history; a missing active flag reads as current) and ZWAGROUPMEMBERSCHANGE is not read";
         if (nonGroupMembers > 0)
-            note += $"; {nonGroupMembers:N0} member row(s) on one-to-one chats or unknown sessions not summarised";
+            note += $"; {nonGroupMembers:N0} member row{(nonGroupMembers == 1 ? "" : "s")} on one-to-one chats or unknown sessions not summarised";
         foreach (var (table, n) in tally.Capped)
-            note += $"; stopped reading {table} at its row limit, {n:N0} further row(s) not read";
+            note += $"; stopped reading {table} at its row limit, {n:N0} further row{(n == 1 ? "" : "s")} not read";
         if (tally.DuplicateInfo > 0)
-            note += $"; {tally.DuplicateInfo:N0} repeated group-info row(s) for one chat ignored (the first is used)";
+            note += $"; {tally.DuplicateInfo:N0} repeated group-info row{(tally.DuplicateInfo == 1 ? "" : "s")} for one chat ignored (the first is used)";
         if (rosterCapHit > 0)
-            note += $"; {rosterCapHit:N0} group(s) hit the {MaxRoster:N0}-person list cap (the rest only counted)";
+            note += $"; {rosterCapHit:N0} group{(rosterCapHit == 1 ? "" : "s")} hit the {MaxRoster:N0}-person list cap (the rest only counted)";
         if (tally.DuplicateKeys + tally.BadRows > 0)
-            note += $"; {tally.DuplicateKeys:N0} duplicate and {tally.BadRows:N0} unusable key(s) in the chat, member and media tables ignored";
+            note += $"; {tally.DuplicateKeys:N0} duplicate and {tally.BadRows:N0} unusable key{(tally.BadRows == 1 ? "" : "s")} in the chat, member and media tables ignored";
         if (cardsSkipped > 0)
-            note += $"; {cardsSkipped:N0} contact card(s) over 16 KB or unreadable were not searched for numbers";
+            note += $"; {cardsSkipped:N0} contact card{(cardsSkipped == 1 ? "" : "s")} over 16 KB or unreadable were not searched for numbers";
         if (capped > 0)
-            note += $"; stopped at {MaxWhatsAppRows:N0} rows, {capped:N0} further row(s) not read";
+            note += $"; stopped at {MaxWhatsAppRows:N0} rows, {capped:N0} further row{(capped == 1 ? "" : "s")} not read";
         if (identity.Gaps.Count > 0)
             note += "; " + string.Join("; ", identity.Gaps);
         return (facts, removed.Count > 0 ? $"{string.Join("; ", removed)}. {note}" : note);
@@ -734,11 +734,11 @@ internal static partial class IosParsers
                 ["record_id"] = "wa:" + evPk.ToString(CultureInfo.InvariantCulture),
             }));
         }
-        var note = $"{facts.Count:N0} call event(s)";
+        var note = $"{facts.Count:N0} call event{(facts.Count == 1 ? "" : "s")}";
         if (tally.DuplicateKeys + tally.BadRows + bad + duplicates > 0)
             note += $"; {tally.DuplicateKeys + duplicates:N0} duplicate and {tally.BadRows + bad:N0} unusable key(s) ignored";
         if (truncated > 0)
-            note += $"; {truncated:N0} participant(s) beyond {MaxCallParticipants:N0} per call group not listed";
+            note += $"; {truncated:N0} participant{(truncated == 1 ? "" : "s")} beyond {MaxCallParticipants:N0} per call group not listed";
         if (capped > 0)
             note += $"; stopped at {MaxWhatsAppRows:N0} rows, {capped:N0} further not read";
         if (identity.Gaps.Count > 0)

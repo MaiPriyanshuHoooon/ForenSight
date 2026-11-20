@@ -49,7 +49,7 @@ internal static class GeoIpLookup
             if (!info.Exists)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Live/IoC: no GeoIP/ASN table on ForenSight media ('{path}') — remote endpoints are reported " +
+                    $"No country lookup table was found, so remote addresses show no country. The GeoIP/ASN table is missing from ForenSight media ('{path}'); remote endpoints are reported " +
                     "as raw addresses with no country, ASN or network-owner attribution. ForenSight does not " +
                     "fall back to an online GeoIP service: that would be an outbound request from the seized " +
                     "machine. A blank location column means 'not looked up', never 'unknown location'.");
@@ -58,7 +58,7 @@ internal static class GeoIpLookup
             if (info.Length > MaxBytes)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Live/IoC: GeoIP table '{Path.GetFileName(path)}' exceeds the {MaxBytes / (1024 * 1024)}MB cap — not loaded.");
+                    $"The country lookup table '{Path.GetFileName(path)}' was not loaded. It exceeds the {MaxBytes / (1024 * 1024)}MB cap.");
                 return table;
             }
 
@@ -68,7 +68,7 @@ internal static class GeoIpLookup
                 if (++lineCount > MaxLines)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"Live/IoC: GeoIP table '{Path.GetFileName(path)}' exceeds the {MaxLines:N0}-line cap — truncated at that point.");
+                        $"The country lookup table '{Path.GetFileName(path)}' was only partly loaded. It exceeds the {MaxLines:N0}-line cap and was truncated at that point.");
                     break;
                 }
                 var line = raw.Trim();
@@ -99,14 +99,14 @@ internal static class GeoIpLookup
             }
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: loaded GeoIP/ASN table '{Path.GetFileName(path)}' — {table.Count:N0} network block(s) " +
-                "(tool media, read-only). Every country/ASN attribution below came from this local file; no " +
+                $"Loaded the country lookup table '{Path.GetFileName(path)}' with {table.Count:N0} network block{(table.Count == 1 ? "" : "s")}. " +
+                "It was read from the tool media, read-only. Every country/ASN attribution below came from this local file; no " +
                 "network lookup of any kind was performed. The attributions are only as current as the file.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: GeoIP table '{Path.GetFileName(path)}' could not be read ({ex.GetType().Name}) — " +
+                $"The country lookup table '{Path.GetFileName(path)}' could not be read ({ex.GetType().Name}), " +
                 "country/ASN attribution omitted for all endpoints.");
         }
         return table;

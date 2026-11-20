@@ -38,8 +38,8 @@ internal static class OuiLookup
             if (info.Length > MaxBytes)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Live/IoC: OUI table '{Path.GetFileName(path)}' exceeds the {MaxBytes / (1024 * 1024)}MB " +
-                    "cap — not loaded; manufacturer field omitted for all devices.");
+                    $"The manufacturer lookup table '{Path.GetFileName(path)}' was not loaded. It exceeds the {MaxBytes / (1024 * 1024)}MB " +
+                    "cap; manufacturer field omitted for all devices.");
                 return map;
             }
 
@@ -49,7 +49,7 @@ internal static class OuiLookup
                 if (++lineCount > MaxLines)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"Live/IoC: OUI table '{Path.GetFileName(path)}' exceeds the {MaxLines:N0}-line cap — " +
+                        $"The manufacturer lookup table '{Path.GetFileName(path)}' was only partly loaded. It exceeds the {MaxLines:N0}-line cap and was " +
                         "truncated at that point.");
                     break;
                 }
@@ -73,7 +73,7 @@ internal static class OuiLookup
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: OUI table '{Path.GetFileName(path)}' could not be read ({ex.GetType().Name}) — " +
+                $"The manufacturer lookup table '{Path.GetFileName(path)}' could not be read ({ex.GetType().Name}); " +
                 "manufacturer field omitted for all devices.");
         }
 
@@ -99,7 +99,7 @@ internal static class OuiLookup
     private static void SidecarPathsDisclosure(string moduleId, CollectionContext context, string path, int count)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: loaded OUI table '{Path.GetFileName(path)}' — {count:N0} manufacturer prefix(es) " +
-            "(tool media, never target/network).");
+            $"Loaded the manufacturer lookup table '{Path.GetFileName(path)}' with {count:N0} manufacturer prefix{(count == 1 ? "" : "es")}. " +
+            "It was read from the tool media, never the target or the network.");
     }
 }

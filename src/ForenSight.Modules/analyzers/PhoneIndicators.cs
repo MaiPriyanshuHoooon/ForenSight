@@ -285,7 +285,7 @@ internal sealed class PhoneIndicators
             yield return new(analyzerId, HeuristicSubArtifact, FactClassification.ThreatAnomaly,
                 new Dictionary<string, string?>
                 {
-                    ["summary"] = $"A program at an unusual path delayed shutdown on {v.Reboots} reboot(s) (heuristic, no known indicator matched)",
+                    ["summary"] = $"A program at an unusual path delayed shutdown on {v.Reboots} reboot{(v.Reboots == 1 ? "" : "s")} (heuristic, no known indicator matched)",
                     ["sourceModuleId"] = "mobile.ios.sysdiagnose",
                     ["sourceSubArtifact"] = "Shutdown Delays",
                     ["matchKind"] = "phone-heuristic",

@@ -301,7 +301,7 @@ public static class ScanRunner
         // The output root is part of the evidentiary record: it may have been defaulted to the medium's
         // cases/ folder rather than named by the operator, and a report should say where it actually went.
         footprint.Record(FootprintKind.Other, "scan",
-            $"Report output folder: '{output}'. The scan writes only here and to the tool medium's own state files. The target is read-only.");
+            $"Reports are saved to '{output}'. The scan writes only here and to the tool medium's own state files. The target is read-only.");
         footprint.Record(FootprintKind.Other, "scan",
             $"Report display time zone: '{DisplayTimeZone.Describe(zone)}' " +
             (systemZone is null ? "(chosen by the operator). "
@@ -322,7 +322,7 @@ public static class ScanRunner
         var installedVersion = ToolMedium.CurrentVersion();
         if (installedVersion is not null && !string.Equals(installedVersion, BuildInfo.ToolVersion, StringComparison.OrdinalIgnoreCase))
             footprint.Record(FootprintKind.Other, "update",
-                $"Version pointer mismatch: this report was produced by build {BuildInfo.ToolVersion}, but the tool " +
+                $"This report was made by build {BuildInfo.ToolVersion}, but the installed version is {installedVersion}. The tool " +
                 $"medium's '{ToolMedium.PointerFileName}' pointer names {installedVersion} as the installed version. " +
                 "This happens when the program is started from its versions folder directly, or when the pointer " +
                 "changed after the scan started. Validation is per version, so build " + BuildInfo.ToolVersion +
@@ -377,7 +377,7 @@ public static class ScanRunner
         Directory.CreateDirectory(output);
         var scratchRoot = CollectionContext.ScratchRootFor(output);
         footprint.Record(FootprintKind.Other, "scan",
-            $"Scratch folder: '{scratchRoot}'. Working copies (locked database copies, wallet log copies, decoded attachments, " +
+            $"Temporary working copies are kept in '{scratchRoot}' and deleted when the scan ends. They are locked database copies, wallet log copies, decoded attachments, " +
             "rasterised PDF pages, compiled YARA rules and the YARA scan list) are written here inside --output, " +
             "not to the host's temporary folder. If --output points at the target, these copies land on the target like the report does. " +
             "The content-search index is built in memory and is never written here in clear text. " +
@@ -394,7 +394,7 @@ public static class ScanRunner
         var sidecarDigests = SidecarDigests.StartFor(sidecar, includeKnownGood: labMode); // Live never loads known-good
         if (sidecarBaseDirectory is null && !string.Equals(sidecar, AppContext.BaseDirectory, StringComparison.Ordinal))
             footprint.Record(FootprintKind.Other, "scan",
-                $"Sidecar folder: '{sidecar}'. No reference-data folders were beside the program " +
+                $"Reference data is read from '{sidecar}'. No reference-data folders were beside the program " +
                 $"('{AppContext.BaseDirectory}'), so the nearest enclosing 'sidecar' folder was used. " +
                 "Use --sidecar to name one.");
 
@@ -450,13 +450,13 @@ public static class ScanRunner
                     catch (Exception ex)
                     {
                         footprint.Record(FootprintKind.Other, analyzer.Id,
-                            $"Analyser '{analyzer.DisplayName}' could not start its early work ({ex.GetType().Name}: {ex.Message}). It will do that work during analysis instead.");
+                            $"{analyzer.DisplayName} analysis could not start its early work ({ex.GetType().Name}: {ex.Message}). It will do that work during analysis instead.");
                     }
                 }
                 if (analysisMemo.Values.Any(v => v.IsValueCreated && v.Value is Task))
                     footprint.Record(FootprintKind.Other, "scan",
-                        $"Analyser early work (YARA rule compilation, a 'yr' child process) started at {startedAt:O} " +
-                        (volatileModules > 0 ? $"after the RAM capture ({volatileModules} module(s)) finished " : "with no RAM capture in this scan ") +
+                        $"YARA rule compiling began early, beside the other modules. The 'yr' child process started at {startedAt:O} " +
+                        (volatileModules > 0 ? $"after the RAM capture ({volatileModules} module{(volatileModules == 1 ? "" : "s")}) finished " : "with no RAM capture in this scan ") +
                         "and overlaps the remaining modules (its PID is in the YARA entries). It never runs beside a RAM capture or at --parallel-modules 1.");
             }
 
@@ -524,7 +524,7 @@ public static class ScanRunner
                 .ToList();
             foreach (var module in superseded)
                 footprint.Record(FootprintKind.Other, module.Id,
-                    $"'{module.Id}' was selected but not run: '{module.SupersededBy}' was also selected and collects everything it does. " +
+                    $"{module.DisplayName} module was skipped because another selected module covers it. '{module.SupersededBy}' was also selected and collects everything it does. " +
                     "Running both would list every artefact twice. Nothing is missing. " +
                     $"Run '{module.Id}' on its own to collect it separately.");
             var selectedModules = modules;
@@ -547,7 +547,7 @@ public static class ScanRunner
             var stageClock = System.Diagnostics.Stopwatch.StartNew();
             var collectedFacts = factStore.All(workerCap ?? -1);
             footprint.Record(FootprintKind.Other, "scan",
-                $"Collected artefacts read back from the temporary store for analysis: {collectedFacts.Count:N0} in {stageClock.Elapsed.TotalSeconds:F1} s.");
+                $"Analysis started with {collectedFacts.Count:N0} artefacts, read from the temporary store in {stageClock.Elapsed.TotalSeconds:F1} s.");
             var analyzerFindings = new List<Fact>();
 
             // Phase 2 — analyzers over the collected facts. Deliberately a plain "collectors then
@@ -563,7 +563,7 @@ public static class ScanRunner
                 // log's file-name-only disclosures (SidecarPaths.DisclosureLoad) reproducible: without
                 // the base directory, "loaded known-bad hashset 'malware.txt'" doesn't say WHICH USB.
                 footprint.Record(FootprintKind.Other, "analyzers",
-                    $"Analysis: sidecar folder '{sidecar}' (keywords, keywords-regex, hashsets, yara and yara-rules are read from here, never from the target or the network).");
+                    $"Analysis reads its reference lists from '{sidecar}' (keywords, keywords-regex, hashsets, yara and yara-rules are read from here, never from the target or the network).");
 
                 AnalysisContext? analysisContext = new()
                 {
@@ -593,7 +593,7 @@ public static class ScanRunner
                         factStore.AddRange(findings);
                         analyzerFindings.AddRange(findings);
                         footprint.Record(FootprintKind.Other, analyzer.Id,
-                            $"Analyser '{analyzer.DisplayName}' finished in {analyzerClock.Elapsed.TotalSeconds:F1} s ({findings.Count:N0} finding{(findings.Count == 1 ? "" : "s")}).");
+                            $"{analyzer.DisplayName} analysis finished in {analyzerClock.Elapsed.TotalSeconds:F1} s with {findings.Count:N0} finding{(findings.Count == 1 ? "" : "s")}.");
                         findings = null; // hoisted across the await, same as the collector list above
                         modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName, IsAnalyzer: true));
                     }
@@ -604,7 +604,7 @@ public static class ScanRunner
                     catch (Exception ex)
                     {
                         footprint.Record(FootprintKind.Other, analyzer.Id,
-                            $"Analyser '{analyzer.DisplayName}' failed and did not run for the rest of this scan ({ex.GetType().Name}: {ex.Message}). " +
+                            $"{analyzer.DisplayName} analysis stopped after an error and did not run for the rest of this scan ({ex.GetType().Name}: {ex.Message}). " +
                             "Artefacts already collected are unaffected and the report is still generated.");
                         failedAnalyzers.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName, $"Analyser failed and did not run ({ex.GetType().Name}).", IsAnalyzer: true));   // not credited in ModulesRun; the coverage statements read it
                     }
@@ -655,7 +655,7 @@ public static class ScanRunner
             collectedFacts = null!; // async locals stay rooted until RunAsync returns; release the pre-output snapshot now
             analyzerFindings = null!;
             footprint.Record(FootprintKind.Other, "scan",
-                $"Artefacts and findings assembled for output: {allFacts.Count:N0} in {stageClock.Elapsed.TotalSeconds:F1} s.");
+                $"{allFacts.Count:N0} artefacts and findings prepared for the report in {stageClock.Elapsed.TotalSeconds:F1} s.");
 
             // L2: the content-index export (Gateway #10) runs after the noise drop below, from THIS pre-classification snapshot minus the carve rows whose
             // bodies the drop removed, so index.db never lists a carved body that is no longer in carved/.
@@ -736,7 +736,7 @@ public static class ScanRunner
                 if (!labMode)
                 {
                     footprint.Record(FootprintKind.Other, "search.contentindex",
-                        "Content index export was requested but Lab Mode is off. No index.db was written; the search index is a Lab Mode feature.");
+                        "The search index was not exported because Lab Mode is off. It was requested, but no index.db was written; the search index is a Lab Mode feature.");
                 }
                 else
                 {
@@ -761,7 +761,7 @@ public static class ScanRunner
             var factsWrite = await WriteFactsJsonAsync(factsPath, allFacts, cancellationToken);
             RecordStageTime(footprint, $"facts.json write ({factsWrite.Bytes:N0} bytes, SHA-256 taken while writing)", allFacts.Count, stageClock);
             footprint.Record(FootprintKind.Other, "report",
-                "facts.json bytes per module and artefact type, largest first: " +
+                "Output size by module and artefact type, largest first: " +
                 string.Join("; ", factsWrite.BytesByGroup.OrderByDescending(g => g.Value)
                     .Select(g => $"{g.Key.ModuleId} / {g.Key.SubArtifact} = {g.Value:N0}")) + ".");
 
@@ -778,7 +778,7 @@ public static class ScanRunner
             {
                 factsSha = factsWrite.Sha256;
                 footprint.Record(FootprintKind.Other, "report",
-                    $"facts.json SHA-256 {factsSha} was computed while writing {factsWrite.Bytes:N0} bytes. " +
+                    $"The facts.json fingerprint was computed while the file was written. SHA-256 {factsSha} covers {factsWrite.Bytes:N0} bytes. " +
                     $"The hashed byte count equals the closed file's length ({factsLength:N0}). " +
                     "The file was not read back. `shasum -a 256 facts.json` reproduces this value.");
             }
@@ -786,7 +786,7 @@ public static class ScanRunner
             {
                 factsSha = await TryHashFileAsync(factsPath, footprint, cancellationToken);
                 footprint.Record(FootprintKind.Other, "report",
-                    $"facts.json hash taken while writing was rejected: {factsWrite.Bytes:N0} bytes were hashed but the closed file is " +
+                    $"facts.json was read back and hashed again. The hash taken while writing was rejected: {factsWrite.Bytes:N0} bytes were hashed but the closed file is " +
                     $"{factsLength:N0} bytes. The file was read back and hashed again. The recorded SHA-256 ({factsSha ?? "none; the read-back failed"}) " +
                     "covers the saved file.");
             }
@@ -819,7 +819,7 @@ public static class ScanRunner
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 footprint.Record(FootprintKind.Other, "report",
-                    $"{HashExport.FolderName}/ export failed ({ex.GetType().Name}: {ex.Message}). The scan tried to delete the CSV files it had created so a partial set is not taken as complete. " +
+                    $"The hash export could not be completed ({HashExport.FolderName}/: {ex.GetType().Name}: {ex.Message}). The scan tried to delete the CSV files it had created so a partial set is not taken as complete. " +
                     "Any file left in that folder is incomplete. The scan continued, and facts.json still holds every digest.");
             }
 
@@ -836,7 +836,7 @@ public static class ScanRunner
 
             PurgeScratch(scratchRoot, footprint);
             footprint.Record(FootprintKind.Other, "report",
-                $"{HashManifestFileName} is written last, after footprint.json and report.html. It lists the SHA-256 of every regular file " +
+                $"The hash list {HashManifestFileName} is written last, after footprint.json and report.html. It lists the SHA-256 of every regular file " +
                 $"in this output folder except itself, one sha256sum line each, sorted by path (verify with `shasum -a 256 -c " +
                 $"{HashManifestFileName}` from inside the folder). A file that cannot be hashed is listed as an UNREADABLE line with " +
                 "the reason. Links, special files and '.forensight-snapshot-mount-*' folders are not entered. " +
@@ -951,7 +951,7 @@ public static class ScanRunner
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             footprint.Record(FootprintKind.Other, "scan",
-                $"Unable to delete the scratch folder '{scratchRoot}' at the end of the scan ({ex.GetType().Name}: {ex.Message}). " +
+                $"The temporary working folder '{scratchRoot}' could not be deleted at the end of the scan ({ex.GetType().Name}: {ex.Message}). " +
                 "It is inside --output and may hold working copies of target data (database copies, decoded attachments, rasterised pages). " +
                 "Delete it manually before the output media leaves custody.");
         }
@@ -1055,7 +1055,7 @@ public static class ScanRunner
             if (licenseGate.ReVerifyEntitled(module.Id))
                 return true;
             footprint.Record(FootprintKind.Other, module.Id,
-                $"Licence check: module '{module.Id}' is not covered by the current licence (checked again before it started). It did not run, and its artefacts are not in this report.");
+                $"{module.DisplayName} module did not run: the licence does not cover it. This was checked again before it started ('{module.Id}'). Its artefacts are not in this report.");
             // Credited so the report still names it, with the reason it never ran.
             slots[index] = new(module.Id, module.DisplayName, ModuleRun.NotRunPrefix + "not covered by the current licence.", NotRun: true);
             return false;
@@ -1073,8 +1073,9 @@ public static class ScanRunner
             {
                 var others = running.Values.OrderBy(i => i).Select(i => modules[i].DisplayName).ToList();
                 footprint.Record(FootprintKind.Other, module.Id,
-                    $"Module '{module.DisplayName}' started at {DateTimeOffset.UtcNow:O}" +
-                    (others.Count > 0 ? $" (running concurrently with: {string.Join(", ", others)})." : " (no other module running)."));
+                    $"{module.DisplayName} module started" +
+                    (others.Count > 0 ? $" while these were also running: {string.Join(", ", others)}." : " with no other module running.") +
+                    $" Exact start time: {DateTimeOffset.UtcNow:O}.");
             }
             // Task.Run: some collectors do their work synchronously inside CollectAsync and must not block dispatch.
             running[Task.Run(() => CollectOneAsync(module, context, factStore, progress, footprint, skipControl, cancellationToken))] = index;
@@ -1089,7 +1090,7 @@ public static class ScanRunner
             slots[index] = await done; // only a scan-wide cancel escapes CollectOneAsync
             if (cap > 1)
                 footprint.Record(FootprintKind.Other, modules[index].Id,
-                    $"Module '{modules[index].DisplayName}' finished at {DateTimeOffset.UtcNow:O}.");
+                    $"{modules[index].DisplayName} module finished. Exact end time: {DateTimeOffset.UtcNow:O}.");
             if (running.Count > 0)
                 SetPhase();
         }
@@ -1208,7 +1209,7 @@ public static class ScanRunner
             // Absence of a section is invisible; a stated zero is not.
             if (collectedByThisModule == 0)
                 footprint.Record(FootprintKind.Other, module.Id,
-                    $"Module '{module.DisplayName}' completed and collected no artefacts. An empty result and a module " +
+                    $"{module.DisplayName} module finished with no artefacts. An empty result and a module " +
                     "that could not read its data look the same. The module's own entries above state which paths " +
                     "were tried and whether each was absent, denied or empty.");
 
@@ -1230,7 +1231,7 @@ public static class ScanRunner
                 published = publishedThisModule.Count;
             var skippedAt = DateTimeOffset.UtcNow;
             footprint.Record(FootprintKind.Other, module.Id,
-                $"Module '{module.DisplayName}' stopped by operator at {skippedAt:O} while running. " +
+                $"{module.DisplayName} module was stopped by the operator. It was running when stopped at {skippedAt:O}. " +
                 $"{published:N0} artefacts collected before the stop are in this report. The scan continued with the remaining modules. " +
                 "Anything the module had not reached is not in this report or facts.json.");
             return new(module.Id, module.DisplayName,
@@ -1245,7 +1246,7 @@ public static class ScanRunner
             lock (publishGate)
                 published = publishedThisModule.Count;
             footprint.Record(FootprintKind.Other, module.Id,
-                $"Module '{module.DisplayName}' completed with errors and did not run for the rest of this scan ({ex.GetType().Name}: {ex.Message}). " +
+                $"{module.DisplayName} module stopped after an error and did not run for the rest of this scan ({ex.GetType().Name}: {ex.Message}). " +
                 "Other modules are unaffected and the report is still generated. " +
                 (published > 0
                     ? $"{published:N0} artefacts it had already collected are in this report, marked incomplete. Anything it had not reached is missing."
@@ -1423,7 +1424,7 @@ public static class ScanRunner
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             footprint.Record(FootprintKind.Other, "report",
-                $"Unable to hash '{Path.GetFileName(path)}' ({ex.GetType().Name}). The printed summary will cite the complete record without a SHA-256. The file is unaffected.");
+                $"Could not fingerprint {Path.GetFileName(path)} ({ex.GetType().Name}). The printed summary will cite the complete record without a SHA-256. The file is unaffected.");
             return null;
         }
     }
@@ -1434,14 +1435,14 @@ public static class ScanRunner
         if (File.Exists(dbPath))
         {
             footprint.Record(FootprintKind.Other, "report",
-                $"Case database not exported: '{dbPath}' already exists and was left unchanged. facts.json is the complete record.");
+                $"Case database was not saved: '{dbPath}' already exists and was left unchanged. facts.json is the complete record.");
             return null;
         }
         try
         {
             var bytes = EphemeralFactStore.ExportCaseDatabase(dbPath, facts, evidenceSource);
             footprint.Record(FootprintKind.Other, "report",
-                $"Case database written: '{dbPath}' ({bytes:N0} bytes, {facts.Count:N0} rows in table 'facts', the same artefacts as facts.json after system activity was excluded). " +
+                $"Case database saved to the report folder: '{dbPath}' ({bytes:N0} bytes, {facts.Count:N0} rows in table 'facts', the same artefacts as facts.json after system activity was excluded). " +
                 "It is a SQLite copy of the final list, written only to the report output folder and never to the target. " +
                 $"The temporary store used during the scan was discarded at the end. Its SHA-256 is listed in {HashManifestFileName}.");
             return bytes;
@@ -1456,7 +1457,7 @@ public static class ScanRunner
                 cleanup = $"the partial file could not be removed ({deleteEx.GetType().Name}: {deleteEx.Message}); treat '{dbPath}' as incomplete";
             }
             footprint.Record(FootprintKind.Other, "report",
-                $"Case database export failed ({ex.GetType().Name}: {ex.Message}); {cleanup}. The scan continued. facts.json and report.html are unaffected, and facts.json is the complete record.");
+                $"Case database could not be saved ({ex.GetType().Name}: {ex.Message}); {cleanup}. The scan continued. facts.json and report.html are unaffected, and facts.json is the complete record.");
             return null;
         }
     }
@@ -1588,9 +1589,9 @@ public static class ScanRunner
     private static string TerminationDisclosure(Exception ex, string phase, string output)
     {
         var cause = ex is OperationCanceledException
-            ? $"SCAN CANCELLED BEFORE COMPLETION: the operator stopped the scan during '{phase}' " +
+            ? $"The scan was stopped before it finished. The operator stopped it during '{phase}' " +
               $"at {DateTimeOffset.UtcNow:u}."
-            : $"SCAN TERMINATED BEFORE COMPLETION: the scan failed during '{phase}' at " +
+            : $"The scan failed before it finished. It failed during '{phase}' at " +
               $"{DateTimeOffset.UtcNow:u} ({ex.GetType().Name}: {ex.Message}).";
 
         var facts = File.Exists(Path.Combine(output, "facts.json")) ? "present" : "not written";
@@ -1822,7 +1823,7 @@ public static class ScanRunner
         }
 
         footprint.Record(FootprintKind.Other, "report",
-            $"Carved Files: {removedList.Count:N0} recovered files removed with their system-file rows (files in <output>/carved that no remaining artefact references; " +
+            $"{removedList.Count:N0} recovered files were removed with their system-file rows (files in <output>/carved that no remaining artefact references; " +
             "the target was not touched)." +
             (perFormat.Count > 0 ? " Removed by format: " + string.Join("; ", perFormat.Select(kv => $"{kv.Key} {kv.Value:N0}")) +
                                    ". The per-format counts above include these; subtract them to match facts.json and carved/." : "") +

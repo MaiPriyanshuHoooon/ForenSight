@@ -54,7 +54,7 @@ internal static partial class IosParsers
             ["status"] = x.Status,
             ["services"] = services.GetValueOrDefault(x.Id),
         })).ToList();
-        return (kept, $"{rows.Count - kept.Count} of {rows.Count:N0} account row(s) removed: placeholders with no username, and service bindings that repeat their parent sign-in");
+        return (kept, $"{rows.Count - kept.Count} of {rows.Count:N0} account row{(rows.Count == 1 ? "" : "s")} removed: placeholders with no username, and service bindings that repeat their parent sign-in");
     }
 
     // ---- Contact Interactions: HomeDomain Library/CoreDuet/People/interactionC.db -------------------
@@ -137,7 +137,7 @@ internal static partial class IosParsers
             if (start > 0)
                 v.Starts.Add(start);
         }
-        var removed = $"{seen.Count - kept.Count:N0} of {seen.Count:N0} interaction(s) removed: no sender or recipient recorded; {kept.Count:N0} merged into one row per app, kind, direction and person or group";
+        var removed = $"{seen.Count - kept.Count:N0} of {seen.Count:N0} interaction{(seen.Count == 1 ? "" : "s")} removed: no sender or recipient recorded; {kept.Count:N0} merged into one row per app, kind, direction and person or group";
         return (groups.OrderByDescending(x => x.Value.Last).Select(x => Make(moduleId, PhoneFacts.Interactions, new()
         {
             ["app"] = InteractionApp(x.Key.Bundle),
@@ -217,7 +217,7 @@ internal static partial class IosParsers
                 ["record_id"] = r.GetInt64(0).ToString(CultureInfo.InvariantCulture),
             }));
         }
-        var notes = new[] { stubs > 0 ? $"{stubs} empty note record(s) removed: no title, date or text" : null, oversized > 0 ? $"{oversized} note(s) listed without text: compressed text over {NoteBodyCap / 1024 / 1024} MiB" : null };
+        var notes = new[] { stubs > 0 ? $"{stubs} empty note record{(stubs == 1 ? "" : "s")} removed: no title, date or text" : null, oversized > 0 ? $"{oversized} note{(oversized == 1 ? "" : "s")} listed without text: compressed text over {NoteBodyCap / 1024 / 1024} MiB" : null };
         return (facts, PhoneFacts.Join(notes));
     }
 
@@ -387,8 +387,8 @@ internal static partial class IosParsers
         }
         var notes = new[]
         {
-            noLocation > 0 ? $"{noLocation} of {facts.Count} asset(s) have no location (Photos' -180 marker or empty{(defaultLocation > 0 ? $"; {defaultLocation} stored as 0,0, treated as none" : "")})" : null,
-            notOwn > 0 ? $"{notOwn} asset(s) are shared or from another source (see Origin)" : null,
+            noLocation > 0 ? $"{noLocation} of {facts.Count} asset{(facts.Count == 1 ? "" : "s")} have no location (Photos' -180 marker or empty{(defaultLocation > 0 ? $"; {defaultLocation} stored as 0,0, treated as none" : "")})" : null,
+            notOwn > 0 ? $"{notOwn} asset{(notOwn == 1 ? "" : "s")} are shared or from another source (see Origin)" : null,
         };
         return (facts, PhoneFacts.Join(notes));
     }

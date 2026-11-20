@@ -28,7 +28,7 @@ internal static class WalletFileParser
         // Disclosed BEFORE the early return — a run that found zero wallet-category files must
         // still say it looked, so the report can tell "searched, nothing there" from "never ran".
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Wallet deep parse (Lab Mode): {walletFacts.Count} wallet-category file(s) from the walk " +
+            $"Wallet deep parse (Lab Mode): {walletFacts.Count} wallet-category file{(walletFacts.Count == 1 ? "" : "s")} from the walk " +
             "to open. Reads public structural fields only (addresses, labels, KDF parameter names, " +
             "record counts) — never a seed phrase, xprv/tprv, raw private key, or vault ciphertext. " +
             "Read-only, FileShare.ReadWrite|Delete handle so a running wallet app is never blocked; " +

@@ -82,7 +82,7 @@ internal static class FileCategoryEngine
                     // external override (the embedded catalog never does this). Skip this one
                     // rule/root pairing, never the whole walk.
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"File Categories: rejected rule '{rule.App}' ({rule.Category}) — relativePath " +
+                        $"File Categories: a rule for '{rule.App}' was rejected because its path leaves its folder. Rule category {rule.Category}, relativePath " +
                         $"'{rule.RelativePath}' resolves outside its base directory '{baseDir}'.");
                     continue;
                 }
@@ -115,7 +115,7 @@ internal static class FileCategoryEngine
             foreach (var root in removableRoots)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"File Categories: removable/external volume intake — scanning '{root}' (bounded depth {MaxRecursionDepth}).");
+                    $"File Categories: scanning the removable or external volume '{root}' to a depth of {MaxRecursionDepth}.");
 
                 // Still one pass per (recursive, entry-kind) SHAPE on this volume, not one per rule.
                 foreach (var shape in removableMatchRules.GroupBy(r => (r.Recursive, r.EntryKind)))
@@ -140,10 +140,9 @@ internal static class FileCategoryEngine
             .ToList();
         var presentRoots = scopedRoots.Where(Directory.Exists).OrderBy(d => d, StringComparer.Ordinal).ToList();
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"File Categories scope: {scopedRoots.Count} root(s) resolved from the catalogue for this host, " +
-            $"{presentRoots.Count} of which exist and were searched" +
+            $"File Categories scope: {presentRoots.Count} of {scopedRoots.Count} folder{(scopedRoots.Count == 1 ? "" : "s")} from the catalogue exist on this host and were searched" +
             (presentRoots.Count == 0 ? "" : " — " + string.Join(", ", presentRoots.Select(r => EncryptionScan.Sanitize(r)))) +
-            $". Removable/external intake contributed {removableRoots.Count} mounted volume(s): only the volume holding --target is ever read, every other mounted drive is skipped (see the volume-boundary line). " +
+            $". Removable/external intake contributed {removableRoots.Count} mounted volume{(removableRoots.Count == 1 ? "" : "s")}: only the volume holding --target is ever read, every other mounted drive is skipped (see the volume-boundary line). " +
             $"The --target path ('{EncryptionScan.Sanitize(context.TargetPath)}') is not itself walked by this " +
             "module: scope comes from the catalogue's OS/home locations plus mounted removable volumes, so a " +
             "file outside those roots is not searched and its absence from this report is not evidence it " +
@@ -243,7 +242,7 @@ internal static class FileCategoryEngine
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Categories: skipped root '{target.Directory}' — {ex.GetType().Name}: {ex.Message}");
+                $"File Categories: skipped the folder '{target.Directory}' ({ex.GetType().Name}: {ex.Message}).");
             return results;
         }
 
@@ -258,7 +257,7 @@ internal static class FileCategoryEngine
                 if (matchCount >= MaxMatchesPerWalkTarget)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"File Categories: '{target.Directory}' hit the {MaxMatchesPerWalkTarget}-match cap for this walk — remaining entries not scanned.");
+                        $"File Categories: stopped early in '{target.Directory}' after {MaxMatchesPerWalkTarget} matches. The remaining entries were not scanned.");
                     break;
                 }
 
@@ -278,7 +277,7 @@ internal static class FileCategoryEngine
                         // timeout against this entry. Treat as "doesn't match" and move on —
                         // never hang the walk thread, never abort the group.
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"File Categories: pattern for rule '{rule.App}' timed out matching '{name}' — treated as no match.");
+                            $"File Categories: the pattern for '{rule.App}' timed out on '{name}', so it was treated as no match.");
                         continue;
                     }
 
@@ -307,8 +306,8 @@ internal static class FileCategoryEngine
                     else if (zipBudget.ShouldLogExhausted())
                     {
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"Archive scan: reached the {ZipEntryScanner.MaxArchivesPerScan}-archive-per-scan cap — " +
-                            "remaining .zip files walked by File Category Scanner will not have their entry names listed.");
+                            $"Archive scan stopped after {ZipEntryScanner.MaxArchivesPerScan} archives. " +
+                            "The remaining .zip files walked by File Category Scanner will not have their entry names listed.");
                     }
                 }
 
@@ -339,7 +338,7 @@ internal static class FileCategoryEngine
             // race, e.g. permissions changing under us) — keep whatever this pass already found
             // rather than losing the whole group (§4 graceful degradation).
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Categories: walk of '{target.Directory}' ended early — {ex.GetType().Name}: {ex.Message}");
+                $"File Categories: the search of '{target.Directory}' ended early ({ex.GetType().Name}: {ex.Message}).");
         }
 
         // M2: the residue cap silently dropped surplus unclassified files — disclose the count once
@@ -347,8 +346,8 @@ internal static class FileCategoryEngine
         // the entropy stage saw every unclassified file under this root.
         if (residueDropped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Categories: '{target.Directory}' hit the {MaxResiduePerWalkTarget}-file Encryption/FDE " +
-                $"residue cap — {residueDropped} additional unclassified file(s) were not entropy-scanned this walk.");
+                $"File Categories: {residueDropped:N0} more unclassified file{(residueDropped == 1 ? " was" : "s were")} not checked for encryption in '{target.Directory}'. " +
+                $"The {MaxResiduePerWalkTarget}-file encryption residue cap was reached; they were not entropy-scanned this walk.");
 
         return results;
     }
@@ -578,7 +577,7 @@ internal static class FileCategoryEngine
     {
         var fallbacks = ReadOnlyOpen.NoAtimeFallbackCount;
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "File Categories: Stage-1 name/path matching enumerates directory entries only " +
+            "File Categories: first-stage matching reads file names only. Stage-1 name/path matching enumerates directory entries only " +
             "(filename, size, timestamps read from directory metadata) and never opens a file " +
             "body — atime is never touched by Stage-1, and this module always reads a candidate's " +
             "accessed_utc from directory metadata before Stage-2 opens it, so a reported accessed_utc " +
@@ -590,7 +589,7 @@ internal static class FileCategoryEngine
             "file-open, with the following measured per-OS effect on atime: on Windows it may update " +
             "atime unless NtfsDisableLastAccessUpdate is set on the host; on Linux it opens with " +
             "O_NOATIME so atime is not updated by this read, " +
-            $"except {fallbacks:N0} file(s) this run that fell back to a normal open since the " +
+            $"except {fallbacks:N0} file{(fallbacks == 1 ? "" : "s")} this run that fell back to a normal open since the " +
             "process lacked ownership/CAP_FOWNER on that file and may have had atime updated under " +
             "relatime; on macOS (APFS/HFS+) there is no O_NOATIME equivalent, and a read updates the " +
             "access time whenever it is older than the modification time — this module records each " +

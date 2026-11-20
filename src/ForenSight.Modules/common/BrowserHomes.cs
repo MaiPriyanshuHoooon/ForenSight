@@ -39,8 +39,8 @@ internal static class BrowserHomes
         // File Category Scanner's home-rooted rules too, and the footprint log must describe
         // what actually happened for whichever module recorded it.
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Home directory discovery: privilege = {(elevated ? "elevated" : "unprivileged")}; " +
-            $"scope = {(elevated ? "all resolved user homes" : "current user only")}.");
+            $"Looked for user home folders {(elevated ? "with elevated rights, across all user homes" : "without elevated rights, for the current user only")}. " +
+            $"Privilege: {(elevated ? "elevated" : "unprivileged")}. Scope: {(elevated ? "all resolved user homes" : "current user only")}.");
 
         if (!elevated || string.IsNullOrEmpty(current))
             return string.IsNullOrEmpty(current) ? Array.Empty<string>() : new[] { current };
@@ -55,7 +55,7 @@ internal static class BrowserHomes
             .ToList();
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Home directory discovery: resolved {resolved.Count} home(s) — {string.Join(", ", resolved)}.");
+            $"Found {resolved.Count} user home folder{(resolved.Count == 1 ? "" : "s")}: {string.Join(", ", resolved)}.");
         return resolved;
     }
 

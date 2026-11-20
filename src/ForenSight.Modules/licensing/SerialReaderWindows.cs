@@ -83,7 +83,7 @@ internal static class SerialReaderWindows
             // change-journal census found it. Recorded before the spawn so it is disclosed even if
             // the child then fails or times out — the files are written either way.
             footprint.Record(FootprintKind.Other, "licensing",
-                "Device Serial: starting a PowerShell child WRITES to the target, over and above the " +
+                "Reading the device serial starts PowerShell, which writes to the target, over and above the " +
                 "spawn recorded separately below. Verified by NTFS change-journal census on Windows 11 " +
                 "(2026-08-16), per run: AMSI script-policy probe files '%LOCALAPPDATA%\\Temp\\" +
                 "__PSScriptPolicyTest_<random>.ps1/.psm1' are created and then deleted (deletion leaves " +

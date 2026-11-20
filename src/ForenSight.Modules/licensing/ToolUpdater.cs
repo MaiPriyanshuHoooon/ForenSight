@@ -118,10 +118,10 @@ public static class ToolUpdater
         var listed = manifest.Files.Select(f => f.Path.Replace('\\', '/')).ToHashSet(StringComparer.Ordinal);
         var unlisted = entries.Keys.Where(k => !listed.Contains(k)).ToList();
         if (unlisted.Count > 0)
-            return Refuse($"REFUSED: the zip carries {unlisted.Count} file(s) the signed manifest does " +
+            return Refuse($"REFUSED: the zip carries {unlisted.Count} file{(unlisted.Count == 1 ? "" : "s")} the signed manifest does " +
                           $"not list (first: '{unlisted[0]}'). Unsigned content is never installed.");
 
-        lines.Add($"Contents  : {manifest.Files.Count} file(s), every SHA-256 matches the signed manifest.");
+        lines.Add($"Contents  : {manifest.Files.Count} file{(manifest.Files.Count == 1 ? "" : "s")}, every SHA-256 matches the signed manifest.");
 
         // Staged, then moved: a half-extracted versions/<ver>/ must never be reachable as an install.
         var staging = Path.Combine(versionsRoot, StagingPrefix + Guid.NewGuid().ToString("N")[..8]);

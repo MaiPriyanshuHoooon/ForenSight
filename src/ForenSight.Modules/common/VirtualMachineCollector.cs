@@ -48,10 +48,10 @@ internal static class VirtualMachineCollector
                 ? $"{InventorySubArtifact}: no hypervisor machine registry was found, so no VM inventory could be read. " +
                   "That is 'no registry present', not 'no virtual machine exists' — a VM run from portable media, or one " +
                   "whose hypervisor was uninstalled, leaves no entry here."
-                : $"{InventorySubArtifact}: {RegistriesSeen.Count} hypervisor registry file(s) exist and were parsed — " +
+                : $"{InventorySubArtifact}: {RegistriesSeen.Count} hypervisor registry file{(RegistriesSeen.Count == 1 ? "" : "s")} exist and were parsed — " +
                   string.Join(", ", RegistriesSeen) + " — but contain zero registered machines. This is a hypervisor " +
                   "installed with no VM registered to it, which is a different finding from no registry at all.")
-            : $"{InventorySubArtifact}: {facts.Count} registered virtual machine(s) found, of which {offHost} " +
+            : $"{InventorySubArtifact}: {facts.Count} registered virtual machine{(facts.Count == 1 ? "" : "s")} found, of which {offHost} " +
               "reference a configuration path that does not resolve on this host. A non-resolving path means the VM's " +
               "files are on storage that is not attached — external media, a network share, or a deleted directory — " +
               "and that storage holds a complete filesystem this scan has not seen. No VM was started and no disk was mounted.");
@@ -243,7 +243,7 @@ internal static class VirtualMachineCollector
             };
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{DiskSubArtifact}: '{path}' — {fields["disk_format"] ?? "header not read"}, {pieces.Count} piece file(s), {size?.ToString("N0") ?? "unknown"} bytes allocated on disk" +
+                $"{DiskSubArtifact}: '{path}' — {fields["disk_format"] ?? "header not read"}, {pieces.Count} piece file{(pieces.Count == 1 ? "" : "s")}, {size?.ToString("N0") ?? "unknown"} bytes allocated on disk" +
                 (capacity is { } vs ? $", {vs:N0} bytes virtual capacity" : "") +
                 ". Only the header of each piece was read. Its contents were not examined: a virtual disk holds a complete " +
                 "filesystem that this scan did not enter, so nothing in this report says anything about what is inside " +

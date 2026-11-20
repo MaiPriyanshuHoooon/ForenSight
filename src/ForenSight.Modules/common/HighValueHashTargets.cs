@@ -97,8 +97,8 @@ internal static class HighValueHashTargets
             ? "File Hash: no high-value directory (Downloads, Desktop, mounted removable media) resolved on this host, " +
               "so hashing covered CATEGORY-MATCHED files only. Anything outside the catalogue's categories was not hashed " +
               "and therefore could not be matched against any loaded hashset."
-            : $"File Hash: high-value directory sweep covered {searched.Count} root(s) — {string.Join(", ", searched)} — " +
-              $"contributing {candidates.Count:N0} hash candidate(s) beyond the catalogue's own matches (depth " +
+            : $"File Hash: high-value directory sweep covered {searched.Count} root{(searched.Count == 1 ? "" : "s")} — {string.Join(", ", searched)} — " +
+              $"contributing {candidates.Count:N0} hash candidate{(candidates.Count == 1 ? "" : "s")} beyond the catalogue's own matches (depth " +
               $"{(wide ? WideMaxRecursionDepth : MaxRecursionDepth)}, {perRootCap:N0} files per root)." +
               (truncated.Count > 0
                   ? $" the following root(S) hit that cap and were only partially covered: {string.Join(", ", truncated)} — " +
@@ -229,14 +229,14 @@ internal static class HighValueHashTargets
         var scoped = context.HashScopeRoots;
         var scopeText = scoped.Count == 0
             ? $"the volume selected as --target ({(selected.Count == 0 ? "none resolved" : string.Join(", ", selected))})"
-            : $"the {scoped.Count} operator-selected root(s): {string.Join(", ", scoped)}";
+            : $"the {scoped.Count} operator-selected root{(scoped.Count == 1 ? "" : "s")}: {string.Join(", ", scoped)}";
 
         var omitted = scoped.Count == 0
             ? all.Where(v => !selected.Contains(v, StringComparer.OrdinalIgnoreCase)).ToArray()
             : all.Where(v => !scoped.Contains(v, StringComparer.OrdinalIgnoreCase)).ToArray();
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"File Hash: Lab Mode --hash-all widened the hash sweep from the high-value directories to EVERY " +
+            $"File Hash: hashing covered every readable file, not just the high-value folders. Lab Mode --hash-all widened the hash sweep to every " +
             $"readable file, at full depth, on {scopeText}. This pipeline applies no path exclusions by design — " +
             "stock system directories are included, since that is where a planted binary blends in best. Only " +
             "pseudo-filesystems, mounted volume re-entry points and this scan's own output folder are skipped, none " +

@@ -275,10 +275,10 @@ internal sealed class CollectorSession
             catch (IOException) { /* the size and hash below still describe what was written */ }
             StreamSha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
             StreamBytes = bytes;
-            Footprint($"Collector app stream saved to '{streamPath}' exactly as received ({bytes:N0} byte(s), {lines:N0} line(s), SHA-256 {StreamSha256}). " +
+            Footprint($"Collector app stream saved to '{streamPath}' exactly as received ({bytes:N0} byte{(bytes == 1 ? "" : "s")}, {lines:N0} line{(lines == 1 ? "" : "s")}, SHA-256 {StreamSha256}). " +
                       (parser.Ended ? "The stream ended normally." : "The stream ended without the app's end record — the collection may be partial.") +
                       (interrupted is null ? "" : $" It was cut off by {interrupted}; artifacts the app had finished are kept, the rest take the ADB fallback.") +
-                      (parser.OversizedLines > 0 ? $" {parser.OversizedLines:N0} line(s) longer than {MaxLineBytes / (1024 * 1024)} MiB were not parsed." : ""));
+                      (parser.OversizedLines > 0 ? $" {parser.OversizedLines:N0} line{(parser.OversizedLines == 1 ? "" : "s")} longer than {MaxLineBytes / (1024 * 1024)} MiB were not parsed." : ""));
         }
 
         bool Feed(MemoryStream pending, ref bool tooLong)
