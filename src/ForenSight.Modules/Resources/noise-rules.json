@@ -1,36 +1,36 @@
 {
-  "_comment": "Gateway #19 §5 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected and still written to facts.json in full AT THIS STAGE. What happens next is CLAUDE.md §2a's call, not this file's: ScanRunner.DropSystemNoise then REMOVES every stamped fact from both facts.json and report.html unless an analyzer scored it Medium or above — there is no one-click toggle. Nothing here excludes anything from collection; the removal happens downstream. Every rule carries a 'reason' that is printed next to the fact — never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
+  "_comment": "System-activity path rules. A matched artefact is stamped with the rule's reason and removed from facts.json and the report unless an analyser scored it Medium or above. Each reason is shown as the Exclusion Reason. A noise-rules.json in the sidecar folder replaces this file, and its use is recorded in the Scan Activity Log.",
   "version": 3,
   "rules": [
     {
       "id": "win-winsxs",
       "os": "Windows",
       "glob": "**/Windows/WinSxS/**",
-      "reason": "Windows component store (WinSxS). Every servicing operation writes and prunes thousands of files here; the same directory produced 54,457 false PII phone matches on this project's own test host, from component build numbers that look like dotted phone numbers."
+      "reason": "Windows component store, rewritten by every servicing operation."
     },
     {
       "id": "win-temp",
       "os": "Windows",
       "glob": "**/Windows/Temp/**",
-      "reason": "System temp directory. High churn from OS and installer activity. NOTE: this is also a common place to hide a file deliberately, which is why it is classified rather than excluded — the facts are all still here."
+      "reason": "System temp folder with high activity from the operating system and installers."
     },
     {
       "id": "win-softwaredistribution",
       "os": "Windows",
       "glob": "**/Windows/SoftwareDistribution/**",
-      "reason": "Windows Update download and staging area, rewritten on every update cycle."
+      "reason": "Windows Update download and staging area."
     },
     {
       "id": "win-installer",
       "os": "Windows",
       "glob": "**/Windows/Installer/**",
-      "reason": "MSI installer cache, written by every install/repair/uninstall."
+      "reason": "MSI installer cache."
     },
     {
       "id": "win-servicing",
       "os": "Windows",
       "glob": "**/Windows/servicing/**",
-      "reason": "Windows servicing stack working area."
+      "reason": "Windows servicing working area."
     },
     {
       "id": "win-package-cache",
@@ -42,1163 +42,1163 @@
       "id": "win-user-temp",
       "os": "Windows",
       "glob": "**/AppData/Local/Temp/**",
-      "reason": "Per-user temp directory. High churn — and, like the system temp directory, a common hiding place, so classified rather than excluded."
+      "reason": "Per-user temp folder with high activity from programs and installers."
     },
     {
       "id": "win-inetcache",
       "os": "Windows",
       "glob": "**/AppData/Local/Microsoft/Windows/INetCache/**",
-      "reason": "WinINet content cache, rewritten continuously by any process that fetches over HTTP."
+      "reason": "Internet content cache rewritten by any program that fetches over HTTP."
     },
     {
       "id": "win-build-intermediates",
       "os": "Windows",
       "glob": "**/*.build/**",
-      "reason": "Compiler scratch tree. A build system generated every file here from source the user wrote; the user's ACT was running a build, and the evidence of it is the source and the resulting binary, not the intermediates. Measured on a real Windows 11 host: two Nuitka '.build' trees under Downloads held 5,485 of the 25,741 File Activity Timeline rows -- module.pandas.core.groupby.grouper.obj/.c/.const and thousands like them. The sibling '.dist' tree is deliberately NOT matched: that is the distributable the suspect actually produced."
+      "reason": "Compiler scratch folder. The source files and the built program are reported instead."
     },
     {
       "id": "win-pycache",
       "os": "Windows",
       "glob": "**/__pycache__/**",
-      "reason": "Python bytecode cache (PEP 3147). Written by the interpreter, never authored, and regenerated on demand from the .py files beside it -- which ARE reported. A language convention, not a vendor name."
+      "reason": "Python bytecode cache, regenerated from the .py files beside it."
     },
     {
       "id": "win-nuitka-cache",
       "os": "Windows",
       "glob": "**/AppData/Local/Nuitka/**",
-      "reason": "Nuitka compiler cache. 1,837 rows on the measured host. Same reasoning as the .build tree: the compiler's working store, not anything a person opened or saved."
+      "reason": "Nuitka compiler cache."
     },
     {
       "id": "win-embedded-webview",
       "os": "Windows",
       "glob": "**/EBWebView/**",
-      "reason": "Embedded WebView2 profile store. 'EBWebView' is the fixed folder name Microsoft's WebView2 runtime uses for an application's embedded browser profile, so this is a platform convention rather than a vendor denylist. The contents are browser-engine internals -- Session Storage, LOG, parcel_tracking_db -- belonging to a control the application draws, not to browsing a person did. Measured: 1,656 rows inside Zoom alone. A real browser profile is a different artifact and is reported by the browser module."
+      "reason": "Embedded WebView2 profile store used by an application."
     },
     {
       "id": "win-zoom-avatar-cache",
       "os": "Windows",
       "glob": "**/Zoom/data/ConfAvatar/**",
-      "reason": "Cached meeting-participant avatar images, named by hash (conf_avatar_<md5>_2). 2,759 rows on the measured host. SCOPED DELIBERATELY TIGHT: the parent 'Zoom/data' folder also holds zoomus.enc.db -- the chat and contact store CLAUDE.md section 1 names as KEEP -- and three '@xmpp.zoom.us' account directories that identify the user's Zoom accounts. All of those are OUTSIDE this rule and are reported in full. A blanket Zoom rule would have removed a chat store."
+      "reason": "Cached Zoom participant avatar images."
     },
     {
       "id": "win-oem-preload",
       "os": "Windows",
       "glob": "**/OEM/**",
-      "reason": "Manufacturer preload and support tree (Acer CareCenter debug logs, OEM/Preload, Recovery/OEM restore customisation). Shipped by the vendor before the machine reached the user; 2,405 rows on the measured host, of which 2,074 were a single CareCenter DebugLog folder. Nothing here records an act a person performed."
+      "reason": "Manufacturer preload and support folder installed before the device was supplied."
     },
     {
       "id": "win-nortonlifelock-silent",
       "os": "Windows",
       "glob": "**/NortonLifeLock/**",
-      "reason": "Preinstalled security-suite working files under Users/Public. Vendor machinery, not user content."
+      "reason": "Preinstalled security-suite working files."
     },
     {
       "id": "win-panther",
       "os": "Windows",
       "glob": "**/Windows/Panther/**",
-      "reason": "Windows setup and upgrade-rollback working area (FolderMoveLog, LogRestore). Written by servicing, read by nobody."
+      "reason": "Windows setup and upgrade working area."
     },
     {
       "id": "win-explorer-thumbs",
       "os": "Windows",
       "glob": "**/AppData/Local/Microsoft/Windows/Explorer/**",
-      "reason": "Explorer thumbnail and icon caches, rebuilt automatically. NOTE: thumbcache files can themselves be evidence of a deleted picture — this rule hides the churn from the exhibit, it does not stop the deleted-file modules from reporting a thumbnail hit."
+      "reason": "Explorer thumbnail and icon caches, rebuilt automatically."
     },
     {
       "id": "appstate-uwp-packages-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Packages/**",
-      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft Store app data written by the app itself."
     },
     {
       "id": "appstate-uwp-packages-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Packages/**",
-      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft Store app data written by the app itself."
     },
     {
       "id": "appstate-local-microsoft-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft application data written by Windows components."
     },
     {
       "id": "appstate-local-microsoft-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft application data written by Windows components."
     },
     {
       "id": "appstate-local-google-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Google/**",
-      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Google application data (cache and profile files) written by the browser."
     },
     {
       "id": "appstate-local-google-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Google/**",
-      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Google application data (cache and profile files) written by the browser."
     },
     {
       "id": "appstate-local-microsoft-mftdeleted",
       "os": "Windows",
       "sub": "NTFS $MFT (Deleted)",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.4: the same per-user Microsoft application state already classified in the Timeline/$UsnJrnl walks (see appstate-local-microsoft-timeline) leaked past UserDeletionScope in the deleted-record walk too — 9 TokenBroker\\Cache\\*.tbres account-broker cache entries and 3 Edge cache/lockfile rows on the measured host. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule, and sub-scoped for the SAME reason as its Timeline/$UsnJrnl siblings: a suspect CAN write into their own AppData, and the same directory holds real evidence this rule must never reach."
+      "reason": "Per-user Microsoft application data written by Windows components."
     },
     {
       "id": "appstate-local-google-mftdeleted",
       "os": "Windows",
       "sub": "NTFS $MFT (Deleted)",
       "glob": "**/AppData/Local/Google/**",
-      "reason": "See appstate-local-microsoft-mftdeleted. Per-user Google application state leaking into the deleted-record walk the same way."
+      "reason": "Per-user Google application data (cache and profile files) written by the browser."
     },
     {
       "id": "step18-users-default-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/Users/Default/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.2: the OS's profile TEMPLATE, copied to stamp out a new account — never logged into by a person. CLASSIFIED, not excluded: 'Default Profile hijacking' (planting a payload in C:\\Users\\Default so every future account inherits it) is a documented technique, so a suspect CAN have put something here."
+      "reason": "Default user profile template, copied to create new accounts."
     },
     {
       "id": "stock-path-shimcache",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/winsxs/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.5: Shimcache lists every AppCompatCache entry Windows itself cached, with no filtering at all — the same 'list what the OS shipped' failure CLAUDE.md names for Linux's installed-applications folder. This entry and its siblings reuse the exact stock-directory fragment list SystemPathExclusions.WindowsFragments already enumerates for content sweeps, applied here as CLASSIFY-AND-HIDE rather than hard-exclude: a LOLBin (powershell.exe, mshta.exe, certutil.exe) run from one of these directories is exactly what an attacker-abuse hunt lives on, so the row stays in facts.json in full and one click away. Deliberately NOT Program Files/Program Files (x86) — real, launchable, possibly-used software (Edge, OneDrive, Office components) is kept visible unconditionally."
+      "reason": "Shimcache lists programs Windows supplied; this is an entry in a standard Windows folder."
     },
     {
       "id": "stock-path-shimcache-system32",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/system32/**",
-      "reason": "See stock-path-shimcache. Stock Windows binary directory."
+      "reason": "Shimcache entry in a standard Windows folder: Windows System32 program folder."
     },
     {
       "id": "stock-path-shimcache-syswow64",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/syswow64/**",
-      "reason": "See stock-path-shimcache. Stock Windows binary directory (32-bit-on-64-bit)."
+      "reason": "Shimcache entry in a standard Windows folder: Windows SysWOW64 program folder."
     },
     {
       "id": "stock-path-shimcache-installer",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/installer/**",
-      "reason": "See stock-path-shimcache. MSI installer cache."
+      "reason": "Shimcache entry in a standard Windows folder: MSI installer cache."
     },
     {
       "id": "stock-path-shimcache-assembly",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/assembly/**",
-      "reason": "See stock-path-shimcache. .NET Framework global assembly cache."
+      "reason": "Shimcache entry in a standard Windows folder: .NET assembly cache."
     },
     {
       "id": "stock-path-shimcache-softwaredistribution",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/softwaredistribution/**",
-      "reason": "See stock-path-shimcache. Windows Update staging area."
+      "reason": "Shimcache entry in a standard Windows folder: Windows Update staging area."
     },
     {
       "id": "stock-path-shimcache-servicing",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/servicing/**",
-      "reason": "See stock-path-shimcache. Windows servicing stack working area."
+      "reason": "Shimcache entry in a standard Windows folder: Windows servicing working area."
     },
     {
       "id": "stock-path-shimcache-fonts",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/fonts/**",
-      "reason": "See stock-path-shimcache. Stock font directory."
+      "reason": "Shimcache entry in a standard Windows folder: Windows font folder."
     },
     {
       "id": "stock-path-shimcache-package-cache",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/programdata/package cache/**",
-      "reason": "See stock-path-shimcache. Installer package cache for redistributables."
+      "reason": "Shimcache entry in a standard Windows folder: installer package cache."
     },
     {
       "id": "stock-path-shimcache-globalization",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/globalization/**",
-      "reason": "See stock-path-shimcache. Locale/sorting tables every process loads."
+      "reason": "Shimcache entry in a standard Windows folder: Windows locale and sorting tables."
     },
     {
       "id": "stock-path-shimcache-dotnet",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/microsoft.net/**",
-      "reason": "See stock-path-shimcache. .NET Framework install."
+      "reason": "Shimcache entry in a standard Windows folder: .NET Framework folder."
     },
     {
       "id": "stock-path-shimcache-apppatch",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/apppatch/**",
-      "reason": "See stock-path-shimcache. Application-compatibility shim databases."
+      "reason": "Shimcache entry in a standard Windows folder: application-compatibility shim databases."
     },
     {
       "id": "stock-path-shimcache-systemapps",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/systemapps/**",
-      "reason": "See stock-path-shimcache. Inbox UWP shell components."
+      "reason": "Shimcache entry in a standard Windows folder: built-in Windows shell components."
     },
     {
       "id": "stock-path-shimcache-uus",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/uus/**",
-      "reason": "See stock-path-shimcache. Windows Update update-stack packages."
+      "reason": "Shimcache entry in a standard Windows folder: Windows Update update-stack packages."
     },
     {
       "id": "stock-path-shimcache-xtacache",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/xtacache/**",
-      "reason": "See stock-path-shimcache. ARM64 x86-emulation translation cache."
+      "reason": "Shimcache entry in a standard Windows folder: ARM64 x86-emulation cache."
     },
     {
       "id": "stock-path-shimcache-sychpe32",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/sychpe32/**",
-      "reason": "See stock-path-shimcache. ARM64 x86-compatible syscall thunks."
+      "reason": "Shimcache entry in a standard Windows folder: ARM64 x86-compatibility files."
     },
     {
       "id": "stock-path-shimcache-syschpe32",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/windows/syschpe32/**",
-      "reason": "See stock-path-shimcache. ARM64 x86-compatible syscall thunks (alternate name)."
+      "reason": "Shimcache entry in a standard Windows folder: ARM64 x86-compatibility files."
     },
     {
       "id": "stock-path-shimcache-windowsapps",
       "os": "Windows",
       "sub": "Shimcache",
       "glob": "**/program files/windowsapps/**",
-      "reason": "See stock-path-shimcache. MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows elsewhere for the same reason: it is Microsoft Store app payload, not something a person installed by choice of location."
+      "reason": "Shimcache entry in a standard Windows folder: Microsoft Store app program files."
     },
     {
       "id": "stock-path-amcache",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/winsxs/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.5: Amcache lists every entry Windows itself cached, with no filtering at all — the same 'list what the OS shipped' failure CLAUDE.md names for Linux's installed-applications folder. This entry and its siblings reuse the exact stock-directory fragment list SystemPathExclusions.WindowsFragments already enumerates for content sweeps, applied here as CLASSIFY-AND-HIDE rather than hard-exclude: a LOLBin (powershell.exe, mshta.exe, certutil.exe) run from one of these directories is exactly what an attacker-abuse hunt lives on, so the row stays in facts.json in full and one click away. Deliberately NOT Program Files/Program Files (x86) — real, launchable, possibly-used software (Edge, OneDrive, Office components) is kept visible unconditionally."
+      "reason": "Amcache lists programs Windows supplied; this is an entry in a standard Windows folder."
     },
     {
       "id": "stock-path-amcache-system32",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/system32/**",
-      "reason": "See stock-path-amcache. Stock Windows binary directory."
+      "reason": "Amcache entry in a standard Windows folder: Windows System32 program folder."
     },
     {
       "id": "stock-path-amcache-syswow64",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/syswow64/**",
-      "reason": "See stock-path-amcache. Stock Windows binary directory (32-bit-on-64-bit)."
+      "reason": "Amcache entry in a standard Windows folder: Windows SysWOW64 program folder."
     },
     {
       "id": "stock-path-amcache-installer",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/installer/**",
-      "reason": "See stock-path-amcache. MSI installer cache."
+      "reason": "Amcache entry in a standard Windows folder: MSI installer cache."
     },
     {
       "id": "stock-path-amcache-assembly",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/assembly/**",
-      "reason": "See stock-path-amcache. .NET Framework global assembly cache."
+      "reason": "Amcache entry in a standard Windows folder: .NET assembly cache."
     },
     {
       "id": "stock-path-amcache-softwaredistribution",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/softwaredistribution/**",
-      "reason": "See stock-path-amcache. Windows Update staging area."
+      "reason": "Amcache entry in a standard Windows folder: Windows Update staging area."
     },
     {
       "id": "stock-path-amcache-servicing",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/servicing/**",
-      "reason": "See stock-path-amcache. Windows servicing stack working area."
+      "reason": "Amcache entry in a standard Windows folder: Windows servicing working area."
     },
     {
       "id": "stock-path-amcache-fonts",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/fonts/**",
-      "reason": "See stock-path-amcache. Stock font directory."
+      "reason": "Amcache entry in a standard Windows folder: Windows font folder."
     },
     {
       "id": "stock-path-amcache-package-cache",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/programdata/package cache/**",
-      "reason": "See stock-path-amcache. Installer package cache for redistributables."
+      "reason": "Amcache entry in a standard Windows folder: installer package cache."
     },
     {
       "id": "stock-path-amcache-globalization",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/globalization/**",
-      "reason": "See stock-path-amcache. Locale/sorting tables every process loads."
+      "reason": "Amcache entry in a standard Windows folder: Windows locale and sorting tables."
     },
     {
       "id": "stock-path-amcache-dotnet",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/microsoft.net/**",
-      "reason": "See stock-path-amcache. .NET Framework install."
+      "reason": "Amcache entry in a standard Windows folder: .NET Framework folder."
     },
     {
       "id": "stock-path-amcache-apppatch",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/apppatch/**",
-      "reason": "See stock-path-amcache. Application-compatibility shim databases."
+      "reason": "Amcache entry in a standard Windows folder: application-compatibility shim databases."
     },
     {
       "id": "stock-path-amcache-systemapps",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/systemapps/**",
-      "reason": "See stock-path-amcache. Inbox UWP shell components."
+      "reason": "Amcache entry in a standard Windows folder: built-in Windows shell components."
     },
     {
       "id": "stock-path-amcache-uus",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/uus/**",
-      "reason": "See stock-path-amcache. Windows Update update-stack packages."
+      "reason": "Amcache entry in a standard Windows folder: Windows Update update-stack packages."
     },
     {
       "id": "stock-path-amcache-xtacache",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/xtacache/**",
-      "reason": "See stock-path-amcache. ARM64 x86-emulation translation cache."
+      "reason": "Amcache entry in a standard Windows folder: ARM64 x86-emulation cache."
     },
     {
       "id": "stock-path-amcache-sychpe32",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/sychpe32/**",
-      "reason": "See stock-path-amcache. ARM64 x86-compatible syscall thunks."
+      "reason": "Amcache entry in a standard Windows folder: ARM64 x86-compatibility files."
     },
     {
       "id": "stock-path-amcache-syschpe32",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/windows/syschpe32/**",
-      "reason": "See stock-path-amcache. ARM64 x86-compatible syscall thunks (alternate name)."
+      "reason": "Amcache entry in a standard Windows folder: ARM64 x86-compatibility files."
     },
     {
       "id": "stock-path-amcache-windowsapps",
       "os": "Windows",
       "sub": "Amcache",
       "glob": "**/program files/windowsapps/**",
-      "reason": "See stock-path-amcache. MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows elsewhere for the same reason: it is Microsoft Store app payload, not something a person installed by choice of location."
+      "reason": "Amcache entry in a standard Windows folder: Microsoft Store app program files."
     },
     {
       "id": "step17-prefetch-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/Windows/Prefetch/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: journal churn of the exact .pf files the dedicated Prefetch collector already parses properly (run count, last-run times, trigger, exec command, signature status). This row adds only 'this file's own bytes changed', redundant with what the artifact that owns this data reports. CLASSIFIED, not excluded: an attacker can touch any of these files too."
+      "reason": "Journal entries for Prefetch files, which the Prefetch module reads directly."
     },
     {
       "id": "step17-prefetch-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/Windows/Prefetch/**",
-      "reason": "See step17-prefetch-usnjrnl."
+      "reason": "Journal entries for Prefetch files, which the Prefetch module reads directly."
     },
     {
       "id": "step17-systasks-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/Windows/System32/Tasks/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: journal churn of the exact task XML files the dedicated Scheduled Tasks collector already parses into name/trigger/exec/signature. CLASSIFIED, not excluded: an attacker can drop a task file here too."
+      "reason": "Journal entries for task files, which the Scheduled Tasks module reads directly."
     },
     {
       "id": "step17-systasks-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/Windows/System32/Tasks/**",
-      "reason": "See step17-systasks-usnjrnl."
+      "reason": "Journal entries for task files, which the Scheduled Tasks module reads directly."
     },
     {
       "id": "step17-appcompat-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/Windows/appcompat/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: journal churn of the Amcache.hve store the dedicated Amcache collector already parses. CLASSIFIED, not excluded."
+      "reason": "Journal entries for the Amcache store, which the Amcache module reads directly."
     },
     {
       "id": "step17-appcompat-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/Windows/appcompat/**",
-      "reason": "See step17-appcompat-usnjrnl."
+      "reason": "Journal entries for the Amcache store, which the Amcache module reads directly."
     },
     {
       "id": "step17-search-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/ProgramData/Microsoft/Search/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Windows Search's own background indexer, rewriting itself continuously. CLASSIFIED, not excluded: a suspect can write into ProgramData too."
+      "reason": "Windows Search indexer files, rewritten continuously."
     },
     {
       "id": "step17-search-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/ProgramData/Microsoft/Search/**",
-      "reason": "See step17-search-usnjrnl."
+      "reason": "Windows Search indexer files, rewritten continuously."
     },
     {
       "id": "step17-edgeupdate-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/ProgramData/Microsoft/EdgeUpdate/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Edge's own browser auto-updater churn. CLASSIFIED, not excluded."
+      "reason": "Edge browser auto-updater files."
     },
     {
       "id": "step17-edgeupdate-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/ProgramData/Microsoft/EdgeUpdate/**",
-      "reason": "See step17-edgeupdate-usnjrnl."
+      "reason": "Edge browser auto-updater files."
     },
     {
       "id": "step17-cloudstore-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Roaming/Microsoft/Windows/CloudStore/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Windows' Content Delivery Manager/Start-menu-suggestion cache, rewriting itself in the background — 95 rows on the measured host, one file inside it hit 95 times. Scoped to this ONE sub-artifact and to the CloudStore leaf specifically: the sibling 'Roaming\\Microsoft\\Windows\\Recent' and 'Start Menu' directories in the SAME parent are real shell-activity artifacts, and scoping by the full path including CloudStore keeps them out of reach of this rule automatically. Not applied to File Activity Timeline — not measured as a problem there."
+      "reason": "Windows content-delivery and Start-menu suggestion cache."
     },
     {
       "id": "mac-caches",
       "os": "MacOS",
       "glob": "**/Library/Caches/**",
-      "reason": "macOS per-user and system cache trees, rewritten constantly by the OS and by every app."
+      "reason": "macOS cache folders, rewritten by the system and applications."
     },
     {
       "id": "mac-private-var-folders",
       "os": "MacOS",
       "glob": "**/private/var/folders/**",
-      "reason": "Per-user darwin temp/cache containers, high churn and machine-generated names."
+      "reason": "Per-user macOS temp and cache containers."
     },
     {
       "id": "mac-doc-iwallpaper",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: a sandboxed wallpaper app's own image cache under its Containers/Data folder — vendor-shipped/downloaded artwork, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own container tree, so it stays in facts.json in full and one click away. False-positive-checked against every user-content marker in the baseline this rule was measured against (Dropbox, Mobile Documents, Desktop, Downloads) — zero overlap."
+      "reason": "Application-supplied content (wallpaper app image cache), not a user document."
     },
     {
       "id": "mac-doc-audio-plugins",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Audio/Plug-Ins/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the standard macOS system-wide audio-plugin install location (VST3/Components/VST/HAL/Vamp format subfolders) — vendor plugin bundles' own resource files (icons, presets, help text), never something a person authored here directly. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (audio plug-in resource files), not a user document."
     },
     {
       "id": "mac-doc-avid",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/Avid/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Avid's own AAX plugin format tree under Application Support — vendor plugin resource files, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (Avid plug-in resource files), not a user document."
     },
     {
       "id": "mac-doc-meldaproduction",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/MeldaProduction/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: MeldaProduction's own plugin/instrument sample-library tree under Application Support — vendor-shipped resource files, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (MeldaProduction plug-in sample library), not a user document."
     },
     {
       "id": "mac-doc-helix-native",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/Line 6/Helix Native/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Line 6's Helix Native plugin's own resource tree (icons, JSON model catalogs, a bundled PDF guide) under Application Support — vendor-shipped, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (Helix Native plug-in resource files), not a user document."
     },
     {
       "id": "mac-doc-gforce",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/GForce/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: GForce Software's synth-plugin patch/preset library under Application Support — vendor-shipped factory presets, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (GForce synth presets), not a user document."
     },
     {
       "id": "mac-doc-artwork-agent",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Containers/com.apple.AMPArtworkAgent/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Apple's own Media Player artwork-cache agent — downloaded album/media artwork under its sandboxed Containers/Data folder, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (Media Player artwork cache), not a user document."
     },
     {
       "id": "mac-doc-izotope",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/iZotope/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: iZotope's own plugin help/preset/crash-reporter tree under Application Support — vendor-shipped resource files, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (iZotope plug-in help and preset files), not a user document."
     },
     {
       "id": "mac-doc-ngl-logs",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Logs/NGL/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Adobe's Next-Generation Licensing client's own log directory — licensing-service chatter, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (Adobe licensing logs), not a user document."
     },
     {
       "id": "mac-doc-ilifemediabrowser",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/iLifeMediaBrowser/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the legacy iLife Media Browser plugin framework's own resource tree under Application Support — vendor-shipped icons/resources, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (iLife Media Browser plug-in resources), not a user document."
     },
     {
       "id": "mac-doc-wallpaper-aerials",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/com.apple.wallpaper/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: macOS's own aerial-screensaver/wallpaper cache (manifest plus downloaded thumbnail images) under Application Support — OS-downloaded media, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (macOS aerial wallpaper cache), not a user document."
     },
     {
       "id": "mac-doc-touch-icons",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Safari/Touch Icons Cache/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Safari's own favicon-style touch-icon cache — site-icon images fetched automatically while browsing, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (Safari site-icon cache), not a user document."
     },
     {
       "id": "mac-doc-spitfireaudio",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Logs/com.spitfireaudio/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Spitfire Audio's own sample-library-manager log directory — application logging, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "Application-supplied content (Spitfire Audio library-manager logs), not a user document."
     },
     {
       "id": "mac-fsevents-service-worker",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Service Worker/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own Service Worker cache directory (measured 993 rows on a real Brave profile) — browser-internal plumbing, the same class SystemPathExclusions.BrowserInternalFragments already excludes for content-extraction. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. Does not touch Cookies/History/Bookmarks/Login Data, which stay fully visible."
+      "reason": "Browser Service Worker cache folder."
     },
     {
       "id": "mac-fsevents-indexeddb",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/IndexedDB/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own IndexedDB storage tree (measured 3,037 rows on a real Brave profile) — browser-internal plumbing. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Browser IndexedDB storage folder."
     },
     {
       "id": "mac-fsevents-webstorage",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/WebStorage/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own per-origin local-storage tree (measured 478 rows on a real Brave profile) — browser-internal plumbing. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Browser local-storage folder."
     },
     {
       "id": "mac-fsevents-network-persistent-state",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Network Persistent State",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own network-state bookkeeping file (measured 855 rows on a real Brave profile) — browser-internal plumbing, not something a person wrote. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Browser network-state file."
     },
     {
       "id": "mac-fsevents-local-state",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Local State",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own top-level state file, rewritten constantly (measured 5,128 rows on a real Brave profile, the single largest browser-plumbing bucket sampled) — browser-internal plumbing. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Browser top-level state file, rewritten constantly."
     },
     {
       "id": "mac-fsevents-ads-service",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/ads_service/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: Brave's own ad-block component service directory — browser-internal plumbing, not content the person requested. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Brave ad-block component folder."
     },
     {
       "id": "mac-fsevents-local-extension-settings",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Local Extension Settings/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's per-extension local-storage tree — the extension's own bookkeeping, not the user's data. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Browser extension local-storage folder."
     },
     {
       "id": "mac-fsevents-journal-suffix",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/*-journal",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a SQLite rollback-journal file (e.g. \"Cookies-journal\", measured 312 rows on a real Brave profile) — the database engine's own write-ahead bookkeeping, not a second copy of the data. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "SQLite rollback-journal file."
     },
     {
       "id": "mac-doc-iwallpaper-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-iwallpaper, extended to this sub-artifact — same vendor-noise judgment (a sandboxed wallpaper app's own image cache, not user-authored material) applied to FSEvents rather than only Document Content. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (wallpaper app image cache), not a user document."
     },
     {
       "id": "mac-doc-audio-plugins-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Audio/Plug-Ins/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-audio-plugins, extended to this sub-artifact — the standard macOS system-wide audio-plugin location, vendor resource files. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (audio plug-in resource files), not a user document."
     },
     {
       "id": "mac-doc-avid-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/Avid/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-avid, extended to this sub-artifact — Avid's own AAX plugin tree, vendor resource files (measured 152 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (Avid plug-in resource files), not a user document."
     },
     {
       "id": "mac-doc-meldaproduction-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/MeldaProduction/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-meldaproduction, extended to this sub-artifact — MeldaProduction's own plugin/sample-library tree (measured 711 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (MeldaProduction plug-in sample library), not a user document."
     },
     {
       "id": "mac-doc-helix-native-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/Line 6/Helix Native/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-helix-native, extended to this sub-artifact — Line 6's Helix Native plugin resource tree (measured 503 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (Helix Native plug-in resource files), not a user document."
     },
     {
       "id": "mac-doc-gforce-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/GForce/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-gforce, extended to this sub-artifact — GForce's synth-plugin preset library, vendor factory presets (measured 1,776 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (GForce synth presets), not a user document."
     },
     {
       "id": "mac-doc-izotope-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/iZotope/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-izotope, extended to this sub-artifact — iZotope's own plugin help/preset tree (measured 731 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (iZotope plug-in help and preset files), not a user document."
     },
     {
       "id": "mac-doc-ngl-logs-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Logs/NGL/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ngl-logs, extended to this sub-artifact — Adobe's Next-Generation Licensing client's own log directory, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (Adobe licensing logs), not a user document."
     },
     {
       "id": "mac-doc-ilifemediabrowser-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/iLifeMediaBrowser/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ilifemediabrowser, extended to this sub-artifact — the legacy iLife Media Browser plugin's own resource tree. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (iLife Media Browser plug-in resources), not a user document."
     },
     {
       "id": "mac-doc-spitfireaudio-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Logs/com.spitfireaudio/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-spitfireaudio, extended to this sub-artifact — Spitfire Audio's own sample-library-manager log directory, application logging not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+      "reason": "Application-supplied content (Spitfire Audio library-manager logs), not a user document."
     },
     {
       "id": "linux-var-cache",
       "os": "Linux",
       "glob": "**/var/cache/**",
-      "reason": "Package-manager and application cache tree."
+      "reason": "Package-manager and application cache folder."
     },
     {
       "id": "linux-var-tmp",
       "os": "Linux",
       "glob": "**/var/tmp/**",
-      "reason": "System temp directory. High churn — classified rather than excluded, for the same hiding-place reason as the Windows temp rules."
+      "reason": "System temp folder."
     },
     {
       "id": "linux-proc-sys",
       "os": "Linux",
       "glob": "**/proc/**",
-      "reason": "Kernel pseudo-filesystem — synthetic entries, not files on the evidence medium."
+      "reason": "Kernel pseudo-filesystem entries, not files on the evidence medium."
     },
     {
       "id": "dev-node-modules",
       "os": null,
       "glob": "**/node_modules/**",
-      "reason": "npm/yarn dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "npm or yarn dependency folder; third-party code."
     },
     {
       "id": "dev-py-site-pkgs",
       "os": null,
       "glob": "**/site-packages/**",
-      "reason": "Python site-packages (matplotlib, numpy et al ship thousands of .json/.txt/.md data files). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Python site-packages folder; third-party code."
     },
     {
       "id": "dev-py-dist-pkgs",
       "os": null,
       "glob": "**/dist-packages/**",
-      "reason": "Distro-managed Python packages. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Distribution-managed Python packages; third-party code."
     },
     {
       "id": "dev-py-venv",
       "os": null,
       "glob": "**/.venv/**",
-      "reason": "Python virtualenv. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Python virtual environment; third-party code."
     },
     {
       "id": "dev-py-framework",
       "os": null,
       "glob": "**/Python.framework/**",
-      "reason": "Bundled CPython framework — interpreter stdlib scripts and data, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Bundled Python framework; interpreter files."
     },
     {
       "id": "dev-vendor",
       "os": null,
       "glob": "**/vendor/**",
-      "reason": "Vendored dependency directory (Go/PHP/Ruby convention). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Vendored dependency folder; third-party code."
     },
     {
       "id": "dev-cocoapods",
       "os": null,
       "glob": "**/Pods/**",
-      "reason": "CocoaPods dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "CocoaPods dependency folder; third-party code."
     },
     {
       "id": "dev-git-internals",
       "os": null,
       "glob": "**/.git/**",
-      "reason": "Git object/index internals — packed blobs and refs, not readable user documents. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Git object and index files, not readable documents."
     },
     {
       "id": "dev-pkg-caches",
       "os": null,
       "glob": "**/.cargo/registry/**",
-      "reason": "Cargo crate registry cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Cargo crate registry cache; third-party code."
     },
     {
       "id": "dev-gradle-cache",
       "os": null,
       "glob": "**/.gradle/caches/**",
-      "reason": "Gradle dependency cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Gradle dependency cache; third-party code."
     },
     {
       "id": "dev-nuget-cache",
       "os": null,
       "glob": "**/.nuget/packages/**",
-      "reason": "NuGet global package cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "NuGet package cache; third-party code."
     },
     {
       "id": "mac-app-frameworks",
       "os": null,
       "glob": "**/Contents/Frameworks/**",
-      "reason": "Embedded frameworks inside a macOS application bundle — shipped application code, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Frameworks inside an application bundle; application code."
     },
     {
       "id": "mac-sys-frameworks",
       "os": null,
       "glob": "**/System/Library/Frameworks/**",
-      "reason": "macOS system frameworks — OS-shipped code and resources. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "macOS system frameworks; operating-system code."
     },
     {
       "id": "app-android-res-values",
       "os": null,
       "glob": "**/res/values*/**",
-      "reason": "Android resource value tables (colors.xml, strings.xml, dimens.xml, styles.xml). These are UI theme declarations shipped inside an APK or app source tree — colour hex codes and layout constants, never user-authored content. Extracting them fills a document-content exhibit with markup an investigator cannot use. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android resource value tables (colours, strings, sizes); app interface settings."
     },
     {
       "id": "app-android-res-drawable",
       "os": null,
       "glob": "**/res/drawable*/**",
-      "reason": "Android vector/bitmap drawable assets. XML path data for icons and shapes — UI artwork, not user material. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android drawable assets; interface artwork."
     },
     {
       "id": "app-android-res-layout",
       "os": null,
       "glob": "**/res/layout*/**",
-      "reason": "Android layout XML — view hierarchy declarations for the application's own screens. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android layout files; app screen definitions."
     },
     {
       "id": "app-android-res-mipmap",
       "os": null,
       "glob": "**/res/mipmap*/**",
-      "reason": "Android launcher-icon assets. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android launcher-icon assets."
     },
     {
       "id": "ooxml-content-types",
       "os": null,
       "glob": "**/[Content_Types].xml",
-      "reason": "The OPC part-type manifest every OOXML container (docx/xlsx/pptx) carries. It lists MIME types for the package's own parts and contains no document text whatsoever. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Office document package part-type list; holds no document text."
     },
     {
       "id": "ooxml-rels",
       "os": null,
       "glob": "**/_rels/**",
-      "reason": "OPC relationship parts inside an OOXML container — internal part-to-part wiring, never document text. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Office document package relationship parts; hold no document text."
     },
     {
       "id": "py-matplotlib",
       "os": null,
       "glob": "**/matplotlib/**",
-      "reason": "The matplotlib package tree. Its bundled font metrics, style sheets and sample data are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "matplotlib package folder; bundled fonts, styles and sample data."
     },
     {
       "id": "app-locale-catalogs",
       "os": null,
       "glob": "**/locale/*/LC_MESSAGES/**",
-      "reason": "gettext translation catalogues — an application's own UI strings in every language it ships. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Translation catalogues for an application's interface."
     },
     {
       "id": "app-icon-themes",
       "os": null,
       "glob": "**/icons/hicolor/**",
-      "reason": "Freedesktop icon theme tree — application artwork. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Icon theme folder; application artwork."
     },
     {
       "id": "dev-build-bin-debug",
       "os": null,
       "glob": "**/bin/Debug/**",
-      "reason": "Debug build output — compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Debug build output; compiled files and manifests."
     },
     {
       "id": "dev-build-bin-release",
       "os": null,
       "glob": "**/bin/Release/**",
-      "reason": "Release build output — compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Release build output; compiled files and manifests."
     },
     {
       "id": "dev-build-obj",
       "os": null,
       "glob": "**/obj/**",
-      "reason": "Intermediate build output — generated sources, asset manifests and dependency files a compiler wrote. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Intermediate build output."
     },
     {
       "id": "ext4del-dpkg",
       "os": "Linux",
       "glob": "**/var/lib/dpkg/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "dpkg's package state machine, the single largest cluster of pathed rows on the measured Ubuntu 26.04 host (112 of 495). Every apt operation writes, renames and unlinks tmp.ci/ scratch, *-old status copies and per-package file lists, so a deleted-file walk over a recently-updated machine recovers hundreds of them. CLAUDE.md Forensic Relevance Standard §2 names package-manager state explicitly. Classified, not dropped at collection: an analyzer-scored row still survives, which a hard-exclude at collection could never allow."
+      "reason": "Package-manager (dpkg) state files, rewritten by every apt operation."
     },
     {
       "id": "ext4del-usr-share",
       "os": "Linux",
       "glob": "**/usr/share/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Stock distro payload replaced wholesale by package upgrades — 70 /usr/share/doc rows plus sssd and pam data on the measured host. Deleting the old copy is what an upgrade DOES, so these record the package manager's work, not a person's."
+      "reason": "Standard distribution files replaced by package upgrades."
     },
     {
       "id": "ext4del-usr-lib",
       "os": "Linux",
       "glob": "**/usr/lib/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Stock shared libraries and architecture trees (23 rows under /usr/lib/aarch64-linux-gnu on the measured host), unlinked by library transitions during upgrades. Classified rather than hard-excluded ON PURPOSE: /usr/lib is a place an attacker plants a binary precisely because it blends into noise, and a deleted one is potential anti-forensics — so the row stays in facts.json and survives if any analyzer scores it, instead of being discarded before the analyzers ever see it."
+      "reason": "Standard shared libraries removed by library upgrades."
     },
     {
       "id": "ext4del-usr-libexec",
       "os": "Linux",
       "glob": "**/usr/libexec/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Same as ext4del-usr-lib, for the helper-binary tree (15 sssd rows on the measured host)."
+      "reason": "Standard helper programs removed by upgrades."
     },
     {
       "id": "ext4del-snap",
       "os": "Linux",
       "glob": "**/var/snap/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Snap per-revision system data (chromium 18, cups 11 on the measured host). A snap refresh drops the previous revision's whole data directory, so this churns on every automatic update. The USER's snap data lives under ~/snap, which this rule does not touch."
+      "reason": "Snap per-revision system data, dropped on each snap refresh."
     },
     {
       "id": "ext4del-snapd",
       "os": "Linux",
       "glob": "**/var/lib/snapd/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "snapd's own download, cache and assertion state — the daemon's bookkeeping for the refreshes above."
+      "reason": "snapd download, cache and assertion state."
     },
     {
       "id": "ext4del-service-state",
       "os": "Linux",
       "glob": "**/var/lib/NetworkManager/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "NetworkManager's lease and state files, rewritten on every connectivity change (14 rows on the measured host). Service state, not user activity."
+      "reason": "NetworkManager lease and state files, rewritten on connectivity changes."
     },
     {
       "id": "ext4del-chrony",
       "os": "Linux",
       "glob": "**/var/lib/chrony/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "chrony's drift/rtc state, rewritten by the time daemon on a schedule (8 rows on the measured host)."
+      "reason": "chrony time-daemon state files."
     },
     {
       "id": "ext4del-gdm",
       "os": "Linux",
       "glob": "**/var/lib/gdm3/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "The display manager's per-session scratch, recreated and torn down at each greeter start (7 rows on the measured host). The LOGIN EVENTS themselves are a separate, in-scope artifact that the journald auth collector reads properly."
+      "reason": "Display-manager session scratch files."
     },
     {
       "id": "ext4del-dependency-cache",
       "os": "Linux",
       "glob": "**/.dotnet/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Machine-generated .NET dependency and telemetry cache, 60 rows across /home/priyanshu/.dotnet and /root/.dotnet/TelemetryStorageService on the measured host. Nobody authored these; a toolchain wrote them. Note for anyone re-measuring: on THIS verification VM a share of them are ForenSight's own build and test runs, so treat the count as host-specific. Same reasoning as SystemPathExclusions.DependencyCacheFragments, which excludes the same trees from content walks."
+      "reason": "Machine-generated .NET dependency and telemetry cache."
     },
     {
       "id": "ext4del-user-cache",
       "os": "Linux",
       "glob": "**/.cache/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Per-user application cache — gstreamer registries, thumbnailers, font caches (19 rows on the measured host). Suspect-ACCESSIBLE, which is exactly why this is classified rather than hard-excluded at collection (CLAUDE.md §2a): the row is removed from both facts.json and report.html unless an analyzer scores it Medium or above — there is no toggle — because someone can stage a file in a cache directory, so a scored hit must still be reachable."
+      "reason": "Per-user application cache (gstreamer registries, thumbnailers, font caches)."
     },
     {
       "id": "mac-doc-ableton",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/Ableton/**",
-      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+      "reason": "Application-supplied content (Ableton Live installed resource files), not a user document."
     },
     {
       "id": "mac-doc-ableton-prefs",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Preferences/Ableton/**",
-      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+      "reason": "Application-supplied content (Ableton Live installed resource files), not a user document."
     },
     {
       "id": "mac-doc-ableton-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/Ableton/**",
-      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+      "reason": "Application-supplied content (Ableton Live installed resource files), not a user document."
     },
     {
       "id": "mac-doc-ableton-prefs-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Preferences/Ableton/**",
-      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+      "reason": "Application-supplied content (Ableton Live installed resource files), not a user document."
     },
     {
       "id": "mac-office-solution-packages",
       "os": "MacOS",
       "glob": "**/Group Containers/UBF8T346G9.Office/SolutionPackages/**",
-      "reason": "docs/ANALYSIS-MACOS-NOISE-M2.md M2-2: Microsoft Office's own web-addin payload, downloaded and cached under the user's group container — PackageResources/OfflineFiles/*.js, fluidhost/static/js/*.chunk.js and their LICENSE.txt. CLAUDE.md §1a names the class verbatim (application auto-update writing under a user profile); it is the macOS face of W-VENDORROOT. Measured 4,588 rows on the 2026-09-22 whole-disk sweep, 29.9% of the entire FSEvents artifact, IDENTICAL on the two sweeps 24h apart. SCOPED TO SolutionPackages DELIBERATELY, not to the Office container: Office AutoRecovery under a group container IS a user document. Probed before shipping — AutoRecovery 0, OfficeFileCache 0, Recent/Drafts/User Content 0, and all 91 document-extension rows are vendor LICENSE/robots/build .txt inside PackageResources. The other 10 Office rows (lck* locks, PropertyStore, MicrosoftRegistrationDB) are left visible — too few to earn a rule (§2b)."
+      "reason": "Microsoft Office add-in files downloaded and cached by Office."
     },
     {
         "id": "mac-sp-s1-site-packages",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/site-packages/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`site-packages`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (site-packages); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-dist-packages",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/dist-packages/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`dist-packages`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (dist-packages); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-node-modules",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/node_modules/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`node_modules`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (node_modules); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-dot-venv",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.venv/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.venv`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (.venv); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-venv",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/venv/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`venv`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (venv); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-pycache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/__pycache__/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`__pycache__`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (__pycache__); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-dot-tox",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.tox/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.tox`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (.tox); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-dot-mypy-cache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.mypy_cache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.mypy_cache`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (.mypy_cache); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s1-dot-pytest-cache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.pytest_cache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S1: a package-manager tree (`.pytest_cache`) \u2014 third-party code a tool installed, not something the person wrote. Applies inside the user's own project folders too (operator decision), where a scored hit inside it still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Package-manager folder (.pytest_cache); third-party code installed by a tool."
     },
     {
         "id": "mac-sp-s2-cache-data",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Cache_Data/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Cache_Data`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-code-cache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Code Cache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Code Cache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-gpucache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/GPUCache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`GPUCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-grshadercache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/GrShaderCache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`GrShaderCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-shadercache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/ShaderCache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`ShaderCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-dawnxcache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Dawn*Cache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Dawn*Cache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-service-worker",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Service Worker/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Service Worker`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-cachestorage",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/CacheStorage/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`CacheStorage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-scriptcache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/ScriptCache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`ScriptCache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-blob-storage",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/blob_storage/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`blob_storage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-indexeddb",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/IndexedDB/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`IndexedDB`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-local-storage",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Local Storage/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Local Storage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-session-storage",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Session Storage/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Session Storage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-webstorage",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/WebStorage/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`WebStorage`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-crashpad",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Crashpad/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Crashpad`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-component-crx-cache",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/component_crx_cache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`component_crx_cache`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-shared-dictionary",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Shared Dictionary/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: a Chromium/Electron storage internal (`Shared Dictionary`). A Spotlight row here records only that a hash-named file exists; the browser collectors parse the evidential files (History, Cookies, Login Data) themselves. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Browser or Electron storage internal; the browser modules read the evidence."
     },
     {
         "id": "mac-sp-s2-partitions",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/**/Partitions/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S2: an Electron app's per-session `Partitions` storage tree, scoped under Application Support because a bare `Partitions` folder name is not browser-specific. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Electron per-session Partitions storage folder."
     },
     {
         "id": "mac-sp-s3-extension-code",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/**/Extensions/*/*/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S3: the shipped code inside an installed browser extension (`Extensions/<id>/<version>/...`). The `<id>` and `<version>` directory rows survive, so which extensions were installed is kept; only the vendor JavaScript goes. Browser-shipped components are NOT covered: they have no path convention to match without real-path measurement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Code inside an installed browser extension; the extension folders themselves are kept."
     },
     {
         "id": "mac-sp-s4-library-logs",
@@ -1206,399 +1206,399 @@
         "sub": "Spotlight Store",
         "glob": "**/Library/Logs/**",
         "except": "**/Library/Logs/DiagnosticReports/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S4: application and system logs under Library/Logs. Library/Logs/DiagnosticReports/ is EXEMPT (the rule's `except`): a crash report can be the only trace that a non-Apple binary ran (CLAUDE.md section 1a). Classified, not hard-excluded, so a scored row inside the rest of the tree still surfaces. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application and system logs under Library/Logs; crash reports in DiagnosticReports are kept."
     },
     {
         "id": "mac-sp-s5-iwallpaper",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-iwallpaper, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (wallpaper app image cache), not a user document."
     },
     {
         "id": "mac-sp-s5-audio-plugins",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Audio/Plug-Ins/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-audio-plugins, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (audio plug-in resource files), not a user document."
     },
     {
         "id": "mac-sp-s5-avid",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/Avid/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-avid, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Avid plug-in resource files), not a user document."
     },
     {
         "id": "mac-sp-s5-meldaproduction",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/MeldaProduction/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-meldaproduction, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (MeldaProduction plug-in sample library), not a user document."
     },
     {
         "id": "mac-sp-s5-helix-native",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/Line 6/Helix Native/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-helix-native, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Helix Native plug-in resource files), not a user document."
     },
     {
         "id": "mac-sp-s5-gforce",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/GForce/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-gforce, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (GForce synth presets), not a user document."
     },
     {
         "id": "mac-sp-s5-artwork-agent",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Containers/com.apple.AMPArtworkAgent/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-artwork-agent, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Media Player artwork cache), not a user document."
     },
     {
         "id": "mac-sp-s5-izotope",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/iZotope/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-izotope, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (iZotope plug-in help and preset files), not a user document."
     },
     {
         "id": "mac-sp-s5-ngl-logs",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Logs/NGL/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ngl-logs, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Adobe licensing logs), not a user document."
     },
     {
         "id": "mac-sp-s5-ilifemediabrowser",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/iLifeMediaBrowser/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ilifemediabrowser, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (iLife Media Browser plug-in resources), not a user document."
     },
     {
         "id": "mac-sp-s5-wallpaper-aerials",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/com.apple.wallpaper/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-wallpaper-aerials, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (macOS aerial wallpaper cache), not a user document."
     },
     {
         "id": "mac-sp-s5-touch-icons",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Safari/Touch Icons Cache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-touch-icons, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Safari site-icon cache), not a user document."
     },
     {
         "id": "mac-sp-s5-spitfireaudio",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Logs/com.spitfireaudio/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-spitfireaudio, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Spitfire Audio library-manager logs), not a user document."
     },
     {
         "id": "mac-sp-s5-ableton",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Application Support/Ableton/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ableton, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Ableton Live installed resource files), not a user document."
     },
     {
         "id": "mac-sp-s5-ableton-prefs",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Preferences/Ableton/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S5: sibling of mac-doc-ableton-prefs, widened to this sub-artifact \u2014 same vendor-content judgement already made and false-positive-checked in \u00a710.8, no new judgement. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Application-supplied content (Ableton Live installed resource files), not a user document."
     },
     {
         "id": "mac-sp-s6-library-java-javavirtualmachines",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Java/JavaVirtualMachines/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`Library/Java/JavaVirtualMachines`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-library-developer",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Developer/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`Library/Developer`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-dotnet",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.dotnet/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.dotnet`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-nuget",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.nuget/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.nuget`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-cargo",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.cargo/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.cargo`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-rustup",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.rustup/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.rustup`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-gradle",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.gradle/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.gradle`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-m2",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.m2/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.m2`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-npm",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.npm/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.npm`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-pyenv",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.pyenv/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.pyenv`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-dot-conda",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/.conda/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`.conda`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-anaconda3",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/anaconda3/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`anaconda3`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s6-miniconda3",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/miniconda3/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S6: a per-user SDK or language-runtime tree (`miniconda3`) \u2014 toolchain files, not user documents. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Per-user developer toolchain folder, not a user document."
     },
     {
         "id": "mac-sp-s7-bundle-app",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.app/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.app` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.app); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-framework",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.framework/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.framework` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.framework); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-bundle",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.bundle/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.bundle` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.bundle); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-plugin",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.plugin/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.plugin` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.plugin); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-vst3",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.vst3/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.vst3` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.vst3); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-vst",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.vst/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.vst` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.vst); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-component",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.component/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.component` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.component); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-aaxplugin",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.aaxplugin/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.aaxplugin` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.aaxplugin); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-kext",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.kext/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.kext` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.kext); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-xpc",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.xpc/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.xpc` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.xpc); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s7-bundle-appex",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/?*.appex/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S7: the interior of a `.appex` bundle \u2014 the OS bundle convention marks vendor-shipped contents. The bundle's own row survives because the rule needs a further path segment. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives. Written from the plan's projection against partial paths; to be re-replayed on real reconstructed_path values from the elevated re-sweep."
+        "reason": "Inside an application bundle (.appex); vendor-supplied contents."
     },
     {
         "id": "mac-sp-s8-caches",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/Library/Caches/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a712.6 S8: Spotlight-scoped twin of mac-caches (unscoped rules do not match Spotlight reconstructed paths). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
+        "reason": "macOS cache folders, rewritten by the system and applications."
     },
     {
         "id": "mac-sp-s9-bin-debug",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/bin/Debug/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: build output under a `bin/Debug` folder; the 2026-10-09 real-host replay (reports/spotlight-r4) counted 3,280 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+        "reason": "Debug build output; compiled files and manifests."
     },
     {
         "id": "mac-sp-s9-bin-release",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/bin/Release/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: build output under a `bin/Release` folder; the 2026-10-09 real-host replay counted 2,225 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+        "reason": "Release build output; compiled files and manifests."
     },
     {
         "id": "mac-sp-s9-obj",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/obj/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: compiler intermediate output under an `obj` folder; the 2026-10-09 real-host replay counted 780 hits, all under Desktop dev projects or a PyInstaller dist. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+        "reason": "Intermediate build output."
     },
     {
         "id": "mac-sp-s9-matplotlib",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/matplotlib/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: a bundled matplotlib library tree; the 2026-10-09 real-host replay counted 226 hits, all inside a PyInstaller dist or Desktop dev project. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+        "reason": "matplotlib package folder; bundled fonts, styles and sample data."
     },
     {
         "id": "mac-sp-s9-ooxml-rels",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/_rels/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: the relationship parts of an unpacked OOXML (docx/xlsx) template; the 2026-10-09 real-host replay counted 2 hits, all inside Desktop dev projects. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+        "reason": "Office document package relationship parts; hold no document text."
     },
     {
         "id": "mac-sp-s9-ooxml-content-types",
         "os": "MacOS",
         "sub": "Spotlight Store",
         "glob": "**/[Content_Types].xml",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 12.8a S9 (build output / bundled runtimes), Spotlight-scoped twin widened with user approval 2026-10-09: the content-type manifest of an unpacked OOXML template; the 2026-10-09 real-host replay counted 1 hit, inside a Desktop dev project. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. The rule matches only BELOW the named directory, so the directory's own row survives."
+        "reason": "Office document package part-type list; holds no document text."
     },
     {
         "id": "mac-fsevents-headless-scoped-dir-interior",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "**/*-headless/scoped_dir*/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F14: the interior of a Chromium headless-profile scoped_dir (a throwaway profile a tool launches and deletes) is browser plumbing. The scoped_dir row itself has no trailing separator, so it is NOT matched and stays as the evidence a headless profile was created."
+        "reason": "Temporary Chromium headless-profile folder contents."
     },
     {
         "id": "mac-fsevents-browser-component-version",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "**/Library/Application Support/*/*/????????????????????????????????/*/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: the interior of a Chromium component updater's <32-char id>/<version>/ directory (filter lists, models, manifests the browser downloads for itself). The id row and the version row stay; the Extensions collector reads installed extensions."
+        "reason": "Browser component-updater folder; files the browser downloads for itself."
     },
     {
         "id": "mac-fsevents-browser-extension-version",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "**/Library/Application Support/*/*/*/Extensions/*/*/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: the interior of an installed extension's version directory. The extension id and version rows stay, and the Extensions collector reports what is installed."
+        "reason": "Installed extension version folder; the extension rows themselves are kept."
     },
     {
         "id": "mac-fsevents-screen-ai",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "**/screen_ai/*/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: the Chromium screen-reader model component's version interior, downloaded by the browser on its own. The screen_ai and version rows stay."
+        "reason": "Chromium screen-reader model component."
     },
     {
         "id": "mac-fsevents-greaselion",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "**/Greaselion/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F15: Brave's Greaselion script-injection component cache, vendor data the browser updates for itself."
+        "reason": "Brave Greaselion script component cache."
     },
     {
         "id": "mac-fsevents-http-cache-data",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "**/Cache_Data/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F16: a Chromium/Electron HTTP cache block store, rewritten on every page load. History, cookies and downloads are separate artifacts and untouched."
+        "reason": "Browser or Electron HTTP cache blocks."
     },
     {
         "id": "mac-fsevents-partition-cache",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "**/Partitions/*/Cache/**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F16: an Electron partition's HTTP cache. Cookies and storage under the same partition are not matched."
+        "reason": "Electron partition HTTP cache."
     },
     {
         "id": "mac-fsevents-msbuild-marker",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "private/tmp/MSBuild*",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F17: MSBuild's numbered node scratch directory in the system temp folder, a fixed-shape tool marker. Other /tmp content is untouched."
+        "reason": "MSBuild node scratch folder in the system temp folder."
     },
     {
         "id": "mac-fsevents-claude-cwd-marker",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "private/tmp/claude-*-cwd",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F17: the per-session working-directory marker file an AI coding assistant leaves in the system temp folder. Fixed shape; the assistant's transcripts under ~/.claude/projects are user intent and untouched."
+        "reason": "Working-directory marker file left by a coding assistant in the temp folder."
     },
     {
         "id": "mac-fsevents-nuget-scratch",
         "os": "MacOS",
         "sub": "macOS FSEvents",
         "glob": "private/tmp/NuGetScratch**",
-        "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md section 14 F17: NuGet's lock/scratch directory in the system temp folder, fixed-name tool state."
+        "reason": "NuGet lock and scratch folder in the system temp folder."
     }
   ]
 }

@@ -135,9 +135,9 @@ internal static class CorrelationTable
     public const string ActivitySub = "Activity Day";
     public const string CoverageSub = "Correlation Coverage";
     public const string OffHostSub = "Off-host Evidence";
-    public const string Label = "Investigative lead · not an evaluative opinion";
+    public const string Label = "Investigative lead · not a conclusion";
     public static readonly HashSet<string> ContactJudged = new(StringComparer.Ordinal) { "COR-PH1-01", "COR-PH5-01", "COR-PH6-01" };   // rules whose High needs the address book
-    public const string DeferredW2 = "deferred to W2 (P5)";
+    public const string DeferredW2 = "waiting for a projection";
     public const int FindingCapPerRule = 50;
     public const int HubDegree = 6;
     public const int PhoneHubDegree = 12;   // a counterpart or app named by more records than this is a hub (a close contact, a stock app), not a link
@@ -166,17 +166,62 @@ internal static class CorrelationTable
         Stage.Arrived => "arrived",
         Stage.Ran => "ran",
         Stage.Persisted => "set to start automatically",
-        Stage.Connected => "connected out",
+        Stage.Connected => "connected to the network",
         Stage.Account => "account activity",
-        Stage.Hid => "removed or hid data",
+        Stage.Hid => "removed data",
         _ => "was opened",
     };
+
+    /// <summary>Plain group name for the report; the raw enum stays in triage_group.</summary>
+    public static string GroupLabel(Triage g) => g switch
+    {
+        Triage.Matches => "Indicator Matches",
+        Triage.Hiding => "Data Hiding and Removal",
+        Triage.Accounts => "Accounts and Sign-Ins",
+        Triage.Internet => "Internet Activity",
+        Triage.Crypto => "Cryptocurrency",
+        Triage.Removable => "Removable Media and Sharing",
+        _ => "Program Execution",
+    };
+
+    public static string KindLabel(ActKind k) => k switch
+    {
+        ActKind.LogonFailed => "Failed sign-in", ActKind.LoggedOn => "Sign-in", ActKind.ExplicitLogon => "Explicit-credential sign-in",
+        ActKind.AccountCreated => "Account created", ActKind.AccountChanged => "Account changed", ActKind.GroupChanged => "Group changed",
+        ActKind.LogCleared => "Log cleared", ActKind.ContainerMounted => "Container mounted", ActKind.DeviceConnected => "Device connected",
+        ActKind.FileSeen => "File seen", ActKind.Deleted => "File deleted", ActKind.Downloaded => "Download", ActKind.Executed => "Program run",
+        _ => k.ToString(),
+    };
+
+    /// <summary>Plural phrase for a burst step, with no raw enum name.</summary>
+    public static string KindPlural(ActKind k) => k switch
+    {
+        ActKind.LogonFailed => "failed sign-ins", ActKind.Deleted => "file deletions", ActKind.Downloaded => "downloads", ActKind.Executed => "program runs",
+        ActKind.LoggedOn => "sign-ins", ActKind.Connected => "connections", ActKind.FileSeen => "file entries", ActKind.Command => "commands",
+        _ => KindLabel(k).ToLowerInvariant() + " events",
+    };
+
+    /// <summary>Plain words for a step's join key ("Path" is "same file"); a composite "A+B" joins both.</summary>
+    public static string? LinkLabel(string? joinKey, ActKind kind, LinkType? link)
+    {
+        if (joinKey is null) return link switch { LinkType.SideBySide => "same account, close in time", LinkType.Value => "same account, during the session", _ => null };
+        var accountAct = kind is ActKind.LoggedOn or ActKind.LogonFailed or ActKind.ExplicitLogon or ActKind.AccountCreated or ActKind.AccountChanged or ActKind.GroupChanged or ActKind.LogCleared or ActKind.Session;
+        var parts = joinKey.Split('+').Select(k => k switch
+        {
+            "Path" => "same file", "Sha1" => "same hash", "Sid" => "same account", "Name" => accountAct ? "same account name" : "same name",
+            "Vol" => "same volume", "Endpoint" => "same address", "Pid" => "same process", "Fingerprint" => "same device key",
+            "User" => "same account", "Code" => "same code", "Url" => "same web address", "Payee" => "same payee", "Group" => "same group",
+            "Actor" => "same account", "Parent" => "same parent program", "Target" => "same download target", "NameSize" => "same name and size",
+            _ => "same value",
+        }).Distinct().ToArray();
+        return string.Join(" and ", parts);
+    }
 
     /// <summary>Short names for common stage sets; every other combination keeps its composed title.</summary>
     public static readonly (Stage[] Set, string Name)[] ShortNames =
     {
-        (new[] { Stage.Arrived, Stage.Ran, Stage.Persisted }, "Program set to auto-start after arriving"),
-        (new[] { Stage.Ran, Stage.Hid }, "Removal tool activity"),
+        (new[] { Stage.Arrived, Stage.Ran, Stage.Persisted }, "Program arrived and set to start automatically"),
+        (new[] { Stage.Ran, Stage.Hid }, "Data removal activity"),
     };
 
     /// <summary>The link strength a join slot gives: a SHA-1 or SID is an identity, a name is a value, no slot is side by side (account plus time), anything else is a record both rows name.</summary>
@@ -210,172 +255,172 @@ internal static class CorrelationTable
 
     public static readonly Playbook[] Playbooks =
     {
-        new("COR-ACCTABUSE-01", "Account abuse", Triage.Accounts,
+        new("COR-ACCTABUSE-01", "Account Abuse", Triage.Accounts,
             new[]
             {
                 new Step("Account created", new[] { ActKind.AccountCreated }, HumanCreator),
                 new Step("Added to Administrators", new[] { ActKind.GroupChanged }, IsAdminGroup, JoinKind.Sid),
                 new Step("Signed in", new[] { ActKind.LoggedOn }, null, JoinKind.Sid),
-                new Step("Failed sign-ins before", new[] { ActKind.LogonFailed }, null, JoinKind.Name,
+                new Step("Failed sign-ins", new[] { ActKind.LogonFailed }, null, JoinKind.Name,
                     Optional: true, BurstMin: 5, BurstWindowMinutes: 10, BurstRef: 2),
             },
             new[]
             {
-                "Planned onboarding: IT staff or a provisioning script creating a service account, adding it to Administrators and testing it with a sign-in.",
-                "The creating account may be a help-desk, installer or management-tool account acting on someone else's behalf.",
-                "Failed sign-ins before the first success are also what a mistyped password on a new account looks like.",
+                "IT staff or a provisioning script creating a service account, adding it to Administrators and testing it.",
+                "The creating account may be a help-desk, installer or management-tool account.",
+                "A mistyped password on a new account also gives failed sign-ins before the first success.",
             },
             SharedKey: JoinKind.Sid),
 
-        new("COR-DROPPER-01", "Possible malware dropper", Triage.Execution,
+        new("COR-DROPPER-01", "Possible Malware Dropper", Triage.Execution,
             new[]
             {
                 new Step("Downloaded", new[] { ActKind.Downloaded }),
-                new Step("Ran", new[] { ActKind.Executed }, null, JoinKind.Path),
+                new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Path),
                 new Step("File hash recorded", new[] { ActKind.FileSeen }, HasHash, JoinKind.Path, AllowUndated: true),
-                new Step("Copied itself", new[] { ActKind.FileSeen }, e => HasHash(e) && IsStagingPath(e.Path) && (e.Traits & (Traits.NotTrusted | Traits.Risk)) != 0, JoinKind.Sha1, AllowUndated: true, Distinct: true),
-                new Step("Set to start at logon", new[] { ActKind.Persisted }, null, JoinKind.Path, AllowUndated: true),
+                new Step("Copy of file found", new[] { ActKind.FileSeen }, e => HasHash(e) && IsStagingPath(e.Path) && (e.Traits & (Traits.NotTrusted | Traits.Risk)) != 0, JoinKind.Sha1, AllowUndated: true, Distinct: true),
+                new Step("Set to start automatically", new[] { ActKind.Persisted }, null, JoinKind.Path, AllowUndated: true),
                 new Step("Running now", new[] { ActKind.Executed }, RunningNow, JoinKind.Path, Optional: true, AllowUndated: true),
                 new Step("Connected", new[] { ActKind.Connected }, null, JoinKind.Pid, Optional: true, AllowUndated: true),
             },
             new[]
             {
-                "A portable app or updater that copies itself into AppData and registers a Run entry.",
-                "A user who manually copied a downloaded tool and added it to startup.",
+                "A portable app or updater that copies itself into AppData and adds a Run entry.",
+                "A user copying a downloaded tool and adding it to startup.",
             }),
 
-        new("COR-RAT-01", "Remote-control tool set up", Triage.Internet,
+        new("COR-RAT-01", "Remote-Control Tool Set Up", Triage.Internet,
             new[]
             {
-                new Step("Remote-control program present", new[] { ActKind.Executed, ActKind.Downloaded, ActKind.Persisted }, e => e.Family == Family.RemoteAccess),
-                new Step("Ran", new[] { ActKind.Executed }, null, JoinKind.Path, AllowUndated: true),
-                new Step("Set to start or installed as a service", new[] { ActKind.Persisted }, null, JoinKind.Path, AllowUndated: true),
+                new Step("Remote-control program found", new[] { ActKind.Executed, ActKind.Downloaded, ActKind.Persisted }, e => e.Family == Family.RemoteAccess),
+                new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Path, AllowUndated: true),
+                new Step("Set to start automatically", new[] { ActKind.Persisted }, null, JoinKind.Path, AllowUndated: true),
                 new Step("Running now", new[] { ActKind.Executed }, RunningNow, JoinKind.Path, Optional: true, AllowUndated: true),
                 new Step("Connected", new[] { ActKind.Connected }, null, JoinKind.Pid, Optional: true, AllowUndated: true),
             },
             new[]
             {
-                "IT-managed remote support installed by the organisation.",
+                "Remote support installed by the organisation.",
                 "Personal use to reach this machine from home.",
             }),
 
-        new("COR-DLRUN-01", "Script downloaded and ran", Triage.Internet,
+        new("COR-DLRUN-01", "Script Downloaded and Run", Triage.Internet,
             new[]
             {
-                new Step("Download command", new[] { ActKind.Executed, ActKind.Command, ActKind.Persisted }, e => e.Target is not null),
-                new Step("Flagged as a suspicious command", new[] { ActKind.Flagged }, null, JoinKind.Target, Optional: true, AllowUndated: true),
-                new Step("The downloaded file ran", new[] { ActKind.Executed }, null, JoinKind.Path, FromTarget: true),
-                new Step("Set to start", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true),
+                new Step("Download command ran", new[] { ActKind.Executed, ActKind.Command, ActKind.Persisted }, e => e.Target is not null),
+                new Step("Command flagged", new[] { ActKind.Flagged }, null, JoinKind.Target, Optional: true, AllowUndated: true),
+                new Step("Downloaded file ran", new[] { ActKind.Executed }, null, JoinKind.Path, FromTarget: true),
+                new Step("Set to start automatically", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true),
             },
             new[]
             {
-                "Software installers and admin scripts that fetch components the same way.",
+                "Software installers and admin scripts fetch components the same way.",
                 "A person fetching a tool by hand with the same command.",
             }),
 
-        new("COR-SVCUSER-01", "New service from a user folder", Triage.Execution,
+        new("COR-SVCUSER-01", "New Service From a User Folder", Triage.Execution,
             new[]
             {
                 new Step("Service installed", new[] { ActKind.Persisted }, e => e.Proj.Tag == "service" && IsStagingPath(e.Path)),
-                new Step("That binary ran", new[] { ActKind.Executed }, null, JoinKind.Path),
+                new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Path),
                 new Step("Unsigned or downloaded", new[] { ActKind.FileSeen, ActKind.Downloaded }, e => e.Kind == ActKind.Downloaded || (e.Traits & Traits.NotTrusted) != 0, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
             },
             new[]
             {
-                "Driver and hardware-utility installers that register a service from a temporary folder while installing.",
+                "Driver and hardware-utility installers register a service from a temporary folder.",
             }),
 
-        new("COR-TASKUSER-01", "Scheduled task runs a user-folder program", Triage.Execution,
+        new("COR-TASKUSER-01", "Scheduled Task Runs a User-Folder Program", Triage.Execution,
             new[]
             {
-                new Step("Task points into a user folder", new[] { ActKind.Persisted }, TaskWorthALook),
-                new Step("That program ran", new[] { ActKind.Executed }, null, JoinKind.Path, AllowUndated: true),
+                new Step("Task set to run from user folder", new[] { ActKind.Persisted }, TaskWorthALook),
+                new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Path, AllowUndated: true),
                 new Step("Running now", new[] { ActKind.Executed }, RunningNow, JoinKind.Path, Optional: true, AllowUndated: true),
                 new Step("Connected", new[] { ActKind.Connected }, null, JoinKind.Pid, Optional: true, AllowUndated: true),
             },
             new[]
             {
-                "A per-user updater (Zoom, Discord, Teams) registered by its own installer.",
+                "A per-user updater (Zoom, Discord, Teams) registered by its installer.",
             }),
 
-        new("COR-COVER-01", "Covering tracks", Triage.Hiding,
+        new("COR-COVER-01", "Event Log Cleared With Cleaner Program", Triage.Hiding,
             new[]
             {
                 new Step("Event log cleared", new[] { ActKind.LogCleared }, HumanClearer),
-                new Step("Anti-forensic program ran", new[] { ActKind.Executed }, e => e.Family == Family.AntiForensic, WindowMinutes: 120),
-                new Step("Wiper configured", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "wiper", JoinKind.Name, Optional: true, AllowUndated: true),
+                new Step("Cleaner program ran", new[] { ActKind.Executed }, e => e.Family == Family.AntiForensic, WindowMinutes: 120),
+                new Step("Wiper settings found", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "wiper", JoinKind.Name, Optional: true, AllowUndated: true),
             },
             new[]
             {
-                "Routine maintenance: an administrator clearing a log and running a cleaner on the same day.",
-                "A cleaner run by the user for disk space, unrelated to the log being cleared.",
+                "Routine maintenance: an administrator clearing a log and running a cleaner on one day.",
+                "A cleaner run for disk space, unrelated to the cleared log.",
             },
             Episodic: true,
-            Note: "a clear by SYSTEM, LOCAL SERVICE, NETWORK SERVICE or a machine account does not anchor; a program run known only from Prefetch carries no account and cannot pair; pairing is by program name within 120 minutes; cipher /w is not evaluated"),
+            Note: "A log cleared by a system or machine account is not used. A program run known only from Prefetch has no account and cannot pair. Programs pair by name within 120 minutes. cipher /w is not checked."),
 
-        new("COR-ENCHIDE-01", "Hidden encrypted data", Triage.Hiding,
+        new("COR-ENCHIDE-01", "Encrypted Container Program Used", Triage.Hiding,
             new[]
             {
-                new Step("Container tool ran", new[] { ActKind.Executed }, e => e.Family == Family.Encryption),
-                new Step("Container in the tool's own history", new[] { ActKind.ContainerMounted }, null, JoinKind.Name, AllowUndated: true),
-                new Step("Container corroborated as encrypted", new[] { ActKind.Flagged }, e => e.Proj.Tag == "corroborated", JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
+                new Step("Container program ran", new[] { ActKind.Executed }, e => e.Family == Family.Encryption),
+                new Step("Container in program history", new[] { ActKind.ContainerMounted }, null, JoinKind.Name, AllowUndated: true),
+                new Step("Container confirmed encrypted", new[] { ActKind.Flagged }, e => e.Proj.Tag == "corroborated", JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
                 new Step("Opened on a volume", new[] { ActKind.Opened }, null, JoinKind.Path, Optional: true, AllowUndated: true, SkipNote: "volume not identified"),
-                new Step("USB device", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
+                new Step("USB device connected", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
                     SkipNote: "device not identified; {removable}volume serial {vol}"),
             },
             new[]
             {
-                "Lawful use of encryption to protect personal or business data.",
+                "Encryption used to protect personal or business data.",
             }),
 
-        new("COR-DLDEL-01", "Downloaded, then deleted", Triage.Hiding,
+        new("COR-DLDEL-01", "Downloaded, Then Deleted", Triage.Hiding,
             new[]
             {
                 new Step("Downloaded", new[] { ActKind.Downloaded }),
                 new Step("Flagged", new[] { ActKind.Flagged }, null, JoinKind.Path, Optional: true, AllowUndated: true),
-                new Step("Ran after it was downloaded", new[] { ActKind.Executed }, null, JoinKind.Path, Optional: true),
+                new Step("Ran after download", new[] { ActKind.Executed }, null, JoinKind.Path, Optional: true),
                 new Step("Deleted", new[] { ActKind.Deleted }, e => !e.Proj.Corroborating, JoinKind.Path),
-                new Step("Deletion corroborated", new[] { ActKind.Deleted }, e => e.Proj.Corroborating, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
+                new Step("Deletion confirmed elsewhere", new[] { ActKind.Deleted }, e => e.Proj.Corroborating, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
             },
             new[]
             {
-                "Normal tidying of the Downloads folder.",
+                "Routine tidying of the Downloads folder.",
                 "An installer deleted after installation.",
             },
             RequireSignal: true,
-            Note: "a deletion that bypassed the Recycle Bin, and a download that never ran and carries no flag, are not evaluated"),
+            Note: "A deletion that bypassed the Recycle Bin, and a download that never ran and has no flag, are not checked."),
 
-        new("COR-PWGUESS-01", "Repeated failed sign-ins, then success", Triage.Accounts,
+        new("COR-PWGUESS-01", "Failed Sign-Ins, Then Success", Triage.Accounts,
             new[]
             {
-                new Step("Signed in from a remote or local address", new[] { ActKind.LoggedOn }, e => e.Endpoint is not null && (e.Traits & Traits.NetLogon) != 0),
-                new Step("Failed sign-ins before", new[] { ActKind.LogonFailed }, null, JoinKind.Name, BurstMin: 5, BurstWindowMinutes: 10, BurstRef: 0, Also: JoinKind.Endpoint),
+                new Step("Signed in over the network", new[] { ActKind.LoggedOn }, e => e.Endpoint is not null && (e.Traits & Traits.NetLogon) != 0),
+                new Step("Failed sign-ins", new[] { ActKind.LogonFailed }, null, JoinKind.Name, BurstMin: 5, BurstWindowMinutes: 10, BurstRef: 0, Also: JoinKind.Endpoint),
             },
             new[]
             {
-                "A user who forgot a recently changed password.",
-                "A saved, stale credential in a mapped drive or service retrying.",
+                "A forgotten, recently changed password.",
+                "A stale saved credential in a mapped drive or service retrying.",
                 "An address shared by many people (NAT, VPN gateway, jump host).",
-                "A local tool or service retrying, or an SSH tunnel or port-forward, which appear as 127.0.0.1.",
+                "A local tool, service, SSH tunnel or port-forward, which appear as 127.0.0.1.",
             },
             SharedKey: JoinKind.Name),
 
-        new("COR-REMOTERUN-01", "Remote session ran new programs", Triage.Accounts,
+        new("COR-REMOTERUN-01", "Remote Session Ran New Programs", Triage.Accounts,
             new[]
             {
                 new Step("Remote session", new[] { ActKind.Session }, e => e.Endpoint is not null),
-                new Step("Program ran during the session", new[] { ActKind.Executed }, e => IsStagingPath(e.Path) || e.Signal is not null, Within: true),
-                new Step("Set to start", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true),
+                new Step("Program ran in session", new[] { ActKind.Executed }, e => IsStagingPath(e.Path) || e.Signal is not null, Within: true),
+                new Step("Set to start automatically", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true),
             },
             new[]
             {
-                "A legitimate remote-support or admin session.",
-                "The same account may have had another session open (console, or a disconnected session); the time window does not prove the program ran in this session.",
+                "A remote-support or administrator session.",
+                "The same account may have had another session open; the time window does not show which session ran the program.",
             },
             Episodic: true,
-            Note: "the session record carries no logon id, so a program is tied to the session by account and time only"),
+            Note: "The session record has no logon ID, so a program is tied to the session by account and time only."),
 
-        new("COR-ANON-01", "Anonymous browsing", Triage.Internet,
+        new("COR-ANON-01", "Anonymity Tool Used", Triage.Internet,
             new[]
             {
                 new Step("Anonymity tool ran", new[] { ActKind.Executed }, IsAnonymityRun),
@@ -385,151 +430,151 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "Privacy-conscious browsing, journalism or research use.",
+                "Privacy-focused browsing, journalism or research.",
                 "Tor Browser bundled with other software.",
             },
-            Note: "the anchor is a program run whose name is in the anonymity catalogue or that sits in a Tor Browser folder; one optional step is needed (installer download by the same profile within 7 days, a live process, or a listener on 127.0.0.1:9050 or 9150), so a lone catalogue hit stays a single signal; the installer link is account plus time, never an identifier, and Prefetch and Process Snapshot rows carry no account, so they never pair with the installer; installers are recognised by file name and an installer or archive extension",
+            Note: "Starts from a program run named in the anonymity list or run from a Tor Browser folder. One more step is needed: an installer download by the same profile within 7 days, a live process, or a listener on 127.0.0.1:9050 or 9150. The installer link is account plus time. Prefetch and Process Snapshot rows have no account and do not pair with the installer. Installers are recognised by file name and extension.",
             MinSteps: 2,
             AnchorBy: e => TorFolder(e.Path) ?? e.Name ?? e.Path,
             AnchorAccount: true),
 
-        new("COR-FLAGOPEN-01", "Flagged file was opened", Triage.Matches,
+        new("COR-FLAGOPEN-01", "Flagged File Opened", Triage.Matches,
             new[]
             {
                 new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
                 new Step("Opened or run", new[] { ActKind.Opened, ActKind.Executed }, null, JoinKind.Path, AllowUndated: true),
-                new Step("How it arrived", new[] { ActKind.Downloaded, ActKind.Opened }, e => e.Kind == ActKind.Downloaded || (e.Traits & Traits.Removable) != 0, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true, From: 0),
+                new Step("Arrival recorded", new[] { ActKind.Downloaded, ActKind.Opened }, e => e.Kind == ActKind.Downloaded || (e.Traits & Traits.Removable) != 0, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true, From: 0),
             },
             new[]
             {
-                "An investigator, antivirus or backup tool opened the file.",
-                "A file opened before it was known to be flagged.",
+                "An investigator, antivirus or backup program opened the file.",
+                "A file opened before it was flagged.",
             },
-            Note: "a PII hit never anchors; a folder entry in ShellBags is matched on its exact path only, not to the files inside it; the record cannot say whether the file was opened before or after it was flagged"),
+            Note: "A personal-data match never starts this rule. A ShellBags folder entry matches its exact path only, not the files inside. The record does not show whether the file was opened before or after it was flagged."),
 
-        new("COR-FLAGIN-01", "Flagged file arrived from outside", Triage.Matches,
+        new("COR-FLAGIN-01", "Flagged File Arrived From Outside", Triage.Matches,
             new[]
             {
                 new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
                 new Step("Arrived", new[] { ActKind.Downloaded, ActKind.Opened }, e => e.Kind == ActKind.Downloaded || (e.Traits & Traits.Removable) != 0, JoinKind.Path, AllowUndated: true),
-                new Step("Removable device", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
+                new Step("Removable device connected", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
                     SkipNote: "device not identified; {removable}volume serial {vol}"),
             },
             new[]
             {
-                "Received from a colleague or vendor in good faith.",
+                "Received from a colleague or vendor.",
                 "A security researcher's sample set.",
             },
-            Note: "a removable volume is recognised from the drive type the shell recorded; a drive reported as fixed is not recognised"),
+            Note: "A removable volume is recognised from the drive type the shell recorded; a drive reported as fixed is not recognised."),
 
-        new("COR-C2ORIGIN-01", "Live connection to a flagged address, with its origin", Triage.Internet,
+        new("COR-C2ORIGIN-01", "Live Connection to Flagged Address", Triage.Internet,
             new[]
             {
-                new Step("Connection to a flagged address", new[] { ActKind.Flagged }, e => e.Proj.Tag == "c2" && e.Pid is not null && e.Pid != "0"),
-                new Step("Owning program", new[] { ActKind.Executed }, e => e.Proj.Tag is "snapshot" or "docchild" && e.Path is not null && !IsSystemTree(e.Path), JoinKind.Pid, AllowUndated: true, Pair: OwnerIsImage),   // pid reuse: the connection's owner must be this image
-                new Step("Where it came from, or how it starts", new[] { ActKind.Downloaded, ActKind.Opened, ActKind.Persisted }, e => e.Kind != ActKind.Opened || (e.Traits & Traits.Removable) != 0, JoinKind.Path, AllowUndated: true),
+                new Step("Connected to flagged address", new[] { ActKind.Flagged }, e => e.Proj.Tag == "c2" && e.Pid is not null && e.Pid != "0"),
+                new Step("Owning program found", new[] { ActKind.Executed }, e => e.Proj.Tag is "snapshot" or "docchild" && e.Path is not null && !IsSystemTree(e.Path), JoinKind.Pid, AllowUndated: true, Pair: OwnerIsImage),   // pid reuse: the connection's owner must be this image
+                new Step("Origin or start-up entry", new[] { ActKind.Downloaded, ActKind.Opened, ActKind.Persisted }, e => e.Kind != ActKind.Opened || (e.Traits & Traits.Removable) != 0, JoinKind.Path, AllowUndated: true),
             },
             new[]
             {
-                "A stale or shared indicator (a CDN or cloud address) on a legitimate program.",
+                "A stale or shared indicator (a CDN or cloud address) on an ordinary program.",
             },
-            Note: "needs a sidecar C2 indicator list naming the address; the pid joins only within the one live pass; a connection with no owning process id, a match with no owner_command (no origin link), and a program inside the Windows or Program Files trees are not evaluated"),
+            Note: "Needs a loaded command-and-control indicator list naming the address. The process ID links only within the one live pass. A connection with no owning process ID, a match with no owner command, and a program in the Windows or Program Files folders are not checked."),
 
-        new("COR-USBOUT-01", "Same file on removable media and in a user folder", Triage.Removable,
+        new("COR-USBOUT-01", "Same File on Removable Media and in User Folder", Triage.Removable,
             new[]
             {
                 new Step("Opened from a removable volume", new[] { ActKind.Opened }, e => e.NameSize is not null && e.Vol is not null && (e.Traits & Traits.Removable) != 0 && !IsSystemTree(e.Path)),
-                new Step("A file of the same name and size in a user folder", new[] { ActKind.Opened, ActKind.FileSeen },
+                new Step("Same-name file in user folder", new[] { ActKind.Opened, ActKind.FileSeen },
                     e => e.Path is { } p && p.StartsWith("/users/", StringComparison.Ordinal) && (e.Proj.Corroborating || (e.Kind == ActKind.Opened && (e.Traits & Traits.Removable) == 0)),
                     JoinKind.NameSize, AllowUndated: true, OtherVolume: true),
-                new Step("Removable device", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true, From: 0,
+                new Step("Removable device connected", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true, From: 0,
                     SkipNote: "device not identified; {removable}volume serial {vol}"),
             },
             new[]
             {
-                "Moving one's own files to a personal backup drive.",
-                "The file was brought in from the removable volume, not taken out; name and size cannot tell the direction.",
+                "Copying own files to a personal backup drive.",
+                "The file may have been copied in from the removable volume; name and size do not show the direction.",
             },
-            Note: "a copy is inferred from file name and size only, never recorded, and the direction (in or out) cannot be told; only drives the shell reports as removable are recognised; files under 1 KB and program, system or housekeeping files (.exe .dll .sys .msi .msp .drv .ocx .cpl .scr .lnk .tmp .ini .inf .cat .mui) are not matched; when --target is the removable volume itself its own File Activity Timeline row can fill step 1, so the \"copy\" may be one file; the device step needs a volume serial in USB history (empty on Windows 11)",
+            Note: "A copy is inferred from file name and size only; the direction cannot be told. Only drives the shell reports as removable are recognised. Files under 1 KB and program, system or housekeeping files (.exe .dll .sys .msi .msp .drv .ocx .cpl .scr .lnk .tmp .ini .inf .cat .mui) are not matched. When the target is the removable volume itself, its own File Activity Timeline row can fill step 1, so the copy may be one file. The device step needs a volume serial in USB history, which is empty on Windows 11.",
             AnchorBy: e => e.NameSize + "|" + e.Vol,
             AnchorAccount: true),
 
-        new("COR-USBRUN-01", "Program run from a removable volume", Triage.Removable,
+        new("COR-USBRUN-01", "Program Run From Removable Volume", Triage.Removable,
             new[]
             {
                 new Step("Program ran", new[] { ActKind.Executed }, e => e.Vol is not null && !IsSystemTree(e.Path)),
-                new Step("That volume is removable", new[] { ActKind.Opened }, e => (e.Traits & Traits.Removable) != 0, JoinKind.Vol, AllowUndated: true),
-                new Step("Removable device", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
+                new Step("Volume is removable", new[] { ActKind.Opened }, e => (e.Traits & Traits.Removable) != 0, JoinKind.Vol, AllowUndated: true),
+                new Step("Removable device connected", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
                     SkipNote: "device not identified; {removable}volume serial {vol}"),
             },
             new[]
             {
-                "Portable apps run from a personal USB stick.",
+                "Portable apps run from a personal USB drive.",
             },
-            Note: "not evaluable without the Prefetch executable path and volume serial (fields added to the Prefetch collector in B2c); only volumes the shell reports as removable are recognised; a drive letter is never a join",
+            Note: "Needs the Prefetch executable path and volume serial. Only volumes the shell reports as removable are recognised. A drive letter never links.",
             AnchorBy: e => (e.Path ?? e.Name) + "|" + e.Vol),
 
         // ---- P5 / W2 playbooks (Linux, macOS and the remaining Windows rows) ----------------------------
 
-        new("COR-ROOTCRON-01", "Root access and a startup entry in a temporary folder", Triage.Accounts,
+        new("COR-ROOTCRON-01", "Root Access and Temporary-Folder Startup Entry", Triage.Accounts,
             new[]
             {
-                new Step("Startup entry runs a program from a temporary folder", new[] { ActKind.Persisted }, e => e.Proj.Tag == "posixpersist" && IsStagingPath(e.Path) && (e.Account is not null || e.User is not null)),
-                new Step("Same account jumped to root", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", null, Optional: true),
-                new Step("Jumped to root, the account the entry runs as", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", JoinKind.User, Optional: true, AllowUndated: true, From: 0),
+                new Step("Startup entry set to run from temporary folder", new[] { ActKind.Persisted }, e => e.Proj.Tag == "posixpersist" && IsStagingPath(e.Path) && (e.Account is not null || e.User is not null)),
+                new Step("Same account switched to root", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", null, Optional: true),
+                new Step("Entry's account switched to root", new[] { ActKind.Command }, e => e.Proj.Tag == "rootelev", JoinKind.User, Optional: true, AllowUndated: true, From: 0),
             },
             new[]
             {
-                "An administrator installing a legitimate service that keeps a helper in a temporary folder.",
-                "The jump to root may be unrelated routine maintenance by the same account.",
+                "An administrator installing a service that keeps a helper in a temporary folder.",
+                "The switch to root may be routine maintenance by the same account.",
             },
-            Note: "one of the two jump-to-root steps is needed: the same account (account alone, both acts rare), or the account the entry runs as (a system crontab user field, root's own crontab, a system unit or rc.local run as root); a startup entry carries no time, so no order or window is claimed; a su line names no invoking account, so it joins only by the account the entry runs as",
+            Note: "One of the two root steps is needed: the same account (account alone, both acts rare) or the account the entry runs as. A startup entry has no time, so no order or window is claimed. A su line names no invoking account, so it links only by the account the entry runs as.",
             MinSteps: 2,
             AnchorAccount: true),
 
-        new("COR-SHELLDLRUN-01", "Download-and-run from the shell", Triage.Execution,
+        new("COR-SHELLDLRUN-01", "Download and Run From Shell", Triage.Execution,
             new[]
             {
-                new Step("Download command", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Target is not null && UserOrStaging(e.Target)),
+                new Step("Download command ran", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Target is not null && UserOrStaging(e.Target)),
                 new Step("Made executable or run", new[] { ActKind.Command, ActKind.Executed }, null, JoinKind.Path, AllowUndated: true, Unordered: true, FromTarget: true),
-                new Step("Set to start", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true, FromTarget: true, From: 0),
+                new Step("Set to start automatically", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true, FromTarget: true, From: 0),
             },
             new[]
             {
                 "An administrator or developer fetching a tool by hand and running it.",
                 "A setup script that fetches and starts a component the same way.",
             },
-            Note: "the files are joined by the literal destination path, not by the order of history lines (a history line order is not recorded); a download to a relative or variable path, and a download piped straight into a shell with no file, cannot link and stay single signals"),
+            Note: "Files link by the literal destination path, not by history line order, which is not recorded. A download to a relative or variable path, or piped straight into a shell with no file, cannot link and stays a single signal."),
 
-        new("COR-SSHKEY-01", "SSH key planted, then used", Triage.Accounts,
+        new("COR-SSHKEY-01", "SSH Key Added, Then Used", Triage.Accounts,
             new[]
             {
-                new Step("Key listed in authorized_keys", new[] { ActKind.Persisted }, e => e.Proj.Tag == "authkey"),
+                new Step("Key listed as authorised", new[] { ActKind.Persisted }, e => e.Proj.Tag == "authkey"),
                 new Step("Signed in with that key", new[] { ActKind.LoggedOn }, null, JoinKind.Fingerprint, NoPrior: true,
                     Pair: (k, l) => k.User is not null && string.Equals(k.User, l.Name, StringComparison.OrdinalIgnoreCase) && k.Ticks > 0 && l.Ticks >= k.Ticks && l.Ticks - k.Ticks <= 30 * TimeSpan.TicksPerDay),
             },
             new[]
             {
-                "The account owner's own key, added by them for their own access.",
+                "A key added by the account owner.",
                 "A key added by an administrator or a provisioning tool.",
             },
-            Note: "the link is the key fingerprint both records name, and the sign-in must be to the account whose home holds the authorized_keys file (a sign-in to another account never links, and only earlier sign-ins to that account count as the key being there first); the macOS half cannot fire as no macOS collector emits authorized_keys; the file change time is an mtime its owner can set, so it is a lead and not a provenance time; the key's time is the last change of its authorized_keys file, so a key counts only when that change is before the sign-in and within 30 days of it, and never when the same key already signed in before that change (the key was there first); any later edit of the file refreshes the time of every key in it, and an entry with no file time does not anchor",
+            Note: "The link is the key fingerprint both records name. The sign-in must be to the account whose home holds the authorized_keys file, and only sign-ins after the file change count. The file change time can be set by its owner, so it is a lead and not proof of when the key was added. The key counts only when that change is before the sign-in and within 30 days of it, and not when the same key already signed in earlier. Any later edit refreshes the time of every key in the file. An entry with no file time does not start the rule. The macOS half cannot fire because no macOS module emits authorized_keys.",
             AnchorAccount: true),
 
-        new("COR-P2PSHARE-01", "Flagged file in a file-sharing download folder", Triage.Removable,
+        new("COR-P2PSHARE-01", "Flagged File in File-Sharing Folder", Triage.Removable,
             new[]
             {
                 new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
-                new Step("File or folder a file-sharing program shares", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "torrent", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
+                new Step("File or folder shared by file-sharing program", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "torrent", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
             },
             new[]
             {
-                "The file was downloaded for personal use and never shared.",
-                "A shared folder that holds unrelated files next to the sharing program's own.",
+                "The file was downloaded for personal use and not shared.",
+                "A shared folder that also holds unrelated files.",
             },
-            Note: "the link is that the flagged file is, or sits inside, the file or folder named by an uploading torrent under its save location; a torrent that never uploaded, and other files beside it, do not link; a renamed content folder, or a multi-file torrent without its own subfolder, cannot link"),
+            Note: "The flagged file is, or sits inside, the file or folder named by an uploading torrent under its save location. A torrent that never uploaded, and files beside it, do not link. A renamed content folder, or a multi-file torrent without its own subfolder, cannot link."),
 
-        new("COR-CLOUDHIT-01", "Flagged file in a cloud-sync folder", Triage.Removable,
+        new("COR-CLOUDHIT-01", "Flagged File in Cloud-Sync Folder", Triage.Removable,
             new[]
             {
                 new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
@@ -537,12 +582,12 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "An innocuous file that happens to live in a synced folder.",
-                "A file placed in the folder by a colleague or by the sync program itself.",
+                "An ordinary file that sits in a synced folder.",
+                "A file placed in the folder by a colleague or the sync program.",
             },
-            Note: "a PII hit never anchors; the record cannot say the file was uploaded, only that it sits inside the folder the sync client watches"),
+            Note: "A personal-data match never starts this rule. The record shows the file sits in the synced folder, not that it was uploaded."),
 
-        new("COR-ARCHIVESTAGE-01", "Archive inside a cloud-sync folder", Triage.Removable,
+        new("COR-ARCHIVESTAGE-01", "Archive in Cloud-Sync Folder", Triage.Removable,
             new[]
             {
                 new Step("Archive file", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "archive"),
@@ -550,94 +595,94 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "A normal backup, or a file sent to a colleague.",
+                "A routine backup, or a file sent to a colleague.",
             },
-            Note: "no egress identified for an archive that never sat in a sync folder, and a copy on removable media is not evaluated here (see the same file on removable media and in a user folder); the run of an archive program has no identifier that ties it to one archive and is not evaluated"),
+            Note: "No upload is identified for an archive that never sat in a sync folder. A copy on removable media is covered by the removable-media rule. The run of an archive program has no identifier tying it to one archive and is not checked."),
 
-        new("COR-BROWSERWIPE-01", "Browser history removed", Triage.Hiding,
+        new("COR-BROWSERWIPE-01", "Browser History Removed", Triage.Hiding,
             new[]
             {
-                new Step("Site missing from the history", new[] { ActKind.Browsed }, e => e.Proj.Tag == "missing"),
-                new Step("Deleted history recovered from the same profile", new[] { ActKind.Browsed }, e => e.Proj.Tag == "recovered", JoinKind.Name, AllowUndated: true, Unordered: true),
+                new Step("Site missing from history", new[] { ActKind.Browsed }, e => e.Proj.Tag == "missing"),
+                new Step("Deleted history recovered", new[] { ActKind.Browsed }, e => e.Proj.Tag == "recovered", JoinKind.Name, AllowUndated: true, Unordered: true),
             },
             new[]
             {
-                "The browser's own history expiry, or the user clearing history for privacy.",
+                "The browser's own history expiry, or history cleared in the browser.",
             },
-            Note: "a profile with only one of the two records does not count (a new profile with missing sites and nothing recovered is normal); the profile is matched by browser, profile folder name and the home folder it was read from, so two accounts that both use a profile named Default stay apart (a record with no home folder matches only another without one); an anti-forensic program run is not paired: browser records carry no account",
+            Note: "A profile with only one of the two records does not count. The profile is matched by browser, profile folder name and home folder, so two accounts with a profile named Default stay apart. An anti-forensic program run is not paired because browser records have no account.",
             AnchorBy: e => e.Name),
 
-        new("COR-HIDDENVM-01", "Virtual machine with its disk files", Triage.Hiding,
+        new("COR-HIDDENVM-01", "Virtual Machine With Disk Files", Triage.Hiding,
             new[]
             {
                 new Step("Virtual machine registered", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "vminv"),
-                new Step("Disk file in the machine's folder", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "vmdisk", JoinKind.Path, AllowUndated: true, PathRel: PathRel.InsidePrev),
+                new Step("Disk file in machine folder", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "vmdisk", JoinKind.Path, AllowUndated: true, PathRel: PathRel.InsidePrev),
             },
             new[]
             {
-                "Ordinary local virtualization for development or testing.",
+                "Local virtualisation for development or testing.",
             },
-            Note: "the disk must sit inside the folder of the machine's configuration file; whether the disk is on removable or external storage is not part of this link"),
+            Note: "The disk file must sit inside the folder of the machine's configuration file. Whether the disk is on removable or external storage is not part of this link."),
 
-        new("COR-GATEKEEPER-01", "App opened past Gatekeeper", Triage.Execution,
+        new("COR-GATEKEEPER-01", "App Opened Past Gatekeeper", Triage.Execution,
             new[]
             {
-                new Step("Quarantine flag removed from an item", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Name is not null && (e.Path?.EndsWith("/xattr", StringComparison.Ordinal) == true || !AppleSignedPath(e.Path))),   // an absolute xattr names the tool, not the target
+                new Step("Quarantine flag removed", new[] { ActKind.Command }, e => e.Proj.Tag == "shellhist" && e.Name is not null && (e.Path?.EndsWith("/xattr", StringComparison.Ordinal) == true || !AppleSignedPath(e.Path))),   // an absolute xattr names the tool, not the target
                 new Step("Downloaded", new[] { ActKind.Downloaded }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true),
                 new Step("App opened or set to start", new[] { ActKind.Executed, ActKind.Persisted }, null, JoinKind.Name, From: 0, AllowUndated: true),
             },
             new[]
             {
-                "A user opening a trusted app on purpose the first time (Gatekeeper's normal prompt).",
+                "A trusted app opened for the first time after the Gatekeeper prompt.",
             },
-            Note: "downloads carry a file name and no path on macOS, so the items are joined by name (a value link, never an identity); the privacy-grant step is not evaluated: a grant names a bundle id and the command names a path; the app-ran branch joins the App Usage friendly name, or for an unrecognised app the last segment of its bundle id, so it fires only when that segment is the .app's name (com.acme.Tool for Tool.app); an item under an OS folder (/System, /usr, /bin, /sbin) is not an anchor"),
+            Note: "macOS downloads have a file name and no path, so items link by name (a value link, not an identity). The privacy-grant step is not checked. The app-ran branch links the App Usage name, or for an unrecognised app the last part of its bundle ID, so it fires only when that part is the .app name. An item under /System, /usr, /bin or /sbin does not start the rule."),
 
-        new("COR-WALLET-01", "Crypto wallet in use", Triage.Crypto,
+        new("COR-WALLET-01", "Crypto Wallet in Use", Triage.Crypto,
             new[]
             {
-                new Step("Wallet program or file", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "walletapp"),
-                new Step("Wallet file holding a seed phrase or extended public key", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "walletkey", JoinKind.Path, AllowUndated: true, PathRel: PathRel.InsidePrev),
-                new Step("Address on a watchlist", new[] { ActKind.Flagged }, e => e.Proj.Tag == "walletaddr", JoinKind.Name, Optional: true, AllowUndated: true),
+                new Step("Wallet program or file found", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "walletapp"),
+                new Step("Wallet holds seed phrase or public key", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "walletkey", JoinKind.Path, AllowUndated: true, PathRel: PathRel.InsidePrev),
+                new Step("Address on watchlist", new[] { ActKind.Flagged }, e => e.Proj.Tag == "walletaddr", JoinKind.Name, Optional: true, AllowUndated: true),
                 new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true, From: 0),
             },
             new[]
             {
-                "Ordinary personal cryptocurrency use.",
+                "Personal cryptocurrency use.",
             },
-            Note: "a wallet with no parsed seed phrase or extended public key does not count (an installed wallet that was never used is common); a watchlist hit has no file path, so it joins by the address the wallet file lists",
+            Note: "A wallet with no parsed seed phrase or extended public key does not count. A watchlist match has no file path, so it links by the address the wallet file lists.",
             AnchorBy: e => e.Name ?? e.Path,
             AnchorAccount: true),
 
-        new("COR-DOCPROG-01", "Document launched a program", Triage.Execution,
+        new("COR-DOCPROG-01", "Document Launched a Program", Triage.Execution,
             new[]
             {
-                new Step("Document or reader program started a command interpreter", new[] { ActKind.Executed }, e => e.Proj.Tag == "docchild"),
+                new Step("Document program started a command interpreter", new[] { ActKind.Executed }, e => e.Proj.Tag == "docchild"),
             },
             new[]
             {
-                "A document add-in or an office program's own update helper.",
+                "A document add-in or an office program's update helper.",
             },
-            Note: "one record names both the program and its parent; on macOS only a live process snapshot carries a parent, so a launch that ended before the scan is not seen; a file the interpreter wrote and then ran is not followed",
+            Note: "One record names both the program and its parent. On macOS only a live process snapshot has a parent, so a launch that ended before the scan is not seen. A file the interpreter wrote and then ran is not followed.",
             AnchorBy: e => e.Parent + ">" + (e.Path ?? e.Name),
             AnchorAccount: true),
 
-        new("COR-VSSDEL-01", "Recovery points deleted", Triage.Hiding,
+        new("COR-VSSDEL-01", "Recovery Points Deleted", Triage.Hiding,
             new[]
             {
-                new Step("Recovery-point deletion command", new[] { ActKind.Executed, ActKind.Command }, e => e.Signal == RecoveryDeletionSignal),
-                new Step("Event log cleared by the same account", new[] { ActKind.LogCleared }, HumanClearer, WindowMinutes: 120, Optional: true),
+                new Step("Recovery-point deletion command ran", new[] { ActKind.Executed, ActKind.Command }, e => e.Signal == RecoveryDeletionSignal),
+                new Step("Event log cleared by same account", new[] { ActKind.LogCleared }, HumanClearer, WindowMinutes: 120, Optional: true),
             },
             new[]
             {
                 "Routine backup rotation or a disk-cleanup script.",
             },
-            Note: "the command alone is the finding; the list of shadow copies left on the machine is not used; it is empty on most real hosts",
+            Note: "The command alone is the finding. The list of shadow copies left on the machine is not used; it is empty on most hosts.",
             AnchorAccount: true),
 
-        new("COR-ACCTREVIVE-01", "Disabled account brought back", Triage.Accounts,
+        new("COR-ACCTREVIVE-01", "Disabled Account Re-Enabled", Triage.Accounts,
             new[]
             {
-                new Step("Account enabled by another person", new[] { ActKind.AccountChanged }, e => e.Proj.Tag == "enabled" && HumanCreator(e)),
+                new Step("Account enabled by another account", new[] { ActKind.AccountChanged }, e => e.Proj.Tag == "enabled" && HumanCreator(e)),
                 new Step("Signed in", new[] { ActKind.LoggedOn }, null, JoinKind.Sid),
             },
             new[]
@@ -645,141 +690,141 @@ internal static class CorrelationTable
                 "An administrator re-enabling an account for a returning user.",
             },
             SharedKey: JoinKind.Sid,
-            Note: "an enable logged within ten minutes after the same account was created is the creation itself and does not anchor; the log records that the account was enabled, not how long it had been disabled",
+            Note: "An enable logged within ten minutes after the same account was created is part of the creation and does not start the rule. The log records that the account was enabled, not how long it had been disabled.",
             AnchorFinal: e => (e.Traits & Traits.JustCreated) == 0),
 
-        new("COR-EXPLICITCRED-01", "Signed in with someone else's password", Triage.Accounts,
+        new("COR-EXPLICITCRED-01", "Sign-In With Another Account's Credentials", Triage.Accounts,
             new[]
             {
-                new Step("Explicit credentials for another account", new[] { ActKind.ExplicitLogon }, e => e.Proj.Tag == "explicit" && JoinKeys.IsHumanSid(e.Actor)),
-                new Step("Program started by that account within 15 minutes", new[] { ActKind.Executed }, null, JoinKind.User,
+                new Step("Signed in with another account's credentials", new[] { ActKind.ExplicitLogon }, e => e.Proj.Tag == "explicit" && JoinKeys.IsHumanSid(e.Actor)),
+                new Step("Program started within 15 minutes", new[] { ActKind.Executed }, null, JoinKind.User,
                     Pair: (a, b) => b.Orderable && a.Orderable && b.Ticks >= a.Ticks && b.Ticks - a.Ticks <= 15 * TimeSpan.TicksPerMinute && !string.Equals(a.Account, b.Account, StringComparison.OrdinalIgnoreCase)),
             },
             new[]
             {
-                "A run-as for legitimate administrative work.",
-                "A scheduled task started under a service identity.",
+                "A run-as for administrative work.",
+                "A scheduled task started under a service account.",
             },
-            Note: "the link is the target account's name (a value link, never an identity); a record with no target domain, such as a local loopback, does not anchor",
+            Note: "The link is the target account's name (a value link, not an identity). A record with no target domain, such as a local loopback, does not start the rule.",
             AnchorAccount: true),
 
         // ---- Phones (docs/mobile/PHONE-PLAYBOOKS-DESIGN.md): records link only through an identifier both name; time only orders them ----
-        new("COR-PH1-01", "One-time code passed on", Triage.Accounts,
+        new("COR-PH1-01", "One-Time Code Passed On", Triage.Accounts,
             new[]
             {
                 new Step("One-time code received", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Incoming)),
-                new Step("Same code sent on within 30 minutes", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Outgoing), JoinKind.Code, Pair: CodePassedOn),
-                new Step("Call with that person before it", new[] { ActKind.Communicated }, e => e.Proj.Tag == "call" && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0, JoinKind.Name, Optional: true, Unordered: true,
+                new Step("Same code sent within 30 minutes", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Outgoing), JoinKind.Code, Pair: CodePassedOn),
+                new Step("Call with that person earlier", new[] { ActKind.Communicated }, e => e.Proj.Tag == "call" && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0, JoinKind.Name, Optional: true, Unordered: true,
                     Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks < a.Ticks),
-                new Step("New sign-in alert from the same sender after the code", new[] { ActKind.Communicated }, e => e.Proj.Tag == "msgalert" && e.User is not null, JoinKind.User, Optional: true, Unordered: true, From: 0,
+                new Step("Sign-in alert from same sender", new[] { ActKind.Communicated }, e => e.Proj.Tag == "msgalert" && e.User is not null, JoinKind.User, Optional: true, Unordered: true, From: 0,
                     Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks > a.Ticks),
             },
             new[]
             {
-                "A code shared with family on purpose.",
+                "A code shared with family.",
                 "A code for an account two people share.",
             },
-            Note: "SMS and iMessage only (WhatsApp bodies are not collected); a new-login or password-changed message from the same sender ID (operator prefix such as VK- or AX- ignored) after the code is shown as an optional step; the code is read next to OTP, one-time or verification-code wording and an outgoing message joins on its first plausible 4-8 digit number; the recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID; High needs the earlier call and a recipient who is not in Contacts (Contacts must have been collected)",
+            Note: "SMS and iMessage only; WhatsApp bodies are not collected. A new-login or password-changed message from the same sender ID (operator prefix such as VK- or AX- ignored) after the code is an optional step. The code is read next to OTP, one-time or verification-code wording, and an outgoing message links on its first 4-8 digit number. The recipient must be a full phone number or e-mail that is not the phone's own and not a short code or sender ID. High needs the earlier call and a recipient not in Contacts (Contacts must have been collected).",
             Rate: s => s[2] is not null && (s[1]!.Value.Traits & (Traits.Saved | Traits.NoContacts)) == 0 ? Severity.High : Severity.Medium,
             Checked: (0, "code messages received", "sent on", null)),
 
-        new("COR-PH2-01", "Sideloaded app with takeover access", Triage.Execution,
+        new("COR-PH2-01", "Sideloaded App With Broad Access", Triage.Execution,
             new[]
             {
-                new Step("Installed from outside a store, holding SMS, accessibility, notification or device-admin access", new[] { ActKind.Installed },
+                new Step("Installed outside a store with broad access", new[] { ActKind.Installed },
                     e => (e.Traits & Traits.Sideloaded) != 0 && (e.Traits & (Traits.TakeoverSms | Traits.TakeoverOther)) != 0),
                 new Step("Used after install", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse", JoinKind.Name, Optional: true),
             },
             new[]
             {
-                "An enterprise or work app installed by an IT department.",
-                "A developer's own test build.",
+                "A work app installed by an IT department.",
+                "A developer's test build.",
             },
-            Note: "Android only and fixture-tested, not yet seen on hardware; the installer is not a store; SMS access is a granted permission, while accessibility, notification-listener and device-admin access come from the phone's enabled-services settings and active-admin list (also unverified on hardware), never from a permission; the launcher-icon and app-name facts are shown, never scored",
+            Note: "Android only. Tested on synthetic data and not yet seen on a real phone. The installer is not a store. SMS access is a granted permission; accessibility, notification-listener and device-admin access come from the phone's enabled-services settings and active-admin list, which are also not yet checked on a real phone. Launcher-icon and app-name rows are shown and not scored.",
             Rate: s => s[1] is not null && (s[0]!.Value.Traits & Traits.TakeoverSms) != 0 ? Severity.High : Severity.Medium,
             Checked: (0, "sideloaded with takeover access", "found", "Installed Applications")),
 
-        AppFamily("COR-PH3-01", "Remote-control app set up, then used", Triage.Internet, Family.RemoteAccess, "remote-control",
-            "Support from an employer's IT desk, or helping a relative on purpose.",
-            "installed then used, joined by package; the caller who asked for the install shares no identifier with the install and is NOT linked; an install with no usage is an unlinked signal, not a finding, and an iPhone (no App Usage in a backup) shows installs only as unlinked signals; the SMS that carried the access code names no package and is not linked",
+        AppFamily("COR-PH3-01", "Remote-Control App Installed, Then Used", Triage.Internet, Family.RemoteAccess, "remote-control",
+            "Support from an employer's IT desk, or help given to a relative.",
+            "Installed then used, linked by package. The caller who asked for the install shares no identifier with it and is not linked. An install with no usage is an unlinked signal, not a finding. An iPhone backup has no App Usage, so installs show only as unlinked signals. The SMS that carried the access code names no package and is not linked.",
             s => s[1] is not null && s[0]!.Value.Orderable ? Severity.High : Severity.Medium),
 
-        new("COR-PH5-01", "Link in a message was opened", Triage.Internet,
+        new("COR-PH5-01", "Message Link Opened", Triage.Internet,
             new[]
             {
                 new Step("Link received", new[] { ActKind.Communicated }, e => MsgKey(e, "msgurl", Traits.Incoming)),
-                new Step("Same link opened in the browser", new[] { ActKind.Browsed }, e => e.Token is not null, JoinKind.Url),
+                new Step("Link opened in browser", new[] { ActKind.Browsed }, e => e.Token is not null, JoinKind.Url),
             },
             new[]
             {
-                "A link the person asked for or expected.",
+                "A link the person expected.",
                 "A service message with a tracking link.",
             },
-            Note: "joined on the exact link (scheme, www., trailing slash and host case folded; path case and query kept), never on the site, and a bare domain with no path or query joins nothing; a message with several links joins on its first; High when the sender is a full number that is not in Contacts (Contacts must have been collected) and not a registered sender ID; the app installed afterwards is shown only when COR-PH2-01 or COR-PH3-01 fires on its own",
+            Note: "Links on the exact link (scheme, www., trailing slash and host case ignored; path case and query kept), never on the site. A bare domain with no path or query links nothing. A message with several links uses the first. High when the sender is a full number not in Contacts (Contacts must have been collected) and not a registered sender ID. The app installed afterwards shows only when COR-PH2-01 or COR-PH3-01 fires on its own.",
             Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.AlphaSender | Traits.NoContacts)) == 0 && s[0]!.Value.Name is { } n && (n.Contains('@') || n.Length >= 8) ? Severity.High : Severity.Medium,
             Checked: (0, "links received", "opened in the browser", null)),
 
-        new("COR-PH6-01", "Paid the person who called", Triage.Accounts,
+        new("COR-PH6-01", "Payment to Caller", Triage.Accounts,
             new[]
             {
-                new Step("Call or message with a number, or a payment id it sent", new[] { ActKind.Communicated }, e => (e.Proj.Tag is "call" or "message" or "payid") && e.Token is not null && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0),
-                new Step("Bank or UPI message paying that number or id", new[] { ActKind.Communicated }, e => e.Proj.Tag == "payment" && e.Token is not null, JoinKind.Payee),
+                new Step("Call or message with a number", new[] { ActKind.Communicated }, e => (e.Proj.Tag is "call" or "message" or "payid") && e.Token is not null && (e.Traits & (Traits.Incoming | Traits.Outgoing)) != 0),
+                new Step("Bank or UPI payment to that number", new[] { ActKind.Communicated }, e => e.Proj.Tag == "payment" && e.Token is not null, JoinKind.Payee),
             },
             new[]
             {
-                "Paying a friend, family member or a delivery or service person the owner phoned.",
+                "Paying a friend, a relative or a delivery or service person the owner phoned.",
             },
-            Note: "the payee named in a debit message (a 10-digit mobile number, an exact UPI id, or a checksum-valid wallet address) equals an earlier counterpart's number, or a UPI id or wallet that counterpart sent in a message; High when that person is not in Contacts (Contacts must have been collected); call length and app are shown as detail, never scored; an OTP message is never a payment",
+            Note: "The payee named in a debit message (a 10-digit mobile number, an exact UPI ID or a checksum-valid wallet address) equals an earlier contact's number, or a UPI ID or wallet that contact sent in a message. High when that person is not in Contacts (Contacts must have been collected). Call length and app are shown as detail and not scored. An OTP message is never a payment.",
             Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.NoContacts)) == 0 ? Severity.High : Severity.Medium,
             Checked: (1, "debit messages naming a payee number", "name an earlier contact", null)),
 
-        new("COR-PH11-01", "Flagged media passed on", Triage.Matches,
+        new("COR-PH11-01", "Flagged Media Sent On", Triage.Matches,
             new[]
             {
-                new Step("Message attachment matched a known-bad hash set", new[] { ActKind.Flagged }, e => e.Proj.Tag == "mediahash" && e.Token is not null && e.Name is not null),
-                new Step("Same file sent to someone else", new[] { ActKind.Communicated }, e => MsgKey(e, "msgmedia", Traits.Outgoing), JoinKind.Code,
+                new Step("Attachment matched hash list", new[] { ActKind.Flagged }, e => e.Proj.Tag == "mediahash" && e.Token is not null && e.Name is not null),
+                new Step("Same file sent to another person", new[] { ActKind.Communicated }, e => MsgKey(e, "msgmedia", Traits.Outgoing), JoinKind.Code,
                     Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks >= a.Ticks && b.Name is { } n && !string.Equals(n, a.Name, StringComparison.OrdinalIgnoreCase) && (b.Traits & Traits.OwnNumber) == 0),
             },
-            new[] { "Sent to police, a parent or a platform to report it." },
-            Note: "joined by the attachment's SHA-256 (the first attachment of a message with several); the recipient must differ from the person the flagged copy came from or went to; needs a hash set from the operator",
+            new[] { "Sent to police, a parent or a platform as a report." },
+            Note: "Links by the attachment's SHA-256 (the first attachment of a message with several). The recipient must differ from the person the flagged copy came from or went to. Needs a hash list from the operator.",
             Rate: _ => Severity.High,
             Checked: (0, "flagged message attachments", "were sent on to someone else", null)),
 
-        AppFamily("COR-PH7-01", "Anonymity app installed, then used", Triage.Hiding, Family.Anonymity, "anonymity",
-            "Ordinary privacy use; a VPN or Tor for news or travel.",
-            "installed then used, joined by package; the catalogue holds Tor, Orbot and Onion Browser names, not general VPN apps; an install with no usage, and every iPhone install, is an unlinked signal"),
+        AppFamily("COR-PH7-01", "Anonymity App Installed, Then Used", Triage.Hiding, Family.Anonymity, "anonymity",
+            "Privacy use, such as a VPN or Tor for news or travel.",
+            "Installed then used, linked by package. The list holds Tor, Orbot and Onion Browser names, not general VPN apps. An install with no usage, and every iPhone install, is an unlinked signal."),
 
-        AppFamily("COR-PH8-01", "Crypto wallet app installed, then used", Triage.Crypto, Family.Crypto, "crypto-wallet",
-            "Ordinary personal cryptocurrency use.",
-            "installed then used, joined by package; the app being present says nothing about holdings; an install with no usage, and every iPhone install, is an unlinked signal"),
+        AppFamily("COR-PH8-01", "Crypto Wallet App Installed, Then Used", Triage.Crypto, Family.Crypto, "crypto-wallet",
+            "Personal cryptocurrency use.",
+            "Installed then used, linked by package. An app being present says nothing about holdings. An install with no usage, and every iPhone install, is an unlinked signal."),
 
-        new("COR-PH17-01", "App used, no install record found", Triage.Hiding,
-            new[] { new Step("App in a catalogue list was used, and Installed Applications holds no row for it", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse" && e.Family != Family.None) },
-            new[] { "Ordinary clean-up: the person uninstalled an app they used.", "An update that replaced the package." },
-            Note: "catalogue families only (remote control, anonymity, crypto wallet, hidden vault, wipe tool); read as \"no install record found\", never \"deleted\"; only judged when Installed Applications was collected; High for a remote-control app",
+        new("COR-PH17-01", "App Used, No Install Record", Triage.Hiding,
+            new[] { new Step("App used with no install record", new[] { ActKind.Executed }, e => e.Proj.Tag == "appuse" && e.Family != Family.None) },
+            new[] { "The owner uninstalled an app after using it.", "An update that replaced the package." },
+            Note: "Covers remote control, anonymity, crypto wallet, hidden vault and wipe tool apps only. Reads as no install record found, never deleted. Judged only when Installed Applications was collected. High for a remote-control app.",
             AnchorFinal: e => (e.Traits & Traits.NoInstallRecord) != 0,
             Rate: s => s[0]!.Value.Family == Family.RemoteAccess ? Severity.High : Severity.Medium,
             Checked: (0, "catalogue-list apps used", "have no install record", null)),
 
-        new("COR-PH31-01", "Someone's code used to take over their account", Triage.Accounts,
+        new("COR-PH31-01", "Account Set Up With Another Person's Code", Triage.Accounts,
             new[]
             {
-                new Step("Messaging-app code received from a person", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Incoming) && e.Name is not null && (e.Traits & Traits.AlphaSender) == 0),
-                new Step("Account on this phone registered to that person's number", new[] { ActKind.Communicated }, e => e.Proj.Tag == "acct", JoinKind.Name, AllowUndated: true),
+                new Step("Messaging-app code received", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Incoming) && e.Name is not null && (e.Traits & Traits.AlphaSender) == 0),
+                new Step("Account registered to that number", new[] { ActKind.Communicated }, e => e.Proj.Tag == "acct", JoinKind.Name, AllowUndated: true),
             },
-            new[] { "Setting up a relative's WhatsApp or Telegram on purpose." },
-            Note: "Android only (no iPhone account list) and UNVERIFIED ON HARDWARE: assumes the messaging app's account name is the phone number; a number that is one of this phone's own is left out; the account row carries no time, so the link is the number only",
+            new[] { "Setting up a relative's WhatsApp or Telegram." },
+            Note: "Android only (no iPhone account list). Not yet seen on a real phone. Assumes the messaging app's account name is the phone number. A number that is one of this phone's own is left out. The account row has no time, so the link is the number only.",
             AnchorFinal: e => (e.Traits & Traits.OwnNumber) == 0,
             Rate: _ => Severity.High,
             Checked: (0, "messaging-app codes received from a person", "match an account on this phone", "Accounts")),
 
-        AppFamily("COR-PH23-01", "Wipe tool installed, then used", Triage.Hiding, Family.AntiForensic, "wipe-tool",
+        AppFamily("COR-PH23-01", "Wipe Tool Installed, Then Used", Triage.Hiding, Family.AntiForensic, "wipe-tool",
             "Freeing storage or selling the phone.",
-            "secure-delete and file-shredder apps; installed then used, joined by package; an install with no usage, and every iPhone install, is an unlinked signal"),
+            "Secure-delete and file-shredder apps. Installed then used, linked by package. An install with no usage, and every iPhone install, is an unlinked signal."),
 
-        AppFamily("COR-PH9-01", "Hidden-vault app installed, then used", Triage.Hiding, Family.Vault, "hidden-vault",
-            "A privacy habit for personal photos.",
-            "calculator-vault and photo-hider apps; installed then used, joined by package; an install with no usage, and every iPhone install, is an unlinked signal"),
+        AppFamily("COR-PH9-01", "Hidden-Vault App Installed, Then Used", Triage.Hiding, Family.Vault, "hidden-vault",
+            "Keeping personal photos private.",
+            "Calculator-vault and photo-hider apps. Installed then used, linked by package. An install with no usage, and every iPhone install, is an unlinked signal."),
     };
 
     private static Playbook AppFamily(string id, string name, Triage g, Family fam, string label, string other, string note, Func<ActEvent?[], Severity>? rate = null) =>
@@ -943,7 +988,7 @@ internal static class CorrelationTable
             new Projection(ActKind.GroupChanged, TimeKind.Exact, F("time_created_utc"), Account: F("sid:data_SubjectUserSid"), EventIds: F("4728", "4732", "4756"),
                 Keys: Ks(K(JoinKind.Sid, Norm.Sid, "data_MemberSid"), K(JoinKind.Group, Norm.Sid, "data_TargetSid"), K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")),
                 Item: F("data_MemberName", "data_MemberSid"), Detail: F("Group|data_TargetUserName"), Group: Triage.Accounts,
-                Sig: Sig.Always, AlwaysReason: "Account added to a privileged group", SignalWhen: IsAdminGroup));
+                Sig: Sig.Always, AlwaysReason: "Account added to an administrator group", SignalWhen: IsAdminGroup));
         Add(WinEvt, "Log Tampering", new Projection(ActKind.LogCleared, TimeKind.Exact, F("time_created_utc"),
             Account: F("sid:data_SubjectUserSid", "name:data_SubjectUserName"), EventIds: F("1102", "104"),
             Keys: Ks(K(JoinKind.Actor, Norm.Sid, "data_SubjectUserSid")), Item: F("data_Channel", "channel"), Group: Triage.Hiding,
@@ -1024,15 +1069,15 @@ internal static class CorrelationTable
         Projection Cp(Triage g, Sig sig = Sig.None, string? why = null) =>
             new(ActKind.FileSeen, TimeKind.Bound, F("modified_utc", "created_utc"), Keys: Ks(K(JoinKind.Path, Norm.Path, "path")),
                 Item: F("matched_name", "path", "app"), Detail: F("Program|app"), Group: g, Sig: sig, AlwaysReason: why);
-        Add(Cat, "Dark-Web Apps", Cp(Triage.Internet, Sig.Always, "Anonymity-network program present"));
+        Add(Cat, "Dark-Web Apps", Cp(Triage.Internet, Sig.Always, "Anonymity-network program found"));
         Add(Cat, "Encryption & Anti-Forensics",
-            Cp(Triage.Hiding, Sig.Always, "Encryption or anti-forensic program present") with { When = f => !IsToolRecord(f) },
+            Cp(Triage.Hiding, Sig.Always, "Encryption or data-removal program found") with { When = f => !IsToolRecord(f) },
             new Projection(ActKind.ContainerMounted, TimeKind.Bound, F("config_last_written_utc"),
                 Account: F("profile:config_source"), Keys: Ks(K(JoinKind.Path, Norm.Path, "volume_path"), K(JoinKind.Name, Norm.ToolName, "tool")), When: f => RecordType(f) == "container history",
-                Item: F("volume_path"), Detail: F("Tool|tool"), Group: Triage.Hiding, Sig: Sig.Always, AlwaysReason: "Container tool's own history lists an encrypted volume"),
+                Item: F("volume_path"), Detail: F("Tool|tool"), Group: Triage.Hiding, Sig: Sig.Always, AlwaysReason: "Container program history lists an encrypted volume"),
             new Projection(ActKind.FileSeen, TimeKind.Bound, F("config_last_written_utc"),
                 Account: F("profile:config_source"), Keys: Ks(K(JoinKind.Name, Norm.ToolName, "tool")), When: f => RecordType(f) == "anti-forensic tool config",
-                Item: F("tool"), Detail: F("Free-space overwrite|free_space_overwrite_enabled"), Group: Triage.Hiding, Sig: Sig.Always, AlwaysReason: "Anti-forensic tool is configured", Tag: "wiper"));
+                Item: F("tool"), Detail: F("Free-space overwrite|free_space_overwrite_enabled"), Group: Triage.Hiding, Sig: Sig.Always, AlwaysReason: "Data-removal program is configured", Tag: "wiper"));
         Add(Cat, "VPN Apps", Cp(Triage.Internet));
         Add(Cat, "Messaging Apps", Cp(Triage.Internet));
         Add(Cat, "Gaming Apps", Cp(Triage.Execution));
@@ -1395,12 +1440,12 @@ internal static class CorrelationTable
 
     // ---- Not-an-act and deferred ------------------------------------------------------------------
 
-    private const string Bulk = "bulk machinery output (one row per file-system record, not per act); never projected";
-    private const string Inventory = "inventory or configuration listing; records no act by a person";
-    private const string State = "point-in-time system state; records no act by a person";
+    private const string Bulk = "bulk system output (one row per file-system record, not per act)";
+    private const string Inventory = "inventory or configuration listing; records no act";
+    private const string State = "system state at one point in time; records no act";
     private const string Carved = "carved fragment with no act time";
-    private const string Auto = "written automatically by the OS or a service whether or not anyone is present";
-    private const string Diag = "the tool's own diagnostic or disclosure row";
+    private const string Auto = "written automatically by the operating system or a service";
+    private const string Diag = "scan diagnostic or disclosure row";
 
     /// <summary>Sub-artifacts that are not acts, each with the reason (tripwire-tested against the About-this-artifact registry).</summary>
     public static readonly IReadOnlyDictionary<string, string> NotAnAct = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -1418,11 +1463,11 @@ internal static class CorrelationTable
         ["QuickLook Thumbnail Cache"] = "system thumbnail cache", ["Cache (Metadata)"] = "browser cache bookkeeping written by the browser itself",
         ["Cookies (Metadata)"] = "set by sites automatically as pages load", ["Top Sites"] = "ranking computed by the browser",
         ["Extensions"] = Inventory, ["Browser Wallet Extensions"] = Inventory, ["Recoverability Disclosure"] = Diag, ["Collection Blocked"] = Diag, ["RAM Capture Manifest"] = Diag,
-        ["External IP"] = "operator-initiated lookup by the tool itself", ["Desktop Screenshot"] = "captured by the tool itself",
+        ["External IP"] = "lookup started by the operator", ["Desktop Screenshot"] = "captured by the scan",
         ["Log Integrity"] = Diag,
         ["Phone Watchlist Hit"] = "single-record signal; the call, message or device row it names is projected on its own", ["Known Stalkerware Package"] = "single-record signal; the Installed Applications row it names is projected on its own",
         ["Phone Indicator Match"] = "single-record signal; the phone row it names is projected on its own where it records an act", ["Phone Indicator Heuristic"] = "single-record signal; the Shutdown Delays row it names records no act",
-        [FindingSub] = "the correlation engine's own output; never read back", [ActivitySub] = "the correlation engine's own output; never read back", [CoverageSub] = "the correlation engine's own output; never read back",
+        [FindingSub] = "correlation output; not read back", [ActivitySub] = "correlation output; not read back", [CoverageSub] = "correlation output; not read back",
         ["User Accounts"] = "identity directory used to resolve SIDs; records no act", ["Hardware Footprint"] = State, ["OS Install Info"] = State,
         ["Wi-Fi Networks (Visible)"] = State, ["Connected Devices (ARP)"] = State, ["Firewall"] = Inventory,
         ["Mapped Network Drives"] = Inventory, ["Mounted Devices"] = Inventory, ["Device Events"] = Auto,
@@ -1438,7 +1483,7 @@ internal static class CorrelationTable
         ["Package History (dnf/yum)"] = "package-manager transaction log; names no actor, and the installs a user chose already show in Installed Applications and in the sudo command",
         ["Package History RPMDB"] = State, ["System Log (syslog/messages)"] = "ambient system logging; the user-intent events (logons, sudo, cron) are projected from the auth, journald and audit sources",
         ["Docker Registry Credentials"] = Inventory,
-        [CorrelationVerdict.Sub] = "the correlation engine's own summary of what it found; records no act",
+        [CorrelationVerdict.Sub] = "correlation summary; records no act",
         [OffHostSub] = "an unscored pointer to evidence that is not on this host; records no act",
         ["WhatsApp Group Summary"] = "per-chat roll-up of the WhatsApp Group Events rows, which carry each notice's own time and actor; it counts them and records no act of its own",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",

@@ -5,9 +5,9 @@ using ForenSight.Core;
 
 namespace ForenSight.Modules.Analyzers;
 
-// docs/gateways/triage-verdict.md §6: ONE deterministic Triage Verdict fact. Classed indicators, capped lens scores, a hard-reason tier gate. Display score never decides the tier alone.
+// One deterministic Triage Assessment fact (docs/gateways/triage-verdict.md). Classed indicators, capped lens scores, a hard-reason tier gate. Display score never decides the tier alone.
 
-/// <summary>The verdict fact, the records it cites (fact index to the indicator ids that cite it), the coverage status and the footprint line.</summary>
+/// <summary>The Triage Assessment fact, the records it cites (fact index to the indicator ids that cite it), the coverage status and the footprint line.</summary>
 internal sealed record VerdictResult(Fact Fact, IReadOnlyDictionary<int, SortedSet<string>> Cited, string Status, string FootprintLine);
 
 /// <summary>What the scan really did: module ids that ran clean, that failed or were cut short, and the sidecar list kinds that loaded entries.</summary>
@@ -31,16 +31,16 @@ internal sealed record VerdictEvidence(IReadOnlySet<string> Ran, IReadOnlySet<st
 
 internal static class CorrelationVerdict
 {
-    public const string RuleId = "TRIAGE-VERDICT-01", RuleName = "Triage verdict", FindingId = RuleId + "#1", Sub = "Triage Verdict";
-    public const string Label = "Triage recommendation for handling this device · not an evaluative opinion of any person";
-    public const string Caveat = "A low score is not evidence of innocence. It describes only what was examined.";
+    public const string RuleId = "TRIAGE-VERDICT-01", RuleName = "Triage Assessment", FindingId = RuleId + "#1", Sub = "Triage Verdict";
+    public const string Label = "Handling recommendation for this device · not a conclusion about any person";
+    public const string Caveat = "A low score does not show that nothing is present. It reflects only what was examined.";
     public const int LensCap = 20, SeizeScore = 50, SeizeStrong = 3, ReviewScore = 20, BreadthIndicators = 4, StrongActPoints = 5, SampleCap = 3;
     public const string YaraLensMeta = "meta.forensight_lens";   // a YARA rule may declare: forensight_lens = "content" (compromise|concealment|data|money|content; default compromise)
 
     private const string Comp = "compromise", Hide = "concealment", Data = "data", Money = "money", Content = "content";
     private static readonly (string Key, string Name)[] Lenses =
     {
-        (Comp, "Compromise"), (Hide, "Concealment & anti-forensics"), (Data, "Data movement"), (Money, "Money & crypto"), (Content, "Content of interest"),
+        (Comp, "System Compromise"), (Hide, "Data Hiding and Removal"), (Data, "Data Movement"), (Money, "Money and Crypto"), (Content, "Content Matches"),
     };
 
     /// <summary>One indicator: scores once, however many records repeat it. Class H hard, A act, P presence, X heuristic.</summary>
@@ -51,23 +51,23 @@ internal static class CorrelationVerdict
     {
         new("c2-established", Comp, 'H', 10, "Live connection to a listed address"),
         new("c2-attempt", Comp, 'H', 8, "Connection attempt to a listed address", "c2-established"),
-        new("known-bad-image", Comp, 'H', 10, "Program image matches a known-bad hash set"),
+        new("known-bad-image", Comp, 'H', 10, "Program matches a known-bad hash list"),
         new("yara", Comp, 'H', 8, "File matches a YARA rule"),
         new("dropper", Comp, 'A', 6, "Program arrived and ran"),
-        new("acct-abuse", Comp, 'A', 5, "Account misuse"),
+        new("acct-abuse", Comp, 'A', 5, "Account rule match"),
         new("autostart-user", Comp, 'A', 5, "Auto-start from a user-writable folder"),
-        new("heuristic", Comp, 'X', 2, "Binary or command heuristic"),
+        new("heuristic", Comp, 'X', 2, "Program or command pattern match"),
         new("log-cleared", Hide, 'A', 6, "Event log cleared"),
         new("vss-deleted", Hide, 'A', 6, "Recovery points deleted"),
         new("history-removed", Hide, 'A', 4, "History or download removed"),
         new("wiper-freespace", Hide, 'A', 3, "Wiper set to overwrite free space"),
         new("wiper", Hide, 'P', 1, "Wiper present", "wiper-freespace"),
-        new("anon", Hide, 'A', 3, "Anonymity tool ran, or Tor with bridges"),
-        new("tor-present", Hide, 'P', 1, "Tor present", "anon"),
+        new("anon", Hide, 'A', 3, "Anonymity tool run, or Tor with bridges"),
+        new("tor-present", Hide, 'P', 1, "Tor installed", "anon"),
         new("enc-used", Hide, 'A', 4, "Encrypted container used"),
-        new("container", Hide, 'P', 2, "Container history or container on absent media", "enc-used"),
-        new("enc-tool", Hide, 'P', 1, "Encryption tool installed", "container", "enc-used"),
-        new("vpn", Hide, 'P', 1, "VPN configured"),
+        new("container", Hide, 'P', 2, "Container history, or container on media not attached", "enc-used"),
+        new("enc-tool", Hide, 'P', 1, "Encryption program installed", "container", "enc-used"),
+        new("vpn", Hide, 'P', 1, "VPN set up"),
         new("usb-out", Data, 'A', 8, "Same file on removable media and in a user folder"),
         new("usb-run", Data, 'A', 5, "Program run from a removable volume"),
         new("archive-stage", Data, 'A', 4, "Archive inside a cloud-sync folder"),
@@ -76,11 +76,11 @@ internal static class CorrelationVerdict
         new("p2p-installed", Data, 'P', 1, "P2P client installed", "torrent", "torrent-seeding"),
         new("watchlist", Money, 'H', 10, "Address on a loaded watchlist"),
         new("wallet-used", Money, 'A', 5, "Wallet in use"),
-        new("wallet-present", Money, 'P', 2, "Wallet app or files present", "wallet-used"),
+        new("wallet-present", Money, 'P', 2, "Wallet app or files found", "wallet-used"),
         new("fin-number", Money, 'X', 3, "Checksum-valid financial number in a user file"),
-        new("hash-match", Content, 'H', 10, "File matches an operator hash set"),
+        new("hash-match", Content, 'H', 10, "File matches a loaded hash list"),
         new("flagged-act", Content, 'A', 6, "Flagged file arrived, opened or shared"),
-        new("keyword", Content, 'X', 4, "Keyword or pattern hit in user-file text or typed searches"),
+        new("keyword", Content, 'X', 4, "Keyword or pattern match in user-file text or typed searches"),
         new("enc-archive", Content, 'P', 2, "Encrypted archive"),
         new("yara@concealment", Hide, 'H', 8, "File matches a YARA rule"),
         new("yara@data", Data, 'H', 8, "File matches a YARA rule"),
@@ -201,7 +201,7 @@ internal static class CorrelationVerdict
     private static string? SeizeLabel(Fact f) =>
         V(f, "seize_on_match") != "true" || f.ModuleId is not ("analyzers.keywordhash" or "analyzers.liveioc") ? null : f.SubArtifact switch
         {
-            "Hash Match" or "Known-Bad Process Image" => $"hash set '{V(f, "listOrSet")}'",
+            "Hash Match" or "Known-Bad Process Image" => $"hash list '{V(f, "listOrSet")}'",
             "Crypto Address Watchlist Hit" => $"crypto watchlist '{V(f, "listName")}'",
             "Keyword Hit" => $"keyword list '{V(f, "listName")}'",
             "Regex Hit" => $"regex list '{V(f, "listName")}'",
@@ -211,7 +211,7 @@ internal static class CorrelationVerdict
     private static bool Any(string dir) => SidecarPaths.ListFiles(dir).Count > 0;
 
     /// <summary>Evaluates the verdict over the facts and the findings the engine has built; actsOn is false only on the defensive path where correlation rules are switched off.
-    /// A phone-only scan gets no verdict. evidence is what the scan really did; null (no ScanRunner) falls back to "a module ran if it emitted a fact" and "a list exists if its folder has a file".</summary>
+    /// A phone-only scan gets no Triage Assessment. evidence is what the scan really did; null (no ScanRunner) falls back to "a module ran if it emitted a fact" and "a list exists if its folder has a file".</summary>
     public static VerdictResult? Evaluate(IReadOnlyList<Fact> facts, IReadOnlyList<Fact> findings, IReadOnlyDictionary<int, string> refs, PostureResult posture,
         IReadOnlyDictionary<string, int> moduleRows, string sidecarBaseDirectory, bool actsOn, bool phoneOnly, VerdictEvidence? evidence = null, SelfIdentity? selfId = null)
     {
@@ -371,11 +371,11 @@ internal static class CorrelationVerdict
         var kwHash = Ran("analyzers.keywordhash");
         var prereq = new Dictionary<string, (bool Met, string Gap)[]>
         {
-            [Comp] = new[] { (actsOn, "correlation rules were switched off"), (live, Gap("the live indicator check", "analyzers.liveioc", "crossplatform.liveioc")), (c2List, "no C2 indicator list was loaded"), (hashList, "no known-bad hash set was loaded"), (yaraList, "no usable YARA rules were loaded") },
+            [Comp] = new[] { (actsOn, "correlation rules were switched off"), (live, Gap("the live indicator check", "analyzers.liveioc", "crossplatform.liveioc")), (c2List, "no command-and-control (C2) indicator list was loaded"), (hashList, "no known-bad hash list was loaded"), (yaraList, "no usable YARA rules were loaded") },
             [Hide] = new[] { (actsOn, "correlation rules were switched off"), (fileCat, Gap("the file-category scan", "crossplatform.filecategory")), (enc, Gap("the encryption scan", "crossplatform.encryption")) },
             [Data] = new[] { (actsOn, "correlation rules were switched off"), (fileCat, Gap("the file-category scan", "crossplatform.filecategory")) },
             [Money] = new[] { (cryptoList, "no crypto address watchlist was loaded"), (fileCat, Gap("the file-category scan", "crossplatform.filecategory")), (docText, "document text was not read") },
-            [Content] = new[] { (kwHash, Gap("the keyword and hash analyzer", "analyzers.keywordhash")), (hashList, "no known-bad hash set was loaded"), (kwList, "no keyword list was loaded"), (docText, "document text was not read, so keyword and PII hits cover typed searches only") },
+            [Content] = new[] { (kwHash, Gap("the keyword and hash analyser", "analyzers.keywordhash")), (hashList, "no known-bad hash list was loaded"), (kwList, "no keyword list was loaded"), (docText, "document text was not read, so keyword and personal-data matches cover typed searches only") },
         };
 
         var lensRows = new List<(string Key, string Name, string State, string Note, int Raw, int Score, List<Ind> Inds)>();
@@ -400,16 +400,16 @@ internal static class CorrelationVerdict
             : score >= ReviewScore || strong.Count >= 1 || (counted.Count >= BreadthIndicators && breadthLenses >= 2) ? "REVIEW" : "LOW";
         var verdictText = tier switch
         {
-            "SEIZE" => "SEIZE — strong indicators in what was checked",
-            "REVIEW" => "REVIEW ON SCENE — some indicators in what was checked",
-            _ => "LOW PRIORITY — no strong indicators in what was checked",
+            "SEIZE" => "SEIZE — strong indicator matches in what was examined",
+            "REVIEW" => "REVIEW ON SCENE — some indicator matches in what was examined",
+            _ => "LOW PRIORITY — no strong indicator matches in what was examined",
         };
-        var explanation = overrideKind == "critical_ioc" ? $"A live indicator match forces SEIZE whatever the score ({criticalIoc})."
-            : overrideKind == "seize_on_match" ? $"An operator list marked seize-on-match matched ({acc[seizeHit!.Id].SeizeList}); SEIZE is forced whatever the score."
-            : tier == "SEIZE" ? $"SEIZE needs strong reasons in two areas: {strong.Count} strong reason(s) across {strongLenses} areas."
-            : strong.Count > 0 && strongLenses < 2 ? $"Score {score}, but only one area has strong reasons. SEIZE needs strong reasons in two areas."
-            : strong.Count > 0 ? $"Score {score}, with {strong.Count} strong reason(s) in {strongLenses} areas. SEIZE also needs a score of {SeizeScore} or {SeizeStrong} strong reasons."
-            : tier == "REVIEW" ? $"Score {score}: no strong reason was found; REVIEW comes from the score or from several kinds of presence."
+        var explanation = overrideKind == "critical_ioc" ? $"SEIZE applies because of a live indicator match, whatever the score ({criticalIoc})."
+            : overrideKind == "seize_on_match" ? $"SEIZE applies because a list marked seize-on-match matched ({acc[seizeHit!.Id].SeizeList}), whatever the score."
+            : tier == "SEIZE" ? $"SEIZE needs strong reasons in two areas: {strong.Count} strong {(strong.Count == 1 ? "reason" : "reasons")} across {strongLenses} areas."
+            : strong.Count > 0 && strongLenses < 2 ? $"Score {score}. Only one area has strong reasons; SEIZE needs two."
+            : strong.Count > 0 ? $"Score {score}, with {strong.Count} strong {(strong.Count == 1 ? "reason" : "reasons")} in {strongLenses} areas. SEIZE also needs a score of {SeizeScore} or {SeizeStrong} strong reasons."
+            : tier == "REVIEW" ? $"Score {score}. No strong reason was found; REVIEW ON SCENE follows from the score or from several kinds of presence."
             : "No strong reason was found in what was examined.";
 
         // reasons: class, then points, then id; at most two per lens, one per indicator
@@ -437,36 +437,36 @@ internal static class CorrelationVerdict
         var actions = new List<(string Level, string Text, string? Reason, string? Ref)>();
         string? FirstFinding(string id) => acc.TryGetValue(id, out var a) ? a.FindingIds.FirstOrDefault() : null;
         string Join(IEnumerable<string> s) => string.Join(", ", s.Take(3));
-        if (c2Live.Count > 0) actions.Add(("act", Cln($"A live connection to a listed address is open ({Join(c2Live)}). Isolate the network before anything else. Do not browse from this machine."), c2Established ? "c2-established" : "known-bad-image", FirstFinding("c2-established")));
-        if (c2Attempt.Count > 0 && c2Live.Count == 0) actions.Add(("act", Cln($"A connection attempt to a listed address was recorded ({Join(c2Attempt)}). Keep the machine off the network."), "c2-attempt", FirstFinding("c2-attempt")));
+        if (c2Live.Count > 0) actions.Add(("act", Cln($"A live connection to a listed address is open ({Join(c2Live)}). Disconnect from the network. Do not browse from this device."), c2Established ? "c2-established" : "known-bad-image", FirstFinding("c2-established")));
+        if (c2Attempt.Count > 0 && c2Live.Count == 0) actions.Add(("act", Cln($"A connection attempt to a listed address was recorded ({Join(c2Attempt)}). Keep the device off the network."), "c2-attempt", FirstFinding("c2-attempt")));
         if (fdeVolumes.Count > 0 || encryptors.Count > 0)
             actions.Add(("act", Cln(fdeVolumes.Count > 0 ? $"Full-disk encryption is active on {Join(fdeVolumes)}. Do not power off. Capture RAM and the recovery key first." : $"An encryption program is running ({Join(encryptors)}). Do not power off. Capture RAM first."), null, null));
         if (encTools.Count > 0 || presentIds.Contains("enc-used") || presentIds.Contains("container"))
-            actions.Add(("info", Cln($"{(encTools.Count > 0 ? Join(encTools) : "An encryption tool")} present. Look for containers on external media and image them too."), presentIds.Contains("enc-used") ? "enc-used" : presentIds.Contains("container") ? "container" : "enc-tool", FirstFinding("enc-used")));
+            actions.Add(("info", Cln($"{(encTools.Count > 0 ? Join(encTools) : "An encryption program")} found. Check external media for containers and image them."), presentIds.Contains("enc-used") ? "enc-used" : presentIds.Contains("container") ? "container" : "enc-tool", FirstFinding("enc-used")));
         foreach (var o in posture.OffHost.Take(3))
             actions.Add(("act", Cln($"{V(o, "item")} is not on this disk ({V(o, "location")}). Seize or request it before leaving."), null, null));
-        foreach (var p in cloud.Take(3)) actions.Add(("info", Cln($"{p} sync present. Note the account for a legal request."), null, null));
-        if (usbSerials.Count > 0) actions.Add(("act", Cln($"{usbSerials.Count} USB device serial(s) recorded. Find and seize the device(s){(usb.Count > 0 ? ", starting with " + usb.First() : "")}."), null, null));
+        foreach (var p in cloud.Take(3)) actions.Add(("info", Cln($"{p} sync found. Record the account for a legal request."), null, null));
+        if (usbSerials.Count > 0) actions.Add(("act", Cln($"{usbSerials.Count} USB device serial {(usbSerials.Count == 1 ? "number" : "numbers")} recorded. Locate and seize the {(usbSerials.Count == 1 ? "device" : "devices")}{(usb.Count > 0 ? ", starting with " + usb.First() : "")}."), null, null));
         if (presentIds.Contains("watchlist") || presentIds.Contains("wallet-used") || presentIds.Contains("wallet-present"))
-            actions.Add(("act", "Record the wallet addresses and capture the wallet files. Do not transact.", presentIds.Contains("watchlist") ? "watchlist" : presentIds.Contains("wallet-used") ? "wallet-used" : "wallet-present", FirstFinding("wallet-used")));
-        if (presentIds.Contains("autostart-user")) actions.Add(("act", "Programs auto-start from user folders. Preserve them before power-down.", "autostart-user", FirstFinding("autostart-user")));
+            actions.Add(("act", "Record the wallet addresses and capture the wallet files. Do not move funds from the wallets.", presentIds.Contains("watchlist") ? "watchlist" : presentIds.Contains("wallet-used") ? "wallet-used" : "wallet-present", FirstFinding("wallet-used")));
+        if (presentIds.Contains("autostart-user")) actions.Add(("act", "Programs start automatically from user folders. Copy them before powering off.", "autostart-user", FirstFinding("autostart-user")));
         var ram = Ran("crossplatform.ramacquisition");
-        if (tier != "LOW" && !ram) actions.Add(("act", "RAM was not captured. Run --capture-ram before shutdown if the machine stays on.", null, null));
+        if (tier != "LOW" && !ram) actions.Add(("act", "RAM was not captured. Run --capture-ram before shutdown if the device stays on.", null, null));
 
         // not examined
         var notExamined = new List<string>();
         void Not(bool cond, string text) { if (cond && !notExamined.Contains(text)) notExamined.Add(text); }
-        Not(outsideDocs.Count > 0, $"{outsideDocs.Values.Sum():N0} content hit(s) outside user document folders not scored ({string.Join(", ", outsideDocs.Select(kv => $"{kv.Key}: {kv.Value:N0}"))}).");
-        Not(selfRows > 0, $"{selfRows:N0} row(s) from ForenSight's own run (its process, binary and output folder) were not scored.");
-        Not(!actsOn, "Correlation rules were switched off for this scan, so linked-act indicators were not evaluated.");
+        Not(outsideDocs.Count > 0, $"{outsideDocs.Values.Sum():N0} content {(outsideDocs.Values.Sum() == 1 ? "match" : "matches")} outside user document folders were not scored ({string.Join(", ", outsideDocs.Select(kv => $"{kv.Key}: {kv.Value:N0}"))}).");
+        Not(selfRows > 0, $"{selfRows:N0} {(selfRows == 1 ? "artefact" : "artefacts")} from the scan's own run were not scored.");
+        Not(!actsOn, "Correlation rules were switched off, so correlated-finding indicators were not assessed.");
         Not(!fileCat, $"The file-category scan {(Failed("crossplatform.filecategory") ? "failed" : "did not run")}: installed tools, wallets, torrents and cloud-sync folders were not examined.");
         Not(!enc, $"The encryption scan {(Failed("crossplatform.encryption") ? "failed" : "did not run")}: encrypted containers and full-disk encryption were not examined.");
         Not(!live, $"The live indicator check {(Failed("analyzers.liveioc", "crossplatform.liveioc") ? "failed" : "did not run")}: running programs and connections were not checked against any list.");
-        Not(!kwHash, $"The keyword, PII and hash analyzer {(Failed("analyzers.keywordhash") ? "failed" : "did not run")}.");
-        Not(!docText, "Document text was not read (content extraction did not run), so keyword and PII hits cover typed searches only.");
-        Not(!hashList, "No known-bad hash set was loaded.");
-        Not(!c2List, "No C2 indicator list was loaded.");
-        Not(!yaraList, "No usable YARA rules were loaded (rules and the yara binary must both be present).");
+        Not(!kwHash, $"The keyword, personal-data and hash analyser {(Failed("analyzers.keywordhash") ? "failed" : "did not run")}.");
+        Not(!docText, "Document text was not read (content extraction did not run), so keyword and personal-data matches cover typed searches only.");
+        Not(!hashList, "No known-bad hash list was loaded.");
+        Not(!c2List, "No command-and-control (C2) indicator list was loaded.");
+        Not(!yaraList, "No usable YARA rules were loaded (the rules and the YARA program must both be present).");
         Not(!cryptoList, "No crypto address watchlist was loaded.");
         Not(!kwList, "No keyword list was loaded.");
         Not(!ram, "RAM was not captured.");
@@ -513,7 +513,7 @@ internal static class CorrelationVerdict
                 {
                     var a = acc[x.Id];
                     var first = cited[x.Id].FirstOrDefault().Text;
-                    var text = x.Label + (first is { Length: > 0 } ? ": " + first : "") + (a.Rows > 1 ? $" (+{a.Rows - 1} more)" : "") + (a.SeizeList is { } sl ? $"; operator {sl} is marked seize-on-match" : "");
+                    var text = x.Label + (first is { Length: > 0 } ? ": " + first : "") + (a.Rows > 1 ? $" (+{a.Rows - 1} more)" : "") + (a.SeizeList is { } sl ? $"; {sl} is marked seize-on-match" : "");
                     w.WriteStartObject();
                     w.WriteString("reason_id", x.Id); w.WriteString("lens", x.Lens); w.WriteString("class", x.Cls.ToString()); w.WriteNumber("pts", x.Pts); w.WriteString("text", text);
                     w.WriteStartArray("finding_ids"); foreach (var id in a.FindingIds) w.WriteStringValue(id); w.WriteEndArray();
@@ -552,8 +552,8 @@ internal static class CorrelationVerdict
             ["finding_id"] = FindingId,
         }, null);
         var seizeLists = present.Select(x => acc[x.Id].SeizeList).Where(l => l is not null).Distinct().OrderBy(l => l, StringComparer.Ordinal).ToList();
-        var line = $"Triage verdict: {tier}, score {score}/100, override={(overrideKind.Length > 0 ? overrideKind : "none")}, lenses {string.Join(", ", lensRows.Select(l => $"{l.Key} {l.Score} {l.State}"))}, points table sha256 {tableSha}"
-            + (seizeLists.Count > 0 ? $"; seize-flagged lists matched: {string.Join(", ", seizeLists)}" : "");
+        var line = $"Triage Assessment: {tier}, score {score}/100, override {(overrideKind.Length > 0 ? overrideKind : "none")}, areas {string.Join(", ", lensRows.Select(l => $"{l.Key} {l.Score} {l.State}"))}, points table SHA-256 {tableSha}"
+            + (seizeLists.Count > 0 ? $"; seize-on-match lists matched: {string.Join(", ", seizeLists)}" : "");
         return new VerdictResult(fact, citedMap, $"evaluated, {tier} {score}", line);
     }
 

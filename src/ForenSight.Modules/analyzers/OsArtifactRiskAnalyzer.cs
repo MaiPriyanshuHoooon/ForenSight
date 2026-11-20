@@ -129,11 +129,11 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                 : (isInterpreter || isLooseBinary ? Severity.Medium : Severity.Low);
 
             var why = isInterpreter
-                ? "This client runs arbitrary commands on request, so this grant extends to anything run through it."
+                ? "This client runs commands on request, so the grant applies to anything run through it."
                 : isLooseBinary
-                    ? "This grant is held by a bare executable path rather than an installed application bundle."
+                    ? "The grant is held by an executable path, not an installed application bundle."
                     : isApple
-                        ? "Held by an Apple system component, where this grant is usually expected."
+                        ? "Held by an Apple system component."
                         : "Held by a third-party application.";
 
             scored++;
@@ -152,21 +152,15 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                     ["granted_utc"] = fact.Fields.GetValueOrDefault("last_modified_utc"),
                     ["source_db"] = fact.Fields.GetValueOrDefault("source_db"),
                     ["assessment"] = why,
-                    ["scoring_note"] = "A granted permission is a CAPABILITY, not an action: this records what the " +
-                                       "application is allowed to do, never that it did it. Many of these grants are " +
-                                       "legitimate and were approved by the user on purpose. Corroborate against " +
-                                       "execution and file-access evidence before drawing any conclusion.",
+                    ["scoring_note"] = "A granted permission records what the application is allowed to do, not that it did it. Check execution and file-access artefacts for use.",
                 },
                 severity);
         }
 
         if (scored > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Privacy Grant Risk: scored {scored} ALLOWED grant(s) over {SensitiveServices.Count} machine-wide and " +
-                $"{DataServices.Count} data/device TCC services. Denied and unrecognised grants are deliberately not scored — they record a request, " +
-                "not access. High is reserved for a grant held by a command interpreter or a bare executable path; " +
-                "Apple's own components scored Low. Nothing here reaches Critical: a recorded grant is a capability, " +
-                "not a live indicator.");
+                $"Privacy Grant Risk: {scored} allowed {(scored == 1 ? "grant" : "grants")} scored across {SensitiveServices.Count} machine-wide and {DataServices.Count} data and device permission types. Denied and unrecognised grants are not scored; they record a request, not access. " +
+                "High applies to a grant held by a command interpreter or an executable path. Apple components score Low. No grant reaches Critical.");
     }
 
     // ---- Executable downloads -------------------------------------------------------------------
@@ -215,22 +209,14 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                     ["downloaded_by"] = fact.Fields.GetValueOrDefault("responsible_app")
                                         ?? fact.Fields.GetValueOrDefault("responsible_app_name"),
                     ["quarantined_utc"] = fact.Fields.GetValueOrDefault("quarantined_utc"),
-                    ["scoring_note"] = "A quarantine event records that a file ARRIVED on this machine. It is not " +
-                                       "evidence that the file was opened, installed or run, and most downloads of " +
-                                       "these kinds are ordinary software. Treat this as a list of files to locate " +
-                                       "and examine on disk, and corroborate execution against App Usage and " +
-                                       "persistence evidence before concluding anything.",
+                    ["scoring_note"] = "A quarantine event records that a file arrived on this device, not that it was opened, installed or run. Locate the file on disk and check App Usage and persistence artefacts for execution.",
                 },
                 Severity.Medium);
         }
 
         if (scored > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Executable Download: flagged {scored} download(s) whose file type can execute or install " +
-                $"({string.Join(", ", ExecutableKinds.Keys)}). Documents, images and media are deliberately not " +
-                "flagged. Capped at Medium — arrival is not execution. Downloads whose source URL the browser never " +
-                "recorded carry no file name or extension and therefore cannot be classified here at all; their " +
-                "count is disclosed by the collector.");
+                $"Executable Download: {scored} {(scored == 1 ? "download" : "downloads")} flagged whose file type can execute or install ({string.Join(", ", ExecutableKinds.Keys)}). Documents, images and media are not flagged. Severity is capped at Medium because arrival is not execution. Downloads with no recorded source URL have no file name or extension and cannot be classified; the collector records their count.");
     }
 
     // ---- Off-hours activity ---------------------------------------------------------------------
@@ -270,9 +256,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
         {
             // Zero is disclosed too: a silent zero is how this rule went dark when a field it filtered on was removed.
             context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Off-hours activity: NOT assessed — only {sessions.Count} app-usage session(s) are available and " +
-                    $"at least {MinimumSessionsForBaseline} are needed before this machine's own working hours can be " +
-                    "characterised. Absence of a finding here is absence of a baseline, not evidence of normal hours.");
+                    $"Off-hours activity: not assessed. Only {sessions.Count} app-usage {(sessions.Count == 1 ? "session is" : "sessions are")} available; at least {MinimumSessionsForBaseline} are needed to set this device's working hours. No result here means no baseline, not normal hours.");
             yield break;
         }
 
@@ -288,10 +272,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
             // same in a report. Verified on a real host that is genuinely used around the clock —
             // its quietest hour still held 12% of peak activity, so nothing qualified.
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Off-hours activity: assessed across {sessions.Count} app-usage session(s) and NO hour qualified as " +
-                $"unusual for this machine — every hour of the day holds at least {QuietHourShare:P0} of the busiest " +
-                $"hour's activity (peak {busiest} sessions). This machine shows round-the-clock use, so hour-of-day " +
-                "carries no signal here. This is a measured result, not a rule that failed to run.");
+                $"Off-hours activity: assessed across {sessions.Count} app-usage sessions; no hour was unusual for this device. Every hour holds at least {QuietHourShare:P0} of the busiest hour (peak {busiest} sessions), so hour of day gives no signal. This is a measured result, not a rule that failed to run.");
             yield break;
         }
 
@@ -322,22 +303,13 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                                    $"({busiest} sessions). The {group.Key.Hour:00}:00 hour holds {perHour[group.Key.Hour]}, " +
                                    $"under {QuietHourShare:P0} of the peak, across {sessions.Count} sessions total.",
                     ["quiet_hours_for_this_machine"] = quietHourList,
-                    ["scoring_note"] = "Unusual means unusual FOR THIS MACHINE, measured against its own recorded " +
-                                       "hours in its own local time zone — not against an assumption about when " +
-                                       "people work. This is a timing pattern with no corroboration, so it stays " +
-                                       "Medium and is a lead to check, never a finding on its own: a shifted sleep " +
-                                       "schedule, travel, a scheduled job and a second person using the machine all " +
-                                       "produce this exact signal. The time zone is the one the machine is set to, " +
-                                       "which may not be where it was when the activity happened.",
+                    ["scoring_note"] = "Unusual means unusual for this device, measured against its own recorded hours in its own local time zone. This timing pattern has no supporting evidence, so it stays Medium and is a lead only. A shifted sleep schedule, travel, a scheduled job or a second user gives the same pattern. The time zone is the one the device is set to, which may differ from where it was when the activity happened.",
                 },
                 Severity.Medium);
         }
 
         if (groups.Count > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Off-hours activity: {groups.Count} app/hour group(s) flagged against this machine's OWN baseline of " +
-                $"{sessions.Count} app-usage sessions (quiet hours, local time: {quietHourList}). Sessions shorter " +
-                $"than {MinimumSessionSeconds}s are excluded as background focus changes rather than use. Capped at " +
-                "Medium — a timing pattern cannot be corroborated to a higher tier.");
+                $"Off-hours activity: {groups.Count} app and hour {(groups.Count == 1 ? "group" : "groups")} flagged against this device's own baseline of {sessions.Count} app-usage sessions (quiet hours, local time: {quietHourList}). Sessions shorter than {MinimumSessionSeconds} s are excluded as background focus changes. Severity is capped at Medium because a timing pattern has no supporting evidence.");
     }
 }

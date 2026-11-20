@@ -224,8 +224,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
 
         if (suppressedCount > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Live/IoC: known-good hash suppression matched {suppressedCount} process-image/persistence-" +
-                "target candidate(s) — no finding emitted for those (counted, never silently dropped).");
+                $"Live/IoC: known-good hash suppression matched {suppressedCount} process-image and persistence-target candidates. No finding was raised for them; they are counted here.");
 
         return Task.FromResult<IReadOnlyList<Fact>>(findings);
     }
@@ -249,13 +248,13 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // No hash verdict (no sets loaded, or hash didn't match anything) — heuristic residue.
         var signals = new List<string>();
         if (path is not null && IsEvasionPath(path))
-            signals.Add("running-process/persistence image launched from an evasion path (/tmp, Public, Temp)");
+            signals.Add("running program or startup entry launched from a temporary or public folder (/tmp, Public, Temp)");
         if (IsMagicExtensionMismatch(fact))
-            signals.Add("file header signature does not match its declared extension");
+            signals.Add("file header does not match its file extension");
         if (DescribeExtensionSpoof(fact) is { } spoof)
             signals.Add(spoof);
         if (path is not null && HasSuspiciousDoubleExtension(path))
-            signals.Add("double extension (disguise pattern, e.g. invoice.pdf.exe)");
+            signals.Add("double file extension (for example invoice.pdf.exe)");
 
         if (signals.Count == 0)
             return (null, false);
@@ -333,8 +332,8 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             return null;
 
         return signature == "unrecognized"
-            ? $"declared extension '{ext}' requires a {expected[0]} header, but the file's first bytes match no known executable format"
-            : $"declared extension '{ext}' requires a {expected[0]} header, but the file's first bytes are {signature}";
+            ? $"declared extension '{ext}' requires a {expected[0]} header, but the first bytes of the file match no known executable format"
+            : $"declared extension '{ext}' requires a {expected[0]} header, but the first bytes of the file are {signature}";
     }
 
     private static bool IsMagicExtensionMismatch(Fact fact)
@@ -368,7 +367,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // running-process evasion check uses) since an attacker-controlled persistence entry
         // launching from Temp/Public is a stronger signal than a coincidentally-placed process.
         return BuildHeuristicFinding(fact, "Persistence Path Evasion", target ?? launchDir,
-            new[] { "persistence target/launch directory is an evasion path (/tmp, Public, Temp)" }, Severity.High);
+            new[] { "startup entry target or launch folder is a temporary or public folder (/tmp, Public, Temp)" }, Severity.High);
     }
 
     // ---- Network Connections: C2 indicator first, curated-port heuristics on the residue ----
@@ -388,11 +387,11 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         var (_, localPort) = ParseEndpoint(fact.Fields.GetValueOrDefault("local_address"));
         if (string.Equals(state, "LISTEN", StringComparison.OrdinalIgnoreCase) && localPort is { } lp && SuspiciousPorts.Contains(lp))
             return BuildHeuristicFinding(fact, "Suspicious Listener Port", fact.Fields.GetValueOrDefault("local_address"),
-                new[] { $"listening on curated suspicious port {lp}" }, Severity.Medium);
+                new[] { $"listening on port {lp}, which is on the watch list" }, Severity.Medium);
 
         if (remoteIp is not null && !IsPrivateOrLocal(remoteIp) && remotePort is { } rp && SuspiciousPorts.Contains(rp))
             return BuildHeuristicFinding(fact, "Suspicious Remote Endpoint", fact.Fields.GetValueOrDefault("remote_address"),
-                new[] { $"connection to a non-private endpoint on curated suspicious port {rp}" }, Severity.Medium);
+                new[] { $"connection to a public address on port {rp}, which is on the watch list" }, Severity.Medium);
 
         return null;
     }
@@ -414,7 +413,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // verdict; crossplatform.encryption's EncryptionSeverityAnalyzer owns the CriticalFde
         // "Running Encryptor Process" finding for the SAME dictionary so this never duplicates it.
         return BuildHeuristicFinding(fact, "Encryptor Signature Cross-Check", image,
-            new[] { $"process image matches a known encryptor-process signature '{baseName}'" }, Severity.Medium);
+            new[] { $"process image name '{baseName}' matches a known encryptor program" }, Severity.Medium);
     }
 
     // ---- local behaviour heuristics (hidden exec/download, reverse shell, utility shadowing) --
@@ -494,14 +493,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                     ["manufacturer"] = first.Fields.GetValueOrDefault("manufacturer"),
                     ["ip_count"] = ips.Count.ToString(),
                     ["ip_addresses"] = Truncate(string.Join(", ", ips)),
-                    ["note"] = "This host's neighbour (ARP) table maps ONE hardware address to " +
-                               $"{ips.Count} different IP addresses. That is the shape ARP cache poisoning " +
-                               "takes — one machine answering for several addresses so traffic to them is " +
-                               "routed through it — and it is worth checking. It is NOT proof of an attack: " +
-                               "a router doing proxy ARP, a gateway holding a secondary address, a " +
-                               "multi-homed host, a NAT device and a virtualisation bridge all produce " +
-                               "exactly this table legitimately. Compare against the manufacturer and the " +
-                               "expected network layout before drawing a conclusion.",
+                    ["note"] = $"The ARP (address resolution) table maps one hardware address to {ips.Count} IP addresses. ARP cache poisoning has this pattern, and so do a router doing proxy ARP, a gateway with a second address, a multi-homed host, a NAT device and a virtualisation bridge. Compare with the manufacturer and the expected network layout.",
                 },
                 Severity.Medium));
         }
@@ -522,7 +514,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             if (read is null)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: c2 IP list '{Path.GetFileName(file)}' exceeded the 1MB sidecar cap — NOT loaded.");
+                    $"Live/IoC: c2 IP list '{Path.GetFileName(file)}' exceeded the 1 MB sidecar limit and was not loaded.");
                 continue;
             }
 
@@ -544,7 +536,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 SidecarPaths.DisclosureLoad(context, Id, "c2 IP list", file, added);
             if (truncated)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: c2 IP list '{Path.GetFileName(file)}' hit the 10,000-line cap — truncated.");
+                    $"Live/IoC: c2 IP list '{Path.GetFileName(file)}' reached the 10,000-line limit and was truncated.");
         }
         return rules;
     }
@@ -561,7 +553,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             if (read is null)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: {kind} '{Path.GetFileName(file)}' exceeded the 1MB sidecar cap — NOT loaded.");
+                    $"Live/IoC: {kind} '{Path.GetFileName(file)}' exceeded the 1 MB sidecar limit and was not loaded.");
                 continue;
             }
 
@@ -579,7 +571,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             SidecarPaths.DisclosureLoad(context, Id, kind, file, lines.Count);
             if (truncated)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Live/IoC: {kind} '{Path.GetFileName(file)}' hit the 10,000-line cap — truncated.");
+                    $"Live/IoC: {kind} '{Path.GetFileName(file)}' reached the 10,000-line limit and was truncated.");
         }
         return lists;
     }
@@ -590,8 +582,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         if (load.ExceededCap)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Live/IoC: encryptor-process dictionary '{Path.GetFileName(load.FilePath)}' exceeded the 1MB " +
-                "sidecar cap — NOT loaded; built-in defaults only.");
+                $"Live/IoC: encryptor-process dictionary '{Path.GetFileName(load.FilePath)}' exceeded the 1 MB sidecar limit and was not loaded; built-in defaults only.");
         }
         else if (load.FilePath is not null)
         {
@@ -695,8 +686,8 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
     private Fact BuildHashFinding(Fact source, HashVerdict verdict, Severity severity, bool isRunning)
     {
         var note = severity == Severity.CriticalIoc
-            ? RamCue("A known-bad process-image hash is CURRENTLY RUNNING on this system")
-            : "A known-bad process-image hash was found (dormant/on-disk-only — not currently running).";
+            ? RamCue("A known-bad process-image hash is running on this system now")
+            : "A known-bad process-image hash was found on disk; the program is not running.";
 
         return new Fact(Id, verdict.Conflict ? "Known-Bad Image (Conflict)" : "Known-Bad Process Image",
             FactClassification.ThreatAnomaly,
@@ -721,8 +712,8 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
     private Fact BuildC2Finding(Fact source, Severity severity, bool established)
     {
         var note = severity == Severity.CriticalIoc
-            ? RamCue("A live, ESTABLISHED connection to a known-bad C2 indicator was observed")
-            : "A connection to a known-bad C2 indicator was observed (connection not currently ESTABLISHED).";
+            ? RamCue("A live, established connection to a known-bad command-and-control (C2) indicator was recorded")
+            : "A connection to a known-bad command-and-control (C2) indicator was recorded; the connection is not established.";
 
         return new Fact(Id, "C2 Endpoint Match", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
@@ -765,14 +756,12 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 ["matchKind"] = "heuristic",
                 ["subject"] = subject,
                 ["signals"] = string.Join("; ", signals),
-                ["note"] = "Heuristic — a pattern worth a look, not a confirmed match.",
+                ["note"] = "Heuristic pattern match; not a confirmed match.",
             },
             severity);
 
     private static string RamCue(string headline) =>
-        $"{headline} — Critical scene alert. If feasible, acquire RAM NOW — this volatile evidence " +
-        "exists only while the machine stays live); keep the machine powered and seize accordingly. " +
-        "Same urgency as a critical full-disk-encryption finding.";
+        $"{headline}. Critical on-scene alert. If feasible, capture RAM now: this volatile evidence exists only while the device stays on. Keep the device powered on and seize it accordingly.";
 
     private static string Truncate(string value) => value.Length <= MaxExcerptLength ? value : value[..MaxExcerptLength] + "…";
 }

@@ -181,19 +181,18 @@ public static class NoiseClassifier
         // Only when the classifier saw Spotlight rows (zero counts stay visible then); a scan without them says nothing.
         if (spotlightAppStateCounts.Count > 0 || facts.Any(f => f.SubArtifact == "Spotlight Store"))
             footprint.Record(FootprintKind.Other, "analyzers",
-                $"Noise classification, Spotlight Store: {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.PathedCode)} row(s) '{SpotlightAppStateNoise.PathedCode}' " +
-                $"(app-private file under ~/Library, /Library/Audio or /Library/Application Support with no interaction attribute), {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.UnpathedCode)} row(s) '{SpotlightAppStateNoise.UnpathedCode}' " +
-                "(parent chain unresolved, same gate; operator decision 2026-11-14). Interaction attributes that keep a row: last opened, open count, opened dates, where-from, downloaded, tags, comment, shared, Finder flags, Finder label, risk indicator, indexed-but-deleted. " +
-                "Keep-lists named: executables, scripts, app bundles, dylibs, plists, zip/dmg/pkg/7z/rar/tar/gz/bz2/xz archives and disk containers, key and vault files (kdbx, kdb, pem, p12, pfx, key, ovpn, asc, gpg, pgp, wallet, wallet.dat), dot-files; carve-out folders: Mobile Documents, Messages, Mail, CloudStorage, Group Containers, Containers/*/Data/{Documents,Downloads,Desktop}, MobileSync, ScreenRecordings, Scripts, Services, Fonts, Keychains, LaunchAgents, non-Apple Application Scripts, chatSessions, and the chat stores under Application Support (Skype, Microsoft Teams, zoom.us, Telegram, Signal, WhatsApp, discord, Slack). " +
-                "CoreSpotlight rows (contacts, calls, messages, calendar) carry no path field and are never classified. A row an analyzer scored Medium or above is kept.");
+                $"Excluded as system activity, Spotlight Store: {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.PathedCode)} rows '{SpotlightAppStateNoise.PathedCode}' (app-private files under ~/Library, /Library/Audio or /Library/Application Support with no interaction attribute) and {spotlightAppStateCounts.GetValueOrDefault(SpotlightAppStateNoise.UnpathedCode)} rows '{SpotlightAppStateNoise.UnpathedCode}' (parent folder unresolved, same test). " +
+                "Rows with an interaction attribute are kept: last opened, open count, opened dates, where-from, downloaded, tags, comment, shared, Finder flags, Finder label, risk indicator, indexed-but-deleted. " +
+                "Kept by type: executables, scripts, app bundles, dylibs, plists, archives and disk containers, key and vault files, dot-files. Kept by folder: Mobile Documents, Messages, Mail, CloudStorage, Group Containers, Containers/*/Data/{Documents,Downloads,Desktop}, MobileSync, ScreenRecordings, Scripts, Services, Fonts, Keychains, LaunchAgents, non-Apple Application Scripts, chatSessions, and the chat stores under Application Support. " +
+                "CoreSpotlight rows (contacts, calls, messages, calendar) have no path and are never excluded. A row an analyser scored Medium or above is kept.");
         if (phoneDaemonCount > 0)
             footprint.Record(FootprintKind.Other, "analyzers",
-                $"Noise classification: {phoneDaemonCount} iPhone Process Activity row(s) classified '{ClassPhoneDaemon}' - powerlog processes whose name also ran from a sealed stock path at capture (runs_at_stock_path=true) are OS daemons, not user acts. " +
-                "They are removed from the output unless an analyzer scored a finding on the same process (a known-indicator match keeps its row); the indicator check reads every name before the drop.");
+                $"Excluded as system activity: {phoneDaemonCount} iPhone Process Activity rows '{ClassPhoneDaemon}'. These are powerlog processes whose name also ran from a sealed system path at capture (runs_at_stock_path=true). " +
+                "They are removed unless an analyser scored a finding on the same process; the indicator check reads every name before the removal.");
         if (phoneStockCount > 0)
             footprint.Record(FootprintKind.Other, "analyzers",
-                $"Noise classification: {phoneStockCount} iPhone Running Processes row(s) classified '{ClassPhoneStock}' - the binary sits on Apple's Signed System Volume. " +
-                "They are removed unless an analyzer scored a finding on the same process; third-party, unusual-path, no-path and jailbreak rows are never classified this way.");
+                $"Excluded as system activity: {phoneStockCount} iPhone Running Processes rows '{ClassPhoneStock}'. The program is on the sealed Apple system volume. " +
+                "They are removed unless an analyser scored a finding on the same process; third-party, unusual-path, no-path and jailbreak rows are never excluded.");
         Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, stockServiceCount, stockScheduledTaskCount, staleCount, staleBefore, facts.Count,
             applicable.Where(r => r.Rule.Id.StartsWith(ZeroDisclosedPrefix, StringComparison.Ordinal)).Select(r => r.Rule.Id).ToList());
         return result;
@@ -249,8 +248,7 @@ public static class NoiseClassifier
 
         if (staleBefore is not null && IsOlderThan(fact, staleBefore.Value))
             return (WithNoise(fact, ClassStale,
-                $"Timestamped before the --since cutoff of {staleBefore:u}. Classified only — the fact is " +
-                "present in this report behind the noise toggle, and in facts.json in full."), NoiseKind.Stale, null);
+                $"Timestamped before the --since cutoff of {staleBefore:u}."), NoiseKind.Stale, null);
 
         return (fact, NoiseKind.None, null);
     }
@@ -258,13 +256,13 @@ public static class NoiseClassifier
     /// <summary>iPhone ps row whose collector path_class is exactly "stock"; every other class (jailbreak, unusual, no path, third-party app) is never stamped.</summary>
     internal static string? PhoneStockNoiseReason(Fact fact) =>
         fact.ModuleId == "mobile.ios.sysdiagnose" && fact.SubArtifact == "Running Processes" && fact.Fields.GetValueOrDefault("path_class") == "stock"
-            ? "[phone-stock-binary] The binary sits on Apple's Signed System Volume (stock path). Kept only if a finding scored the same process."
+            ? "[phone-stock-binary] The program is on the sealed Apple system volume. Kept only if a finding scored the same process."
             : null;
 
     /// <summary>iPhone powerlog Process Activity row whose name also ran from a sealed stock path in ps.txt (runs_at_stock_path). Never keyed on bundle_id: the binary declares that itself.</summary>
     internal static string? PhoneDaemonNoiseReason(Fact fact) =>
         fact.ModuleId == "mobile.ios.sysdiagnose" && fact.SubArtifact == "Process Activity" && fact.Fields.GetValueOrDefault("runs_at_stock_path") == "true"
-            ? "[phone-system-daemon] The same process name ran from a sealed stock path in the phone's process list at capture, so this is an OS daemon, not a user act. Kept only if a finding scored the same process."
+            ? "[phone-system-daemon] The same process name also ran from a sealed system path, so it is an operating-system daemon. Kept only if a finding scored the same process."
             : null;
 
     /// <summary>The <c>crossplatform.contentextraction</c> module id, matched rather than imported
@@ -388,10 +386,7 @@ public static class NoiseClassifier
         if (isOcr && Common.ContentSanitizer.IsLowSignalOcr(text))
         {
             return ("gibberish-ocr",
-                "OCR produced character fragments rather than words (short, mostly non-alphabetic tokens — " +
-                "the \"te uN,\" shape), and no entity, PII, keyword or regex hit came out of the result. This is what " +
-                "OCR of a photograph, a texture or a logo looks like, not a transcription of a document. " +
-                "CLASSIFIED ONLY — the transcription is in facts.json in full and one click away here.");
+                "OCR returned character fragments rather than words, and no entity, personal-data, keyword or pattern match came out of it.");
         }
 
         if (isOcr
@@ -401,19 +396,11 @@ public static class NoiseClassifier
             && (text?.Trim().Length ?? 0) < MinCharsToKeepLowConfidenceOcr)
         {
             return ("low-confidence-ocr",
-                $"OCR transcribed this image at a mean confidence of {confidence:F1}%, below the " +
-                $"{Common.ContentSanitizer.LowOcrConfidenceThreshold:F0}% threshold, produced under " +
-                $"{MinCharsToKeepLowConfidenceOcr} characters, and yielded no entity, PII, keyword or regex hit. " +
-                "Too little text, transcribed too unreliably, to read as evidence. CLASSIFIED ONLY — the " +
-                "transcription is in facts.json in full and one click away here.");
+                $"OCR read this image at a mean confidence of {confidence:F1}%, below the {Common.ContentSanitizer.LowOcrConfidenceThreshold:F0}% threshold, produced under {MinCharsToKeepLowConfidenceOcr} characters and gave no match.");
         }
 
         return ("no-signal",
-            "This file was read successfully and yielded NO entity, PII, keyword or regex hit of any kind — " +
-            "none of the identifier types the engine looks for, and none of the operator's own keyword or " +
-            "regex lists. It is a document the sweep read rather than one it found something in. " +
-            "CLASSIFIED ONLY — the extracted text is in facts.json in full, and the toggle above puts every " +
-            "one of these rows back in the table in one click.");
+            "The file was read and gave no entity, personal-data, keyword or pattern match.");
     }
 
     /// <summary>A low-confidence transcription this long is still worth an investigator's eye — the
@@ -451,13 +438,9 @@ public static class NoiseClassifier
 
         var kind = fact.Fields.GetValueOrDefault("account_type") ?? "an account Windows created for itself";
         var type = fact.Fields.GetValueOrDefault("logon_type");
-        return $"The account this event names ({name ?? sid}) is {kind}" +
+        return $"The account named in this event ({name ?? sid}) is {kind}" +
             (type is { Length: > 0 } ? $", logon type {type}" : string.Empty) +
-            ". Windows creates these accounts and signs them in on its own - they record the machine talking " +
-            "to itself, not a person using it. REMOVED from this run's output, not hidden: a service an ATTACKER " +
-            "installed also runs under an account like this one, which is why a FAILED logon by such an " +
-            "account is never classified at all, and why any row an analyzer scored Medium or above survives " +
-            "this rule.";
+            ". Windows creates and signs in these accounts itself; the event records no person.";
     }
 
     /// <summary>The $MFT super-timeline's sub-artifact name — matched rather than imported, the same
@@ -484,11 +467,7 @@ public static class NoiseClassifier
         if (IsInsideUserProfile(fact.Fields.GetValueOrDefault("path")))
             return null;
 
-        return "This row describes a FOLDER, not a file. A directory's timestamps move whenever anything " +
-            "inside it is created, renamed or deleted, so it restates what its own children already report " +
-            "in this same table. REMOVED from this run's output, not hidden. A folder inside a user's own profile " +
-            "(outside AppData) is never classified at all — there the folder NAME is the evidence, and an " +
-            "emptied folder has no children left to speak for it.";
+        return "The row describes a folder. Folder times change whenever anything inside changes, so the contents already report the activity.";
     }
 
     /// <summary>True for a volume-relative NTFS path inside a user profile but outside that profile's
@@ -530,12 +509,7 @@ public static class NoiseClassifier
         if (!PowerShellLifecycleEventIds.Contains(fact.Fields.GetValueOrDefault("event_id") ?? string.Empty))
             return null;
 
-        return "The classic 'Windows PowerShell' channel's engine/provider lifecycle: the host started or " +
-            "stopped a PowerShell engine, or loaded a provider. It records that a session EXISTED, never what " +
-            "was run in it - the commands are in the Microsoft-Windows-PowerShell/Operational channel's 4103/" +
-            "4104 script blocks, which this run collects and reassembles in full. CLASSIFIED ONLY, never " +
-            "dropped: it is in facts.json in full and one click away here. Event 800 (pipeline execution " +
-            "details), which DOES carry what ran, is never classified this way.";
+        return "Windows PowerShell engine start, stop or provider load. It records that a session existed, not what ran in it; script blocks are collected separately.";
     }
 
     /// <summary>The Persistence (Live Snapshot) sub-artifact's own name — matched rather than
@@ -578,15 +552,7 @@ public static class NoiseClassifier
         if (Common.AuthenticodeVerifier.LooksUserWritable(fact.Fields.GetValueOrDefault("target") ?? string.Empty))
             return null;
 
-        return "This service's binary resolves inside \\Windows, \\Program Files or \\Program Files " +
-            "(x86) — the stock install locations this Windows host itself uses for the entire service " +
-            "list, not something a person configured. REMOVED from this run's output, not hidden. A binary " +
-            "this collector's own field marks " +
-            "OUTSIDE those trees, or one sitting in a user-writable subtree of \\Windows such as " +
-            "\\Windows\\Temp or \\Windows\\Tasks even though it is nested under \\Windows, is never " +
-            "classified this way — three Windows Defender platform binaries and one attack-simulation " +
-            "row on the measured host are exactly this shape, and Registry Run Key rows are a " +
-            "different type entirely and are never touched by this rule.";
+        return "The service program is in a standard Windows or Program Files folder.";
     }
 
     /// <summary>True when every path segment of a Scheduled Tasks <c>task_name</c> is a genuine,
@@ -645,15 +611,7 @@ public static class NoiseClassifier
         if (!string.IsNullOrEmpty(fact.Fields.GetValueOrDefault("risk_indicator")))
             return null;
 
-        return "This task's full path sits inside Task Scheduler's own reserved \\Microsoft\\ " +
-            "namespace — Windows' own maintenance-task convention, the same shape the Linux Installed " +
-            "Applications pass already solved for distro-shipped packages. Its binary signature is " +
-            "Trusted (or the task has no Exec action to check at all), and this collector's own " +
-            "masquerading check found nothing to flag. REMOVED from this run's output, not hidden. A task " +
-            "with an Unreadable signature, or one " +
-            "carrying ANY risk_indicator — a genuinely signed binary invoked from a user-writable " +
-            "location is exactly what masquerading looks like even with a valid signature — is never " +
-            "classified this way, whatever its path.";
+        return "The task is in the Task Scheduler Microsoft folder, its program is signed or absent, and no risk indicator was found.";
     }
 
     private static Fact WithNoise(Fact fact, string noiseClass, string reason)
@@ -868,50 +826,22 @@ public static class NoiseClassifier
             perRule += "; zero-match: " + string.Join(", ", zeroRules.Select(id => $"{id}=0"));
 
         footprint.Record(FootprintKind.Other, "analyzers",
-            $"Noise classification (Gateway #19): {ruleCount} path rule(s) active from {source}. " +
-            $"{churnTotal} of {totalFacts} fact(s) classified '{ClassSystemChurn}' (per rule: {perRule}); " +
-            $"{contentNoiseCounts.Values.Sum()} extracted document body/bodies classified '{ClassSystemNoise}' " +
-            $"(per reason: {(contentNoiseCounts.Count == 0 ? "none" : string.Join("; ", contentNoiseCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}")))}) " +
-            "— each of those was read successfully and matched NOTHING: no entity, PII, keyword or regex hit " +
-            $"of any kind (they also carry '{EntityHitsField}=none', which the report offers as a filter chip). " +
-            $"{principalCount} event(s) classified '{ClassServicePrincipal}' — the account they name is one " +
-            "Windows created for itself (a well-known service SID, a per-service or virtual account, the " +
-            "desktop/font-driver session principals, or the computer account), never a person; a FAILED " +
-            "logon is never classified this way whoever it names. " +
-            $"{directoryCount} file-activity row(s) classified '{ClassDirectoryRecord}' — the row describes a " +
-            "FOLDER, whose timestamps move whenever any child changes, so it restates what its children " +
-            "already report; a folder inside a user's own profile (outside AppData) is never classified " +
-            "this way, because there the folder NAME is the evidence. " +
-            $"{lifecycleCount} record(s) classified '{ClassEngineLifecycle}' — the classic 'Windows PowerShell' " +
-            "channel's engine/provider lifecycle (400/403/600), which records that a session existed and never " +
-            "what ran in it; event 800 and every 4103/4104 script block are never classified this way. " +
-            $"{stockServiceCount} Persistence (Live Snapshot) row(s) classified '{ClassStockServiceBinary}' — " +
-            "a Service whose binary the collector's own field marks INSIDE \\Windows, \\Program Files or " +
-            "\\Program Files (x86); a binary in a user-writable subtree of \\Windows such as \\Windows\\Temp " +
-            "or \\Windows\\Tasks is never classified this way even when nested under one of those trees, nor " +
-            "is any Registry Run Key row. " +
-            $"{stockScheduledTaskCount} Scheduled Tasks row(s) classified '{ClassStockScheduledTask}' — a task " +
-            "genuinely inside Task Scheduler's own reserved \\Microsoft\\ namespace (every path segment " +
-            "verified, not a bare string prefix) whose binary signature is Trusted or has no Exec action at " +
-            "all, AND carries no masquerading risk_indicator; a task with an Unreadable signature or any " +
-            "risk_indicator is never classified this way. " +
-            $"{staleCount} classified '{ClassStale}'" +
+            $"Excluded as system activity: {ruleCount} path rules active from {source}. " +
+            $"{churnTotal} of {totalFacts} artefacts matched system-activity path rules '{ClassSystemChurn}' (per rule: {perRule}). " +
+            $"{contentNoiseCounts.Values.Sum()} extracted document bodies '{ClassSystemNoise}' were read and had no entity, personal-data, keyword or pattern match " +
+            $"(per reason: {(contentNoiseCounts.Count == 0 ? "none" : string.Join("; ", contentNoiseCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}")))}; marked '{EntityHitsField}=none'). " +
+            $"{principalCount} events '{ClassServicePrincipal}' name an account Windows created for itself; a failed sign-in is never excluded. " +
+            $"{directoryCount} file-activity rows '{ClassDirectoryRecord}' describe folders; a folder in a user's own profile outside AppData is never excluded. " +
+            $"{lifecycleCount} entries '{ClassEngineLifecycle}' are PowerShell engine start and stop records; event 800 and every 4103/4104 script block are never excluded. " +
+            $"{stockServiceCount} Persistence (Live Snapshot) rows '{ClassStockServiceBinary}' are services whose program is in \\Windows or \\Program Files; a program in a user-writable folder such as \\Windows\\Temp, and every Registry Run Key row, is never excluded. " +
+            $"{stockScheduledTaskCount} Scheduled Tasks rows '{ClassStockScheduledTask}' sit in the Microsoft task folder with a trusted or absent program and no risk indicator. " +
+            $"{staleCount} '{ClassStale}'" +
             (staleBefore is null
-                ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."
+                ? " (age filter off: --since was not supplied, so nothing was excluded by age)."
                 : $" against a --since cutoff of {staleBefore:u}.") +
-            " CLASSIFIED IS NOT REMOVED: every one of these facts is present in this report behind the " +
-            "noise toggle, and present in facts.json in full. A fact an analyzer scored Medium or above " +
-            "is never classified as noise at all. " +
-            "WHAT THIS COUNT DOES NOT COVER, stated so a low churn count is not misread as a clean " +
-            "machine. First, classification is not the only noise control: under Gateway #19 §6 some " +
-            "artifacts are now DISMISSED AT COLLECTION and never become facts at all, so they cannot " +
-            "appear here — each of those collectors discloses its own dismissed count separately in this " +
-            "same log, and each is reversible from the CLI. Second, a path rule can only match a fact " +
-            "that carries a FULL PATH: the $MFT timeline and deleted-entry walks now resolve their " +
-            "records' parent chains and do emit one, but a deleted record whose parent directory was " +
-            "itself deleted has no recoverable path and stays unreachable by any path rule, whatever its " +
-            "real location was. The recency filter (--since), which reads their $STANDARD_INFORMATION " +
-            "timestamps, is the control that still applies to those.");
+            " Artefacts excluded as system activity are removed from facts.json and the report. An artefact an analyser scored Medium or above is kept. " +
+            "This count covers classification only. Some artefact types are excluded at collection, and each of those modules records its own excluded count in this log. " +
+            "A path rule needs a full path: a deleted $MFT entry whose parent folder was also deleted has none, and only the --since filter applies to it.");
     }
 }
 

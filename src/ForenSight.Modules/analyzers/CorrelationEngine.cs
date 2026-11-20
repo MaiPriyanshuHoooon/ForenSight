@@ -825,19 +825,19 @@ internal sealed class CorrelationEngine
         var load = EncryptorProcessScan.LoadMergedDictionary(sidecarBaseDirectory);
         if (load.ExceededCap)
             footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId,
-                $"Correlation: encryptor-process dictionary '{Path.GetFileName(load.FilePath)}' exceeded the 1MB sidecar cap - NOT loaded; built-in names only.");
+                $"Correlation: encryptor-process dictionary '{Path.GetFileName(load.FilePath)}' exceeded the 1 MB sidecar limit and was not loaded; built-in names only.");
         else if (load.FilePath is not null)
             EncryptionSidecar.DiscloseFile(CorrelationTable.ModuleId, footprint,
                 load.Truncated ? "encryptor-process dictionary (partial/truncated at cap)" : "encryptor-process dictionary", load.FilePath, load.AddedFromFile);
         else
-            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary in sidecar; built-in names only.");
+            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no encryptor-process dictionary was supplied; built-in names only.");
         var remote = LoadRemoteNames(sidecarBaseDirectory, footprint);
         var pack = playbooksOff ? PackLoad.None : CorrelationPack.Load(sidecarBaseDirectory, footprint);
         var watchlist = playbooksOff ? CryptoWatchlist.None : CryptoWatchlist.Load(sidecarBaseDirectory, footprint.Snapshot().Any(x => x.Detail.Contains("crypto address watchlist", StringComparison.Ordinal)) ? new FootprintLog() : footprint, null, CorrelationTable.ModuleId);   // the keyword analyzer already disclosed it; one line only
         var engine = new CorrelationEngine(load.Names, playbooksOff ? Array.Empty<Playbook>() : pack.Playbooks.Length > 0 ? CorrelationTable.Playbooks.Concat(pack.Playbooks).ToArray() : null, remote) { PackSources = pack.Sources, Watchlist = watchlist, PostureOn = !playbooksOff, SidecarDir = sidecarBaseDirectory, ScanEvidence = modulesRun is null ? null : VerdictEvidence.From(modulesRun, footprint), MacScan = facts.Any(x => x.ModuleId.StartsWith("macos.", StringComparison.Ordinal)), Self = SelfIdentity.From(self) };
         for (var i = 0; i < facts.Count; i++) engine.Observe(facts[i], i);
         var r = engine.Finish(facts);
-        if (self is not null) footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: {facts.Count(engine.Self.IsSelf):N0} row(s) belonging to ForenSight's own run (pid {self.Pid}, its binary, its output folder) were excluded from correlation and the verdict.");
+        if (self is not null) footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: {facts.Count(engine.Self.IsSelf):N0} artefacts from the scan's own run (process {self.Pid}, its program file and output folder) were excluded from correlation and the Triage Assessment.");
         var output = new List<Fact>(facts.Count + r.Findings.Count + r.Activity.Count + 1);
         for (var i = 0; i < facts.Count; i++)
         {
@@ -860,8 +860,8 @@ internal sealed class CorrelationEngine
     private static List<string>? LoadRemoteNames(string sidecarBaseDirectory, FootprintLog footprint)
     {
         var file = Path.Combine(sidecarBaseDirectory, "encryption", "remote-access-programs.txt");
-        if (!File.Exists(file)) { footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no remote-access program dictionary in sidecar; built-in names only."); return null; }
-        if (EncryptionSidecar.ReadNameList(file) is not { } read) { footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: remote-access program dictionary '{Path.GetFileName(file)}' exceeded the 1MB sidecar cap - NOT loaded; built-in names only."); return null; }
+        if (!File.Exists(file)) { footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, "Correlation: no remote-access program dictionary was supplied; built-in names only."); return null; }
+        if (EncryptionSidecar.ReadNameList(file) is not { } read) { footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: remote-access program dictionary '{Path.GetFileName(file)}' exceeded the 1 MB sidecar limit and was not loaded; built-in names only."); return null; }
         var names = read.Names;
         EncryptionSidecar.DiscloseFile(CorrelationTable.ModuleId, footprint, read.Truncated ? "remote-access program dictionary (partial/truncated at cap)" : "remote-access program dictionary", file, names.Count, "Correlation");
         return names;
@@ -919,7 +919,7 @@ internal sealed class CorrelationEngine
             var totalFound = found.Count;
             if (found.Count > CorrelationTable.FindingCapPerRule)
             {
-                capNotes.Add($"{pbs[p].Id}: {found.Count} found, first {CorrelationTable.FindingCapPerRule} (by first act time) kept");
+                capNotes.Add($"{pbs[p].Id}: {found.Count} found, the first {CorrelationTable.FindingCapPerRule} by act time kept");
                 KeepCap(found);
             }
             ruleStatus.Add((pbs[p].Id, pbs[p].Name, PlaybookStatus(pbs[p], totalFound) + (pbs[p].Note is { } pn ? "; " + pn : "") + CapText(totalFound) + (PackSources?.GetValueOrDefault(pbs[p].Id) is { } src ? "; rule source " + src : ""), totalFound, CheckedText(p, pbs[p], totalFound)));
@@ -934,7 +934,7 @@ internal sealed class CorrelationEngine
         var chainsTotal = chains.Count;
         if (chains.Count > CorrelationTable.FindingCapPerRule)
         {
-            capNotes.Add($"COR-CHAIN-01: {chains.Count} found, first {CorrelationTable.FindingCapPerRule} kept");
+            capNotes.Add($"COR-CHAIN-01: {chains.Count} found, the first {CorrelationTable.FindingCapPerRule} kept");
             KeepCap(chains);
         }
         foreach (var f in chains) { foreach (var s in f.Steps) cited.Add(s.E.Fact); foreach (var x in f.ExtraCited) cited.Add(x); }
@@ -944,12 +944,12 @@ internal sealed class CorrelationEngine
         var multiTotal = multi.Count;
         if (multi.Count > CorrelationTable.FindingCapPerRule)
         {
-            capNotes.Add($"COR-SIGNALS-01: {multi.Count} found, first {CorrelationTable.FindingCapPerRule} kept");
+            capNotes.Add($"COR-SIGNALS-01: {multi.Count} found, the first {CorrelationTable.FindingCapPerRule} kept");
             KeepCap(multi);
         }
         foreach (var f in multi) foreach (var s in f.Steps) cited.Add(s.E.Fact);
-        ruleStatus.Add(("COR-CHAIN-01", "Linked activity", "evaluated, " + chainsTotal + " found" + CapText(chainsTotal), chainsTotal, null));
-        ruleStatus.Add(("COR-SIGNALS-01", "Several signals on one item", "evaluated, " + multiTotal + " found" + CapText(multiTotal), multiTotal, null));
+        ruleStatus.Add(("COR-CHAIN-01", "Linked Activity", "evaluated, " + chainsTotal + " found" + CapText(chainsTotal), chainsTotal, null));
+        ruleStatus.Add(("COR-SIGNALS-01", "Several Signals on One Item", "evaluated, " + multiTotal + " found" + CapText(multiTotal), multiTotal, null));
         all.AddRange(chains);
         all.AddRange(multi);
 
@@ -984,7 +984,7 @@ internal sealed class CorrelationEngine
                 res.Refs[i] = string.Join(",", (res.Refs.TryGetValue(i, out var old) ? old.Split(',') : Array.Empty<string>()).Append(CorrelationPosture.FindingId).Distinct().OrderBy(x => x, StringComparer.Ordinal));
         }
         res.OffHost.AddRange(posture.OffHost);
-        res.Footprint.Add($"Correlation off-host evidence: {posture.OffHost.Count:N0} VM, container or cloud-only item(s) whose files this host does not hold, listed as unscored Off-host Evidence rows; they never feed a finding's severity.");
+        res.Footprint.Add($"Correlation off-host evidence: {posture.OffHost.Count:N0} virtual machine, container or cloud-only items whose files this host does not hold are listed as unscored Off-host Evidence rows. They do not affect finding severity.");
 
         // the triage verdict reads facts, findings and posture signals, so it runs after all of them; it never feeds a finding
         var verdict = CorrelationVerdict.Evaluate(facts, res.Findings, res.Refs, posture, _moduleRows, SidecarDir, PostureOn, PhoneOnlyScan(), ScanEvidence, Self);
@@ -1006,27 +1006,27 @@ internal sealed class CorrelationEngine
 
         res.Activity.AddRange(ActivityFacts());
         res.Coverage = CoverageFact(ruleStatus, all.Count, unlinkedTotal, bursts.Count, quietNote, cutNote);
-        res.Footprint.Add($"Correlation: {_observed:N0} fact(s) observed; {_actsCounted:N0} dated act(s) counted into {res.Activity.Count:N0} Activity Day row(s); " +
-            $"{res.Findings.Count:N0} Correlated Finding row(s) written ({all.Count:N0} linked findings, {unlinkedTotal:N0} unlinked signal(s), {bursts.Count:N0} burst(s)). " +
-            "Every link is an identifier both records name; time only orders records that are already linked. This is a lead, not an evaluative opinion.");
-        res.Footprint.Add($"Correlation noise handling: {_excluded:N0} stale, vendor-payload or merged-into-carve fact(s) were left out entirely; {_noiseSkipped:N0} noise-stamped projected row(s) are never an anchor, a signal or an activity count, and join a finding only through a record or identifier link.");
-        res.Footprint.Add($"Correlation projection coverage: {CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count()} sub-artifact(s) projected, " +
-            $"{CorrelationTable.NotAnAct.Count} listed as not an act" + (CorrelationTable.Deferred.Count > 0 ? $", {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (their facts are counted in the coverage fact but produce no act events yet)." : "; none are deferred."));
+        res.Footprint.Add($"Correlation: {_observed:N0} artefacts read; {_actsCounted:N0} dated acts counted into {res.Activity.Count:N0} Activity Day rows; " +
+            $"{res.Findings.Count:N0} Correlated Finding rows written ({all.Count:N0} linked findings, {unlinkedTotal:N0} unlinked signals, {bursts.Count:N0} bursts). " +
+            "Each link is a value that both artefacts record; time only orders artefacts that are already linked. Findings are leads, not conclusions.");
+        res.Footprint.Add($"Correlation system-activity handling: {_excluded:N0} stale, vendor-payload or carve-merged artefacts were left out; {_noiseSkipped:N0} artefacts classed as system activity never start a finding, raise a signal or count as activity, and join a finding only through a shared record or identifier.");
+        res.Footprint.Add($"Correlation coverage: {CorrelationTable.Projections.Keys.Select(k => k.Sub).Distinct().Count()} artefact types used as acts, " +
+            $"{CorrelationTable.NotAnAct.Count} listed as not an act" + (CorrelationTable.Deferred.Count > 0 ? $", {CorrelationTable.Deferred.Count} {CorrelationTable.DeferredW2} (counted in Correlation Coverage but not yet used as acts)." : "; none are waiting."));
         var corrNamed = 0;
         for (var i = 0; i < _events.Count; i++) if (_events[i].Proj.Corroborating && res.Refs.ContainsKey(_events[i].Fact)) corrNamed++;
-        res.Footprint.Add($"Correlation: {_deferred.Count:N0} file-system record(s) held as corroboration only; {corrNamed:N0} named a correlated item; never an anchor, a signal or an activity count. " +
-            $"{_corrProjected:N0} shared a file or parent-image name with another record; {_corrResolved:N0} journal row(s) took their current path from an MFT record matched by record, sequence and file name (location at the time of the act not proven), {_corrUnresolved:N0} stayed without a path ({_corrNoSeq:N0} for a missing sequence), {_corrConflicts:N0} MFT record number(s) named two different files and resolved nothing; {chains.Sum(c => c.ExtraCited.Count):N0} attached row(s) not listed (at most {CorrCap} per chain).");
-        res.Footprint.Add($"Correlation download targets: {_targets:N0} command text(s) named a literal download destination (PowerShell -OutFile/-OutputPath/DownloadFile, certutil -urlcache, bitsadmin /transfer, curl -o/--output); text inside comments or string literals is not excluded, paths built from variables or environment strings and other download forms are not followed.");
-        res.Footprint.Add($"Correlation repeated sign-ins: a sign-in row that lists several times is tried at each listed time; {_occCapped:N0} row(s) listed more than {OccCap:N0} times and only the first {OccCap:N0} were tried.");
-        res.Footprint.Add($"Correlation: {_listOnly:N0} PII hit(s) on program metadata listed only, never linked.");
+        res.Footprint.Add($"Correlation: {_deferred.Count:N0} file-system artefacts used as supporting evidence only; {corrNamed:N0} matched a correlated item. They never start a finding, raise a signal or count as activity. " +
+            $"{_corrProjected:N0} shared a file or parent-program name with another artefact. {_corrResolved:N0} journal rows took their current path from a matching MFT entry (the location at the time of the act is not confirmed); {_corrUnresolved:N0} stayed without a path ({_corrNoSeq:N0} for a missing sequence number); {_corrConflicts:N0} MFT entry numbers named two different files and resolved nothing. {chains.Sum(c => c.ExtraCited.Count):N0} attached artefacts are not listed (at most {CorrCap} per chain).");
+        res.Footprint.Add($"Correlation download targets: {_targets:N0} commands named a literal download destination (PowerShell -OutFile/-OutputPath/DownloadFile, certutil -urlcache, bitsadmin /transfer, curl -o/--output). Text inside comments or quoted strings is included. Paths built from variables or environment strings, and other download forms, are not followed.");
+        res.Footprint.Add($"Correlation repeated sign-ins: a sign-in entry that lists several times is checked at each listed time. {_occCapped:N0} entries listed more than {OccCap:N0} times; only the first {OccCap:N0} were checked.");
+        res.Footprint.Add($"Correlation: {_listOnly:N0} personal-data matches on program metadata were listed and not linked.");
         if (_unknown.Count > 0)
-            res.Footprint.Add("Correlation: sub-artifact(s) the projection table does not know (neither projected, not-an-act nor deferred): " + string.Join("; ", _unknown) + ".");
-        foreach (var c in capNotes) res.Footprint.Add("Correlation cap reached - " + c + ".");
-        res.Footprint.Add($"Correlation listing caps: a linked chain lists at most {StepCap} step(s) ({_chainTrunc:N0} chain(s) had more), a several-signals finding lists at most {StepCap} signal(s) ({_signalTrunc:N0} had more), " +
-            $"the unlinked finding lists at most {UnlinkedCap} signal(s) and {BurstCap} burst(s) ({cutNote.Length switch { 0 => "none cut", _ => cutNote }}). Counts everywhere else are complete. Volume serials: {_volTruncated:N0} listed serial(s) beyond the first {JoinKeys.MaxVolParts} per value were not joined.");
-        res.Footprint.Add($"Correlation hub rule: {_hubSignalItems:N0} item(s) carrying a signal met the hub limit (linked to more than {CorrelationTable.HubDegree} items, or inside a stock system tree) and were kept as links instead of cut.");
-        res.Footprint.Add($"Correlation command scan: {_cmdScanned:N0} command text(s) checked against the behaviour rules, {_cmdHeadTail:N0} over {2 * CommandWindow:N0} characters were scanned head and tail only, {_cmdTimeouts:N0} rule match(es) timed out and were counted as a hit.");
-        res.Footprint.Add("Correlation reference time: " + (_maxTicks > 0 ? Iso(_maxTicks) : "none") + " (the latest dated record, not the acquisition clock); " + quietNote);
+            res.Footprint.Add("Correlation: artefact types with no correlation entry (not used as acts, not listed as non-acts, not waiting): " + string.Join("; ", _unknown) + ".");
+        foreach (var c in capNotes) res.Footprint.Add("Correlation limit reached: " + c + ".");
+        res.Footprint.Add($"Correlation listing limits: a linked chain lists at most {StepCap} steps ({_chainTrunc:N0} had more); a several-signals finding lists at most {StepCap} signals ({_signalTrunc:N0} had more); " +
+            $"the unlinked finding lists at most {UnlinkedCap} signals and {BurstCap} bursts ({cutNote.Length switch { 0 => "none cut", _ => cutNote }}). Other counts are complete. Volume serials: {_volTruncated:N0} serials beyond the first {JoinKeys.MaxVolParts} per value were not linked.");
+        res.Footprint.Add($"Correlation shared-item limit: {_hubSignalItems:N0} items with a signal were linked to more than {CorrelationTable.HubDegree} items, or sit in a standard system folder, and were kept as links.");
+        res.Footprint.Add($"Correlation command scan: {_cmdScanned:N0} commands checked against the behaviour rules; {_cmdHeadTail:N0} longer than {2 * CommandWindow:N0} characters had only the start and end checked; {_cmdTimeouts:N0} rule matches timed out and were counted as matches.");
+        res.Footprint.Add("Correlation reference time: " + (_maxTicks > 0 ? Iso(_maxTicks) : "none") + " (the latest dated artefact, not the scan clock); " + quietNote);
         return res;
     }
 
@@ -1112,12 +1112,12 @@ internal sealed class CorrelationEngine
     private static string ListingNote(int unlinked, int bursts)
     {
         var parts = new List<string>();
-        if (unlinked > UnlinkedCap) parts.Add($"first {UnlinkedCap} of {unlinked} signal(s)");
-        if (bursts > BurstCap) parts.Add($"first {BurstCap} of {bursts} burst(s)");
+        if (unlinked > UnlinkedCap) parts.Add($"first {UnlinkedCap} of {unlinked} signals");
+        if (bursts > BurstCap) parts.Add($"first {BurstCap} of {bursts} bursts");
         return parts.Count == 0 ? "" : string.Join(" and ", parts) + " listed";
     }
 
-    private static string CapText(int total) => total > CorrelationTable.FindingCapPerRule ? $" (first {CorrelationTable.FindingCapPerRule} kept)" : "";
+    private static string CapText(int total) => total > CorrelationTable.FindingCapPerRule ? $" (the first {CorrelationTable.FindingCapPerRule} kept)" : "";
 
     private static int CompareFindings(Finding a, Finding b)
     {
@@ -1565,7 +1565,7 @@ internal sealed class CorrelationEngine
                         if (Picked(chosen, e.Fact) || (st.Distinct && string.Equals(e.Path, src.Path, StringComparison.OrdinalIgnoreCase)) || !Admissible(pb, st, anchor, src, acctSrc, order, e)) continue;   // a step never re-picks a fact already chosen
                         pick = scratch[s];
                         pick.E = e; pick.Name = st.Name; pick.Link = links[s]; pick.JoinKey = joinNames[s]; pick.JoinValue = st.PathRel == PathRel.FolderOfPrev ? e.Path : key; pick.Count = 1; pick.Last = e.Last; pick.Required = !st.Optional;
-                        pick.Note = st.Contain && (acctSrc.Traits & Traits.EndClamped) != 0 ? "session end clamped to the latest dated record on this machine" : null;
+                        pick.Note = st.Contain && (acctSrc.Traits & Traits.EndClamped) != 0 ? "session end set to the latest dated artefact on this machine" : null;
                         break;
                     }
                 }
@@ -1595,7 +1595,7 @@ internal sealed class CorrelationEngine
             var side = linked.Any(x => x.Link == LinkType.SideBySide);
             f.Severity = !side && (f.Steps.Any(x => x.E.HighPlus) || (linked.Count > 0 && linked.All(x => x.Link == LinkType.Identity))) ? Severity.High : Severity.Medium;
             if (pb.Rate is { } rate && !f.Steps.Any(x => x.E.HighPlus)) f.Severity = rate(chosen.Select(c => c is null ? (ActEvent?)null : c.E).ToArray());   // a High+ constituent keeps the finding High (§3.6)
-            if (CorrelationTable.ContactJudged.Contains(pb.Id) && f.Steps.Any(x => (x.E.Traits & Traits.NoContacts) != 0)) f.Completeness += "; Contacts was not collected, so \"not in Contacts\" could not be judged";
+            if (CorrelationTable.ContactJudged.Contains(pb.Id) && f.Steps.Any(x => (x.E.Traits & Traits.NoContacts) != 0)) f.Completeness += "; Contacts was not collected, so whether the number is saved could not be checked";
             f.First = f.Steps.Where(x => x.E.Orderable).Select(x => x.E.Ticks).DefaultIfEmpty(anchor.Ticks).Min();
             var joinSlot = steps.Length > 1 ? steps[1] : null;   // the item every source of the anchor shares is the slot step 1 joins on
             f.AnchorKey = (pb.SharedKey is { } ask ? anchor.Key(ask) : pb.AnchorBy?.Invoke(anchor) ?? (joinSlot is { FromTarget: true } ? anchor.Target : joinSlot?.On is { } jo ? anchor.Key(jo) : null)) ?? anchor.Target ?? anchor.Path ?? anchor.Name ?? anchor.Actor ?? anchor.Account ?? "";
@@ -1713,7 +1713,7 @@ internal sealed class CorrelationEngine
     /// <summary>What a rule considered, in words: the candidates its step counted (from the candidate lists), how many linked, and an all-rows total when the rule names one.</summary>
     private string CheckedText(int p, Playbook pb, int found)
     {
-        var (step, what, linked, of) = pb.Checked ?? (0, "candidate(s) for \"" + pb.Steps[0].Name + "\"", "linked", null);
+        var (step, what, linked, of) = pb.Checked ?? (0, "candidates for \"" + pb.Steps[0].Name + "\"", "linked", null);
         var total = of is null ? "" : _subRows.Where(kv => kv.Key.Item2 == of).Sum(kv => kv.Value).ToString("N0", CultureInfo.InvariantCulture) + " " + of.ToLowerInvariant() + "; ";
         return $"{total}{_cand[p][step].Count:N0} {what}; {found:N0} {linked}";
     }
@@ -1734,7 +1734,7 @@ internal sealed class CorrelationEngine
             if (!sources.Any(s => _subRows.ContainsKey(s))) empty.Add(sources[0].Sub);
         }
         if (missing.Count > 0) return $"not evaluable: {string.Join(", ", missing)} did not run";
-        if (empty.Count > 0 && found == 0) return phone ? $"source present, 0 rows ({string.Join(", ", empty)}: none on this phone, or not readable)" : $"source present, 0 rows ({string.Join(", ", empty)}: none occurred, or auditing off)";
+        if (empty.Count > 0 && found == 0) return phone ? $"source present, 0 rows ({string.Join(", ", empty)}: none on this phone, or not readable)" : $"source present, 0 rows ({string.Join(", ", empty)}: none occurred, or auditing was off)";
         return found > 0 ? $"evaluated, {found} found" : "evaluated, no match";
     }
 
@@ -1889,15 +1889,15 @@ internal sealed class CorrelationEngine
             var steps = PickChainSteps(evs, out var stepTotal);
             var f = new Finding
             {
-                RuleId = "COR-CHAIN-01", Name = "Linked activity", Kind = "chain", Group = lead.Proj.Group, LeadFact = lead.Fact,
+                RuleId = "COR-CHAIN-01", Name = "Linked Activity", Kind = "chain", Group = lead.Proj.Group, LeadFact = lead.Fact,
                 First = evs.Where(e => e.Orderable).Select(e => e.Ticks).DefaultIfEmpty(0).Min(),
                 AnchorKey = lead.Path ?? lead.Sha1 ?? lead.Vol ?? lead.Endpoint
                     ?? evs.Select(e => e.Path ?? e.Sha1 ?? e.Vol ?? e.Endpoint).Where(x => x is not null).OrderBy(x => x, StringComparer.Ordinal).FirstOrDefault() ?? "", Tie = lead.Tie,
-                Completeness = $"{stages.Count} stages, {modules} sources" + (stepTotal > StepCap ? $"; {StepCap} of {stepTotal} records shown" : ""),
+                Completeness = $"{stages.Count} stages, {modules} sources" + (stepTotal > StepCap ? $"; {StepCap} of {stepTotal} artefacts shown" : ""),
                 Others = new[]
                 {
-                    "Software installers and updaters produce the same arrive, run and auto-start sequence.",
-                    "Unrelated programs that share one file or hash (a bundled library, a copy of the same installer) are joined by that file alone.",
+                    "Software installers and updaters follow the same arrive, run and auto-start sequence.",
+                    "Unrelated programs can share one file or hash (a bundled library, a copy of the same installer).",
                 },
                 Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,   // a generic chain carries no per-link identity claim, so only a High+ constituent raises it
             };
@@ -1918,7 +1918,7 @@ internal sealed class CorrelationEngine
         foreach (var ei in idx.Take(CorrCap))
         {
             var e = _events[ei];
-            f.Steps.Add(new StepRec { E = e, Name = e.Kind == ActKind.Deleted ? "File removed (file-system record)" : "File seen (file-system record)", Link = LinkType.Record, JoinKey = "Path", JoinValue = e.Path, Last = e.Last });
+            f.Steps.Add(new StepRec { E = e, Name = e.Kind == ActKind.Deleted ? "File removed (file-system entry)" : "File seen (file-system entry)", Link = LinkType.Record, JoinKey = "Path", JoinValue = e.Path, Last = e.Last });
         }
     }
 
@@ -1987,11 +1987,11 @@ internal sealed class CorrelationEngine
             evs.Sort(CompareEvents);
             var f = new Finding
             {
-                RuleId = "COR-SIGNALS-01", Name = "Several signals on one item", Kind = "signals", Group = evs[0].Proj.Group, AnchorKey = key,
+                RuleId = "COR-SIGNALS-01", Name = "Several Signals on One Item", Kind = "signals", Group = evs[0].Proj.Group, AnchorKey = key,
                 Tie = evs[0].Tie, LeadFact = evs[0].Fact, First = evs.Where(e => e.Orderable).Select(e => e.Ticks).DefaultIfEmpty(0).Min(),
                 Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,
-                Completeness = $"{evs.Count} signals, {triage} triage group(s), {modules} source module(s)" + (evs.Count > StepCap ? $"; {StepCap} of {evs.Count} signals shown" : ""),
-                Others = new[] { "Each signal can have its own ordinary explanation; they are listed together only when they name the same file or hash." },
+                Completeness = $"{evs.Count} signals, {triage} groups, {modules} modules" + (evs.Count > StepCap ? $"; {StepCap} of {evs.Count} signals shown" : ""),
+                Others = new[] { "Each signal can have its own ordinary explanation. They are listed together only because they name the same file or hash." },
             };
             if (evs.Count > StepCap) _signalTrunc++;
             f.Steps.AddRange(Capped(evs).Select(e => new StepRec { E = e, Name = e.Signal!, Last = e.Last }));
@@ -2016,15 +2016,15 @@ internal sealed class CorrelationEngine
         var quiet = new bool[24];
         if (total < OsArtifactRiskAnalyzer.MinimumSessionsForBaseline)
         {
-            note = $"quiet hours: not assessed ({total} dated act(s); at least {OsArtifactRiskAnalyzer.MinimumSessionsForBaseline} are needed).";
+            note = $"Quiet hours: not assessed ({total} dated {(total == 1 ? "act" : "acts")}; at least {OsArtifactRiskAnalyzer.MinimumSessionsForBaseline} are needed).";
             return quiet;
         }
         var busiest = perHour.Max();
         var any = false;
         for (var h = 0; h < 24; h++) if (perHour[h] < busiest * OsArtifactRiskAnalyzer.QuietHourShare) { quiet[h] = true; any = true; }
         note = any
-            ? $"quiet hours (local, UTC{(_tzMinutes >= 0 ? "+" : "-")}{Math.Abs(_tzMinutes) / 60:00}:{Math.Abs(_tzMinutes) % 60:00}): {string.Join(",", Enumerable.Range(0, 24).Where(h => quiet[h]))}; under {OsArtifactRiskAnalyzer.QuietHourShare:P0} of the busiest hour, same rule as App Usage."
-            : "quiet hours: none (every hour holds at least 5% of the busiest hour).";
+            ? $"Quiet hours (local, UTC{(_tzMinutes >= 0 ? "+" : "-")}{Math.Abs(_tzMinutes) / 60:00}:{Math.Abs(_tzMinutes) % 60:00}): {string.Join(",", Enumerable.Range(0, 24).Where(h => quiet[h]))}; under {OsArtifactRiskAnalyzer.QuietHourShare:P0} of the busiest hour, as in App Usage."
+            : "Quiet hours: none (every hour holds at least 5% of the busiest hour).";
         return quiet;
     }
 
@@ -2167,10 +2167,10 @@ internal sealed class CorrelationEngine
         var fact = facts[s.E.Fact];
         var eid = fact.Fields.TryGetValue("event_id", out var ev) && !string.IsNullOrEmpty(ev) ? $", event {ev}" : "";
         var count = s.Count > 1 ? $" x{s.Count}" : "";
-        var q = InQuietHour(s.E, quiet) ? "; in an hour this machine is normally quiet" : "";
+        var q = InQuietHour(s.E, quiet) ? "; recorded in an hour with little other activity on this machine" : "";
         var by = s.E.Actor is not null && s.E.Proj.Kind is ActKind.AccountCreated or ActKind.GroupChanged or ActKind.AccountChanged ? $" by {SidName(s.E.Actor)}" : "";
-        var flag = s.E.Signal is not null && s.Name != s.E.Signal ? $"; flag: {s.E.Signal}" : "";
-        var via = s.E.PathFromMft ? $"; current path of MFT record {fact.Fields.GetValueOrDefault("mft_entry_number")}, matched by MFT record, sequence and file name; location at the time of the act not proven" : "";
+        var flag = s.E.Signal is not null && s.Name != s.E.Signal ? $"; signal: {s.E.Signal}" : "";
+        var via = s.E.PathFromMft ? $"; path taken from the current file entry (MFT entry {fact.Fields.GetValueOrDefault("mft_entry_number")}); the location at the time of the act is not confirmed" : "";
         var note = s.Note is null ? "" : "; " + s.Note;
         return Esc($"{s.Name}: {ItemText(s.E, facts)}{Detail(s.E, facts)}{by}{count} — {fact.SubArtifact}{eid}, {TimeText(s.E)}{flag}{q}{via}{note}");
     }
@@ -2205,6 +2205,7 @@ internal sealed class CorrelationEngine
             ["rule_id"] = f.RuleId,
             ["finding_id"] = f.Id,
             ["triage_group"] = f.Group.ToString(),
+            ["triage_group_label"] = CorrelationTable.GroupLabel(f.Group),
             ["first_act_utc"] = firstAct > 0 ? Iso(firstAct) : null,
             ["last_act_utc"] = lastAct > 0 ? Iso(lastAct) : null,
             ["accounts"] = string.Join("; ", accounts),
@@ -2272,6 +2273,7 @@ internal sealed class CorrelationEngine
                 w.WriteString("account", s.E.Account is null ? null : AccountName(s.E.Account));
                 w.WriteString("link_type", s.Link?.ToString().ToLowerInvariant());
                 w.WriteString("join_key", s.JoinKey);
+                w.WriteString("link_label", CorrelationTable.LinkLabel(s.JoinKey, s.E.Kind, s.Link));
                 w.WriteString("join_value", s.JoinValue);
                 w.WriteNumber("record_count", s.Count);
                 w.WriteString("signal", s.E.Signal);
@@ -2304,9 +2306,9 @@ internal sealed class CorrelationEngine
             foreach (var b in bursts.Take(BurstCap))
             {
                 w.WriteStartObject();
-                w.WriteString("step", $"Burst: {b.Count} {b.Kind} act(s) in one hour (this machine's usual ceiling for that hour is {b.Threshold:0})");
+                w.WriteString("step", $"Burst: {b.Count} {CorrelationTable.KindPlural(b.Kind)} in one hour (usual maximum on this machine is {b.Threshold:0})");
                 w.WriteString("module", "derived");
-                w.WriteString("sub_artifact", b.Kind.ToString());
+                w.WriteString("sub_artifact", CorrelationTable.KindLabel(b.Kind));
                 w.WriteString("act_utc", Iso(b.Slot * TimeSpan.TicksPerHour));
                 w.WriteString("time_kind", "exact");
                 w.WriteEndObject();
@@ -2321,9 +2323,10 @@ internal sealed class CorrelationEngine
                 ["rule_id"] = "COR-UNLINKED-01",
                 ["finding_id"] = "COR-UNLINKED-01#1",
                 ["triage_group"] = "Unlinked",
-                ["completeness"] = $"{unlinkedTotal} flagged record(s) linked to nothing, {bursts.Count} burst(s); " + (cutNote.Length > 0 ? cutNote : "all listed"),
+                ["triage_group_label"] = "Unlinked Signals",
+                ["completeness"] = $"{unlinkedTotal} flagged {(unlinkedTotal == 1 ? "artefact" : "artefacts")} linked to nothing, {bursts.Count} {(bursts.Count == 1 ? "burst" : "bursts")}; " + (cutNote.Length > 0 ? cutNote : "all listed"),
                 ["steps"] = Encoding.UTF8.GetString(ms.ToArray()),
-                ["other_explanations"] = "A signal that links to nothing is listed here so that it is not lost; it may be fully explained on its own.",
+                ["other_explanations"] = "These signals link to nothing else. Each can have its own ordinary explanation.",
                 ["label"] = CorrelationTable.Label,
             }, Severity.Low);
     }

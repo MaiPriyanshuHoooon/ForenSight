@@ -14,7 +14,7 @@ internal sealed record PostureResult(Fact? Finding, int[] Cited, string Status, 
 
 internal static class CorrelationPosture
 {
-    public const string RuleId = "COR-POSTURE-01", RuleName = "Machine-wide concealment signals", FindingId = RuleId + "#1";
+    public const string RuleId = "COR-POSTURE-01", RuleName = "Machine-Wide Privacy and Data-Removal Signals", FindingId = RuleId + "#1";
     public const int HighScore = 9;
     private const int SampleCap = 3;
 
@@ -45,26 +45,26 @@ internal static class CorrelationPosture
     {
         var specs = new List<Spec>
         {
-            new("tor", "Tor with bridges configured", 3,
+            new("tor", "Tor set up with bridges", 3,
                 (f, rt, _) => rt == "tor configuration" && V(f, "uses_bridges") == "True",
-                f => $"bridge transports: {V(f, "bridge_transports")}, Tor last wrote its state at {V(f, "tor_last_written_utc") ?? V(f, "tor_last_written_raw")}"),
+                f => $"bridge transports: {V(f, "bridge_transports")}; Tor state last written {V(f, "tor_last_written_utc") ?? V(f, "tor_last_written_raw")}"),
             new("tor-present", "Tor installed", 2, (_, rt, _) => rt == "tor configuration", f => $"data directory {V(f, "data_directory")}"),
-            new("wiper-freespace", "Wiper configured to overwrite free space", 3,
+            new("wiper-freespace", "Wiper set to overwrite free space", 3,
                 (f, rt, _) => rt == "anti-forensic tool config" && V(f, "free_space_overwrite_enabled") == "True",
                 f => $"{V(f, "tool")}, config last written {V(f, "config_last_written_utc")}"),
-            new("wiper", "Anti-forensic wiper present", 2, (_, rt, _) => rt == "anti-forensic tool config", f => V(f, "tool") ?? "unknown tool"),
-            new("container-offhost", "Encrypted container on media not attached to this host", 3,
+            new("wiper", "Data-wiping program present", 2, (_, rt, _) => rt == "anti-forensic tool config", f => V(f, "tool") ?? "unknown tool"),
+            new("container-offhost", "Encrypted container on media not attached to this device", 3,
                 (f, rt, _) => rt == "container history" && (V(f, "currently_present") == "False" || V(f, "remote_path") == "True"),
                 f => $"{V(f, "tool")} recorded {V(f, "volume_path")}"),
-            new("container", "Encrypted container history present", 2, (_, rt, _) => rt == "container history", f => V(f, "volume_path") ?? "recorded volume"),
-            new("torrent-seeding", "Torrent content uploaded in excess of what was downloaded", 3,
+            new("container", "Encrypted container history found", 2, (_, rt, _) => rt == "container history", f => V(f, "volume_path") ?? "recorded volume"),
+            new("torrent-seeding", "Torrent uploaded more than it downloaded", 3,
                 (f, rt, _) => rt == "torrent activity" && (Ratio(f) > 1.0 || V(f, "share_ratio") == TorrentResumeCollector.UploadedWithNoDownload),
                 f => $"'{V(f, "torrent_name")}' share ratio {V(f, "share_ratio")}"),
-            new("torrent", "Torrent client with recorded activity", 2, (_, rt, _) => rt == "torrent activity", f => $"{V(f, "client")}, '{V(f, "torrent_name")}'"),
-            new("vpn-multi", "Multiple VPN profiles configured", 2, (_, rt, _) => rt == "vpn profile",
+            new("torrent", "Torrent client activity recorded", 2, (_, rt, _) => rt == "torrent activity", f => $"{V(f, "client")}, '{V(f, "torrent_name")}'"),
+            new("vpn-multi", "Several VPN profiles set up", 2, (_, rt, _) => rt == "vpn profile",
                 f => $"{V(f, "vpn_type")} → {V(f, "provider_hint") ?? V(f, "endpoints")}", MinimumCount: 2),
-            new("vpn", "VPN configured", 1, (_, rt, _) => rt == "vpn profile", f => V(f, "provider_hint") ?? "configured endpoint"),
-            new("wallet", "Cryptocurrency wallet present", 2, (_, _, cat) => cat is "Crypto Wallet Files" or "Crypto Wallet Apps", f => V(f, "app") ?? "wallet"),
+            new("vpn", "VPN set up", 1, (_, rt, _) => rt == "vpn profile", f => V(f, "provider_hint") ?? "configured endpoint"),
+            new("wallet", "Cryptocurrency wallet found", 2, (_, _, cat) => cat is "Crypto Wallet Files" or "Crypto Wallet Apps", f => V(f, "app") ?? "wallet"),
         };
         if (watchlist.HasAnyList)
             specs.Add(new("watchlist", "Wallet address on a loaded watchlist", 3,
@@ -121,16 +121,17 @@ internal static class CorrelationPosture
         var finding = new Fact(CorrelationTable.ModuleId, CorrelationTable.FindingSub, FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
-                ["title"] = $"Concealment signals across this machine ({counted.Count})",
+                ["title"] = $"Privacy and data-removal signals on this machine ({counted.Count})",
                 ["rule_id"] = RuleId,
                 ["finding_id"] = FindingId,
                 ["triage_group"] = Triage.Hiding.ToString(),
-                ["completeness"] = $"{counted.Count} signal(s), weighted count {score}",
+                ["triage_group_label"] = CorrelationTable.GroupLabel(Triage.Hiding),
+                ["completeness"] = $"{counted.Count} {(counted.Count == 1 ? "signal" : "signals")}, weighted count {score}",
                 ["sources"] = citedAll.Select(i => facts[i].SubArtifact).Distinct().Count().ToString(),
                 ["steps"] = steps,
                 ["evidence"] = string.Join("\n", counted.Select(x => $"{x.Label} (weight {x.Weight}) - {x.Sample}")),
-                ["other_explanations"] = "Each signal is common on its own (a privacy browser, a VPN, a torrent client, a wallet app). The weighted count is a way to read them together and is not a probability.\n" +
-                                         "A signal found on a module that did not run could not be counted; see the not examined list.",
+                ["other_explanations"] = "Each signal is common on its own (a privacy browser, a VPN, a torrent client, a wallet app). The weighted count only summarises them together.\n" +
+                                         "A module that did not run could not contribute signals; see the not examined list.",
                 ["label"] = CorrelationTable.Label,
                 ["posture_score"] = score.ToString(),
                 ["posture_signals"] = counted.Count.ToString(),
@@ -237,7 +238,7 @@ internal static class CorrelationPosture
                     var loc = remote ? path : VolumeOf(path);
                     var key = "vm|" + name + "|" + path;
                     Keep(key, f, OffHost("vm", name, loc,
-                        $"{V(f, "hypervisor") ?? "The hypervisor"} lists this virtual machine at {path}, {(remote ? "a network path" : "on a volume that is not attached to this host")}, so its disks and snapshots were not examined.",
+                        $"{V(f, "hypervisor") ?? "The hypervisor"} lists this virtual machine at {path}, {(remote ? "a network path" : "on a volume that is not attached to this device")}. Its disks and snapshots were not examined.",
                         f, V(f, "registry_source")));
                     break;
                 }
@@ -247,7 +248,7 @@ internal static class CorrelationPosture
                     var remote = V(f, "remote_path") == "True";
                     var key = "container|" + path;
                     Keep(key, f, OffHost("container", Leaf(path), remote ? path : VolumeOf(path),
-                        $"{V(f, "tool") ?? "The container tool"} recorded this encrypted container at {path}, {(remote ? "a network path" : "on media that is not attached to this host")}, so its contents were not examined.",
+                        $"{V(f, "tool") ?? "The container program"} recorded this encrypted container at {path}, {(remote ? "a network path" : "on media that is not attached to this device")}. Its contents were not examined.",
                         f, V(f, "config_source")));
                     break;
                 }
