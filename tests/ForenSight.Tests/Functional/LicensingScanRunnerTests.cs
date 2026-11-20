@@ -89,7 +89,7 @@ public sealed class LicensingScanRunnerTests
             collector, Array.Empty<IAnalyzerModule>(), target, output, labMode: false,
             new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None, licenseGate: null));
 
-        Assert.Contains("fails", ex.Message); // "fails CLOSED"
+        Assert.Contains("blocks", ex.Message);
         Assert.False(collector.WasInvoked);    // no module ran
         Assert.False(Directory.Exists(output)); // nothing written under --output
     }
@@ -158,7 +158,7 @@ public sealed class LicensingScanRunnerTests
         Assert.True(entitled.WasInvoked);
 
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("test.not-entitled") && e.Detail.Contains("not entitled"));
+            e.Detail.Contains("test.not-entitled") && e.Detail.Contains("not covered"));
 
         // The run still completed normally and wrote a report (a skipped module degrades that one
         // module, not the whole scan).

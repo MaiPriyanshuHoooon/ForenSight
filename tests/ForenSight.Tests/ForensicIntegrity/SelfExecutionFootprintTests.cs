@@ -42,7 +42,7 @@ public sealed class SelfExecutionFootprintTests
         var entries = await RunAndReadFootprintAsync(
             Path.Combine(scratch.Path, "output"), Path.Combine(scratch.Path, "target"));
 
-        var self = Assert.Single(entries, e => e.Detail.Contains("own execution leaves traces", StringComparison.Ordinal));
+        var self = Assert.Single(entries, e => e.Detail.Contains("Running this program leaves traces", StringComparison.Ordinal));
 
         if (OperatingSystem.IsWindows())
         {
@@ -77,7 +77,7 @@ public sealed class SelfExecutionFootprintTests
         var target = Path.Combine(scratch.Path, "target");
         var entries = await RunAndReadFootprintAsync(Path.Combine(scratch.Path, "output"), target);
 
-        var self = Assert.Single(entries, e => e.Detail.Contains("own execution leaves traces", StringComparison.Ordinal));
+        var self = Assert.Single(entries, e => e.Detail.Contains("Running this program leaves traces", StringComparison.Ordinal));
         Assert.Contains(target, self.Detail, StringComparison.Ordinal);
     }
 }

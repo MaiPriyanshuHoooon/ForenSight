@@ -35,10 +35,10 @@ public sealed class HitPreviewPathTrustTests
         Assert.Equal(0, pdfRequests);
         Assert.All(result.Take(4), f => Assert.DoesNotContain(ThumbnailStage.FileField, f.Fields.Keys));
         Assert.Contains(ThumbnailStage.FileField, result[4].Fields.Keys);
-        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("Previews REFUSED")).Detail;
-        Assert.Contains("1 hit(s) whose source module did not itself read that file", line);
-        Assert.Contains("2 hit(s) whose path is not a local, fully-qualified path", line);
-        Assert.Contains("1 hit(s) whose path is not on the selected volume", line);
+        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("Previews refused")).Detail;
+        Assert.Contains("1 matches whose source module did not itself read that file", line);
+        Assert.Contains("2 matches whose path is not a local, fully-qualified path", line);
+        Assert.Contains("1 matches whose path is not on the selected volume", line);
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("attacker.example"));
     }
 }

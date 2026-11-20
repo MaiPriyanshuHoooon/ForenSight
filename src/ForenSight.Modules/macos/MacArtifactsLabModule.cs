@@ -38,7 +38,7 @@ public sealed class MacArtifactsLabModule : ICollectorModule
     public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
 
     public string Id => "macos.artifacts.lab";
-    public string DisplayName => "macOS Lab";
+    public string DisplayName => "macOS Artefacts (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.MacOS };
 

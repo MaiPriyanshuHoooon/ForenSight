@@ -174,10 +174,10 @@ public sealed class ReportGeneratorTests
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Note)));
         Assert.Contains(settings, s => s.Name.Contains("Lab Mode", StringComparison.Ordinal));
         Assert.Contains(settings, s => s.Name.Contains("BitLocker", StringComparison.Ordinal));
-        Assert.Contains(settings, s => s.Name.Contains("RAM capture", StringComparison.Ordinal));
-        Assert.Contains(settings, s => s.Name.Contains("Widened file hashing", StringComparison.Ordinal));
+        Assert.Contains(settings, s => s.Name.Contains("RAM Capture", StringComparison.Ordinal));
+        Assert.Contains(settings, s => s.Name.Contains("Hash All Files", StringComparison.Ordinal));
 
-        var exif = Assert.Single(settings, s => s.Name.Contains("EXIF", StringComparison.Ordinal));
+        var exif = Assert.Single(settings, s => s.Name.Contains("Camera Details", StringComparison.Ordinal));
         Assert.Equal(ScanSettings.StateOn, exif.State);
         Assert.All(settings.Where(s => s != exif), s => Assert.Equal(ScanSettings.StateOff, s.State));
     }
@@ -190,7 +190,7 @@ public sealed class ReportGeneratorTests
             s => s.Name.Contains("BitLocker", StringComparison.Ordinal));
 
         Assert.Equal(ScanSettings.StateInert, bitlocker.State);
-        Assert.Contains("Windows-only", bitlocker.Note, StringComparison.Ordinal);
+        Assert.Contains("Windows only", bitlocker.Note, StringComparison.Ordinal);
     }
 
     [Fact]

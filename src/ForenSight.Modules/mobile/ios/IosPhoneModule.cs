@@ -87,7 +87,7 @@ public sealed class IosPhoneModule : ICollectorModule
 
         // 2. Installed (user) apps — Apple's own apps are not listed by installation_proxy's user list (§7).
         if (!os)
-            Disclose(context, "iPhone: OS Artifacts not selected by the operator — installed apps, crash logs, accounts, Wi-Fi networks and device posture were not read.");
+            Disclose(context, "iPhone: OS Artefacts not selected by the operator — installed apps, crash logs, accounts, Wi-Fi networks and device posture were not read.");
         else if (idevice.Tool("ideviceinstaller") is not null)
         {
             progress.SetActivity("iPhone: listing apps");
@@ -138,7 +138,7 @@ public sealed class IosPhoneModule : ICollectorModule
 
         // Posture comes from the backup only; without one the Device row says so instead of saying nothing.
         if (!os)
-            posture["jailbreak_indicators"] = posture["mdm_profiles"] = "not selected by the operator (OS Artifacts)";
+            posture["jailbreak_indicators"] = posture["mdm_profiles"] = "not selected by the operator (OS Artefacts)";
         else if (!posture.ContainsKey("jailbreak_indicators"))
         {
             var apps = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "");
@@ -478,7 +478,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call(s) matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
         var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
         if (!os)
-            Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artifacts).");
+            Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artefacts).");
         else
         {
             try

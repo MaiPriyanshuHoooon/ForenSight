@@ -25,7 +25,7 @@ public sealed class SelfExecutionFootprintTests
 
         var detail = Detail();
         Assert.DoesNotContain("no equivalent census has been run", detail);
-        Assert.Contains("UNIFIED LOG", detail);
+        Assert.Contains("unified log", detail);
         // The recovery command an examiner would actually run.
         Assert.Contains("log show --predicate", detail);
         Assert.Contains("/var/db/diagnostics", detail);
@@ -52,6 +52,6 @@ public sealed class SelfExecutionFootprintTests
         // True on all three censused branches: the operator must know the traces land on the
         // RUNNING machine, which on a live triage is the evidence itself.
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
-            Assert.Contains("these traces land on the machine this process RUNS on", Detail());
+            Assert.Contains("These traces land on the machine this process RUNS on", Detail());
     }
 }

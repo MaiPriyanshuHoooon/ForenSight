@@ -463,12 +463,12 @@ public static class ReportBudget
             inlined++;
         }
         var rest = order.Count - inlined - unreadable;
-        return $"Hit previews inlined into report.html: {inlined:N0} of the {order.Count:N0} report fact(s) that have a preview " +
-               $"file ({bytes:N0} base64 chars; cap {cap:N0}, most severe first, newest within a tier" +
-               (budgetHit ? $"; stopped early at the {ThumbnailStage.MaxTotalEmbeddedBytes / (1024 * 1024)}MB total embedded-thumbnail budget" : "") +
-               $"). The other {Math.Max(rest, 0):N0} show from the '{ThumbnailStage.ThumbsFolder}/' folder only when report.html is opened beside " +
-               "its output folder; facts.json and case.sqlite carry the file reference, never the image bytes." +
-               (unreadable > 0 ? $" {unreadable:N0} preview file(s) could not be read back from the output folder and were not inlined." : "");
+        return $"Match previews inlined into report.html: {inlined:N0} of the {order.Count:N0} report artefacts that have a preview " +
+               $"file ({bytes:N0} base64 characters; limit {cap:N0}, most severe first, newest first within a severity" +
+               (budgetHit ? $"; stopped at the {ThumbnailStage.MaxTotalEmbeddedBytes / (1024 * 1024)}MB total preview limit" : "") +
+               $"). The other {Math.Max(rest, 0):N0} show only when report.html is opened beside the '{ThumbnailStage.ThumbsFolder}/' folder. " +
+               "facts.json and case.sqlite hold the file reference, not the image bytes." +
+               (unreadable > 0 ? $" {unreadable:N0} preview files could not be read from the output folder and were not inlined." : "");
     }
 
     /// <summary>Footprint wording for a run, whether or not anything was trimmed — the absence of a
@@ -476,27 +476,23 @@ public static class ReportBudget
     public static string DescribeForFootprint(IReadOnlyList<FactTruncation> truncations, int cap, int totalFacts)
     {
         if (truncations.Count == 0)
-            return $"Report volume budget (Gateway #19): NOT reached — all {totalFacts} fact(s) are inlined in " +
-                   $"report.html. The cap is {cap} per sub-artifact; no table was trimmed.";
+            return $"Report size limit not reached: all {totalFacts:N0} artefacts are in report.html. " +
+                   $"The limit is {cap} per artefact type. No table was trimmed.";
 
         var detail = string.Join("; ", truncations.Select(t =>
             $"{t.SubArtifact}{(t.View is null ? "" : $" ({t.View})")} {t.Carried} of {t.Total}" +
             (t.PerSource is null ? "" : $" [{t.PerSource}]")));
         var dropped = truncations.Sum(t => t.Total - t.Carried);
-        return $"Report volume budget (Gateway #19): {dropped} fact(s) across {truncations.Count} sub-artifact(s) " +
-               $"are NOT inlined in report.html, which carries at most {cap} per sub-artifact ({detail}). " +
-               "EVERY omitted fact is in facts.json in this same folder, complete and unmodified. The cap is " +
-               "ABSOLUTE: no table in this exhibit exceeds it, findings included. Facts an analyzer scored " +
-               "Medium or above, and every Critical FDE/IoC finding, get FIRST CLAIM on a table's budget — " +
-               "most severe first, newest first within a tier — so a trimmed table always drops its least " +
-               "severe and oldest rows, and unflagged facts are only carried once every finding already is. " +
-               "Where a sub-artifact's findings ALONE exceed the cap, the remainder is in facts.json and " +
-               "nowhere else in this exhibit; read that file, not this page, to enumerate them. Each trimmed " +
-               "table states its own carried/total counts on the page. Where a table is fed by several " +
-               "sources (e.g. more than one browser, or many chats in a phone message table), the budget is split fairly across them — every source " +
-               "gets an equal share, unused slots are redistributed to the sources that want more, and each " +
-               "source keeps its NEWEST rows — so a large source can never push a smaller one out of the " +
-               "exhibit entirely, and vice versa.";
+        return $"Report size limit: {dropped:N0} artefacts across {truncations.Count} artefact types " +
+               $"are not in report.html, which holds at most {cap} per artefact type ({detail}). " +
+               "Every omitted artefact is in facts.json in this folder, complete and unchanged. " +
+               "No table exceeds the limit, findings included. Artefacts an analyser scored Medium or above, and every Critical " +
+               "encryption or live-indicator finding, are carried first, most severe first and newest first within a severity. " +
+               "A trimmed table drops its least severe and oldest rows, and unscored artefacts are carried only after every finding is. " +
+               "Where the findings of one artefact type alone exceed the limit, the rest are in facts.json only. " +
+               "Each trimmed table shows its own carried and total counts. " +
+               "Where a table has several sources (for example several browsers, or many chats), the limit is split equally between them, " +
+               "unused slots go to sources that need more, and each source keeps its newest rows.";
     }
 }
 
@@ -622,12 +618,10 @@ public static class FootprintBudget
     {
         var cut = template.IndexOfAny(new[] { '\'', '"', '<' });
         var headline = (cut > 0 ? template[..cut] : template).TrimEnd(' ', ':', '-', ',');
-        return $"{headline} for {total:N0} occurrence(s) during this scan. This is ONE aggregated line " +
-               $"standing in for {total - 2:N0} repetitions of the same disclosure; the first and last " +
-               "occurrence are shown verbatim around it so the exhibit always carries a real example. " +
-               $"The full template is: {template}. EVERY one of the {total:N0} entries is recorded " +
-               "individually, complete and unmodified, in footprint.json in this same folder — nothing " +
-               "disclosed here is omitted from the record on disk, only from this on-screen exhibit.";
+        return $"{headline} for {total:N0} occurrences during this scan. This line stands in for {total - 2:N0} repeats of the same entry; " +
+               "the first and last are shown in full around it. " +
+               $"Entry pattern: {template}. All {total:N0} entries are recorded in full in footprint.json in this folder. " +
+               "Only this on-screen list is shortened.";
     }
 
     /// <summary>Footprint wording for a run, whether or not anything was trimmed — the absence of a
@@ -636,23 +630,19 @@ public static class FootprintBudget
     public static string DescribeForFootprint(IReadOnlyList<FootprintTruncation> truncations, int cap, int totalEntries)
     {
         if (truncations.Count == 0)
-            return $"Footprint exhibit budget: NOT reached — all {totalEntries:N0} footprint entrie(s) are " +
-                   $"inlined in report.html. The cap is {cap} repetitions per module/kind/template group; " +
-                   "no group was collapsed.";
+            return $"Scan Activity Log limit not reached: all {totalEntries:N0} entries are in report.html. " +
+                   $"The limit is {cap} repeats per module, kind and pattern. No group was collapsed.";
 
         var detail = string.Join("; ", truncations
             .OrderByDescending(t => t.Total)
             .Take(5)
             .Select(t => $"{t.Template} x{t.Total:N0}"));
         var dropped = truncations.Sum(t => t.Total - t.Carried);
-        return $"Footprint exhibit budget: {dropped:N0} repeated footprint entrie(s) across " +
-               $"{truncations.Count} template group(s) are NOT inlined in report.html, which carries at " +
-               $"most {cap} repetitions of any one module/kind/template before collapsing the group to its " +
-               "FIRST and LAST occurrence verbatim plus one aggregated count-only summary line (CLAUDE.md " +
-               $"§2c — one act is one row). Largest groups: {detail}. EVERY omitted entry is in " +
-               $"footprint.json in this same folder, which holds all {totalEntries:N0} entrie(s), complete " +
-               "and unmodified — it was written to disk BEFORE this budget ran, and this very notice was " +
-               "recorded after it, so footprint.json's own contents are unaffected by either. No template " +
-               "can disappear from the exhibit entirely: a group of one is always shown in full.";
+        return $"Scan Activity Log limit: {dropped:N0} repeated entries across " +
+               $"{truncations.Count} entry patterns are not in report.html, which holds at most {cap} repeats of any one " +
+               "module, kind and pattern. A longer group is reduced to its first and last entry plus one summary line with the count. " +
+               $"Largest groups: {detail}. Every omitted entry is in footprint.json in this folder, which holds all {totalEntries:N0} entries in full. " +
+               "That file was written before the limit was applied and this notice was recorded after it. " +
+               "No pattern disappears from the report: a group of one is always shown in full.";
     }
 }

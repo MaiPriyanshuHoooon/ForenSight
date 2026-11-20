@@ -82,7 +82,7 @@ public sealed class ScanRunnerModuleSkipTests
 
         var skippedRun = Assert.Single(result.Metadata.ModulesRun, m => m.Id == skippable.Id);
         Assert.NotNull(skippedRun.IncompleteReason);
-        Assert.Contains("skip", skippedRun.IncompleteReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Stopped by operator", skippedRun.IncompleteReason);
 
         // The scan continued: the module after the skipped one ran to completion and is credited
         // with NO IncompleteReason.
@@ -96,7 +96,7 @@ public sealed class ScanRunnerModuleSkipTests
         // Disclosed in the footprint log — which module, and that it was the operator's action.
         Assert.Contains(result.FootprintEntries, e =>
             e.ModuleId == skippable.Id &&
-            e.Detail.Contains("SKIPPED", StringComparison.Ordinal) &&
+            e.Detail.Contains("stopped by operator", StringComparison.Ordinal) &&
             e.Detail.Contains(skippable.DisplayName, StringComparison.Ordinal));
 
         // A completed run, not a cancelled one — report.html/facts.json were written.

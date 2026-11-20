@@ -19,7 +19,7 @@ public sealed class CaseNumberTests
     public void A_missing_case_number_is_rejected(string? value)
     {
         Assert.False(CaseNumber.IsValid(value));
-        Assert.Equal("A case number is required to continue.", CaseNumber.Validate(value));
+        Assert.Equal("Enter a case number to continue.", CaseNumber.Validate(value));
     }
 
     [Theory]

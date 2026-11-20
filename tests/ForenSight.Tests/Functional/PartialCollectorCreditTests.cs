@@ -50,7 +50,7 @@ public sealed class PartialCollectorCreditTests
 
         // Disclosed, never silent: the footprint states the failure and that the module is partial.
         Assert.Contains(footprint.Snapshot(), e =>
-            e.ModuleId == partial.Id && e.Detail.Contains("failed and was skipped") && e.Detail.Contains("INCOMPLETE"));
+            e.ModuleId == partial.Id && e.Detail.Contains("completed with errors") && e.Detail.Contains("marked incomplete"));
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class PartialCollectorCreditTests
 
         // Selected modules are always named in the report, with why they are empty.
         var credit = Assert.Single(result.Metadata.ModulesRun, m => m.Id == barren.Id);
-        Assert.StartsWith("Collection failed", credit.IncompleteReason);
+        Assert.StartsWith("Completed with errors", credit.IncompleteReason);
         Assert.Contains("nothing was collected", credit.IncompleteReason, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(result.Facts);
     }
@@ -159,7 +159,7 @@ public sealed class PartialCollectorCreditTests
         // A clean zero-fact run is credited as a clean run.
         Assert.Null(result.Metadata.ModulesRun[0].IncompleteReason);
         // A superseded module names the module that covered it, and never ran.
-        Assert.Equal(ModuleRun.NotRunPrefix + "covered by 'Superset' which was also selected — its facts are in that module.",
+        Assert.Equal(ModuleRun.NotRunPrefix + "included in Superset.",
             result.Metadata.ModulesRun[1].IncompleteReason);
         Assert.True(result.Metadata.ModulesRun[1].NotRun);
         Assert.False(subset.WasInvoked);
@@ -175,7 +175,7 @@ public sealed class PartialCollectorCreditTests
         ForenSight.Gui.ViewModels.LiveScanViewModel.ReconcileModuleChecklist(rows, new List<ModuleRun>
         {
             new("clean", "Clean"),
-            new("failed", "Failed", "Collection failed — IOException: x. Nothing was collected."),
+            new("failed", "Failed", "Completed with errors: IOException: x. Nothing was collected."),
             new("notrun", "Not Run", ModuleRun.NotRunPrefix + "not entitled by the current licence.", NotRun: true),
         });
 
@@ -183,7 +183,7 @@ public sealed class PartialCollectorCreditTests
             new[] { ForenSight.Gui.ViewModels.ModuleChecklistState.Complete, ForenSight.Gui.ViewModels.ModuleChecklistState.Incomplete,
                     ForenSight.Gui.ViewModels.ModuleChecklistState.Skipped, ForenSight.Gui.ViewModels.ModuleChecklistState.Skipped },
             rows.Select(r => r.State));
-        Assert.StartsWith("Collection failed", rows[1].IncompleteReason);
+        Assert.StartsWith("Completed with errors", rows[1].IncompleteReason);
         Assert.Null(rows[0].IncompleteReason);
     }
 

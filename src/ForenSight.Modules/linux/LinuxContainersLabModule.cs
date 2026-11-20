@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Linux;
 public sealed class LinuxContainersLabModule : ICollectorModule
 {
     public string Id => "linux.containers.lab";
-    public string DisplayName => "Containers Lab";
+    public string DisplayName => "Containers (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Linux };
 
@@ -29,7 +29,7 @@ public sealed class LinuxContainersLabModule : ICollectorModule
 
         var facts = new List<Fact>();
         Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>
-            ArtifactTierRunner.RunAsync(context, facts, Id, "Containers Lab", tier, collect);
+            ArtifactTierRunner.RunAsync(context, facts, Id, "Containers (Lab)", tier, collect);
 
         var dockerRoot = LinuxContainerPaths.ResolveDockerRoot(Id, context);
         if (LinuxDockerCollector.RootExists(dockerRoot))

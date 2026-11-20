@@ -41,7 +41,7 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         // "FDE Detection" not "Encryption & FDE Detection" — the JSON data blob is embedded via
         // System.Text.Json's default (HTML-safe) encoder, which escapes '&' as \u0026, so a
         // literal '&' never appears in report.html; every other display name is ASCII-plain.
-        var expectedOrder = new[] { "OS Artifacts", "Browser Data", "File Types", "Encryption" };
+        var expectedOrder = new[] { "OS Artefacts", "Browser Data", "File Types", "Encryption" };
 
         // The payload is gzip+base64 in report.html, so the search runs over the decoded island.
         var island = ReportIsland.Json(_f.ReportHtmlAll);
@@ -185,12 +185,12 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         var sequential = Details(_f.FootprintJsonAllSequential);
         var parallel = Details(_f.FootprintJsonAll);
 
-        Assert.Contains(sequential, d => d.StartsWith("Parallel module collection: cap = 1 (operator --parallel-modules)", StringComparison.Ordinal));
+        Assert.Contains(sequential, d => d.StartsWith("Parallel modules: 1 (operator --parallel-modules)", StringComparison.Ordinal));
         Assert.DoesNotContain(sequential, d => d.Contains("' started at ", StringComparison.Ordinal));
 
-        Assert.Single(parallel, d => d.StartsWith("Parallel module collection: cap = ", StringComparison.Ordinal));
-        Assert.Contains(parallel, d => d.StartsWith("Collector 'File Types' started at ", StringComparison.Ordinal));
-        Assert.Contains(parallel, d => d.StartsWith("Collector 'File Types' finished at ", StringComparison.Ordinal));
+        Assert.Single(parallel, d => d.StartsWith("Parallel modules: ", StringComparison.Ordinal));
+        Assert.Contains(parallel, d => d.StartsWith("Module 'File Types' started at ", StringComparison.Ordinal));
+        Assert.Contains(parallel, d => d.StartsWith("Module 'File Types' finished at ", StringComparison.Ordinal));
     }
 
     [Fact]

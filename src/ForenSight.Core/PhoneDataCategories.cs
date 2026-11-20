@@ -11,13 +11,13 @@ public static class PhoneDataCategories
 
     private static readonly Category[] IosCategories =
     {
-        new(Os, "OS Artifacts"), new(Browser, "Browser Data"), new(Comms, "Messages & Calls"),
+        new(Os, "OS Artefacts"), new(Browser, "Browser Data"), new(Comms, "Messages & Calls"),
         new(WhatsApp, "WhatsApp"), new(Photos, "Photos"), new(Notes, "Notes"),
     };
 
     private static readonly Category[] AndroidCategories =
     {
-        new(Os, "OS Artifacts"), new(Comms, "Messages & Calls"), new(Photos, "Photos"), // no WhatsApp: Android's sandbox keeps its databases from a non-root reader
+        new(Os, "OS Artefacts"), new(Comms, "Messages & Calls"), new(Photos, "Photos"), // no WhatsApp: Android's sandbox keeps its databases from a non-root reader
     };
 
     // Sub-artifact → category: the report-groups.json "map" for what each phone module actually emits.

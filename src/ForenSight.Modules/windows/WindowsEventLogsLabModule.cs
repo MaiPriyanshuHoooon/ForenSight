@@ -29,7 +29,7 @@ namespace ForenSight.Modules.Windows;
 public sealed class WindowsEventLogsLabModule : ICollectorModule
 {
     public string Id => "windows.eventlogs.lab";
-    public string DisplayName => "Event Lab";
+    public string DisplayName => "Event Logs (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows };
 

@@ -82,9 +82,9 @@ public sealed class CancelledScanFootprintTests
         Assert.Contains(onDisk, e => e.Kind == FootprintKind.Network && e.Detail == SweepDisclosure);
 
         var marker = Assert.Single(onDisk, e => e.Detail.Contains("SCAN CANCELLED BEFORE COMPLETION"));
-        Assert.Contains("THIS FOOTPRINT LOG IS PARTIAL", marker.Detail);
-        Assert.Contains("facts.json NOT written", marker.Detail);
-        Assert.Contains("report.html NOT written", marker.Detail);
+        Assert.Contains("This Scan Activity Log is partial", marker.Detail);
+        Assert.Contains("facts.json not written", marker.Detail);
+        Assert.Contains("report.html not written", marker.Detail);
 
         Assert.False(File.Exists(Path.Combine(output, "facts.json")));
         Assert.False(File.Exists(Path.Combine(output, "report.html")));
@@ -111,7 +111,7 @@ public sealed class CancelledScanFootprintTests
 
         var marker = Assert.Single(onDisk, e => e.Detail.Contains("SCAN TERMINATED BEFORE COMPLETION"));
         Assert.Contains("IOException: sidecar index volume went away mid-export", marker.Detail);
-        Assert.Contains("THIS FOOTPRINT LOG IS PARTIAL", marker.Detail);
+        Assert.Contains("This Scan Activity Log is partial", marker.Detail);
     }
 
     [Fact]

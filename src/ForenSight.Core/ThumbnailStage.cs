@@ -299,15 +299,15 @@ public static class ThumbnailStage
         var pdfLine = AttachPdfPreviews(result, pdfGroups, pdfHits, thumbsDir, sidecarBaseDirectory, pdfRenderer, footprint, degree, cancellationToken);
 
         footprint.Record(FootprintKind.Other, ModuleId,
-            $"Hit previews (Gateway #16, amended 2026-11-12): {hits:N0} Medium/High/Critical hit(s); {paths.Length:N0} distinct file(s) " +
-            $"qualified for an image preview and each was read at most once; {written:N0} preview(s) written to '{ThumbsFolder}/' inside " +
-            $"the operator's output folder (uncapped, never the target), referenced by {factsWithFile:N0} fact(s); {strips.Values.Sum(l => l.Count):N0} 'seen in' strip picture(s) on {strips.Count:N0} hit(s) (up to {MaxStrip} each, read from '{ThumbsFolder}/' not embedded; a strip picture may come from a place where the value's own occurrence was only Low, or from a byte-identical copy of the hit's file). Not rendered: " +
+            $"Match previews: {hits:N0} Medium, High or Critical matches; {paths.Length:N0} distinct files " +
+            $"qualified for an image preview and each was read at most once; {written:N0} previews written to '{ThumbsFolder}/' inside " +
+            $"the output folder (no limit; never the target), referenced by {factsWithFile:N0} artefacts; {strips.Values.Sum(l => l.Count):N0} 'seen in' strip pictures on {strips.Count:N0} matches (up to {MaxStrip} each, read from '{ThumbsFolder}/', not embedded; a strip picture can come from a place where the value occurred at Low severity, or from a byte-identical copy of the matched file). Not rendered: " +
             (failures.Count == 0 ? "none" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ". " +
-            pdfLine + " Medium hits in non-image, non-PDF files are not opened. " +
-            (refusals.Count == 0 ? "" : "Previews REFUSED without touching the path (a hit's path can be device data naming a share or another drive): " +
-                string.Join("; ", refusals.Select(r => $"{r.Value:N0} hit(s) {r.Key}")) + ". ") +
-            string.Concat(stripRefusals.Select(r => $"{r.Value:N0} strip path(s) refused ({r.Key}). ")) +
-            $"Took {clock.Elapsed.TotalSeconds:F1} s on up to {degree} worker thread(s).");
+            pdfLine + " Medium matches in files that are not images or PDFs are not opened. " +
+            (refusals.Count == 0 ? "" : "Previews refused without opening the path (a matched path can be device data naming a share or another drive): " +
+                string.Join("; ", refusals.Select(r => $"{r.Value:N0} matches {r.Key}")) + ". ") +
+            string.Concat(stripRefusals.Select(r => $"{r.Value:N0} strip paths refused ({r.Key}). ")) +
+            $"Took {clock.Elapsed.TotalSeconds:F1} s on up to {degree} worker threads.");
         return result;
     }
 

@@ -24,7 +24,7 @@ public sealed class MobileCliTests
         Assert.Equal(0, exit);
         Assert.Contains("android:R58N91XYZAB", stdout);
         Assert.Contains("Galaxy A54 5G", stdout);
-        Assert.Contains("Footprint of this command:", stderr);
+        Assert.Contains("Scan Activity Log for this command:", stderr);
         Assert.Contains("spawned", stderr);          // every adb spawn is listed
         Assert.Contains("127.0.0.1:5037", stderr);   // and what adb leaves on this computer
         Assert.Contains(fake.Calls, c => c == "kill-server");

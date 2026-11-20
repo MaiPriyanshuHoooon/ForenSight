@@ -33,7 +33,7 @@ public sealed class AndroidSyslogsModule : ICollectorModule
         }
         if (!PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os))
         {
-            Disclose(context, "Syslogs: not selected by the operator (OS Artifacts), so no bugreport was requested from the phone and nothing was collected.");
+            Disclose(context, "Syslogs: not selected by the operator (OS Artefacts), so no bugreport was requested from the phone and nothing was collected.");
             return Array.Empty<Fact>();
         }
         Disclose(context, "Syslogs: verified on hardware on one Samsung Galaxy M21 (sm-M215F), Android 12 (2026-10-31; live bugreport, logcat and parsing). Other makers and Android versions have not been verified yet; treat an empty or partial result from them with that in mind. " +

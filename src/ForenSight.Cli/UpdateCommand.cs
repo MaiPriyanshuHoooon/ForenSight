@@ -5,26 +5,22 @@ using ForenSight.Modules.Licensing;
 namespace ForenSight.Cli;
 
 /// <summary>
-/// `triage update apply | rollback | status` — the OFFLINE update route (ship plan §1.2 Route B,
-/// §1.6 U2/U3), a thin printer over <see cref="ToolUpdater"/>, which the GUI shares. Nothing here
-/// opens a socket. `update check` (the HQ-only online route) is Phase 2 and deliberately absent.
+/// `triage update apply | rollback | status`: the offline update route, a thin printer over <see cref="ToolUpdater"/>, which the GUI shares. Nothing here opens a socket.
 /// </summary>
 public static class UpdateCommand
 {
     public static Command Create()
     {
-        // A plain text file, not a symlink/junction: symlinks need elevation on Windows and do not
-        // exist on exFAT, which is exactly what a cross-platform field medium is formatted as.
+        // The 'current' pointer is a plain text file: symbolic links need elevation on Windows and do not exist on exFAT.
         var mediumOption = new Option<string?>("--medium")
         {
-            Description = "Tool medium root — the directory holding versions/, the 'current' pointer, cases/ and " +
-                          "sidecar/. Default: resolved from the binary's own location (never a hardcoded path).",
+            Description = "Root folder of the tool medium: the folder holding versions/, the 'current' pointer, cases/ and sidecar/. Default: found from the program's own location.",
         };
 
         var command = new Command("update",
-            "Install, roll back or inspect ForenSight versions on this tool medium. Offline only: these verbs " +
-            "never open a socket. A bundle arrives by hand (email, portal, courier, USB) as three sibling files " +
-            "— the .zip, its .manifest and the .manifest.sig — and `apply` verifies the signature and every file " +
+            "Install, roll back or inspect ForenSight versions on this tool medium. Offline only: these commands " +
+            "never open a network connection. A bundle arrives by hand (email, portal, courier or USB) as three files " +
+            "side by side: the .zip, its .manifest and its .manifest.sig. 'apply' checks the signature and every file " +
             "hash before it writes anything.");
 
         command.Subcommands.Add(ApplyCommand(mediumOption));
@@ -37,13 +33,13 @@ public static class UpdateCommand
     {
         var bundleArgument = new Argument<string>("bundle")
         {
-            Description = "Path to the release bundle .zip. Its .manifest and .manifest.sig must sit beside it.",
+            Description = "Path to the release bundle .zip. Its .manifest and .manifest.sig must be beside it.",
         };
         var apply = new Command("apply",
-            "Verify and install a release bundle. Order is fixed and fails closed at every step: the manifest's " +
-            "Ed25519 signature is checked against the embedded release public key FIRST, then every file's SHA-256 " +
-            "and size, then the payload is extracted to versions/<bundle_version>/ and the 'current' pointer is " +
-            "flipped. It NEVER touches the previously installed version, sidecar/, cases/ or license.forensight.");
+            "Verify and install a release bundle. The steps run in a fixed order and stop at the first failure: " +
+            "the manifest's Ed25519 signature is checked against the embedded release public key, then the SHA-256 and size of every file, " +
+            "then the files are extracted to versions/<bundle_version>/ and the 'current' pointer is changed. " +
+            "The previously installed version, sidecar/, cases/ and license.forensight are never changed.");
         apply.Arguments.Add(bundleArgument);
         apply.Options.Add(mediumOption);
         apply.SetAction(parseResult => Apply(parseResult.GetValue(bundleArgument)!, Medium(parseResult, mediumOption)));
@@ -54,22 +50,19 @@ public static class UpdateCommand
     {
         var forceOption = new Option<bool>("--force-rollback")
         {
-            Description = "Roll back BELOW the signed min_rollback_version floor. The floor exists because an " +
-                          "old version can carry a known flaw, including one in the licence gate itself — but a lab " +
-                          "legally required to re-run on a validated build outranks that. So this is a documented " +
-                          "override, not a locked door: using it is written to the medium's update-disclosure log " +
-                          "and surfaces in the footprint log of every subsequent scan.",
+            Description = "Roll back below the signed min_rollback_version limit. The limit exists because an older version can carry a known flaw, " +
+                          "including one in the licence check. A laboratory that must re-run on a validated build can override it. " +
+                          "Using this option is written to the medium's update-disclosure log and appears in the Scan Activity Log of every later scan.",
         };
         var toOption = new Option<string?>("--to")
         {
-            Description = "Point at this installed version instead of the next one down. Also the way BACK: a lab " +
-                          "that rolled back to re-run a validated build returns to the newer one with --to, since " +
-                          "`apply` refuses to reinstall over a version folder that already exists.",
+            Description = "Switch to this installed version instead of the next one down. It is also the way back: a laboratory that rolled back " +
+                          "to re-run a validated build returns to the newer version with --to, because 'apply' will not reinstall over an existing version folder.",
         };
         var rollback = new Command("rollback",
-            "Flip the 'current' pointer back to the previously installed version (or to --to). Nothing is downloaded, " +
-            "nothing is reconstructed and no version folder is deleted. It does NOT roll back sidecar/ — an examiner " +
-            "returning to a validated build still wants current malware hashes — and it does not touch the licence.");
+            "Change the 'current' pointer back to the previously installed version, or to --to. Nothing is downloaded or rebuilt, " +
+            "and no version folder is deleted. sidecar/ is not rolled back, because an examiner returning to a validated build still needs current " +
+            "malware hashes. The licence is not changed.");
         rollback.Options.Add(toOption);
         rollback.Options.Add(forceOption);
         rollback.Options.Add(mediumOption);
@@ -81,8 +74,8 @@ public static class UpdateCommand
     private static Command StatusCommand(Option<string?> mediumOption)
     {
         var status = new Command("status",
-            "Show the medium root, every installed version, which one 'current' points at, the rollback floor the " +
-            "current version's manifest declares, and any forced-rollback disclosures recorded on this medium.");
+            "Show the medium root, every installed version, the version 'current' points to, the rollback limit declared by the " +
+            "current version's manifest, and any forced-rollback entries recorded on this medium.");
         status.Options.Add(mediumOption);
         status.SetAction(parseResult => Status(Medium(parseResult, mediumOption)));
         return status;
@@ -95,7 +88,7 @@ public static class UpdateCommand
 
     private static int Rollback(string medium, string? to, bool force) => Print(ToolUpdater.Rollback(medium, to, force));
 
-    // A refusal is always the outcome's last line and goes to stderr; everything before it to stdout.
+    // A refusal is the last line of the outcome and goes to stderr; earlier lines go to stdout.
     private static int Print(UpdateOutcome outcome)
     {
         for (var i = 0; i < outcome.Lines.Count; i++)
@@ -110,10 +103,10 @@ public static class UpdateCommand
 
         Console.WriteLine($"Tool medium     : {medium}");
         Console.WriteLine($"Running build   : {status.RunningBuild}");
-        Console.WriteLine($"Current pointer : {current ?? "(none — no 'current' file on this medium)"}");
+        Console.WriteLine($"Current pointer : {current ?? "None (no 'current' file on this medium)"}");
 
         if (status.Installed.Count == 0)
-            Console.WriteLine($"Installed       : (none — {Path.Combine(medium, ToolUpdater.VersionsDir)} holds no version folders)");
+            Console.WriteLine($"Installed       : None ({Path.Combine(medium, ToolUpdater.VersionsDir)} holds no version folders)");
         else
             foreach (var version in status.Installed)
                 Console.WriteLine($"  {(string.Equals(version, current, StringComparison.Ordinal) ? "*" : " ")} {version}" +
@@ -121,15 +114,15 @@ public static class UpdateCommand
 
         if (current is not null)
         {
-            Console.WriteLine($"Rollback floor  : {status.Floor}  ({status.FloorSource})");
-            Console.WriteLine($"Rollback target : {status.RollbackTarget ?? "(none — no older version is installed)"}" +
-                              (status.RollbackTargetBelowFloor ? "  — below the floor, needs --force-rollback" : ""));
+            Console.WriteLine($"Rollback limit  : {status.Floor}  ({status.FloorSource})");
+            Console.WriteLine($"Rollback target : {status.RollbackTarget ?? "None (no older version is installed)"}" +
+                              (status.RollbackTargetBelowFloor ? "  (below the limit; needs --force-rollback)" : ""));
         }
 
         if (status.Disclosures.Count > 0)
         {
             Console.WriteLine($"Disclosures     : {status.Disclosures.Count} recorded on this medium " +
-                              $"({ToolMedium.DisclosureFileName}) — each is repeated in the footprint log of every scan:");
+                              $"({ToolMedium.DisclosureFileName}); each is repeated in the Scan Activity Log of every scan:");
             foreach (var line in status.Disclosures)
                 Console.WriteLine($"  {line}");
         }
