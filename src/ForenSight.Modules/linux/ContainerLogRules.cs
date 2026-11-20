@@ -282,7 +282,7 @@ internal static class ContainerLogRules
                          "this log's collected window is truncated at its start, not its end."
                        : string.Empty) +
                    " Container stdout/stderr is application output, not a record of an actor's action, so it is " +
-                   "collected only where a rule says the line evidences one (Gateway #21 amendment, 2026-09-02). " +
+                   "collected only where a rule says the line evidences one. " +
                    "The complete log is at the path above on the target; --all-container-logs collects it in full.";
         }
     }

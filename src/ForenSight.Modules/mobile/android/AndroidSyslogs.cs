@@ -256,7 +256,7 @@ internal static partial class AndroidSyslogs
         if (zip.MainName is null)
             D("no dumpstate text (main_entry.txt, dumpstate*.txt or bugreport*.txt) was found in the zip, so permission use, trusted ADB keys, log events and running processes were not checked; tombstones and anr files were still read.");
         else
-            D($"main text '{zip.MainName}' read once ({zip.Entries:N0} zip entries, {zip.Sections.Count:N0} wanted section(s) found)" + (zip.Truncated ? "; it hit the size cap, so the tail was not read (incomplete, not empty)" : "") + ".");
+            D($"main text '{zip.MainName}' read once ({zip.Entries:N0} zip entries, {zip.Sections.Count:N0} requested section(s) found)" + (zip.Truncated ? "; it hit the size cap, so the tail was not read (incomplete, not empty)" : "") + ".");
         var missing = WantedSections.Where(w => !zip.Sections.ContainsKey(w)).OrderBy(w => w, StringComparer.Ordinal).ToList();
         if (zip.MainName is not null && missing.Count > 0)
             D($"section(s) not found in the main text, so what they feed was not checked: {string.Join(", ", missing)}.");
@@ -366,8 +366,8 @@ internal static partial class AndroidSyslogs
         D($"{LogEvents}: {logs.Events.Count:N0} act-level row(s) from {string.Join(", ", logs.LinesByBuffer.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key} line(s)"))} " +
           $"({logs.Unparsed:N0} line(s) not in logcat layout). Per rule (lines read → rows): {string.Join("; ", logs.Rules.Where(r => r.Key != "process start (app uids)").OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => $"{r.Key} {r.Value.Lines:N0} → {r.Value.Rows:N0}"))}. " +
           "Everything else stays only in the raw bugreport kept in the case folder (nothing a person did: wake locks, network stats, notifications, job and sync traffic). The live 'logcat -d' capture is kept raw and is not parsed: " +
-          "it is the same buffer as the bugreport's system log (read just before the bugreport started, which is the later and fuller copy because taking a bugreport itself fills the buffer), so parsing both would count one act twice. The bugreport is the single source of rows because it also carries the events and radio buffers.");
-        D($"{ProcessStarts}: {logs.Starts.Count:N0} distinct app process(es) started, from {logs.Rules.GetValueOrDefault("process start (app uids)")?.Lines ?? 0:N0} am_proc_start line(s); {logs.SystemStartsDropped:N0} start(s) of the platform's own uids (under 10000) removed as machinery. " +
+          "it is the same buffer as the bugreport's system log (read just before the bugreport started, which is the later and fuller copy, since taking a bugreport fills the buffer), so parsing both would count one act twice. The bugreport is the single source of rows because it also carries the events and radio buffers.");
+        D($"{ProcessStarts}: {logs.Starts.Count:N0} distinct app process(es) started, from {logs.Rules.GetValueOrDefault("process start (app uids)")?.Lines ?? 0:N0} am_proc_start line(s); {logs.SystemStartsDropped:N0} start(s) of the platform's own uids (under 10000) removed as system activity. " +
           "These rows exist so a known-bad process name can match; they are an inventory, not an act (the phone starts app processes by itself).");
         D($"parse time {watch.Elapsed.TotalSeconds:N1} s.");
         }

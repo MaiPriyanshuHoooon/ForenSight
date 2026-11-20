@@ -51,7 +51,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             return Array.Empty<Fact>();
         }
         Disclose(context, VerificationNote);
-        Disclose(context, "Changes made to this phone (Gateway #26 §8, disclosed by design): USB debugging was enabled by the operator; this " +
+        Disclose(context, "Changes made to this phone: USB debugging was enabled by the operator; this " +
             "computer's ADB public key is stored on the phone. When the Collector app runs, installing it writes to the phone: its APK and " +
             "compiled code under /data/app and /data/dalvik-cache (or the app's oat folder), the package manager's records (packages.xml / " +
             "package-restrictions), the runtime-permission grants (-g) and the usage-stats app-op; uninstalling it at the end removes the " +
@@ -115,7 +115,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         deviceFields["airplane_mode"] = airplane is { } a ? PhoneFacts.Bool(a) : null;
         if (airplane == false)
             Disclose(context, "Android Phone: warning — airplane mode is off. The phone can receive messages, calls and remote-wipe commands " +
-                "while it is being examined (Gateway #26 §8 recommends airplane mode; this is a warning, not a refusal).");
+                "while it is being examined (airplane mode is recommended; this is a warning, not a refusal).");
 
         var selection = context.PhoneCategories;
         bool Wanted(string artifact) => PhoneDataCategories.Selected(selection, CategoryOf(artifact));
@@ -442,7 +442,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             }
             kept.Add(f);
         }
-        Disclose(context, $"Android Phone noise rules (Gateway #26 §7): Installed Applications — {appsDropped:N0} of {appsTotal:N0} package(s) removed " +
+        Disclose(context, $"Android Phone system-activity exclusions: Installed Applications — {appsDropped:N0} of {appsTotal:N0} package(s) removed " +
             "as preinstalled system packages with no launcher entry (libraries, services, overlays: nothing a person opens); user-installed apps and " +
             $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice(s) removed as the " +
             "firmware's own home screen, System ui or keyboard coming to the front between real app switches (named packages that the phone " +

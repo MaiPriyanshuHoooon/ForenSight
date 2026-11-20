@@ -272,7 +272,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
                                  "on the real seeded whiteouts (elevated): System.IO.IOException 'No such " +
                                  "device or address' (errno ENXIO, HResult 6) — the overlayfs whiteout char " +
                                  "device (major/minor 0/0) has no registered driver to dispatch open() to. " +
-                                 "No lstat P/Invoke (Gateway #21 §7 Q3).",
+                                 "lstat is not used.",
             }));
             return default;
         }

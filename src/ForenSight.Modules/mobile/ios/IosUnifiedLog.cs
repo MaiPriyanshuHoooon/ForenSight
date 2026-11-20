@@ -204,7 +204,7 @@ internal static class IosUnifiedLog
             var acc = merged[pass] = Merge(accs[pass]);
             footprint.Record(FootprintKind.Other, moduleId,
                 $"Sysdiagnose unified log pass '{pass.Name}' ({pass.EventClass}): {acc.Rows:N0} matched row(s) → {acc.ByKey.Count:N0} distinct event(s) in {took[pass].TotalSeconds:0.0} s" +
-                (acc.Truncated ? $"; capped at {MaxRowsPerPass} distinct events, later ones were not kept" : "") + $".{string.Concat(notes[pass].Where(n => n is not null))} Kept because {pass.Why}. Predicate: {pass.Predicate}");
+                (acc.Truncated ? $"; capped at {MaxRowsPerPass} distinct events, later ones were not kept" : "") + $".{string.Concat(notes[pass].Where(n => n is not null))} Kept as: {pass.Why}. Predicate: {pass.Predicate}");
         }
 
         var facts = new List<Fact>();

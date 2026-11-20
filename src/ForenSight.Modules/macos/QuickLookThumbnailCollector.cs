@@ -376,7 +376,7 @@ $"(columns seen: {string.Join(", ", thumbCols)}). Schema mismatch; cache skipped
         if (sourcePath.StartsWith("/Volumes/", StringComparison.Ordinal))
             return ("volume-not-mounted",
                 "source path is under /Volumes/ (a non-boot volume) — liveness cannot be checked from " +
-                "within this single-volume snapshot mount; weaker signal per gateway §5/§14, not conflated " +
+                "within this single-volume snapshot mount; a weaker signal, kept apart " +
                 "with a same-volume deletion");
         var livePath = Path.Combine(mountPoint, sourcePath.TrimStart('/'));
         return MacDeletedCollector.CheckLiveness(livePath) switch
@@ -430,7 +430,7 @@ $"(columns seen: {string.Join(", ", thumbCols)}). Schema mismatch; cache skipped
     internal static (string? Base64, string? Note) TryDecode(byte[] bytes, long? width, long? height)
     {
         if (width is not (> 0 and <= MaxThumbnailDimension) || height is not (> 0 and <= MaxThumbnailDimension))
-            return (null, "pixel dimensions not resolvable/out of bounds (gateway §3 schema [TK]) — decode skipped");
+            return (null, "pixel dimensions not resolvable or out of bounds — decode skipped");
         var w = (int)width.Value;
         var h = (int)height.Value;
         if ((long)w * h * 4 != bytes.Length)
@@ -441,7 +441,7 @@ $"(columns seen: {string.Join(", ", thumbCols)}). Schema mismatch; cache skipped
             using var ms = new MemoryStream();
             image.SaveAsPng(ms);
             return (Convert.ToBase64String(ms.ToArray()),
-                "pixel format assumed BGRA32 (gateway §3 [TK], unconfirmed against a real host — RGBA is the cited alternative)");
+                "pixel format assumed BGRA32 (not confirmed on a real host; RGBA is the alternative)");
         }
         catch (Exception ex)
         {

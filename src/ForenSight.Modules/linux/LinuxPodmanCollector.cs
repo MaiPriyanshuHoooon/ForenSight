@@ -21,7 +21,7 @@ internal static class LinuxPodmanCollector
     internal const string SubVolume = "Podman Volume";
     private const int MaxContainers = 5_000;
     // Same posture as Docker's: the read window is a work bound, ContainerLogRules is what decides
-    // what gets collected (Gateway #21 amendment, 2026-09-02).
+    // what gets collected.
     internal const int LogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
     private const int MaxUpperLayerEntries = 100_000;
 

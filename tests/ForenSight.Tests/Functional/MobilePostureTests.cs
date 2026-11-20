@@ -28,7 +28,7 @@ public sealed class MobilePostureTests
         Assert.DoesNotContain("chrome", text);
 
         var clean = Props(("ro.debuggable", "0"), ("ro.secure", "1"), ("ro.boot.verifiedbootstate", "green"));
-        Assert.Equal("none found", AdbSystemCollectors.RootIndicators(clean, new[] { "com.android.chrome" }));
+        Assert.Equal("No root indicators matched", AdbSystemCollectors.RootIndicators(clean, new[] { "com.android.chrome" }));
         Assert.Contains("app list was not collected", AdbSystemCollectors.RootIndicators(clean, null));
         Assert.Null(AdbSystemCollectors.RootIndicators(new Dictionary<string, string>(), new[] { "x" }));
     }
@@ -58,7 +58,7 @@ public sealed class MobilePostureTests
         Assert.Equal("com.work.agent (User 10)", profile);
 
         var (d2, p2) = AdbSystemCollectors.ParseDevicePolicy("Device Policy Manager state:\n  Immutable state:\n    mHasFeature=true\n");
-        Assert.Equal(("none found in dump (parser unverified on hardware)", "none found in dump (parser unverified on hardware)"), (d2, p2));
+        Assert.Equal(("No owner entries matched in the dump (parser not verified on hardware)", "No owner entries matched in the dump (parser not verified on hardware)"), (d2, p2));
         Assert.Equal((null, null), AdbSystemCollectors.ParseDevicePolicy("Can't find service: device_policy"));
         Assert.Equal((null, null), AdbSystemCollectors.ParseDevicePolicy(null));
     }

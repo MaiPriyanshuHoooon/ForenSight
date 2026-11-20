@@ -105,8 +105,7 @@ public sealed class ContentIndexSession : IDisposable
         await File.WriteAllBytesAsync(scratch, opened.Plaintext!, ct);
         CryptographicOperations.ZeroMemory(opened.Plaintext!);
         footprint.Record(FootprintKind.Other, "search.contentindex",
-            $"Index decrypted to off-target ephemeral scratch '{scratch}' (read-only query; shredded on exit). " +
-            "The target/evidence drive is never touched.");
+            $"Index decrypted to scratch space away from the target '{scratch}' (read-only query; deleted on exit). The target drive is not touched.");
 
         SqliteConnection connection;
         Dictionary<string, string> stamp;

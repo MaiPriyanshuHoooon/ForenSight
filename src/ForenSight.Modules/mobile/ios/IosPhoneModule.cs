@@ -142,7 +142,7 @@ public sealed class IosPhoneModule : ICollectorModule
         else if (!posture.ContainsKey("jailbreak_indicators"))
         {
             var apps = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "");
-            posture["jailbreak_indicators"] = IosPosture.Jailbreak(apps) ?? "none of the known jailbreak apps found (installed-app list only; no backup was read)";
+            posture["jailbreak_indicators"] = IosPosture.Jailbreak(apps) ?? "No known jailbreak apps matched in the installed-app list (the backup was not read)";
             posture["mdm_profiles"] = "not reachable (needs the decrypted backup, which was not read)";
         }
         facts[facts.IndexOf(deviceFact)] = deviceFact with { Fields = new Dictionary<string, string?>(deviceFact.Fields.Concat(posture)) };
@@ -270,7 +270,7 @@ public sealed class IosPhoneModule : ICollectorModule
                     posture[BackupStatus] = "NOT COLLECTED — the phone refused to turn on backup encryption (passcode not entered?)";
                     return new BackupParse(facts, inventory);
                 }
-                Disclose(context, "Changes made to this iPhone (Gateway #27 §8): backup encryption was turned on with the temporary password; " +
+                Disclose(context, "Changes made to this iPhone: backup encryption was turned on with the temporary password; " +
                     "it is turned off again at the end of the scan. The phone's backup service logs both.");
             }
 
@@ -379,7 +379,7 @@ public sealed class IosPhoneModule : ICollectorModule
                     ? "iPhone: backup encryption was turned off again; the temporary password is no longer set on the phone."
                     : onRefused
                         ? "iPhone: the phone refused 'encryption on', and 'encryption off' did not confirm either, so the temporary password is " +
-                          $"probably not set. If the phone's backups now ask for a password, it is the one recorded in '{pwPath}'."
+                          $"not confirmed as set. If the phone's backups now ask for a password, it is the one recorded in '{pwPath}'."
                         : $"iPhone: temporary backup password still set — turning backup encryption off did not succeed. The phone still carries the " +
                           $"temporary password recorded in '{pwPath}'; the owner or lab can remove it in " +
                           "Finder/iTunes (uncheck \"Encrypt local backup\") or with 'idevicebackup2 encryption off <password>'.");

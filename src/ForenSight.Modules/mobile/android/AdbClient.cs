@@ -138,7 +138,7 @@ internal sealed partial class AdbClient
         var log = OperatingSystem.IsWindows()
             ? Path.Combine(Path.GetTempPath(), "adb.log")
             : Path.Combine(Path.GetTempPath(), "adb.<uid>.log");
-        return "adb on this computer (disclosed by design, Gateway #26 §8): it runs a server bound to 127.0.0.1:5037 (loopback only) while " +
+        return "adb on this computer: it runs a server bound to 127.0.0.1:5037 (loopback only) while " +
                "ForenSight uses it, stopped with 'adb kill-server' at the end; it keeps this computer's ADB key pair at " +
                $"'{key}' and '{key}.pub' ({keyState}) — the public half is what the phone " +
                $"stores when USB debugging is allowed; and it writes its own log to '{log}'. mDNS discovery is turned off (ADB_MDNS=0) for every " +

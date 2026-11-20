@@ -660,7 +660,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
                     $"Sub-minute {s.Line} session — opened and closed inside the same minute, which is " +
                     "automated terminal/launchd churn rather than a human login. Summarised in the grouped " +
                     $"row for {s.Line} on {s.LoginLocal:yyyy-MM-dd}. Classified only: this record is unchanged " +
-                    "here behind the noise toggle, and present in facts.json in full.";
+                    "here and is in facts.json in full.";
             }
             facts.Add(new Fact(moduleId, "Recently Logged-On Users", FactClassification.SystemContextMetric, fields));
         }
@@ -707,8 +707,7 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
                 ["raw_entry"] =
                     $"{sample.User} opened {members.Count} sub-minute {sample.Line} sessions between " +
                     $"{first.LoginLocal:HH:mm} and {lastOne.LoginLocal:HH:mm} on {first.LoginLocal:yyyy-MM-dd} " +
-                    "(host local time). The individual records are in this table behind the system-noise " +
-                    "toggle, and in facts.json in full.",
+                    "(host local time). The individual records are in this table and in facts.json in full.",
             });
     }
 
