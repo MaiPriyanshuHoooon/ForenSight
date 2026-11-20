@@ -225,9 +225,9 @@ internal static class MftTimelineCollector
             "puts it, never a name denylist" +
             (filterServicing
                 ? "."
-                : " — skipped this run: --keep-servicing-artefacts is set, so all three counts above are 0 " +
+                : " — skipped this run: --keep-servicing-artifacts is set, so all three counts above are 0 " +
                   "by opt-out, not since nothing matched.") +
-            " Re-run with --keep-servicing-artefacts to report them.");
+            " Re-run with --keep-servicing-artifacts to report them.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: Firefox Local profile rule classified {ffLocalStamped:N0} record(s) under a Firefox local profile " +
@@ -236,7 +236,7 @@ internal static class MftTimelineCollector
             "nothing is dropped for them). Classify-then-drop, not a hard exclude: AppData is " +
             "user-writable, so a Medium+ scored hit inside it still survives. The Roaming twin — the " +
             "user's actual browser data — is never touched by this rule." +
-            (filterServicing ? "" : " skipped this run: --keep-servicing-artefacts is set."));
+            (filterServicing ? "" : " skipped this run: --keep-servicing-artifacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: Browser internal folder rule classified {browserIntStamped:N0} record(s) under a browser-internal plumbing " +
@@ -244,7 +244,7 @@ internal static class MftTimelineCollector
             "Firefox ROAMING profile root. Classify-then-drop, not a hard exclude. A loose file directly at " +
             "the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite, places.sqlite …) is never " +
             "touched by this rule." +
-            (filterServicing ? "" : " skipped this run: --keep-servicing-artefacts is set."));
+            (filterServicing ? "" : " skipped this run: --keep-servicing-artifacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: Install folder rule classified {installRootStamped:N0} record(s) under an InstallLocation " +
@@ -253,7 +253,7 @@ internal static class MftTimelineCollector
             "profile root, AppData/Roaming/Local/LocalLow themselves, or equals/is an ancestor of a user-" +
             "content root (Desktop/Documents/Downloads/Pictures/Videos/Music/OneDrive) is rejected before it " +
             "can ever become a marker — an installer cannot claim one of those." +
-            (filterServicing ? "" : " skipped this run: --keep-servicing-artefacts is set."));
+            (filterServicing ? "" : " skipped this run: --keep-servicing-artifacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: Bulk file creation rule collapsed {bulkCreateAbsorbed:N0} row(s) — {BulkCreateMinFiles}+ files " +

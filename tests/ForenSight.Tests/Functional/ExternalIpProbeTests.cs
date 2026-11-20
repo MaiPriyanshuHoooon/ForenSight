@@ -27,11 +27,11 @@ public sealed class ExternalIpProbeTests
 
         var entry = Assert.Single(ctx.Footprint.Snapshot());
         Assert.Equal(FootprintKind.Network, entry.Kind);
-        Assert.Contains("NOT sought", entry.Detail);
+        Assert.Contains("not sought", entry.Detail);
         Assert.Contains("--external-ip", entry.Detail);
         Assert.Contains("No outbound request", entry.Detail);
         // The blank must never read as a finding about the target.
-        Assert.Contains("NOT a finding", entry.Detail);
+        Assert.Contains("not a finding", entry.Detail);
         Assert.DoesNotContain("ipify", entry.Detail);
     }
 

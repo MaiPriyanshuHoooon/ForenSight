@@ -51,7 +51,7 @@ public sealed class ContentExtractionModuleTests
         // footprint line explaining why, instead of wondering why nothing happened.
         Assert.Empty(facts);
         var entry = Assert.Single(context.Footprint.Snapshot());
-        Assert.Contains("--content-extraction was passed WITHOUT --lab", entry.Detail);
+        Assert.Contains("--content-extraction was passed without --lab", entry.Detail);
     }
 
     [Fact]
@@ -355,7 +355,7 @@ public sealed class ContentExtractionModuleTests
         Assert.Equal("ocr-tesseract", fact.Fields["extraction_method"]);
         Assert.Null(fact.Fields["text_content"]); // never a fabricated transcription
         Assert.Contains("not provisioned", fact.Fields["extraction_error"]);
-        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("OCR SKIPPED"));
+        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("OCR skipped"));
     }
 
     /// <summary>

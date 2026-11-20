@@ -169,6 +169,6 @@ public sealed class NtfsCollectionScopeTests : IDisposable
 
     [Fact]
     public void A_whole_volume_scope_still_discloses_that_it_narrowed_nothing() =>
-        Assert.Contains("THE ENTIRE VOLUME",
+        Assert.Contains("the entire volume",
             NtfsCollectionScope.For(Context(), volumeRoot: null).Describe("NTFS $UsnJrnl", kept: 0));
 }

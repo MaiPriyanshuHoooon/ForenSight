@@ -257,7 +257,7 @@ public sealed class CarvingPipelineTests : IDisposable
             Assert.Empty(Kept(facts));
             var surface = facts.Single(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
             Assert.Contains("output write failed", surface.Fields["detail"]);
-            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: output write failed"));
+            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving stopped: output write failed"));
             Assert.Empty(Directory.GetFileSystemEntries(carved));
         }
         finally { File.SetUnixFileMode(carved, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
@@ -303,7 +303,7 @@ public sealed class CarvingPipelineTests : IDisposable
 
             var surface = facts.Single(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
             Assert.Contains("validator read budget exhausted", surface.Fields["detail"]);
-            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: validator read budget exhausted"));
+            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving stopped: validator read budget exhausted"));
             Assert.True(Kept(facts).Count < 4);
         }
         finally { CarvingModule.ValidatorBudgetMultiplier = mult; CarvingModule.ValidatorBudgetFloorBytes = floor; }
@@ -330,7 +330,7 @@ public sealed class CarvingPipelineTests : IDisposable
 
         var surface = Assert.Single(published, f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
         Assert.Contains("cancelled", surface.Fields["detail"]);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: cancelled"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving stopped: cancelled"));
     }
 
     [Fact]
@@ -359,7 +359,7 @@ public sealed class CarvingPipelineTests : IDisposable
 
         var row = Assert.Single(facts, f => f.Fields.ContainsKey("surface_verdict"));
         Assert.Equal("mostly zeros", row.Fields["surface_verdict"]);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("consistent with TRIM"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("matches TRIM"));
     }
 
     [Fact]

@@ -259,12 +259,12 @@ internal static class UsnJrnlCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {ffLocalStamped:N0} row(s) under a Firefox Local profile folder classified as system activity. " +
                 "The Roaming profile is not affected." +
-                (filterServicing ? "" : " Skipped this run: --keep-servicing-artefacts is set."));
+                (filterServicing ? "" : " Skipped this run: --keep-servicing-artifacts is set."));
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {browserIntStamped:N0} row(s) under Firefox Roaming profile internal folders (safebrowsing, datareporting, crashpad, shader cache and similar) classified as system activity. " +
                 "Files directly in the profile root are kept." +
-                (filterServicing ? "" : " Skipped this run: --keep-servicing-artefacts is set."));
+                (filterServicing ? "" : " Skipped this run: --keep-servicing-artifacts is set."));
 
             // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
             // (CLAUDE.md §2a). W-PATHLESS-ATTR's wording spells out the constraint in §3 of that doc:
@@ -282,8 +282,8 @@ internal static class UsnJrnlCollector
                 "Operations recording a deletion or rename are kept." +
                 (filterServicing
                     ? ""
-                    : " Skipped this run: --keep-servicing-artefacts is set, so all six counts are 0.") +
-                " Re-run with --keep-servicing-artefacts to report them.");
+                    : " Skipped this run: --keep-servicing-artifacts is set, so all six counts are 0.") +
+                " Re-run with --keep-servicing-artifacts to report them.");
 
             // W-FINDING-8 part two — disclosed every run, counts included even when zero (CLAUDE.md §2a).
             context.Footprint.Record(FootprintKind.Other, moduleId,

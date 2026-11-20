@@ -225,7 +225,7 @@ public static class ServicingArtifactFilter
                    "in full by Installed Applications, the module whose job that is; this walk reports " +
                    "documents and user artefacts, not the framework files an app shipped with. Files hidden " +
                    "here are still hashed and scanned for malware in full — that pipeline keeps a separate " +
-                   "exclusion list. Re-run with --keep-servicing-artefacts to report them.";
+                   "exclusion list. Re-run with --keep-servicing-artifacts to report them.";
         }
     }
 }

@@ -54,7 +54,7 @@ public sealed class ContentExtractionNoOcrTests
         var scan = Assert.Single(facts, f => f.Fields["path"]!.EndsWith("scan.pdf"));
         Assert.Contains("OCR turned off", scan.Fields["extraction_error"]);
         Assert.Contains(footprint, e => e.Detail.Contains(OffLine, StringComparison.Ordinal));
-        Assert.DoesNotContain(footprint, e => e.Detail.Contains("OCR SKIPPED", StringComparison.Ordinal));
+        Assert.DoesNotContain(footprint, e => e.Detail.Contains("OCR skipped", StringComparison.Ordinal));
         Assert.DoesNotContain(footprint, e => e.Detail.Contains("OCR timing", StringComparison.Ordinal));
         Assert.DoesNotContain(footprint, e => e.Detail.Contains("tesseract is spawned", StringComparison.Ordinal));
     }
@@ -70,7 +70,7 @@ public sealed class ContentExtractionNoOcrTests
         var footprint = context.Footprint.Snapshot();
 
         Assert.Contains(facts, f => f.Fields["path"]!.EndsWith("memo.txt"));
-        Assert.Contains(footprint, e => e.Detail.Contains("OCR SKIPPED", StringComparison.Ordinal));
+        Assert.Contains(footprint, e => e.Detail.Contains("OCR skipped", StringComparison.Ordinal));
         Assert.DoesNotContain(footprint, e => e.Detail.Contains("OCR turned off", StringComparison.Ordinal));
         Assert.DoesNotContain(facts, f => f.Fields.TryGetValue("extraction_error", out var e) && e is not null && e.Contains("OCR turned off"));
     }

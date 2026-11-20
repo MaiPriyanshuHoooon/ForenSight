@@ -190,7 +190,7 @@ public sealed class DeletedFileRecoveryTests
             Assert.Equal(before[f].MtimeEpoch, after.MtimeEpoch);
             Assert.Equal(before[f].CtimeEpoch, after.CtimeEpoch);
         }
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("MAY update the metadata file's atime"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("may update the metadata file's atime"));
 
         // (d)-adjacent: this module never writes to --output at all.
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));

@@ -37,8 +37,8 @@ public sealed class AuditFixTests
 
         Assert.Null(result);
         var entry = Assert.Single(footprint.Snapshot());
-        Assert.Contains("NETWORK path", entry.Detail);
-        Assert.Contains("NOT probed", entry.Detail);
+        Assert.Contains("network path", entry.Detail);
+        Assert.Contains("not probed", entry.Detail);
         Assert.Contains("needs separate legal process", entry.Detail);
     }
 
@@ -148,6 +148,6 @@ public sealed class AuditFixTests
         // "nothing to examine" must not read as "the synced content is here".
         Assert.Contains(footprint.Snapshot(), e =>
             e.Detail.Contains("no cloud-sync folder exists", StringComparison.Ordinal) &&
-            e.Detail.Contains("NOT 'the synced content is present on this disk'", StringComparison.Ordinal));
+            e.Detail.Contains("not 'the synced content is present on this disk'", StringComparison.Ordinal));
     }
 }

@@ -59,7 +59,7 @@ public sealed class VirtualMachineCollectorTests
         Assert.Equal("False", fact.Fields["config_present"]);
         Assert.Equal("locked", fact.Fields["state"]);
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("does NOT resolve on this host", StringComparison.Ordinal));
+            e.Detail.Contains("does not resolve on this host", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class VirtualMachineCollectorTests
         var (_, footprint) = Run(_ => { });
         var entry = Assert.Single(footprint.Snapshot(),
             e => e.Detail.Contains("no hypervisor machine registry", StringComparison.Ordinal));
-        Assert.Contains("NOT 'no virtual machine exists'", entry.Detail);
+        Assert.Contains("not 'no virtual machine exists'", entry.Detail);
     }
 
     [Theory]
@@ -104,10 +104,10 @@ public sealed class VirtualMachineCollectorTests
 
         // Silence about an unscanned filesystem reads as "nothing found". It must not.
         Assert.Equal("False", fact.Fields["contents_examined"]);
-        Assert.Contains("NOT scanned", fact.Fields["examination_note"]!);
+        Assert.Contains("not scanned", fact.Fields["examination_note"]!);
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("CONTENTS WERE NOT EXAMINED", StringComparison.Ordinal) &&
-            e.Detail.Contains("NOT evidence the disk is clean", StringComparison.Ordinal));
+            e.Detail.Contains("contents were not examined", StringComparison.Ordinal) &&
+            e.Detail.Contains("does not show the disk is empty", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed class VirtualMachineCollectorTests
         Assert.Equal("2026-03-01T00:00:00Z", main["modified_utc"]);
         Assert.Equal("False", main["signatureVerified"]);
         Assert.Equal("virtual disk", main["record_type"]);
-        Assert.Contains("HEADER ONLY", main["examination_note"]!);
+        Assert.Contains("header only", main["examination_note"]!);
         Assert.Equal(walk.Take(4).Sum(f => long.Parse(f.Fields["size_bytes"]!)).ToString(), main["size_bytes"]);
         Assert.Equal("3", disks["Virtual Disk-000002.vmdk"].Fields["extent_count"]);
         Assert.Equal("1", disks["lone.qcow2"].Fields["extent_count"]);

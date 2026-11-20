@@ -661,7 +661,7 @@ public sealed class WindowsArtifactsVssTests
         var facts = VssEnumerationCollector.Collect("windows.artifacts.lab", ctx2, reader2, CancellationToken.None);
 
         Assert.Empty(facts); // fail closed — never a fabricated entry
-        var widened = ctx2.Footprint.Snapshot().Single(e => e.Detail.Contains("WIDENED diagnostic", StringComparison.Ordinal));
+        var widened = ctx2.Footprint.Snapshot().Single(e => e.Detail.Contains("widened diagnostic", StringComparison.Ordinal));
         Assert.Contains("entire buffer is zero", widened.Detail);
         Assert.Contains("appears nowhere in the buffer", widened.Detail); // no GUID pattern anywhere — nothing to relocate to
         Assert.Contains("sparse", widened.Detail, StringComparison.OrdinalIgnoreCase); // ExplainCompression's run text — the smoking gun

@@ -546,7 +546,7 @@ public sealed class MacDeletedRecoveryTests
         var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, new List<Fact>(), CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("NOT run") && e.Detail.Contains("--recover-filevault-snapshots"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not run") && e.Detail.Contains("--recover-filevault-snapshots"));
     }
 
     [Fact]
@@ -565,7 +565,7 @@ public sealed class MacDeletedRecoveryTests
         var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, rawFacts, CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SKIPPED") && e.Detail.Contains("raw tier already recovered"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("skipped") && e.Detail.Contains("raw tier already recovered"));
     }
 
     [Fact]
@@ -579,7 +579,7 @@ public sealed class MacDeletedRecoveryTests
         var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, new List<Fact>(), CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SKIPPED") && e.Detail.Contains("no live mount point is known"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("skipped") && e.Detail.Contains("no live mount point is known"));
     }
 
     /// <summary>
@@ -607,7 +607,7 @@ public sealed class MacDeletedRecoveryTests
         var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, new List<Fact>(), CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("unlocked but has NO local Time Machine snapshots"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("unlocked but has no local Time Machine snapshots"));
     }
 
     // ---- F3/F10: DiffSnapshotsAgainstLive (raw-tier diff, pure — no device I/O) ---------------------

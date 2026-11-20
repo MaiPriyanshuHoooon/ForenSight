@@ -158,7 +158,7 @@ public sealed class MetadataNoiseRulesTests
 
         var disclosure = on.Describe("File Activity Timeline", kept: 42);
         Assert.NotNull(disclosure);
-        Assert.Contains("1 framework/build artifact", disclosure);
+        Assert.Contains("1 framework/build artefact", disclosure);
         Assert.Contains("1 installed-application asset file", disclosure);
         Assert.Contains("--keep-servicing-artifacts", disclosure);
     }

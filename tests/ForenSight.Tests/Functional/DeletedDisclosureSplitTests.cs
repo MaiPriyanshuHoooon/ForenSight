@@ -232,7 +232,7 @@ public sealed class DeletedDisclosureSplitTests
         var row = Assert.Single(facts).Fields;
         Assert.StartsWith("overwritten", row["content_state"]);
         Assert.False(row.ContainsKey("sha256") || row.ContainsKey("md5") || row.ContainsKey("hashed_bytes"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("1 content hash(es) were REMOVED", StringComparison.Ordinal));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("1 content hash(es) were removed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public sealed class DeletedDisclosureSplitTests
             filterServicing: false, userDeletionsOnly: true);
 
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("1 verdict=Hide", StringComparison.Ordinal) &&
-            e.Detail.Contains("1 verdict=Drop-but-addressable", StringComparison.Ordinal));
+            e.Detail.Contains("1 unallocated executable", StringComparison.Ordinal) &&
+            e.Detail.Contains("1 operating-system record(s) whose content is still recoverable", StringComparison.Ordinal));
     }
 }

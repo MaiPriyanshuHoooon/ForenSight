@@ -197,7 +197,7 @@ public sealed class PdfPageRenderTests
         PdfPageRender.Render(new[] { new PdfRenderRequest(pdf, "4111111111111111", null) }, Path.Combine(output.Path, ThumbnailStage.ThumbsFolder),
             sidecar.Path, footprint, 1, CancellationToken.None, PdfRenderFixture.DevSignedVerifier(PdfRenderFixture.PinsFor(slot)));
 
-        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("UNAVOIDABLE TRACES")).Detail;
+        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("Unavoidable traces")).Detail;
         Assert.Matches(@"executed 1 time\(s\) from '.+pdf-render'", line);
         if (OperatingSystem.IsMacOS()) Assert.Contains("syspolicyd", line);
     }

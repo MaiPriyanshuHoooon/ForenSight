@@ -613,7 +613,7 @@ public sealed class CarvingModule : ICollectorModule
 
     /// <summary>Why a gzip/zip/wav is machinery rather than a person's file, or null (validator-decoded facts only; executable-bearing archives never qualify).</summary>
     internal static string? ContentDropReason(FormatStructure.Verdict v) =>
-        v.SiriCatalog ? "Siri asset catalogue (macOS)"
+        v.SiriCatalog ? "Siri asset catalog (macOS)"
         : v.WebCache ? "web response / script cache (gzip, no stored name)"
         : v.AppPackage ? "application component package"
         : IsRotatedSystemText(v) ? "rotated system log / man page"

@@ -101,7 +101,7 @@ public sealed class RamAcquisitionModuleTests
 
         Assert.Empty(facts);
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("capture NOT run") && e.Detail.Contains("opt-in only"));
+            e.Detail.Contains("capture not run") && e.Detail.Contains("opt-in only"));
     }
 
     [Fact]
@@ -153,8 +153,8 @@ public sealed class RamAcquisitionModuleTests
         // must still name the manifest-pinning step that a sidecar copy alone does not satisfy.
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("not provisioned") && e.Detail.Contains("normal EXPECTED state") &&
-            e.Detail.Contains("ForenRam") && e.Detail.Contains("SEPARATE PROVISIONING STEP"));
+            e.Detail.Contains("not provisioned") && e.Detail.Contains("normal expected state") &&
+            e.Detail.Contains("ForenRam") && e.Detail.Contains("separate provisioning step"));
     }
 
     [Fact]
@@ -422,7 +422,7 @@ public sealed class RamAcquisitionModuleTests
         var expected = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
             is System.Runtime.InteropServices.Architecture.Arm64 ? "avml-aarch64" : "avml";
         var probe = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("RAM: acquirer probe"));
-        Assert.Contains($"'{expected}' for Linux is PRESENT", probe.Detail);
+        Assert.Contains($"'{expected}' for Linux is present", probe.Detail);
         Assert.Contains("signed-manifest verification PASSED", probe.Detail);
         Assert.Matches("sha256=[0-9a-f]{64}", probe.Detail);
 
@@ -447,7 +447,7 @@ public sealed class RamAcquisitionModuleTests
         var detail = await MemoryAcquirerRunner.ProbeAcquirerAsync(
             SidecarOnlySpec("acquirers/avml"), sidecar.Path, CancellationToken.None);
 
-        Assert.Contains("is PRESENT", detail);
+        Assert.Contains("is present", detail);
         Assert.Contains("signed-manifest verification FAILED", detail);
         Assert.Contains("SWAPPED RESOURCE", detail);
     }
@@ -460,7 +460,7 @@ public sealed class RamAcquisitionModuleTests
         var detail = await MemoryAcquirerRunner.ProbeAcquirerAsync(
             SidecarOnlySpec("acquirers/avml"), sidecar.Path, CancellationToken.None);
 
-        Assert.Contains("is ABSENT", detail);
+        Assert.Contains("is absent", detail);
         Assert.DoesNotContain("verification PASSED", detail);
         Assert.Contains("disclosed skip", detail);
     }
@@ -478,7 +478,7 @@ public sealed class RamAcquisitionModuleTests
 
         var probe = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("RAM: acquirer probe"));
         Assert.Contains("n/a by design", probe.Detail);
-        Assert.Contains("no macOS RAM acquirer exists in the approved gateways", probe.Detail);
+        Assert.Contains("no macOS RAM acquirer is provided", probe.Detail);
     }
 
     // A spec whose embedded name can never resolve, so the probe falls through to the sidecar copy.

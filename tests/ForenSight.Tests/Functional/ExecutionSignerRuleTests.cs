@@ -71,7 +71,7 @@ public sealed class ExecutionSignerRuleTests
             new[] { Row(@"C:\Program Files\Vendor\App\app.exe", "Trusted") }, context, "windows.artifacts", "Amcache");
 
         Assert.False(Stamped(result[0]));
-        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("0 by opt-out", StringComparison.Ordinal));
+        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("the count is 0", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -81,6 +81,6 @@ public sealed class ExecutionSignerRuleTests
         ExecutionSignerRule.Apply(new[] { Row(@"C:\Users\x\a.exe", "Trusted") }, context, "windows.artifacts", "Shimcache");
 
         Assert.Contains(context.Footprint.Snapshot(),
-            e => e.Detail.Contains("Shimcache: R3-2 stamped 0 record(s)", StringComparison.Ordinal));
+            e => e.Detail.Contains("Shimcache: 0 record(s) excluded as system activity", StringComparison.Ordinal));
     }
 }

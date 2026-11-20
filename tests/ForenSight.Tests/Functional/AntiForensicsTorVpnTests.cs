@@ -88,7 +88,7 @@ public sealed class AntiForensicsTorVpnTests
         var (_, footprint) = Run(AntiForensicsCollector.Collect, _ => { });
         var entry = Assert.Single(footprint.Snapshot(),
             e => e.Detail.Contains("no VeraCrypt/TrueCrypt volume history", StringComparison.Ordinal));
-        Assert.Contains("NOT 'no container was ever mounted'", entry.Detail);
+        Assert.Contains("not 'no container was ever mounted'", entry.Detail);
         Assert.Contains("user-clearable", entry.Detail);
     }
 
@@ -109,7 +109,7 @@ public sealed class AntiForensicsTorVpnTests
         Assert.Equal("True", fact.Fields["secure_shred_enabled"]);
         // A config mtime is not a run record, and the fact must not let anyone read it as one.
         Assert.Contains("PROXY", fact.Fields["timestamp_meaning"]!);
-        Assert.Contains("NOT a record that a wipe ran", fact.Fields["timestamp_meaning"]!);
+        Assert.Contains("not a record that a wipe ran", fact.Fields["timestamp_meaning"]!);
     }
 
     // ---- Tor ----
@@ -146,7 +146,7 @@ public sealed class AntiForensicsTorVpnTests
         var (_, footprint) = Run(TorStateCollector.Collect, _ => { });
         var entry = Assert.Single(footprint.Snapshot(),
             e => e.Detail.Contains("no Tor data directory", StringComparison.Ordinal));
-        Assert.Contains("NOT 'Tor was never used'", entry.Detail);
+        Assert.Contains("not 'Tor was never used'", entry.Detail);
     }
 
     // ---- VPN: the security-critical one ----

@@ -84,7 +84,7 @@ public sealed class GamingAndMessagingTests
         var (facts, footprint) = Run(GamingAccountCollector.Collect, _ => { });
         Assert.Empty(facts);
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("NOT 'no gaming account was used'", StringComparison.Ordinal));
+            e.Detail.Contains("not 'no gaming account was used'", StringComparison.Ordinal));
     }
 
     // ---- messaging: the value is in what is NOT read ----
@@ -113,7 +113,7 @@ public sealed class GamingAndMessagingTests
         Assert.DoesNotContain(fact.Fields.Values, v => v is not null && v.Contains(sentinel, StringComparison.Ordinal));
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains(sentinel, StringComparison.Ordinal));
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("RECOGNISED AND DELIBERATELY NOT READ", StringComparison.Ordinal));
+            e.Detail.Contains("recognised and not read", StringComparison.Ordinal));
     }
 
     [Fact]

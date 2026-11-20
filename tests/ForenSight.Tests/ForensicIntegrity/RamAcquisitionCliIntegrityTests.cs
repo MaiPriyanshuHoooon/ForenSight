@@ -64,7 +64,7 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
 
         using var footprint = JsonDocument.Parse(_f.FootprintJson1);
         Assert.Contains(footprint.RootElement.EnumerateArray(), e =>
-            e.GetProperty("Detail").GetString()!.Contains("capture NOT run") &&
+            e.GetProperty("Detail").GetString()!.Contains("capture not run") &&
             e.GetProperty("Detail").GetString()!.Contains("opt-in only"));
     }
 

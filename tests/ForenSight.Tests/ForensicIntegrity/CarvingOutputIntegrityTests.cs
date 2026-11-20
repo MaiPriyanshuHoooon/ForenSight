@@ -53,7 +53,7 @@ public sealed class CarvingOutputIntegrityTests
             var fact = Assert.Single(facts);
             Assert.Equal("Carving Summary", fact.SubArtifact);
             Assert.StartsWith("refused", fact.Fields["surface_verdict"]);
-            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving REFUSED"));
+            Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving refused"));
         }
         finally { CarvingModule.GuardOverride = null; }
     }

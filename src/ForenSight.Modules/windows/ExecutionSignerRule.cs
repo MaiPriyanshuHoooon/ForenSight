@@ -75,7 +75,7 @@ internal static class ExecutionSignerRule
             + "signature and a path under Program Files, Program Files (x86) or ProgramData. "
             + "Unsigned or Untrusted binaries, Trusted binaries in a user's own folder and records with an "
             + "unreadable signature are kept. A record an analyser scores Medium or above is kept."
-            + (optedOut ? " Skipped this run: --keep-servicing-artefacts is set, so the count is 0." : string.Empty));
+            + (optedOut ? " Skipped this run: --keep-servicing-artifacts is set, so the count is 0." : string.Empty));
 
     /// <summary>Amcache records an absolute path with a drive letter; the shared rule works in
     /// volume-relative form, exactly as DocumentContentWindowsRules does for the content walk.</summary>
