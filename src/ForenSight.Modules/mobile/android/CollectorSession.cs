@@ -128,7 +128,7 @@ internal sealed class CollectorSession
             installed = ApkInstalled = true;
 
             if (await _adb.ShellAsync("Collector app", ct, "appops", "set", Package, "GET_USAGE_STATS", "allow") is null)
-                Footprint("The usage-stats app-op could NOT be granted to the Collector app ('appops set' failed), so App Usage will be " +
+                Footprint("The usage-stats app-op could not be granted to the Collector app ('appops set' failed), so App Usage will be " +
                           "reported by the app as an error or as empty. An empty App Usage from this run is not evidence of no app use.");
 
             (exit, stdout, stderr) = await _adb.RunAsync("Collector app", new[] { "forward", "tcp:0", "localabstract:" + socketName }, ct);
@@ -139,7 +139,7 @@ internal sealed class CollectorSession
             }
             port = p;
             Footprint($"adb forwarded 127.0.0.1:{p} (this computer, loopback only) to the app's abstract socket '{socketName}' on the phone over USB. " +
-                      "No network interface is used; the app has no INTERNET permission.");
+                      "No network interface is used; the app has no internet permission.");
 
             if (await _adb.ShellAsync("Collector app", ct, "am", "start", "-W", "-n", Activity, "--es", "nonce", nonce, "--es", "auth", auth) is null)
             {
@@ -181,7 +181,7 @@ internal sealed class CollectorSession
         }
         if (present is null)
         {
-            Footprint($"UNINSTALL NOT CONFIRMED: the Collector app install was interrupted and whether {Package} reached the phone could not be checked. " +
+            Footprint($"uninstall not confirmed: the Collector app install was interrupted and whether {Package} reached the phone could not be checked. " +
                       $"Check with 'adb shell pm path {Package}' and remove it with 'adb uninstall {Package}' or from Settings → Apps.");
             return;
         }
@@ -189,7 +189,7 @@ internal sealed class CollectorSession
         var removed = await TryAsync(() => _adb.RunAsync("Collector app cleanup", new[] { "uninstall", Package }, ct));
         Footprint(removed is { ExitCode: 0 } r && r.StdOut.Contains("Success", StringComparison.Ordinal)
             ? $"Uninstalled the Collector app ({Package}) from the phone."
-            : $"UNINSTALL NOT CONFIRMED: the Collector app ({Package}) may still be installed on the phone. Remove it with 'adb uninstall {Package}' or from Settings → Apps.");
+            : $"uninstall not confirmed: the Collector app ({Package}) may still be installed on the phone. Remove it with 'adb uninstall {Package}' or from Settings → Apps.");
     }
 
     private async Task ReadStreamAsync(int port, AgentStreamParser parser, string streamPath, string secret, CancellationToken ct)
@@ -276,7 +276,7 @@ internal sealed class CollectorSession
             StreamSha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
             StreamBytes = bytes;
             Footprint($"Collector app stream saved to '{streamPath}' exactly as received ({bytes:N0} byte(s), {lines:N0} line(s), SHA-256 {StreamSha256}). " +
-                      (parser.Ended ? "The stream ended normally." : "The stream ended WITHOUT the app's end record — the collection may be partial.") +
+                      (parser.Ended ? "The stream ended normally." : "The stream ended without the app's end record — the collection may be partial.") +
                       (interrupted is null ? "" : $" It was cut off by {interrupted}; artifacts the app had finished are kept, the rest take the ADB fallback.") +
                       (parser.OversizedLines > 0 ? $" {parser.OversizedLines:N0} line(s) longer than {MaxLineBytes / (1024 * 1024)} MiB were not parsed." : ""));
         }

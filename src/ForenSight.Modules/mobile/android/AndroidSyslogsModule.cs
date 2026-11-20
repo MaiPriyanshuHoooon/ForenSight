@@ -36,9 +36,9 @@ public sealed class AndroidSyslogsModule : ICollectorModule
             Disclose(context, "Syslogs: not selected by the operator (OS Artifacts), so no bugreport was requested from the phone and nothing was collected.");
             return Array.Empty<Fact>();
         }
-        Disclose(context, "Syslogs: VERIFIED ON HARDWARE on one Samsung Galaxy M21 (SM-M215F), Android 12 (2026-10-31; live bugreport, logcat and parsing). Other makers and Android versions have not been verified yet; treat an empty or partial result from them with that in mind. " +
+        Disclose(context, "Syslogs: verified on hardware on one Samsung Galaxy M21 (sm-M215F), Android 12 (2026-10-31; live bugreport, logcat and parsing). Other makers and Android versions have not been verified yet; treat an empty or partial result from them with that in mind. " +
             "Changes made to the phone (disclosed by design): 'adb bugreport' asks the phone's dumpstate service for a bugreport; it takes several minutes, shows a notification on the phone, " +
-            "and writes the bugreport zip on the PHONE (under the shell app's bugreports folder) as well as copying it here. ForenSight does not delete that zip; Android removes old ones itself. " +
+            "and writes the bugreport zip on the phone (under the shell app's bugreports folder) as well as copying it here. ForenSight does not delete that zip; Android removes old ones itself. " +
             "'logcat -d' only reads the log buffer and does not clear it. Everything collected is copied into this case folder; nothing else is written to the phone.");
 
         var adb = AdbClient.Create(context.SidecarBaseDirectory, device.Identifier, context.Footprint, Id);
@@ -140,8 +140,8 @@ public sealed class AndroidSyslogsModule : ICollectorModule
                     failure += $" (the leftover zip could not be hashed: {ex.GetType().Name})";
                 }
             }
-            Disclose(context, $"Syslogs: {failure}. " + (partial is null ? "" : $"A zip '{Path.GetFileName(partial)}' was left in the case folder; it may be INCOMPLETE and was hashed but NOT parsed. ") +
-                "Crash history, permission use, trusted ADB keys, log events and running processes were NOT checked (the phone may have refused, or the 10-minute limit passed).");
+            Disclose(context, $"Syslogs: {failure}. " + (partial is null ? "" : $"A zip '{Path.GetFileName(partial)}' was left in the case folder; it may be incomplete and was hashed but not parsed. ") +
+                "Crash history, permission use, trusted ADB keys, log events and running processes were not checked (the phone may have refused, or the 10-minute limit passed).");
         }
 
         TimeSpan? offset = null;
@@ -184,7 +184,7 @@ public sealed class AndroidSyslogsModule : ICollectorModule
             var logSha = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
             evidence.Add("logcat buffer (adb logcat -d)", "log text as this computer saved it (re-encoded line by line)", logSha, total, evidence.StoredAs(path), "kept as a raw capture; not parsed (the bugreport's log sections are parsed instead)");
             Disclose(context, $"Syslogs: the phone's current log buffer (logcat -d, read-only, the buffer is not cleared) was saved to '{path}' " +
-                $"({lines.ToString("N0", CultureInfo.InvariantCulture)} line(s), SHA-256 {logSha}). It is a raw capture only: it is the same buffer as the bugreport's SYSTEM LOG, so parsing both would count one act twice.");
+                $"({lines.ToString("N0", CultureInfo.InvariantCulture)} line(s), SHA-256 {logSha}). It is a raw capture only: it is the same buffer as the bugreport's system log, so parsing both would count one act twice.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

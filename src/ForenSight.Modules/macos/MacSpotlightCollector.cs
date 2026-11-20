@@ -256,8 +256,7 @@ internal static class MacSpotlightCollector
                 // DENIED, never silently folded into "nothing found" — a denial and an empty index
                 // are different forensic facts and must not look the same in the report.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{storeV2}' was DENIED (Permission denied) — this run is unelevated. " +
-                    "The volume Spotlight store requires elevation to read; this is a denial, not an empty result.");
+                    $"{Sub}: listing '{storeV2}' was denied (permission denied); this run is unelevated. The volume Spotlight store needs elevation; this is a denial, not an empty result.");
                 continue;
             }
             catch (DirectoryNotFoundException)
@@ -280,10 +279,7 @@ internal static class MacSpotlightCollector
             // volume's own store yielded zero facts and the footprint could not say why.
             if (storeDirs.Count == 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{storeV2}' EXISTS and was listed successfully but holds no store directory — " +
-                    "this volume has no Spotlight index right now (indexing disabled with 'mdutil -i off', " +
-                    "or the index erased with 'mdutil -E' and not yet rebuilt). Not a denial and not a read " +
-                    "failure: there is nothing on disk here to parse.");
+                    $"{Sub}: '{storeV2}' exists and was listed but holds no store directory. The volume has no Spotlight index now (indexing off with 'mdutil -i off', or the index erased and not yet rebuilt).");
 
             foreach (var storeDir in storeDirs)
             {
@@ -311,10 +307,7 @@ internal static class MacSpotlightCollector
 
         if (!anyStoreDirFound)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: no 'Store-V2/<uuid>' directory was found on any candidate volume this run — " +
-                "either every candidate volume path was absent/denied (see entries above) or none has " +
-                "an active Spotlight index (e.g. 'mdutil -i off', or the index was erased with 'mdutil -E' " +
-                "— gateway ceiling #2: the store is a cache, not a durable log).");
+                $"{Sub}: no 'Store-V2/<uuid>' directory was found on any candidate volume. Every candidate path was absent or denied (see the entries above), or no volume has an active Spotlight index.");
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
@@ -341,8 +334,7 @@ internal static class MacSpotlightCollector
             catch (UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{coreSpotlight}' was DENIED (Permission denied) — this user's " +
-                    "per-user Spotlight index could not be reached. A denial, not an empty index.");
+                    $"{Sub}: listing '{coreSpotlight}' was denied (permission denied); this user's per-user Spotlight index could not be reached.");
                 continue;
             }
             catch (DirectoryNotFoundException) { continue; }
@@ -411,7 +403,7 @@ internal static class MacSpotlightCollector
         foreach (var root in mountedFixed)
             AddCandidate(Path.Combine(root, ".Spotlight-V100"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: read the fixed-path '.Spotlight-V100' of {mountedFixed.Count:N0} mounted volume(s) ({string.Join(", ", mountedFixed)}) — an OS-maintained record of what was done while each was attached, not a scan of the drive; no other path on those volumes was opened.");
+            $"{Sub}: read the fixed-path '.Spotlight-V100' of {mountedFixed.Count:N0} mounted volume(s) ({string.Join(", ", mountedFixed)}). No other path on those volumes was opened.");
 
         return dirs;
     }
@@ -438,10 +430,10 @@ internal static class MacSpotlightCollector
             var kind = TryReadIndexTable(storeDir, 5, true, moduleId, context, diag);
             if (tree is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{storeDir}' has no readable dbStr-4 index table, so the content-type tree cannot be resolved for this store and is left out rather than guessed.");
+                    $"{Sub}: '{storeDir}' has no readable dbStr-4 index table, so the content-type tree is left out for this store.");
             if (kind is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{storeDir}' has no readable dbStr-5 index table, so Kind cannot be resolved for this store and is left out rather than guessed.");
+                    $"{Sub}: '{storeDir}' has no readable dbStr-5 index table, so Kind is left out for this store.");
             indexes = tree is null && kind is null ? null : new SpotlightStoreParser.IndexTables(tree, kind);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -453,13 +445,13 @@ internal static class MacSpotlightCollector
 
         if (diag.Any)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{storeDir}' lookup tables were cut to stay bounded — {diag.ListsCapped:N0} id list(s) over the per-list cap, " +
-                $"{diag.StringsCapped:N0} string(s) over the length cap" + (diag.IdBudgetHit ? ", the table-wide id budget was reached" : "") +
-                (diag.StringBudgetHit ? ", the table-wide string budget was reached" : "") + ". Affected Kind, content-type and attribute names may be truncated or missing; this is a hostile or corrupt store signature.");
+                $"{Sub}: '{storeDir}' lookup tables were cut to stay within limits: {diag.ListsCapped:N0} id list(s) over the per-list limit, " +
+$"{diag.StringsCapped:N0} string(s) over the length limit" + (diag.IdBudgetHit ? ", the table-wide id budget was reached" : "") + (diag.StringBudgetHit ? ", the table-wide string budget was reached" : "") +
+". Kind, content-type and attribute names may be truncated or missing; the store may be damaged.");
         if (attrTable.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{storeDir}' attribute table decoded to zero entries — not a recognizable Spotlight store, skipped.");
+                $"{Sub}: '{storeDir}' attribute table decoded to zero entries and is not a recognisable Spotlight store. Skipped.");
             return;
         }
 
@@ -479,41 +471,26 @@ internal static class MacSpotlightCollector
                 generations.Add((generation, records));
         }
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: path-map entries from a generation whose parse aborted part-way are kept (the sibling generation and the entries already read stand). " +
-            "The liveness check (is the indexed file still on disk) walks each path component without following symlinks or network/automount points, but a live process could swap a directory for a link between two components; that race is not closed.");
+            $"{Sub}: path-map entries from a generation whose parse stopped part-way are kept, as are the sibling generation and the entries already read. " +
+"The check that an indexed file is still on disk does not follow symbolic links or network mount points; a directory swapped for a link between two components is not detected.");
         var before = facts.Count;
         facts.AddRange(MergeGenerationsIntoFacts(moduleId, spotlightRoot, storeDir, generations, ancestors, untrusted, volumeRooted: !perUser));
         if (facts.Skip(before).Any(f => f.Fields.ContainsKey("where_froms")))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: where_froms is download provenance decoded from the Spotlight metadata store. It is recorded by the OS " +
-                "at index time; it is not proof the user performed the download, and the store is a cache whose entries are evicted over time.");
+                $"{Sub}: where_froms is download provenance decoded from the Spotlight metadata store. The OS records it at index time, and the store is a cache whose entries are evicted over time.");
         if (OsCatalogueSkipped + ThirdPartyToolkitToolsKept > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {OsCatalogueSkipped:N0} record(s) were hard-excluded as OS CATALOGUE — the indexed " +
-                "object is one the operating system lists for itself rather than anything a person did: a " +
-                "System Settings pane (com.apple.systempreference.prefpane) or a Siri/Spotlight suggested-action " +
-                "entry written by com.apple.duetexpertd (public.item, whose payload is an application menu-item " +
-                "id). They are in NEITHER facts.json NOR report.html. The filter is on the record's CONTENT " +
-                "TYPE — what the indexed object IS — and deliberately NOT on its bundle id: every row in the " +
-                "per-user CoreSpotlight index carries a com.apple.* bundle id, so a bundle-id rule would also " +
-                "have removed the user's own contacts, calendar events and notes, which Apple daemons write. " +
-                "Contacts, calendar events, notes, reminders and window tabs are kept in full. Per content type " +
-                $"(zero shown): {string.Join("; ", OsCatalogueSkippedByType.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"))}. " +
-                "com.apple.help.topic (Apple Help articles) and com.apple.toolkit.tool (the stock Shortcuts/App Intents action list) were added 2026-11-14; neither carried an interaction attribute on the measured host. " +
-                "com.apple.toolkit.tool is dropped ONLY when its action id (kMDItemIdentifier, else _kMDItemExternalID) starts with com.apple. or is.workflow.; " +
-                $"a third-party app's App Intents action of the same type is kept ({ThirdPartyToolkitToolsKept:N0} kept this run).");
+                $"{Sub}: {OsCatalogueSkipped:N0} record(s) were excluded as system activity: operating-system catalogue entries, namely System Settings panes (com.apple.systempreference.prefpane) and Siri/Spotlight suggested actions written by com.apple.duetexpertd (public.item). " +
+"The filter is on content type, not bundle id, so contacts, calendar events, notes, reminders and window tabs are kept in full. " +
+$"Per content type: {string.Join("; ", OsCatalogueSkippedByType.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"))}. " +
+"com.apple.help.topic (Apple Help articles) and com.apple.toolkit.tool (the stock Shortcuts action list) are also excluded; com.apple.toolkit.tool only when its action id starts with com.apple. or is.workflow. " +
+$"A third-party app's action of the same type is kept ({ThirdPartyToolkitToolsKept:N0} kept this run).");
 
         if (NonHumanOwnedSkipped + discardNotes.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: records were hard-excluded as SYSTEM-OWNED " +
-                $"(set aside while parsing, per generation: {(discardNotes.Count == 0 ? "none" : string.Join("; ", discardNotes))}; " +
-                $"further {NonHumanOwnedSkipped:N0} merged item(s) excluded at the merge) — the indexed " +
-                "file belongs to root or to a daemon account (_kMDItemOwnerUserID below 500, or the " +
-                "unset/nobody sentinel), so the record traces the OS indexing its own files rather than " +
-                "anything a person did (CLAUDE.md §1a). They are in NEITHER facts.json NOR report.html. " +
-                "Records owned by a human account (UID 500+) and records carrying no owner field at all " +
-                "are kept. These records still serve as PATH ANCESTORS for the user files beneath them, " +
-                "so excluding them costs no location evidence.");
+                $"{Sub}: records were excluded as system activity: the indexed file belongs to root or a daemon account (owner id below 500, or the unset or nobody value). " +
+$"Set aside while parsing, per generation: {(discardNotes.Count == 0 ? "none" : string.Join("; ", discardNotes))}; a further {NonHumanOwnedSkipped:N0} merged item(s) were excluded at the merge. " +
+"Records owned by a human account (id 500 or above) and records with no owner field are kept. Excluded records still serve as path ancestors for user files beneath them.");
     }
 
     /// <summary>Reads <c>dbStr-N.map.{offsets,data}</c> as an id-list table, or null when either file is absent or unreadable (the caller discloses the loss).</summary>
@@ -561,7 +538,7 @@ internal static class MacSpotlightCollector
             // Fault isolation (gateway §3): this ONE generation's parse aborted — the sibling
             // generation and every other store directory are unaffected.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: parsing '{path}' aborted on a malformed/hostile store ({ex.GetType().Name}) — isolated; other sources unaffected.");
+                $"{Sub}: parsing '{path}' stopped on a malformed store ({ex.GetType().Name}). Other sources are unaffected.");
             return null;
         }
 
@@ -574,35 +551,32 @@ internal static class MacSpotlightCollector
             records = kept;
         }
         if (stats.RecordsDiscarded + shadowSkipped > 0)
-            discardNotes.Add($"{generation} {stats.RecordsDiscarded:N0}" + (shadowSkipped > 0 ? $" + {shadowSkipped:N0} skipped because store.db marks them system-owned" : ""));
+            discardNotes.Add($"{generation} {stats.RecordsDiscarded:N0}" + (shadowSkipped > 0 ? $" + {shadowSkipped:N0} skipped (store.db marks them system-owned)" : ""));
 
         var causes = stats.TruncationCauses is { Count: > 0 } c
             ? " Stopped at: " + string.Join("; ", c.OrderByDescending(k => k.Value).Take(5).Select(k => $"{k.Key} x{k.Value:N0}")) + "."
             : "";
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: parsed '{path}' — {stats.BlocksDecoded:N0}/{stats.BlocksTotal:N0} data blocks decompressed " +
-            $"({stats.BlocksFailedDecompress:N0} failed, {stats.BlocksUnrecognizedMagic:N0} non-data blocks skipped). " +
-            $"{stats.RecordsWalked:N0} record headers were walked and {stats.AncestorsRecorded:N0} (item, parent, name) triples fed the path map; " +
-            $"{stats.RecordsParsed:N0} records were kept with a full property list ({stats.RecordsDiscarded:N0} more were decoded and set aside as system-owned), " +
-            $"{stats.RecordsMalformedSkipped:N0} malformed/skipped, and {stats.RecordsPropertyLoopTruncated:N0} were dropped because their property list " +
-            "could not be decoded to its declared length (those contribute only their header and file name to the path map, never a fact; a name decoded after other properties marks every path through it as not reconstructed)." + causes +
-            $" {stats.PropertiesDecoded:N0} property values decoded." +
-            (stats.BlocksCutShort > 0 ? $" {stats.BlocksCutShort:N0} block walk(s) ended on a zero or oversized record length, so the remainder of those blocks was NOT walked." : "") +
-            (stats.RecordCapHit ? $" TRUNCATED: the {MaxRecordsPerFile:N0}-record retention cap was reached; {stats.RecordsPastCap:N0} further records reached past the cap and were read for names only: they were NOT evaluated for ownership or emitted ({stats.PastCapTruncated:N0} of them could not even yield a name). " +
-                "A name read this way is trusted only when it is the record's first property; any other is marked unproven, so paths through it are reported as not reconstructed." +
-                (!stats.TimeBudgetHit && stats.BlocksCutShort == 0 && !stats.AncestorCapHit ? " Every record was still walked for the path map." : "") : "") +
-            (stats.AncestorCapHit ? " TRUNCATED: the path map reached its hard entry cap, so later records are missing from it and their paths are reported as not reconstructed." : "") +
-            (stats.TimeBudgetHit ? $" TRUNCATED: hit the {ParseBudget.TotalMinutes:N0}-minute parse budget for this file, so records after that point are in NEITHER the facts NOR the path map." : ""));
+            $"{Sub}: parsed '{path}'. {stats.BlocksDecoded:N0}/{stats.BlocksTotal:N0} data blocks decompressed " +
+$"({stats.BlocksFailedDecompress:N0} failed, {stats.BlocksUnrecognizedMagic:N0} non-data blocks skipped). " +
+$"{stats.RecordsWalked:N0} record headers were walked and {stats.AncestorsRecorded:N0} (item, parent, name) triples fed the path map. " +
+$"{stats.RecordsParsed:N0} records were kept with a full property list ({stats.RecordsDiscarded:N0} more were set aside as system-owned), " +
+$"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.RecordsPropertyLoopTruncated:N0} were dropped because their property list could not be decoded to its declared length " +
+"(they add only a header and file name to the path map)." + causes + $" {stats.PropertiesDecoded:N0} property values decoded." +
+(stats.BlocksCutShort > 0 ? $" {stats.BlocksCutShort:N0} block walk(s) ended on a zero or oversized record length; the rest of those blocks was not walked." : "") +
+(stats.RecordCapHit ? $" Truncated: the {MaxRecordsPerFile:N0}-record retention limit was reached. {stats.RecordsPastCap:N0} further records were read for names only and not checked for ownership or reported ({stats.PastCapTruncated:N0} gave no name). " +
+    "A name read this way is trusted only when it is the record's first property; otherwise paths through it are marked not reconstructed." +
+    (!stats.TimeBudgetHit && stats.BlocksCutShort == 0 && !stats.AncestorCapHit ? " Every record was still walked for the path map." : "") : "") +
+(stats.AncestorCapHit ? " Truncated: the path map reached its entry limit, so paths through later records are marked not reconstructed." : "") +
+(stats.TimeBudgetHit ? $" Truncated: the {ParseBudget.TotalMinutes:N0}-minute parse budget for this file was reached, so later records are in neither the artefacts nor the path map." : ""));
 
         if (bytes.LongLength >= MaxStoreFileBytes)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{path}' is at least {MaxStoreFileBytes / (1024 * 1024):N0}MB — only that much of the file " +
-                "was read and parsed (per-file size cap); records past that point in the file are NOT represented.");
+                $"{Sub}: '{path}' is at least {MaxStoreFileBytes / (1024 * 1024):N0} MB. Only that much was read; later records in the file are not represented.");
 
         if (records.Count > 0 && !records.Any(r => r.Properties.Count > 0))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried any recognizable " +
-                "property (every property loop stopped on its very first entry) — no facts emitted from this file.");
+                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried a recognisable property. No artefacts were emitted from this file.");
 
         return records;
     }
@@ -1030,8 +1004,7 @@ internal static class MacSpotlightCollector
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: reading '{path}' via the standard file API — no macOS raw-volume-bypass route exists " +
-                "in this codebase yet (disclosed fallback, may touch this file's atime).");
+                $"{Sub}: read '{path}' with the standard file API; this may update the file's access time.");
             long take = Math.Min(stream.Length, MaxStoreFileBytes);
             var buffer = new byte[take];
             int total = 0, n;
@@ -1043,8 +1016,7 @@ internal static class MacSpotlightCollector
         {
             // Gateway §8 ceiling #1: unelevated denial is disclosed as DENIED, never as empty.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: reading '{path}' was DENIED (Permission denied) — this run is unelevated. " +
-                "This is a denial, not an empty/absent result.");
+                $"{Sub}: reading '{path}' was denied (permission denied); this run is unelevated. This is a denial, not an empty result.");
             return null;
         }
         catch (FileNotFoundException)

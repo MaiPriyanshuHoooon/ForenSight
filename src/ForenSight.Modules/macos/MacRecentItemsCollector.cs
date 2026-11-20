@@ -151,17 +151,12 @@ internal static class MacRecentItemsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {files.Count} shared-file-list file(s) read across every .sfl2/.sfl3/.sfl4 generation " +
-            $"(older generations are kept by macOS and hold entries the current list has dropped) — " +
-            $"{decoded} yielded exact target paths by decoding their embedded Apple bookmark blobs, " +
-            $"{fallback} fell back to filtered string-table recovery. Per-entry access timestamps require a " +
-            "full NSKeyedArchiver unpack and are not recovered.");
+            $"{Sub}: {files.Count} shared-file-list file(s) read across every .sfl2/.sfl3/.sfl4 generation (older generations hold entries the current list has dropped). " +
+$"{decoded} gave exact target paths from their embedded Apple bookmark data; {fallback} used filtered string-table recovery. " +
+"Per-entry access times are not recovered.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: 'com.apple.recentitems.plist' not attempted — verified not present at any single, " +
-            "documented location on a modern macOS host (see class doc). '.DS_Store' deferred entirely — " +
-            "Apple's buddy-allocator B-tree format is a bigger parser lift than this Live-tier pass " +
-            "justifies (ponytail, see class doc).");
+            $"{Sub}: 'com.apple.recentitems.plist' and '.DS_Store' are not read.");
 
         return facts;
     }

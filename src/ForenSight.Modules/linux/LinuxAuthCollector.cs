@@ -436,13 +436,9 @@ internal static class LinuxAuthCollector
             return;
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubAuthLog}: NOT parsed this scan — {string.Join(", ", present)} exist(s) but was skipped because " +
-            $"journald already yielded {journaldCount:N0} authentication event(s). On a systemd host rsyslog writes " +
-            "these files FROM the journal, so they are the same events in a second format; parsing both listed every " +
-            "logon and sudo command twice under two sub-artifact names. journald is preferred because it carries " +
-            "structured fields the text line does not (uid, pid, executable path, systemd unit, boot id). If journald " +
-            "yields NOTHING — no journal, or an unreadable one — these files are parsed in full instead, so a host " +
-            "without a journal loses no coverage. Read the file directly to see the text form.");
+            $"{SubAuthLog}: not parsed this scan. {string.Join(", ", present)} exist(s) but journald already yielded {journaldCount:N0} authentication event(s). " +
+"On a systemd host rsyslog writes these files from the journal, so parsing both would list every logon and sudo command twice. " +
+"journald is preferred as it carries uid, pid, executable path, systemd unit and boot id. If journald yields nothing, these files are parsed in full.");
     }
 
     /// <summary>systemd-era replacements for utmp/lastlog, shipped by openSUSE, Fedora 41+ and Debian
@@ -469,13 +465,11 @@ internal static class LinuxAuthCollector
         int journald = facts.Count(f => f.SubArtifact == SubJournald);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubUtmp}: logon-source coverage — PRESENT: {(present.Count == 0 ? "none" : string.Join(", ", present))}. " +
-            $"ABSENT: {(absent.Count == 0 ? "none" : string.Join(", ", absent))}. " +
-            $"journald contributed {journald:N0} logon event(s). " +
-            "systemd 258+ (Ubuntu 26.04+) drops utmp entirely and most distros no longer install the " +
-            "'last'/'lastb' tools, so on such hosts wtmp/btmp are sparse or stale and journald plus " +
-            "wtmpdb/lastlog2 carry the real record. An ABSENT source is a missing RECORDING mechanism, " +
-            "NOT evidence that no logons happened.");
+            $"{SubUtmp}: logon-source coverage. Present: {(present.Count == 0 ? "none" : string.Join(", ", present))}. " +
+$"Absent: {(absent.Count == 0 ? "none" : string.Join(", ", absent))}. " +
+$"journald contributed {journald:N0} logon event(s). " +
+"systemd 258 and later drop utmp and many distributions no longer install 'last' and 'lastb', so wtmp and btmp may be sparse or stale there; journald and wtmpdb/lastlog2 hold the record. " +
+"An absent source is a missing recording mechanism; it does not show that no logons happened.");
     }
 
     // ---- wtmp / btmp / utmp --------------------------------------------------------------------
@@ -490,12 +484,10 @@ internal static class LinuxAuthCollector
         var records = ParseUtmpRecords(bytes);
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{SubUtmp}: '{path}' parsed as the {recordSize}-byte glibc struct utmp layout " +
-            $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv — aarch64/riscv64-class writer" : "32-bit ut_session/ut_tv — x86-64-class writer")}), " +
-            $"detected from the record contents, not from this host's architecture.");
+$"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-class writer" : "32-bit ut_session/ut_tv, x86-64-class writer")}), detected from the record contents, not from this host's architecture.");
         if (bytes.Length % recordSize != 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubUtmp}: '{path}' length ({bytes.Length:N0} bytes) is not a multiple of the {recordSize}-byte " +
-                "record size — trailing partial record, if any, was discarded rather than guessed at.");
+                $"{SubUtmp}: '{path}' length ({bytes.Length:N0} bytes) is not a multiple of the {recordSize}-byte record size. Any trailing partial record was discarded.");
 
         return records.Take(MaxRecords).Select(r => ToFact(moduleId, sourceKind, path, r)).ToList();
     }
@@ -732,50 +724,34 @@ internal static class LinuxAuthCollector
         facts = AggregateSshSessionLifecycle(facts, out var mergedLifecycle);
         if (mergedLifecycle > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {mergedLifecycle:N0} record(s) were MERGED into the SSH session lifecycle they " +
-                "belong to. sshd-session writes login_success, session_opened and session_closed as three separate " +
-                "journal entries for one connection; reporting each as its own row counted one session three times " +
-                "over. Grouping starts a fresh session at every 'login_success' for the same pid — that event never " +
-                "repeats mid-session on this host — so a pid reused hours or days later by an unrelated connection " +
-                "is never fused into the session it did not belong to. The surviving row carries a 'session_state' " +
-                "naming the lifecycle it absorbed, a 'record_count', and every original line in its 'raw_line'. A " +
-                "session_opened/session_closed pair with no preceding login_success in this log, or a login_success " +
-                "with no close because the log ended mid-session, is kept as its own row — an incomplete session is " +
-                "the more interesting case, not less.");
+                $"{SubJournald}: {mergedLifecycle:N0} record(s) were merged into the SSH session they belong to. " +
+"sshd-session writes login_success, session_opened and session_closed as three journal entries for one connection, so each connection is one row. " +
+"A new session starts at every 'login_success' for the same pid, so a reused pid is never joined to an unrelated session. " +
+"The row carries a 'session_state', a 'record_count' and every original line in 'raw_line'. " +
+"A session_opened/session_closed pair with no login_success in this log, or a login_success with no close at the end of the log, stays as its own row.");
         if (mergedInstants > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {mergedInstants:N0} record(s) were MERGED into a sibling logged at the SAME " +
-                "instant by the SAME process. One act writes several PAM lines at one timestamp — an sshd login " +
-                "emits its accounting, credential and session lines together — and reporting each as its own row " +
-                "inflated one event into several. The surviving row carries a 'record_count' and every original " +
-                "line in its 'raw_line'; nothing is discarded.");
+                $"{SubJournald}: {mergedInstants:N0} record(s) were merged into a sibling logged at the same instant by the same process. " +
+"One act writes several PAM lines at one timestamp (an sshd login writes its accounting, credential and session lines together). " +
+"The row carries a 'record_count' and every original line in 'raw_line'.");
         if (mergedSessions > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {mergedSessions:N0} sudo PAM session record(s) were MERGED into the elevation " +
-                "they bracket, not dropped. sudo writes 'session opened' -> 'COMMAND=...' -> 'session closed' for " +
-                "one elevation, sharing a pid within seconds; the command row now carries a 'session_state' naming " +
-                "the lifecycle it absorbed, a 'record_count', and every original line in its 'raw_line'. An " +
-                "elevation whose command this build could not classify, or whose session was still open when the " +
-                "log ended, is left as its own row — an unaccounted-for elevation is the more interesting case.");
+                $"{SubJournald}: {mergedSessions:N0} sudo PAM session record(s) were merged into the elevation they bracket. " +
+"sudo writes 'session opened', 'command=...' and 'session closed' for one elevation, sharing a pid within seconds. " +
+"The command row carries a 'session_state', a 'record_count' and every original line in 'raw_line'. " +
+"An elevation whose command could not be classified, or whose session was still open when the log ended, stays as its own row.");
 
         if (joinedContinuations > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {joinedContinuations:N0} sudo continuation record(s) were JOINED into the head " +
-                "line they wrap, not reported as their own row. sudo wraps a command line longer than " +
-                "syslog_maxlen across several journal entries sharing one pid, each continuation prefixed " +
-                "'[...] ' -- reporting them as separate event-less rows both inflated the count and truncated " +
-                "the COMMAND= text on the head row.");
+                $"{SubJournald}: {joinedContinuations:N0} sudo continuation record(s) were joined into the head line they wrap. " +
+"sudo splits a command line longer than syslog_maxlen across several journal entries sharing one pid, each prefixed '[...] '.");
 
         if (machineSessions > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {machineSessions:N0} machine-generated PAM session event(s) were NOT reported. " +
-                "systemd opens and closes a session for every cron job, timer and logind bookkeeping unit, each " +
-                "producing an open/close pair shaped exactly like a human login; on this host they buried the " +
-                "interactive logins an investigation reads. Dropped only when the event is a session open/close AND " +
-                "it is a cron/atd/systemd-user PAM session, a logind class=manager/background session, or comes " +
-                "from a producer no person goes through. A login success or failure, a sudo command, and any " +
-                "message this classifier did not recognise are ALWAYS kept, whatever produced them. The cron job " +
-                "itself is still recorded by its CMD line in the journal.");
+                $"{SubJournald}: {machineSessions:N0} machine-generated PAM session event(s) were excluded as system activity. " +
+"systemd opens and closes a session for every cron job, timer and logind unit, in the same shape as an interactive login. " +
+"Excluded only when the event is a session open or close from a cron, atd or systemd-user PAM session, a logind manager or background session, or a producer no person goes through. " +
+"A login success or failure, a sudo command and any message not recognised are always kept. The cron job itself is recorded by its cmd line.");
 
         return facts;
     }
@@ -821,8 +797,7 @@ internal static class LinuxAuthCollector
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubSqliteLogons}: '{path}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped. " +
-                "Schema drift is possible; this reader targets the upstream wtmpdb/lastlog2 schemas.");
+                $"{SubSqliteLogons}: '{path}' query failed ({ex.GetType().Name}: {ex.Message}). Skipped; the reader targets the upstream wtmpdb and lastlog2 schemas, which may have changed.");
             return Array.Empty<Fact>();
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
@@ -1073,9 +1048,7 @@ internal static class LinuxAuthCollector
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: read '{path}' via a standard file API — no Linux raw-volume-bypass route exists " +
-                "in this codebase yet (same disclosed-fallback posture every macOS collector in this suite " +
-                "already takes); may touch atime on a strictatime mount.");
+                $"{sub}: read '{path}' with a standard file API; this may update access time on a strictatime mount.");
             // M3: a generous explicit cap (matching LinuxTextLogReader's own text-log cap and
             // JournaldCollector's precedent for its artifact type) — a wtmp/lastlog on a long-lived,
             // heavily-used host can legitimately exceed BoundedFileReader's general 64MB default.
@@ -1087,15 +1060,13 @@ internal static class LinuxAuthCollector
             // mislabelled BOTH failure modes identically ("likely permission-restricted"), which
             // sends an examiner chasing the wrong cause for a perfectly normal large log file.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' exceeded the {LinuxTextLogReader.DefaultMaxBytes / (1024 * 1024):N0}MB " +
-                $"read-size cap ({ex.Message}) — skipped; a large file on a long-lived host is a normal " +
-                "size issue, not a permissions problem.");
+                $"{sub}: '{path}' exceeded the {LinuxTextLogReader.DefaultMaxBytes / (1024 * 1024):N0} MB read-size limit ({ex.Message}) and was skipped; a large file is a size issue, not a permissions problem.");
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{sub}: '{path}' unreadable ({ex.GetType().Name}) — likely permission-restricted. Skipped.");
+                $"{sub}: '{path}' unreadable ({ex.GetType().Name}); a permission restriction may apply. Skipped.");
             return null;
         }
     }

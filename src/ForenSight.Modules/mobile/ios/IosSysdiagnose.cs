@@ -340,7 +340,7 @@ internal static class IosSysdiagnose
             try { run(); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                D($"{name}: FAILED — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
+                D($"{name}: failed — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
             }
         }
 
@@ -394,14 +394,14 @@ internal static class IosSysdiagnose
         Step(PhoneFacts.ProcessActivity, () =>
         {
             var logs = bundle.Files.GetValueOrDefault(Kind.Powerlog);
-            if (logs is null) { D($"{PhoneFacts.ProcessActivity}: powerlog_*.PLSQL {Where(Kind.Powerlog)}."); return; }
+            if (logs is null) { D($"{PhoneFacts.ProcessActivity}: powerlog_*.plsql {Where(Kind.Powerlog)}."); return; }
             foreach (var log in logs)
             {
                 var notes = new List<string>();
                 var rows = IosParsers.ProcessActivity(moduleId, log.Path, log.Rel, ps?.StockNames ?? new HashSet<string>(), ps?.AllNames ?? new HashSet<string>(), notes, ct, out var distinct, out var removed);
                 facts.AddRange(rows);
                 D($"{PhoneFacts.ProcessActivity}: found at {log.Rel}; {string.Join(" | ", notes)}. {distinct:N0} distinct process(es) → {rows.Count:N0} row(s) emitted, none removed here; {removed:N0} carry runs_at_stock_path=true (same name running at a stock path in ps.txt" +
-                  $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); the noise classifier drops those unless an indicator hit rescues them. This drop is decided by process NAME: a name that ps.txt also shows at a non-stock path is never treated as stock. The bundle id is never used as a stock signal.");
+                  $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); the noise classifier drops those unless an indicator hit rescues them. This drop is decided by process name: a name that ps.txt also shows at a non-stock path is never treated as stock. The bundle id is never used as a stock signal.");
             }
         });
 
@@ -426,7 +426,7 @@ internal static class IosSysdiagnose
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                D($"{PhoneFacts.UnifiedLogEvents}: FAILED — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
+                D($"{PhoneFacts.UnifiedLogEvents}: failed — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
             }
         }
         return facts;

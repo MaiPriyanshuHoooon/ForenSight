@@ -367,18 +367,11 @@ internal static class ContainerLogRules
     public static void DiscloseRuleset(string moduleId, string sub, CollectionContext context)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: container log lines are collected under an ENUMERATED SECURITY-INDICATOR RULESET, which " +
-            "formally supersedes Gateway #21 §7 Q1 ('Lab = full logs') by operator decision 2026-09-02. A line " +
-            "is collected only if it matches one of these rules, and the rule that matched is recorded on the " +
-            "fact as 'matched_rule': " +
-            string.Join("; ", Describe().Select(r => $"{r.Name} — {r.Rationale}")) +
-            $". Collected lines are then capped at {DefaultMaxLinesPerContainer:N0} per container, oldest first. " +
-            "THE LIMITATION, stated rather than implied: the keyword/PII/known-hash analyzers run over collected " +
-            "facts, so a log line no rule matched is not merely absent from the report — it was never offered to " +
-            "the matching engine, and nothing else in this tool reads the container storage root. Each fact's " +
-            "'source_file' and each log's 'Container Log Summary' name where the complete log sits on the target. " +
-            "Re-run with --all-container-logs for the unfiltered, uncapped read. Container identity, lifecycle, " +
-            "image, bind mounts, privilege/network posture, volumes, the writable upper layer and its whiteouts " +
-            "are NOT affected by any of this and are collected in full.");
+            $"{sub}: container log lines are collected under a fixed set of security-indicator rules. " +
+"A line is collected only when it matches a rule, and the rule is recorded on the artefact as 'matched_rule': " + string.Join("; ", Describe().Select(r => $"{r.Name} - {r.Rationale}")) +
+$". Collected lines are capped at {DefaultMaxLinesPerContainer:N0} per container, oldest first. " +
+"A line no rule matched is not in the report and is not seen by the keyword, pattern or hash analysers. " +
+"Each artefact's 'source_file' and each 'Container Log Summary' name where the complete log sits on the target. " +
+"--all-container-logs reads every line without a limit. Container identity, lifecycle, image, bind mounts, privilege and network settings, volumes, the writable upper layer and its whiteouts are collected in full.");
     }
 }

@@ -34,10 +34,8 @@ public sealed class LinuxContainersModule : ICollectorModule
         if (!dockerFound && !podmanRootfulFound && podmanRootlessFound.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Containers: no container runtime found — none of the Docker/podman storage roots resolved " +
-                $"to an existing directory (checked '{dockerRoot}', '{podmanRootfulRoot}'" +
-                (podmanRootlessRoots.Count > 0 ? $", and rootless podman under {podmanRootlessRoots.Count} user home(s)" : "") +
-                "). One clean disclosure rather than several silent empties.");
+                "Containers: no container runtime found. None of the Docker or podman storage roots exists " +
+$"('{dockerRoot}', '{podmanRootfulRoot}'" + (podmanRootlessRoots.Count > 0 ? $", and rootless podman under {podmanRootlessRoots.Count} user home(s)" : "") + ").");
             return Array.Empty<Fact>();
         }
 

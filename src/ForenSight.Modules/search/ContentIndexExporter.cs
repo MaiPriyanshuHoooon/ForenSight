@@ -112,7 +112,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
                     {
                         softCapWarned = true;
                         footprint.Record(FootprintKind.Other, "search.contentindex",
-                            $"Content index SOFT CAP exceeded: indexed text passed {_softCapBytes:N0} bytes " +
+                            $"Content index soft cap exceeded: indexed text passed {_softCapBytes:N0} bytes " +
                             $"(soft cap, tunable via --index-soft-cap-mb). Indexing continues — no hard cap in v1 " +
                             " — but the resulting.db on --output media may be large.");
                     }
@@ -128,7 +128,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
             {
                 // Degrade, never abort the scan: facts.json and the report still get written; no index, no plaintext file.
                 footprint.Record(FootprintKind.Other, "search.contentindex",
-                    $"Content-search index NOT EXPORTED — the in-memory index could not be serialized ({ex.GetType().Name}: {ex.Message}). " +
+                    $"Content-search index not exported — the in-memory index could not be serialised ({ex.GetType().Name}: {ex.Message}). " +
                     "No content-index.fts.db was written and no plaintext copy of the index exists on any disk; the in-memory " +
                     "copy was discarded. facts.json and report.html are unaffected. Re-run with --export-index on a build whose " +
                     "bundled SQLite exports sqlite3_serialize.");
@@ -150,10 +150,10 @@ public sealed class ContentIndexExporter : IContentIndexExporter
             : "licence + controller-serial HKDF — unreadable off the creating USB";
 
         footprint.Record(FootprintKind.Other, "search.contentindex",
-            $"Content-search index EXPORTED to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +
-            $"CONTAINS EXTRACTED EVIDENCE CONTENT AT REST — full document/OCR interiors + any PII therein — " +
+            $"Content-search index exported to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +
+            $"contains extracted evidence content at rest — full document/OCR interiors + any PII therein — " +
             $"encrypted with AES-256-GCM; key class: {keyClassName}. Indexed {indexedFactCount:N0} of " +
-            $"{facts.Count:N0} facts ({indexedTextBytes:N0} bytes of text). This is a deliberate, " +
+            $"{facts.Count:N0} artefacts ({indexedTextBytes:N0} bytes of text). This is a deliberate, " +
             "operator-requested export (--export-index); the ephemeral :memory: fact store is untouched and " +
             "still wipes on exit — only this sealed .db and the report persist. It is the most sensitive " +
             "artifact ForenSight produces: treat it as evidence and store it securely." +

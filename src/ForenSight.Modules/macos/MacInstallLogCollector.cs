@@ -106,15 +106,10 @@ internal static class MacInstallLogCollector
 
         var facts = ParseInstallLogLines(moduleId, lines, path, out var totalMatched, out var droppedOldest);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubInstallLog}: {totalMatched:N0} of {lines.Count:N0} line(s) read matched an install/remove " +
-            "action verb (Preparing/Installing/Configuring/receipt-write — see IsInstallOrRemoveAction); a " +
-            "structured line naming no such verb is not emitted as a fact, same content-classify-before-cap " +
-            "shape as Linux.ContainerLogRules. " +
-            (droppedOldest > 0
-                ? $"The fact cap is {MaxInstallLogFacts:N0} and the OLDEST {droppedOldest:N0} MATCHING line(s) " +
-                  "were dropped, so this timeline is truncated at its START, not its end — the most recent " +
-                  "install/remove activity is always kept."
-                : "Every matching line fit under the fact cap."));
+            $"{SubInstallLog}: {totalMatched:N0} of {lines.Count:N0} line(s) read matched an install or remove action; other lines are not reported. " +
+(droppedOldest > 0
+    ? $"The limit is {MaxInstallLogFacts:N0} artefacts, so the oldest {droppedOldest:N0} matching line(s) were dropped and the timeline is truncated at its start."
+    : "Every matching line fit under the limit."));
         return facts;
     }
 
@@ -253,10 +248,8 @@ internal static class MacInstallLogCollector
         // Best-effort: the real per-app Gatekeeper assessment history. Root-owned/mode-0600 on a
         // live host (verified on this dev host) — elevation-gated, degrades cleanly.
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"{SubGatekeeper}: 'authority' table read attempted at privilege = " +
-            $"{(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")} — a permission " +
-            "denial on SystemPolicy is expected unelevated (skip + disclose), not a crash. Schema per " +
-            "public DFIR documentation, not locally hardware-verified (no root on this dev host).");
+            $"{SubGatekeeper}: 'authority' table read at privilege {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}. " +
+"A permission denial on SystemPolicy is expected when unelevated; the table is then skipped.");
         var policyPath = Path.Combine(baseDir, "SystemPolicy");
         using var conn = await BrowserSqliteAcquisition.OpenAsync(policyPath, scratchDir, moduleId, SubGatekeeper, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is not null)
@@ -268,8 +261,7 @@ internal static class MacInstallLogCollector
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubGatekeeper}: 'authority' query failed ({ex.GetType().Name}: {ex.Message}) — schema " +
-                    "may differ from the documented layout on this macOS version. Skipped.");
+                    $"{SubGatekeeper}: 'authority' query failed ({ex.GetType().Name}: {ex.Message}). The schema may differ on this macOS version. Skipped.");
             }
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
             {

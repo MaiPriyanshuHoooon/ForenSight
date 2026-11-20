@@ -56,8 +56,7 @@ public sealed class MacArtifactsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "macOS Lab Artifacts: skipped — Lab Mode is off. The FSEvents directory parse is a " +
-                "Lab-tier deep-parse pass (--lab), never the default triage path.");
+                "macOS Lab Artifacts: skipped. Lab Mode is off. The FSEvents directory parse runs only with --lab.");
             return Array.Empty<Fact>();
         }
 

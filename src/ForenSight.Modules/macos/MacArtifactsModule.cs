@@ -49,11 +49,8 @@ public sealed class MacArtifactsModule : ICollectorModule
         // per file/collector, since every sub-collector shares this identical fallback posture
         // with no exceptions.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "macOS Live Artifacts: all sub-collectors read via a standard file API — no macOS " +
-            "raw-volume-bypass route exists in this codebase yet — which may touch atime on the " +
-            "artifact files read (plists, shell-history files, *.sfl2, and the knowledgeC.db/" +
-            "QuarantineEventsV2/TCC.db/SystemPolicy SQLite databases). Not hidden; this is the " +
-            "expected, disclosed fallback per 's honest-footprint-disclosure rule.");
+            "macOS Live Artifacts: every sub-module reads with the standard file API, which may update access times on the files read " +
+"(plists, shell-history files, *.sfl2, and the knowledgeC.db, QuarantineEventsV2, TCC.db and SystemPolicy databases).");
 
         // M5: Persistence/Execution-Usage/TCC/Recent-Items/Shell-History all resolve
         // SpecialFolder.UserProfile — the CURRENT user's home only. Other local accounts' home
@@ -65,9 +62,7 @@ public sealed class MacArtifactsModule : ICollectorModule
         // findings in the same review pass; upgrade if multi-user coverage becomes evidentially
         // load-bearing on a real multi-account target.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "macOS Live Artifacts: Persistence/Execution-Usage/TCC/Recent-Items/Shell-History are " +
-            "scoped to the CURRENT user's home directory only — other local accounts on this host " +
-            "are NOT enumerated this round. Do not read this module's output as full-host coverage.");
+            "macOS Live Artifacts: Persistence, Execution Usage, TCC, Recent Items and Shell History cover the current user's home directory only. Other local accounts are not enumerated, so the output is not full-host coverage.");
 
         var facts = new List<Fact>();
 

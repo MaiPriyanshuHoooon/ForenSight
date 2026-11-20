@@ -90,23 +90,18 @@ internal static class LinuxTextLogReader
             // permissions problem — mislabeling it as "likely permission-restricted" sends an
             // examiner chasing the wrong cause.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' exceeded the {maxFileBytes / (1024 * 1024):N0}MB read-size cap " +
-                $"({ex.Message}) — skipped; a large log file on a long-lived host is a normal size " +
-                "issue, not a permissions problem.");
+                $"{sub}: '{path}' exceeded the {maxFileBytes / (1024 * 1024):N0} MB read-size limit ({ex.Message}) and was skipped; a large log is a size issue, not a permissions problem.");
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{sub}: '{path}' unreadable ({ex.GetType().Name}) — likely permission-restricted." +
-                (accessNote is null ? "" : $" {accessNote}") + " Skipped.");
+                $"{sub}: '{path}' unreadable ({ex.GetType().Name}); a permission restriction may apply." + (accessNote is null ? "" : $" {accessNote}") + " Skipped.");
             return null;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: read '{path}' via a standard file API — no Linux raw-volume-bypass route exists " +
-            "in this codebase yet; may touch atime on a strictatime mount." +
-            (accessNote is null ? "" : $" {accessNote}"));
+            $"{sub}: read '{path}' with a standard file API; this may update access time on a strictatime mount." + (accessNote is null ? "" : $" {accessNote}"));
 
         // S5: bound each line's length BEFORE it ever reaches a downstream regex — a real log line
         // never legitimately needs this many characters (see MaxLineLengthChars's doc); a crafted
@@ -122,17 +117,12 @@ internal static class LinuxTextLogReader
         }
         if (truncatedLineCount > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' had {truncatedLineCount:N0} line(s) exceeding the " +
-                $"{MaxLineLengthChars:N0}-character per-line cap — each truncated to that length " +
-                "before any further parsing (bounds worst-case regex cost on a crafted giant single " +
-                "line; no real line in this artifact's documented format needs to be this long).");
+                $"{sub}: '{path}' had {truncatedLineCount:N0} line(s) over the {MaxLineLengthChars:N0}-character per-line limit; each was truncated to that length before parsing.");
 
         if (lines.Count > maxLines)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' has {lines.Count:N0} lines — capped at {maxLines:N0}; the most recent " +
-                "portion of the file (the newest lines) was kept, oldest lines truncated first " +
-                "(whether rotated siblings were also read is disclosed separately by the caller).");
+                $"{sub}: '{path}' has {lines.Count:N0} lines, capped at {maxLines:N0}; the newest lines were kept and the oldest truncated first (the caller states whether rotated siblings were also read).");
             return lines.TakeLast(maxLines).ToList();
         }
 
@@ -179,13 +169,10 @@ internal static class LinuxTextLogReader
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: read {result.Count} file(s) — {(active?.Count ?? 0):N0} line(s) from '{activePath}' and " +
-            $"{(rotated?.Count ?? 0):N0} line(s) from its newest rotation '{rotatedPath}'" +
-            (rotated is null ? " (not present)" : "") + ". " +
-            (olderPlain + olderGz > 0
-                ? $"{olderPlain + olderGz} OLDER rotated file(s) were NOT read ({olderPlain} plain-text, {olderGz} gzipped) — " +
-                  "events older than the two files read are not in this report."
-                : "No older rotated files were present, so nothing older than these two files exists on this host."));
+            $"{sub}: read {result.Count} file(s): {(active?.Count ?? 0):N0} line(s) from '{activePath}' and {(rotated?.Count ?? 0):N0} line(s) from its newest rotation '{rotatedPath}'" + (rotated is null ? " (not present)" : "") + ". " +
+(olderPlain + olderGz > 0
+    ? $"{olderPlain + olderGz} older rotated file(s) were not read ({olderPlain} plain-text, {olderGz} gzipped); events older than the two files read are not in this report."
+    : "No older rotated files were present."));
         return result;
     }
 }

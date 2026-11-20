@@ -475,23 +475,21 @@ internal static class MacExecutionUsageCollector
             }));
 
         var intentLine = AddIntentBursts(facts, moduleId, intentRows)
-            + (intentRead.NoStart > 0 ? $" {intentRead.NoStart:N0} /app/intents row(s) dropped because their start time is missing or out of range." : "")
+            + (intentRead.NoStart > 0 ? $" {intentRead.NoStart:N0} /app/intents row(s) dropped (start time missing or out of range)." : "")
             + (intentRead.DirectionUnavailable ? " /app/intents direction unavailable (schema) — incoming not filtered." : "")
             + (intentRead.Truncated ? $" TRUNCATED: the /app/intents query hit its own {RowCap:N0}-row cap, so older donations are not read." : "");
 
         footprint?.Record(FootprintKind.Other, moduleId,
-            (read >= RowCap ? $"TRUNCATED: the {RowCap:N0}-row cap was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +
-            $"{SubUsage}: {usage.Count:N0} /app/usage focus record(s) with a start time " +
-            $"({noStart:N0} more dropped because they carry no start time and cannot be placed) became {runs.Count:N0} run(s): {listed.Count:N0} listed sitting(s) " +
-            $"(same-app records under {SittingGapSeconds}s apart, no screen-off between; duration is time in front, not span), " +
-            $"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds}s that are not listed but count in every total and sit verbatim on the '{SubUsageDay}' facts " +
-            $"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {intentLine} " +
-            $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read to break sittings, not emitted. " +
-            "Streams not read, never emitted (row counts, from a count query): " +
-            (excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Key} ({kv.Value:N0})"))) + ". " +
-            (personActs.Count == 0 ? "" : $"Of these, {string.Join(", ", personActs)} record a person's act (web use, media played, Safari visits), not machinery — " +
-                "they are not collected by this module yet and are a known follow-up, not a judgement that they are noise. ") +
-            "macOS keeps about four weeks of knowledgeC, so an empty earlier period is not evidence the Mac was unused.");
+            (read >= RowCap ? $"Truncated: the {RowCap:N0}-row limit was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +
+$"{SubUsage}: {usage.Count:N0} /app/usage focus record(s) with a start time " +
+$"({noStart:N0} more dropped, no start time) became {runs.Count:N0} run(s): {listed.Count:N0} listed sitting(s) " +
+$"(same-app records under {SittingGapSeconds} s apart with no screen-off between; duration is time in front, not span), " +
+$"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds} s that are counted in every total and shown on the '{SubUsageDay}' artefacts " +
+$"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {intentLine} " +
+$"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read to split sittings and are not reported. " +
+"Streams not read (row counts): " + (excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Key} ({kv.Value:N0})"))) + ". " +
+(personActs.Count == 0 ? "" : $"{string.Join(", ", personActs)} record a person's activity (web use, media played, Safari visits) and are not collected by this module. ") +
+"macOS keeps about four weeks of knowledgeC, so an empty earlier period does not show the Mac was unused.");
         return facts;
     }
 
@@ -548,17 +546,11 @@ internal static class MacExecutionUsageCollector
             .Select(g => $"{EncryptionScan.Sanitize(g.Key)} ({g.Count()})");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubQuarantine}: {missing} of {facts.Count} quarantine event(s) carry no source URL, and are reported " +
-            $"in a separate '{SubQuarantineNoUrl}' panel WITHOUT the URL-derived columns, so an empty cell is never " +
-            "mistaken for a value this tool failed to read. macOS records " +
-            "the event, but the URL fields are populated by the downloading application and many never write " +
-            "them — AirDrop transfers (sharingd) have no URL by nature, and several browsers and messaging " +
-            "clients log the event without the source. No sibling column holds it either (OriginTitle, " +
-            "SenderName, SenderAddress and OriginAlias were checked and are empty). These events are still " +
-            "valid records of a file arriving and of which application brought it in; only the origin URL is " +
-            $"unrecoverable from this artifact. Most affected: {string.Join(", ", topAgents)}. Corroborating a " +
-            "download's origin for those events requires the browser's own history/download store, which the " +
-            "Browser Artifacts module collects separately.");
+            $"{SubQuarantine}: {missing} of {facts.Count} quarantine event(s) have no source URL and are listed in a separate '{SubQuarantineNoUrl}' panel without the URL columns. " +
+"The URL is filled in by the downloading application and many never write it; AirDrop transfers (sharingd) have none. " +
+"Origin title, sender name, sender address and origin alias were checked and are empty. " +
+$"The event still records a file arriving and the application that brought it in. Most affected: {string.Join(", ", topAgents)}. " +
+"The browser's own history and download store, collected by the Browser Artifacts module, can supply the origin.");
     }
 
     /// <summary>Pure query+column-mapping logic against an already-open connection — unit-testable

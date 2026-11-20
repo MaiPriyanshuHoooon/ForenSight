@@ -312,11 +312,8 @@ internal static class LinuxAuditCollector
 
     internal static void DiscloseAmbient(string moduleId, CollectionContext context, int dropped)
         => context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {dropped:N0} ambient kernel/service event(s) were NOT reported — systemd unit starts and " +
-            "stops, BPF program loads, netfilter rule installs, credential refreshes, and AppArmor STATUS records " +
-            "(the kernel narrating the profiles it loads at boot, hundreds per boot). None records a person doing " +
-            "anything. An AppArmor DENIAL is KEPT: something was blocked, which is a security event, and so is any " +
-            "event carrying a syscall or user record alongside. Re-run with --all-log-records for the full set.");
+            $"{Sub}: {dropped:N0} ambient kernel and service event(s) were excluded as system activity: systemd unit starts and stops, BPF program loads, netfilter rule installs, credential refreshes and AppArmor status records. " +
+"An AppArmor denial is kept, as is any event carrying a syscall or user record. --all-log-records collects the full set.");
 
     /// <summary>Records at one instant, split by the process they name. A record carrying NO pid
     /// continues the group it follows ONLY when it is a genuinely descriptive sub-record (CWD and

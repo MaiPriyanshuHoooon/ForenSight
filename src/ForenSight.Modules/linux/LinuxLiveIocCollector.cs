@@ -89,9 +89,7 @@ internal static class LinuxLiveIocCollector
 
         if (context.ScreenshotOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: --screenshot flag accepted but Linux desktop-capture is NOT implemented " +
-                "in v1 (a macOS-only capture path exists; X11/Wayland capture is " +
-                "display-server-specific and not bundled) — no image written.");
+                "Live/IoC: --screenshot was accepted but desktop capture is not implemented on Linux. No image was written.");
 
         return facts;
     }
@@ -155,26 +153,19 @@ internal static class LinuxLiveIocCollector
 
         if (bootTimeUtc is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: could not read boot time from /proc/stat — process start_time_utc omitted for all processes.");
+                "Live/IoC: could not read the boot time from /proc/stat, so process start_time_utc is omitted for all processes.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Process Snapshot: {kernelThreads:N0} kernel thread(s) were HARD-EXCLUDED at collection and are NOT in " +
-            "facts.json. The test is the kernel's OWN process taxonomy, never a name list: the entry is kthreadd " +
-            "(pid 2) or a child of it (ppid 2), AND it has no /proc/<pid>/exe link and no command line — which is " +
-            "what a kernel thread is by construction, since it runs no user-space binary. No person starts one; " +
-            "if the machine's user had been asleep, every one of these would still exist. A user-space process " +
-            "cannot give itself ppid 2 and always has an exe link, so none is excluded by this test. LIMIT, stated " +
-            "plainly: a thread spawned by a MALICIOUS KERNEL MODULE is also a kthreadd child with no binary, and " +
-            "is indistinguishable from a legitimate one in this artifact — kernel-level compromise is not visible " +
-            "in a process list either way, and loaded-module and binary-integrity evidence is where to look for it.");
+            $"Process Snapshot: {kernelThreads:N0} kernel thread(s) were excluded at collection and are not in facts.json. " +
+"A kernel thread is kthreadd (pid 2) or a child of it (ppid 2) with no /proc/<pid>/exe link and no command line; it runs no user-space binary. " +
+"A user-space process always has an exe link, so none is excluded by this test. " +
+"A thread started by a kernel module also looks like this and cannot be told apart in this artefact; loaded-module and binary-integrity evidence covers that case.");
 
         var verified = facts.Count(f => f.Fields.GetValueOrDefault("is_path_verified") == "verified");
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: process image paths — {verified} of {facts.Count} read from the kernel's own " +
-            "/proc/<pid>/exe link (marked 'verified'); the remainder fell back to argv[0] out of " +
-            "/proc/<pid>/cmdline and are marked 'unverified' (typically another user's process under an " +
-            "unprivileged run). argv[0] is chosen by whatever launched the process, so an unverified path " +
-            "is a claim about the binary, not a confirmation of it.");
+            $"Live/IoC: process image paths - {verified} of {facts.Count} read from the kernel's /proc/<pid>/exe link (marked 'verified'); " +
+"the rest use argv[0] from /proc/<pid>/cmdline and are marked 'unverified' (typically another user's process in an unprivileged run). " +
+"argv[0] is set by the launching process, so an unverified path is a claim about the binary.");
 
         return facts;
     }
@@ -251,8 +242,7 @@ internal static class LinuxLiveIocCollector
                     // IPv6 indexing bug here previously threw past this loop and zeroed the whole
                     // sub-artifact, so the rows that HAD parsed were lost along with the bad one.
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"Network Connections: one row of '{file}' failed to parse ({ex.GetType().Name}) — " +
-                        "isolated and skipped; every other socket on this host is unaffected.");
+                        $"Network Connections: one row of '{file}' failed to parse ({ex.GetType().Name}) and was skipped. Other sockets are unaffected.");
                     continue;
                 }
                 if (row is not { } r)
@@ -274,10 +264,8 @@ internal static class LinuxLiveIocCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Live/IoC: socket→PID join via /proc/net/{tcp,udp}* inode column matched against every " +
-            "readable /proc/<pid>/fd/* symlink — sockets owned by another user are 'degraded/unknown' " +
-            "when unprivileged (that PID's /proc/<pid>/fd is not readable), same osquery-documented " +
-            "degradation this tool already discloses on macOS/Windows, never silently \"no owner\".");
+            "Live/IoC: socket to process join by matching the /proc/net/{tcp,udp}* inode column to each readable /proc/<pid>/fd/* link. " +
+"Sockets owned by another user are unknown when unprivileged; that /proc/<pid>/fd is not readable.");
 
         return facts;
     }
@@ -384,13 +372,9 @@ internal static class LinuxLiveIocCollector
         var delegateSystemdUnits = context.ModuleIdsInRun.Contains(SystemdUnitOwnerModule);
         if (delegateSystemdUnits)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Persistence (Live Snapshot): 'Systemd Unit' rows are NOT collected here this run — " +
-                $"'{SystemdUnitOwnerModule}' is also in this scan and reports the SAME unit files from its " +
-                "dedicated 'Persistence (systemd units)' sub-artifact, with the description, ExecStart, " +
-                "ExecStop and WantedBy this generic pass cannot see. On a measured host both surfaces named " +
-                "an identical set of 335 units. Autostart .desktop, Cron and Shell Profile Hook entries are " +
-                $"UNCHANGED and still collected here. Run this module WITHOUT '{SystemdUnitOwnerModule}' and " +
-                "the systemd-unit surface is collected here instead — nothing is lost, only de-duplicated.");
+                "Persistence (Live Snapshot): 'Systemd Unit' rows are not collected here this run. " +
+$"'{SystemdUnitOwnerModule}' is in this scan and reports the same unit files with their description, ExecStart, ExecStop and WantedBy. " +
+$"Autostart .desktop, Cron and Shell Profile Hook entries are still collected here. Without '{SystemdUnitOwnerModule}' the systemd units are collected here instead.");
         else
             foreach (var dir in new[] { "/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system" })
                 facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.service", "Systemd Unit", "ExecStart=", seenDirs));
@@ -474,7 +458,7 @@ internal static class LinuxLiveIocCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: '{EncryptionScan.Sanitize(dir)}' unreadable ({ex.GetType().Name}, likely unprivileged) — skipped.");
+                $"Live/IoC: '{EncryptionScan.Sanitize(dir)}' unreadable ({ex.GetType().Name}, may be unprivileged) — skipped.");
             yield break;
         }
 
@@ -554,17 +538,9 @@ internal static class LinuxLiveIocCollector
             if (exit == 0)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    "Live/IoC: visible Wi-Fi networks read from NetworkManager's CACHED scan list " +
-                    "('nmcli dev wifi list --rescan no'). '--rescan no' is REQUIRED and deliberate: " +
-                    "nmcli's default is '--rescan auto', which triggers a fresh radio scan whenever the " +
-                    "host's last scan is more than 30 seconds old — on a seized host that is almost " +
-                    "always true, so the default would have emitted probe frames from the evidence " +
-                    "machine. With '--rescan no' no radio scan was triggered and no probe frames were " +
-                    "emitted by this tool. The list therefore reflects what the host last scanned on " +
-                    "its own and MAY BE STALE; an empty or short list is NOT evidence that no networks " +
-                    "were in range. (NetworkManager older than 1.12 does not accept '--rescan' at all " +
-                    "and fails the command rather than scanning — the 'iw ... scan dump' fallback below " +
-                    "then applies.)");
+                    "Live/IoC: visible Wi-Fi networks read from NetworkManager's cached scan list ('nmcli dev wifi list --rescan no'). " +
+"'--rescan no' stops nmcli sending probe frames from the host. The list is what the host last scanned and may be out of date; an empty or short list does not show that no networks were in range. " +
+"NetworkManager older than 1.12 does not accept '--rescan'; the 'iw ... scan dump' fallback then applies.");
 
                 foreach (var line in stdout.Split('\n'))
                 {
@@ -596,24 +572,19 @@ internal static class LinuxLiveIocCollector
                 if (facts.Count == 0)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         "Live/IoC: 'nmcli dev wifi list --rescan no' succeeded and returned 0 network(s). " +
-                        "nmcli exits 0 with an empty list BOTH when the host has no wireless interface at " +
-                        "all and when it has one whose cached scan list is empty, so this is not by itself " +
-                        "evidence that no networks were in range. Cross-check the interface inventory in " +
-                        "the OS Artifacts module before drawing either conclusion.");
+"nmcli returns an empty list both when the host has no wireless interface and when its cached scan list is empty. The interface inventory in the OS Artifacts module shows which applies.");
                 return facts;
             }
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'nmcli dev wifi list' failed (exit={exit}) — falling back to 'iw ... scan dump'.");
+                $"Live/IoC: 'nmcli dev wifi list' failed (exit={exit}); using 'iw ... scan dump' instead.");
         }
 
         var iw = ResolveBinary(new[] { "/usr/sbin/iw", "/sbin/iw", "/usr/bin/iw" });
         if (iw is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: visible Wi-Fi networks NOT collected — neither 'nmcli' nor 'iw' is present " +
-                "on this host. This is a missing-tool result, NOT evidence that no wireless networks " +
-                "were in range and NOT evidence that the host has no wireless interface.");
+                "Live/IoC: visible Wi-Fi networks not collected: neither 'nmcli' nor 'iw' is present on this host. This does not show whether networks were in range or whether the host has a wireless interface.");
             return facts;
         }
 
@@ -623,7 +594,7 @@ internal static class LinuxLiveIocCollector
         if (iface is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'iw dev' reported no wireless interface — visible Wi-Fi networks not collected.");
+                "Live/IoC: 'iw dev' reported no wireless interface; visible Wi-Fi networks not collected.");
             return facts;
         }
 
@@ -632,16 +603,13 @@ internal static class LinuxLiveIocCollector
         if (scanExit != 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'iw dev {EncryptionScan.Sanitize(iface)} scan dump' failed (exit={scanExit}) — " +
-                "visible Wi-Fi networks degraded/unknown.");
+                $"Live/IoC: 'iw dev {EncryptionScan.Sanitize(iface)} scan dump' failed (exit={scanExit}); visible Wi-Fi networks are unknown.");
             return facts;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: visible Wi-Fi networks read from the kernel's CACHED scan results for " +
-            $"'{EncryptionScan.Sanitize(iface)}' ('iw ... scan dump', deliberately NOT 'iw ... scan', " +
-            "which would trigger an active scan and emit probe frames from the seized host). The list " +
-            "MAY BE STALE; an empty list is NOT evidence that no networks were in range.");
+            $"Live/IoC: visible Wi-Fi networks read from the kernel's cached scan results for '{EncryptionScan.Sanitize(iface)}' ('iw ... scan dump', not 'iw ... scan', which would send probe frames). " +
+"The list may be out of date; an empty list does not show that no networks were in range.");
 
         foreach (var r in LinuxLiveIocParsers.ParseIwScan(scanOut))
         {
@@ -692,26 +660,19 @@ internal static class LinuxLiveIocCollector
                 // mean the host is unfiltered, and this branch returns without reading netfilter.
                 if (status.Contains("inactive", StringComparison.OrdinalIgnoreCase))
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        "Live/IoC: ufw reports 'inactive', so the netfilter backend was NOT enumerated on " +
-                        "this run. ufw is only a front-end: rules installed directly with nftables/iptables, " +
-                        "by firewalld, or by a container runtime are still in force and are NOT covered by " +
-                        "this fact. 'inactive' is a statement about ufw, not about whether the host filters " +
-                        "traffic.");
+                        "Live/IoC: ufw reports 'inactive', so the netfilter backend was not enumerated. Rules set directly with nftables or iptables, by firewalld or by a container runtime may still be in force; 'inactive' describes ufw only.");
                 return facts;
             }
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'ufw status' did not yield a parseable status (exit={exit}, typically an " +
-                "unprivileged run) — falling back to iptables chain policies.");
+                $"Live/IoC: 'ufw status' returned no parseable status (exit={exit}, typically an unprivileged run); using iptables chain policies instead.");
         }
 
         var iptables = ResolveBinary(IptablesCandidates);
         if (iptables is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: firewall configuration NOT collected — neither 'ufw' nor 'iptables' is " +
-                "present on this host. A missing management tool is NOT evidence that no firewall is " +
-                "configured: nftables-only and kernel-level configurations are invisible to both.");
+                "Live/IoC: firewall configuration not collected: neither 'ufw' nor 'iptables' is present. Rules held in nftables or the kernel are not visible to either.");
             return facts;
         }
 
@@ -720,33 +681,22 @@ internal static class LinuxLiveIocCollector
         if (!legacyLoaded && !nftablesLoaded)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'iptables -L -n' was NOT run and firewall rules were not enumerated. Neither " +
-                "netfilter backend is registered in this kernel right now ('/proc/net/ip_tables_names' is " +
-                "absent, so the legacy ip_tables module is not loaded, and '/sys/module/nf_tables' is " +
-                "absent, so the nftables backend is not loaded either). Running the listing anyway would " +
-                "have made the kernel AUTOLOAD those modules — a change to the seized machine's live " +
-                "kernel state caused solely by this tool, visible afterwards in 'lsmod' — so it was " +
-                "deliberately skipped to keep the host's kernel state as found. No fact is asserted here: " +
-                "this is a NOT-COLLECTED result, not a finding that no firewall is configured.");
+                "Live/IoC: 'iptables -L -n' was not run and firewall rules were not enumerated. " +
+"Neither netfilter backend is loaded ('/proc/net/ip_tables_names' and '/sys/module/nf_tables' are absent), and running the listing would make the kernel load those modules and change the machine's state. " +
+"This is a not-collected result, not a finding about the firewall.");
             return facts;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: about to run 'iptables -L -n' on the target. The netfilter backend is ALREADY " +
-            $"loaded on this host ({(legacyLoaded ? "'/proc/net/ip_tables_names' present" : "'/sys/module/nf_tables' present")}), " +
-            "which is why the listing was allowed to run: this tool does not run it when it would cause " +
-            "the kernel to autoload ip_tables/iptable_filter/x_tables or nf_tables, since that would " +
-            "change the seized machine's live kernel state. Nothing is written to disk and no rule is " +
-            "added or removed. '-n' is used so no reverse-DNS lookup and therefore no network traffic is " +
-            "generated by the listing itself.");
+            $"Live/IoC: running 'iptables -L -n'. The netfilter backend is already loaded ({(legacyLoaded ? "'/proc/net/ip_tables_names' present" : "'/sys/module/nf_tables' present")}), " +
+"so the listing does not load kernel modules. It writes nothing to disk, changes no rule, and '-n' avoids reverse-DNS traffic.");
 
         var (ipExit, ipOut, _) = await ProcessRunner.RunAsync(
             iptables, new[] { "-L", "-n" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
         if (ipExit != 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'iptables -L -n' failed (exit={ipExit}, typically requires root) — " +
-                "firewall state degraded/unknown, NOT recorded as absent.");
+                $"Live/IoC: 'iptables -L -n' failed (exit={ipExit}, typically needs root); firewall state is unknown, not recorded as absent.");
             return facts;
         }
 
@@ -754,8 +704,7 @@ internal static class LinuxLiveIocCollector
         if (policies.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'iptables -L -n' returned no parseable chain policies — firewall state " +
-                "degraded/unknown, NOT recorded as absent.");
+                "Live/IoC: 'iptables -L -n' returned no parseable chain policies; firewall state is unknown, not recorded as absent.");
             return facts;
         }
 

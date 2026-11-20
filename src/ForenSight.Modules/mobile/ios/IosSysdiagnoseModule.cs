@@ -30,8 +30,8 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
             Disclose(context, "Sysdiagnose: not selected by the operator (OS Artifacts), so nothing was read and no crash-report copy was started by this module.");
             return Array.Empty<Fact>();
         }
-        Disclose(context, "Sysdiagnose: UNVERIFIED ON HARDWARE as a standalone module (the parsers were checked against one real iPhone 15 Pro, iOS 26.3.1 bundle). " +
-            "It checks a sysdiagnose the PERSON at the phone creates (press both volume buttons and the side button together for about 1 second, the phone buzzes, then wait about 10 minutes); " +
+        Disclose(context, "Sysdiagnose: unverified on hardware as a standalone module (the parsers were checked against one real iPhone 15 Pro, iOS 26.3.1 bundle). " +
+            "It checks a sysdiagnose the person at the phone creates (press both volume buttons and the side button together for about 1 second, the phone buzzes, then wait about 10 minutes); " +
             "ForenSight never triggers it. It reads the archive's shutdown log, process list, app install journal, activation log, power log and unified log. The unified log is decoded only on a Mac host " +
             "(it needs 'log show'); on Windows and Linux the archive is kept and hashed, not decoded. Writes go only to the case folder.");
 
