@@ -40,10 +40,10 @@ public sealed class ExternalIpProbeTests
     {
         Assert.Equal(ScanSettings.StateOff,
             ScanSettings.Describe(NewContext(externalIp: false))
-                .Single(s => s.Name.StartsWith("External IP lookup", StringComparison.Ordinal)).State);
+                .Single(s => s.Name.StartsWith("External IP Lookup", StringComparison.Ordinal)).State);
 
         Assert.Equal(ScanSettings.StateOn,
             ScanSettings.Describe(NewContext(externalIp: true))
-                .Single(s => s.Name.StartsWith("External IP lookup", StringComparison.Ordinal)).State);
+                .Single(s => s.Name.StartsWith("External IP Lookup", StringComparison.Ordinal)).State);
     }
 }

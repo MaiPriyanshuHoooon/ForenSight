@@ -251,7 +251,7 @@ public sealed class YaraReviewFixesTests
             order, footprint, target.Path, output.Path);
 
         Assert.Equal(new[] { "start test.volatile", "end test.volatile", "prepare", "start test.bulk", "end test.bulk" }, order.Take(5));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("was started at") && e.Detail.Contains("AFTER the VolatileFirst tier (1 module(s)") && e.Detail.Contains("never runs beside a RAM capture"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("early work") && e.Detail.Contains("after the RAM capture (1 module(s)") && e.Detail.Contains("never runs beside a RAM capture"));
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public sealed class YaraReviewFixesTests
         await Run(new ICollectorModule[] { new TierCollector("test.bulk", ModuleLoad.VolumeScan, order) }, order, footprint, target.Path, output.Path);
 
         Assert.Equal(new[] { "prepare", "start test.bulk", "end test.bulk" }, order.Take(3));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("was started at") && e.Detail.Contains("with no VolatileFirst module"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("early work") && e.Detail.Contains("with no RAM capture"));
     }
 
     [Fact]
@@ -277,8 +277,8 @@ public sealed class YaraReviewFixesTests
         await Run(new ICollectorModule[] { new TierCollector("test.bulk", ModuleLoad.VolumeScan, order) }, order, footprint, target.Path, output.Path, cap: 1);
 
         Assert.DoesNotContain("prepare", order);
-        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("Analyzer scan-start work"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("with no analyzer work beside them"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("Analyser early work"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("with no analyser work beside them"));
     }
 
     [Fact]

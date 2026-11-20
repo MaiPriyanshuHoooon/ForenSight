@@ -70,7 +70,7 @@ public sealed class ReportTimeZoneDbManifestTests
         Assert.Equal("earlier", File.ReadAllText(Path.Combine(output, "case.sqlite")));
         Assert.Null(result.Metadata.CaseDatabaseFile);
         Assert.True(File.Exists(result.ReportPath));
-        Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("already exists and was left untouched", StringComparison.Ordinal));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("already exists and was left unchanged", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class ReportTimeZoneDbManifestTests
 
         Assert.True(File.Exists(result.ReportPath));
         Assert.Null(result.Metadata.CaseDatabaseFile);
-        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database export FAILED", StringComparison.Ordinal));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database export failed", StringComparison.Ordinal));
         Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
     }
 
@@ -97,7 +97,7 @@ public sealed class ReportTimeZoneDbManifestTests
         Assert.NotNull(result.HashManifestError);
         Assert.True(File.Exists(result.ReportPath));
         Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
-        Assert.Contains("is written LAST", File.ReadAllText(result.FootprintPath));
+        Assert.Contains("is written last", File.ReadAllText(result.FootprintPath));
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class ReportTimeZoneDbManifestTests
         if (!OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TZ")))
             Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("'/etc/localtime' — readlink only", StringComparison.Ordinal));
         Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Report display time zone", StringComparison.Ordinal)
-            && e.Detail.Contains("resolving the display time zone opened no host zone file", StringComparison.Ordinal));
+            && e.Detail.Contains("no host zone file was opened to resolve them", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed class ReportTimeZoneDbManifestTests
 
         Assert.False(File.Exists(Path.Combine(output, ScanRunner.CaseDatabaseFileName)));
         Assert.Null(result.Metadata.CaseDatabaseFile);
-        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database NOT exported", StringComparison.Ordinal));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database not exported", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -23,7 +23,7 @@ public sealed class HashAllCapTests
 
     private static ScanSetting Row(bool hashAll, bool lab) =>
         ScanSettings.Describe(NewContext(hashAll, lab))
-            .Single(s => s.Name.StartsWith("Widened file hashing", StringComparison.Ordinal));
+            .Single(s => s.Name.StartsWith("Hash All Files", StringComparison.Ordinal));
 
     [Fact]
     public void Off_by_default_and_says_a_missing_hash_is_not_a_failed_match()
@@ -31,7 +31,7 @@ public sealed class HashAllCapTests
         var row = Row(hashAll: false, lab: true);
         Assert.Equal(ScanSettings.StateOff, row.State);
         // The whole reason the row exists: absence of a hash must never read as "it didn't match".
-        Assert.Contains("NOT evidence that it failed to match", row.Note);
+        Assert.Contains("not recorded as a non-match", row.Note);
         Assert.Contains("500MB", row.Note);
     }
 
@@ -42,7 +42,7 @@ public sealed class HashAllCapTests
 
         var inert = Row(hashAll: true, lab: false);
         Assert.Equal(ScanSettings.StateInert, inert.State);
-        Assert.Contains("inert", inert.Note);
+        Assert.Contains("no effect", inert.Note);
     }
 
     [Fact]
@@ -52,9 +52,9 @@ public sealed class HashAllCapTests
         // Downloads/Desktop sweep is deliberately withheld from it. The report must say so,
         // or those files silently look "checked and clean".
         var note = Row(hashAll: false, lab: true).Note;
-        Assert.Contains("SIZE-LESS", note);
-        Assert.Contains("were NOT hashed against it", note);
-        Assert.Contains("A SIZED set was unaffected", note);
+        Assert.Contains("without file sizes", note);
+        Assert.Contains("catalogue-matched files only", note);
+        Assert.Contains("sets with sizes received the full sweep", note);
     }
 
     [Fact]
@@ -64,8 +64,8 @@ public sealed class HashAllCapTests
         // note must say the sweep now covers the whole volume INCLUDING stock system directories,
         // and must not let the Stage-1/2 inert skip read as "everything was hashed".
         var note = Row(hashAll: true, lab: true).Note;
-        Assert.Contains("EVERY readable file", note);
-        Assert.Contains("never excludes", note);
-        Assert.Contains("skipped without being hashed", note);
+        Assert.Contains("every readable file", note);
+        Assert.Contains("including stock operating system folders", note);
+        Assert.Contains("is skipped", note);
     }
 }

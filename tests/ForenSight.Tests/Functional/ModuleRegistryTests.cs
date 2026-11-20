@@ -115,7 +115,7 @@ public sealed class ModuleRegistryTests
         // v2.3 redesign renamed the sidebar/GUI label from "OS Metrics" to "OS Artifacts"
         // (UI.md v2.3); the registry/CLI/GUI all render whatever this property says, so a
         // silent revert here would desync the shipped label from the design doc.
-        Assert.Equal("OS Artifacts", new OsMetricsModule().DisplayName);
+        Assert.Equal("OS Artefacts", new OsMetricsModule().DisplayName);
     }
 
     // ---- wrong-platform collectors return empty, never throw -----------------------------

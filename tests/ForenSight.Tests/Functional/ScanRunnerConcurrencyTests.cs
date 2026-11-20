@@ -114,7 +114,7 @@ public sealed class ScanRunnerConcurrencyTests
             await bDone.Task.WaitAsync(Bound);
             // Wait for the scheduler to record t.second's finish, so the footprint order below is deterministic.
             var deadline = DateTime.UtcNow + Bound;
-            while (!ctx.Footprint.Snapshot().Any(e => e.Detail.StartsWith("Collector 'Fake t.second' finished", StringComparison.Ordinal)))
+            while (!ctx.Footprint.Snapshot().Any(e => e.Detail.StartsWith("Module 'Fake t.second' finished", StringComparison.Ordinal)))
             {
                 if (DateTime.UtcNow > deadline) throw new TimeoutException("t.second never recorded its finish");
                 await Task.Delay(10);
@@ -136,8 +136,8 @@ public sealed class ScanRunnerConcurrencyTests
             "facts.json is in completion order, not registry order");
         // The footprint is NOT reordered: it records the second module finishing first.
         var entries = result.FootprintEntries.Select(e => e.Detail).ToList();
-        Assert.True(entries.FindIndex(d => d.StartsWith("Collector 'Fake t.second' finished", StringComparison.Ordinal))
-                    < entries.FindIndex(d => d.StartsWith("Collector 'Fake t.first' finished", StringComparison.Ordinal)));
+        Assert.True(entries.FindIndex(d => d.StartsWith("Module 'Fake t.second' finished", StringComparison.Ordinal))
+                    < entries.FindIndex(d => d.StartsWith("Module 'Fake t.first' finished", StringComparison.Ordinal)));
     }
 
     private static List<string> FactsLines(string path) =>
@@ -286,7 +286,7 @@ public sealed class ScanRunnerConcurrencyTests
         var result = await runTask.WaitAsync(Bound);
 
         var skipped = Assert.Single(result.Metadata.ModulesRun, m => m.Id == "t.skip");
-        Assert.Contains("skip", skipped.IncompleteReason!, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Stopped by operator", skipped.IncompleteReason!);
         Assert.Null(Assert.Single(result.Metadata.ModulesRun, m => m.Id == "t.sibling").IncompleteReason);
         Assert.Contains(result.Facts, f => f.ModuleId == "t.skip");
         Assert.Contains(result.Facts, f => f.ModuleId == "t.sibling");
@@ -479,9 +479,9 @@ public sealed class ScanRunnerConcurrencyTests
         using var run = new Run();
         var result = await run.Go(new ICollectorModule[] { new Fake("t.solo") }, cap: 1);
 
-        Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Parallel module collection: cap = 1 (operator --parallel-modules)", StringComparison.Ordinal));
-        Assert.DoesNotContain(result.FootprintEntries, e => e.Detail.Contains("OWN child processes", StringComparison.Ordinal));
-        var setting = Assert.Single(result.Metadata.Settings!, s => s.Name == "Parallel module collection");
+        Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Parallel modules: 1 (operator --parallel-modules)", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.FootprintEntries, e => e.Detail.Contains("own child processes", StringComparison.Ordinal));
+        var setting = Assert.Single(result.Metadata.Settings!, s => s.Name == "Parallel Modules");
         Assert.Equal(ScanSettings.StateOff, setting.State);
     }
 
@@ -490,7 +490,7 @@ public sealed class ScanRunnerConcurrencyTests
     {
         using var run = new Run();
         var result = await run.Go(new ICollectorModule[] { new Fake("t.solo") }, cap: 3);
-        Assert.Single(result.FootprintEntries, e => e.Detail.Contains("OWN child processes", StringComparison.Ordinal));
+        Assert.Single(result.FootprintEntries, e => e.Detail.Contains("own child processes", StringComparison.Ordinal));
     }
 
     // ---- worker threads ---------------------------------------------------------------------------
@@ -543,7 +543,7 @@ public sealed class ScanRunnerConcurrencyTests
 
         Assert.Equal(1, calls);
         Assert.All(seen, s => Assert.Equal((2, (int?)null), s));
-        Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Parallel module collection: cap = 1 (auto: target disk is rotational", StringComparison.Ordinal));
+        Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Parallel modules: 1 (auto: target disk is rotational", StringComparison.Ordinal));
         Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Worker threads: 2 (auto: target disk is rotational", StringComparison.Ordinal));
     }
 
@@ -557,7 +557,7 @@ public sealed class ScanRunnerConcurrencyTests
 
         Assert.Equal((3, (int?)3), Assert.Single(seen));
         Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("Worker threads: 3 (operator --workers)", StringComparison.Ordinal));
-        var setting = Assert.Single(result.Metadata.Settings!, s => s.Name == "Worker threads");
+        var setting = Assert.Single(result.Metadata.Settings!, s => s.Name == "Worker Threads");
         Assert.Contains("3 (operator --workers)", setting.Note);
     }
 
@@ -621,9 +621,9 @@ public sealed class ScanRunnerConcurrencyTests
     }
 
     [Theory]
-    [InlineData(true, HostOs.Linux, "the physical RAM capture ran first and alone")]
-    [InlineData(true, HostOs.MacOS, "none was taken in this run")]
-    [InlineData(false, HostOs.Windows, "none was taken in this run")]
+    [InlineData(true, HostOs.Linux, "the RAM capture ran first and alone")]
+    [InlineData(true, HostOs.MacOS, "none was taken in this scan")]
+    [InlineData(false, HostOs.Windows, "none was taken in this scan")]
     public void Scan_settings_claim_a_ram_capture_only_when_one_was_taken(bool captureRam, HostOs os, string expected)
     {
         var context = new CollectionContext
@@ -637,7 +637,7 @@ public sealed class ScanRunnerConcurrencyTests
             ModuleIdsInRun = new HashSet<string> { "crossplatform.ramacquisition" },
             ParallelModules = (4, "4 (fixture)"),
         };
-        var row = Assert.Single(ScanSettings.Describe(context), s => s.Name == "Parallel module collection");
+        var row = Assert.Single(ScanSettings.Describe(context), s => s.Name == "Parallel Modules");
         Assert.Contains(expected, row.Note);
     }
 

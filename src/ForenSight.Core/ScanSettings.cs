@@ -32,43 +32,43 @@ public static class ScanSettings
 
             (context.HashAllOptIn, context.LabMode) switch
             {
-                (true, true) => On("Hash All Readable Files",
+                (true, true) => On("Hash All Files",
                     "The hash sweep covered every readable file on the mounted fixed volumes, including stock operating system folders, instead of Downloads, Desktop and removable media only. " +
                     "Known-bad sets without file sizes were checked against every candidate file. The 500MB per-file hashing limit still applied, so larger files were not read or matched; each is named in the Scan Activity Log. " +
                     "Files are hashed only when a known-bad set is loaded. A file with a flat, non-container extension and a matching header is skipped, and each skip is counted in the Scan Activity Log."),
-                (true, false) => Inert("Hash All Readable Files",
+                (true, false) => Inert("Hash All Files",
                     "The option was set but has no effect outside Lab Mode. The hash sweep stayed on the high-value folders. The 500MB per-file hashing limit applied, as on every scan."),
-                (false, _) => Off("Hash All Readable Files",
+                (false, _) => Off("Hash All Files",
                     "The hash sweep covered Downloads, Desktop and removable media only, with a 500MB per-file limit. Files elsewhere were not hashed or matched. " +
                     "Known-bad sets without file sizes were checked against catalogue-matched files only; sets with sizes received the full sweep. " +
                     "Each skipped file is named in the Scan Activity Log. A file missing from the hash results has not been checked and is not recorded as a non-match."),
             },
 
             context.EncryptionFileTriageEnabled
-                ? On("Encrypted File Detection",
+                ? On("Find Encrypted Files",
                     "The File Types walk also read the encryption attribute, the archive encryption flag and the entropy of large unclassified files.")
-                : Off("Encrypted File Detection",
+                : Off("Find Encrypted Files",
                     "No file body was read to test for encryption and no entropy was measured. This scan cannot show whether encrypted files are present."),
 
             (context.BitLockerRecoveryKeyOptIn, windows) switch
             {
-                (true, true) => On("BitLocker Recovery Key Read",
+                (true, true) => On("BitLocker Recovery Key Search",
                     "For each BitLocker volume found, the recovery key and protectors held by Windows were requested. Whether a key was returned is stated per volume in the Scan Activity Log and the volume's artefacts."),
-                (true, false) => Inert("BitLocker Recovery Key Read",
+                (true, false) => Inert("BitLocker Recovery Key Search",
                     $"The option was set but has no effect on {os}. BitLocker key extraction is available on Windows only. No key was read."),
-                (false, true) => Off("BitLocker Recovery Key Read",
+                (false, true) => Off("BitLocker Recovery Key Search",
                     "Only BitLocker protector presence and type were recorded. No recovery key or other secret was read."),
-                (false, false) => Off("BitLocker Recovery Key Read",
+                (false, false) => Off("BitLocker Recovery Key Search",
                     $"Not applicable on {os}. BitLocker is a Windows feature."),
             },
 
             (context.ActiveNetworkSweepOptIn, context.LabMode) switch
             {
-                (true, true) => Inert("Active Network Scan",
+                (true, true) => Inert("Local Network Sweep",
                     "The option was set but has no effect in Lab Mode. A Lab target is a mounted image or export, so a sweep would probe the examiner's own network. No packet was sent."),
-                (true, false) => On("Active Network Scan",
+                (true, false) => On("Local Network Sweep",
                     "One UDP datagram was sent to each candidate host on eligible interfaces so this host's network stack would resolve them. Other machines on the segment can observe these packets. Each subnet scanned is listed in the Scan Activity Log."),
-                (false, _) => Off("Active Network Scan",
+                (false, _) => Off("Local Network Sweep",
                     "No packet was sent to the network. Device discovery used the ARP cache the host already held, and only when a module that reads it was part of the scan."),
             },
 
@@ -108,11 +108,11 @@ public static class ScanSettings
 
             (context.ContentExtractionEnabled, context.LabMode) switch
             {
-                (true, true) => On("Document and Image Content Extraction",
+                (true, true) => On("Document Content Extraction",
                     "Document, email and image bodies under the target were opened and parsed, and scanned material was passed to the OCR sidecar when one was present. Per-file parse failures and a missing OCR sidecar are in the Scan Activity Log."),
-                (true, false) => Inert("Document and Image Content Extraction",
+                (true, false) => Inert("Document Content Extraction",
                     "The option was set but needs Lab Mode, which was off. No document, email or image body was opened."),
-                (false, _) => Off("Document and Image Content Extraction",
+                (false, _) => Off("Document Content Extraction",
                     "No document, email or image body was opened or parsed. File content was not searched; only metadata was."),
             },
 
@@ -131,12 +131,12 @@ public static class ScanSettings
 
             (context.CarveUnallocatedOptIn, context.LabMode) switch
             {
-                (true, true) => On("Deleted File Carving",
+                (true, true) => On("Carve Free Space",
                     "The target was scanned for file signatures. Every matching file the carver could reach was written to the output folder and hashed. The next row states which part of the disk was scanned. " +
                     "Carving needs elevation and a readable block device; whether the raw surface was readable is in the Scan Activity Log."),
-                (true, false) => Inert("Deleted File Carving",
+                (true, false) => Inert("Carve Free Space",
                     "The option was set but needs Lab Mode, which was off. Nothing was carved."),
-                (false, _) => Off("Deleted File Carving",
+                (false, _) => Off("Carve Free Space",
                     "The disk was not carved. No deleted file was recovered by signature in this scan."),
             },
 
@@ -166,13 +166,13 @@ public static class ScanSettings
 
             (context.RecoverFileVaultSnapshotsOptIn, mac) switch
             {
-                (true, true) => On("APFS FileVault Snapshot Recovery",
+                (true, true) => On("Recover FileVault Snapshots",
                     "A local Time Machine snapshot could be mounted read-only, only where the raw-device recovery, which always runs first, found nothing."),
-                (true, false) => Inert("APFS FileVault Snapshot Recovery",
+                (true, false) => Inert("Recover FileVault Snapshots",
                     $"The option was set but has no effect on {os}. APFS snapshot recovery is available on macOS only. No snapshot was mounted."),
-                (false, true) => Off("APFS FileVault Snapshot Recovery",
+                (false, true) => Off("Recover FileVault Snapshots",
                     "No snapshot was mounted. Deleted-file recovery used the raw-device tier only."),
-                (false, false) => Off("APFS FileVault Snapshot Recovery",
+                (false, false) => Off("Recover FileVault Snapshots",
                     $"Not applicable on {os}. APFS FileVault snapshots are a macOS feature."),
             },
 

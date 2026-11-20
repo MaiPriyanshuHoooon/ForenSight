@@ -119,12 +119,12 @@ public sealed class HitPreviewTests : IDisposable
         var off = new FootprintLog();
         var r1 = ThumbnailStage.Attach(new[] { Hit(head, Severity.Medium, new() { ["alsoFoundAt"] = b }) }, off, output.Path, 2, CancellationToken.None, onTargetVolume: _ => false);
         Assert.False(r1[0].Fields.ContainsKey(ThumbnailStage.StripField));
-        Assert.Contains(off.Snapshot(), e => e.Detail.Contains("strip path(s) refused (whose path is not on the selected volume)"));
+        Assert.Contains(off.Snapshot(), e => e.Detail.Contains("strip paths refused (whose path is not on the selected volume)"));
 
         var other = new FootprintLog();
         var r2 = ThumbnailStage.Attach(new[] { Hit(head, Severity.Medium, new() { ["alsoFoundAt"] = b, ["sourceModuleId"] = "browser.history" }) }, other, output.Path, 2, CancellationToken.None, onTargetVolume: _ => true);
         Assert.False(r2[0].Fields.ContainsKey(ThumbnailStage.StripField));
-        Assert.Contains(other.Snapshot(), e => e.Detail.Contains("strip path(s) refused (whose source module did not itself read that file)"));
+        Assert.Contains(other.Snapshot(), e => e.Detail.Contains("strip paths refused (whose source module did not itself read that file)"));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class HitPreviewTests : IDisposable
         Assert.All(facts.Skip(451).Take(100), f => Assert.True(f.Fields.ContainsKey(ThumbnailStage.ThumbnailField))); // every High
         Assert.True(facts[450].Fields.ContainsKey(ThumbnailStage.ThumbnailField)); // newest Medium beats older Mediums
         Assert.Contains("500 of the 552", note);
-        Assert.Contains("cap 500", note);
+        Assert.Contains("limit 500", note);
     }
 
     [Fact]
