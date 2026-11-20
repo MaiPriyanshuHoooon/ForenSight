@@ -283,7 +283,7 @@ const FP_CAP = 90;
 const capWords = (t, n = FP_CAP) => (t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, ""));
 /** One short line for a Scan Activity entry; the full text stays in the entry. Handles the "[performed once ...]" prefix and the "Component: ..." lead-in. */
 export function fpSummary(e) {
-  const d = String(e?.Detail ?? "").replace(/^\[performed once[^\]]*\]\s*/i, "").replace(/\s+/g, " ").trim();
+  const d = String(e?.Detail ?? "").replace(/^\[performed once[^\]]*\]\s*/i, "").replace(/\s*\[performed once[^\]]*\]\s*$/i, "").replace(/\s+/g, " ").trim();
   const m = /^([^:]{1,40}):\s+(.*)$/.exec(d), label = m?.[1] ?? "", rest = m?.[2] ?? d;
   if (e?.Kind === "CliChild") {
     const sp = /spawned '([^']+)'/.exec(rest);
