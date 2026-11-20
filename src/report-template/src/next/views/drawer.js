@@ -48,6 +48,20 @@ function citedBy(app, f) {
 // fields whose decoded value stands alone: a module id or a match word never repeats its raw form
 const PLAIN_RAW = new Set(["sourceModuleId", "matchKind", "fieldName"]);
 
+const XML_RE = /^\s*(<\?xml[^>]*>\s*)?<Event[\s>]/;
+const spaced = (n) => String(n).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+/** An event record's XML as plain label/value rows: the System fields that matter, then each EventData Name/value pair; null when it will not parse. */
+function xmlRows(text) {
+  try {
+    const d = new DOMParser().parseFromString(text, "application/xml");
+    if (d.querySelector("parsererror")) return null;
+    const q = (sel) => d.querySelector(sel), at = (sel, a) => q(sel)?.getAttribute(a);
+    const rows = [["Event ID", q("System > EventID")?.textContent], ["Time", fmtInstant(at("System > TimeCreated", "SystemTime") ?? "")], ["Computer", q("System > Computer")?.textContent], ["Account", at("System > Security", "UserID")], ["Provider", at("System > Provider", "Name")], ["Channel", q("System > Channel")?.textContent]];
+    for (const n of d.querySelectorAll("EventData > Data, UserData > * > *")) rows.push([n.getAttribute("Name") ? spaced(n.getAttribute("Name")) : spaced(n.localName), n.textContent]);
+    return rows.filter(([, v]) => v != null && String(v).trim() !== "");
+  } catch { return null; }
+}
+
 function fieldRow(key, value, allInstant) {
   const decoded = key === "sourceModuleId" ? moduleLabel(value) : prettyEnum(fmtInstant(fieldValueFor(key, value)));
   const text = typeof decoded === "string" ? decoded : String(decoded);
@@ -103,7 +117,7 @@ export function openRecord(app, fact, opts = {}) {
       citedBy(app, f),
       structured ? el("div", {}, [structured]) : null,
       el("h4", {}, `All Fields (${shown.length})`),
-      el("dl", { class: "vw-dl" }, shown.map(([k, v]) => fieldRow(k, v))),
+      el("dl", { class: "vw-dl" }, shown.flatMap(([k, v]) => { const isX = typeof v === "string" && XML_RE.test(v), r = isX ? xmlRows(v) : null; if (isX && !r) return []; return r ? r.map(([l, x]) => el("div", { class: "vw-field" }, [el("dt", {}, l), el("dd", {}, x)])) : [fieldRow(k, v)]; })),
     ].filter(Boolean));
     body.scrollTop = 0;
     prev.disabled = idx <= 0; next.disabled = idx < 0 || idx >= siblings.length - 1;
