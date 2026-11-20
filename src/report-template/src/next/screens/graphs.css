@@ -65,3 +65,5 @@
 .vw-back { align-self: flex-start; margin-bottom: var(--s2); }
 .kv.col { flex-direction: column; gap: 2px; align-items: flex-start; }
 .kv.col .v { text-align: left; color: var(--label-3); font-size: var(--fs-subhead); }
+.cor-others-card { margin: var(--s3) 0; padding: var(--s3) var(--s4); }
+.cor-others-card .sheet-h { margin: 0 0 var(--s2); }

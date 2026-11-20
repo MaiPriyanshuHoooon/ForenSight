@@ -116,11 +116,11 @@ function build(host, app, facts, routeId) {
       return li;
     }));
   }
-  const othersList = (f) => (f.others.length ? [el("h4", { class: "sheet-h" }, "Other Explanations"), el("ul", { class: "cor-others t-subhead c-2" }, f.others.map((t) => el("li", {}, t.replace(/\bflagged\b/gi, "matched"))))] : []);
+  const othersCard = (f) => (f.others.length ? el("div", { class: "card flat cor-others-card" }, [el("h4", { class: "sheet-h" }, "Other Explanations"), el("ul", { class: "cor-others t-subhead c-2" }, f.others.map((t) => el("li", {}, t.replace(/\bflagged\b/gi, "matched"))))]) : null);
   function panelBody(f, withStrip) {
     const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title }) : null;
     const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null, fieldOf("Accounts", f.who.join(", ") || "Not recorded")]);
-    const node = el("div", { class: "fpanel-body" }, [meta, strip?.node, el("h4", { class: "sheet-h" }, "Steps in Time Order"), stepsList(f), ...othersList(f)]);
+    const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, el("h4", { class: "sheet-h" }, "Steps in Time Order"), stepsList(f)]);
     return { node, strip };
   }
 
