@@ -1,20 +1,19 @@
-// Correlated Findings: stat cards, findings grouped by what the person was doing, a row opens its steps in place. Rules sit in one panel opened from the cards.
-import { moduleLabel, displayName } from "../shell/names.js";
+// Correlated Findings: stat cards, findings grouped by what the person was doing, a row opens its steps in place.
+import { moduleLabel } from "../shell/names.js";
 import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide, tipBind } from "./evkit.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
 import { buildChain, timeOrder, verbOf, stepRows, NO_TIME } from "../../modules/correlation-flow.js";
 import { buildActivity } from "../../modules/correlation-activity.js";
-import { parseRules, NOT_EVALUABLE } from "../../modules/correlation-summary.js";
+import { parseRules } from "../../modules/correlation-summary.js";
 import { buildVerdict } from "../../modules/correlation-verdict.js";
 import { toLocal, hourOf, shortWhen, leaf, onAccount } from "../../modules/correlation-ui.js";
-import { GROUP_TITLE, groupTitle, describe, chainParts, accountsOf, sortMerge, tierCounts, ruleSections, matchStepTitle, mergedTitle, readable, stepName, ruleTitle } from "../../modules/correlation-display.js";
+import { GROUP_TITLE, groupTitle, describe, chainParts, accountsOf, sortMerge, tierCounts, matchStepTitle, mergedTitle, readable, stepName } from "../../modules/correlation-display.js";
 import { fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
 import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
 import { flowCard } from "./correlation-flow-view.js";
 
-const UNLINKED_RULE = "COR-UNLINKED-01";
 const POSTURE_RULE = "COR-POSTURE-01";
 const SHOW = 3;
 
@@ -37,10 +36,8 @@ function build(host, app, facts, routeId) {
   const all = mine.filter((f) => f.SubArtifact === "Correlated Finding").map(parseFinding);
   // free text out of seized data: control characters are dropped for display only
   all.forEach((f) => { f.title = ct(f.title); f.shortName = ct(f.shortName); f.evidence = f.evidence.map(ct); f.others = f.others.map(ct); f.steps.forEach((s) => { for (const k of ["step", "item", "process", "parent", "account", "join_value", "signal"]) if (s[k] != null) s[k] = ct(s[k]); }); });
-  const unlinked = all.find((f) => f.rule === UNLINKED_RULE) ?? null;
   const merged = sortMerge(all), findings = merged.list;
   findings.forEach((f, i) => { f.index = i; buildChain(f); });
-  if (unlinked) buildChain(unlinked);
   // an id the engine reported twice still resolves, to the one row kept
   const byId = new Map(findings.map((f) => [f.id, f]));
   merged.alias.forEach((to, from) => byId.set(from, byId.get(to)));
@@ -50,7 +47,7 @@ function build(host, app, facts, routeId) {
   const cited = new Map();
   for (const f of facts) { const refs = f.Fields?.finding_refs; if (!refs) continue; for (const r of String(refs).split(",")) { if (!cited.has(r)) cited.set(r, []); cited.get(r).push(f); } }
   const model = buildActivity(activityFacts);
-  for (const f of [...findings, ...(unlinked ? [unlinked] : [])]) f.steps.forEach((s) => { s.lt = s.ms == null ? null : toLocal(s.ms); });
+  for (const f of findings) f.steps.forEach((s) => { s.lt = s.ms == null ? null : toLocal(s.ms); });
   const isQuiet = (s) => !!(model.quiet && s.lt != null && model.quiet[hourOf(s.lt)]);
   const accounts = [...new Set(findings.flatMap((f) => [...f.accounts, ...f.steps.map((s) => s.account).filter(Boolean)]))].sort();
   const noFindings = findings.length === 0;
@@ -77,7 +74,7 @@ function build(host, app, facts, routeId) {
     if (real) return real;
     const link = s.link_type ? verbOf(s, f.steps[f.steps.indexOf(s) - 1]) : null;
     const F = { "What happened": stepName(s), When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artefacts merged into this step": s.record_count > 1 ? s.record_count : null, Signal: s.signal, "Linked by": link, "Time Basis": s.time_kind, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artefact for this step is not stored in this report. The fields shown are copied from the correlation output." };
-    return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Severity: f === unlinked ? null : f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "" && v !== "-")) }, siblings: [] };
+    return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Severity: f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "" && v !== "-")) }, siblings: [] };
   };
   // an artefact opened from a step: Back returns to the finding, highlighted
   const backToFinding = (f) => () => cx.showFinding(f.id);
@@ -145,22 +142,13 @@ function build(host, app, facts, routeId) {
   function escClose(e) { if (e.key === "Escape" && openPanel && !e.defaultPrevented && !document.querySelector(".vw-sheet, .sheet")) { const r = openPanel.row; collapse(); r?.focus(); } }
   function refilter() { if (openId && !visible(byId.get(openId))) collapse(); renderCards(); renderFilters(); renderMain(); }
 
-  // ---- stat cards: counts that filter or open the rules ----
-  const byRule = new Map();
-  findings.forEach((f) => byRule.set(f.rule, [...(byRule.get(f.rule) ?? []), f]));
-  const sections = ruleSections(rules, byRule, NOT_EVALUABLE, moduleName);
-  const unlinkedN = Number(coverage?.Fields?.unlinked_signals) || 0;
+  // ---- stat cards: counts that filter ----
   function renderCards() {
     clear(cardsHost);
     const tc = tierCounts(findings), cards = [];
     const stat = (label, value, o = {}) => el("button", { type: "button", class: "card stat count-card cor-stat", "aria-pressed": o.pressed == null ? null : String(o.pressed), onClick: o.on }, [el("div", { class: "v" }, fmtN(value)), el("div", { class: "l" }, [o.dot ? el("i", { class: `sevdot ${o.dot}`, "aria-hidden": "true" }) : null, label])]);
     if (!noFindings) cards.push(stat("Correlated Findings", findings.length, { on: clearFilters }));
     for (const t of ["critical", "high", "medium", "low"]) if (tc[t]) cards.push(stat(TIER_LABEL[t], tc[t], { dot: t, pressed: state.sev === t, on: () => { state.sev = state.sev === t ? "all" : t; refilter(); } }));
-    if (coverage) {
-      cards.push(stat("Rules Checked", sections.matched.length + sections.none.length, { on: () => openRules("matched") }));
-      if (sections.not.length) cards.push(stat("Not Checked", sections.not.length, { on: () => openRules("not") }));
-      if (unlinked && unlinkedN) cards.push(stat("Single Signals", unlinkedN, { on: () => openRules("single") }));
-    }
     cardsHost.appendChild(el("div", { class: "count-row cor-cards", style: `--n:${cards.length}` }, cards));
   }
 
@@ -211,32 +199,12 @@ function build(host, app, facts, routeId) {
       el("span", { class: "chev" }, ico("chev", 14))]);
   }
 
-  // ---- rules panel: Matched, No Match, Not Checked, Single Signals ----
-  function openRules(at) {
-    const kv = (k, v, onClick, cls = "") => el(onClick ? "button" : "div", { type: onClick ? "button" : null, class: `kv ${cls}`, onClick },[el("span", { class: "k" }, k), v == null ? null : el("span", { class: "v" }, v)]);
-    const sec = (key, title, n, rows) => { const h = el("h3", { class: "sheet-h", "data-sec": key }, `${title} (${fmt(n)})`); return rows.length ? [h, el("div", {}, rows)] : null; };
-    const jump = (fn) => () => { sheet.close(true); fn(); };
-    const single = unlinked ? unlinked.steps.map((s) => kv(s.item && s.item !== "-" ? s.item : s.step, s.step.includes(displayName(s.sub_artifact)) ? s.step : `${s.step} · ${displayName(s.sub_artifact)}`, jump(() => app.openRecord(stepFact(unlinked, s).fact, { title: s.step, siblings: [], onBack: () => openRules("single") })), "col")) : [];
-    sheet.open({ title: "Rules Checked", body: !coverage ? el("p", { class: "t-subhead c-2" }, "This report has no Correlation Coverage record.") : [
-      sec("matched", "Matched", sections.matched.length, sections.matched.map((r) => kv(r.name, fmt(r.n), r.first ? jump(() => cx.showFinding(r.first.id)) : null))),
-      sec("none", "No Match", sections.none.length, sections.none.map((r) => kv(r.name))),
-      sec("not", "Not Checked", sections.not.length, sections.not.map((r) => kv(r.name, r.reason))),
-      unlinked ? [sec("single", "Single Signals", unlinkedN, single), single.length < unlinkedN ? el("p", { class: "t-footnote c-3" }, `The first ${fmt(single.length)} of ${fmt(unlinkedN)} are listed.`) : null] : null].flat().filter(Boolean) });
-    setTimeout(() => landOn(document.querySelector(`.sheet [data-sec="${at}"]`)), 80);
-  }
-
   // ---- empty state: verdict ----
   function verdictCard() {
-    const v = buildVerdict(coverage, facts, activityFacts), clean = v.state === "clean", plur = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-    const list = (items) => el("ul", { class: "t-subhead c-2", style: "margin:6px 0 0;padding-left:20px" }, items.map((t) => el("li", {}, t)));
-    const reason = (s) => String(s ?? "").replace(/^not evaluable:?\s*/i, "") || "No reason recorded";
-    const folds = [[`${v.evaluated.length} checked`, [...v.evaluated.map((r) => `${ruleTitle(r.rule_id, r.name)}: ${r.checked || "found 0"}`), ...(v.sources ? [`Sources: ${v.sources}`] : [])]], [`${v.notEval.length + v.limits.length} not checked`, [...v.notEval.map((r) => `${ruleTitle(r.rule_id, r.name)}: ${reason(r.status)}`), ...v.limits]], [`${v.na.length} not applicable to a phone`, v.na.map((r) => ruleTitle(r.rule_id, r.name))]].filter(([, i]) => i.length);
-    const bodies = folds.map(([label, items]) => { const b = el("div", { class: "cor-shut", style: "margin-top:var(--s3)" }, [el("p", { class: "t-subhead w6" }, label), list(items)]); return [label, b]; });
-    const toggles = bodies.map(([label, b]) => { const t = el("button", { type: "button", class: "chip", "aria-pressed": "false", onClick: () => { const o = b.classList.toggle("cor-shut") === false; t.setAttribute("aria-pressed", String(o)); } }, label); return t; });
+    const v = buildVerdict(coverage, facts, activityFacts), clean = v.state === "clean";
     return el("div", { class: "card cor-verdict", style: "flex-direction:column" }, [
       el("div", { style: "display:flex;gap:var(--s4);align-items:flex-start" }, [el("span", { class: `ic ${clean ? "ok" : "warn"}` }, ico(clean ? "check" : "warn", 20)), el("div", {}, [el("h2", { class: "t-title3", style: "margin:0" }, clean ? "No Correlated Findings" : "Not Assessed"),
-        el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, clean ? [`${plur(v.evaluated.length, "rule")} checked, none matched`, v.acts != null ? `${fmtN(v.acts)} dated artefacts` : null, v.span].filter(Boolean).join(" · ") : v.hasCoverage ? "No rule could be checked." : "This report has no Correlation Coverage record.")])]),
-      toggles.length ? el("div", { class: "filters", style: "margin:var(--s4) 0 0" }, toggles) : null, ...bodies.map(([, b]) => b),
+        el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, clean ? [v.acts != null ? `${fmtN(v.acts)} dated artefacts` : null, v.span].filter(Boolean).join(" · ") : "Correlated findings could not be assessed for this report.")])]),
       v.pages.length ? el("div", { class: "filters no-print", style: "margin:var(--s4) 0 0" }, v.pages.map((p) => btn(`${p.label}`, "chev", () => app.go(`#/m/${encodeURIComponent(p.key.split("|")[0])}/${encodeURIComponent(p.label)}`)))) : null,
     ]);
   }
