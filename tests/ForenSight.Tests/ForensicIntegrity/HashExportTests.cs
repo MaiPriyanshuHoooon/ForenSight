@@ -106,7 +106,7 @@ public sealed class HashExportTests
         Assert.Equal(2, amcache.Length); // a malformed SHA-1 is never exported
         Assert.Equal(Header, Csv(output, "crossplatform.filecategory")[0]); // no SHA-1 column where no module row can carry one
         var line = Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("hashes/ written", StringComparison.Ordinal)).Detail;
-        Assert.Contains("windows.artifacts.csv = 1 row(s)", line);
+        Assert.Contains("windows.artifacts.csv = 1 rows", line);
         Assert.Contains("1 artefact with a hash was left out", line); // only the malformed one
         Assert.Contains("windows.artifacts / Amcache: field 'sha1' is not mapped to an object = 1", line);
     }

@@ -185,7 +185,7 @@ public sealed class PhoneDataCategoryTests
     [Fact]
     public void Describe_names_the_selected_labels_or_none_and_the_computer_map_is_shared_and_empty()
     {
-        Assert.Contains("OS Artifacts, Photos. ", PhoneDataCategories.Describe(TargetKind.AndroidDevice, new HashSet<string> { "os", "photos" }));
+        Assert.Contains("OS Artefacts, Photos. ", PhoneDataCategories.Describe(TargetKind.AndroidDevice, new HashSet<string> { "os", "photos" }));
         Assert.Contains("categories: none. ", PhoneDataCategories.Describe(TargetKind.IosDevice, new HashSet<string>()));
         Assert.Same(PhoneDataCategories.Map(TargetKind.Computer), PhoneDataCategories.Map(TargetKind.Computer));
         Assert.Empty(PhoneDataCategories.Map(TargetKind.Computer));
@@ -196,7 +196,7 @@ public sealed class PhoneDataCategoryTests
     {
         var offered = PhoneDataCategories.For(TargetKind.AndroidDevice).Select(c => c.Id).ToHashSet();
         foreach (var artifact in AndroidPhoneModule.FallbackArtifacts.Concat(AndroidPhoneModule.AppOnly.Select(a => a.Artifact)))
-            Assert.Contains(AndroidPhoneModule.CategoryOf(artifact), offered); // an unlisted artifact throws instead of silently landing in OS Artifacts
+            Assert.Contains(AndroidPhoneModule.CategoryOf(artifact), offered); // an unlisted artifact throws instead of silently landing in OS Artefacts
         Assert.Throws<ArgumentOutOfRangeException>(() => AndroidPhoneModule.CategoryOf("not-an-artifact"));
         Assert.Equal(offered, AndroidPhoneModule.FallbackArtifacts.Concat(AndroidPhoneModule.AppOnly.Select(a => a.Artifact)).Select(AndroidPhoneModule.CategoryOf).ToHashSet()); // so "any category selected" means the app is needed
     }
@@ -213,7 +213,7 @@ public sealed class PhoneDataCategoryTests
             Device = new DeviceTarget(TargetKind.IosDevice, Udid), PhoneCategories = picked,
         }, CancellationToken.None);
         Assert.Empty(ios);
-        Assert.Contains(iosFp.Snapshot(), e => e.Detail.Contains("not selected by the operator (OS Artifacts)"));
+        Assert.Contains(iosFp.Snapshot(), e => e.Detail.Contains("not selected by the operator (OS Artefacts)"));
         Assert.False(Directory.Exists(Path.Combine(dir.Path, "ios", "phone"))); // no crash-report pull was started
         var andFp = new FootprintLog();
         var android = await new AndroidSyslogsModule().CollectAsync(new CollectionContext
@@ -222,7 +222,7 @@ public sealed class PhoneDataCategoryTests
             Device = new DeviceTarget(TargetKind.AndroidDevice, "R58N91XYZAB"), PhoneCategories = new HashSet<string>(),
         }, CancellationToken.None);
         Assert.Empty(android);
-        Assert.Contains(andFp.Snapshot(), e => e.Detail.Contains("not selected by the operator (OS Artifacts)"));
+        Assert.Contains(andFp.Snapshot(), e => e.Detail.Contains("not selected by the operator (OS Artefacts)"));
         Assert.DoesNotContain(andFp.Snapshot(), e => e.Detail.Contains("adb at"));
     }
 }
