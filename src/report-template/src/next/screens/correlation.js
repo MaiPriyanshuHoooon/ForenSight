@@ -1,13 +1,13 @@
 // Correlated Findings: stat cards, findings grouped by what the person was doing, a row opens its steps in place. Rules sit in one panel opened from the cards.
 import { moduleLabel, displayName } from "../shell/names.js";
-import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide } from "./evkit.js";
+import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide, tipBind } from "./evkit.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
-import { buildChain, timeOrder, verbOf, NO_TIME } from "../../modules/correlation-flow.js";
+import { buildChain, timeOrder, verbOf, stepRows, NO_TIME } from "../../modules/correlation-flow.js";
 import { buildActivity } from "../../modules/correlation-activity.js";
 import { parseRules, NOT_EVALUABLE } from "../../modules/correlation-summary.js";
 import { buildVerdict } from "../../modules/correlation-verdict.js";
 import { toLocal, hourOf, shortWhen, leaf, onAccount } from "../../modules/correlation-ui.js";
-import { GROUP_TITLE, groupTitle, describe, chainParts, accountsOf, sortMerge, tierCounts, ruleSections, matchStepTitle, mergedTitle, readable } from "../../modules/correlation-display.js";
+import { GROUP_TITLE, groupTitle, describe, chainParts, accountsOf, sortMerge, tierCounts, ruleSections, matchStepTitle, mergedTitle, readable, stepName, ruleTitle } from "../../modules/correlation-display.js";
 import { fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
 import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
@@ -69,13 +69,13 @@ function build(host, app, facts, routeId) {
   const stepTitle = (f, s) => {
     const m = f.d.match;
     if (m && m.step === s) { const F = realFact(f, s)?.fact.Fields; return F ? matchStepTitle(m.kind, F) : `${m.kind} Match`; }
-    return mergedTitle(s) ?? s.step;
+    return mergedTitle(s) ?? stepName(s);
   };
   const stepFact = (f, s) => {
     const real = realFact(f, s);
     if (real) return real;
     const link = s.link_type ? verbOf(s, f.steps[f.steps.indexOf(s) - 1]) : null;
-    const F = { "What happened": s.step, When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artefacts merged into this step": s.record_count > 1 ? s.record_count : null, Flag: s.signal, "Linked by": link, "Time Basis": s.time_kind, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artefact for this step is not stored in this report. The fields shown are copied from the correlation output." };
+    const F = { "What happened": stepName(s), When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artefacts merged into this step": s.record_count > 1 ? s.record_count : null, Signal: s.signal, "Linked by": link, "Time Basis": s.time_kind, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artefact for this step is not stored in this report. The fields shown are copied from the correlation output." };
     return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Severity: f === unlinked ? null : f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "")) }, siblings: [] };
   };
   // an artefact opened from a step: Back returns to the finding, highlighted
@@ -99,25 +99,30 @@ function build(host, app, facts, routeId) {
 
   // ---- finding panel: flow strip, then the steps list ----
   const when0 = (s) => (s.act_utc ? fmtInstant(s.act_utc) : NO_TIME);
-  const linkOf = (f, s) => { const i = f.steps.indexOf(s); return i > 0 && s.link_type ? verbOf(s, f.steps[i - 1]) : null; };
   const critKind = (f) => (f.fact.Severity === "CriticalFde" ? "fde" : f.fact.Severity === "CriticalIoc" ? "ioc" : null);
   const fieldOf = (k, v) => el("span", { class: "cor-field" }, [el("span", { class: "c-3" }, `${k} `), v]);
   const stepsFound = (f) => { const m = /^(\d+) of (\d+) steps/.exec(f.completeness); return m ? `${m[1]} of ${m[2]} steps found` : f.rule === POSTURE_RULE ? plural(f.steps.length, "signal") : plural(f.steps.length, "step"); };
   function stepsList(f) {
-    return el("ol", { class: "steps" }, timeOrder(f.steps).map((s) => {
-      const link = linkOf(f, s), posture = f.rule === POSTURE_RULE, title = stepTitle(f, s), isMatch = f.d.match?.step === s, merged = !posture && mergedTitle(s) != null;
+    return el("ol", { class: "csteps" }, timeOrder(f.steps).map((s, i) => {
+      const posture = f.rule === POSTURE_RULE, title = stepTitle(f, s), isMatch = f.d.match?.step === s, merged = !posture && mergedTitle(s) != null;
       const showAcct = s.account && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
       const item = posture ? readable(s.item) : s.item && s.item !== "-" ? s.item : null;
-      return el("li", { class: s.signal && !isMatch ? "sig" : "" }, [el("span", { class: "node" }), el("div", {}, [
-        el("div", { class: "step-top" }, [merged ? el("button", { type: "button", class: "link t-body w6", onClick: () => openMerged(f, s) }, title) : el("b", { class: "t-body w6" }, title), el("span", { class: "t-subhead c-3 num" }, when0(s))]),
-        el("div", { class: "t-subhead c-2", style: "word-break:break-word" }, [item, isQuiet(s) ? "  · Outside usual active hours" : null]),
-        el("div", { class: "step-src t-footnote" }, [el("button", { type: "button", class: "link", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${title}` }, `${moduleName(s.module)} › ${s.sub_artifact}`), link ? el("span", { class: "c-3" }, `Link: ${link}`) : null, showAcct ? el("span", { class: "c-3" }, `Account: ${s.account}`) : null, s.signal && !isMatch && !posture ? el("span", { class: "chip chip-sm" }, s.signal) : null])])]);
+      const li = el("li", { class: s.signal && !isMatch ? "sig" : "" }, [
+        el("span", { class: "cs-n num" }, String(i + 1)),
+        merged ? el("button", { type: "button", class: "link t-body w6 cs-name", onClick: () => openMerged(f, s) }, title) : el("b", { class: "t-body w6 cs-name" }, title),
+        el("span", { class: "t-subhead c-2 cs-item" }, [item, showAcct ? el("span", { class: "c-3" }, `  · Account: ${s.account}`) : null, isQuiet(s) ? el("span", { class: "c-3" }, "  · Outside usual active hours") : null]),
+        el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${title}` }, `${moduleName(s.module)} › ${s.sub_artifact}`),
+        el("span", { class: "t-subhead c-3 num cs-time" }, when0(s))]);
+      // the link value, account and source sit in the hover, not on the row
+      tipBind(li, () => (document.querySelector(".ev-tip")?.classList.add("wide"), [`${i + 1}. ${title}`, stepRows(f, s, isQuiet(s), moduleName)]));
+      return li;
     }));
   }
+  const othersList = (f) => (f.others.length ? [el("h4", { class: "sheet-h" }, "Other Explanations"), el("ul", { class: "cor-others t-subhead c-2" }, f.others.map((t) => el("li", {}, t.replace(/\bflagged\b/gi, "matched"))))] : []);
   function panelBody(f, withStrip) {
     const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title }) : null;
     const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null, fieldOf("Accounts", f.who.join(", ") || "Not recorded")]);
-    const node = el("div", { class: "fpanel-body" }, [meta, strip?.node, el("h4", { class: "sheet-h" }, "Steps in Time Order"), stepsList(f),
+    const node = el("div", { class: "fpanel-body" }, [meta, strip?.node, el("h4", { class: "sheet-h" }, "Steps in Time Order"), stepsList(f), ...othersList(f),
       el("div", { class: "fpanel-foot no-print" }, [el("button", { type: "button", class: "btn primary", onClick: () => app.go(`#/story/${encodeURIComponent(f.id)}`) }, ["Show in Timeline", ico("chev", 14)]), el("span", { class: "t-footnote c-3" }, `Rule ${f.rule}${f.ruleSource ? ` · HQ pack ${f.ruleSource.replace(/^hq-pack:/, "")}` : ""}`)]),
       el("p", { class: "t-footnote c-3 print-only" }, `Rule ${f.rule}`)]);
     return { node, strip };
@@ -126,7 +131,7 @@ function build(host, app, facts, routeId) {
   // ---- layout ----
   const cardsHost = el("div", {}), filtersHost = el("div", {}), mainHost = el("div", {});
   host.append(head(), cardsHost, filtersHost, mainHost);
-  const cx = { showFinding: (id) => { const f = byId.get(id), r = f && mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`); if (r) { if (openId !== f.id) expand(f, r); landOn(r.closest(".fitem")); } } };
+  const cx = { showFinding: (id) => { const f = byId.get(id); if (!f) return; let r = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`); if (!r) { if (!visible(f)) clearFilters(); state.open.add(f.group); renderMain(); r = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`); } if (r) { if (openId !== f.id) expand(f, r); landOn(r.closest(".fitem")); } } };
   // one finding open at a time, in place under its row
   let openId = null, openPanel = null;
   function collapse() { if (!openPanel) return; tipHide(); openPanel.node.remove(); openPanel.row?.setAttribute("aria-expanded", "false"); openPanel = null; openId = null; }
@@ -226,7 +231,7 @@ function build(host, app, facts, routeId) {
     const v = buildVerdict(coverage, facts, activityFacts), clean = v.state === "clean", plur = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
     const list = (items) => el("ul", { class: "t-subhead c-2", style: "margin:6px 0 0;padding-left:20px" }, items.map((t) => el("li", {}, t)));
     const reason = (s) => String(s ?? "").replace(/^not evaluable:?\s*/i, "") || "No reason recorded";
-    const folds = [[`${v.evaluated.length} checked`, [...v.evaluated.map((r) => `${r.name ?? r.rule_id}: ${r.checked || "found 0"}`), ...(v.sources ? [`Sources: ${v.sources}`] : [])]], [`${v.notEval.length + v.limits.length} not checked`, [...v.notEval.map((r) => `${r.name ?? r.rule_id}: ${reason(r.status)}`), ...v.limits]], [`${v.na.length} not applicable to a phone`, v.na.map((r) => r.name ?? r.rule_id)]].filter(([, i]) => i.length);
+    const folds = [[`${v.evaluated.length} checked`, [...v.evaluated.map((r) => `${ruleTitle(r.rule_id, r.name)}: ${r.checked || "found 0"}`), ...(v.sources ? [`Sources: ${v.sources}`] : [])]], [`${v.notEval.length + v.limits.length} not checked`, [...v.notEval.map((r) => `${ruleTitle(r.rule_id, r.name)}: ${reason(r.status)}`), ...v.limits]], [`${v.na.length} not applicable to a phone`, v.na.map((r) => ruleTitle(r.rule_id, r.name))]].filter(([, i]) => i.length);
     const bodies = folds.map(([label, items]) => { const b = el("div", { class: "cor-shut", style: "margin-top:var(--s3)" }, [el("p", { class: "t-subhead w6" }, label), list(items)]); return [label, b]; });
     const toggles = bodies.map(([label, b]) => { const t = el("button", { type: "button", class: "chip", "aria-pressed": "false", onClick: () => { const o = b.classList.toggle("cor-shut") === false; t.setAttribute("aria-pressed", String(o)); } }, label); return t; });
     return el("div", { class: "card cor-verdict", style: "flex-direction:column" }, [
