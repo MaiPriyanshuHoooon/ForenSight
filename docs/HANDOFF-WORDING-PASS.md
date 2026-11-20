@@ -1,8 +1,60 @@
 # Handoff — professional wording pass (started 2026-11-19)
 
-> **START HERE (new chat):** read CLAUDE.md, `docs/WRITING-STANDARD.md`, then this file. The plan is at
-> `~/.claude/plans/read-claude-md-then-docs-handoff-round11-whimsical-giraffe.md`. After this pass, the
-> round-11 perf work (`docs/HANDOFF-ROUND11.md` §4 B) runs on a quiet Mac. The rest of round 11 waits.
+> **START HERE (new chat):** read CLAUDE.md, `docs/WRITING-STANDARD.md`, then this file — §0 is the
+> current state and the next steps in order. The plan is at
+> `~/.claude/plans/read-claude-md-then-docs-handoff-round11-whimsical-giraffe.md`. Agents: Sonnet for all
+> coding/review/audit; the main session (Opus) only plans and orchestrates.
+
+## 0. State at handoff (2026-11-20) and what is left, in order
+
+**Done and pushed on `main` (latest `9953704`):** Phases 0–3 complete, Phase 4 mostly, Phase 5 complete,
+Phase 6 partly. Full `dotnet test` ran once over everything: 6,899 passed; the 19 failures were stale
+wording pins, fixed in `ca9e7c1` (the 18 classes rerun: 261/261). `npm test` 169/169 incl. the new
+`test/wording.test.mjs`; C# `WordingGuardTests` added (`d2f6cb3`). All 5 sample reports swept with the new
+template (≈490 screenshots, 0 console errors) — outputs in `/Volumes/exFAT/ForenSight-runs/wording-check/final/`
+(`win/`, `mac/`, `linuxd/`, `ip/`, `and/`; driver in `driver/`).
+
+**Left, in order:**
+1. **Manual chapters 13–17** (maintainer procedures: validation, release packaging, Tesseract bundling,
+   signing station, trust-anchor ceremony) still use "you/your", "footprint", "§" and "fact" — ~136 hits.
+   Apply the standard (imperative voice, glossary terms); 01–12 + README are done (`9953704`).
+2. **Code review + security audit, once, over `62afd01..HEAD`** (both stopped by the usage limit before
+   reporting). Paste-ready briefs in §6 ("Review brief", "Audit brief"). Fixes go back to an agent per area;
+   commit each fix round.
+3. **Full `dotnet test` once more** after the review fixes (`--filter "Category!=Benchmark" < /dev/null`,
+   watchdog on), plus `npm test`.
+4. **Check the long "(Lab)" module names render** — "Windows Artefacts (Lab)" is ~23 chars vs ~11 before.
+   Look at the report sidebar and the GUI Lab cards (GUI screenshots: `/Volumes/exFAT/ForenSight-runs/wording-check/gui/`
+   were taken before the rename — reshoot).
+5. **iPhone regen once** (`ZzRegenReport`, `FS_REGEN=1`, folder `-regen19`) so the new C# text appears, then
+   **one final elevated sweep per OS** (Mac, Linux VM; Windows is blocked on HANDOFF-ROUND11 §3 item 2, the
+   licence-timeout decision). Old payloads still show old C# wording ("OS Artifacts", old footprint lines) —
+   only new scans show the new text.
+6. **Perf quiet re-measure** — driver and spliced reports ready in `/Volumes/exFAT/ForenSight-runs/perf-r11/`
+   (`run-matrix.sh`, `driver/perf.mjs`, `agg.mjs`). Re-check the +2-point Constellation drift CPU and +45 ms
+   category zoom on a quiet Mac. Clean up `git worktree remove /Volumes/exFAT/ForenSight-runs/perf-r11/wt-before`.
+7. **Phase 7 deliverables:** finish §4 (redundancies) and §5 (open questions) below, then return to
+   `docs/HANDOFF-ROUND11.md` §3 items 1–9 (minus item 4, done).
+
+### What Phase 3 changed (summary)
+- **Screen names:** Evidence Map, Timeline, System Summary, User Activity, Network Activity, Correlated Findings,
+  Media Gallery, Critical Findings, Search, Scan Integrity; phone: Device Summary, Call Logs, Call Network,
+  Financial Activity; "Analysers".
+- **Dashboard:** "Triage Assessment" (gauge/size unchanged); Order of work tiles removed → top action on the card;
+  one "Scan Activity" card; "Modules Not Completed" without the doubled "Not run"; count chain fixed
+  (collected = saved + excluded; in report = saved − trimmed); one module count; Critical includes FDE/IOC.
+- **Correlated Findings:** repeats removed (chain, "N steps, M sources", restated step 1); rule shown as
+  "ID + name"; flow strip numbered in time order with plain step names and a link label on each connector.
+- **Malware page:** load-error catch; YARA tally with duplicates; Hash Match (Conflict) counted; "No known-good
+  set loaded".
+- **Artefact descriptions:** all 213 rewritten as Description / Data Recorded / Investigative Relevance,
+  intent-free; 73 corrected against emitted fields.
+- **C# text:** 38 rule names, 93 step names, Triage Assessment text/actions/area names, 235 exclusion reasons,
+  ~1,200 Scan Activity Log lines, module statuses, settings names (match GUI), module display names
+  ("OS Artefacts", "Keyword Matches", "Windows Artefacts (Lab)", "Event Logs (Lab)"), PrivilegeLevel per OS,
+  CLI help/console. New JSON fields `link_label`, `triage_group_label`.
+- **GUI:** all screens; "Evidence Source", "Progress Log", scan-end "Triage Assessment".
+- **Also:** dead legacy report code deleted; Timeline crash on undated acts fixed; per-day zone cache perf fix.
 
 ## 1. Operator decisions (2026-11-19)
 
@@ -28,9 +80,9 @@
 - [x] Phase 2: delete dead legacy report code and its tests (`04fabd0`; old `npm run build` entry removed too; npm test 165/165)
 - [x] **Gate:** operator approved the direction 2026-11-20 (§3)
 - [x] Phase 3: all agents merged to main by `58704be` (R1 b12a22d, R2 3270d4c, R3 1363ac2/a56bca9, B1 3fd4565/fc6f9b9, G1 b68088b, C1 4eca707, C2 4342470, C3a 58704be, C3b f5a9c1a/ea9044c); perf fix merged 6ca30f8 (quiet re-measure still pending)
-- [ ] Phase 4: manual prose
-- [ ] Phase 5: guard tests (JS `wording.test.mjs` and a C# source scan)
-- [ ] Phase 6: merge, build, run both suites once, splice into 5 reports, Brave route sweep, review and audit, iPhone regen, one final sweep per OS
+- [~] Phase 4: manual 01–12 + README done (`9953704`); 13–17 left (§0 item 1)
+- [x] Phase 5: guard tests — `wording.test.mjs` (`b8122c5`), `WordingGuardTests` (`d2f6cb3`)
+- [~] Phase 6: merged, built, full suite once (fixed `ca9e7c1`), 5-report sweep done; left: review + audit, Lab-name render check, iPhone regen, final sweeps (§0)
 - [ ] Phase 7: deliver the redundancies list and the open questions; then the round-11 perf work
 
 ## 3. Approved changes beyond wording (operator, 2026-11-20 — supersedes the six-restructure mockups)
@@ -95,3 +147,11 @@ COMMON RULES (ForenSight wording pass, Phase 3). Repo: "/Users/priyanshu/Desktop
 ```
 
 Phase 3 agents launched 2026-11-20, all on Sonnet. R1 (shell, dashboard, integrity, critical, malware, field labels, names.js), R2 (correlation, flow strip, timeline, evidence map, activity, network, system, search, gallery), R3 (phone screens, archetypes, report-groups) and B1 (sub-artifact-briefs.json) work in the main tree. C1 (analysers + noise-rules), C2 (Core + CLI + DisplayNames), C3a (windows/crossplatform/common footprint), C3b (macos/linux/mobile footprint) and G1 (GUI) each work in their own worktree and commit to their own branch. The perf agent (HANDOFF-ROUND11 §4 B) also works in a worktree.
+
+### Review brief (code-reviewer, Sonnet) — paste as is
+
+Review the ForenSight professional-wording pass. Repo "/Users/priyanshu/Desktop/Forensic Tool/ForenSight", diff `62afd01..HEAD` on main (exclude `src/ForenSight.Core/Resources/template.html`). Read CLAUDE.md and docs/WRITING-STANDARD.md. The pass changed words, plus: Order-of-work tiles removed (top action on the Triage Assessment card); flow-strip steps sorted by time with connector link labels; dead legacy report code deleted; dashboard count chain (dashboard.js/data.js `modulesRan`); malware page fixes; new `link_label`/`triage_group_label`; per-day zone cache in `src/report-template/src/modules/dom.js`; Timeline null guard in story-model.js. Hunt for correctness bugs from mass text edits: altered code inside C# interpolation holes or JS `${}`; broken plural switches; any regex/StartsWith/Contains/includes that reads footprint Detail, IncompleteReason, statuses, yara_outcome, risk_indicator or noise_reason — confirm producers still match (WRITING-STANDARD §7 list, RunIdentity.TryParse, CorrelationVerdict "Keyword/Hash: loaded", correlation-summary/verdict "not evaluable|did not run|0 rows|not applicable", "Not run: " handling, phone.js "Phone indicators", mac-volumes.js); enum label maps missing keys; flow-strip sort (undated, equal times, link from the later step in rule order); count-chain arithmetic on phone and laptop payloads; malware.js YARA tally parse; zone cache on DST and zone-change days; anything still importing deleted files. Verify by reading code; `cd src/report-template && npm test` is allowed. Report findings by severity with file:line, failure scenario, minimal fix. Do not edit files.
+
+### Audit brief (security-auditor, Sonnet) — paste as is
+
+Security and forensic-footprint audit of ForenSight's wording pass, diff `62afd01..HEAD` on main (exclude template.html). Read CLAUDE.md. Check: (1) report XSS — new/changed template code putting payload/evidence strings into the DOM without the el()/escaping helpers (malware.js YARA rows and meta.*, Hash Match (Conflict) list, dashboard/verdict action text, correlation-flow link labels and step names, names.js, field-labels prettify); (2) licensing and integrity paths still fail closed — wording-only edits in src/ForenSight.Modules/licensing/** (incl. ToolUpdater.cs) and CLI refusal paths; (3) Scan Activity Log honesty — compare removed vs added footprint Detail strings in ScanRunner.cs and collectors: no disclosure of a side effect or deliberate non-use deleted or softened (RAM capture, opt-in network calls, elevation, carving refusal, version-pointer mismatch, facts.json hash rejection); (4) no new network calls, target writes, process spawns or secret logging. Report by severity with file:line, scenario, minimal fix. Do not edit files.
