@@ -183,7 +183,7 @@ public sealed class BrowserProfileDiscoveryTests
             // silently followed.
             Assert.Equal(new[] { Path.Combine(firefoxRoot, legitRelDir) }, discovered);
 
-            var rejections = footprint.Snapshot().Where(e => e.Detail.Contains("rejected profiles.ini Path")).ToList();
+            var rejections = footprint.Snapshot().Where(e => e.Detail.Contains("profiles.ini Path")).ToList();
             Assert.Equal(2, rejections.Count);
             Assert.Contains(rejections, e => e.Detail.Contains(outOfTreeAbs));
             Assert.Contains(rejections, e => e.Detail.Contains(outOfTreeRel));

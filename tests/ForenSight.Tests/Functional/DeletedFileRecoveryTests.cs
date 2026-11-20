@@ -216,7 +216,7 @@ public sealed class DeletedFileRecoveryTests
         var ctx = NewContext(HostOs.MacOS);
         var facts = MftDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Windows host"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Windows computer"));
     }
 
     /// <summary>

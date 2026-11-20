@@ -442,7 +442,7 @@ public sealed class ContentExtractionModuleTests
         Assert.Contains("a.pdf", results);
         Assert.DoesNotContain("._a.pdf", results);
         Assert.Contains("._b.pdf", results);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("skipped 1 macOS '._' AppleDouble"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("1 macOS side files were skipped"));
     }
 
     /// <summary>There is no candidate cap, and there must not be one. The old flat 20,000 was reached

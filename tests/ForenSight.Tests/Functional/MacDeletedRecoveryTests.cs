@@ -189,7 +189,7 @@ public sealed class MacDeletedRecoveryTests
         };
         var facts = await MacDeletedCollector.CollectAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a macOS host"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Mac"));
     }
 
     /// <summary>Priority 3: the OS gate is unconditional — opting in to the FileVault mount tier
@@ -208,7 +208,7 @@ public sealed class MacDeletedRecoveryTests
         };
         var facts = await MacDeletedCollector.CollectAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a macOS host"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Mac"));
     }
 
     /// <summary>

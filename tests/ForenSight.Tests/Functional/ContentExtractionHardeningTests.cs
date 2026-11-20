@@ -161,7 +161,7 @@ public sealed class ContentExtractionHardeningTests
         }, CancellationToken.None);
 
         Assert.Contains("INSIDE-SCOPE", Assert.Single(facts).Fields["text_content"]);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("was not CONTENT-EXTRACTED", StringComparison.Ordinal)
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("was not text-extracted", StringComparison.Ordinal)
                                                    && e.Detail.Contains(chosen, StringComparison.Ordinal));
     }
 
@@ -375,7 +375,7 @@ public sealed class ContentExtractionHardeningTests
             var footprint = new FootprintLog();
             ContentExtractionModule.PurgeScratchDir(scratchDir, footprint, "test");
 
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("failed to purge") && e.Detail.Contains(scratchDir));
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Failed to purge") && e.Detail.Contains(scratchDir));
             Assert.True(Directory.Exists(scratchDir), "the directory should still exist — the delete genuinely failed");
         }
         finally

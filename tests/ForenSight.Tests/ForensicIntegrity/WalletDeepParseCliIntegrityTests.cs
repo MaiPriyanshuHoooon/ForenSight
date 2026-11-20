@@ -44,7 +44,7 @@ public sealed class WalletDeepParseCliIntegrityTests : IClassFixture<WalletDeepP
 
         using var footprint = JsonDocument.Parse(_f.FootprintJson1);
         Assert.Single(footprint.RootElement.EnumerateArray(),
-            e => e.GetProperty("Detail").GetString()!.Contains("Wallet deep parse") && e.GetProperty("Detail").GetString()!.Contains("LAB MODE only"));
+            e => e.GetProperty("Detail").GetString()!.Contains("Wallet deep parse") && e.GetProperty("Detail").GetString()!.Contains("Lab Mode only"));
     }
 
     [Fact]

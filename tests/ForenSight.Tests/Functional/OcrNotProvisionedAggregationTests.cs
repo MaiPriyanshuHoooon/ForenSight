@@ -35,7 +35,7 @@ public sealed class OcrNotProvisionedAggregationTests
         Assert.Equal("50", row.Fields["ocr_not_provisioned_count"]);
         Assert.Equal("Downloads", row.Fields["source_root"]);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("50", StringComparison.Ordinal) &&
-            e.Detail.Contains("not provisioned", StringComparison.OrdinalIgnoreCase));
+            e.Detail.Contains("not installed", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

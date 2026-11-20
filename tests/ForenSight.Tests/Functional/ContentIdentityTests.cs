@@ -378,9 +378,9 @@ public sealed class ContentIdentityTests
         var footprint = new FootprintLog();
         var kept = ContentExtractionModule.ReadableCandidates(new List<string> { fifo, doc }, footprint, "crossplatform.contentextraction", workers: 2);
         Assert.Equal(new[] { doc }, kept);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Content Extraction: 1 candidate(s) not read since they are not regular files", StringComparison.Ordinal));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("1 special file(s) were not read", StringComparison.Ordinal));
         if (OperatingSystem.IsMacOS())
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Content Extraction: 0 cloud-only (dataless) file(s) not read", StringComparison.Ordinal));
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("0 cloud-only file(s) were not read", StringComparison.Ordinal));
     }
 
     [Fact]

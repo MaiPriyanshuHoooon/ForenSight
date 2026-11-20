@@ -13,7 +13,7 @@ namespace ForenSight.Tests.Functional;
 [Collection("RealWindowsVolume")]
 public sealed class ContentExtractionNoOcrTests
 {
-    private const string OffLine = "OCR turned off by the operator: 1 image(s) and 1 scanned PDF(s) were not read for text";
+    private const string OffLine = "Text recognition (OCR) was turned off with --no-ocr. 1 image(s) and 1 scanned PDF(s) were not read for text";
 
     private static CollectionContext NewContext(string target, bool ocr) => new()
     {
@@ -71,7 +71,7 @@ public sealed class ContentExtractionNoOcrTests
 
         Assert.Contains(facts, f => f.Fields["path"]!.EndsWith("memo.txt"));
         Assert.Contains(footprint, e => e.Detail.Contains("OCR skipped", StringComparison.Ordinal));
-        Assert.DoesNotContain(footprint, e => e.Detail.Contains("OCR turned off", StringComparison.Ordinal));
+        Assert.DoesNotContain(footprint, e => e.Detail.Contains("Text recognition (OCR) was turned off", StringComparison.Ordinal));
         Assert.DoesNotContain(facts, f => f.Fields.TryGetValue("extraction_error", out var e) && e is not null && e.Contains("OCR turned off"));
     }
 
@@ -131,7 +131,7 @@ public sealed class ContentExtractionNoOcrCliTests
 
         var (code, _, _, footprint) = await RunAsync(dir.Path, corpus, license, "on", "--lab", "--content-extraction", "--no-ocr");
         Assert.Equal(0, code);
-        Assert.Contains("OCR turned off by the operator: 1 image(s) and 0 scanned PDF(s)", footprint, StringComparison.Ordinal);
+        Assert.Contains("Text recognition (OCR) was turned off with --no-ocr. 1 image(s) and 0 scanned PDF(s)", footprint, StringComparison.Ordinal);
 
         var (code2, _, stderr2, _) = await RunAsync(dir.Path, corpus, license, "inert", "--no-ocr");
         Assert.Equal(0, code2);

@@ -109,7 +109,7 @@ public sealed class ContentScanVolumeBoundaryTests
 
         Assert.Contains(Path.Combine(keep, "note.txt"), results);
         Assert.DoesNotContain(results, r => r.StartsWith(run, StringComparison.Ordinal));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("1 earlier ForenSight output folder(s)") && e.Detail.Contains(run));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("earlier ForenSight output folder(s)") && e.Detail.Contains(run));
         Assert.Contains(Path.Combine(run, "api-key.txt"),
             ContentExtractionModule.EnumerateCandidates(run, new FootprintLog(), "test", HostOs.Linux, mounts: Array.Empty<(string, string)>()));
     }

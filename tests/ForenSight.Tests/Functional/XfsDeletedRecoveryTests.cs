@@ -342,7 +342,7 @@ public sealed class XfsDeletedRecoveryTests
         };
         var facts = XfsDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Linux host"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Linux computer"));
     }
 
     /// <summary>Same posture as the ext4 tier's elevation-gate test: runs the real gate on whichever

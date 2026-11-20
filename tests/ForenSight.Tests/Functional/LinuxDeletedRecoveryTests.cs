@@ -351,7 +351,7 @@ public sealed class LinuxDeletedRecoveryTests
         };
         var facts = LinuxDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Linux host"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Linux computer"));
     }
 
     /// <summary>

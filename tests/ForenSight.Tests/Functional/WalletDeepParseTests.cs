@@ -496,7 +496,7 @@ public sealed class WalletDeepParseTests
         var facts = await new FileCategoryModule().CollectAsync(context, CancellationToken.None);
 
         Assert.DoesNotContain(facts, f => f.SubArtifact is "Wallet Contents" or "Browser Wallet Extensions");
-        Assert.Single(context.Footprint.Snapshot(), e => e.Detail.Contains("Wallet deep parse") && e.Detail.Contains("LAB MODE only"));
+        Assert.Single(context.Footprint.Snapshot(), e => e.Detail.Contains("Wallet deep parse") && e.Detail.Contains("Lab Mode only"));
     }
 
     [Fact]
@@ -507,7 +507,7 @@ public sealed class WalletDeepParseTests
         var ex = await Record.ExceptionAsync(() => new FileCategoryModule().CollectAsync(context, CancellationToken.None));
 
         Assert.Null(ex);
-        Assert.DoesNotContain(context.Footprint.Snapshot(), e => e.Detail.Contains("LAB MODE only"));
+        Assert.DoesNotContain(context.Footprint.Snapshot(), e => e.Detail.Contains("Lab Mode only"));
     }
 
     // ---- helpers --------------------------------------------------------------------------------

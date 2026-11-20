@@ -101,7 +101,7 @@ public sealed class RamAcquisitionModuleTests
 
         Assert.Empty(facts);
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("capture not run") && e.Detail.Contains("opt-in only"));
+            e.Detail.Contains("was not captured") && e.Detail.Contains("opt-in only"));
     }
 
     [Fact]

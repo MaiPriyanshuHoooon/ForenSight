@@ -675,7 +675,7 @@ public sealed class WindowsArtifactsPhase1bTests
 
         LnkJumpListCollector.Collect("windows.artifacts", ctx, raw: null, CancellationToken.None);
 
-        var hits = footprint.Snapshot().Where(e => e.Detail.Contains("HOST-ROOTED") && e.Detail.Contains("target_status")).ToList();
+        var hits = footprint.Snapshot().Where(e => e.Detail.Contains("host-rooted") && e.Detail.Contains("target_status")).ToList();
         Assert.Single(hits);
     }
 }

@@ -543,14 +543,14 @@ public sealed class WindowsArtifactsVssTests
             Assert.Equal(catalogBytes, second.TryReadFile("m2", ctx, catalogPath)); // same bytes off the shared index
 
         var log = ctx.Footprint.Snapshot();
-        Assert.Single(log, e => e.Detail.Contains("parsed the $MFT", StringComparison.Ordinal));
-        Assert.Single(log, e => e.ModuleId == "m2" && e.Detail.Contains("reused this scan's $MFT index", StringComparison.Ordinal));
+        Assert.Single(log, e => e.Detail.Contains("Parsed the $MFT", StringComparison.Ordinal));
+        Assert.Single(log, e => e.ModuleId == "m2" && e.Detail.Contains("Reused this scan's $MFT index", StringComparison.Ordinal));
 
         // Per SCAN, not per process: a new scan re-parses rather than trusting clusters from the last one.
         var nextScan = NewContext(HostOs.Windows);
         using var third = WindowsRawVolumeReader.ForTesting(new MemoryStream(volume), geometry, name);
         third.TryReadFile("m3", nextScan, catalogPath);
-        Assert.Contains(nextScan.Footprint.Snapshot(), e => e.Detail.Contains("parsed the $MFT", StringComparison.Ordinal));
+        Assert.Contains(nextScan.Footprint.Snapshot(), e => e.Detail.Contains("Parsed the $MFT", StringComparison.Ordinal));
     }
 
     private static (byte[] Volume, NtfsBootSector Geometry, Guid SetId, byte[] CatalogBytes) BuildSviVolume()
@@ -661,7 +661,7 @@ public sealed class WindowsArtifactsVssTests
         var facts = VssEnumerationCollector.Collect("windows.artifacts.lab", ctx2, reader2, CancellationToken.None);
 
         Assert.Empty(facts); // fail closed — never a fabricated entry
-        var widened = ctx2.Footprint.Snapshot().Single(e => e.Detail.Contains("widened diagnostic", StringComparison.Ordinal));
+        var widened = ctx2.Footprint.Snapshot().Single(e => e.Detail.Contains("extra diagnostic detail", StringComparison.Ordinal));
         Assert.Contains("entire buffer is zero", widened.Detail);
         Assert.Contains("appears nowhere in the buffer", widened.Detail); // no GUID pattern anywhere — nothing to relocate to
         Assert.Contains("sparse", widened.Detail, StringComparison.OrdinalIgnoreCase); // ExplainCompression's run text — the smoking gun

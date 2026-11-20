@@ -238,8 +238,8 @@ public sealed class LabSpeedTests
         Assert.NotEmpty(held.Files);
         Assert.Equal(reread.Rows, held.Rows);
         Assert.Equal(reread.Files, held.Files);
-        var heldLine = held.Foot.Snapshot().Single(e => e.Detail.StartsWith("Carving timing:")).Detail;
-        var rereadLine = reread.Foot.Snapshot().Single(e => e.Detail.StartsWith("Carving timing:")).Detail;
+        var heldLine = held.Foot.Snapshot().Single(e => e.Detail.Contains("Carving timing:")).Detail;
+        var rereadLine = reread.Foot.Snapshot().Single(e => e.Detail.Contains("Carving timing:")).Detail;
         Assert.DoesNotContain(" 0 object(s) of 8 MB", heldLine);
         Assert.Contains("0 larger kept object(s) were read a second time", heldLine);
         Assert.DoesNotContain("0 larger kept object(s) were read a second time", rereadLine);

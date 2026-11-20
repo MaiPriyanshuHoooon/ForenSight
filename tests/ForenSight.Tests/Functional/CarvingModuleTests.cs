@@ -49,7 +49,7 @@ public sealed class CarvingModuleTests
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("neither --carve-unallocated (free space) nor --carve-whole-disk"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Neither --carve-unallocated (free space) nor --carve-whole-disk"));
         Assert.False(Directory.Exists(Path.Combine(output.Path, "carved")));
     }
 
@@ -243,7 +243,7 @@ public sealed class CarvingModuleTests
 
         Assert.Empty(Carved(facts));
         Assert.Empty(Directory.GetFiles(Path.Combine(output.Path, "carved")));
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("GZIP archive: 1 cluster-aligned header(s) found → 0 validated"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("GZIP archive: 1 candidates found, 0 kept. 1 cluster-aligned header(s) found → 0 validated"));
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Formats not carved") && e.Detail.Contains("TIFF") && e.Detail.Contains("RAR"));
     }
 
