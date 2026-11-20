@@ -135,7 +135,7 @@ internal static class CorrelationTable
     public const string ActivitySub = "Activity Day";
     public const string CoverageSub = "Correlation Coverage";
     public const string OffHostSub = "Off-host Evidence";
-    public const string Label = "Investigative lead · not a conclusion";
+    public const string Label = "Investigative lead, not a conclusion";
     public static readonly HashSet<string> ContactJudged = new(StringComparer.Ordinal) { "COR-PH1-01", "COR-PH5-01", "COR-PH6-01" };   // rules whose High needs the address book
     public const string DeferredW2 = "waiting for a projection";
     public const int FindingCapPerRule = 50;
@@ -343,7 +343,7 @@ internal static class CorrelationTable
                 "A per-user updater (Zoom, Discord, Teams) registered by its installer.",
             }),
 
-        new("COR-COVER-01", "Event Log Cleared With Cleaner Program", Triage.Hiding,
+        new("COR-COVER-01", "Event Log Cleared", Triage.Hiding,
             new[]
             {
                 new Step("Event log cleared", new[] { ActKind.LogCleared }, HumanClearer),
@@ -558,7 +558,7 @@ internal static class CorrelationTable
                 "A key added by the account owner.",
                 "A key added by an administrator or a provisioning tool.",
             },
-            Note: "The link is the key fingerprint both records name. The sign-in must be to the account whose home holds the authorized_keys file, and only sign-ins after the file change count. The file change time can be set by its owner, so it is a lead and not proof of when the key was added. The key counts only when that change is before the sign-in and within 30 days of it, and not when the same key already signed in earlier. Any later edit refreshes the time of every key in the file. An entry with no file time does not start the rule. The macOS half cannot fire because no macOS module emits authorized_keys.",
+            Note: "The link is the key fingerprint both records name. The sign-in must be to the account whose home holds the authorized_keys file, and only sign-ins after the file change count. The file change time can be set by its owner, so it is a lead and not proof of when the key was added. The key counts only when that change is before the sign-in and within 30 days of it, and not when the same key already signed in earlier. Any later edit refreshes the time of every key in the file. An entry with no file time does not start the rule. The macOS half cannot fire as no macOS module emits authorized_keys.",
             AnchorAccount: true),
 
         new("COR-P2PSHARE-01", "Flagged File in File-Sharing Folder", Triage.Removable,
@@ -609,7 +609,7 @@ internal static class CorrelationTable
             {
                 "The browser's own history expiry, or history cleared in the browser.",
             },
-            Note: "A profile with only one of the two records does not count. The profile is matched by browser, profile folder name and home folder, so two accounts with a profile named Default stay apart. An anti-forensic program run is not paired because browser records have no account.",
+            Note: "A profile with only one of the two records does not count. The profile is matched by browser, profile folder name and home folder, so two accounts with a profile named Default stay apart. An anti-forensic program run is not paired as browser records have no account.",
             AnchorBy: e => e.Name),
 
         new("COR-HIDDENVM-01", "Virtual Machine With Disk Files", Triage.Hiding,

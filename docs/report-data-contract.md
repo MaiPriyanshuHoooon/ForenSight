@@ -525,3 +525,5 @@ Content Extraction hashes each candidate that shares a size with another once (S
   for no first-paint gain, which is the thing this rule exists to prevent.
 - No pre-formatted display strings (no `"3 facts"`, no localized dates) -- raw ISO timestamps
   and raw counts only; formatting is a frontend concern.
+
+**Amendment 2026-11-20 (wording pass).** Each correlated-finding step gains `link_label` (plain words for `join_key`, for example "same file", "same hash", "same account name"; composites read "same file and same address"), and each finding gains `triage_group_label` (plain group name). `join_key` and `triage_group` are unchanged. The fixed label string is now "Investigative lead, not a conclusion". Rule names are Title Case, step names are short acts, and the Triage Assessment area names are Compromise, Data Hiding and Removal, Data Movement, Money and Cryptocurrency and Content Matches. The status substrings "not evaluable", "did not run", "0 rows" and "not applicable" are unchanged.

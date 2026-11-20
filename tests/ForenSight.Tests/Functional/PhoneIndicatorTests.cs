@@ -101,8 +101,8 @@ public sealed class PhoneIndicatorTests
     public async Task Unsupported_and_malformed_objects_are_counted_and_disclosed_never_thrown()
     {
         var (_, log) = await Run(Bundle, Phone("Crash Logs", ("process", "x")));
-        Assert.Contains("1 unsupported pattern(s)", log);
-        Assert.Contains("2 malformed object(s) rejected", log);
+        Assert.Contains("1 unsupported patterns", log);
+        Assert.Contains("2 malformed objects rejected", log);
         Assert.Contains("sha256=", log);
         Assert.Contains("process:name=3", log);
     }
@@ -116,18 +116,18 @@ public sealed class PhoneIndicatorTests
         using (var fs = File.Create(Path.Combine(dir, "big.stix2"))) fs.SetLength(PhoneIndicators.MaxFileBytes + 1);
         var (f, log) = await RunIn(t.Path, new[] { Phone("Crash Logs", ("process", "badproc")) });
         Assert.DoesNotContain(f, x => x.SubArtifact == PhoneIndicators.HitSubArtifact);
-        Assert.Contains("over the 64 MB cap and was NOT read", log);
-        Assert.Contains("compromise check not run", log);
+        Assert.Contains("over the 64 MB limit and was not read", log);
+        Assert.Contains("The compromise check did not run", log);
     }
 
     [Fact]
     public async Task No_files_says_not_run_and_no_hits_says_none_found_without_claiming_clean()
     {
         var (_, none) = await Run(null, Phone("Crash Logs", ("process", "badproc")));
-        Assert.Contains("No indicator files supplied — compromise check not run", none);
+        Assert.Contains("No indicator files supplied. The compromise check did not run", none);
         var (_, zero) = await Run(Bundle, Phone("Crash Logs", ("process", "fine")), Phone("Crash Logs", ("process", "fine2")));
         Assert.Contains("No known indicators found (", zero);
-        Assert.Contains("indicators from 1 files checked against 2 facts)", zero);
+        Assert.Contains("indicators from 1 files checked against 2 artefacts)", zero);
         Assert.DoesNotContain("not compromised", zero, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("clean", zero.Split('\n').Single(l => l.Contains("No known indicators found")), StringComparison.OrdinalIgnoreCase);
     }
@@ -163,13 +163,13 @@ public sealed class PhoneIndicatorTests
         var files = new Dictionary<string, byte[]> { ["bom.stix2"] = bom, ["broken.json"] = System.Text.Encoding.UTF8.GetBytes("{not json") };
         var (f, log) = await RunMulti(files, null, Phone("Crash Logs", ("process", "badproc")), Phone("Crash Logs", ("process", "fine")));
         Assert.Single(f, x => x.SubArtifact == PhoneIndicators.HitSubArtifact);
-        Assert.Contains("known-indicator match(es)", log);
-        Assert.Contains("1 indicator file(s) NOT read", log);
+        Assert.Contains("known-indicator matches", log);
+        Assert.Contains("1 indicator files were not read", log);
         var (_, none) = await RunMulti(new() { ["broken.json"] = System.Text.Encoding.UTF8.GetBytes("{not json") }, null, Phone("Crash Logs", ("process", "x")));
-        Assert.Contains("0 usable indicators — compromise check not run. 1 indicator file(s) NOT read", none);
+        Assert.Contains("0 usable indicators. The compromise check did not run. 1 indicator files were not read", none);
         var (_, zero) = await RunMulti(new() { ["bom.stix2"] = bom, ["broken.json"] = System.Text.Encoding.UTF8.GetBytes("{") }, null, Phone("Crash Logs", ("process", "fine")));
         Assert.Contains("No known indicators found (", zero);
-        Assert.Contains("1 indicator file(s) NOT read", zero);
+        Assert.Contains("1 indicator files were not read", zero);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public sealed class PhoneIndicatorTests
         Assert.Single(f, x => x.SubArtifact == PhoneIndicators.HitSubArtifact);
         Assert.Single(f, x => x.SubArtifact == "Known Stalkerware Package" && x.Fields["package"] == "com.other.app");
         Assert.DoesNotContain(f, x => x.SubArtifact == "Known Stalkerware Package" && x.Fields["package"] == "com.stalker.app");
-        Assert.Contains("1 package match(es) not reported again", log);
+        Assert.Contains("1 package matches were not reported again", log);
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public sealed class PhoneIndicatorTests
         var log = new FootprintLog();
         var stamped = NoiseClassifier.Classify(rows, HostOs.MacOS, null, sidecar, log);
         Assert.Equal(new[] { "badproc", "daemonx" }, stamped.Where(r => r.Fields.ContainsKey("noise_class")).Select(r => r.Fields["process_name"]!).OrderBy(x => x, StringComparer.Ordinal));
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("2 iPhone Process Activity row(s)"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("2 iPhone Process Activity rows"));
         var ctx = new AnalysisContext { Facts = stamped, Progress = new ProgressBroadcaster(), Footprint = log, SidecarBaseDirectory = sidecar };
         var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(ctx, CancellationToken.None);
         var kept = ScanRunner.DropSystemNoise(stamped.Concat(findings).ToList(), log);

@@ -40,7 +40,7 @@ internal static class CorrelationVerdict
     private const string Comp = "compromise", Hide = "concealment", Data = "data", Money = "money", Content = "content";
     private static readonly (string Key, string Name)[] Lenses =
     {
-        (Comp, "System Compromise"), (Hide, "Data Hiding and Removal"), (Data, "Data Movement"), (Money, "Money and Crypto"), (Content, "Content Matches"),
+        (Comp, "Compromise"), (Hide, "Data Hiding and Removal"), (Data, "Data Movement"), (Money, "Money and Cryptocurrency"), (Content, "Content Matches"),
     };
 
     /// <summary>One indicator: scores once, however many records repeat it. Class H hard, A act, P presence, X heuristic.</summary>
@@ -404,8 +404,8 @@ internal static class CorrelationVerdict
             "REVIEW" => "REVIEW ON SCENE — some indicator matches in what was examined",
             _ => "LOW PRIORITY — no strong indicator matches in what was examined",
         };
-        var explanation = overrideKind == "critical_ioc" ? $"SEIZE applies because of a live indicator match, whatever the score ({criticalIoc})."
-            : overrideKind == "seize_on_match" ? $"SEIZE applies because a list marked seize-on-match matched ({acc[seizeHit!.Id].SeizeList}), whatever the score."
+        var explanation = overrideKind == "critical_ioc" ? $"SEIZE applies due to a live indicator match, whatever the score ({criticalIoc})."
+            : overrideKind == "seize_on_match" ? $"SEIZE applies as a list marked seize-on-match matched ({acc[seizeHit!.Id].SeizeList}), whatever the score."
             : tier == "SEIZE" ? $"SEIZE needs strong reasons in two areas: {strong.Count} strong {(strong.Count == 1 ? "reason" : "reasons")} across {strongLenses} areas."
             : strong.Count > 0 && strongLenses < 2 ? $"Score {score}. Only one area has strong reasons; SEIZE needs two."
             : strong.Count > 0 ? $"Score {score}, with {strong.Count} strong {(strong.Count == 1 ? "reason" : "reasons")} in {strongLenses} areas. SEIZE also needs a score of {SeizeScore} or {SeizeStrong} strong reasons."

@@ -65,7 +65,7 @@ public sealed class CorrelationItem11FixTests
         File.WriteAllText(Path.Combine(Dir(d), "p.json"), Pack(group));
         var (o, log) = Go(d);
         Assert.False(HasHq(o));
-        Assert.Contains("REJECTED", log);
+        Assert.Contains("was rejected", log);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class CorrelationItem11FixTests
         File.CreateSymbolicLink(Path.Combine(Dir(d), "link.json"), real);
         var (o, log) = Go(d);
         Assert.False(HasHq(o));
-        Assert.Contains("'link.json' REJECTED", log);
+        Assert.Contains("'link.json' was rejected", log);
         Assert.Contains("symbolic link", log);
     }
 
@@ -97,7 +97,7 @@ public sealed class CorrelationItem11FixTests
         var big = Path.Combine(d.Path, "big.bin");
         File.WriteAllBytes(big, new byte[CorrelationPackSize + 10]);
         File.CreateSymbolicLink(Path.Combine(Dir(d), "big.json"), big);
-        Assert.Contains("'big.json' REJECTED", Go(d).Log);
+        Assert.Contains("'big.json' was rejected", Go(d).Log);
     }
     private const int CorrelationPackSize = 256 * 1024;
 
@@ -118,7 +118,7 @@ public sealed class CorrelationItem11FixTests
         using (var mk = Process.Start(new ProcessStartInfo("mkfifo") { ArgumentList = { fifo } })!) mk.WaitForExit();
         var run = Task.Run(() => Go(d));
         Assert.True(run.Wait(TimeSpan.FromSeconds(20)), "a FIFO pack hung the loader");
-        Assert.Contains("'x.json' REJECTED", run.Result.Log);
+        Assert.Contains("'x.json' was rejected", run.Result.Log);
         Assert.Contains("not a regular file", run.Result.Log);
     }
 
@@ -133,7 +133,7 @@ public sealed class CorrelationItem11FixTests
         File.WriteAllText(Path.Combine(Dir(d), "p.json"), Pack(head: head, others: others));
         var (o, log) = Go(d);
         Assert.False(HasHq(o));
-        Assert.Contains("REJECTED", log);
+        Assert.Contains("was rejected", log);
     }
 
     // ---- 6: the file name is cleaned in every line ----

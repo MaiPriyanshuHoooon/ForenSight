@@ -19,7 +19,7 @@ public sealed class CorrelationAccountAbuseTests
         var all = Run(AcctChain("svc_backup", 1002, T0));
         var f = Assert.Single(Findings(all, Rule));
         Assert.Equal(Severity.High, f.Severity);
-        Assert.StartsWith("Account abuse: svc_backup", f.Fields["title"]);
+        Assert.StartsWith("Account Abuse: svc_backup", f.Fields["title"]);
         Assert.Equal("3 of 4 steps (1 optional)", f.Fields["completeness"]);
         Assert.Equal(3, all.Count(x => x.ModuleId != Corr && !string.IsNullOrEmpty(x.Fields.GetValueOrDefault(ReportBudget.FindingRefsField))));
         Assert.All(all.Where(x => x.ModuleId != Corr && x.Fields.ContainsKey(ReportBudget.FindingRefsField)),

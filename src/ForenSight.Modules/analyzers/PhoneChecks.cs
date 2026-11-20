@@ -80,7 +80,7 @@ internal sealed class PhoneWatchlist
         {
             w.ReadFailed = true;
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Phone watchlist: '{path}' could not be read — {ex.GetType().Name}. NO number, UPI id or IMEI was checked in this run.");
+                $"Phone watchlist: '{path}' could not be read — {ex.GetType().Name}. No number, UPI ID or IMEI was checked.");
         }
         return w;
     }
@@ -205,7 +205,7 @@ internal sealed class StalkerwareList
         {
             l.ReadFailed = true;
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Stalkerware list: '{path}' could not be read — {ex.GetType().Name}. NO installed package was checked in this run.");
+                $"Stalkerware list: '{path}' could not be read — {ex.GetType().Name}. No installed package was checked.");
         }
         return l;
     }

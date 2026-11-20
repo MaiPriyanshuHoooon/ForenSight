@@ -1016,7 +1016,7 @@ internal sealed class CorrelationEngine
         for (var i = 0; i < _events.Count; i++) if (_events[i].Proj.Corroborating && res.Refs.ContainsKey(_events[i].Fact)) corrNamed++;
         res.Footprint.Add($"Correlation: {_deferred.Count:N0} file-system artefacts used as supporting evidence only; {corrNamed:N0} matched a correlated item. They never start a finding, raise a signal or count as activity. " +
             $"{_corrProjected:N0} shared a file or parent-program name with another artefact. {_corrResolved:N0} journal rows took their current path from a matching MFT entry (the location at the time of the act is not confirmed); {_corrUnresolved:N0} stayed without a path ({_corrNoSeq:N0} for a missing sequence number); {_corrConflicts:N0} MFT entry numbers named two different files and resolved nothing. {chains.Sum(c => c.ExtraCited.Count):N0} attached artefacts are not listed (at most {CorrCap} per chain).");
-        res.Footprint.Add($"Correlation download targets: {_targets:N0} commands named a literal download destination (PowerShell -OutFile/-OutputPath/DownloadFile, certutil -urlcache, bitsadmin /transfer, curl -o/--output). Text inside comments or quoted strings is included. Paths built from variables or environment strings, and other download forms, are not followed.");
+        res.Footprint.Add($"Correlation download targets: {_targets:N0} {(_targets == 1 ? "command" : "commands")} named a literal download destination (PowerShell -OutFile/-OutputPath/DownloadFile, certutil -urlcache, bitsadmin /transfer, curl -o/--output). Text inside comments or quoted strings is included. Paths built from variables or environment strings, and other download forms, are not followed.");
         res.Footprint.Add($"Correlation repeated sign-ins: a sign-in entry that lists several times is checked at each listed time. {_occCapped:N0} entries listed more than {OccCap:N0} times; only the first {OccCap:N0} were checked.");
         res.Footprint.Add($"Correlation: {_listOnly:N0} personal-data matches on program metadata were listed and not linked.");
         if (_unknown.Count > 0)
@@ -1918,7 +1918,7 @@ internal sealed class CorrelationEngine
         foreach (var ei in idx.Take(CorrCap))
         {
             var e = _events[ei];
-            f.Steps.Add(new StepRec { E = e, Name = e.Kind == ActKind.Deleted ? "File removed (file-system entry)" : "File seen (file-system entry)", Link = LinkType.Record, JoinKey = "Path", JoinValue = e.Path, Last = e.Last });
+            f.Steps.Add(new StepRec { E = e, Name = e.Kind == ActKind.Deleted ? "File removed" : "File present", Link = LinkType.Record, JoinKey = "Path", JoinValue = e.Path, Last = e.Last });
         }
     }
 
@@ -1991,7 +1991,7 @@ internal sealed class CorrelationEngine
                 Tie = evs[0].Tie, LeadFact = evs[0].Fact, First = evs.Where(e => e.Orderable).Select(e => e.Ticks).DefaultIfEmpty(0).Min(),
                 Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,
                 Completeness = $"{evs.Count} signals, {triage} groups, {modules} modules" + (evs.Count > StepCap ? $"; {StepCap} of {evs.Count} signals shown" : ""),
-                Others = new[] { "Each signal can have its own ordinary explanation. They are listed together only because they name the same file or hash." },
+                Others = new[] { "Each signal can have its own ordinary explanation. They are listed together as they name the same file or hash." },
             };
             if (evs.Count > StepCap) _signalTrunc++;
             f.Steps.AddRange(Capped(evs).Select(e => new StepRec { E = e, Name = e.Signal!, Last = e.Last }));
