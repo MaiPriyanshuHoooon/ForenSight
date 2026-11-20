@@ -10,6 +10,7 @@ const { setModuleNames, moduleLabel } = await import("../src/next/shell/names.js
 test("fpSummary: a spawn reads 'Started <exe>' with the component label; the once-only prefix is dropped", () => {
   const e = { Kind: "CliChild", Detail: "[performed once for this process at 23:49:22.511Z and reused] Device Serial: spawned '/bin/df /Users/p/x/' (pid 11320)" };
   assert.equal(fpSummary(e), "Started df (Device Serial)");
+  assert.equal(fpSummary({ Kind: "CliChild", Detail: "Device Serial: spawned '/bin/df /Users/p/x/' (pid 11320) [performed once for this process at 23:49:22.511Z and reused]" }), "Started df (Device Serial)");
   assert.equal(fpSummary({ Kind: "CliChild", Detail: "RAM Acquire: spawned 'C:/Out/acq\\forenram_arm64.exe dump C:/Out/m.raw' (pid 9)" }), "Started forenram_arm64.exe (RAM Acquire)");
 });
 
