@@ -159,6 +159,6 @@ public sealed class SpotlightStoreIntegrityTests
         var (_, log, _) = await Run(tmp.Path, home);
 
         Assert.Equal(before.Select(kv => (kv.Key, kv.Value.Hash)), Snapshot(home).Select(kv => (kv.Key, kv.Value.Hash)));
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("parsed '") || e.Detail.Contains("aborted"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("read the index file '") || e.Detail.Contains("aborted"));
     }
 }

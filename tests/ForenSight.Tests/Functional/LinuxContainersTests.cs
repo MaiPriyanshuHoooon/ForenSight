@@ -352,7 +352,7 @@ public sealed class LinuxContainersTests
 
         Assert.DoesNotContain(facts, f => f.SubArtifact == LinuxPodmanCollector.SubUpperLayer);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains(LinuxPodmanCollector.SubUpperLayer)
-            && e.Detail.Contains("linux.containers.lab"));
+            && e.Detail.Contains("Containers (Lab)"));
     }
 
     /// <summary>The fallback is ALWAYS "emit the full set", never "emit nothing" -- a Live-Triage-only
@@ -399,7 +399,7 @@ public sealed class LinuxContainersTests
         var facts = await module.CollectAsync(Ctx(footprint), CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("no container runtime found"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("no container software was found"));
     }
 
     [Fact]
@@ -518,9 +518,9 @@ public sealed class LinuxContainersTests
         // Every hard-exclude is disclosed and counted (CLAUDE.md: "An undisclosed hard-exclude is not
         // acceptable"), naming the layer it came from.
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Podman Image Baseline")
-            && e.Detail.Contains("layer-lower") && e.Detail.Contains("not reported"));
+            && e.Detail.Contains("layer-lower") && e.Detail.Contains("left out"));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("File Hash:")
-            && e.Detail.Contains("1") && e.Detail.Contains("lower-layer"));
+            && e.Detail.Contains("1") && e.Detail.Contains("image-layer"));
     }
 
     // ---- L-PODMAN-SCAFFOLD: bind-mount destinations named in the container's own OCI spec are not
@@ -559,7 +559,7 @@ public sealed class LinuxContainersTests
         Assert.DoesNotContain(facts, f => f.SubArtifact == "Podman Container Changes" && f.Fields["entry_kind"] == "directory" && f.Fields["path"]!.EndsWith($"{Path.DirectorySeparatorChar}etc"));
         // A real write to a NON-mounted path in the same layer keeps its own row.
         Assert.Contains(facts, f => f.SubArtifact == "Podman Container Changes" && f.Fields["path"]!.EndsWith("passwd"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("bind-mount destination") && e.Detail.Contains("not reported"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("bind-mount destination") && e.Detail.Contains("left out"));
     }
 
     [Fact]

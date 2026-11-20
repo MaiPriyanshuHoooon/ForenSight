@@ -463,7 +463,7 @@ public sealed class SpotlightRealHostTripwireTests
     {
         if (!OperatingSystem.IsMacOS()) return;
         var (facts, log) = await RunCollector();
-        if (!log.Snapshot().Any(e => e.Detail.Contains("per-user CoreSpotlight store(s) found and parsed"))) return; // this account has no index yet
+        if (!log.Snapshot().Any(e => e.Detail.Contains("found and read"))) return; // this account has no index yet
         Assert.NotEmpty(facts);
         // The share of records dropped as undecodable was 86% before the §12 value-type fix; the one residual is the store's own plist record.
         var parsedLines = log.Snapshot().Where(e => e.Detail.Contains("CoreSpotlight") && e.Detail.Contains("record headers were walked")).ToList();
