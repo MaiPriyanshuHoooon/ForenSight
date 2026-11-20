@@ -72,7 +72,7 @@ public sealed class KeywordHashYaraPrepTests
         var findingsPrepared = await analyzer.AnalyzeAsync(prepared, CancellationToken.None);
         await DrainAsync(prepared);
         Assert.Single(File.ReadAllLines(log), l => l == "compile"); // one compile for the whole scan
-        Assert.Contains(fpA.Snapshot(), e => e.Detail.Contains("compiled at scan start, overlapping collection"));
+        Assert.Contains(fpA.Snapshot(), e => e.Detail.Contains("compiled at scan start, alongside collection"));
 
         File.Delete(log);
         var inline = Context(sidecar, Path.Combine(dir.Path, "scratchB"), Facts(3), new FootprintLog(), withMemo: false);
@@ -183,7 +183,7 @@ public sealed class KeywordHashYaraPrepTests
 
         Assert.Single(File.ReadAllLines(log), l => l == "compile");
         var entries = footprint.Snapshot();
-        Assert.Contains(entries, e => e.Detail.Contains("compiled at scan start, overlapping collection"));
+        Assert.Contains(entries, e => e.Detail.Contains("compiled at scan start, alongside collection"));
         Assert.Contains(entries, e => e.Detail.Contains("through one yara-x process"));
         Assert.Contains(result.Facts, f => f.SubArtifact == "YARA Hit");
         Assert.DoesNotContain(entries, e => e.Detail.Contains("FAILED to delete this run's scratch root"));

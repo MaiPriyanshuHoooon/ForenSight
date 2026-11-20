@@ -11,7 +11,7 @@ namespace ForenSight.Tests.Functional;
 public sealed class CorrelationP2B1Tests
 {
     private const string Exe = "updater_x.exe";
-    private const string FsDel = "File removed (file-system record)";
+    private const string FsDel = "File removed";
     private static readonly string[] FsSubs = { "File Activity Timeline", "NTFS $MFT (Deleted)", "NTFS $UsnJrnl", "macOS FSEvents" };
 
     private static Fact Usn(string file, string? path, string rec, string types = "FileDelete,Close", string t = "2026-10-02T09:30:00Z")
@@ -102,7 +102,7 @@ public sealed class CorrelationP2B1Tests
     {
         var fp = new FootprintLog();
         Run(DropChain(Exe).Concat(new[] { Usn(Exe, Vol(), "5"), Usn("other.bin", Vol("other.bin"), "9") }), fp);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Correlation: 2 file-system record(s) held as corroboration only; 1 named a correlated item; never an anchor, a signal or an activity count.", StringComparison.Ordinal));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Correlation: 2 file-system artefacts used as supporting evidence only; 1 matched a correlated item. They never start a finding, raise a signal or count as activity.", StringComparison.Ordinal));
     }
 
     // ---- negatives ----
@@ -129,7 +129,7 @@ public sealed class CorrelationP2B1Tests
         Assert.Empty(Findings(with));
         Assert.Equal(Coverage(without).Fields["dated_acts_counted"], Coverage(with).Fields["dated_acts_counted"]);
         Assert.Equal(Coverage(without).Fields["reference_time_utc"], Coverage(with).Fields["reference_time_utc"]);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("300 shared a file or parent-image name with another record;"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("300 shared a file or parent-program name with another artefact."));
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class CorrelationP2B1Tests
         var all = Run(facts, fp);
         var usn = Assert.Single(all, f => f.SubArtifact == "NTFS $UsnJrnl");
         Assert.Null(usn.Fields.GetValueOrDefault("finding_refs"));
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 stayed without a path") && e.Detail.Contains("0 journal row(s) took their current path"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 stayed without a path") && e.Detail.Contains("0 journal rows took their current path"));
     }
 
     [Fact]
@@ -194,8 +194,8 @@ public sealed class CorrelationP2B1Tests
         var chain = Assert.Single(Findings(all, "COR-CHAIN-01"));
         var usn = Assert.Single(all, f => f.SubArtifact == "NTFS $UsnJrnl");
         Assert.Equal(chain.Fields["finding_id"], usn.Fields.GetValueOrDefault("finding_refs"));
-        Assert.Contains("current path of MFT record 77, matched by MFT record, sequence and file name; location at the time of the act not proven", chain.Fields["evidence"]);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 journal row(s) took their current path from an MFT record matched by record, sequence and file name (location at the time of the act not proven), 0 stayed without a path"));
+        Assert.Contains("path taken from the current file entry (MFT entry 77); the location at the time of the act is not confirmed", chain.Fields["evidence"]);
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 journal rows took their current path from a matching MFT entry (the location at the time of the act is not confirmed); 0 stayed without a path"));
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class CorrelationP2B1Tests
         var facts = DropChain(Exe).Concat(new[] { Fat(Exe, Vol(), "77"), Fat("other.exe", Vol("other.exe"), "77"), Shim(Drop("other.exe")), Usn(Exe, null, "77") }).ToList();
         var all = Run(facts, fp);
         Assert.Null(Assert.Single(all, f => f.SubArtifact == "NTFS $UsnJrnl").Fields.GetValueOrDefault("finding_refs"));
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 MFT record number(s) named two different files"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 MFT entry numbers named two different files"));
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class CorrelationP2B1Tests
         var xattr = Mod("macos.artifacts.lab", "macOS FSEvents", ("path", "Users/raj/Downloads/" + Exe), ("event_flags_decoded", "ExtendedAttrRemoved"), ("record_count", "1"));
         var all = Run(DropChain(Exe).Concat(new[] { removed, xattr }));
         var steps = Steps(Assert.Single(Findings(all, "COR-CHAIN-01"))).Where(s => s.GetProperty("sub_artifact").GetString() == "macOS FSEvents").ToList();
-        Assert.Equal(new[] { "File removed (file-system record)", "File seen (file-system record)" }, steps.Select(s => s.GetProperty("step").GetString()!).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(new[] { "File present", "File removed" }, steps.Select(s => s.GetProperty("step").GetString()!).OrderBy(x => x, StringComparer.Ordinal));
     }
 
     // ---- determinism ----
@@ -353,7 +353,7 @@ public sealed class CorrelationP2B1Tests
         Assert.Equal(6, Steps(chain).Count(s => s.GetProperty("sub_artifact").GetString() == "NTFS $UsnJrnl"));
         var id = chain.Fields["finding_id"];
         Assert.Equal(8, all.Count(f => f.SubArtifact == "NTFS $UsnJrnl" && f.Fields.GetValueOrDefault("finding_refs") == id));
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("2 attached row(s) not listed"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("2 attached artefacts are not listed"));
         var kept = ScanRunner.DropSystemNoise(all.ToList(), new FootprintLog());
         Assert.Equal(8, kept.Count(f => f.SubArtifact == "NTFS $UsnJrnl"));
     }
@@ -426,7 +426,7 @@ public sealed class CorrelationP2B1Tests
         Assert.Null(Assert.Single(a, f => f.SubArtifact == "NTFS $UsnJrnl").Fields.GetValueOrDefault("finding_refs"));
         Assert.Null(Assert.Single(b, f => f.SubArtifact == "NTFS $UsnJrnl").Fields.GetValueOrDefault("finding_refs"));
         Assert.Equal(Dump(a), Dump(b));
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 MFT record number(s) named two different files and resolved nothing", StringComparison.Ordinal));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 MFT entry numbers named two different files and resolved nothing", StringComparison.Ordinal));
     }
 
     [Fact]

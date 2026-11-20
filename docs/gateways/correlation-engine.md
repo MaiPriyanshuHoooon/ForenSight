@@ -1111,3 +1111,5 @@ Whatever still links to nothing is listed under "Unlinked signals", so nothing f
 ---
 
 > "Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch."
+
+**Amendment 2026-11-20 (wording pass, no behaviour change).** Rule names, step names, other explanations, notes, status prose and footprint lines were rewritten to the writing standard (`docs/WRITING-STANDARD.md`). Rule IDs, join keys and the parsed status substrings are unchanged. New step field `link_label` and finding field `triage_group_label` carry plain-language forms of `join_key` and `triage_group`. The label is now "Investigative lead, not a conclusion". `DeferredW2` now reads "waiting for a projection". The HQ rule pack rejection line reads "was rejected" (was "REJECTED").

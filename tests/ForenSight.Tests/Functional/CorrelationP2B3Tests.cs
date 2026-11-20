@@ -170,7 +170,7 @@ public sealed class CorrelationP2B3Tests
         var f = One(facts, "COR-DROPPER-01");
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal("7 of 7 steps (2 optional)", f.Fields["completeness"]);
-        Assert.Equal(new[] { "Downloaded", "Ran", "File hash recorded", "Copied itself", "Set to start at logon", "Running now", "Connected" }, StepNames(f));
+        Assert.Equal(new[] { "Downloaded", "Program ran", "File hash recorded", "Copy of file found", "Set to start automatically", "Running now", "Connected" }, StepNames(f));
         Assert.Equal(new[] { "record", "record", "identity", "record", "record", "record" }, Links(f));
         Assert.Equal("Sha1", Steps(f)[3].GetProperty("join_key").GetString());
     }
@@ -321,7 +321,7 @@ public sealed class CorrelationP2B3Tests
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal("3 of 5 steps (2 optional)", f.Fields["completeness"]);
         Assert.Equal(new[] { "record", "record" }, Links(f));
-        Assert.Equal(new[] { "Remote-control program present", "Ran", "Set to start or installed as a service" }, StepNames(f));
+        Assert.Equal(new[] { "Remote-control program found", "Program ran", "Set to start automatically" }, StepNames(f));
     }
 
     [Fact]
@@ -456,7 +456,7 @@ public sealed class CorrelationP2B3Tests
         var fp = new FootprintLog();
         var all = Run(ZzzFacts(), fp);
         Assert.Empty(Findings(all, "COR-RAT-01"));
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("no remote-access program dictionary in sidecar; built-in names only."));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("no remote-access program dictionary was supplied; built-in names only."));
     }
 
     [Fact]
@@ -466,7 +466,7 @@ public sealed class CorrelationP2B3Tests
         var fp = new FootprintLog();
         var all = Run(ZzzFacts(), fp, Sidecar(d, "zzzdesk\n" + new string('x', 1024 * 1024 + 10)));
         Assert.Empty(Findings(all, "COR-RAT-01"));
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("remote-access program dictionary") && e.Detail.Contains("exceeded the 1MB"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("remote-access program dictionary") && e.Detail.Contains("exceeded the 1 MB"));
     }
 
     [Fact]
@@ -494,7 +494,7 @@ public sealed class CorrelationP2B3Tests
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal("2 of 4 steps (2 optional)", f.Fields["completeness"]);
         Assert.Equal(new[] { "record" }, Links(f));
-        Assert.Equal(new[] { "Download command", "The downloaded file ran" }, StepNames(f));
+        Assert.Equal(new[] { "Download command ran", "Downloaded file ran" }, StepNames(f));
     }
 
     [Fact]
@@ -511,7 +511,7 @@ public sealed class CorrelationP2B3Tests
         var f = One(new[] { Cmd4104(Iwr), Flag(Iwr, Severity.Medium), Bam(Sid, T(3), Dest) }, "COR-DLRUN-01");
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal("3 of 4 steps (2 optional)", f.Fields["completeness"]);
-        Assert.Contains("Flagged as a suspicious command", StepNames(f));
+        Assert.Contains("Command flagged", StepNames(f));
     }
 
     [Fact]
@@ -520,7 +520,7 @@ public sealed class CorrelationP2B3Tests
         var f = One(new[] { Cmd4104(Iwr), Flag(Iwr, Severity.High), Bam(Sid, T(3), Dest), RunKey(Dest) }, "COR-DLRUN-01");
         Assert.Equal(Severity.High, f.Severity);
         Assert.Equal("4 of 4 steps (2 optional)", f.Fields["completeness"]);
-        Assert.Equal(new[] { "Download command", "Flagged as a suspicious command", "The downloaded file ran", "Set to start" }, StepNames(f));
+        Assert.Equal(new[] { "Download command ran", "Command flagged", "Downloaded file ran", "Set to start automatically" }, StepNames(f));
     }
 
     [Fact]
@@ -529,7 +529,7 @@ public sealed class CorrelationP2B3Tests
         var other = "Invoke-WebRequest http://example.test/b -OutFile C:\\Users\\raj\\AppData\\Local\\Temp\\b.ps1";
         var f = One(new[] { Cmd4104(Iwr), Flag(other, Severity.High), Bam(Sid, T(3), Dest) }, "COR-DLRUN-01");
         Assert.Equal(Severity.Medium, f.Severity);
-        Assert.DoesNotContain("Flagged as a suspicious command", StepNames(f));
+        Assert.DoesNotContain("Command flagged", StepNames(f));
     }
 
     [Fact]
@@ -615,7 +615,7 @@ public sealed class CorrelationP2B3Tests
     public void Dlrun_title_names_the_file_not_the_whole_command()
     {
         var f = One(new[] { Cmd4104(Iwr), Bam(Sid, T(3), Dest) }, "COR-DLRUN-01");
-        Assert.StartsWith("Script downloaded and ran: a.ps1", f.Fields["title"]);
+        Assert.StartsWith("Script Downloaded and Run: a.ps1", f.Fields["title"]);
         Assert.DoesNotContain("Invoke-WebRequest", f.Fields["title"]);
     }
 
@@ -717,7 +717,7 @@ public sealed class CorrelationP2B3Tests
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal("2 of 3 steps (1 optional)", f.Fields["completeness"]);
         Assert.Equal(new[] { "record" }, Links(f));
-        Assert.Equal(new[] { "Service installed", "That binary ran" }, StepNames(f));
+        Assert.Equal(new[] { "Service installed", "Program ran" }, StepNames(f));
     }
 
     [Theory]
@@ -809,7 +809,7 @@ public sealed class CorrelationP2B3Tests
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal("2 of 4 steps (2 optional)", f.Fields["completeness"]);
         Assert.Equal(new[] { "record" }, Links(f));
-        Assert.Equal(new[] { "Task points into a user folder", "That program ran" }, StepNames(f));
+        Assert.Equal(new[] { "Task set to run from user folder", "Program ran" }, StepNames(f));
     }
 
     [Fact]
@@ -933,7 +933,7 @@ public sealed class CorrelationP2B3Tests
     {
         var fp = new FootprintLog();
         Run(new[] { Cmd4104(Iwr), Cmd4104("iwr http://u/x -OutFile $v") }, fp);
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.StartsWith("Correlation download targets: 1 command text(s)"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.StartsWith("Correlation download targets: 1 command"));
     }
 
     // ---- keep-cited ---------------------------------------------------------------------------------

@@ -253,10 +253,10 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var outcome = YaraRunner.DescribeCompileFailure(binary, rules, compiled);
         context.Footprint.Record(FootprintKind.Other, Id,
             $"YARA timing: rules read+hash {readSeconds:0.0}s (one read of '{Path.GetFileName(rules)}'), rules compile {compiled.Seconds:0.0}s, " +
-            (outcome is not null ? "the compile did NOT succeed (see the YARA entries for the reason)."
+            (outcome is not null ? "the compile did not succeed (see the YARA entries for the reason)."
                 : atScanStart
-                    ? "compiled at scan start, overlapping collection (done whether or not any candidate turns up; a 'yr' child may appear in live process tables, PID in the YARA entries above)."
-                    : "compiled at analysis start (no scan-start preparation was available in this invocation)."));
+                    ? "compiled at scan start, alongside collection, whether or not a candidate turns up. A 'yr' child process may appear in live process tables; its process ID is in the YARA entries above."
+                    : "compiled at analysis start (no scan-start preparation was available)."));
         return new YaraPrep(ruleCount, sha, compiled);
     }
 
@@ -655,15 +655,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (distinctAddresses.Count > 0 || cryptoWatchlist.HasAnyList)
             {
                 context.Footprint.Record(FootprintKind.Other, Id, !cryptoWatchlist.HasAnyList
-                    ? $"Crypto watchlist: {distinctAddresses.Count} distinct wallet address(es) were detected and " +
-                      "chain-labelled, but NO address watchlist is present on the sidecar — so none of them was checked " +
-                      "against any sanctions or known-bad list. Zero watchlist hits in this report therefore means 'not " +
-                      "checked', NOT 'checked and clean'. Place one address per line under <sidecar>/crypto-addresses/ " +
-                      "(e.g. the OFAC SDN crypto address list, offline) to enable this check."
-                    : $"Crypto watchlist: {cryptoWatchlist.Count:N0} watchlist address(es) loaded; " +
-                      $"{distinctAddresses.Count} distinct address(es) found in this scan; {watchlistHits} matched. " +
-                      "Matching is exact and offline — no address was submitted to any network or blockchain service, " +
-                      "so no balance, transaction history or clustering information is implied by a hit here.");
+                    ? $"Crypto watchlist: {distinctAddresses.Count} distinct wallet {(distinctAddresses.Count == 1 ? "address was" : "addresses were")} detected and labelled by chain, but no address watchlist is loaded, so none was checked against a sanctions or known-bad list. No watchlist match in this report means not checked. Place one address per line under <sidecar>/crypto-addresses/ (for example the offline OFAC SDN crypto address list) to enable the check."
+                    : $"Crypto watchlist: {cryptoWatchlist.Count:N0} watchlist addresses loaded; {distinctAddresses.Count} distinct addresses found in this scan; {watchlistHits} matched. Matching is exact and offline. No address was sent to a network or blockchain service, so a match gives no balance, transaction or clustering information.");
             }
 
             if (isPhoneScan)
@@ -671,96 +664,68 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var seedRecords = findings.Count(f => f.Fields.GetValueOrDefault("matchKind") == "pii:SeedPhrase" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal));
                 if (seedRecords > 0)
                     context.Footprint.Record(FootprintKind.Other, Id,
-                        $"Seed phrase: {seedRecords:N0} phone record(s) contain a recovery phrase. The finding shows first and last word only, but the SOURCE record (Messages and any other field) keeps the phrase VERBATIM in facts.json, case.sqlite and report.html. Handle those outputs as a spendable secret.");
+                        $"Seed phrase: {seedRecords:N0} phone {(seedRecords == 1 ? "artefact contains" : "artefacts contain")} a recovery phrase. The finding shows the first and last word only; the source artefact (Messages or another field) keeps the full phrase in facts.json, case.sqlite and report.html. Handle those outputs as a secret that can move funds.");
                 context.Footprint.Record(FootprintKind.Other, Id, hashMatcher.HasAnySets
-                    ? $"Phone attachment hashes: {attachmentHashes:N0} message-attachment SHA-256(s) checked against the loaded hashsets; {attachmentHits} known-bad."
-                    : "Phone attachment hashes: NOT RUN - no hashset is loaded on the sidecar, so message attachments were not checked. Zero hits means 'not checked'.");
+                    ? $"Phone attachment hashes: {attachmentHashes:N0} message-attachment SHA-256 values checked against the loaded hashsets; {attachmentHits} known-bad."
+                    : "Phone attachment hashes: not run. No hashset is loaded on the sidecar, so message attachments were not checked. No match means not checked.");
                 var androidPhone = context.Facts.Any(f => f.ModuleId == "mobile.android");
                 var iosPhone = context.Facts.Any(f => f.ModuleId == "mobile.ios");
                 var imeiNote = phoneWatch.ImeiCount == 0 ? "" :
                     $" {phoneWatch.ImeiCount} IMEI entr{(phoneWatch.ImeiCount == 1 ? "y" : "ies")}: " +
-                    (iosPhone ? "checked against the iPhone Device record" : "") + (iosPhone && androidPhone ? "; " : "") +
-                    (androidPhone ? "NOT checked on Android (the Android Device record carries no IMEI)" : "") + ".";
+                    (iosPhone ? "checked against the iPhone Device artefact" : "") + (iosPhone && androidPhone ? "; " : "") +
+                    (androidPhone ? "not checked on Android (the Android Device artefact has no IMEI)" : "") + ".";
                 context.Footprint.Record(FootprintKind.Other, Id, phoneWatch.Present
-                    ? $"Phone watchlist: {phoneWatch.Count:N0} entr{(phoneWatch.Count == 1 ? "y" : "ies")} loaded ({phoneWatch.Rejected} malformed line(s) ignored; {phoneWatch.RejectedWallets} wallet line(s) rejected - only Bitcoin and Ethereum addresses can be matched); {phoneWatchHits} phone-fact match(es). Exact, offline match - no number was looked up anywhere.{imeiNote}"
+                    ? $"Phone watchlist: {phoneWatch.Count:N0} entr{(phoneWatch.Count == 1 ? "y" : "ies")} loaded ({phoneWatch.Rejected} malformed lines ignored; {phoneWatch.RejectedWallets} wallet lines rejected, as only Bitcoin and Ethereum addresses can be matched); {phoneWatchHits} phone matches. Exact, offline match; no number was looked up anywhere.{imeiNote}"
                     : phoneWatch.ReadFailed
-                        ? $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} exists but could not be read (see the earlier line). Zero watchlist hits means 'not checked', NOT 'checked and clean'."
-                        : $"Phone watchlist: NOT RUN - <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} is absent. Zero watchlist hits means 'not checked', NOT 'checked and clean'.");
+                        ? $"Phone watchlist: not run. <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} exists but could not be read (see the earlier line). No watchlist match means not checked."
+                        : $"Phone watchlist: not run. <sidecar>/{PhoneWatchlist.Subdir}/{PhoneWatchlist.FileName} is absent. No watchlist match means not checked.");
                 findings.AddRange(phoneIndicators.Heuristics(Id, shutdownRows));
                 context.Footprint.Record(FootprintKind.Other, Id, phoneIndicators.Summary(phoneIndicatorHits, phoneFactsChecked));
                 if (phoneIndicators.Runnable) context.Footprint.Record(FootprintKind.Other, Id, phoneIndicators.Coverage());
                 if (stalkerwareSkipped > 0)
-                    context.Footprint.Record(FootprintKind.Other, Id, $"Stalkerware list: {stalkerwareSkipped} package match(es) not reported again because a STIX indicator bundle already names the same package id.");
+                    context.Footprint.Record(FootprintKind.Other, Id, $"Stalkerware list: {stalkerwareSkipped} package matches were not reported again because a STIX indicator bundle already names the same package ID.");
                 context.Footprint.Record(FootprintKind.Other, Id, stalkerware.Present
-                    ? $"Stalkerware list: {stalkerware.Entries} families, {stalkerware.PackageCount:N0} package name(s) loaded; {stalkerwareHits} installed app(s) matched (Android packages only; iOS bundle ids not checked). " +
-                      $"The file's {stalkerware.Certificates:N0} certificate hash(es) were NOT matched - the phone collector does not record app signing certificates."
+                    ? $"Stalkerware list: {stalkerware.Entries} families, {stalkerware.PackageCount:N0} package names loaded; {stalkerwareHits} installed apps matched (Android packages only; iOS bundle IDs not checked). " +
+                      $"The file's {stalkerware.Certificates:N0} certificate hashes were not matched because app signing certificates are not collected."
                     : stalkerware.ReadFailed
-                        ? $"Stalkerware list: NOT RUN - <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} exists but could not be read (see the earlier line). Zero hits means 'not checked' (Android packages only; iOS bundle ids not checked)."
-                        : $"Stalkerware list: NOT RUN - <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} (Echap ioc.yaml, operator-supplied, never fetched) is absent. Zero hits means 'not checked' (Android packages only; iOS bundle ids not checked).");
+                        ? $"Stalkerware list: not run. <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} exists but could not be read (see the earlier line). No match means not checked (Android packages only; iOS bundle IDs not checked)."
+                        : $"Stalkerware list: not run. <sidecar>/{StalkerwareList.Subdir}/{StalkerwareList.FileName} (Echap ioc.yaml, supplied by the operator) is absent. No match means not checked (Android packages only; iOS bundle IDs not checked).");
             }
 
             foreach (var ((sub, field), n) in phoneIdentifierSkipped.OrderBy(k => k.Key))
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: the built-in PII engine skipped {n:N0} match(es) in {sub} '{field}' on a phone scan — that field IS the record's own " +
-                    "identifier (a contact's number or e-mail, a call's other party, the device's own number), so finding it there is the column doing its job. " +
-                    "Hits inside message bodies and every other field are still reported.");
+                    $"Keyword/Hash: the built-in personal-data engine skipped {n:N0} {(n == 1 ? "match" : "matches")} in {sub} '{field}' on a phone scan. That field holds the record's own identifier (a contact's number or e-mail, a call's other party, the device's own number). Matches inside message bodies and every other field are still reported.");
 
             if (declaredKindSkipped > 0)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: the built-in PII engine skipped {declaredKindSkipped} match(es) where the identifier " +
-                    "was the one its FIELD exists to hold — a MAC address in the ARP table's 'mac' column, an IP in an " +
-                    "auth record's 'remote' or an audit record's 'addr'. Finding it there is the column doing its job, " +
-                    "not a discovery, and reporting it as a finding is circular. The suppression is PAIRWISE: only the " +
-                    "type the field is for is skipped, so an email address turning up in an IP field is still reported, " +
-                    "and the same identifier stays a finding wherever it was not expected — an IP typed into a shell " +
-                    "command is a person's act and is reported in full.");
+                    $"Keyword/Hash: the built-in personal-data engine skipped {declaredKindSkipped} {(declaredKindSkipped == 1 ? "match" : "matches")} where the identifier is the type its field exists to hold, such as a MAC address in the ARP table 'mac' column or an IP address in an auth record 'remote' or audit record 'addr' field. Only the type the field is for is skipped: an e-mail address in an IP field is still reported, and an IP address typed into a shell command is reported in full.");
 
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: the built-in PII engine skipped {exemptByField.Values.Sum()} software-provenance or bookkeeping " +
-                $"field value(s): {(exemptByField.IsEmpty ? "none" : string.Join(", ", exemptByField.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))} — these name " +
-                "the software author/vendor or hold file-system bookkeeping numbers, not the suspect, and matching them emits one finding per installed " +
-                "package or a false phone/card hit per record range. Operator-supplied keyword and regex lists still scanned these fields in full.");
+                $"Keyword/Hash: the built-in personal-data engine skipped {exemptByField.Values.Sum()} software-provenance or bookkeeping field values: {(exemptByField.IsEmpty ? "none" : string.Join(", ", exemptByField.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))}. These name the software author or vendor, or hold file-system bookkeeping numbers; matching them gives one finding per installed package or a false phone or card match per record range. Operator-supplied keyword and pattern lists still scanned these fields in full.");
 
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: {versionIpv4Skipped:N0} IPv4-shaped value(s) in *version* fields not reported as IP addresses.");
+                $"Keyword/Hash: {versionIpv4Skipped:N0} IPv4-shaped values in version fields were not reported as IP addresses.");
 
             if (vendorAddressesSkipped > 0)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: the built-in PII engine skipped {vendorAddressesSkipped:N0} email-shaped " +
-                    "value(s) that are provably VENDOR METADATA rather than a person's address — a distribution " +
-                    "mailing list (a 'lists.' domain label) or a role mailbox (noreply/postmaster/abuse). " +
-                    "Measured on a real Linux sweep of 356 email hits, 61 were exactly this: " +
-                    "'ubuntu-devel-discuss@lists.ubuntu.com' repeated 50 times out of package metadata and " +
-                    "'dm-devel@lists.linux.dev' 11 times. Each is reported at Medium, and Medium is exempt from " +
-                    "the report's volume cap, so they sit permanently alongside the checksum-validated " +
-                    "Aadhaar/card/IBAN findings that are the actual result. This suppresses on WHAT THE STRING " +
-                    "PROVABLY IS, never on where it was found: a mailing list is a distribution mechanism, not a " +
-                    "person. Vendor DOMAINS are deliberately NOT suppressed — a real person at '@canonical.com' " +
-                    "is still reported, which also means extension ids logged as '<name>@ubuntu.com' inside " +
-                    "journald message text are still reported and are not covered by this count.");
+                    $"Keyword/Hash: the built-in personal-data engine skipped {vendorAddressesSkipped:N0} e-mail-shaped values that are vendor metadata: a distribution mailing list (a 'lists.' domain label) or a role mailbox (noreply, postmaster, abuse). On one Linux scan, 61 of 356 e-mail matches were of this kind, for example 'ubuntu-devel-discuss@lists.ubuntu.com' repeated 50 times from package metadata. The rule applies to what the string is, not where it was found. Vendor domains are not skipped: an address of a person at '@canonical.com' is still reported, as are extension IDs of the form '<name>@ubuntu.com' inside journald message text.");
             }
 
             if (guidFragmentsSkipped > 0)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: the built-in PII engine skipped {guidFragmentsSkipped} phone/card candidate(s) " +
-                    "that were substrings of a GUID-shaped value (e.g. an event-log provider ID) — never a real " +
-                    "phone number or card, whatever field they were found in. Operator-supplied keyword and regex " +
-                    "lists still scanned these values in full.");
+                    $"Keyword/Hash: the built-in personal-data engine skipped {guidFragmentsSkipped} phone or card candidates that were parts of a GUID-shaped value (for example an event-log provider ID), in any field. Operator-supplied keyword and pattern lists still scanned these values in full.");
             }
 
             if (deletedNotYara > 0)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: {deletedNotYara:N0} deleted-file row(s) (crossplatform.deletedfiles, sub-artifacts ending '(Deleted)') were NOT offered to YARA by path. " +
-                    "A deleted record's path names an object that no longer exists, so opening it would scan whatever LIVE file now sits at that path (a different object, with a " +
-                    "possible access-time change) and misattribute any hit to the deleted record's hash. Their recovered content hashes were still matched against the hashsets above; " +
-                    "YARA over deleted content belongs to the carving pipeline, which reads the raw surface.");
+                    $"Keyword/Hash: {deletedNotYara:N0} deleted-file {(deletedNotYara == 1 ? "artefact" : "artefacts")} (crossplatform.deletedfiles, artefact types ending '(Deleted)') were not offered to YARA by path. A deleted entry's path names an object that no longer exists, so opening it would scan whatever live file now sits at that path and could change its access time. Their recovered content hashes were still matched against the hashsets above. YARA over deleted content belongs to the carving pipeline, which reads the raw surface.");
 
             if (suppressedCount > 0)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Known-Good Suppression: counted, never silently dropped).");
+                    $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s). No finding was raised for them; they are counted here (Known-Good Suppression).");
             }
 
             timings.Add($"coalesce+crypto+disclosures {phase.Elapsed.TotalSeconds:0.00}s");
@@ -776,9 +741,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (yaraCandidates.Count > 0 && !context.LabMode)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and are YARA " +
-                    "candidates, but the YARA tier is LAB MODE ONLY (full-content rule matching is too slow for " +
-                    "on-scene triage) — skipped for this run. Re-run with --lab to scan them.");
+                    $"Keyword/Hash: {yaraCandidates.Count} {(yaraCandidates.Count == 1 ? "file was" : "files were")} unresolved by the hash tiers and {(yaraCandidates.Count == 1 ? "is a YARA candidate" : "are YARA candidates")}, but the YARA tier is LAB MODE ONLY (full-content rule matching is too slow for on-scene triage), so they were not scanned. Re-run with --lab to scan them.");
             }
             else if (context.LabMode)
             {
@@ -788,9 +751,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 if (yaraCandidates.Count == 0)
                 {
                     context.Footprint.Record(FootprintKind.Other, Id,
-                        "YARA: 0 candidate(s) — no fact unresolved by the hash tiers matched the curated extension " +
-                        "allowlist, carried an extension/content-mismatch risk indicator, or decoded to an " +
-                        "executable/container header. The hash and keyword/PII tiers still ran in full.");
+                        "YARA: 0 candidate(s). No artefact left unresolved by the hash tiers matched the extension allowlist, had an extension or content mismatch, or decoded to an executable or container header. The hash and keyword and personal-data tiers still ran in full.");
                     if (context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var unusedPrep) && unusedPrep.Value is Task<YaraPrep> unusedTask)
                     {
                         // The binary ran, so its digest is disclosed like any other YARA run; the compile outcome is recorded when the compile finishes
@@ -805,8 +766,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                                 var failure = t.IsCompletedSuccessfully ? YaraRunner.DescribeCompileFailure(unusedBinary, unusedRules, t.Result.Compiled) : null;
                                 context.Footprint.Record(FootprintKind.Other, Id,
                                     t.IsCompletedSuccessfully
-                                        ? failure ?? "YARA: the rules were compiled at scan start, overlapping collection, but no candidate needed them."
-                                        : $"YARA: the scan-start rules compile did not complete ({t.Exception?.GetBaseException().GetType().Name ?? "cancelled"}); no candidate needed it.");
+                                        ? failure ?? "YARA: the rules were compiled at scan start, alongside collection, but no candidate needed them."
+                                        : $"YARA: the scan-start rules compile did not complete ({t.Exception?.GetBaseException().GetType().Name ?? "cancelled"}). No candidate needed it.");
                             }, TaskScheduler.Default))).Value;
                         }
                     }
@@ -823,8 +784,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     {
                         // No run scratch root (an in-process harness, not a scan): never fall back to the host's temp folder.
                         context.Footprint.Record(FootprintKind.Other, Id,
-                            "YARA: tier skipped — no run scratch root was supplied for the compiled rules (this analyzer " +
-                            "was invoked outside a ScanRunner scan). Compiled rules are never written to the host's temp folder.");
+                            "YARA: tier skipped. No scratch folder was supplied for the compiled rules (the analyser ran outside a scan). Compiled rules are never written to the host's temp folder.");
                     }
                     else if (yaraBinary is not null && rulesFile is not null && context.ScratchDirectory is not null)
                     {
@@ -869,8 +829,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         context.Footprint.Record(FootprintKind.Other, Id,
                             $"YARA: {allCandidatePaths.Count} candidate(s){(yaraLeaderOf.Count == 0 ? "" : $" ({yaraLeaderOf.Count:N0} byte-identical to another candidate: scanned once through it, the verdict applied to each copy's own path)")}, {scannedCount} scanned, " +
                             $"{matchedCount} matched, {noMatchCount} scanned with no rule matched, {errorCount} " +
-                            "not scanned (invocation did not complete for that file) — against " +
-                            $"{ruleCount} loaded rule(s).");
+                            "not scanned (invocation did not complete for that file), against " +
+                            $"{ruleCount} loaded {(ruleCount == 1 ? "rule" : "rules")}.");
 
                         // Per-file YARA verdict for every extension/content-mismatch file that became a
                         // candidate — so THAT row shows a verdict rather than silence (the motivating
@@ -885,12 +845,12 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             else if (scannedPaths.Contains(path))
                             {
                                 findings.Add(BuildYaraOutcomeFinding(path, sha256,
-                                    $"Scanned — no rule matched ({ruleCount} rule(s))", Severity.Medium, rulesetSha256));
+                                    $"Scanned — no rule matched ({ruleCount} {(ruleCount == 1 ? "rule" : "rules")})", Severity.Medium, rulesetSha256));
                             }
                             else
                             {
                                 findings.Add(BuildYaraOutcomeFinding(path, sha256,
-                                    "Not scanned: YARA invocation did not complete for this file (see the YARA footprint entries above)",
+                                    "Not scanned: the YARA run did not complete for this file (see the YARA entries in the Scan Activity Log)",
                                     Severity.Medium, rulesetSha256));
                             }
                         }
@@ -899,9 +859,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     else
                     {
                         context.Footprint.Record(FootprintKind.Other, Id,
-                            $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and would " +
-                            "have been YARA candidates, but no yara binary/rules were found under the sidecar 'yara/' / " +
-                            "'yara-rules/' folders — YARA tier skipped for this run.");
+                            $"Keyword/Hash: {yaraCandidates.Count} {(yaraCandidates.Count == 1 ? "file was" : "files were")} unresolved by the hash tiers and would have been YARA candidates, but no yara binary/rules were found under the sidecar 'yara/' or 'yara-rules/' folders. YARA tier skipped.");
                         // The unconditional counts line (§8.3 of the plan doc) — written even in this
                         // "binary absent" shape, so "0 scanned" always has a stated reason beside it.
                         context.Footprint.Record(FootprintKind.Other, Id,
@@ -911,7 +869,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
                         foreach (var (path, sha256) in mismatchCandidates)
                             findings.Add(BuildYaraOutcomeFinding(path, sha256,
-                                "Not scanned: no YARA binary/rules provisioned on the sidecar", Severity.Medium, rulesetSha256: null));
+                                "Not scanned: no YARA program or rules are on the sidecar", Severity.Medium, rulesetSha256: null));
                     }
                 }
 
@@ -1197,7 +1155,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         if (collapsed > 0 || copies > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Keyword, Regex and PII hits: {groups.Count:N0} finding(s) reported, one per distinct value per artifact — {collapsed + groups.Count:N0} occurrence(s) across {groups.Values.Sum(g => g.Places.Count):N0} place(s) are carried on them as 'occurrenceCount' (with pages and the first {MaxOccurrences} occurrences per place as 'occurrences'), every file in 'alsoFoundAt' ({copies:N0} other path(s), uncapped) and every pathless record in 'recordCount'/'records'. " +
-                "Nothing is dismissed: every place a value was seen is listed on its one finding, and the strongest occurrence sets the severity.");
+                "Every place a value was seen is listed on its one finding, and the strongest occurrence sets the severity.");
     }
 
     // A seed phrase is a spendable secret: show first and last word only, in the value and in the snippet.

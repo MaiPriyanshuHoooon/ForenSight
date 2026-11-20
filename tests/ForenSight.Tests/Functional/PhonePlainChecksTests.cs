@@ -57,7 +57,7 @@ public sealed class PhonePlainChecksTests
         var msg = Phone("mobile.ios", "Messages", ("record_id", "1"), ("attachment_sha256", BadSha));
         var (f, log) = await Run(t.Path, msg);
         Assert.DoesNotContain(f, x => x.SubArtifact == "Hash Match");
-        Assert.Contains("Phone attachment hashes: NOT RUN", Footprint(log));
+        Assert.Contains("Phone attachment hashes: not run", Footprint(log));
     }
 
     // ---- 2. watchlist ----
@@ -114,8 +114,8 @@ public sealed class PhonePlainChecksTests
         using var t = new TempDirectory();
         var (_, phoneLog) = await Run(t.Path, Phone("mobile.android", "Messages", ("body", "hi")));
         var text = Footprint(phoneLog);
-        Assert.Contains("Phone watchlist: NOT RUN", text);
-        Assert.Contains("Stalkerware list: NOT RUN", text);
+        Assert.Contains("Phone watchlist: not run", text);
+        Assert.Contains("Stalkerware list: not run", text);
         var (_, pcLog) = await Run(t.Path, Phone("windows.artifacts", "Prefetch", ("path", "x")));
         Assert.DoesNotContain("Phone watchlist", Footprint(pcLog));
     }
@@ -188,8 +188,8 @@ public sealed class PhonePlainChecksTests
         Assert.Equal(Severity.High, first.Severity);
         Assert.Equal("TheTruthSpy", first.Fields["stalkerwareName"]);
         var text = Footprint(log);
-        Assert.Contains("3 package name(s) loaded", text);
-        Assert.Contains("1 certificate hash(es) were NOT matched", text);
+        Assert.Contains("3 package names loaded", text);
+        Assert.Contains("1 certificate hashes were not matched", text);
         Assert.Contains("sha256=", text);
     }
 
@@ -203,7 +203,7 @@ public sealed class PhonePlainChecksTests
         var hit = Assert.Single(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase");
         Assert.Equal(Mnemonic, body.Substring(int.Parse(hit.Fields["offset"]!), int.Parse(hit.Fields["matchLength"]!)));
         Assert.Equal("1", hit.Fields["record_id"]);
-        Assert.Contains("VERBATIM", Footprint(log));
+        Assert.Contains("keeps the full phrase", Footprint(log));
     }
 
     [Fact]
@@ -244,8 +244,8 @@ public sealed class PhonePlainChecksTests
         Assert.Equal("In contact with a watchlisted phone number", hits["1"].Fields["summary"]);
         Assert.Equal("A message mentions a watchlisted phone number", hits["2"].Fields["summary"]);
         var text = Footprint(log);
-        Assert.Contains("1 wallet line(s) rejected", text);
-        Assert.Contains("NOT checked on Android", text);
+        Assert.Contains("1 wallet lines rejected", text);
+        Assert.Contains("not checked on Android", text);
     }
 
     [Fact]

@@ -76,11 +76,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
         if (carved.Count == 0 || deleted.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carved File Naming: no correlation attempted — {carved.Count} carved object(s) and " +
-                $"{deleted.Count} deleted record(s) carrying cluster runs were available. Both are required. " +
-                "A carved body can only regain a name from a deleted $MFT record whose data runs cover the " +
-                "offset it was carved from; with either side empty there is nothing to match against, and " +
-                "this is NOT evidence that no carved object had a recoverable name.");
+                $"Carved File Naming: no correlation attempted. {carved.Count} carved objects and {deleted.Count} deleted records with cluster runs were available; both are required. A carved body regains a name only from a deleted $MFT record whose data runs cover its carve offset. This does not show that no carved object had a recoverable name.");
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
         }
 
@@ -88,11 +84,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
         if (clusterBytes <= 0)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carved File Naming: SKIPPED — the volume's cluster size could not be derived from the " +
-                $"deleted records themselves ({derivationNote}). Cluster runs are counted in clusters and " +
-                "carve offsets in bytes, so without it the two cannot be put on the same scale. No cluster " +
-                "size is assumed: a wrong one would place every run at the wrong address and manufacture " +
-                "matches, which is worse than making none.");
+                $"Carved File Naming: skipped. The volume cluster size could not be derived from the deleted records ({derivationNote}). Cluster runs are counted in clusters and carve offsets in bytes, so both need the cluster size. No size is assumed, as a wrong one would give false matches.");
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
         }
 
@@ -194,15 +186,10 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
         }
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Carved File Naming: correlated {carved.Count:N0} carved object(s) against {deleted.Count:N0} deleted " +
-            $"$MFT record(s) carrying cluster runs ({extents.Count:N0} extent(s)). Cluster size {clusterBytes:N0} " +
-            $"byte(s), {derivationNote}. RESULT: {named:N0} carved object(s) recovered a filename; " +
-            $"{ambiguous:N0} left unnamed because several deleted records claim the same offset; " +
-            $"{unaligned:N0} because the carve offset is not the first byte of a run; " +
-            $"{implausible:N0} because the carved length exceeds what the record allocated. Every unnamed case " +
-            "ships as a row saying WHY, because 'no name' and 'a name we refused to guess' are different " +
-            "results and an examiner needs to tell them apart. A recovered name is a corroborated attribution, " +
-            "never a proof of identity — an $MFT record is a reusable slot.");
+            $"Carved File Naming: {carved.Count:N0} carved objects checked against {deleted.Count:N0} deleted $MFT records with cluster runs ({extents.Count:N0} extents). Cluster size {clusterBytes:N0} bytes, {derivationNote}. Result: {named:N0} carved objects recovered a filename; " +
+            $"{ambiguous:N0} left unnamed as several deleted records claim the same offset; " +
+            $"{unaligned:N0} as the carve offset is not the first byte of a run; " +
+            $"{implausible:N0} as the carved length exceeds what the record allocated. Each unnamed case has a row giving the reason. A recovered name is a supported attribution, not proof of identity, because an $MFT record slot can be reused.");
 
         return Task.FromResult<IReadOnlyList<Fact>>(findings);
     }
@@ -295,11 +282,9 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
         }
 
         footprint.Record(FootprintKind.Other, "analyzers.carvedname",
-            $"Carved File Naming merge: {naming.Count:N0} naming row(s) folded onto their carved object. {namedKept:N0} carve(s) gained the deleted file's " +
-            $"name/path/date; {namedSystem:N0} carve(s) were the deleted file of a system-noise record and were removed with it; {refused:N0} carve(s) carry " +
-            $"'name not attributed' (refusal reason kept); {multiCopy:N0} named row(s) stand for several identical copies and say which copy the name fits; " +
-            $"{knownBad:N0} known-bad-hash carve(s) were kept although their record is noise; {unmatched:N0} naming row(s) matched no carve row. " +
-            "Correlation is NTFS-only in this release: ext4 and APFS deleted-record collectors emit no block extents.");
+            $"Carved File Naming merge: {naming.Count:N0} naming rows were merged onto their carved object. {namedKept:N0} carves gained the deleted file's name, path and date; {namedSystem:N0} carves belonged to a deleted file excluded as system activity and were removed with it; {refused:N0} carves carry 'name not attributed' with the reason kept; {multiCopy:N0} named rows stand for several identical copies and say which copy the name fits; " +
+            $"{knownBad:N0} known-bad-hash carves were kept although their record is system activity; {unmatched:N0} naming rows matched no carve. " +
+            "Correlation covers NTFS only; ext4 and APFS deleted-record modules emit no block extents.");
         return result;
     }
 

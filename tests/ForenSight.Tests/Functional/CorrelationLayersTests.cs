@@ -58,7 +58,7 @@ public sealed class CorrelationLayersTests
     // ---- banned words -----------------------------------------------------------------------------
 
     private static readonly string[] Banned =
-        { "suggests", "indicates", "consistent with", "supports", "malicious", "suspect", "possessed", "exfiltrated", "deliberately", "because", "in order to" };
+        { "suggests", "indicates", "consistent with", "supports", "malicious", "suspect", "possessed", "exfiltrated", "deliberately", "because", "in order to", "clean", "safe", "innocent", "guilty", "likely", "probability", "criminal" };
 
     [Fact]
     public void No_engine_authored_string_contains_a_banned_word()
@@ -74,7 +74,7 @@ public sealed class CorrelationLayersTests
         Assert.True(strings.Count > 50);
         foreach (var s in strings)
             foreach (var w in Banned)
-                Assert.False(s.Contains(w, StringComparison.OrdinalIgnoreCase), $"banned word '{w}' in: {s}");
+                Assert.False(System.Text.RegularExpressions.Regex.IsMatch(s, @"\b" + System.Text.RegularExpressions.Regex.Escape(w) + @"\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase), $"banned word '{w}' in: {s}");
     }
 
     // ---- cap and coverage -------------------------------------------------------------------------
@@ -92,7 +92,7 @@ public sealed class CorrelationLayersTests
         Assert.Equal(60, rules.GetProperty("found").GetInt32());
         Assert.Contains("60 found", rules.GetProperty("status").GetString());
         Assert.Contains("first 50 kept", rules.GetProperty("status").GetString());
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("cap reached", StringComparison.OrdinalIgnoreCase) && e.Detail.Contains("60 found"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("limit reached", StringComparison.OrdinalIgnoreCase) && e.Detail.Contains("60 found"));
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public sealed class CorrelationLayersTests
             }
         var note = Coverage(Run(facts)).Fields["quiet_hours_note"]!;
         if (c.Quiet is null) { Assert.Contains("not assessed", note); return; }
-        if (c.Quiet.Length == 0) { Assert.Contains("quiet hours: none", note); return; }
+        if (c.Quiet.Length == 0) { Assert.Contains("Quiet hours: none", note); return; }
         var list = note[(note.IndexOf("): ", StringComparison.Ordinal) + 3)..note.IndexOf(';')];
         Assert.Equal(c.Quiet, list.Split(',').Select(int.Parse).ToArray());
     }
@@ -385,7 +385,7 @@ public sealed class CorrelationLayersTests
         var all = Run(new List<Fact> { Art("Run Keys", ("name", "Pad"), ("hive", "HKCU"), ("executable", @"C:\Tools\padded.exe"),
             ("command", @"C:\Tools\padded.exe " + new string('a', 6000) + " powershell -enc AAAA")) }, fp);
         Assert.Contains("Command pattern: hidden execution", UnlinkedSteps(all));
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("command scan") && e.Detail.Contains("1 over"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("command scan") && e.Detail.Contains("1 longer than"));
     }
 
     [Fact]
@@ -398,12 +398,12 @@ public sealed class CorrelationLayersTests
         var fp = new FootprintLog();
         var all = Run(facts, fp);
         var f = Findings(all, "COR-UNLINKED-01").Single();
-        Assert.Contains("first 20 of 25 burst(s)", f.Fields["title"]);
-        Assert.Contains("first 20 of 25 burst(s)", f.Fields["completeness"]);
+        Assert.Contains("first 20 of 25 bursts", f.Fields["title"]);
+        Assert.Contains("first 20 of 25 bursts", f.Fields["completeness"]);
         Assert.Equal(20, Steps(f).Count(e => e.GetProperty("module").GetString() == "derived"));
         Assert.Equal("25", Coverage(all).Fields["bursts"]);
-        Assert.Contains("first 20 of 25 burst(s)", Coverage(all).Fields["listing_note"]);
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("listing caps") && e.Detail.Contains("first 20 of 25 burst(s)"));
+        Assert.Contains("first 20 of 25 bursts", Coverage(all).Fields["listing_note"]);
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("listing limits") && e.Detail.Contains("first 20 of 25 bursts"));
     }
 
     [Fact]
@@ -418,7 +418,7 @@ public sealed class CorrelationLayersTests
         var steps = Steps(chain);
         Assert.Equal(12, steps.Count);
         Assert.Contains(steps, e => e.GetProperty("sub_artifact").GetString() == "Persistence Path Evasion");
-        Assert.Contains("12 of 17 records shown", chain.Fields["completeness"]);
+        Assert.Contains("12 of 17 artefacts shown", chain.Fields["completeness"]);
     }
 
     [Fact]
@@ -469,7 +469,7 @@ public sealed class CorrelationLayersTests
         var fp = new FootprintLog();
         var all = Run(facts, fp);
         Assert.Contains(Findings(all, "COR-CHAIN-01"), f => f.Fields["evidence"].Contains("payload_z.exe"));
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("hub rule") && !e.Detail.Contains(" 0 item(s)"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("shared-item limit") && !e.Detail.Contains(" 0 items"));
     }
 
     [Fact]
@@ -530,7 +530,7 @@ public sealed class CorrelationLayersTests
         Assert.Contains(Steps(Assert.Single(Findings(all, "COR-CHAIN-01"))), e => e.GetProperty("item").GetString()!.EndsWith("\u2026"));
         Assert.Contains("Zzz Invented Hit", Coverage(all).Fields["unknown_subartifacts"]);
         Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("Zzz Invented Hit"));
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("listing caps") && e.Detail.Contains("200"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("listing limits") && e.Detail.Contains("200"));
     }
 
     [Fact]

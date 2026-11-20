@@ -42,7 +42,7 @@ public sealed class EncryptionCorroborationTests
         Assert.Equal(Severity.High, finding.Severity);
         Assert.Contains("corroborated", finding.SubArtifact, StringComparison.OrdinalIgnoreCase);
         // Corroboration is about EXISTENCE, never contents.
-        Assert.Contains("says nothing about the CONTENTS", finding.Fields["note"]!);
+        Assert.Contains("The contents stay unreadable without the key", finding.Fields["note"]!);
     }
 
     [Fact]
@@ -63,8 +63,8 @@ public sealed class EncryptionCorroborationTests
         var (_, footprint) = Analyze(EntropyCandidate(ContainerPath));
 
         var entry = Assert.Single(footprint.Snapshot());
-        Assert.Contains("No VeraCrypt/TrueCrypt volume history was available", entry.Detail);
-        Assert.Contains("not 'checked and found unrelated'", entry.Detail);
+        Assert.Contains("No VeraCrypt or TrueCrypt volume history was available", entry.Detail);
+        Assert.Contains("not that it was checked and found unrelated", entry.Detail);
     }
 
     [Fact]

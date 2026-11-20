@@ -51,7 +51,7 @@ public sealed class CorrelationPackReplayTests
         var fp = new FootprintLog();
         var builtIn = Findings(Run(facts));
         var packed = Findings(Run(facts, fp, d.Path));
-        Assert.DoesNotContain(fp.Snapshot(), e => e.Detail.Contains("REJECTED"));
+        Assert.DoesNotContain(fp.Snapshot(), e => e.Detail.Contains("was rejected"));
         var report = new List<string>();
         var fired = 0;
         foreach (var id in new[] { "HIDDENVM-01", "CLOUDHIT-01", "P2PSHARE-01", "ARCHIVESTAGE-01" })

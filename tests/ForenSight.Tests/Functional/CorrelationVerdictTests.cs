@@ -47,6 +47,24 @@ public sealed class CorrelationVerdictTests
 
     private static Fact Fde() => new("crossplatform.encryption", "Active Full-Disk Encryption", FactClassification.ThreatAnomaly, Fields(("volume", "C:")), Severity.CriticalFde);
 
+    private static readonly string[] BannedWords =
+        { "suggests", "indicates", "consistent with", "supports", "malicious", "suspect", "possessed", "exfiltrated", "deliberately", "because", "in order to", "clean", "safe", "innocent", "guilty", "likely", "probability", "criminal", "intent", "exfiltration" };
+
+    [Fact]
+    public void Triage_Assessment_text_and_footprint_contain_no_banned_word()
+    {
+        var fp = new FootprintLog();
+        var all = Run(new[] { Benign(), Fde(), C2(Severity.CriticalIoc), KnownBad(running: true), Watch("w1"), HashHit("kb") }, fp, "/nonexistent-sidecar", false);
+        var v = Assert.Single(all, f => f.ModuleId == Corr && f.SubArtifact == CorrelationVerdict.Sub);
+        var strings = new List<string> { CorrelationVerdict.Label, CorrelationVerdict.Caveat, CorrelationVerdict.RuleName };
+        strings.AddRange(v.Fields.Where(kv => kv.Key is not ("points_table_sha256" or "finding_id")).Select(kv => kv.Value ?? ""));
+        strings.AddRange(fp.Snapshot().Where(e => e.Detail.StartsWith("Triage Assessment", StringComparison.Ordinal)).Select(e => e.Detail));
+        Assert.True(strings.Count > 10);
+        foreach (var s in strings)
+            foreach (var w in BannedWords)
+                Assert.False(System.Text.RegularExpressions.Regex.IsMatch(s, @"\b" + w + @"\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase), $"banned word '{w}' in: {s}");
+    }
+
     // ---- helpers -------------------------------------------------------------------------------------------
 
     private static Fact Verdict(IEnumerable<Fact> facts, string? sidecar = null, bool off = false) =>
@@ -104,7 +122,7 @@ public sealed class CorrelationVerdictTests
         Assert.Equal("REVIEW", v.Fields["verdict"]);
         Assert.StartsWith("REVIEW ON SCENE", v.Fields["verdict_text"]);
         Assert.Equal("8", v.Fields["score"]);
-        Assert.Contains("only one area", v.Fields["tier_explanation"]);
+        Assert.Contains("Only one area", v.Fields["tier_explanation"]);
     }
 
     [Fact]
@@ -170,7 +188,7 @@ public sealed class CorrelationVerdictTests
         Assert.Equal("critical_ioc", v.Fields["override"]);
         Assert.Contains("live indicator", v.Fields["tier_explanation"]);
         Assert.Equal("known-bad-image", Reasons(v)[0].GetProperty("reason_id").GetString());
-        Assert.Contains("Isolate the network", v.Fields["actions"]);
+        Assert.Contains("Disconnect from the network", v.Fields["actions"]);
     }
 
     [Fact]
@@ -231,11 +249,11 @@ public sealed class CorrelationVerdictTests
         var fp = new FootprintLog();
         var run = Run(new[] { Benign(), Yara(), HashHit("vic", seize: true) }, fp, "/nonexistent-sidecar");
         var v = Assert.Single(run, f => f.SubArtifact == CorrelationVerdict.Sub);
-        Assert.Contains("hash set 'vic'", v.Fields["tier_explanation"]);
+        Assert.Contains("hash list 'vic'", v.Fields["tier_explanation"]);
         var first = Reasons(v)[0];
         Assert.Equal("hash-match", first.GetProperty("reason_id").GetString());
         Assert.Contains("seize-on-match", first.GetProperty("text").GetString());
-        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Triage verdict:", StringComparison.Ordinal) && e.Detail.Contains("override=seize_on_match") && e.Detail.Contains("hash set 'vic'"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Triage Assessment:", StringComparison.Ordinal) && e.Detail.Contains("override seize_on_match") && e.Detail.Contains("hash list 'vic'"));
     }
 
     [Fact]
@@ -654,7 +672,7 @@ public sealed class CorrelationVerdictTests
         Assert.Equal(CorrelationVerdict.TableSha256(), v.Fields["points_table_sha256"]);
         Assert.Matches("^[0-9a-f]{64}$", v.Fields["points_table_sha256"]!);
         Assert.Equal(CorrelationVerdict.TableSha256(), CorrelationVerdict.TableSha256());
-        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Triage verdict:", StringComparison.Ordinal) && e.Detail.Contains(v.Fields["points_table_sha256"]!));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Triage Assessment:", StringComparison.Ordinal) && e.Detail.Contains(v.Fields["points_table_sha256"]!));
     }
 
     [Fact]
@@ -682,15 +700,15 @@ public sealed class CorrelationVerdictTests
     public void An_analyzer_that_ran_with_zero_hits_is_not_reported_as_not_run_and_a_failed_one_says_failed()
     {
         var ok = RunWith(new[] { Benign() }, new FootprintLog(), "/nonexistent-sidecar", new ModuleRun("analyzers.keywordhash", "Keyword Hits", IsAnalyzer: true));
-        Assert.DoesNotContain("keyword, PII and hash analyzer", NotExamined(ok));
+        Assert.DoesNotContain("keyword, personal-data and hash analyser", NotExamined(ok));
         var none = RunWith(new[] { Benign() }, new FootprintLog(), "/nonexistent-sidecar");
-        Assert.Contains("keyword, PII and hash analyzer did not run", NotExamined(none));   // no credits given: falls back to "emitted a fact"
+        Assert.Contains("keyword, personal-data and hash analyser did not run", NotExamined(none));   // no credits given: falls back to "emitted a fact"
         var bad = RunWith(new[] { Benign() }, new FootprintLog(), "/nonexistent-sidecar",
             new ModuleRun("analyzers.keywordhash", "Keyword Hits", "Analyzer failed and was skipped (IOException).", IsAnalyzer: true),
             new ModuleRun("crossplatform.encryption", "Encryption", "boom"),
             new ModuleRun("crossplatform.filecategory", "File categories", NotRun: true));
         var text = NotExamined(bad);
-        Assert.Contains("keyword, PII and hash analyzer failed", text);
+        Assert.Contains("keyword, personal-data and hash analyser failed", text);
         Assert.Contains("encryption scan failed", text);
         Assert.Contains("file-category scan did not run", text);
     }
@@ -703,13 +721,13 @@ public sealed class CorrelationVerdictTests
         Sidecar(t, "yara-rules/rules.yar", "rule a { condition: true }");
         var run = new ModuleRun("analyzers.keywordhash", "Keyword Hits", IsAnalyzer: true);
         var files = NotExamined(RunWith(new[] { Benign() }, new FootprintLog(), t.Path, run));   // files exist, nothing loaded them
-        Assert.Contains("No known-bad hash set was loaded", files);
+        Assert.Contains("No known-bad hash list was loaded", files);
         Assert.Contains("No usable YARA rules were loaded", files);
         var fp = new FootprintLog();
         fp.Record(FootprintKind.Other, KH, "Keyword/Hash: loaded known-bad hashset 'set.txt' — sha256=00, 1 entry.");
         fp.Record(FootprintKind.Other, KH, "Keyword/Hash: loaded YARA rules file 'rules.yar' — sha256=00, 1 entry.");   // no yara binary line
         var some = NotExamined(RunWith(new[] { Benign() }, fp, t.Path, run));
-        Assert.DoesNotContain("No known-bad hash set was loaded", some);
+        Assert.DoesNotContain("No known-bad hash list was loaded", some);
         Assert.Contains("No usable YARA rules were loaded", some);
     }
 
@@ -717,6 +735,6 @@ public sealed class CorrelationVerdictTests
     public void A_wiper_alone_does_not_prompt_a_search_for_containers_but_a_container_tool_does()
     {
         Assert.DoesNotContain("Look for containers", Verdict(Benign(), Presence("Encryption & Anti-Forensics", "CCleaner")).Fields["actions"]);
-        Assert.Contains("VeraCrypt present. Look for containers", Verdict(Benign(), Presence("Encryption & Anti-Forensics", "VeraCrypt")).Fields["actions"]);
+        Assert.Contains("VeraCrypt found. Check external media for containers", Verdict(Benign(), Presence("Encryption & Anti-Forensics", "VeraCrypt")).Fields["actions"]);
     }
 }

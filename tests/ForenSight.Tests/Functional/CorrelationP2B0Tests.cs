@@ -9,7 +9,7 @@ namespace ForenSight.Tests.Functional;
 public sealed class CorrelationP2B0Tests
 {
     private const string Exe = @"C:\Program Files\Vendor\app.exe";
-    private const string NoDict = "Correlation: no encryptor-process dictionary in sidecar; built-in names only.";
+    private const string NoDict = "Correlation: no encryptor-process dictionary was supplied; built-in names only.";
 
     // ---- A.a ----
     [Theory]
@@ -72,10 +72,10 @@ public sealed class CorrelationP2B0Tests
         {
             var fp = new FootprintLog();
             await new KeywordHashAnalyzerModule().AnalyzeAsync(new AnalysisContext { Facts = facts.ToList(), Progress = new ProgressBroadcaster(), Footprint = fp, SidecarBaseDirectory = "/nonexistent-sidecar" }, CancellationToken.None);
-            return fp.Snapshot().Single(e => e.Detail.Contains("IPv4-shaped value(s) in *version* fields")).Detail;
+            return fp.Snapshot().Single(e => e.Detail.Contains("IPv4-shaped values in version fields")).Detail;
         }
-        Assert.Contains(" 1 IPv4-shaped value(s) in *version* fields not reported as IP addresses.", await Line(Art("Amcache", ("path", Exe), ("file_version", "155.0.1.231"))));
-        Assert.Contains(" 0 IPv4-shaped value(s) in *version* fields not reported as IP addresses.", await Line(Art("Amcache", ("path", Exe), ("file_version", "1.2.3"))));
+        Assert.Contains(" 1 IPv4-shaped values in version fields were not reported as IP addresses.", await Line(Art("Amcache", ("path", Exe), ("file_version", "155.0.1.231"))));
+        Assert.Contains(" 0 IPv4-shaped values in version fields were not reported as IP addresses.", await Line(Art("Amcache", ("path", Exe), ("file_version", "1.2.3"))));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class CorrelationP2B0Tests
     {
         var fp = new FootprintLog();
         Run(DropChain("a.exe"), fp);
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("0 PII hit(s) on program metadata listed only"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("0 personal-data matches on program metadata were listed and not linked"));
     }
 
     // ---- A.c ----
@@ -119,7 +119,7 @@ public sealed class CorrelationP2B0Tests
         var fp = new FootprintLog();
         Run(DropChain("a.exe"), fp, sidecar.Path);
         Assert.Equal(0, NoDictLines(fp));
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("exceeded the 1MB"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("exceeded the 1 MB"));
     }
 
     // ---- A.d ----
@@ -143,7 +143,7 @@ public sealed class CorrelationP2B0Tests
         Assert.Empty(Findings(all, "COR-CHAIN-01"));
         Assert.Empty(Findings(all, "COR-SIGNALS-01"));
         Assert.Single(Findings(all, "COR-UNLINKED-01"));
-        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("1 PII hit(s) on program metadata listed only"));
+        Assert.Contains(fp.Snapshot(), e => e.ModuleId == Corr && e.Detail.Contains("1 personal-data matches on program metadata were listed and not linked"));
     }
 
     [Fact]

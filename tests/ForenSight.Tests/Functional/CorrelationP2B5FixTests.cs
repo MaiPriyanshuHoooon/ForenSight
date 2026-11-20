@@ -172,9 +172,9 @@ public sealed class CorrelationP2B5FixTests
     {
         var rules = JsonDocument.Parse(Coverage(Run(new[] { Ua(Tor) })).Fields["rules"]).RootElement.EnumerateArray().ToList();
         string St(string id) => rules.Single(r => r.GetProperty("rule_id").GetString() == id).GetProperty("status").GetString()!;
-        Assert.Contains("--target is the removable volume itself", St("COR-USBOUT-01"));
-        Assert.Contains("no owner_command (no origin link)", St("COR-C2ORIGIN-01"));
-        Assert.Contains("carry no account", St("COR-ANON-01"));
+        Assert.Contains("target is the removable volume itself", St("COR-USBOUT-01"));
+        Assert.Contains("no owner command", St("COR-C2ORIGIN-01"));
+        Assert.Contains("have no account", St("COR-ANON-01"));
     }
 
     [Fact]

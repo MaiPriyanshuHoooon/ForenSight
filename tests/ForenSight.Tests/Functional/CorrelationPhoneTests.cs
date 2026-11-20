@@ -70,9 +70,9 @@ public class CorrelationPhoneTests
     public void Ph1_login_alert_from_the_same_sender_after_the_code_is_an_optional_step_and_another_sender_is_not()
     {
         var same = OtpScenario().Append(Msg("incoming", "VK-HDFCBK", "New login to your account from a new device", T(10, 20)));
-        Assert.Contains("sign-in alert", Assert.Single(Rule(same, "COR-PH1-01")).Fields["steps"]);
+        Assert.Contains("Sign-in alert", Assert.Single(Rule(same, "COR-PH1-01")).Fields["steps"]);
         var other = OtpScenario().Append(Msg("incoming", "AX-OTHERB", "New login to your account from a new device", T(10, 20)));
-        Assert.DoesNotContain("sign-in alert", Assert.Single(Rule(other, "COR-PH1-01")).Fields["steps"]);
+        Assert.DoesNotContain("Sign-in alert", Assert.Single(Rule(other, "COR-PH1-01")).Fields["steps"]);
         var alone = new[] { Msg("incoming", "VK-HDFCBK", "482913 is your OTP", T(10, 0)), Msg("incoming", "VK-HDFCBK", "New login to your account", T(10, 20)) };
         Assert.Empty(Rule(alone, "COR-PH1-01"));
     }
@@ -81,7 +81,7 @@ public class CorrelationPhoneTests
     public void Ph1_alert_from_the_same_bank_under_another_operator_prefix_still_joins()
     {
         var f = OtpScenario().Append(Msg("incoming", "AX-HDFCBK", "New login to your account from a new device", T(10, 20)));
-        Assert.Contains("sign-in alert", Assert.Single(Rule(f, "COR-PH1-01")).Fields["steps"]);
+        Assert.Contains("Sign-in alert", Assert.Single(Rule(f, "COR-PH1-01")).Fields["steps"]);
     }
 
     [Fact]
