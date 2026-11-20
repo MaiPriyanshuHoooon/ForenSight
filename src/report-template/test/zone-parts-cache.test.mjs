@@ -1,4 +1,4 @@
-// The 15-minute offset cache must render byte-identically to the formatter, across DST edges and half-hour zones.
+// The per-day offset cache must render byte-identically to the formatter, across DST edges and half-hour zones.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setDisplayTimeZone, setZoneTimeDisplay, displayParts, fmtInstant } from "../src/modules/dom.js";
@@ -9,7 +9,7 @@ const ref = (zone, ms) => {
   const off = Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000) / 60000);
   return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour % 24, minute: +p.minute, offsetMinutes: off };
 };
-const zones = { "America/New_York": [Date.UTC(2026, 2, 8, 7), Date.UTC(2026, 10, 1, 6)], "Europe/London": [Date.UTC(2026, 2, 29, 1), Date.UTC(2026, 9, 25, 1)], "Australia/Lord_Howe": [Date.UTC(2026, 3, 4, 15), Date.UTC(2026, 9, 3, 15)], "Asia/Kolkata": [Date.UTC(2026, 5, 1)], "Pacific/Chatham": [Date.UTC(2026, 3, 4, 14), Date.UTC(2026, 8, 26, 14)] };
+const zones = { "America/New_York": [Date.UTC(2026, 2, 8, 7), Date.UTC(2026, 10, 1, 6)], "Europe/London": [Date.UTC(2026, 2, 29, 1), Date.UTC(2026, 9, 25, 1)], "Australia/Lord_Howe": [Date.UTC(2026, 3, 4, 15), Date.UTC(2026, 9, 3, 15)], "Asia/Kolkata": [Date.UTC(2026, 5, 1)], "Antarctica/Casey": [Date.UTC(2021, 9, 2, 16)], "Pacific/Chatham": [Date.UTC(2026, 3, 4, 14), Date.UTC(2026, 8, 26, 14)] };
 
 test("cached offsets equal the formatter around every DST edge, to the second", () => {
   for (const [zone, edges] of Object.entries(zones)) {

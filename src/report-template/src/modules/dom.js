@@ -104,10 +104,10 @@ const slowOffsetMs = (tSec) => { // exact offset at one second, from the zone's 
   const p = Object.fromEntries(zoneFormatter.formatToParts(new Date(tSec * 1000)).map(({ type, value }) => [type, value]));
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - tSec * 1000;
 };
-const offCache = new Map(); // 15-minute UTC bucket -> offset in ms, or null where the zone changes inside the bucket (exact path)
+const offCache = new Map(); // UTC day -> offset in ms, or null where the zone changes inside the day (exact path); two formatter calls per day, shared by every row on it
 function offsetMsAt(ms) {
-  const b = Math.floor(ms / 9e5); let v = offCache.get(b);
-  if (v === undefined) { const o1 = slowOffsetMs(b * 900), o2 = slowOffsetMs(b * 900 + 899); v = o1 === o2 ? o1 : null; offCache.set(b, v); }
+  const b = Math.floor(ms / 864e5); let v = offCache.get(b);
+  if (v === undefined) { const o1 = slowOffsetMs(b * 86400), o2 = slowOffsetMs(b * 86400 + 86399); v = o1 === o2 ? o1 : null; offCache.set(b, v); }
   return v;
 }
 const p2 = (n) => String(n).padStart(2, "0");
