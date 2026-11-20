@@ -17,7 +17,7 @@ export const ICON_PATHS = {
 const KIND_NAME = { website: "Website", file: "File", program: "Program", registry: "Registry key", endpoint: "Network address", account: "Account", container: "Encrypted container", device: "Removable device", log: "Event log" };
 const KEY_NAME = { Path: "file", Sha1: "hash", Vol: "volume", Endpoint: "address", Pid: "process", Sid: "account", Name: "name", Group: "group", Actor: "actor", Parent: "parent program", Target: "target", NameSize: "name and size", Fingerprint: "device", User: "account", Code: "code", Url: "web address", Payee: "payee", Folder: "folder", Account: "account", "Account inside session": "account" };
 /** The plain link words for one join key; a Name link between two account steps is an account name. */
-const keyWords = (k, s, prev) => (k === "Name" && prev && kindOf(s) === "account" && kindOf(prev) === "account" ? "account name" : KEY_NAME[k] ?? String(k).toLowerCase());
+const keyWords = (k, s, prev) => (k === "Name" && ((s.account && String(s.join_value ?? "").replace(/^name:/, "").toLowerCase() === String(s.account).toLowerCase()) || (prev && kindOf(s) === "account" && kindOf(prev) === "account")) ? "account name" : KEY_NAME[k] ?? String(k).toLowerCase());
 /** Steps in time order (undated last, rule order kept for ties); each step keeps its own node. */
 export const timeOrder = (steps) => steps.map((s, i) => [s, i]).sort(([a, i], [b, j]) => (a.ms == null) - (b.ms == null) || (a.ms ?? 0) - (b.ms ?? 0) || i - j).map(([s]) => s);
 export const NO_TIME = "No time recorded";

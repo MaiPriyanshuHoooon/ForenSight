@@ -1,6 +1,7 @@
 import { leaf, ABSENT } from "./correlation-ui.js";
 import { timeOrder } from "./correlation-flow.js";
 import { fmtInstant } from "./dom.js";
+import { parseFinding } from "./correlation.js";
 
 // Display words for Correlated Findings, derived from stable keys (rule id, step fields, the cited artefact's fields); never from the engine's prose title.
 
@@ -40,6 +41,12 @@ export function matchText(kind, F = {}) {
   return `Matched ${kind === "Pattern" ? "pattern" : "keyword"}${v ? ` '${v}'` : ""}${on}`;
 }
 
+/** "Keyword Match — 'Encrypted Container', list financial-crime-terms" for a match step. */
+export function matchStepTitle(kind, F = {}) {
+  const v = ABSENT(F.matchedValue) ? null : F.matchedValue, list = [F.listName, F.listOrSet].find((x) => !ABSENT(x));
+  return `${kind} Match${v || list ? DASH : ""}${[v ? `'${v}'` : null, list ? `list ${list}` : null].filter(Boolean).join(", ")}`;
+}
+
 const STAGE = { "Set to start automatically": "Set to Start", Ran: "Run", Arrived: "Arrived", "Connected out": "Connected Out" };
 const POSTURE_NAME = { "Dark-Web Apps": "Tor", "Encryption & Anti-Forensics": "Wiper", "P2P Apps": "Torrent client", "VPN Apps": "VPN profiles", "Crypto Wallet Files": "Crypto wallet", "Crypto Address Watchlist Hit": "Watchlisted wallet address" };
 /** Moves raw ISO instants inside free text into the zone the header shows. */
@@ -68,12 +75,13 @@ export function describe(f, ruleName, getFact = () => null) {
   const first = f.steps[0] ?? {};
   if (f.rule === "COR-POSTURE-01") {
     const names = f.steps.map(postureShort), head = names.slice(0, 4);
-    return { title: `Anonymity and Anti-Forensic Tools${DASH}${head.join(", ")}${names.length > 4 ? `, +${names.length - 4}` : ""}`, sub: f.steps.map((s) => `${postureShort(s)}: ${postureDetail(s)}`).join("; "), posture: true };
+    return { title: `Anonymity and Anti-Forensic Tools${DASH}${head.join(", ")}${names.length > 4 ? `, +${names.length - 4}` : ""}`, sub: f.steps.map((s) => { const n = postureShort(s), d = postureDetail(s); return d.toLowerCase().startsWith(n.toLowerCase()) ? d : `${n}: ${d}`; }).join("; "), posture: true };
   }
   const m = matchStep(f);
   if (m) {
-    const obj = leaf(m.step.item), F = getFact(f, m.step)?.Fields;
-    return { title: `${m.kind} Match ${MATCH_TAIL[f.rule]}${DASH}${obj}`, sub: [F ? matchText(m.kind, F) : null, m.step.item !== obj ? m.step.item : null].filter(Boolean).join(" · "), match: m };
+    const obj = leaf(m.step.item), F = getFact(f, m.step)?.Fields, dir = f.steps.find((x) => x.join_key === "Folder" && !ABSENT(x.item));
+    // the folder is named: the same file in two sync folders is two findings
+    return { title: `${m.kind} Match ${MATCH_TAIL[f.rule]}${DASH}${obj}`, sub: [F ? matchText(m.kind, F) : null, m.step.item !== obj ? m.step.item : null, dir ? `Folder: ${dir.item}` : null].filter(Boolean).join(" · "), match: m };
   }
   if (f.rule === "COR-CHAIN-01") {
     const stages = [...new Set(f.steps.map((s) => STAGE[s.step]).filter(Boolean))], prog = programOf(f);
@@ -100,6 +108,12 @@ export function accountsOf(f) {
   for (const a of f.accounts) { const k = a.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(a); } }
   return out;
 }
+
+/** Same rule, same steps' items, same accounts, same start: one act the engine reported twice. */
+export const findingKey = (f) => [f.rule, f.steps.map((s) => s.item ?? "").join("|"), accountsOf(f).map((a) => a.toLowerCase()).sort().join(","), f.first ?? ""].join("\u0001");
+
+/** "6 failed sign-ins" for a merged step whose name is a plural noun phrase; null otherwise. */
+export const mergedTitle = (s) => (s.record_count > 1 && /s(\s+(before|after))?$/i.test(s.step) ? `${s.record_count} ${s.step.replace(/\s+(before|after)$/i, "").replace(/^./, (c) => c.toLowerCase())}` : null);
 
 /** Merges findings that name the same rule, object, accounts and time into one; returns the kept list and an old-id -> kept-id map. */
 export function mergeIdentical(findings, key) {
@@ -138,8 +152,17 @@ export function ruleSections(rules, found, notEval, moduleName) {
   for (const r of own) {
     const fs = found.get(r.rule_id) ?? [];
     if (r.found > 0 || fs.length) matched.push({ id: r.rule_id, name: titleCase(r.name), n: fs.length || r.found, first: fs[0] });
-    else if (notEval.test(r.status)) not.push({ id: r.rule_id, name: titleCase(r.name), reason: notCheckedReason(r.status, moduleName) });
+    // a status that starts "evaluated" ran; the marker words inside its limitation text do not make it unchecked
+    else if (!/^evaluated/i.test(r.status) && notEval.test(r.status)) not.push({ id: r.rule_id, name: titleCase(r.name), reason: notCheckedReason(r.status, moduleName) });
     else none.push({ id: r.rule_id, name: titleCase(r.name) });
   }
   return { matched, none, not };
 }
+
+/** Most severe first, then earliest; identical reports merged. The page, the sidebar count and the tests read this one list. */
+export function sortMerge(findings) {
+  const sorted = findings.filter((f) => f.rule !== "COR-UNLINKED-01").sort((a, b) => RANK[b.tier] - RANK[a.tier] || String(a.first ?? "~").localeCompare(String(b.first ?? "~")) || a.id.localeCompare(b.id));
+  return mergeIdentical(sorted, findingKey);
+}
+/** The findings the page lists, from the raw Correlated Finding facts. */
+export const listFindings = (facts) => sortMerge(facts.map(parseFinding)).list;
