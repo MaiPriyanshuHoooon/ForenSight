@@ -27,7 +27,7 @@
 - [x] Phase 1: mockups built and reviewed; operator chose a wording-only pass (§3)
 - [x] Phase 2: delete dead legacy report code and its tests (`04fabd0`; old `npm run build` entry removed too; npm test 165/165)
 - [x] **Gate:** operator approved the direction 2026-11-20 (§3)
-- [~] Phase 3: parallel rewrite — 9 agents running (see §6)
+- [x] Phase 3: all agents merged to main by `58704be` (R1 b12a22d, R2 3270d4c, R3 1363ac2/a56bca9, B1 3fd4565/fc6f9b9, G1 b68088b, C1 4eca707, C2 4342470, C3a 58704be, C3b f5a9c1a/ea9044c); perf fix merged 6ca30f8 (quiet re-measure still pending)
 - [ ] Phase 4: manual prose
 - [ ] Phase 5: guard tests (JS `wording.test.mjs` and a C# source scan)
 - [ ] Phase 6: merge, build, run both suites once, splice into 5 reports, Brave route sweep, review and audit, iPhone regen, one final sweep per OS
@@ -56,6 +56,10 @@ Accepted points from the mockup review:
 Filled in as Phase 3 lands.
 
 ## 5. Open questions for the operator
+
+- Module names "Windows Live" → "Windows Artefacts" (paired with "(Lab)") — keep or revert?
+- C3a: several Windows/cross-platform disclosures still run 2–4 sentences (OsMetrics, WindowsRawVolumeReader, ContentExtraction, Carving, MemoryAcquirerRunner); a second hand pass would tighten them.
+- Malware scope markers keep shouting caps (`were NOT hashed`, `LAB MODE ONLY`); rewording needs malware.js SCOPE_MARKERS to accept both forms.
 
 Filled in as found.
 
